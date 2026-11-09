@@ -35,10 +35,43 @@ test("连续槽位与尚未完全交付的源图片数组仍沿用原顺序", ()
 
 test("单个视频或音频交付采用后端真实槽号", () => {
     for (const mediaType of ["video", "audio"]) {
-        const projected = serialize({ status: "succeeded", outputs: [{ outputIndex: 2, mediaType, materializedAssetId: "asset-two" }] }, { [mediaType]: { storageKey: "resource:103" } });
+        const result = mediaType === "video" ? { videos: [{ outputIndex: 2, storageKey: "resource:103" }] } : { audio: { outputIndex: 2, storageKey: "resource:103" } };
+        const projected = serialize({ status: "succeeded", outputs: [{ outputIndex: 2, mediaType, materializedAssetId: "asset-two" }] }, result);
         assert.equal(projected.outputs[0].outputIndex, 2);
         assert.equal(projected.outputs[0].materializedAssetId, "asset-two");
     }
+});
+
+test("混合图视频的稀疏槽位按 outputIndex 对应资源而非数组顺序", () => {
+    const task = { status: "failed", outputs: [
+        { outputIndex: 0, mediaType: "image", materializedAssetId: "image-zero" },
+        { outputIndex: 2, mediaType: "video", materializedAssetId: "video-two" },
+        { outputIndex: 5, mediaType: "video", materializedAssetId: "video-five" },
+    ] };
+    const result = { images: [{ outputIndex: 0, storageKey: "resource:100" }], videos: [
+        { outputIndex: 5, storageKey: "resource:105" }, { outputIndex: 2, storageKey: "resource:102" },
+    ] };
+    const projected = serialize(task, result);
+    assert.deepEqual(Array.from(projected.outputs, output => [output.outputIndex, output.materializedAssetId, output.providerArtifactRef]), [
+        [0, "image-zero", "resource:100"], [5, "video-five", "resource:105"], [2, "video-two", "resource:102"],
+    ]);
+    assert.equal(projected.status, "failed");
+});
+
+test("物化视频按真实 outputIndex 选择对应原文件", async () => {
+    const parsed = ts.createSourceFile("project-asset-sync.ts", source, ts.ScriptTarget.ES2022, true);
+    const declaration = parsed.statements.find(statement => statement.name?.text === "generationOutputAsset");
+    const code = ts.transpileModule(declaration.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+    const materialize = vm.runInNewContext(`${code}\ngenerationOutputAsset`, {
+        throwIfAborted() {}, generationTaskResult: task => JSON.parse(task.resultJson),
+        resolveMediaUrl: async key => key, canvasVideoAssetPreviewUrl: value => value,
+    });
+    const task = { id: "task", resultJson: JSON.stringify({ videos: [
+        { outputIndex: 0, storageKey: "resource:100" }, { outputIndex: 2, storageKey: "resource:102" },
+    ] }) };
+    const asset = await materialize({ task, output: { outputIndex: 2, mediaType: "video" }, effectKey: "slot-2" }, "user");
+    assert.equal(asset.data.storageKey, "resource:102");
+    assert.equal(asset.metadata.outputIndex, 2);
 });
 
 test("项级outputIndex优先于数组顺序，缺失交付项不补造新槽位", () => {

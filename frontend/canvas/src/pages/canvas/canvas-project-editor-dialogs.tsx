@@ -143,6 +143,7 @@ export type CanvasProjectEditorDialogsProps = {
     };
     script: {
         node: CanvasNodeData | null;
+        readOnly: boolean;
         onClose: () => void;
         onUpdateRows: (rows: StoryboardRow[]) => void;
         onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
@@ -185,6 +186,7 @@ export type CanvasProjectEditorDialogsProps = {
         onCancelTask?: (task: GenerationTask) => void;
         onRetrieveTask?: (task: GenerationTask) => void;
         retrievingTaskId?: string | null;
+        retrievalFeedback?: string;
         superResolveNode: CanvasNodeData | null;
         onCloseSuperResolve: () => void;
         onUseLocalUpscale: () => void;
@@ -299,6 +301,7 @@ export function CanvasProjectEditorDialogs({
                 node={script.node}
                 nodes={nodes}
                 open={Boolean(script.node)}
+                readOnly={script.readOnly}
                 onClose={script.onClose}
                 onUpdateRows={script.onUpdateRows}
                 onVisibleColumnsChange={script.onVisibleColumnsChange}
@@ -343,6 +346,7 @@ export function CanvasProjectEditorDialogs({
                 onCancelTask={status.onCancelTask}
                 onRetrieveTask={status.onRetrieveTask}
                 retrievingTaskId={status.retrievingTaskId}
+                retrievalFeedback={status.retrievalFeedback}
                 superResolveNode={status.superResolveNode}
                 onCloseSuperResolve={status.onCloseSuperResolve}
                 onUseLocalUpscale={status.onUseLocalUpscale}

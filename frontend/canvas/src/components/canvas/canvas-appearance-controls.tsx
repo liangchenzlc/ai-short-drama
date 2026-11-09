@@ -12,6 +12,8 @@ import {
     type CanvasCustomAppearance,
 } from "@/lib/canvas/canvas-appearance";
 import type { CanvasBackgroundMode, CanvasColorTheme, CanvasTheme } from "@/lib/canvas-theme";
+import type { CanvasWheelBehavior } from "@/lib/canvas/canvas-wheel";
+import { useConfigStore } from "@/stores/use-config-store";
 
 const DARK_PRESETS = ["#000000", "#30272B", "#302D26", "#25302E"];
 
@@ -41,6 +43,9 @@ export function CanvasAppearanceControls({
     onShowConnectionsChange: (visible: boolean) => void;
 }) {
     const [draft, setDraft] = useState(appearance);
+    const wheelBehavior = useConfigStore((state) => state.config.wheelBehavior);
+    const autoDownload = useConfigStore((state) => state.config.autoDownloadGeneratedMedia === "true");
+    const updateConfig = useConfigStore((state) => state.updateConfig);
 
     useEffect(() => setDraft(appearance), [appearance]);
 
@@ -121,6 +126,22 @@ export function CanvasAppearanceControls({
             <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2.5 py-2 text-[var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                 <span className="inline-flex items-center gap-1.5 font-medium"><Link2 className="size-3.5 opacity-65" />显示连线</span>
                 <Switch size="sm" checked={showConnections} onChange={onShowConnectionsChange} aria-label="显示连线" />
+            </div>
+            <div className="mt-3 text-[var(--fs-micro)] font-semibold opacity-45">滚轮操作</div>
+            <Segmented
+                aria-label="滚轮操作"
+                className="mt-1 w-full !rounded-[var(--dock-item-radius-labeled)] !p-0.5 [&_.ant-segmented-group]:!flex [&_.ant-segmented-item]:!flex-1 [&_.ant-segmented-item-label]:!text-[var(--fs-tiny)]"
+                value={wheelBehavior}
+                onChange={(value) => updateConfig("wheelBehavior", value as CanvasWheelBehavior)}
+                options={[
+                    { label: <span style={{ color: wheelBehavior === "auto" ? theme.node.text : theme.toolbar.item }}>自动</span>, value: "auto" },
+                    { label: <span style={{ color: wheelBehavior === "zoom" ? theme.node.text : theme.toolbar.item }}>缩放</span>, value: "zoom" },
+                    { label: <span style={{ color: wheelBehavior === "pan" ? theme.node.text : theme.toolbar.item }}>平移</span>, value: "pan" },
+                ]}
+            />
+            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2.5 py-2 text-[var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+                <span className="font-medium">生成完成后自动下载</span>
+                <Switch size="sm" checked={autoDownload} onChange={(enabled) => updateConfig("autoDownloadGeneratedMedia", enabled ? "true" : "false")} aria-label="生成完成后自动下载" />
             </div>
         </>
     );

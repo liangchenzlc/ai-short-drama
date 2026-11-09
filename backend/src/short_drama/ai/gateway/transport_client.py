@@ -1,7 +1,8 @@
+import hashlib
 import json
 import time
 from io import BytesIO
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from PIL import Image
 
@@ -425,3 +426,102 @@ class GatewayTransport(GatewayBase):
             "application/octet-stream",
         )
         return data, mime.split(";", 1)[0].strip().lower()
+
+    def download_media_stream(
+        self,
+        url,
+        max_bytes,
+        *,
+        offset,
+        chunk_size,
+        etag,
+        on_headers,
+        on_chunk,
+        on_target=None,
+        snapshot=None,
+        credential=None,
+        canvas_video=False,
+    ):
+        if not isinstance(max_bytes, int) or not 0 < max_bytes <= 1024**3:
+            raise GenerationError("invalid_media_limit")
+        current = validated_url(url, query=True)
+        adapter = ((snapshot or {}).get("capability_cache") or {}).get("adapter")
+        authenticated = False
+        headers = {}
+        if snapshot is not None and credential is not None and adapter not in RUNNINGHUB_ADAPTERS:
+            target = urlsplit(current)
+            base = urlsplit(validated_url(snapshot.get("base_url")))
+
+            def origin(parts):
+                return (
+                    parts.scheme,
+                    parts.hostname,
+                    parts.port or (443 if parts.scheme == "https" else 80),
+                )
+
+            if origin(target) == origin(base):
+                _, headers, _ = _authentication(snapshot, credential, {})
+                authenticated = True
+                if adapter == OPENAI_VIDEOS and target.path.endswith("/content"):
+                    headers["Accept"] = "video/mp4"
+                if adapter == ASYNC_AUDIO and target.path.endswith("/content"):
+                    headers["Accept"] = "audio/*"
+        headers = {
+            key: value
+            for key, value in headers.items()
+            if key.lower() not in {"range", "if-range", "accept-encoding"}
+        }
+        if chunk_size is not None:
+            headers["Range"] = f"bytes={offset}-{offset + chunk_size - 1}"
+            if etag:
+                headers["If-Range"] = etag
+        deadline = time.monotonic() + (
+            180 if authenticated else getattr(self.settings, "generation_download_timeout", 60)
+        )
+        for _ in range(4):
+
+            def response_started(status, values, target=current):
+                if status in {200, 206, 416}:
+                    if on_target is not None:
+                        on_target(hashlib.sha256(target.encode("utf-8")).hexdigest())
+                    on_headers(status, values)
+
+            status, response_headers, _ = self.transport.request(
+                "GET",
+                current,
+                headers=headers,
+                max_bytes=max_bytes,
+                deadline=deadline,
+                query=True,
+                collect=False,
+                on_headers=response_started,
+                on_chunk=on_chunk,
+            )
+            if status in (301, 302, 303, 307, 308):
+                if authenticated:
+                    raise GenerationError("provider_redirect")
+                location = next(
+                    (value for key, value in response_headers.items() if key.lower() == "location"),
+                    None,
+                )
+                if not location:
+                    raise GenerationError("invalid_redirect")
+                target = validated_url(urljoin(current, location), query=True)
+                if current.startswith("https:") and not target.startswith("https:"):
+                    raise GenerationError("unsafe_address")
+                current = target
+                continue
+            if status not in {200, 206, 416}:
+                canvas_video = (
+                    canvas_video or adapter in VIDEO_ADAPTERS or adapter == RUNNINGHUB_VIDEO
+                )
+                raise GenerationError(
+                    "download_failed",
+                    retryable=status in {404, 408, 409, 425, 429} or status >= 500
+                    if canvas_video
+                    else status == 429 or status >= 500,
+                    http_status=status if canvas_video else None,
+                    retry_after=response_retry_after(response_headers) if canvas_video else None,
+                )
+            return
+        raise GenerationError("too_many_redirects")

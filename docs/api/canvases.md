@@ -231,7 +231,15 @@ DELETE 尚无 CAS 前提或独立幂等回执，不能将重复删除已删除�
 
 前端保存占位、来源及连线后才准入，按账号/会话代保存固定请求。回执未知时重放相同正文与原键；刷新按操作身份发现同一任务。Config 来源节点按自己批次关联子任务收尾，不把子任务身份写到来源。旧响应不能覆盖换过任务/操作的目标。模型凭据仅由服务器读取，画布请求不能指定密钥、地址或任意供应商参数；尚未实现的参数在准入时明确拒绝，不能静默丢弃。
 
-成功媒体首先由现有执行器检验并归档 MinIO，再交付真实存在的私人素材。`outputs[].outputIndex` 及结果内容项的 `outputIndex` 保留原槽位，不能把稀疏的 0、2 压成 0、1。稳定素材身份为 `generation_` 加 `SHA256("materialize:<taskId>:<outputIndex>")`，重复读取保留用户后续编辑；既有旧身份继续兼容。原版消费器随后调用 `canvas.task.bind`，通过同一写回执直接回填作品并发布媒体；标准模式的候选采用流程保持原样。
+媒体经检验并归档 MinIO 后交付本人素材。任务仍在运行、失败或取消时，`outputs` 和 `resultJson` 也可包含已确认保存的部分结果；`resultState=READY` 只表示存在可交付结果，不表示任务成功，任务状态仍以 `status` 为准。`resultJson` 是 JSON 字符串：图片使用 `images` 数组，视频使用 `videos` 数组（单个视频也在数组中），音频仍使用 `audio` 对象。各项与 `outputs[].outputIndex` 对应，索引从 0 开始并保留原槽位，不能把稀疏的 0、2 压成 0、1。RunningHub 保留既有的图片及最终视频、音频选择规则。稳定素材身份为 `generation_` 加 `SHA256("materialize:<taskId>:<outputIndex>")`，重复读取保留用户后续编辑。
+
+任务列表和详情的 `delivery` 按原输出槽返回 `outputIndex`、`phase`（`download|upload|verify|complete`）、`downloadedBytes`、`uploadedBytes` 和 `totalBytes`；尚无进度或已忽略的输出不列入。下载字节按实际媒体字节计数；`uploadedBytes` 只累计已写入 MinIO 且检查点已提交的分片，重启时下载进度可回退至已确认分片边界。总长未知时 `totalBytes` 为 `null`，不推算百分比；gzip/deflate 响应按解码后媒体字节计数，在读完前总长未知。原有任务 `progress` 不表示传输百分比。
+
+画布通过 `canvas.task.bind` 将产物回填原任务节点，并通过写回执发布媒体。同一节点已绑定该任务某个输出后，其他输出槽不能覆盖它，返回 `409 node_output_mismatch`；其他已交付结果仍属于本人素材。重放同槽回执保留历史事实，`bindingStatus=bound|replaced|deleted` 同时反映当前节点是否仍展示该结果、已被更改或已删除；撤销或恢复历史后不会因旧回执复活内容。标准模式的候选采用流程保持原样。
+
+画布来源媒体按分片写入 MinIO；仅当响应满足强 ETag、正确的 `206/Content-Range`、长度和来源身份校验时续传。原地址或重定向目标变化、校验不符及不支持续传时清零并从头尝试，不重新提交生成。本人失败视频的 `query-provider` 在供应商和原任务编号可安全查询时可重新取得失效地址，按可确认的输出槽保留原素材身份；无法确定槽位时不猜测。同步内联结果若在持久化前进程崩溃，无法保证恢复，也不自动重发可能收费的生成请求。
+
+过期传输分片及未完成的对象存储上传由 scheduler 清理，活动任务和有效租约不清理；验证用本地临时文件的清理只覆盖运行 scheduler 的本机。多主机部署时，其他 worker 所在机器的遗留临时文件需由该机器的环境负责清理。
 
 表情编辑保留固定源的局部合成步骤：供应商产物只用于目标人脸区域，消费器以已保存的原图引用为底执行羽化合成，上传独立派生图并登记本人素材，再通过 `canvas.document.commit` 保存作品与 `attach-node` 效果标记。正常生成和关闭窗口后的恢复共用此路径，派生上传键按本人、任务及产物槽固定；供应商原图、裁切参考、任务和参数继续私人可见，只有进入共享图的合成作品按项目权限发布。来源删除、任务或输入变化、账号切换及未确认保存均不能用供应商整图代替合成结果。
 
@@ -516,6 +524,12 @@ POST 后仍保留安全供应商 ID 与未知受理状态，轮询拒绝回显�
 `GET /canvas-runtime/workspace/model-config` 返回 `{models,channels,preferences,row_version}`。`models` 包含本人未删除的宿主 AIModelConfig，包括已迁移的旧绑定配置；附完整运行 profile、默认状态、扩展凭据存在标记、可信 `credential_source` 与 `selection_aliases`。`channels` 为兼容空数组，不再提供另一套可编辑目录。前端将配置投影为只读 `host-<config_id>`，`logicalModelId` 始终为稳定配置 ID；该投影的 system 标记不代表全局共享或管理员模型。
 
 `PUT /canvas-runtime/workspace/model-config` 只接受 `{expected_row_version,preferences}`，返回与 GET 一致的回执。带 `channels` 的旧请求明确拒绝，包括空数组；不能通过偏好接口创建、清空或覆盖模型。源 camelCase 偏好保留，409 停止自动覆盖并保留草稿。
+
+画布外观的 `preferences.wheelBehavior` 随本人偏好保存，允许 `auto`、`zoom`、`pan`，未设置时为 `auto`。Ctrl/Meta 滚轮始终缩放，Shift 或横向滚轮始终平移；其他滚轮事件按所选模式处理。该字段与模型选择共享版本与保存队列，保存任一偏好不得抹掉其他偏好。
+
+`preferences.creation` 保存本人提示词预设和图片、视频新建参数，与模型选择、滚轮设置共用同一账号版本及串行保存队列。`customPresets` 每项含 `id`、`name`、`prompt` 和 `modes`；`image` 可含 `model`、`ratio`、`quality`、`count`、`transparentBackground`，`video` 可含 `model`、`ratio`、`seconds`、`videoQuality`、`generateAudio`、`watermark`、`arkPrivateAssetUpload`。各参数值均为字符串。全部偏好合计不得超过 64 KiB；保存失败时保留本地输入并显示错误。重置某一类型只清除该类型的新建参数，不改已有节点和个人预设。
+
+`preferences.autoDownloadGeneratedMedia` 为 `"true"|"false"`，默认关闭，随本人偏好保存。开启后，画布对本次生成或恢复中的任务按账号、任务和真实输出槽跨标签去重，并在确认本人原文件可用后交给浏览器下载；失败项可手动下载。去重记录写入与发起下载之间若浏览器关闭，可能漏下自动下载；浏览器接管只代表已发起，不能确认文件落盘。
 
 旧 `channel::model` 由服务器别名恢复到原配置 ID，节点、重试及个人默认不按同名模型猜测。无法恢复、停用或删除的明确选择提示不可用，不自动更换供应商。宿主模型的名称、启停、删除由本人管理，地址、身份与 profile 由宿主配置维护。
 

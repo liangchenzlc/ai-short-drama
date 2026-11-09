@@ -3,7 +3,10 @@ import { App } from "antd";
 
 import { buildNodeGenerationContext, hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
-import { buildEmotionImageArtifacts, emotionGenerationSize, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan } from "@/lib/canvas/canvas-emotion";
+import { emotionGenerationSize, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan } from "@/lib/canvas/canvas-emotion";
+import { prepareEmotionGenerationSource } from "@/lib/canvas/canvas-generation-task-sync";
+import { canvasGenerationNodeChanged } from "@/lib/canvas/canvas-storage-revision";
+import { assertUserScope, captureUserScope, isUserScopeAbandonedError, userScopeMatches } from "@/lib/user-scope-guard";
 import {
     buildAudioGenerationMetadata,
     buildGenerationConfig,
@@ -31,7 +34,8 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime, type SkillRuntimeMetadata } from "@/services/skill-runtime";
 import type { GenerationTask } from "@/services/api/task-center";
-import { resolveImageUrl } from "@/services/image-storage";
+import { canvasNodeHasDeliveredTaskResult } from "@/services/host-generation-admission";
+import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { resolveModelRequestConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasNodeTypeId } from "@/types/canvas";
@@ -74,6 +78,7 @@ export function useCanvasGenerationRetry({
 
     return useCallback(
         async (node: CanvasNodeData) => {
+            const expectedScope = captureUserScope();
             if (isDepthCaptureResultNode(node)) {
                 message.warning("深度动作捕捉节点必须使用本地深度任务重试");
                 return;
@@ -108,12 +113,15 @@ export function useCanvasGenerationRetry({
                 return;
             }
 
-            const retryPromptSource = sourceNode.metadata?.composerContent || sourceNode.metadata?.prompt || node.metadata?.prompt || "";
-            const retryContextPrompt = retryMode === "image" && sourceNode.metadata?.portraitTexture ? buildPortraitTexturePrompt(retryPromptSource, sourceNode.metadata.portraitTexture) : retryPromptSource;
+            const isEmotionRetry = Boolean(node.metadata?.emotionEdit);
+            const retryPromptSource = isEmotionRetry
+                ? node.metadata?.composerContent ?? node.metadata?.prompt ?? ""
+                : sourceNode.metadata?.composerContent || sourceNode.metadata?.prompt || node.metadata?.prompt || "";
+            const retryContextPrompt = !isEmotionRetry && retryMode === "image" && sourceNode.metadata?.portraitTexture ? buildPortraitTexturePrompt(retryPromptSource, sourceNode.metadata.portraitTexture) : retryPromptSource;
             let rawContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>> | null;
             try {
                 const promptOnly = retryMode === "video";
-                if (useStoredSource) rawContext = null;
+                if (useStoredSource || isEmotionRetry) rawContext = null;
                 else {
                     const baseContext = buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, retryContextPrompt, assets, promptOnly);
                     rawContext = await hydrateNodeGenerationContext(baseContext, projectId, retryMode, !promptOnly);
@@ -130,17 +138,19 @@ export function useCanvasGenerationRetry({
                 skillFiles: node.metadata?.skillFiles || [],
             };
             let context = rawContext;
-            if (rawContext) {
+            let emotionPrompt = retryPromptSource;
+            if (rawContext || isEmotionRetry) {
                 try {
-                    const skillExecution = await skillRuntime.prepare({ profile: "canvas", prompt: rawContext.prompt, skills: addedSkills });
-                    context = { ...rawContext, prompt: skillExecution.prompt };
+                    const skillExecution = await skillRuntime.prepare({ profile: "canvas", prompt: rawContext?.prompt ?? retryPromptSource, skills: addedSkills });
+                    if (rawContext) context = { ...rawContext, prompt: skillExecution.prompt };
+                    else emotionPrompt = skillExecution.prompt;
                     skillMetadata = skillExecution.metadata;
                 } catch (error) {
                     message.error(error instanceof Error ? error.message : "技能上下文加载失败");
                     return;
                 }
             }
-            const prompt = (context?.prompt || savedImageMetadata?.prompt || "").trim();
+            const prompt = (context?.prompt || (isEmotionRetry ? emotionPrompt : savedImageMetadata?.prompt) || "").trim();
             if (!prompt) {
                 message.warning("找不到提示词，无法重试");
                 return;
@@ -159,7 +169,6 @@ export function useCanvasGenerationRetry({
                     return;
                 }
             }
-            const isEmotionRetry = Boolean(node.metadata?.emotionEdit);
             if (isEmotionRetry && resolveModelRequestConfig(generationConfig, generationConfig.model).interfaceType !== "openai-image") {
                 message.error("表情编辑需要支持蒙版的 OpenAI Images 渠道，当前渠道已拒绝整图重绘");
                 return;
@@ -204,6 +213,7 @@ export function useCanvasGenerationRetry({
                       }
                     : undefined;
 
+            if (!userScopeMatches(expectedScope)) return;
             setRunningNodeId(node.id);
             const controller = startGenerationRequest(node.id, sourceNode.id, node.id);
             let submittedInput: CanvasGenerationFailureInput = { ...context, prompt: mediaPrompt };
@@ -218,6 +228,7 @@ export function useCanvasGenerationRetry({
                 const retryContext = node.metadata?.taskId && !shouldBlockAutomaticRetry(originalError, node.metadata?.taskStage)
                     ? await createGenerationRetryContext(node.metadata.taskId, node.metadata.attemptGroupId)
                     : { clientOperationId: crypto.randomUUID() };
+                assertUserScope(expectedScope);
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, generationErrorCode: undefined, resourceReloadAvailable: undefined, failedPromptFingerprint: undefined, failedInputFingerprint: undefined } } : item)));
                 await runCanvasGenerationTaskToConsumer(
                     { ...input, ...retryContext },
@@ -308,22 +319,27 @@ export function useCanvasGenerationRetry({
                 const emotionEdit = node.metadata?.emotionEdit;
                 if (emotionEdit) {
                     const emotionSource = nodesRef.current.find((item) => item.id === emotionEdit.sourceNodeId);
-                    if (!emotionSource?.metadata?.content) throw new Error("情绪编辑源图片已删除，无法重试");
-                    const sourceDataUrl = await resolveImageUrl(emotionSource.metadata.storageKey, emotionSource.metadata.content, { cacheMiss: true });
-                    if (!sourceDataUrl) throw new Error("无法读取情绪编辑源图片");
-                    const artifacts = await buildEmotionImageArtifacts(sourceDataUrl, emotionEdit.faceBox, emotionSource.metadata.naturalWidth || 0, emotionSource.metadata.naturalHeight || 0);
+                    if (!emotionSource) throw new Error("情绪编辑源节点已删除，无法重新生成");
+                    const sourceResourceId = resourceIdFromStorageKey(emotionEdit.sourceStorageKey);
+                    if (!sourceResourceId || !/^\d+$/.test(sourceResourceId)) throw new Error("情绪编辑原图尚未永久保存，无法重试");
+                    const artifacts = await prepareEmotionGenerationSource({ content: resourceFileUrl(sourceResourceId), storageKey: emotionEdit.sourceStorageKey, faceBox: emotionEdit.faceBox, imageWidth: emotionEdit.sourceWidth || 0, imageHeight: emotionEdit.sourceHeight || 0, canvasId: projectId, expectedScope, signal: controller.signal });
+                    assertUserScope(expectedScope);
+                    const currentNode = nodesRef.current.find((item) => item.id === node.id);
+                    if (!currentNode || canvasGenerationNodeChanged(node, node, currentNode) || !nodesRef.current.some((item) => item.id === emotionSource.id)) {
+                        message.warning("表情编辑节点或输入已变化，本次重试未提交");
+                        return;
+                    }
                     const emotionConfig = { ...generationConfig, size: emotionGenerationSize(artifacts.editRegion), quality: !generationConfig.quality || generationConfig.quality === "auto" ? "high" : generationConfig.quality };
                     const imageProfile = modelCapabilityConfigFor(emotionConfig, emotionConfig.model).image!;
                     const editPlan = resolveEmotionEditPlan(imageProfile.references.maskSupported);
-                    const sourceReference = sourceNodeReferenceImages(emotionSource)[0];
-                    if (!sourceReference) throw new Error("情绪编辑源图片不可用");
+                    const sourceReference = { id: emotionSource.id, name: `reference-${emotionSource.id}.png`, type: "image/png", dataUrl: "", storageKey: artifacts.sourceStorageKey };
                     const editReference = { id: `${emotionSource.id}-${emotionEdit.presetId}-edit-region`, name: "emotion-edit-region.png", type: "image/png", dataUrl: artifacts.sourceDataUrl };
                     const characterReference = { id: `${emotionSource.id}-${emotionEdit.presetId}-character`, name: `${emotionEdit.characterName}-face.jpg`, type: "image/jpeg", dataUrl: artifacts.characterDataUrl };
-                    const nextEmotionEdit = { ...emotionEdit, editRegion: artifacts.editRegion, sourceWidth: artifacts.imageWidth, sourceHeight: artifacts.imageHeight, providerSize: emotionConfig.size, editMode: editPlan.mode };
+                    const nextEmotionEdit = { ...emotionEdit, sourceStorageKey: artifacts.sourceStorageKey, editRegion: artifacts.editRegion, sourceWidth: artifacts.imageWidth, sourceHeight: artifacts.imageHeight, providerSize: emotionConfig.size, editMode: editPlan.mode };
                     const providerPrompt = normalizeEmotionPromptForProvider(mediaPrompt);
                     const mask = emotionProviderMask(editPlan, { id: `${emotionSource.id}-emotion-mask`, name: "emotion-mask.png", type: "image/png", dataUrl: artifacts.maskDataUrl });
                     if (editPlan.notice) message.info(editPlan.notice);
-                    const generationMetadata = { ...buildImageGenerationMetadata("edit", emotionConfig, 1, [sourceReference]), size: `${artifacts.imageWidth}x${artifacts.imageHeight}` };
+                    const generationMetadata = { ...buildImageGenerationMetadata("edit", emotionConfig, 1, [sourceReference]), references: [artifacts.sourceStorageKey], size: `${artifacts.imageWidth}x${artifacts.imageHeight}` };
                     setNodes((current) =>
                         current.map((item) =>
                             item.id === node.id
@@ -343,7 +359,7 @@ export function useCanvasGenerationRetry({
                         referenceImages: [editReference, characterReference],
                         mask,
                         signal: controller.signal,
-                        metadata: { retry: true, sourceNodeId: emotionSource.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: nextEmotionEdit, ...styleMetadata, ...skillMetadata },
+                        metadata: { retry: true, sourceNodeId: emotionSource.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: nextEmotionEdit, emotionPromptDraft: node.metadata?.composerContent ?? providerPrompt, ...styleMetadata, ...skillMetadata },
                     });
                     return;
                 }
@@ -377,13 +393,13 @@ export function useCanvasGenerationRetry({
                     },
                 });
             } catch (error) {
-                if (isGenerationCanceled(error)) return;
+                if (isGenerationCanceled(error) || isUserScopeAbandonedError(error)) return;
                 const failure = canvasGenerationFailureMetadata(error, submittedInput);
                 message.error(failure.errorDetails);
-                setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, ...failure } } : item)));
+                setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: canvasNodeHasDeliveredTaskResult(item) ? "success" : NODE_STATUS_ERROR, ...failure, ...(item.metadata?.emotionEdit && item.metadata.resourceReloadAvailable ? { errorDetails: item.metadata.errorDetails } : {}) } } : item)));
             } finally {
                 finishGenerationRequest(node.id, controller);
-                setRunningNodeId(null);
+                if (userScopeMatches(expectedScope)) setRunningNodeId(null);
             }
         },
         [addedSkills, applyGenerationTaskResult, assets, bindGenerationTask, connectionsRef, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, projectId, setNodes, setRunningNodeId, startGenerationRequest],

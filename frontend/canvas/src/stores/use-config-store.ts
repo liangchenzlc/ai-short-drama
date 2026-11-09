@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { defaultProtocolForCapability, defaultProtocolForModel, modelProtocolCapability, normalizeModelProtocol, usesOpenAICompatibleProtocolDefault, type ModelProtocol } from "@/lib/model-protocols";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
+import type { CanvasWheelBehavior } from "@/lib/canvas/canvas-wheel";
 import { workflowFieldRole, workflowFieldSafeToOverride, workflowVideoFieldsFromJson, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { useUserStore } from "@/stores/use-user-store";
 import type { CapabilitySpec } from "@/services/api/logical-models";
@@ -382,6 +383,12 @@ export type ModelChannel = {
     }>;
 };
 
+export type CanvasCreationPreferences = {
+    image?: { model?: string; ratio?: string; quality?: string; count?: string; transparentBackground?: string };
+    video?: { model?: string; ratio?: string; seconds?: string; videoQuality?: string; generateAudio?: string; watermark?: string; arkPrivateAssetUpload?: string };
+    customPresets?: Array<{ id: string; name: string; prompt: string; modes: Array<"text" | "image" | "video" | "audio"> }>;
+};
+
 export type AiConfig = {
     /** 宿主目录保留失效的显式选择，等待用户重新选择。 */
     hostModelDirectory?: boolean;
@@ -422,6 +429,9 @@ export type AiConfig = {
     transparentBackground: string;
     count: string;
     canvasImageCount: string;
+    wheelBehavior: CanvasWheelBehavior;
+    autoDownloadGeneratedMedia: "true" | "false";
+    creation: CanvasCreationPreferences;
 };
 
 export const CONFIG_STORE_KEY = "open_ai_canvas:ai_config_store";
@@ -467,6 +477,9 @@ export const defaultConfig: AiConfig = {
     transparentBackground: "false",
     count: "1",
     canvasImageCount: "1",
+    wheelBehavior: "auto",
+    autoDownloadGeneratedMedia: "false",
+    creation: {},
 };
 
 type ConfigStore = {
@@ -751,6 +764,8 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload || "true",
             transparentBackground: config.transparentBackground === "true" ? "true" : "false",
             canvasImageCount: config.canvasImageCount || defaultConfig.canvasImageCount,
+            wheelBehavior: config.wheelBehavior === "zoom" || config.wheelBehavior === "pan" ? config.wheelBehavior : "auto" as const,
+            autoDownloadGeneratedMedia: config.autoDownloadGeneratedMedia === "true" ? "true" as const : "false" as const,
             imageModels,
             videoModels,
             textModels,

@@ -558,7 +558,7 @@ def check_stage(
             assert own_task.get("providerRequestId") == call.provider_task_id
             task_result = json.loads(own_task["resultJson"])
             assert task_result["mode"] == kind
-            result_output = task_result["images"][0] if kind == "image" else task_result["video"]
+            result_output = task_result[f"{kind}s"][0]
             assert result_output["storageKey"] == target["metadata"]["storageKey"]
             assert result_output["url"] == result.content_json["content"]
             assert own_task["outputs"] == [

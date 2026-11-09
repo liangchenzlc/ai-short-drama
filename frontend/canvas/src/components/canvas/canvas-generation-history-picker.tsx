@@ -180,8 +180,9 @@ function HistoryVideoPreview({ task }: { task: GenerationTask }) {
 export function generationHistoryVideoStorageKey(task: GenerationTask) {
     if (generationTaskMode(task) !== "video") return "";
     try {
-        const result = JSON.parse(task.resultJson || "{}") as { video?: { storageKey?: string; url?: string; dataUrl?: string } };
-        const id = resourceIdFromStorageKey(result.video?.storageKey) || ownedResourceIdFromMediaRef(result.video?.storageKey, result.video?.url || result.video?.dataUrl || task.previewUrl);
+        const result = JSON.parse(task.resultJson || "{}") as { videos?: Array<{ storageKey?: string; url?: string; dataUrl?: string }> };
+        const video = result.videos?.[0];
+        const id = resourceIdFromStorageKey(video?.storageKey) || ownedResourceIdFromMediaRef(video?.storageKey, video?.url || video?.dataUrl || task.previewUrl);
         return id ? resourceStorageKey(id) : "";
     } catch { return ""; }
 }
@@ -245,8 +246,8 @@ function isImagePreviewSrc(value: string) {
 function previewPosterFromResult(task: GenerationTask) {
     if (!task.resultJson) return "";
     try {
-        const result = JSON.parse(task.resultJson) as { video?: { previewUrl?: string; posterUrl?: string } };
-        return result.video?.previewUrl || result.video?.posterUrl || "";
+        const result = JSON.parse(task.resultJson) as { videos?: Array<{ previewUrl?: string; posterUrl?: string }> };
+        return result.videos?.[0]?.previewUrl || result.videos?.[0]?.posterUrl || "";
     } catch {
         return "";
     }
@@ -255,10 +256,10 @@ function previewPosterFromResult(task: GenerationTask) {
 function previewFromResult(task: GenerationTask) {
     if (!task.resultJson) return "";
     try {
-        const result = JSON.parse(task.resultJson) as { images?: Array<{ dataUrl?: string; url?: string }>; video?: { previewUrl?: string; dataUrl?: string; url?: string }; audio?: { dataUrl?: string; url?: string } };
+        const result = JSON.parse(task.resultJson) as { images?: Array<{ dataUrl?: string; url?: string }>; videos?: Array<{ previewUrl?: string; dataUrl?: string; url?: string }>; audio?: { dataUrl?: string; url?: string } };
         const mode = generationTaskMode(task);
         if (mode === "image") return result.images?.[0]?.dataUrl || result.images?.[0]?.url || "";
-        if (mode === "video") return result.video?.previewUrl || "";
+        if (mode === "video") return result.videos?.[0]?.previewUrl || "";
         return "";
     } catch {
         return "";

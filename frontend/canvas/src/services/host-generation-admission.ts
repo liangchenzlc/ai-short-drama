@@ -132,6 +132,22 @@ export function canvasTaskCanUpdateNode(
     return !node.metadata?.taskClientOperationId || !task.clientOperationId || node.metadata.taskClientOperationId === task.clientOperationId;
 }
 
+export function canvasNodeHasDeliveredTaskResult(node: { id: string; metadata?: { content?: string; taskId?: string; generationEffectKeys?: string[] } }, taskId = node.metadata?.taskId) {
+    return Boolean(taskId && node.metadata?.content && node.metadata.generationEffectKeys?.some((key) => key.startsWith(`attach-node:${taskId}:${node.id}:`)));
+}
+
+export function canvasNodeDisplaysTaskOutput(node: { id: string; metadata?: { content?: string; taskId?: string; assetId?: string; generationEffectKeys?: string[] } } | undefined, task: { id: string; outputs?: Array<{ outputIndex: number; materializedAssetId?: string }> }) {
+    if (!node?.metadata?.content || node.metadata.taskId !== task.id) return false;
+    return Boolean(task.outputs?.some((output) => output.materializedAssetId && output.materializedAssetId === node.metadata?.assetId && node.metadata?.generationEffectKeys?.includes(`attach-node:${task.id}:${node.id}:${output.outputIndex}`)));
+}
+
+export function canvasRetrievedTaskTarget<T extends { id: string; metadata?: { taskId?: string } }>(nodes: readonly T[], taskId: string, nodeId: string) {
+    const node = nodeId ? nodes.find((item) => item.id === nodeId) : nodes.find((item) => item.metadata?.taskId === taskId);
+    if (!node) return { status: nodeId ? "deleted" as const : "unknown" as const };
+    if (node.metadata?.taskId !== taskId) return { status: "replaced" as const };
+    return { status: "current" as const, node };
+}
+
 export function canvasGenerationOperationBase(operationId: string, metadata?: Record<string, unknown>) {
     const index = metadata?.batchIndex;
     const count = metadata?.batchCount;

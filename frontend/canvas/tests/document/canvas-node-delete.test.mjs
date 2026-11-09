@@ -9,9 +9,10 @@ const parsed = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.
 const source = parsed.statements.find(statement => statement.name?.text === "useCanvasNodeOperations").getText(parsed).replace(/^export /, "");
 const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 
-function setup({ fail = false, nodes = [{ id: "video", metadata: { status: "loading", taskId: "9007199254740993" } }] } = {}) {
+function setup({ fail = false, nodes = [{ id: "video", metadata: { status: "loading", taskId: "9007199254740993" } }], connections = [] } = {}) {
     const events = [], dialogs = [], listeners = [];
     const nodesRef = { current: nodes };
+    const connectionsRef = { current: connections };
     let epoch = 1;
     const context = vm.createContext({
         App: { useApp: () => ({ message: { warning: value => events.push(["warning", value]) }, modal: { confirm: options => { dialogs.push(options); return { destroy() { options.afterClose?.(); } }; } } }) },
@@ -29,15 +30,40 @@ function setup({ fail = false, nodes = [{ id: "video", metadata: { status: "load
         removeCanvasNodes: (current, ids) => ({ nodes: current.filter(node => !ids.has(node.id)), removedIds: ids }),
         applyCanvasConnectionPromptSync: (_before, _edges, next) => next,
         cancelGenerationTask: async id => { events.push(["cancel", id]); if (fail) throw new Error("cancel failed"); },
+        CanvasNodeType: { Drawing: "drawing" },
+        isFrameNode: () => false, getFrameChildIds: () => [],
+        isolateCopiedNodeMetadata: node => ({ ...node.metadata }),
+        isolateCopiedDirectorScenes: copies => ({ nodes: copies, scenes: [] }),
+        nextCopiedNodeTitle: title => `${title} 副本`,
+        useCanvasStore: { getState: () => ({ projects: [{ id: "canvas", directorScenes: [] }], updateProject() {} }) },
+        canOpenCanvasNodePromptPanel: () => false,
+        nanoid: () => "new-edge",
+        structuredClone,
     });
     vm.runInContext(code, context);
     const operations = context.useCanvasNodeOperations({
-        projectId: "canvas", defaultDrawingEngine: "tldraw", nodesRef, connectionsRef: { current: [] }, selectedNodeIdsRef: { current: new Set() },
+        projectId: "canvas", defaultDrawingEngine: "tldraw", nodesRef, connectionsRef, selectedNodeIdsRef: { current: new Set() },
         setNodes: next => { nodesRef.current = next; }, setConnections() {}, setSelectedNodeIds() {}, setSelectedConnectionId() {}, setContextMenu() {}, setDialogNodeId() {},
         onNodesDeleted: () => events.push(["deleted"]),
     });
-    return { operations, nodesRef, events, dialogs, changeScope: () => { epoch++; listeners.forEach(fn => fn()); } };
+    return { operations, nodesRef, connectionsRef, events, dialogs, changeScope: () => { epoch++; listeners.forEach(fn => fn()); } };
 }
+
+test("按住 Alt 拖拽复制时复用粘贴语义，保留来自未复制节点的参考连线", () => {
+    const nodes = [
+        { id: "reference", type: "image", title: "参考图", position: { x: 0, y: 0 }, width: 100, height: 100, metadata: {} },
+        { id: "video", type: "video", title: "镜头", position: { x: 200, y: 20 }, width: 200, height: 100, metadata: {} },
+    ];
+    const h = setup({ nodes, connections: [{ id: "ref-video", fromNodeId: "reference", toNodeId: "video" }] });
+    assert.equal(typeof h.operations.duplicateNodesByDelta, "function");
+    h.operations.duplicateNodesByDelta(["video"], { x: 80, y: 40 });
+    const copy = h.nodesRef.current.find(item => item.id !== "reference" && item.id !== "video");
+    assert.ok(copy);
+    assert.equal(copy.position.x, 280);
+    assert.equal(copy.position.y, 60);
+    assert.equal(h.connectionsRef.current.some(edge => edge.fromNodeId === "reference" && edge.toNodeId === copy.id), true);
+    assert.deepEqual(h.nodesRef.current.find(item => item.id === "video").position, { x: 200, y: 20 });
+});
 
 test("生成中删除先确认，确认后发起取消再删除；重复点击不增加确认框", async () => {
     const h = setup();

@@ -71,7 +71,7 @@ function localResultJson(node: CanvasProject["nodes"][number], mode: ReturnType<
         return JSON.stringify({ mode, images: [{ dataUrl: content, url: content, storageKey, width: node.metadata?.naturalWidth || node.width, height: node.metadata?.naturalHeight || node.height, bytes, mimeType: node.metadata?.mimeType || "image/png" }] });
     }
     if (mode === "video") {
-        return JSON.stringify({ mode, video: { dataUrl: content, url: content, storageKey, previewUrl: node.metadata?.previewContent || node.metadata?.videoPreview?.content, width: node.metadata?.naturalWidth || node.width, height: node.metadata?.naturalHeight || node.height, durationMs: node.metadata?.durationMs, bytes, mimeType: node.metadata?.mimeType || "video/mp4" } });
+        return JSON.stringify({ mode, videos: [{ outputIndex: 0, dataUrl: content, url: content, storageKey, previewUrl: node.metadata?.previewContent || node.metadata?.videoPreview?.content, width: node.metadata?.naturalWidth || node.width, height: node.metadata?.naturalHeight || node.height, durationMs: node.metadata?.durationMs, bytes, mimeType: node.metadata?.mimeType || "video/mp4" }] });
     }
     return JSON.stringify({ mode, audio: { dataUrl: content, url: content, storageKey, durationMs: node.metadata?.durationMs, bytes, mimeType: node.metadata?.mimeType || "audio/mpeg", format: node.metadata?.audioFormat } });
 }

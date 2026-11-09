@@ -13,11 +13,11 @@ const helperUrl = new URL("../../src/lib/canvas/canvas-wheel.ts", import.meta.ur
 const helper = existsSync(helperUrl) ? readFileSync(helperUrl, "utf8").replace(/export /g, "") : "";
 const code = ts.transpileModule(`${helper}\nconst ${wheel};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 
-function setup() {
+function setup(wheelBehavior = "auto") {
     let now = 1000;
     const viewportRef = { current: { x: 0, y: 0, k: 1 } };
     const context = vm.createContext({
-        Element: class {}, useCallback: fn => fn, viewportRef,
+        Element: class {}, useCallback: fn => fn, viewportRef, wheelBehavior,
         wheelGestureRef: { current: null }, interactingRef: { current: false }, containerRef: { current: null }, containerRectRef: { current: { left: 0, top: 0 } },
         CANVAS_WHEEL_IGNORE_SELECTOR: "", WHEEL_ZOOM_DELTA: 72, TRACKPAD_PINCH_ZOOM_DELTA: 24,
         performance: { now: () => now }, wheelDeltaToPixels: (delta, mode) => delta * (mode === 1 ? 16 : mode === 2 ? 800 : 1),
@@ -50,4 +50,21 @@ test("触控板连续事件保持平移，手势结束与修饰键变化立即�
     assert.equal(h.viewportRef.current.k, k);
     h.wheel(10, { ctrlKey: true });
     assert.ok(h.viewportRef.current.k < k);
+});
+
+test("固定滚轮模式仍保留捏合缩放和横向、Shift 平移", () => {
+    const pan = setup("pan");
+    pan.wheel(120);
+    assert.equal(pan.viewportRef.current.k, 1);
+    assert.equal(pan.viewportRef.current.y, -120);
+    pan.wheel(10, { ctrlKey: true });
+    assert.ok(pan.viewportRef.current.k < 1, "Ctrl 捏合必须始终缩放");
+
+    const zoom = setup("zoom");
+    zoom.wheel(6);
+    assert.ok(zoom.viewportRef.current.k < 1);
+    const scale = zoom.viewportRef.current.k;
+    zoom.wheel(50, { shiftKey: true });
+    zoom.wheel(0, { deltaX: 30 });
+    assert.equal(zoom.viewportRef.current.k, scale, "Shift 与横向手势必须平移");
 });

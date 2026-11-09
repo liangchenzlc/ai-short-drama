@@ -311,11 +311,38 @@ def test_model_test_four_capabilities_use_real_broker_and_author_private_downloa
             "text": {},
             "image": {"count": "1", "size": "1:1"},
             "video": {"size": "16:9", "videoSeconds": "5", "vquality": "720"},
-            "audio": {"audioVoice": "alloy", "audioFormat": "mp3", "audioSpeed": "1"},
+            "audio": {"audioVoice": "nova", "audioFormat": "mp3", "audioSpeed": "1.25"},
         }[kind],
         "textOptions": {"stream": False, "thinking": False},
         "clientOperationId": uuid4().hex,
     }
+    saved_model_id = None
+    if kind == "audio":
+        saved = owner.post(
+            "/api/v1/ai-model-configs",
+            headers={"Idempotency-Key": uuid4().hex},
+            json={
+                "service_type": "audio",
+                "name": "Voice preview fixture",
+                "provider": "fixture",
+                "model_key": model,
+                "base_url": runtime.url + "/v1",
+                "apikey": API_KEY,
+                "headers": [{"name": HEADER_NAME, "value": HEADER_VALUE}],
+                "runtime_profile": {"version": 1, "api_format": "openai", "protocol": protocol},
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        saved_model_id = saved.json()["id"]
+        body["channel"].update(
+            id=f"host-{saved_model_id}",
+            baseUrl=f"/api/v1/canvas-runtime/ai/models/{saved_model_id}",
+            apiKey="",
+            credentialRef=f"host:{saved_model_id}",
+            hasApiKey=True,
+            scope="system",
+            headers=[{"name": HEADER_NAME, "value": ""}],
+        )
     accepted = owner.post(TESTS, json=body, headers={"Idempotency-Key": body["clientOperationId"]})
     assert accepted.status_code == 202, accepted.text
     identifier = accepted.json()["id"]
@@ -388,4 +415,10 @@ def test_model_test_four_capabilities_use_real_broker_and_author_private_downloa
             if kind == "video":
                 assert (item["width"], item["height"], item["durationMs"]) == (160, 90, 1000)
                 assert sum(call["path"] == "/movie.mp4" for call in runtime.calls) == 1
-    assert owner.get("/api/v1/ai-model-configs").json()["items"] == []
+    if kind == "audio":
+        assert item["storageKey"].startswith("resource:")
+        assert runtime.calls[0]["body"]["voice"] == "nova"
+        assert runtime.calls[0]["body"]["speed"] == 1.25
+    assert [item["id"] for item in owner.get("/api/v1/ai-model-configs").json()["items"]] == (
+        [saved_model_id] if saved_model_id else []
+    )

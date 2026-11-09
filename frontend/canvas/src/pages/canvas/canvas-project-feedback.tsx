@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { CheckCircle2, CloudUpload, LoaderCircle, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { GenerationTask } from "@/services/api/task-center";
 import type { MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
@@ -18,7 +19,7 @@ export type CanvasUploadStatus = {
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
-export function CanvasUploadStatusToast({ status, theme }: { status: CanvasUploadStatus; theme: CanvasTheme }) {
+export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = false, hideProgress = false }: { status: CanvasUploadStatus; theme: CanvasTheme; children?: ReactNode; wrapDetail?: boolean; hideProgress?: boolean }) {
     const accent = status.error ? theme.accent.danger : status.done ? "#22c55e" : theme.node.activeStroke;
     return (
         <motion.div
@@ -27,7 +28,8 @@ export function CanvasUploadStatusToast({ status, theme }: { status: CanvasUploa
             initial={{ opacity: 0, x: 22, scale: 0.94 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             transition={aceternityMotion.spring.panel}
-            className="pointer-events-none absolute right-4 top-20 z-[var(--z-panel-floating)] w-[var(--panel-width-compact)] overflow-hidden rounded-[var(--panel-radius-wide-tight)] border px-4 py-4 backdrop-blur-2xl"
+            className={`${children ? "pointer-events-auto" : "pointer-events-none"} absolute right-4 top-20 z-[var(--z-panel-floating)] w-[var(--panel-width-compact)] overflow-hidden rounded-[var(--panel-radius-wide-tight)] border px-4 py-4 backdrop-blur-2xl`}
+            onPointerDown={(event) => event.stopPropagation()}
             style={{
                 background: theme.spatial.elevated,
                 borderColor: status.error ? `${theme.accent.danger}66` : status.done ? "rgba(34,197,94,.4)" : theme.spatial.glowStrong,
@@ -47,15 +49,15 @@ export function CanvasUploadStatusToast({ status, theme }: { status: CanvasUploa
                 </motion.span>
                 <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{status.title}</span>
-                    <span className="mt-1 block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                    <span className={`mt-1 block text-[var(--fs-label)] ${wrapDetail ? "break-words" : "truncate"}`} style={{ color: theme.node.muted }}>
                         {status.detail}
                     </span>
                 </span>
-                <span className="shrink-0 rounded-full border px-2 py-1 text-[var(--fs-tiny)] font-semibold tabular-nums" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border, color: theme.node.muted }}>
+                {!hideProgress ? <span className="shrink-0 rounded-full border px-2 py-1 text-[var(--fs-tiny)] font-semibold tabular-nums" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border, color: theme.node.muted }}>
                     {status.step}/{status.total}
-                </span>
+                </span> : null}
             </div>
-            <div className="mt-4 flex items-center gap-1.5">
+            {!hideProgress ? <div className="mt-4 flex items-center gap-1.5">
                 {Array.from({ length: status.total }, (_, index) => (
                     <motion.span
                         key={index}
@@ -64,8 +66,9 @@ export function CanvasUploadStatusToast({ status, theme }: { status: CanvasUploa
                         style={{ background: index < status.step ? accent : theme.toolbar.itemHover, transformOrigin: "left" }}
                     />
                 ))}
-            </div>
-            <span className="sr-only">处理步骤 {status.step}/{status.total}</span>
+            </div> : null}
+            {!hideProgress ? <span className="sr-only">处理步骤 {status.step}/{status.total}</span> : null}
+            {children}
         </motion.div>
     );
 }

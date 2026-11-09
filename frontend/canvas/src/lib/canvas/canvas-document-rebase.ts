@@ -160,6 +160,11 @@ export function settleInFlightGenerationOverlay(input: {
         const taskId = nodeTaskId(localNode);
         if (!remoteNode || !taskId || nodeTaskId(remoteNode) !== taskId) return localNode;
         if (!isInFlightGenerationOverlay(localNode) || !remoteHasBoundGenerationResult(remoteNode)) return localNode;
+        if (remoteNode.metadata?.emotionEdit) {
+            const base = baseById.get(localNode.id);
+            const inputs = ["prompt", "composerContent", "references", "emotionEdit", "taskClientOperationId"] as const;
+            if (inputs.some((key) => Object.hasOwn(localNode.metadata || {}, key) && !equal(localNode.metadata?.[key], base?.metadata?.[key]) && !equal(localNode.metadata?.[key], remoteNode.metadata?.[key]))) return localNode;
+        }
         if (hasTrueGenerationContentConflict(baseById.get(localNode.id), localNode, remoteNode)) return localNode;
         const metadata: CanvasNodeData["metadata"] = { ...(localNode.metadata || {}) };
         const remoteMeta = remoteNode.metadata || {};

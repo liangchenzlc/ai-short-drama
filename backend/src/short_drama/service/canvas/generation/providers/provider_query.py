@@ -21,13 +21,14 @@ from short_drama.ai.adapters.results import poll_endpoint
 from short_drama.ai.gateway.canvas_credentials import decode_canvas_credentials
 from short_drama.core.config import Settings
 from short_drama.core.crypto import KeyCipher
-from short_drama.core.exceptions import BusinessError, WorkflowError
+from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost
 from short_drama.domain import AIGenerationRecord, AsyncTask, CanvasTaskBinding
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.canvas.generation.generation import CanvasGenerationService
 from short_drama.service.generations.results.archive import GenerationArchive
 from short_drama.storage.minio import MinioStorage
+from short_drama.storage.models import ObjectLocation
 
 log = logging.getLogger(__name__)
 
@@ -237,8 +238,14 @@ class CanvasProviderQueryService(BaseService):
     def _observation(self, claim: QueryClaim, result: GenerationResult) -> list[dict]:
         if result.provider_task_id and result.provider_task_id != claim.record.provider_task_id:
             raise GenerationError("provider_task_identity_changed")
+        if claim.manifest and result.status == "succeeded":
+            explicit = ["output_index" in output for output in result.outputs]
+            known_indices = sorted(item["output_index"] for item in claim.manifest)
+            if not all(explicit) and (len(result.outputs) != 1 or known_indices != [1]):
+                raise GenerationError("provider_output_identity_unknown")
+        asset_ids = {item["output_index"]: item["asset_id"] for item in claim.manifest}
         manifest = (
-            self.archive.prepare(claim.task, claim.record, result.outputs)
+            self.archive.prepare(claim.task, claim.record, result.outputs, asset_ids=asset_ids)
             if result.status == "succeeded"
             else []
         )
@@ -254,21 +261,98 @@ class CanvasProviderQueryService(BaseService):
             if result.status == "succeeded":
                 if not manifest:
                     raise GenerationError("missing_output")
+                manifest = merge_provider_outputs(data.get("media_manifest", []), manifest)
                 data.update(
                     media_manifest=manifest,
-                    expected_count=record.request_data.get("parameters", {}).get("count", 1),
+                    expected_count=max(
+                        data.get("expected_count", 0),
+                        record.request_data.get("parameters", {}).get("count", 1),
+                        len(manifest),
+                    ),
                     archive_started_at=now.isoformat(),
                 )
                 record.status = "succeeded"
                 record.error = None
                 record.finished_at = now
-            elif result.status == "failed":
+            elif result.status == "failed" and record.status != "succeeded":
                 record.status = "failed"
                 record.finished_at = now
                 record.error = {"code": "provider_failed", "message": "供应商原视频任务失败"}
             record.response_data = data
             record.updated_at = now
         return manifest
+
+    def _poll(self, claim: QueryClaim) -> GenerationResult:
+        anonymous = (
+            claim.record.config_snapshot.get("credential_identity")
+            == hashlib.sha256(b"").hexdigest()
+        )
+        if not claim.record.credential_cipher and not anonymous:
+            raise WorkflowError(
+                "canvas_provider_query_credentials_expired", "原任务凭据已不可用，不能安全查询", 409
+            )
+        key = self.settings.encryption_key
+        credential = (
+            KeyCipher(key.get_secret_value() if key else None).decrypt(
+                claim.record.credential_cipher
+            )
+            if claim.record.credential_cipher
+            else ""
+        )
+        credential = decode_canvas_credentials(
+            claim.record.config_snapshot, claim.record.request_data, credential
+        )
+        snapshot = {
+            **claim.record.config_snapshot,
+            "budget_seconds": min(60, claim.record.config_snapshot.get("budget_seconds", 60)),
+        }
+        return self.gateway.poll(
+            snapshot, claim.record.provider_task_id, credential, claim.record.adapter
+        )
+
+    def _stage_observed(self, claim: QueryClaim, result: GenerationResult, manifest: list[dict]):
+        entries = {item["output_index"]: item for item in manifest}
+        pending = [
+            (output, entries[output.get("output_index", index)])
+            for index, output in enumerate(result.outputs, 1)
+            if not (
+                entries[output.get("output_index", index)].get("saved")
+                or entries[output.get("output_index", index)].get("ignored")
+            )
+        ]
+        self.archive.stage_inline(
+            claim.task,
+            claim.record,
+            [output for output, _entry in pending],
+            [entry for _output, entry in pending],
+            lambda: self._renew(claim),
+        )
+
+    def _refresh(self, claim: QueryClaim) -> tuple[list[dict], str]:
+        result = self._poll(claim)
+        manifest = self._observation(claim, result)
+        status = {"submitted": "processing", "failed": "failed", "succeeded": "succeeded"}[
+            result.status
+        ]
+        if manifest:
+            self._stage_observed(claim, result, manifest)
+        return manifest, status
+
+    def _missing_staged_output(self, manifest: list[dict]) -> bool:
+        buckets = {
+            self.settings.minio_image_bucket,
+            self.settings.minio_video_bucket,
+            self.settings.minio_audio_bucket,
+        }
+        for item in manifest:
+            if item.get("saved") or item.get("ignored") or not item.get("locator"):
+                continue
+            location = ObjectLocation.parse(item["locator"], buckets)
+            try:
+                self.archive.storage.stat(location.bucket, location.object_name)
+            except NotFound:
+                return True
+        return False
 
     def _save(self, claim: QueryClaim, manifest: list[dict], deadline: float) -> bool:
         def ownership(session: Session, task_id: int, version: int, token: str) -> AsyncTask:
@@ -349,42 +433,26 @@ class CanvasProviderQueryService(BaseService):
                     raise LeaseLost()
                 manifest = claim.manifest
                 if not manifest:
-                    key = self.settings.encryption_key
-                    credential = (
-                        KeyCipher(key.get_secret_value() if key else None).decrypt(
-                            claim.record.credential_cipher
-                        )
-                        if claim.record.credential_cipher
-                        else ""
-                    )
-                    credential = decode_canvas_credentials(
-                        claim.record.config_snapshot, claim.record.request_data, credential
-                    )
-                    snapshot = {
-                        **claim.record.config_snapshot,
-                        "budget_seconds": min(
-                            60, claim.record.config_snapshot.get("budget_seconds", 60)
-                        ),
-                    }
-                    result = self.gateway.poll(
-                        snapshot, claim.record.provider_task_id, credential, claim.record.adapter
-                    )
-                    manifest = self._observation(claim, result)
-                    status = {
-                        "submitted": "processing",
-                        "failed": "failed",
-                        "succeeded": "succeeded",
-                    }[result.status]
-                    if manifest:
-                        self.archive.stage_inline(
-                            claim.task,
-                            claim.record,
-                            result.outputs,
-                            manifest,
-                            lambda: self._renew(claim),
-                        )
+                    manifest, status = self._refresh(claim)
                 if manifest:
-                    recovered = self._save(claim, manifest, deadline)
+                    try:
+                        recovered = self._save(claim, manifest, deadline)
+                    except (GenerationError, NotFound) as error:
+                        expired = isinstance(error, GenerationError) and error.http_status in {
+                            403,
+                            404,
+                            410,
+                        }
+                        missing = isinstance(error, NotFound) and self._missing_staged_output(
+                            manifest
+                        )
+                        if not claim.manifest or not (expired or missing):
+                            raise
+                        if not self._renew(claim):
+                            raise LeaseLost() from None
+                        manifest, status = self._refresh(claim)
+                        if manifest:
+                            recovered = self._save(claim, manifest, deadline)
         except LeaseLost:
             raise WorkflowError(
                 "canvas_provider_query_changed", "原任务或权限已改变，请重新打开画布查看", 409
@@ -419,3 +487,22 @@ class CanvasProviderQueryService(BaseService):
             "providerStatus": status,
             "recovered": recovered,
         }
+
+
+def merge_provider_outputs(existing: list[dict], refreshed: list[dict]) -> list[dict]:
+    outputs = {item["output_index"]: deepcopy(item) for item in existing}
+    for item in refreshed:
+        index = item["output_index"]
+        previous = outputs.get(index)
+        if previous is None:
+            outputs[index] = item
+        elif not previous.get("saved") and not previous.get("ignored"):
+            if item.get("source_cipher") or item.get("inline_cipher") or item.get("locator"):
+                previous.pop("save_error", None)
+                if item.get("source_cipher"):
+                    previous.pop("inline_cipher", None)
+                    previous.pop("locator", None)
+                else:
+                    previous.pop("source_cipher", None)
+                outputs[index] = {**previous, **item}
+    return [outputs[index] for index in sorted(outputs)]

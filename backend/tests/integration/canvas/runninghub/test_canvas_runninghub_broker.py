@@ -247,7 +247,7 @@ def test_runninghub_real_delivery_preserves_each_protocol_and_original_identity(
         return
     assert completed["status"] == "succeeded" and completed["resultState"] == "READY"
     result = json.loads(completed["resultJson"])
-    media = result["images"][0] if mode == "image" else result[mode]
+    media = result["audio"] if mode == "audio" else result[f"{mode}s"][0]
     assert media["storageKey"].startswith("resource:")
     assert client.get(media["url"]).content == media_bytes
     assert client.get(path).json()["source_document"]["nodes"] == before

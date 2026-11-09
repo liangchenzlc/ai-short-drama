@@ -1,17 +1,20 @@
 import type { Dispatch, SetStateAction } from "react";
+import { canonicalize } from "json-canonicalize";
 
-import { parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
-import { buildGenerationTaskNodeResult, defaultGenerationResultMediaIO } from "@/lib/canvas/canvas-generation-task-sync";
+import { canvasGenerationNodeChanged, parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
+import { mergeCanvasRefreshPatch } from "@/lib/canvas/canvas-patch-merge";
+import { buildGenerationTaskNodeResult, defaultGenerationResultMediaIO, generationTaskInput } from "@/lib/canvas/canvas-generation-task-sync";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { assertUserScope, captureUserScope, isUserScopeAbandonedError, UserScopeAbandonedError, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
 import { bindCanvasTaskOutput, type CanvasTaskBindReceipt } from "@/services/api/operations";
+import { ApiError } from "@/services/api/request";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
-import { canvasGenerationOperationBase, canvasTaskAdmissionIdentity, canvasTaskCanUpdateNode, isCanvasEditorToolInput, isCanvasEditorToolTask, type CanvasTaskAdmissionInput } from "@/services/host-generation-admission";
+import { canvasGenerationOperationBase, canvasNodeHasDeliveredTaskResult, canvasTaskAdmissionIdentity, canvasTaskCanUpdateNode, isCanvasEditorToolInput, isCanvasEditorToolTask, type CanvasTaskAdmissionInput } from "@/services/host-generation-admission";
 import { CanvasBackendSubmitPausedError, CanvasStaleScopeError, isCanvasRevisionConflict } from "@/services/canvas-revision-conflict";
 import { generationEffectApplied } from "@/services/generation-consumer-dedupe";
 import { attachNodeEffectKey } from "@/services/generation-task-materializer";
-import { persistCanvasDocument, withCanvasGenerationBinding } from "@/services/local-workspace-repository";
+import { persistCanvasDocument, readLocalCanvasProjectFromBackend, withCanvasGenerationBinding } from "@/services/local-workspace-repository";
 import { attachGenerationTaskNode, ensureCanvasNodeAsset, hydrateBackendGeneratedOutputs } from "@/services/project-asset-sync";
 import { uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -187,11 +190,14 @@ export type BindBackendCanvasGenerationRuntime = {
     hydrateOutputs?: typeof hydrateBackendGeneratedOutputs;
     persistDocument?: PersistCanvasDocumentWithScope;
     bindOutput?: typeof bindCanvasTaskOutput;
+    readCanvas?: typeof readLocalCanvasProjectFromBackend;
     adoptConfirmedProjection?: AdoptServerConfirmedProjection;
     captureScope?: () => CapturedUserScope;
     liveScope?: () => CapturedUserScope;
     consumeEmotionResult?: typeof consumeCanvasEmotionGenerationResult;
 };
+
+export type CanvasGenerationBindingStatus = NonNullable<CanvasTaskBindReceipt["bindingStatus"]> | "unavailable";
 
 export async function bindBackendCanvasGenerationResult(input: {
     canvasId: string;
@@ -202,23 +208,37 @@ export async function bindBackendCanvasGenerationResult(input: {
     isCurrent: () => boolean;
     nodesRef: { current: CanvasNodeData[] };
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
+    onBindingStatus?: (status: CanvasGenerationBindingStatus) => void;
+    verifyExisting?: boolean;
     runtime?: BindBackendCanvasGenerationRuntime;
 }) {
     if (isCanvasEditorToolTask(input.task)) throw new Error("编辑器工具结果不能绑定为节点作品");
-    if (input.task.status !== "succeeded") throw new Error("只有成功的任务才能绑定到画布");
+    const target = input.nodesRef.current.find((node) => node.id === input.nodeId);
+    const isEmotion = generationTaskInput(input.task)?.metadata?.edit === "emotion";
+    let kind = target && ["image", "video", "audio"].includes(target.type) ? target.type : undefined;
+    if (isEmotion) kind = "image";
+    const selected = input.task.outputs?.find((output) => output.materializedAssetId && (input.outputIndex === undefined || output.outputIndex === input.outputIndex) && (!kind || output.mediaType === kind));
+    if (kind && input.task.outputs?.length && !selected) {
+        input.onBindingStatus?.("unavailable");
+        return;
+    }
+    const outputIndex = input.outputIndex ?? selected?.outputIndex ?? 0;
+    if (input.task.status !== "succeeded" && !input.task.outputs?.some((output) => output.outputIndex === outputIndex && output.materializedAssetId)) {
+        throw new Error("任务输出尚未交付到画布");
+    }
     const runtime = input.runtime ?? {};
     const liveScope = runtime.liveScope ?? captureUserScope;
     const capturedScope = (runtime.captureScope ?? captureUserScope)();
     const capturedCanvasId = input.canvasId;
-    const outputIndex = input.outputIndex ?? input.task.outputs?.[0]?.outputIndex ?? 0;
     const hydrateOutputs = runtime.hydrateOutputs ?? hydrateBackendGeneratedOutputs;
     const bindOutput = runtime.bindOutput ?? bindCanvasTaskOutput;
 
     assertBindDispatchScope(capturedScope, liveScope);
-    if (input.nodesRef.current.find((node) => node.id === input.nodeId)?.metadata?.emotionEdit) {
-        await (runtime.consumeEmotionResult ?? consumeCanvasEmotionGenerationResult)({ ...input, outputIndex, expectedScope: capturedScope });
+    if (isEmotion) {
+        const confirmed = await (runtime.consumeEmotionResult ?? consumeCanvasEmotionGenerationResult)({ ...input, outputIndex, expectedScope: capturedScope });
         assertBindDispatchScope(capturedScope, liveScope);
-        return;
+        input.onBindingStatus?.(confirmed ? "bound" : "replaced");
+        return confirmed;
     }
     await hydrateOutputs(input.task, input.signal, {
         writeAsset: (asset) => {
@@ -235,6 +255,14 @@ export async function bindBackendCanvasGenerationResult(input: {
         });
         const adoptConfirmedProjection: AdoptServerConfirmedProjection = runtime.adoptConfirmedProjection ?? ((project) => transaction.adoptProjection(project));
         const live = useCanvasStore.getState().projects.find((project) => project.id === capturedCanvasId);
+        const node = live?.nodes.find((item) => item.id === input.nodeId);
+        if (input.task.outputs?.length && node && canvasNodeHasDeliveredTaskResult(node, input.task.id)) {
+            const sameOutput = node.metadata?.assetId === selected?.materializedAssetId && node.metadata?.generationEffectKeys?.includes(attachNodeEffectKey(input.task.id, input.nodeId, outputIndex));
+            if (!sameOutput || !input.verifyExisting) {
+                input.onBindingStatus?.(sameOutput ? "bound" : "replaced");
+                return;
+            }
+        }
         if (live) {
             try {
                 await persistDocument(capturedCanvasId, { nodes: live.nodes, connections: live.connections }, capturedScope);
@@ -252,18 +280,30 @@ export async function bindBackendCanvasGenerationResult(input: {
         }
         assertBindDispatchScope(capturedScope, liveScope);
 
-        const response = await bindOutput({
-            operationId: attachNodeEffectKey(input.task.id, input.nodeId, outputIndex),
-            canvasId: capturedCanvasId,
-            taskId: input.task.id,
-            nodeId: input.nodeId,
-            outputIndex,
-            signal: input.signal,
-            expectedScope: capturedScope,
-    });
+        let response: Awaited<ReturnType<typeof bindCanvasTaskOutput>>;
+        try {
+            response = await bindOutput({
+                operationId: attachNodeEffectKey(input.task.id, input.nodeId, outputIndex),
+                canvasId: capturedCanvasId,
+                taskId: input.task.id,
+                nodeId: input.nodeId,
+                outputIndex,
+                signal: input.signal,
+                expectedScope: capturedScope,
+            });
+        } catch (error) {
+            if (!(error instanceof ApiError && error.reason === "node_output_mismatch")) throw error;
+            const latest = await (runtime.readCanvas ?? readLocalCanvasProjectFromBackend)(capturedCanvasId, capturedScope);
+            assertBindDispatchScope(capturedScope, liveScope);
+            const confirmedNode = latest.nodes.find((item) => item.id === input.nodeId);
+            if (!confirmedNode || !canvasNodeHasDeliveredTaskResult(confirmedNode, input.task.id)) throw error;
+            input.onBindingStatus?.("replaced");
+            return adoptConfirmedProjection(latest, capturedScope.userScope, capturedScope);
+        }
     assertBindDispatchScope(capturedScope, liveScope);
 
     const receipt = response.result ?? {};
+    if (receipt.bindingStatus) input.onBindingStatus?.(receipt.bindingStatus);
     if (receipt.bindingStatus === "deleted" && !receipt.canvas) return;
     const canonical = canonicalCanvasFromReceipt(capturedCanvasId, receipt);
     return adoptConfirmedProjection(canonical, capturedScope.userScope, capturedScope);
@@ -296,39 +336,50 @@ export type CanvasEmotionGenerationRuntime = {
 };
 
 export async function consumeCanvasEmotionGenerationResult(input: CanvasEmotionGenerationInput, runtime: CanvasEmotionGenerationRuntime = {}) {
+    const taskInput = generationTaskInput(input.task);
+    const taskEmotion = taskInput?.metadata?.emotion;
+    const taskPrompt = taskInput?.prompt ?? input.task.prompt;
     const assertCurrent = () => {
         throwIfAborted(input.signal);
         assertUserScope(input.expectedScope);
         const node = input.nodesRef.current.find((item) => item.id === input.nodeId);
-        if (!node?.metadata?.emotionEdit || node.metadata.taskId !== input.task.id || !canvasTaskCanUpdateNode(node, input.task)) {
+        if (!node?.metadata?.emotionEdit || node.metadata.taskId !== input.task.id || node.metadata.fileUpload === "uploading" || !canvasTaskCanUpdateNode(node, input.task)) {
             throw new Error("表情编辑节点已删除或已切换任务，未覆盖当前内容");
         }
+        if (canonicalize(node.metadata.emotionEdit) !== canonicalize(taskEmotion)) throw new Error("表情编辑参数已变化，未用旧结果覆盖当前内容");
+        if (node.metadata.prompt !== taskPrompt) throw new Error("表情编辑提示词已变化，未用旧结果覆盖当前内容");
+        if ((node.metadata.composerContent ?? node.metadata.prompt) !== taskInput?.metadata?.emotionPromptDraft) throw new Error("表情编辑草稿已变化，未用旧结果覆盖当前内容");
+        if (!taskEmotion?.sourceStorageKey || node.metadata.references?.length !== 1 || node.metadata.references[0] !== taskEmotion.sourceStorageKey) throw new Error("表情编辑参考图已变化，未用旧结果覆盖当前内容");
         return node;
     };
-    assertCurrent();
-    if (input.task.status !== "succeeded") throw new Error("只有成功的任务才能合成表情结果");
+    const currentNode = assertCurrent();
+    if (!input.task.outputs?.some((output) => output.outputIndex === input.outputIndex && output.mediaType === "image" && output.materializedAssetId)) {
+        throw new Error("表情编辑输出尚未交付");
+    }
     const effectKey = attachNodeEffectKey(input.task.id, input.nodeId, input.outputIndex);
+    if (canvasNodeHasDeliveredTaskResult(currentNode, input.task.id) && !generationEffectApplied(currentNode.metadata || {}, effectKey)) return;
+    const initialNodes = input.nodesRef.current;
+    const fingerprint = JSON.stringify([currentNode.metadata?.emotionEdit, currentNode.metadata?.references, currentNode.metadata?.prompt, currentNode.metadata?.composerContent, currentNode.metadata?.content, currentNode.metadata?.storageKey, currentNode.metadata?.assetId]);
+    const assertSameInput = () => {
+        const current = assertCurrent();
+        if (JSON.stringify([current.metadata?.emotionEdit, current.metadata?.references, current.metadata?.prompt, current.metadata?.composerContent, current.metadata?.content, current.metadata?.storageKey, current.metadata?.assetId]) !== fingerprint) {
+            throw new Error("表情编辑参数已变化，未用旧结果覆盖当前内容");
+        }
+        return current;
+    };
     let persisted: CanvasProject | undefined;
     await (runtime.attachResult ?? attachGenerationTaskNode)(input.task, input.nodeId, input.outputIndex, async ({ signal }) => {
-        const node = assertCurrent();
+        const node = assertSameInput();
         const syncProject = runtime.syncProject ?? (async (id, expected) => {
             const { syncLocalCanvasProjectToBackend } = await import("@/services/local-workspace-repository");
             await syncLocalCanvasProjectToBackend(id, expected);
         });
         if (generationEffectApplied(node.metadata || {}, effectKey) && node.metadata?.status === "success" && node.metadata.storageKey) {
             await syncProject(input.canvasId, input.expectedScope);
-            assertCurrent();
+            assertSameInput();
             persisted = useCanvasStore.getState().projects.find((project) => project.id === input.canvasId);
             return;
         }
-        const fingerprint = JSON.stringify([node.metadata?.emotionEdit, node.metadata?.references, node.metadata?.prompt]);
-        const assertSameInput = () => {
-            const current = assertCurrent();
-            if (JSON.stringify([current.metadata?.emotionEdit, current.metadata?.references, current.metadata?.prompt]) !== fingerprint) {
-                throw new Error("表情编辑参数已变化，未用旧结果覆盖当前内容");
-            }
-            return current;
-        };
         const updated = await (runtime.buildResult ?? buildGenerationTaskNodeResult)(node, input.task, input.nodesRef.current, {
             ...defaultGenerationResultMediaIO,
             uploadImage: (data) => {
@@ -336,7 +387,7 @@ export async function consumeCanvasEmotionGenerationResult(input: CanvasEmotionG
                 throwIfAborted(signal);
                 return uploadImage(data, undefined, input.expectedScope, input.canvasId, `image:${input.expectedScope.userScope}:emotion:${input.task.id}:${input.outputIndex}`);
             },
-        });
+        }, input.outputIndex);
         const current = assertSameInput();
         throwIfAborted(signal);
         const resultNode = { ...updated, title: current.title, position: current.position };
@@ -347,16 +398,22 @@ export async function consumeCanvasEmotionGenerationResult(input: CanvasEmotionG
         throwIfAborted(signal);
         if (!asset.confirmed) throw new Error("表情合成图片尚未永久保存，未标记生成完成");
         const previousNodes = input.nodesRef.current;
+        const taskMetadata = Object.fromEntries(Object.entries(latest.metadata || {}).filter(([key]) => key.startsWith("task")));
         const completedNode = {
             ...resultNode,
             title: latest.title,
             position: latest.position,
-            metadata: { ...resultNode.metadata, assetId: asset.assetId, generationEffectKeys: Array.from(new Set([...(resultNode.metadata?.generationEffectKeys || []), effectKey])) },
+            metadata: { ...resultNode.metadata, ...taskMetadata, assetId: asset.assetId, generationEffectKeys: Array.from(new Set([...(resultNode.metadata?.generationEffectKeys || []), effectKey])) },
         };
         persisted = await (runtime.persistEffect ?? persistCanvasGenerationEffect)({
             projectId: input.canvasId, effectKey, previousNodes, nodes: previousNodes.map((item) => item.id === input.nodeId ? completedNode : item), signal, expectedScope: input.expectedScope,
         });
         assertUserScope(input.expectedScope);
+        assertSameInput();
+        const confirmed = persisted.nodes.find((item) => item.id === input.nodeId);
+        if (confirmed?.metadata?.taskId !== input.task.id || confirmed.metadata.storageKey !== completedNode.metadata.storageKey || !generationEffectApplied(confirmed.metadata, effectKey)) {
+            throw new Error("表情合成结果尚未确认保存");
+        }
     }, input.signal);
     assertUserScope(input.expectedScope);
     throwIfAborted(input.signal);
@@ -365,10 +422,19 @@ export async function consumeCanvasEmotionGenerationResult(input: CanvasEmotionG
         persisted = await openLocalCanvasProjectFromBackend(input.canvasId, input.expectedScope) ?? undefined;
     }
     assertUserScope(input.expectedScope);
-    if (persisted && input.isCurrent()) {
-        input.nodesRef.current = persisted.nodes;
-        input.setNodes(persisted.nodes);
-    }
+    if (!input.isCurrent()) return;
+    const live = assertSameInput();
+    const node = persisted?.nodes.find((item) => item.id === input.nodeId);
+    if (node?.metadata?.taskId !== input.task.id || !node.metadata.storageKey || !generationEffectApplied(node.metadata, effectKey)) throw new Error("表情合成结果尚未确认保存");
+    const taskMetadata = Object.fromEntries(Object.entries(live.metadata || {}).filter(([key]) => key.startsWith("task")));
+    const baseline = initialNodes.map((item) => item.id === input.nodeId ? { ...item, metadata: { ...item.metadata, ...taskMetadata, status: live.metadata?.status } } : item);
+    const incoming = { ...persisted!, nodes: persisted!.nodes.map((item) => item.id === input.nodeId ? { ...item, metadata: { ...item.metadata, ...taskMetadata } } : item) };
+    const merged = mergeCanvasRefreshPatch({ ...persisted!, nodes: baseline }, incoming, input.nodesRef.current, persisted!.connections);
+    const current = merged.nodes.find((item) => item.id === input.nodeId);
+    if (current?.metadata?.taskId !== input.task.id || current.metadata.storageKey !== node.metadata.storageKey || !generationEffectApplied(current.metadata, effectKey)) throw new Error("表情合成结果尚未确认保存");
+    input.nodesRef.current = merged.nodes;
+    input.setNodes(merged.nodes);
+    return { outputIndex: input.outputIndex, storageKey: node.metadata.storageKey, mimeType: node.metadata.mimeType };
 }
 
 function assertBindDispatchScope(expected: CapturedUserScope, live: () => CapturedUserScope) {
@@ -696,12 +762,20 @@ function rebaseCommittedCanvasGenerationOntoLiveProject(scope: string, projectId
             projects: committedDocument.state.projects.map((project) => (project.id === projectId ? liveProject : project)),
         },
     };
-    return rebaseCanvasProjects({
+    const rebased = rebaseCanvasProjects({
         document: liveDocument,
         baseProjects: [liveBaseProject],
         localProjects: [committedProject],
         baseRevision,
     }).document.state.projects.find((project) => project.id === projectId);
+    if (!rebased) return undefined;
+    return { ...rebased, nodes: rebased.nodes.map((node) => {
+        const previous = liveBaseProject.nodes.find((item) => item.id === node.id);
+        const generated = committedProject.nodes.find((item) => item.id === node.id);
+        const current = liveProject.nodes.find((item) => item.id === node.id);
+        if (!previous || !generated || !current || !generated.metadata?.generationEffectKeys?.some((key) => !previous.metadata?.generationEffectKeys?.includes(key))) return node;
+        return canvasGenerationNodeChanged(previous, generated, current) ? current : node;
+    }) };
 }
 
 export async function persistCanvasGenerationEffect(input: CanvasGenerationEffectInput) {
@@ -785,11 +859,16 @@ export async function persistCanvasGenerationEffect(input: CanvasGenerationEffec
                 const persistedProject = rebaseCommittedCanvasGenerationOntoLiveProject(scope, input.projectId, finalDocument, memoryProject, baseRevision) ?? generationCommittedProject;
                 if (!persistedProject) throw new Error("画布项目不存在，无法确认生成副作用");
                 if (getActiveUserScope() === scope) {
-                    withCanvasStorePersistenceSuppressed(() => {
-                        useCanvasStore.setState((state) => ({
-                            projects: state.projects.map((project) => (project.id === input.projectId ? persistedProject : project)),
-                        }));
-                    });
+                    const update = () => useCanvasStore.setState((state) => ({
+                        projects: state.projects.map((project) => (project.id === input.projectId ? persistedProject : project)),
+                    }));
+                    const durableProject = finalDocument.state.projects.find((project) => project.id === input.projectId);
+                    if (JSON.stringify(persistedProject) === JSON.stringify(durableProject)) withCanvasStorePersistenceSuppressed(update);
+                    else {
+                        update();
+                        const corrected = await commitPendingCanvasStorePersistenceLocked(scope);
+                        if (corrected) latestDurable = corrected;
+                    }
                 }
                 return persistedProject;
             } catch (error) {

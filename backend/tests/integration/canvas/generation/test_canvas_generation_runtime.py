@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from short_drama.ai import GenerationError, GenerationResult
 from short_drama.core.exceptions import StorageUnavailable
+from short_drama.dao.canvas.resources.resource_deletion import CanvasResourceDeletionDAO
 from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
@@ -20,8 +21,11 @@ from short_drama.domain import (
     MediaAsset,
     MediaFile,
 )
+from short_drama.service.base import utcnow
 from short_drama.service.canvas.generation.tasks.task import CanvasTaskService
+from short_drama.service.canvas.generation.tasks.task_outputs import generated_asset_id
 from short_drama.service.generations.execution.execution import GenerationExecutionService
+from short_drama.utils.snowflake import next_id
 from tests.integration.canvas.document.test_canvas_workspace import actor
 from tests.integration.canvas.resources.test_canvas_resources import png
 from tests.integration.canvas.resources.test_canvas_resources import resource_app as resource_app
@@ -279,6 +283,94 @@ def bind(client, request, task):
     return response.json()
 
 
+def test_failed_partial_media_is_returned_and_bound_by_runtime_http(identity_app):
+    client, user, _, _, request = seed(identity_app, "canvas_partial_http", kind="image")
+    admitted = admit(client, request)
+    with identity_app[1]() as session:
+        session.info["actor"] = actor(int(user["id"]))
+        with session.begin():
+            task = session.get(AsyncTask, int(admitted["id"]))
+            record = session.scalar(
+                select(AIGenerationRecord).where(AIGenerationRecord.task_id == task.id)
+            )
+            now = utcnow()
+            task.status, task.finished_at = "failed", now
+            task.next_action = task.next_run_at = None
+            task.message_status = "idle"
+            task.error = {"code": "download_failed", "message": "另一个结果保存失败"}
+            record.status, record.finished_at = "succeeded", now
+            media_id, asset_id = next_id(), next_id()
+            session.add(
+                MediaFile(
+                    id=media_id,
+                    project_id=task.project_id,
+                    scope_user_id=None,
+                    created_by=task.initiated_by,
+                    updated_by=task.initiated_by,
+                    storage_locator=f"minio://fixture/{media_id}",
+                    format_code="image/png",
+                    byte_size=100,
+                    width=64,
+                    height=32,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            session.flush()
+            session.add(
+                MediaAsset(
+                    id=asset_id,
+                    record_id=record.id,
+                    output_index=2,
+                    media_id=media_id,
+                    media_type="image",
+                    name="已归档的第二张图",
+                    row_version=1,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            record.response_data = {
+                "expected_count": 2,
+                "media_manifest": [
+                    {"output_index": 1, "asset_id": str(next_id()), "media_type": "image"},
+                    {
+                        "output_index": 2,
+                        "asset_id": str(asset_id),
+                        "media_type": "image",
+                        "saved": True,
+                    },
+                ],
+            }
+    response = client.get(f"{TASKS}/{admitted['id']}")
+    assert response.status_code == 200, response.text
+    current = response.json()
+    assert current["status"] == "failed" and current["resultState"] == "READY"
+    assert current["outputs"] == [
+        {
+            "outputIndex": 1,
+            "mediaType": "image",
+            "materializedAssetId": generated_asset_id(admitted["id"], 1),
+        }
+    ]
+    assert json.loads(current["resultJson"])["images"][0]["outputIndex"] == 1
+    payload = {
+        "opId": "partial-http-bind",
+        "params": {
+            "canvasId": request["projectId"],
+            "taskId": admitted["id"],
+            "nodeId": request["input"]["metadata"]["nodeId"],
+            "outputIndex": 1,
+        },
+    }
+    response = client.post("/api/v1/canvas-runtime/ops/canvas.task.bind", json=payload)
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["taskId"] == admitted["id"] and result["outputIndex"] == 1
+    assert result["assetId"] == current["outputs"][0]["materializedAssetId"]
+    assert result["node"]["metadata"]["taskStatus"] == "failed"
+
+
 def test_text_worker_delivers_a_private_draft_before_the_source_bind(identity_app):
     client, user, project, path, request = seed(identity_app, "canvas_generation_text_worker")
     member, other = account(identity_app, "canvas_generation_text_reader")
@@ -502,3 +594,151 @@ def test_unknown_acceptance_is_not_resubmitted_or_admitted_as_a_new_task(identit
     assert replay.status_code == 200 and replay.json()["id"] == task["id"]
     assert gateway.calls == 1
     assert records(identity_app, user) == {"tasks": 1, "records": 1, "bindings": 1}
+
+
+def add_emotion_test_media(identity_app, user, project_id, *, kind="image", permanent=True):
+    identifier = next_id()
+    locator = f"minio://fixture/{identifier}" if permanent else f"https://example.test/{identifier}"
+    with identity_app[1]() as session:
+        session.info["actor"] = actor(int(user["id"]))
+        with session.begin():
+            session.add(
+                MediaFile(
+                    id=identifier,
+                    project_id=int(project_id),
+                    scope_user_id=None,
+                    created_by=int(user["id"]),
+                    updated_by=int(user["id"]),
+                    storage_locator=locator,
+                    format_code=f"{kind}/" + ("png" if kind == "image" else "mpeg"),
+                    byte_size=100,
+                    width=64 if kind == "image" else None,
+                    height=32 if kind == "image" else None,
+                    created_at=utcnow(),
+                    updated_at=utcnow(),
+                )
+            )
+    return f"resource:{identifier}"
+
+
+@pytest.mark.parametrize(
+    "emotion",
+    [
+        None,
+        {},
+        {"sourceStorageKey": None},
+        {"sourceStorageKey": ""},
+        {"sourceStorageKey": "image:local"},
+        {"sourceStorageKey": "resource:0"},
+        {"sourceStorageKey": "resource:abc"},
+    ],
+)
+def test_emotion_admission_rejects_missing_or_invalid_original(identity_app, emotion):
+    client, user, _, _, request = seed(identity_app, "emotion_invalid_source", kind="image")
+    request["input"]["metadata"].update(edit="emotion", emotion=emotion)
+    response = client.post(TASKS, json=request)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "canvas_reference_not_saved"
+    assert records(identity_app, user) == {"tasks": 0, "records": 0, "bindings": 0}
+
+
+def test_non_emotion_image_ignores_unrelated_emotion_metadata(identity_app):
+    client, _, _, _, request = seed(identity_app, "ordinary_image_metadata", kind="image")
+    request["input"]["metadata"].update(edit="mask", emotion={"sourceStorageKey": "image:local"})
+    response = client.post(TASKS, json=request)
+    assert response.status_code == 202, response.text
+
+
+@pytest.mark.parametrize("case", ["foreign", "other_project", "audio", "temporary"])
+def test_emotion_admission_rejects_unusable_original(identity_app, case):
+    client, user, project, _, request = seed(identity_app, "emotion_source_owner", kind="image")
+    source_user, source_project = user, project["id"]
+    if case == "foreign":
+        _, source_user, other, _, _ = seed(identity_app, "emotion_source_other", kind="image")
+        source_project = other["id"]
+    elif case == "other_project":
+        response = client.post(
+            "/api/v1/projects",
+            headers={"Idempotency-Key": "emotion-other-project-" + uuid4().hex},
+            json={"name": "另一个画布", "workspace_mode": "infinite_canvas"},
+        )
+        assert response.status_code == 201, response.text
+        source_project = response.json()["id"]
+    source = add_emotion_test_media(
+        identity_app,
+        source_user,
+        source_project,
+        kind="audio" if case == "audio" else "image",
+        permanent=case != "temporary",
+    )
+    request["input"]["metadata"].update(edit="emotion", emotion={"sourceStorageKey": source})
+    response = client.post(TASKS, json=request)
+    expected = {"foreign": 404, "other_project": 404, "audio": 400, "temporary": 422}
+    assert response.status_code == expected[case], response.text
+    assert records(identity_app, user) == {"tasks": 0, "records": 0, "bindings": 0}
+
+
+def test_emotion_original_respects_same_project_media_authorization(identity_app):
+    client, user, project, _, request = seed(identity_app, "emotion_scope_owner", kind="image")
+    _, other = account(identity_app, "emotion_scope_other")
+    source = add_emotion_test_media(identity_app, user, project["id"])
+    media_id = int(source.removeprefix("resource:"))
+    engine = identity_app[1].kw["bind"]
+    with engine.begin() as connection:
+        connection.execute(
+            MediaFile.__table__.update()
+            .where(MediaFile.id == media_id)
+            .values(created_by=int(other["id"]), published_at=None)
+        )
+    request["input"]["metadata"].update(edit="emotion", emotion={"sourceStorageKey": source})
+    denied = client.post(TASKS, json=request)
+    assert denied.status_code == 404, denied.text
+    assert records(identity_app, user) == {"tasks": 0, "records": 0, "bindings": 0}
+    with engine.begin() as connection:
+        connection.execute(
+            MediaFile.__table__.update()
+            .where(MediaFile.id == media_id)
+            .values(published_at=utcnow())
+        )
+    admitted = client.post(TASKS, json=request)
+    assert admitted.status_code == 202, admitted.text
+
+
+def test_emotion_original_is_frozen_and_retained_without_extra_provider_reference(identity_app):
+    client, user, project, path, request = seed(identity_app, "emotion_frozen_source", kind="image")
+    original, crop, face = [
+        add_emotion_test_media(identity_app, user, project["id"]) for _ in range(3)
+    ]
+    request["input"]["metadata"].update(edit="emotion", emotion={"sourceStorageKey": original})
+    request["input"]["referenceImages"] = [{"storageKey": crop}, {"storageKey": face}]
+    task = admit(client, request)
+    assert json.loads(task["inputJson"])["metadata"]["emotion"]["sourceStorageKey"] == original
+    with identity_app[1]() as session:
+        session.info["actor"] = actor(int(user["id"]))
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == int(task["id"]))
+        )
+        assert record.request_data["input"]["reference_media_ids"] == [
+            crop.removeprefix("resource:"),
+            face.removeprefix("resource:"),
+        ]
+        assert CanvasResourceDeletionDAO(session).referenced(
+            session.get(MediaFile, int(original.removeprefix("resource:")))
+        )
+    document = client.get(path + "/my-document").json()
+    document["source_document"]["nodes"][0]["metadata"]["content"] = "来源已更改"
+    saved = client.post(
+        path + "/commits",
+        headers={"Idempotency-Key": "emotion-original-edit-" + uuid4().hex},
+        json={
+            "expected_row_version": document["row_version"],
+            "source_document": document["source_document"],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    restored = client.get(f"{TASKS}/{task['id']}")
+    assert restored.status_code == 200, restored.text
+    assert (
+        json.loads(restored.json()["inputJson"])["metadata"]["emotion"]["sourceStorageKey"]
+        == original
+    )

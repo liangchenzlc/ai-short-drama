@@ -66,22 +66,24 @@ def test_generation_overlay_matches_source_and_keeps_unrelated_metadata():
 
 def test_media_delivery_keeps_source_stable_identity_and_library_payload():
     rows = []
+    output = (
+        SimpleNamespace(id=20, output_index=1, media_type="image", name="供应商文件名"),
+        SimpleNamespace(
+            id=12,
+            project_id=2,
+            created_by=1,
+            storage_locator="minio://fixture/image.png",
+            format_code="image/png",
+            byte_size=100,
+            width=64,
+            height=32,
+            duration_ms=None,
+        ),
+    )
     service = SimpleNamespace(
         tasks=SimpleNamespace(
-            output=lambda _record, _index: (
-                SimpleNamespace(media_type="image", name="供应商文件名"),
-                SimpleNamespace(
-                    id=12,
-                    project_id=2,
-                    created_by=1,
-                    storage_locator="minio://fixture/image.png",
-                    format_code="image/png",
-                    byte_size=100,
-                    width=64,
-                    height=32,
-                    duration_ms=None,
-                ),
-            )
+            output=lambda _record, _index: output,
+            outputs=lambda _record: [output],
         ),
         canvases=SimpleNamespace(
             actor_id=1,
@@ -101,8 +103,8 @@ def test_media_delivery_keeps_source_stable_identity_and_library_payload():
     kind, content, media_id = durable_output(
         service,
         SimpleNamespace(project_id=2, source_key="canvas-key"),
-        SimpleNamespace(id=17, service_type="image"),
-        SimpleNamespace(id=19, adapter="openai_images.v1"),
+        SimpleNamespace(id=17, service_type="image", status="succeeded"),
+        SimpleNamespace(id=19, adapter="openai_images.v1", response_data=None),
         0,
     )
     assert kind == "image" and media_id == 12

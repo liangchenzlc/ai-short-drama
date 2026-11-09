@@ -133,6 +133,17 @@ function deepEqual(left: unknown, right: unknown) {
     return JSON.stringify(left) === JSON.stringify(right);
 }
 
+export function canvasGenerationNodeChanged(previous: CanvasNodeData, generated: CanvasNodeData, live: CanvasNodeData) {
+    const fields = ["taskId", "taskClientOperationId", "prompt", "composerContent", "references", "emotionEdit", "content", "storageKey", "assetId"] as const;
+    return fields.some((field) => !deepEqual(previous.metadata?.[field], live.metadata?.[field]) && !deepEqual(generated.metadata?.[field], live.metadata?.[field]));
+}
+
+export function sameCanvasGenerationResult(left: CanvasNodeData, right: CanvasNodeData) {
+    if (left.metadata?.taskId !== right.metadata?.taskId) return false;
+    if (left.metadata?.storageKey || right.metadata?.storageKey) return Boolean(left.metadata?.storageKey && left.metadata.storageKey === right.metadata?.storageKey);
+    return Boolean(left.metadata?.content && left.metadata.content === right.metadata?.content);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -184,6 +195,23 @@ function mergeRecord(base: Record<string, unknown>, local: Record<string, unknow
         merged[key] = mergeValue(base[key], local[key], durable[key], key, onConflict);
     }
     return merged;
+}
+
+export function mergeCanvasGenerationAutosaveNodes(previous: CanvasNodeData[] | undefined, stored: CanvasNodeData[] | undefined, live: CanvasNodeData[]): CanvasNodeData[] {
+    if (!previous || !stored) return live;
+    const previousById = new Map(previous.map((node) => [node.id, node]));
+    const storedById = new Map(stored.map((node) => [node.id, node]));
+    return live.map((node): CanvasNodeData => {
+        const base = previousById.get(node.id);
+        const generated = storedById.get(node.id);
+        if (!base || !generated || !generated.metadata?.generationEffectKeys?.some((key) => key.startsWith("attach-node:") && !base.metadata?.generationEffectKeys?.includes(key))) return node;
+        if (canvasGenerationNodeChanged(base, generated, node)) return node;
+        const merged = mergeRecord(base, generated, node) as CanvasNodeData;
+        if (generated.metadata?.status === "success" && merged.metadata?.content === generated.metadata.content && (node.metadata?.taskStatus === "failed" || node.metadata?.taskStatus === "cancelled")) {
+            return { ...merged, metadata: { ...merged.metadata, status: "success" } };
+        }
+        return merged;
+    });
 }
 
 function concurrentConflictRecorder(conflicts: CanvasStorageConflict[], conflict: Omit<CanvasStorageConflict, "reason">) {

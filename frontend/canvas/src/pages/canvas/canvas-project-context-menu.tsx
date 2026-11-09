@@ -1,11 +1,19 @@
+import { useEffect, useMemo, useState } from "react";
+
 import { CanvasNodeContextMenu } from "@/components/canvas/canvas-context-menu";
+import { batchDownloadCanvasMediaNodes, buildBatchDownloadFilename, collectDownloadableMediaNodes, type CanvasBatchDownloadItem } from "@/lib/canvas/canvasBatchDownload";
+import { canvasThemes } from "@/lib/canvas-theme";
+import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeTypeId, type CanvasWorkspaceMode, type ContextMenuState, type Position } from "@/types/canvas";
+import { CanvasUploadStatusToast, type CanvasUploadStatus } from "./canvas-project-feedback";
 
 type CanvasAssetCategory = NonNullable<NonNullable<CanvasNodeData["metadata"]>["assetCategory"]>;
 
 type CanvasProjectContextMenuProps = {
     menu: ContextMenuState | null;
     node: CanvasNodeData | null;
+    nodes: CanvasNodeData[];
+    selectedNodeIds: Iterable<string>;
     workspaceMode: CanvasWorkspaceMode;
     canUndo: boolean;
     canRedo: boolean;
@@ -45,9 +53,54 @@ type CanvasProjectContextMenuProps = {
 };
 
 export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props }: CanvasProjectContextMenuProps) {
-    if (!menu) return null;
+    const theme = canvasThemes[useActiveTheme()];
+    const [downloadStatus, setDownloadStatus] = useState<{ status: CanvasUploadStatus; failedItems: CanvasBatchDownloadItem[]; busy: boolean } | null>(null);
+    const downloadableNodes = useMemo(
+        () => menu && props.selectedCount > 1 ? collectDownloadableMediaNodes(props.nodes, props.selectedNodeIds) : [],
+        [menu, props.nodes, props.selectedCount, props.selectedNodeIds],
+    );
+    useEffect(() => {
+        if (!downloadStatus?.status.done || downloadStatus.failedItems.length) return;
+        const timer = window.setTimeout(() => setDownloadStatus(null), downloadStatus.status.error ? 5000 : 3000);
+        return () => window.clearTimeout(timer);
+    }, [downloadStatus]);
+    const runBatchDownload = async (items: CanvasBatchDownloadItem[]) => {
+        setDownloadStatus({
+            status: { id: Date.now(), title: "批量下载", detail: "正在发起下载", step: 0, total: items.length },
+            failedItems: [], busy: true,
+        });
+        const { initiated, failed, cancelled, failedItems } = await batchDownloadCanvasMediaNodes(items);
+        setDownloadStatus({
+            status: {
+                id: Date.now(), title: failed ? "部分素材下载失败" : cancelled ? "部分素材未发起下载" : "批量下载",
+                detail: `已发起 ${initiated} 个素材下载${failed ? `，失败 ${failed} 个` : ""}${cancelled ? `，取消 ${cancelled} 个` : ""}`,
+                step: items.length, total: items.length, done: true, error: Boolean(failed || cancelled),
+            },
+            failedItems, busy: false,
+        });
+    };
+    const downloadFeedback = downloadStatus ? (
+        <CanvasUploadStatusToast status={downloadStatus.status} theme={theme} wrapDetail>
+            {downloadStatus.failedItems.length ? (
+                <div className="mt-3">
+                    <ul aria-label="下载失败的素材" className="thin-scrollbar max-h-40 space-y-1 overflow-y-auto text-xs" style={{ color: theme.node.muted }}>
+                        {downloadStatus.failedItems.map((item) => <li key={item.node.id} className="break-all">{item.fileName}</li>)}
+                    </ul>
+                    <div className="mt-3 flex gap-2">
+                        <button type="button" className="rounded-lg px-3 py-1.5 text-xs font-medium" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={() => void runBatchDownload(downloadStatus.failedItems)}>重试失败项</button>
+                        <button type="button" className="rounded-lg px-3 py-1.5 text-xs" style={{ color: theme.node.muted }} onClick={() => setDownloadStatus(null)}>关闭</button>
+                    </div>
+                </div>
+            ) : null}
+        </CanvasUploadStatusToast>
+    ) : null;
+    if (!menu) return downloadFeedback;
     const menuPosition = () => menu.type === "canvas" ? menu.position : screenToCanvas(menu.x, menu.y);
+    const downloadSelection = () => {
+        void runBatchDownload(downloadableNodes.map((item, index) => ({ node: item, fileName: buildBatchDownloadFilename(item, index, downloadableNodes.length) })));
+    };
     return (
+        <>
         <CanvasNodeContextMenu
             menu={menu}
             node={node}
@@ -56,6 +109,7 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             canRedo={props.canRedo}
             canPaste={props.canPaste}
             selectedCount={props.selectedCount}
+            downloadableSelectionCount={downloadableNodes.length}
             onClose={props.onClose}
             onAddNode={(type) => {
                 if (menu.type === "canvas") props.onAddNode(type, menu.position);
@@ -114,6 +168,9 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             onSpreadSelection={props.onSpreadSelection}
             onCopySelection={props.onCopySelection}
             onDeleteSelection={props.onDeleteSelection}
+            onBatchDownloadSelection={downloadStatus?.busy ? undefined : downloadSelection}
         />
+        {downloadFeedback}
+        </>
     );
 }

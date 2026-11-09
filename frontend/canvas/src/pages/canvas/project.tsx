@@ -59,7 +59,7 @@ import { CanvasBatchTableNodeContent } from "@/components/canvas/canvas-batch-ta
 import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardMinNodeHeight, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import { CanvasDirectorNodePanel } from "@/components/canvas/director/canvas-director-node-panel";
 import { useFocusMode } from "@/hooks/use-focus-mode";
-import { connectCanvasTextMention } from "@/lib/canvas/canvas-text-mention";
+import { connectAndAppendCanvasResourceMention, connectCanvasResourceMention } from "@/lib/canvas/canvas-text-mention";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
 import {
     applyCanvasConnectionPromptSync,
@@ -90,6 +90,7 @@ import { CanvasVersionPreview } from "./canvas-version-preview";
 import { CanvasTopBar } from "./canvas-project-top-bar";
 import { CanvasFocusModeBar } from "@/components/canvas/canvas-focus-mode-bar";
 import { CanvasProjectContextMenu } from "./canvas-project-context-menu";
+import { CanvasUploadStatusToast, type CanvasUploadStatus } from "./canvas-project-feedback";
 import { CanvasProjectEditorDialogs } from "./canvas-project-editor-dialogs";
 import { CanvasProjectSelectionToolbar } from "./canvas-project-selection-toolbar";
 import { CanvasProjectWorldLayers } from "./canvas-project-world-layers";
@@ -334,6 +335,8 @@ function InfiniteCanvasPage() {
     const [arkPrivateAssetUploadNodeId, setArkPrivateAssetUploadNodeId] = useState<string | null>(null);
     const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
     const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
+    const [pickConnectNodeId, setPickConnectNodeId] = useState<string | null>(null);
+    const [referenceError, setReferenceError] = useState<CanvasUploadStatus | null>(null);
     const [scriptScrollTopById, setScriptScrollTopById] = useState<Record<string, number>>({});
     const [titleEditing, setTitleEditing] = useState(false);
     const [titleDraft, setTitleDraft] = useState("");
@@ -910,6 +913,29 @@ function InfiniteCanvasPage() {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
     }, [dialogNodeId]);
 
+    useEffect(() => {
+        if (pickConnectNodeId && pickConnectNodeId !== dialogNodeId) setPickConnectNodeId(null);
+    }, [dialogNodeId, pickConnectNodeId]);
+
+    const reportReferenceError = useCallback((cause: unknown) => {
+        setReferenceError({ id: Date.now(), title: "素材引用失败", detail: cause instanceof Error ? cause.message : "无法引用该素材", step: 1, total: 1, error: true });
+    }, []);
+
+    useEffect(() => {
+        if (!referenceError) return;
+        const timer = window.setTimeout(() => setReferenceError(null), 5000);
+        return () => window.clearTimeout(timer);
+    }, [referenceError]);
+
+    useEffect(() => {
+        if (!pickConnectNodeId) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setPickConnectNodeId(null);
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        return () => window.removeEventListener("keydown", onKeyDown, true);
+    }, [pickConnectNodeId]);
+
     useLayoutEffect(() => {
         nodesRef.current = nodes;
         connectionsRef.current = connections;
@@ -1015,12 +1041,16 @@ function InfiniteCanvasPage() {
     });
 
     const {
+        autoDownloadErrors,
+        clearAutoDownloadErrors,
+        retryAutoDownload,
         applyGenerationTaskResult,
         bindGenerationTask,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,
         retrievingTaskId,
+        retrievalFeedback,
         runningNodeId,
         setRunningNodeId,
         setTaskDetail,
@@ -1087,6 +1117,7 @@ function InfiniteCanvasPage() {
         createAssetPayloadNodes,
         createImageAssetNode,
         fileDropActive,
+        uploadStatus,
         handleAssetsInsert,
         handleDrop,
         handleFileDragEnter,
@@ -1110,6 +1141,7 @@ function InfiniteCanvasPage() {
         uploadTimelineMedia,
     } = useCanvasUpload({
         canvasId: projectId,
+        readOnly,
         nodesRef,
         connectionsRef,
         selectedNodeIdsRef,
@@ -1338,6 +1370,7 @@ function InfiniteCanvasPage() {
         deleteWarning,
         dismissDeleteWarning,
         duplicateNode,
+        duplicateNodesByDelta,
         hasCopiedNodes,
         pasteCopiedNodes,
         restoreCopiedNodesFromText,
@@ -1516,8 +1549,26 @@ function InfiniteCanvasPage() {
     });
 
     const handleSelectedNodeClick = useCallback(
-        (node: CanvasNodeData) => {
+        (node: CanvasNodeData, event?: { altKey: boolean }) => {
             if (segmentRunningMode === "audio") return;
+            const targetId = pickConnectNodeId || (event?.altKey ? dialogNodeId : null);
+            const target = targetId ? nodesRef.current.find((item) => item.id === targetId) : undefined;
+            if (target && target.id !== node.id && (canOpenCanvasNodePromptPanel(target) || target.type === CanvasNodeType.Text || target.type === CanvasNodeType.Config)) {
+                try {
+                    const linked = connectAndAppendCanvasResourceMention(nodesRef.current, connectionsRef.current, target.id, node.id, nanoid());
+                    nodesRef.current = linked.nodes;
+                    connectionsRef.current = linked.connections;
+                    setNodes(linked.nodes);
+                    setConnections(linked.connections);
+                } catch (cause) {
+                    reportReferenceError(cause);
+                }
+                selectedNodeIdsRef.current = new Set([target.id]);
+                setSelectedNodeIds(new Set([target.id]));
+                setToolbarNodeId(null);
+                setDialogNodeId(target.id);
+                return;
+            }
             // Selection is transient, but the LibTV-style paint order survives
             // deselection so a clicked lower node stays above its neighbours.
             if (node.type !== CanvasNodeType.Frame) bringNodeToFront(node.id);
@@ -1557,7 +1608,7 @@ function InfiniteCanvasPage() {
                 });
             }
         },
-        [bringNodeToFront, nodesRef, segmentRunningMode],
+        [bringNodeToFront, connectionsRef, dialogNodeId, nodesRef, pickConnectNodeId, reportReferenceError, segmentRunningMode, selectedNodeIdsRef, setConnections, setNodes, setSelectedNodeIds],
     );
 
     const handleNodeBringToFront = useCallback(
@@ -1583,6 +1634,7 @@ function InfiniteCanvasPage() {
         onNodeInteractionStart: handleNodeInteractionStart,
         onNodeBringToFront: handleNodeBringToFront,
         onNodeClick: handleSelectedNodeClick,
+        onAltDragDuplicate: duplicateNodesByDelta,
         onNodeDragEnd: handleNodeDragEnd,
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
         onLinkedFolderDrop: archiveNodesToLinkedFolder,
@@ -1755,7 +1807,7 @@ function InfiniteCanvasPage() {
         dialogNodeId,
     });
     const renderedConnections = showConnections ? displayConnections : [];
-    useCanvasMentionNormalize(mentionReferencesByNodeId, setNodes);
+    useCanvasMentionNormalize(mentionReferencesByNodeId, setNodes, !readOnly);
     const dialogNodeCandidate = dialogNodeId ? nodeById.get(dialogNodeId) || null : null;
     const dialogNode = canOpenCanvasNodePromptPanel(dialogNodeCandidate) ? dialogNodeCandidate : null;
     // dragPreview is published on the same pointer-down frame as isNodeDragging.
@@ -1908,6 +1960,7 @@ function InfiniteCanvasPage() {
 
     useCanvasKeyboard({
         enabled: projectLoaded && !versions.preview && !directorNodeId,
+        readOnly,
         onToggleAssistant: focusMode ? undefined : toggleAssistant,
         nodesRef,
         selectedNodeIdsRef,
@@ -2133,8 +2186,11 @@ function InfiniteCanvasPage() {
                     generationMode={panelNode.metadata?.generationMode}
                     metadata={panelNode.metadata}
                     workspaceMode={workspaceMode}
+                    readOnly={readOnly}
                     onChange={(composerContent) => handleConfigNodeChange(panelNode.id, { composerContent })}
                     onMetadataChange={(patch) => handleConfigNodeChange(panelNode.id, patch)}
+                    pickConnectActive={pickConnectNodeId === panelNode.id}
+                    onTogglePickConnect={() => setPickConnectNodeId((current) => current === panelNode.id ? null : panelNode.id)}
                     onClose={() => setDialogNodeId(null)}
                 />
             ) : (
@@ -2144,23 +2200,25 @@ function InfiniteCanvasPage() {
                     isRunning={isCanvasNodeGenerating(panelNode, runningNodeId)}
                     mentionReferences={[
                         ...(mentionReferencesByNodeId.get(panelNode.id) || EMPTY_RESOURCE_REFERENCES),
-                        ...buildCanvasResourceReferences(nodesRef.current, connectionsRef.current).filter((reference) => reference.kind === "text" && reference.nodeId !== panelNode.id && !(mentionReferencesByNodeId.get(panelNode.id) || []).some((active) => active.nodeId === reference.nodeId)),
+                        ...buildCanvasResourceReferences(nodesRef.current, connectionsRef.current).filter((reference) => reference.kind !== "skill" && reference.nodeId !== panelNode.id && !(mentionReferencesByNodeId.get(panelNode.id) || []).some((active) => active.nodeId === reference.nodeId)),
                     ]}
                     onAddReference={(nodeId, reference) => {
                         if (reference.active || reference.assetId || reference.kind === "skill") return reference;
-                        if (reference.kind !== "text" || !reference.nodeId || reference.nodeId === nodeId) return undefined;
+                        if (!reference.nodeId || reference.nodeId === nodeId) return undefined;
                         try {
-                            const linked = connectCanvasTextMention(nodesRef.current, connectionsRef.current, nodeId, reference.nodeId, nanoid());
+                            const linked = connectCanvasResourceMention(nodesRef.current, connectionsRef.current, nodeId, reference.nodeId, nanoid());
                             nodesRef.current = linked.nodes;
                             connectionsRef.current = linked.connections;
                             setNodes(linked.nodes);
                             setConnections(linked.connections);
                             return linked.reference;
                         } catch (cause) {
-                            message.warning(cause instanceof Error ? cause.message : "文本引用失败");
+                            reportReferenceError(cause);
                             return undefined;
                         }
                     }}
+                    pickConnectActive={pickConnectNodeId === panelNode.id}
+                    onTogglePickConnect={() => setPickConnectNodeId((current) => current === panelNode.id ? null : panelNode.id)}
                     onPromptChange={handleNodePromptChange}
                     onConfigChange={handleConfigNodeChange}
                     onGenerate={handleGenerateNode}
@@ -2171,6 +2229,7 @@ function InfiniteCanvasPage() {
                     onClose={() => setDialogNodeId(null)}
                     onNodeMouseDown={handleNodeMouseDown}
                     workspaceMode={workspaceMode}
+                    readOnly={readOnly}
                     onImageSettingsOpenChange={(open) => {
                         setNodeImageSettingsOpen(open);
                         if (open) setToolbarNodeId(null);
@@ -2188,8 +2247,10 @@ function InfiniteCanvasPage() {
             handleReplaceNodeReference,
             handleReplaceNodeReferenceFiles,
             mentionReferencesByNodeId,
-            message,
+            pickConnectNodeId,
             projectId,
+            readOnly,
+            reportReferenceError,
             runningNodeId,
             skillMentionReferences,
             workspaceMode,
@@ -2258,6 +2319,8 @@ function InfiniteCanvasPage() {
                         pipeline={pipeline}
                         scale={viewport.k}
                         mentionReferences={mentionReferencesByNodeId.get(contentNode.id) || EMPTY_RESOURCE_REFERENCES}
+                        readOnly={readOnly}
+                        onImportDocument={() => handleUploadRequest(contentNode.id)}
                         onOpen={() => setScriptEditorNodeId(contentNode.id)}
                         onCreateImageNodes={() => createScriptImageNodes(contentNode.id)}
                         onCreateVideoNodes={() => createScriptVideoNodes(contentNode.id)}
@@ -2304,6 +2367,7 @@ function InfiniteCanvasPage() {
             return (
                 <CanvasConfigNodePanel
                     node={contentNode}
+                    readOnly={readOnly}
                     isRunning={isCanvasNodeGenerating(contentNode, runningNodeId)}
                     inputSummary={getInputSummary(configInputsById.get(contentNode.id) || [])}
                     onConfigChange={handleConfigNodeChange}
@@ -2339,6 +2403,7 @@ function InfiniteCanvasPage() {
             handleGenerateNode,
             handleRemoveNodeReference,
             handleNodeResize,
+            handleUploadRequest,
             handleUploadReferenceRequest,
             mentionReferencesByNodeId,
             mergeVideosByIds,
@@ -2348,6 +2413,7 @@ function InfiniteCanvasPage() {
             removeBatchReferenceColumn,
             removeBatchRow,
             removeScriptRow,
+            readOnly,
             retryFailedBatchItems,
             runningNodeId,
             stopRemainingBatchItems,
@@ -2588,9 +2654,9 @@ function InfiniteCanvasPage() {
                                     onCanvasDeselect={deselectCanvas}
                                     onContextMenu={handleCanvasContextMenu}
                                     onDrop={handleDrop}
-                                    onFileDragEnter={handleFileDragEnter}
-                                    onFileDragLeave={handleFileDragLeave}
-                                    onFileDragOver={handleFileDragOver}
+                                    onFileDragEnter={readOnly ? undefined : handleFileDragEnter}
+                                    onFileDragLeave={readOnly ? undefined : handleFileDragLeave}
+                                    onFileDragOver={readOnly ? undefined : handleFileDragOver}
                                 >
                                     <CanvasNodeActionContext.Provider value={canvasNodeActions}>
                                         <CanvasNodeGraphContext.Provider value={nodeGraphContext}>
@@ -2801,6 +2867,7 @@ function InfiniteCanvasPage() {
 
                         {emotionNode?.metadata?.content && !isCanvasNodeMoving ? (
                             <CanvasEmotionWorkspace
+                                projectId={projectId}
                                 node={emotionNode}
                                 viewport={viewport}
                                 containerRef={containerRef}
@@ -3005,6 +3072,8 @@ function InfiniteCanvasPage() {
                         <CanvasProjectContextMenu
                             menu={contextMenu}
                             node={contextMenuNode}
+                            nodes={nodes}
+                            selectedNodeIds={selectedNodeIds}
                             workspaceMode={workspaceMode}
                             canUndo={historyState.canUndo}
                             canRedo={historyState.canRedo}
@@ -3048,6 +3117,17 @@ function InfiniteCanvasPage() {
                             onCopySelection={copySelectedNodes}
                             onDeleteSelection={() => deleteNodes(selectedNodeIds)}
                         />
+                        {referenceError ? <CanvasUploadStatusToast status={referenceError} theme={theme} /> : null}
+                        {uploadStatus?.error ? <CanvasUploadStatusToast status={uploadStatus} theme={theme} wrapDetail /> : null}
+                        {autoDownloadErrors.length ? <CanvasUploadStatusToast status={{ id: 0, title: "自动下载失败", detail: "请逐项手动下载原文件", step: 1, total: 1, done: true, error: true }} theme={theme} wrapDetail hideProgress>
+                            <ul aria-label="自动下载失败项" className="thin-scrollbar mt-3 max-h-40 space-y-2 overflow-y-auto text-xs">
+                                {autoDownloadErrors.map((failure) => <li key={`${failure.taskId}:${failure.outputIndex ?? "unknown"}`} className="flex items-center justify-between gap-2">
+                                    <span className="min-w-0 break-all" style={{ color: theme.node.muted }}>任务 {failure.taskId}{failure.outputIndex === undefined ? "" : ` · 输出 ${failure.outputIndex + 1}`}{failure.message ? `：${failure.message}` : !failure.storageKey ? "：原始素材尚不可用" : ""}</span>
+                                    {failure.storageKey && failure.fileName ? <button type="button" className="shrink-0 rounded-lg px-2 py-1.5" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} aria-label={`手动下载任务 ${failure.taskId} 输出 ${(failure.outputIndex ?? 0) + 1}`} onClick={() => retryAutoDownload(failure)}>下载</button> : null}
+                                </li>)}
+                            </ul>
+                            <button type="button" className="mt-3 rounded-lg px-3 py-1.5 text-xs" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={clearAutoDownloadErrors}>关闭</button>
+                        </CanvasUploadStatusToast> : null}
 
                         <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav,.txt,.md,.markdown" multiple className="hidden" onChange={handleImageInputChange} />
                         <CanvasUploadModal open={uploadModalOpen} initialFiles={pendingUploadFiles} onClose={closeUploadModal} onUpload={handleUploadFiles} onImportUrl={handleImportUrl} />
@@ -3202,6 +3282,7 @@ function InfiniteCanvasPage() {
                             }}
                             script={{
                                 node: activeScriptNode,
+                                readOnly,
                                 onClose: () => setScriptEditorNodeId(null),
                                 onUpdateRows: (rows) => {
                                     if (activeScriptNode) replaceScriptRows(activeScriptNode.id, rows);
@@ -3266,6 +3347,7 @@ function InfiniteCanvasPage() {
                                 onCancelTask: cancelCanvasTask,
                                 onRetrieveTask: (task) => void retrieveTaskResult(task),
                                 retrievingTaskId,
+                                retrievalFeedback,
                                 superResolveNode,
                                 onCloseSuperResolve: () => setSuperResolveNodeId(null),
                                 onUseLocalUpscale: () => {

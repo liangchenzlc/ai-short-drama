@@ -4,7 +4,7 @@ import math
 import re
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_serializer, model_validator
 
 from short_drama.schemas.base import Identifier
 from short_drama.schemas.canvas.document.canvas import CanvasKey, SourceKey
@@ -212,6 +212,21 @@ class CanvasRuntimeTaskOutput(CanvasGenerationProtocol):
     materialized_asset_id: str | None = None
 
 
+class CanvasRuntimeTaskDelivery(CanvasGenerationProtocol):
+    output_index: int = Field(ge=0)
+    phase: Literal["download", "upload", "verify", "complete"]
+    downloaded_bytes: int = Field(ge=0)
+    uploaded_bytes: int = Field(ge=0)
+    total_bytes: int | None = Field(ge=0)
+
+    @model_serializer(mode="wrap")
+    def include_unknown_total(self, handler, info):
+        value = handler(self)
+        if self.total_bytes is None:
+            value["totalBytes" if info.by_alias else "total_bytes"] = None
+        return value
+
+
 class CanvasRuntimeTaskRead(CanvasGenerationProtocol):
     id: Identifier
     project_id: CanvasKey | None = None
@@ -231,6 +246,7 @@ class CanvasRuntimeTaskRead(CanvasGenerationProtocol):
     result_json: str | None = None
     result_state: Literal["NOT_AVAILABLE", "PENDING_MATERIALIZATION", "READY"]
     outputs: list[CanvasRuntimeTaskOutput] = Field(default_factory=list)
+    delivery: list[CanvasRuntimeTaskDelivery] = Field(default_factory=list)
     preview_url: str | None = None
     preview_kind: Literal["image", "video"] | None = None
     text_draft: str | None = None

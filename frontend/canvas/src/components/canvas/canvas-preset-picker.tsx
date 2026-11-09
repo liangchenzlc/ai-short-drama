@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { Input } from "antd";
+import { Input, Popconfirm } from "antd";
+import { nanoid } from "nanoid";
 import { AppPopover as Popover } from "@/components/ui/product/app-popover";
-import { LayoutTemplate, Search, WandSparkles } from "lucide-react";
+import { LayoutTemplate, Plus, Search, Trash2, WandSparkles } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { CANVAS_BUILTIN_PRESETS, type CanvasPromptPreset } from "@/lib/prompts";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { useConfigStore } from "@/stores/use-config-store";
+import { CanvasCreationFeedback } from "./canvasCreationFeedback";
 import type { CanvasGenerationMode } from "@/types/canvas";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 
@@ -17,6 +20,7 @@ export function CanvasPresetPicker({
     open,
     onOpenChange,
     onSelect,
+    currentPrompt = "",
     compact = false,
     dense = false,
     appearance = "default",
@@ -26,11 +30,13 @@ export function CanvasPresetPicker({
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
     onSelect: (preset: CanvasPromptPreset) => void;
+    currentPrompt?: string;
     compact?: boolean;
     dense?: boolean;
     appearance?: "default" | "quiet";
 }) {
     const theme = canvasThemes[useActiveTheme()];
+    const creation = useConfigStore((state) => state.config.creation);
     const [internalOpen, setInternalOpen] = useState(false);
     const [query, setQuery] = useState("");
     const actualOpen = open ?? internalOpen;
@@ -54,8 +60,25 @@ export function CanvasPresetPicker({
             ];
         });
         const normalized = query.trim().toLowerCase();
-        return [...CANVAS_BUILTIN_PRESETS.filter((preset) => preset.modes.includes(mode)), ...skills].filter((preset) => !normalized || `${preset.name} ${preset.description}`.toLowerCase().includes(normalized));
-    }, [mode, query, skillReferences]);
+        const personal: CanvasPromptPreset[] = (creation.customPresets || []).filter((preset) => preset.modes.includes(mode)).map((preset) => ({ ...preset, description: preset.prompt, source: "personal" }));
+        return [...personal, ...CANVAS_BUILTIN_PRESETS.filter((preset) => preset.modes.includes(mode)), ...skills].filter((preset) => !normalized || `${preset.name} ${preset.description} ${preset.prompt}`.toLowerCase().includes(normalized));
+    }, [creation.customPresets, mode, query, skillReferences]);
+
+    const saveCurrent = () => {
+        const prompt = currentPrompt.replace(/(^|\s)\/[\p{L}\p{N}_-]*$/u, "$1").trim();
+        if (!prompt) return;
+        const store = useConfigStore.getState();
+        const previous = store.config.creation;
+        const preset = { id: nanoid(), name: query.trim() || prompt.slice(0, 24), prompt, modes: [mode] };
+        store.updateConfig("creation", { ...previous, customPresets: [preset, ...(previous.customPresets || [])] });
+        setQuery("");
+    };
+
+    const removePreset = (id: string) => {
+        const store = useConfigStore.getState();
+        const previous = store.config.creation;
+        store.updateConfig("creation", { ...previous, customPresets: (previous.customPresets || []).filter((item) => item.id !== id) });
+    };
 
     const content = (
         <div data-canvas-no-zoom className="canvas-preset-picker-menu w-[var(--panel-width-compact)] max-w-[calc(100vw-24px)]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
@@ -70,11 +93,17 @@ export function CanvasPresetPicker({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
             />
+            {currentPrompt.trim() ? (
+                <button type="button" aria-label="保存当前提示词为预设" className="mt-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }} onClick={saveCurrent}>
+                    <Plus className="size-3.5 shrink-0" />保存当前提示词为预设
+                </button>
+            ) : null}
+            <CanvasCreationFeedback />
             <div className="thin-scrollbar mt-1 max-h-72 space-y-0.5 overflow-y-auto">
                 {presets.length ? (
                     presets.map((preset) => (
+                        <div key={preset.id} className="flex items-center">
                         <button
-                            key={preset.id}
                             type="button"
                             className="canvas-preset-picker-option"
                             onClick={() => {
@@ -89,7 +118,7 @@ export function CanvasPresetPicker({
                                 <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: theme.node.text }}>
                                     <span className="truncate">{preset.name}</span>
                                     <span className="shrink-0 text-[var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
-                                        {preset.source === "skill" ? "技能" : "预设"}
+                                        {preset.source === "skill" ? "技能" : preset.source === "personal" ? "我的预设" : "预设"}
                                     </span>
                                 </span>
                                 <span className="mt-0.5 block truncate text-[var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
@@ -97,6 +126,12 @@ export function CanvasPresetPicker({
                                 </span>
                             </span>
                         </button>
+                        {preset.source === "personal" ? (
+                            <Popconfirm title="删除这个预设？" description="删除后无法恢复。" okText="确认删除" cancelText="取消" onConfirm={() => removePreset(preset.id)}>
+                                <button type="button" aria-label={`删除预设 ${preset.name}`} title="删除预设" className="mr-1 grid size-7 shrink-0 place-items-center rounded-md opacity-70 hover:opacity-100 focus-visible:outline" style={{ color: theme.node.muted }}><Trash2 className="size-3.5" /></button>
+                            </Popconfirm>
+                        ) : null}
+                        </div>
                     ))
                 ) : (
                     <div className="py-8 text-center text-xs" style={{ color: theme.node.muted }}>

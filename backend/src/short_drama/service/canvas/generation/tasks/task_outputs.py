@@ -27,10 +27,36 @@ def delivery_indices(service, task, record) -> list[int]:
     if task.service_type == "text":
         return [0] if (record.text_content or "").strip() else []
     rows = service.tasks.outputs(record.id)
+    manifest = (record.response_data or {}).get("media_manifest")
+    if manifest is None:
+        if task.status != "succeeded":
+            return []
+    else:
+        saved = {
+            item["output_index"]: item["asset_id"]
+            for item in manifest
+            if item.get("saved") and not item.get("ignored")
+        }
+        rows = [
+            (asset, media)
+            for asset, media in rows
+            if saved.get(asset.output_index) == str(asset.id)
+        ]
     if record.adapter == RUNNINGHUB_WORKFLOW:
-        return [rows[0][0].output_index - 1] if rows else []
+        first = min((item["output_index"] for item in manifest), default=None) if manifest else None
+        return [
+            asset.output_index - 1
+            for asset, _media in rows
+            if asset.output_index == (first if manifest is not None else rows[0][0].output_index)
+        ]
     if record.adapter not in RUNNINGHUB_ADAPTERS:
         return [asset.output_index - 1 for asset, _media in rows]
+    confirmed = {asset.output_index for asset, _media in rows}
+    unresolved = {
+        item["output_index"]
+        for item in manifest or []
+        if not item.get("ignored") and item["output_index"] not in confirmed
+    }
     last = {
         kind: max(
             (asset.output_index for asset, _media in rows if asset.media_type == kind),
@@ -41,7 +67,9 @@ def delivery_indices(service, task, record) -> list[int]:
     return [
         asset.output_index - 1
         for asset, _media in rows
-        if asset.media_type == "image" or asset.output_index == last.get(asset.media_type)
+        if asset.media_type == "image"
+        or asset.output_index == last.get(asset.media_type)
+        and not any(index > asset.output_index for index in unresolved)
     ]
 
 
@@ -71,13 +99,12 @@ def durable_output(
                 None,
             )
         return "text", {"content": content}, None
-    if record.adapter in {
-        *RUNNINGHUB_ADAPTERS,
-        RUNNINGHUB_WORKFLOW,
-    } and index not in delivery_indices(service, task, record):
-        raise WorkflowError("output_not_available", "此产物不在 RunningHub 最终交付结果中", 422)
     output = service.tasks.output(record.id, index)
     if output is None:
+        raise WorkflowError("output_not_ready", "任务产物尚未归档，不能绑定到画布", 409)
+    if index not in delivery_indices(service, task, record):
+        if record.adapter in {*RUNNINGHUB_ADAPTERS, RUNNINGHUB_WORKFLOW}:
+            raise WorkflowError("output_not_available", "此产物不在 RunningHub 最终交付结果中", 422)
         raise WorkflowError("output_not_ready", "任务产物尚未归档，不能绑定到画布", 409)
     asset, media = output
     kind = asset.media_type if record.adapter in RUNNINGHUB_ADAPTERS else task.service_type
@@ -198,7 +225,13 @@ def durable_output(
 
 
 def generation_metadata(
-    metadata: dict, result: CanvasResult, task_id: str, effect_key: str
+    metadata: dict,
+    result: CanvasResult,
+    task_id: str,
+    effect_key: str,
+    *,
+    task_status: str = "succeeded",
+    task_stage: str | None = None,
 ) -> dict:
     value = deepcopy(metadata)
     if "storyboard" in result.content_json:
@@ -219,15 +252,23 @@ def generation_metadata(
             value[key] = item
     if result.kind != "text":
         value.update(nodeRole="result", resultOrigin="generated")
-    value.update(status="success", taskId=task_id, taskStatus="succeeded", taskProgress=100)
-    for key in (
-        "errorDetails",
-        "generationErrorCode",
-        "resourceReloadAvailable",
-        "failedPromptFingerprint",
-        "failedInputFingerprint",
-    ):
-        value[key] = None
+    value.update(
+        status="success",
+        taskId=task_id,
+        taskStatus=task_status,
+        taskProgress=100 if task_status == "succeeded" else value.get("taskProgress", 0),
+    )
+    if task_status == "succeeded":
+        for key in (
+            "errorDetails",
+            "generationErrorCode",
+            "resourceReloadAvailable",
+            "failedPromptFingerprint",
+            "failedInputFingerprint",
+        ):
+            value[key] = None
+    else:
+        value["taskStage"] = task_stage
     keys = value.get("generationEffectKeys")
     keys = (
         [key for key in keys if isinstance(key, str) and key.strip()]

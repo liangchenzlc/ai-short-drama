@@ -48,6 +48,7 @@ import { mergeVideos, warmFFmpeg, type MergeVideoProgress } from "@/lib/canvas/c
 import { cropVideo, extractVideoAudio, removeAudioFromVideo, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { applyInlineVideoTrimMetadata, normalizeInlineVideoTrimRange, type InlineVideoTrimRange } from "@/lib/canvas/canvas-video-inline-trim";
 import { generationErrorMessage } from "@/lib/generation-error";
+import { canvasNodeHasDeliveredTaskResult } from "@/services/host-generation-admission";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
@@ -73,7 +74,7 @@ import {
     nextLocalExecutorClientOperationId,
     runOwnedDepthCapture,
 } from "@/lib/plugins/builtin/editor/local-executor-session";
-import { assertUserScope, captureUserScope, type CapturedUserScope } from "@/lib/user-scope-guard";
+import { assertUserScope, captureUserScope, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
 
 function normalizeMaskEditQuality(quality: string | undefined, size: string | undefined) {
     const value = String(quality || "").trim().toLowerCase();
@@ -1240,7 +1241,7 @@ export function useCanvasMediaTools({
                     failureCount += 1;
                     const details = generationErrorMessage(error);
                     representativeError = details;
-                    setNodes((current) => current.map((item) => (item.id === targetId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item)));
+                    setNodes((current) => current.map((item) => (item.id === targetId ? { ...item, metadata: { ...item.metadata, status: canvasNodeHasDeliveredTaskResult(item) ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: details } } : item)));
                 } finally {
                     finishGenerationRequest(targetId, controller);
                 }
@@ -1346,7 +1347,7 @@ export function useCanvasMediaTools({
         } catch (error) {
             if (isGenerationCanceled(error)) return;
             const details = generationErrorMessage(error);
-            setNodes((current) => current.map((item) => item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item));
+            setNodes((current) => current.map((item) => item.id === childId ? { ...item, metadata: { ...item.metadata, status: canvasNodeHasDeliveredTaskResult(item) ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: details } } : item));
         } finally {
             finishGenerationRequest(childId, controller);
             setRunningNodeId(null);
@@ -1384,6 +1385,12 @@ export function useCanvasMediaTools({
     }, [effectiveConfig, setConnections, setDialogNodeId, setLightingNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds]);
 
     const generateEmotionNode = useCallback(async (node: CanvasNodeData, payload: CanvasImageEmotionPayload) => {
+        if (!userScopeMatches(payload.expectedScope)) return;
+        const currentSource = nodesRef.current.find((item) => item.id === node.id);
+        if (!currentSource || currentSource.metadata?.fileUpload === "uploading" || currentSource.metadata?.content !== node.metadata?.content || currentSource.metadata?.storageKey !== node.metadata?.storageKey) {
+            message.warning("来源图片已变化，本次表情编辑未提交");
+            return;
+        }
         if (!node.metadata?.content) return;
         const baseConfig = buildGenerationConfig(effectiveConfig, node, "image");
         const providerSize = emotionGenerationSize(payload.editRegion);
@@ -1414,8 +1421,8 @@ export function useCanvasMediaTools({
         if (!styleExecution) return;
         const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
         const providerPrompt = normalizeEmotionPromptForProvider(effectivePrompt);
-        const generationMetadata = { ...buildImageGenerationMetadata("edit", generationConfig, 1, [source]), size: `${payload.imageWidth}x${payload.imageHeight}` };
-        const emotionEdit = { sourceNodeId: node.id, characterName: payload.characterName, presetId: payload.presetId, intimacy: payload.intimacy, arousal: payload.arousal, label: payload.label, faceBox: payload.faceBox, editRegion: payload.editRegion, sourceWidth: payload.imageWidth, sourceHeight: payload.imageHeight, providerSize, editMode: editPlan.mode };
+        const generationMetadata = { ...buildImageGenerationMetadata("edit", generationConfig, 1, [source]), references: [payload.sourceStorageKey], size: `${payload.imageWidth}x${payload.imageHeight}` };
+        const emotionEdit = { sourceNodeId: node.id, sourceStorageKey: payload.sourceStorageKey, characterName: payload.characterName, presetId: payload.presetId, intimacy: payload.intimacy, arousal: payload.arousal, label: payload.label, faceBox: payload.faceBox, editRegion: payload.editRegion, sourceWidth: payload.imageWidth, sourceHeight: payload.imageHeight, providerSize, editMode: editPlan.mode };
         if (editPlan.notice) message.info(editPlan.notice);
         setEmotionNodeId(null);
         setRunningNodeId(childId);
@@ -1427,7 +1434,7 @@ export function useCanvasMediaTools({
         const controller = startGenerationRequest(childId, node.id, childId);
         try {
             const mask = emotionProviderMask(editPlan, { id: `${node.id}-emotion-mask`, name: "emotion-mask.png", type: "image/png", dataUrl: payload.maskDataUrl });
-            await runCanvasGenerationTaskToConsumer({ projectId, nodeId: childId, mode: "image", prompt: providerPrompt, config: generationConfig, referenceImages: [editReference, characterReference], mask, signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, ...styleMetadata } }, {
+            await runCanvasGenerationTaskToConsumer({ projectId, nodeId: childId, mode: "image", prompt: providerPrompt, config: generationConfig, referenceImages: [editReference, characterReference], mask, signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "emotion", emotionEditMode: editPlan.mode, emotion: emotionEdit, emotionPromptDraft: providerPrompt, ...styleMetadata } }, {
                 bindTask: (task) => bindGenerationTask(childId, task),
                 consumeTask: (task) => applyGenerationTaskResult(childId, task),
             });
@@ -1435,7 +1442,7 @@ export function useCanvasMediaTools({
             if (isGenerationCanceled(error)) return;
             const details = generationErrorMessage(error);
             message.error(details);
-            setNodes((current) => current.map((item) => item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item));
+            setNodes((current) => current.map((item) => item.id === childId ? { ...item, metadata: { ...item.metadata, status: canvasNodeHasDeliveredTaskResult(item) ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: item.metadata?.resourceReloadAvailable ? item.metadata.errorDetails : details } } : item));
         } finally { finishGenerationRequest(childId, controller); setRunningNodeId(null); }
     }, [applyGenerationTaskResult, bindGenerationTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, projectId, resolveImageEditStyle, setConnections, setDialogNodeId, setNodes, setRunningNodeId, setSelectedConnectionId, setSelectedNodeIds, startGenerationRequest]);
 

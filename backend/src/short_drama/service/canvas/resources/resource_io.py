@@ -66,70 +66,81 @@ def inspect_resource(stream: BinaryIO, name: str, kind: str, declared: str, sett
 
 
 def probe_resource(stream: BinaryIO, kind: str, settings):
-    try:
-        binary = executable(settings.render_ffprobe_path)
-    except RuntimeError:
-        raise ConfigurationError("画布音视频上传需要配置可用的 ffprobe") from None
+    binary = _probe_binary(settings)
     with TemporaryDirectory(prefix="canvas-probe-") as directory:
         path = Path(directory) / "media.bin"
         with path.open("wb") as target:
             stream.seek(0)
             shutil.copyfileobj(stream, target, length=1024 * 1024)
         try:
-            result = subprocess.run(
-                [
-                    binary,
-                    "-v",
-                    "error",
-                    "-protocol_whitelist",
-                    "file,pipe",
-                    "-format_whitelist",
-                    "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpeg,mpegts,asf,aiff,amr",
-                    "-show_entries",
-                    "stream=codec_type,width,height,avg_frame_rate:format=duration",
-                    "-of",
-                    "json",
-                    str(path),
-                ],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=30,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if result.returncode or len(result.stdout) > 1024 * 1024:
-                raise ValueError
-            data = json.loads(result.stdout)
-            track = next(item for item in data.get("streams", []) if item.get("codec_type") == kind)
-            duration = float(data.get("format", {}).get("duration", 0))
-            if not math.isfinite(duration) or duration <= 0 or duration * 1000 > 2**53 - 1:
-                raise ValueError
-            fields = {"duration_ms": max(1, round(duration * 1000))}
-            if kind == "video":
-                if not all(
-                    type(track.get(key)) is int and 0 < track[key] < 2**32
-                    for key in ("width", "height")
-                ):
-                    raise ValueError
-                fields.update(width=track["width"], height=track["height"])
-                fields["video_metadata"] = {
-                    "probe_version": 1,
-                    "fps": track.get("avg_frame_rate", "0/1"),
-                    "has_audio": any(
-                        item.get("codec_type") == "audio" for item in data.get("streams", [])
-                    ),
-                    **fields,
-                }
-            return fields
-        except (OSError, subprocess.TimeoutExpired):
-            raise WorkflowError(
-                "canvas_resource_probe_unavailable", "音视频检测暂时失败，请重试", 503
-            ) from None
-        except (ValueError, KeyError, TypeError, StopIteration):
-            raise WorkflowError(
-                "canvas_resource_invalid", "音视频缺少有效轨道或时长", 422
-            ) from None
+            return _probe_resource_path(path, kind, binary)
         finally:
             stream.seek(0)
+
+
+def probe_resource_file(path: Path, kind: str, settings):
+    return _probe_resource_path(path, kind, _probe_binary(settings))
+
+
+def _probe_binary(settings):
+    try:
+        return executable(settings.render_ffprobe_path)
+    except RuntimeError:
+        raise ConfigurationError("画布音视频上传需要配置可用的 ffprobe") from None
+
+
+def _probe_resource_path(path: Path, kind: str, binary: str):
+    try:
+        result = subprocess.run(
+            [
+                binary,
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-format_whitelist",
+                "mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,mpeg,mpegts,asf,aiff,amr",
+                "-show_entries",
+                "stream=codec_type,width,height,avg_frame_rate:format=duration",
+                "-of",
+                "json",
+                str(path),
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode or len(result.stdout) > 1024 * 1024:
+            raise ValueError
+        data = json.loads(result.stdout)
+        track = next(item for item in data.get("streams", []) if item.get("codec_type") == kind)
+        duration = float(data.get("format", {}).get("duration", 0))
+        if not math.isfinite(duration) or duration <= 0 or duration * 1000 > 2**53 - 1:
+            raise ValueError
+        fields = {"duration_ms": max(1, round(duration * 1000))}
+        if kind == "video":
+            if not all(
+                type(track.get(key)) is int and 0 < track[key] < 2**32
+                for key in ("width", "height")
+            ):
+                raise ValueError
+            fields.update(width=track["width"], height=track["height"])
+            fields["video_metadata"] = {
+                "probe_version": 1,
+                "fps": track.get("avg_frame_rate", "0/1"),
+                "has_audio": any(
+                    item.get("codec_type") == "audio" for item in data.get("streams", [])
+                ),
+                **fields,
+            }
+        return fields
+    except (OSError, subprocess.TimeoutExpired):
+        raise WorkflowError(
+            "canvas_resource_probe_unavailable", "音视频检测暂时失败，请重试", 503
+        ) from None
+    except (ValueError, KeyError, TypeError, StopIteration):
+        raise WorkflowError("canvas_resource_invalid", "音视频缺少有效轨道或时长", 422) from None
 
 
 def resource_byte_range(value: str | None, size: int) -> tuple[int, int, int]:

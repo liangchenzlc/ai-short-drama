@@ -198,7 +198,7 @@ async function persistCanvasNodeAsset(options: EnsureCanvasNodeAssetOptions): Pr
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {
     if (task.resultJson) return parseBackendGenerationResult(task);
     if (!task.previewUrl) return {};
-    return task.previewKind === "video" ? { mode: "video", video: { dataUrl: task.previewUrl } } : { mode: "image", images: [{ dataUrl: task.previewUrl }] };
+    return task.previewKind === "video" ? { mode: "video", videos: [{ outputIndex: 0, dataUrl: task.previewUrl }] } : { mode: "image", images: [{ dataUrl: task.previewUrl }] };
 }
 
 export function projectGenerationTaskResult(task: GenerationTask, result?: BackendGenerationResult): GenerationTask {
@@ -209,29 +209,24 @@ export function projectGenerationTaskResult(task: GenerationTask, result?: Backe
         if (deliveredOutputs.length !== count || new Set(deliveredOutputs.map((output) => output.outputIndex)).size !== count) return ordinal;
         return deliveredOutputs[ordinal]?.outputIndex ?? ordinal;
     };
-    const projectedOutputs: GenerationTaskOutput[] = projectedResult.images?.length
-        ? projectedResult.images.map((image, outputIndex) => ({
+    const projectedOutputs: GenerationTaskOutput[] = [
+        ...(projectedResult.images?.map((image, outputIndex) => ({
               outputIndex: projectedOutputIndex("image", outputIndex, projectedResult.images?.length ?? 0, image.outputIndex),
               mediaType: "image" as const,
               ...(image.storageKey ? { providerArtifactRef: image.storageKey } : {}),
-          }))
-        : projectedResult.video
-          ? [
-                {
-                    outputIndex: projectedOutputIndex("video", 0, 1, projectedResult.video.outputIndex),
-                    mediaType: "video" as const,
-                    ...(projectedResult.video.storageKey ? { providerArtifactRef: projectedResult.video.storageKey } : {}),
-                },
-            ]
-          : projectedResult.audio
-            ? [
-                  {
-                      outputIndex: projectedOutputIndex("audio", 0, 1, projectedResult.audio.outputIndex),
-                      mediaType: "audio" as const,
-                      ...(projectedResult.audio.storageKey ? { providerArtifactRef: projectedResult.audio.storageKey } : {}),
-                  },
-              ]
-            : (task.outputs?.map((output) => ({ ...output })) ?? []);
+          })) ?? []),
+        ...(projectedResult.videos?.map((video, outputIndex) => ({
+            outputIndex: projectedOutputIndex("video", outputIndex, projectedResult.videos?.length ?? 0, video.outputIndex),
+            mediaType: "video" as const,
+            ...(video.storageKey ? { providerArtifactRef: video.storageKey } : {}),
+        })) ?? []),
+        ...(projectedResult.audio ? [{
+            outputIndex: projectedOutputIndex("audio", 0, 1, projectedResult.audio.outputIndex),
+            mediaType: "audio" as const,
+            ...(projectedResult.audio.storageKey ? { providerArtifactRef: projectedResult.audio.storageKey } : {}),
+        }] : []),
+    ];
+    if (!projectedOutputs.length) projectedOutputs.push(...(task.outputs?.map((output) => ({ ...output })) ?? []));
     const delivered = new Map((task.outputs || []).map((output) => [output.outputIndex, output]));
     const outputs = projectedOutputs.map((output) => {
         const existing = delivered.get(output.outputIndex);
@@ -381,7 +376,7 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
     };
 
     if (input.output.mediaType === "image") {
-        const image = result.images?.[input.output.outputIndex];
+        const image = result.images?.find((item) => item.outputIndex === input.output.outputIndex) ?? (result.images?.every((item) => item.outputIndex === undefined) ? result.images[input.output.outputIndex] : undefined);
         if (!image) throw new Error("生成任务缺少图片输出");
         const stored = await storedGenerationImage(image, input.effectKey, scope, input.signal);
         return {
@@ -404,7 +399,7 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
     }
 
     if (input.output.mediaType === "video") {
-        const video = result.video;
+        const video = result.videos?.find((item) => item.outputIndex === input.output.outputIndex);
         if (!video) throw new Error("生成任务缺少视频输出");
         const stored = video.storageKey
             ? {

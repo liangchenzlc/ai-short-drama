@@ -92,14 +92,14 @@ function historyDetailHasInsertableMedia(task: GenerationTask) {
     try {
         const result = JSON.parse(task.resultJson) as {
             images?: Array<{ dataUrl?: string; url?: string; storageKey?: string }>;
-            video?: { dataUrl?: string; url?: string; storageKey?: string };
+            videos?: Array<{ dataUrl?: string; url?: string; storageKey?: string }>;
             audio?: { dataUrl?: string; url?: string; storageKey?: string };
         };
         if (!result || typeof result !== "object") return false;
         const mode = generationTaskMode(task);
         const image = result.images?.[0];
         if (mode === "image") return Boolean(image?.dataUrl || image?.url || image?.storageKey);
-        if (mode === "video") return Boolean(result.video?.dataUrl || result.video?.url || result.video?.storageKey);
+        if (mode === "video") return Boolean(result.videos?.[0]?.dataUrl || result.videos?.[0]?.url || result.videos?.[0]?.storageKey);
         if (mode === "audio") return Boolean(result.audio?.dataUrl || result.audio?.url || result.audio?.storageKey);
         return false;
     } catch {

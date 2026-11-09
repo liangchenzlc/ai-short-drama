@@ -1,14 +1,15 @@
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { seedanceOutputWarning } from "@/lib/seedance-output-warning";
 import { fitNodeSize, nodeSizeFromRatio, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
-import { compositeEmotionImage } from "@/lib/canvas/canvas-emotion";
+import { buildEmotionImageArtifacts, compositeEmotionImage } from "@/lib/canvas/canvas-emotion";
+import { assertUserScope, type CapturedUserScope } from "@/lib/user-scope-guard";
 import { storeGeneratedAudio } from "@/services/api/audio";
 import { storeGeneratedVideo } from "@/services/api/video";
 import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
 import { resolveMediaUrl, type UploadedFile } from "@/services/file-storage";
-import { resolveImageUrl, uploadImage, type UploadedImage } from "@/services/image-storage";
-import { ownedResourceIdFromMediaRef, resourceStorageKey } from "@/services/api/resources";
+import { getImageBlob, resolveImageUrl, uploadImage, type UploadedImage } from "@/services/image-storage";
+import { getResource, ownedResourceIdFromMediaRef, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { applyGenerationConsumerEffect, generationEffectApplied } from "@/services/generation-consumer-dedupe";
@@ -20,7 +21,7 @@ import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas
 export function generationTaskInput(task: GenerationTask) {
     if (!task.inputJson) return null;
     try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string }; prompt?: string };
+        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; edit?: string; emotion?: CanvasNodeMetadata["emotionEdit"]; emotionPromptDraft?: string }; prompt?: string };
     } catch {
         return null;
     }
@@ -43,6 +44,65 @@ export function generationTaskMode(task: GenerationTask, fallback?: CanvasGenera
 export function generationTaskCanReloadResource(task: GenerationTask) {
     const mode = generationTaskMode(task);
     return task.status === "succeeded" && (mode === "image" || mode === "video" || mode === "audio") && (Boolean(task.resultJson) || Boolean(task.outputs?.length));
+}
+
+export async function prepareEmotionGenerationSource(input: {
+    content: string;
+    storageKey?: string;
+    faceBox: NonNullable<CanvasNodeMetadata["emotionEdit"]>["faceBox"];
+    imageWidth: number;
+    imageHeight: number;
+    canvasId: string;
+    expectedScope: CapturedUserScope;
+    signal?: AbortSignal;
+}) {
+    const { content, storageKey, faceBox, imageWidth, imageHeight, canvasId, expectedScope, signal } = input;
+    const assertCurrent = () => {
+        if (signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
+        assertUserScope(expectedScope);
+    };
+    assertCurrent();
+    const resourceId = resourceIdFromStorageKey(storageKey);
+    const knownResourceId = resourceId && /^\d+$/.test(resourceId) ? resourceId : "";
+    const directResource = Boolean(knownResourceId && ownedResourceIdFromMediaRef(undefined, content) === knownResourceId);
+    let blob: Blob | null = null;
+    if (directResource) blob = await getImageBlob(storageKey!);
+    else {
+        const response = await fetch(content, { signal });
+        if (!response.ok) throw new Error("无法读取表情编辑原图，请重新上传后再试");
+        blob = await response.blob();
+    }
+    assertCurrent();
+    if (!blob?.size) throw new Error("无法读取表情编辑原图，请重新上传后再试");
+
+    let sourceStorageKey = "";
+    if (knownResourceId) {
+        const resource = await getResource(knownResourceId, { expectedScope, signal }).catch(() => null);
+        assertCurrent();
+        if (resource?.status === "ready" && resource.provider === "minio" && resource.kind === "image") {
+            const stored = directResource ? blob : await getImageBlob(storageKey!);
+            assertCurrent();
+            if (stored && stored.size === blob.size) {
+                const [sourceHash, storedHash] = directResource ? [null, null] : await Promise.all([crypto.subtle.digest("SHA-256", await blob.arrayBuffer()), crypto.subtle.digest("SHA-256", await stored.arrayBuffer())]);
+                assertCurrent();
+                if (directResource || new Uint8Array(sourceHash!).every((byte, index) => byte === new Uint8Array(storedHash!)[index])) sourceStorageKey = storageKey!;
+            }
+        }
+    }
+    if (!sourceStorageKey) {
+        const uploaded = await uploadResourceFile(blob, "image", { hostCanvasKey: canvasId, expectedScope });
+        assertCurrent();
+        if (!/^\d+$/.test(uploaded.id) || uploaded.status !== "ready" || uploaded.provider !== "minio" || uploaded.kind !== "image") throw new Error("表情编辑原图尚未永久保存，请重试");
+        sourceStorageKey = resourceStorageKey(uploaded.id);
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+        const artifacts = await buildEmotionImageArtifacts(url, faceBox, imageWidth, imageHeight);
+        assertCurrent();
+        return { ...artifacts, sourceStorageKey };
+    } finally {
+        URL.revokeObjectURL(url);
+    }
 }
 
 export function imageMetadata(image: UploadedImage): CanvasNodeMetadata {
@@ -154,26 +214,26 @@ export const defaultGenerationResultMediaIO: GenerationResultMediaIO = {
     compositeEmotionImage,
 };
 
-export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node], mediaIO: GenerationResultMediaIO = defaultGenerationResultMediaIO): Promise<CanvasNodeData> {
+export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node], mediaIO: GenerationResultMediaIO = defaultGenerationResultMediaIO, outputIndex?: number): Promise<CanvasNodeData> {
     const mode = generationTaskMode(task, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image");
     const prompt = node.metadata?.prompt || task.prompt;
     const result = parseBackendGenerationResult(task);
 
     if (mode === "image") {
-        const image = result.images?.[0];
+        const isEmotion = generationTaskInput(task)?.metadata?.edit === "emotion";
+        const emotionEdit = isEmotion ? node.metadata?.emotionEdit : undefined;
+        if (isEmotion && !emotionEdit) throw new Error("表情编辑节点缺少合成参数，无法回填结果");
+        const image = outputIndex === undefined ? result.images?.[0] : result.images?.find((item) => item.outputIndex === outputIndex);
         const imageSource = image?.dataUrl || image?.url || "";
         const reuseImageKey = reuseGeneratedMediaStorageKey(image?.storageKey, imageSource);
         if (!imageSource && !reuseImageKey) throw new Error("后端任务没有返回图片");
-        if (node.metadata?.emotionEdit && !image?.dataUrl) throw new Error("后端任务没有返回图片");
+        if (emotionEdit && !image?.dataUrl) throw new Error("后端任务没有返回图片");
         let resultDataUrl = image?.dataUrl || imageSource;
-        const emotionEdit = node.metadata?.emotionEdit;
         if (emotionEdit) {
             if (!emotionEdit.editRegion) throw new Error("情绪编辑任务缺少局部合成区域，已拒绝使用整图重绘结果");
-            const sourceNode = nodes.find((item) => item.id === emotionEdit.sourceNodeId);
-            if (!sourceNode?.metadata?.content) throw new Error("情绪编辑源图片已删除，无法恢复局部合成结果");
-            const frozenSource = node.metadata?.references?.[0];
-            const fallback = frozenSource ? (/^(resource:|image:)/.test(frozenSource) ? "" : frozenSource) : sourceNode.metadata.content;
-            const sourceDataUrl = await mediaIO.resolveImageUrl(frozenSource || sourceNode.metadata.storageKey, fallback, { cacheMiss: true });
+            const sourceStorageKey = generationTaskInput(task)?.metadata?.emotion?.sourceStorageKey;
+            if (!/^resource:\d+$/.test(sourceStorageKey || "")) throw new Error("情绪编辑原图尚未永久保存，无法恢复");
+            const sourceDataUrl = await mediaIO.resolveImageUrl(sourceStorageKey, "", { cacheMiss: true });
             if (!sourceDataUrl) throw new Error("无法读取情绪编辑源图片，未使用整图重绘结果");
             resultDataUrl = await mediaIO.compositeEmotionImage(sourceDataUrl, resultDataUrl, emotionEdit.editRegion, emotionEdit.faceBox);
         }
@@ -201,20 +261,21 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     }
 
     if (mode === "video") {
-        const videoSource = result.video?.dataUrl || result.video?.url || "";
-        const reuseVideoKey = reuseGeneratedMediaStorageKey(result.video?.storageKey, videoSource);
+        const output = result.videos?.[0];
+        const videoSource = output?.dataUrl || output?.url || "";
+        const reuseVideoKey = reuseGeneratedMediaStorageKey(output?.storageKey, videoSource);
         if (!videoSource && !reuseVideoKey) throw new Error("后端任务没有返回视频");
         const video = reuseVideoKey
             ? {
                   url: await mediaIO.resolveMediaUrl(reuseVideoKey, videoSource),
                   storageKey: reuseVideoKey,
-                  width: result.video?.width,
-                  height: result.video?.height,
-                  durationMs: result.video?.durationMs,
-                  bytes: result.video?.bytes || 0,
-                  mimeType: result.video?.mimeType || "video/mp4",
+                  width: output?.width,
+                  height: output?.height,
+                  durationMs: output?.durationMs,
+                  bytes: output?.bytes || 0,
+                  mimeType: output?.mimeType || "video/mp4",
               }
-            : await mediaIO.storeGeneratedVideo({ url: videoSource, mimeType: result.video?.mimeType || "video/mp4" });
+            : await mediaIO.storeGeneratedVideo({ url: videoSource, mimeType: output?.mimeType || "video/mp4" });
         const videoSize = fitNodeSize(video.width || node.width || VIDEO_NODE_MAX_SIZE.width, video.height || node.height || VIDEO_NODE_MAX_SIZE.height, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
         const geometry = node.metadata?.locked
             ? {}
@@ -294,18 +355,17 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
     if (!asset) throw new Error("生成任务输出素材不存在");
     const result = parseBackendGenerationResult(task);
     if (asset.kind === "image") {
-        const images = [...(result.images || [])];
-        images[output.outputIndex] = {
+        result.images = [{
             dataUrl: asset.data.dataUrl || asset.coverUrl,
+            outputIndex: output.outputIndex,
             storageKey: asset.data.storageKey,
             width: asset.data.width,
             height: asset.data.height,
             bytes: asset.data.bytes,
             mimeType: asset.data.mimeType,
-        };
-        result.images = images;
+        }];
     } else if (asset.kind === "video") {
-        result.video = { dataUrl: asset.data.url, ...asset.data };
+        result.videos = [{ dataUrl: asset.data.url, ...asset.data, outputIndex: output.outputIndex }];
     } else if (asset.kind === "audio") {
         result.audio = { dataUrl: asset.data.url, ...asset.data };
     } else {
@@ -362,7 +422,7 @@ function completedTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
         taskProviderRequestId: task.providerRequestId,
         taskId: task.id,
         taskStatus: task.status,
-        taskProgress: typeof task.progress === "number" && Number.isFinite(task.progress) ? Math.max(0, Math.min(100, Math.round(task.progress))) : 100,
+        taskProgress: typeof task.progress === "number" && Number.isFinite(task.progress) ? Math.max(0, Math.min(100, Math.round(task.progress))) : task.status === "succeeded" ? 100 : undefined,
         taskStage: task.stage,
         taskStartedAt: task.startedAt,
         taskCompletedAt: task.completedAt,

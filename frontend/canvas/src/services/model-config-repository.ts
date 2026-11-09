@@ -2,13 +2,14 @@ import { getLocalModelConfig, saveLocalModelConfig, type LocalModelConfigPayload
 import { normalizeConfigSnapshot, useConfigStore, type AiConfig } from "@/stores/use-config-store";
 import { reconcileHostModelConfigAck } from "@/services/host-model-config-ack";
 import { ApiError } from "@/services/api/request";
-import { assertUserScope, captureUserScope } from "@/lib/user-scope-guard";
+import { assertUserScope, captureUserScope, type CapturedUserScope } from "@/lib/user-scope-guard";
 
 export type ModelConfigPersistenceState = {
     status: "idle" | "hydrating" | "saving" | "saved" | "error";
     revision: string;
     dirty: boolean;
     error: string;
+    failure?: "conflict" | "invalid" | "retryable";
 };
 
 type ModelConfigRepositoryDependencies = {
@@ -16,6 +17,7 @@ type ModelConfigRepositoryDependencies = {
     write: (config: AiConfig, expectedRevision: string) => Promise<{ saved: boolean; revision: string; config?: AiConfig }>;
     acknowledge?: (submitted: AiConfig, current: AiConfig, durable: AiConfig) => AiConfig;
     applyRefresh?: (config: AiConfig) => void;
+    assertActive?: () => void;
 };
 
 export function createModelConfigRepository(dependencies: ModelConfigRepositoryDependencies) {
@@ -39,7 +41,9 @@ export function createModelConfigRepository(dependencies: ModelConfigRepositoryD
     const hydrate = async () => {
         publish({ status: "hydrating", error: "" });
         try {
+            dependencies.assertActive?.();
             const result = await dependencies.read();
+            dependencies.assertActive?.();
             state = { status: "idle", revision: result.revision, dirty: Boolean(latestConfig), error: "" };
             if (conflictRevision !== result.revision) conflictRevision = null;
             hydrated = true;
@@ -58,14 +62,18 @@ export function createModelConfigRepository(dependencies: ModelConfigRepositoryD
         while (hydrated && latestConfig && state.dirty) {
             const config = latestConfig;
             const savingGeneration = generation;
-            publish({ status: "saving", error: "" });
+            publish({ status: "saving", error: "", failure: undefined });
             try {
+                dependencies.assertActive?.();
                 const result = await dependencies.write(config, state.revision);
+                dependencies.assertActive?.();
                 if (result.config && latestConfig && dependencies.acknowledge) latestConfig = dependencies.acknowledge(config, latestConfig, result.config);
                 state = { status: "saved", revision: result.revision, dirty: generation !== savingGeneration, error: "" };
             } catch (error) {
-                if (error instanceof ApiError && error.status === 409) conflictRevision = state.revision;
-                publish({ status: "error", dirty: true, error: error instanceof Error ? error.message : "保存模型配置失败" });
+                const failure = error instanceof ApiError && error.status === 409 ? "conflict" : error instanceof ApiError && error.status === 422 ? "invalid" : "retryable";
+                if (failure !== "conflict" && generation !== savingGeneration) continue;
+                if (failure === "conflict") conflictRevision = state.revision;
+                publish({ status: "error", dirty: true, failure, error: error instanceof Error ? error.message : "保存模型配置失败" });
                 return;
             }
         }
@@ -92,8 +100,10 @@ export function createModelConfigRepository(dependencies: ModelConfigRepositoryD
 
     const refresh = async (merge: (durable: AiConfig) => AiConfig = config => config, assertActive: () => void = () => {}) => {
         const observedGeneration = generation;
+        dependencies.assertActive?.();
         assertActive();
         if (drainPromise) await drainPromise;
+        dependencies.assertActive?.();
         assertActive();
         const assertClean = () => {
             if (!hydrated || state.dirty || conflictRevision !== null || generation !== observedGeneration) {
@@ -102,6 +112,7 @@ export function createModelConfigRepository(dependencies: ModelConfigRepositoryD
         };
         assertClean();
         const result = await dependencies.read();
+        dependencies.assertActive?.();
         assertActive();
         assertClean();
         const config = merge(result.config);
@@ -112,9 +123,30 @@ export function createModelConfigRepository(dependencies: ModelConfigRepositoryD
         return { ...result, config };
     };
 
+    const discardAndReload = async () => {
+        const observedGeneration = generation;
+        try {
+            dependencies.assertActive?.();
+            if (drainPromise) await drainPromise;
+            dependencies.assertActive?.();
+            const result = await dependencies.read();
+            dependencies.assertActive?.();
+            if (generation !== observedGeneration) throw new Error("重新读取期间出现新的更改，请确认后重试");
+            dependencies.applyRefresh?.(result.config);
+            latestConfig = result.config;
+            generation += 1;
+            conflictRevision = null;
+            publish({ status: "saved", revision: result.revision, dirty: false, error: "", failure: undefined });
+        } catch (error) {
+            publish({ status: "error", dirty: true, error: error instanceof Error ? error.message : "重新读取失败" });
+            throw error;
+        }
+    };
+
     return {
         hydrate,
         refresh,
+        discardAndReload,
         commit,
         flush: scheduleDrain,
         getState: () => state,
@@ -133,21 +165,57 @@ function applyAcknowledgedConfig(config: AiConfig) {
     finally { applyingAcknowledgement = false; }
     return normalized;
 }
-const repository = createModelConfigRepository({
-    read: getLocalModelConfig,
-    write: (config, expectedRevision) => saveLocalModelConfig(config, expectedRevision),
-    acknowledge: (submitted, current, durable) => applyAcknowledgedConfig(reconcileHostModelConfigAck(submitted, current, durable)),
-    applyRefresh: applyAcknowledgedConfig,
-});
+type ScopedRepository = {
+    scope: CapturedUserScope;
+    hydrated: boolean;
+    repository: ReturnType<typeof createModelConfigRepository>;
+};
+
+let active: ScopedRepository | undefined;
+const listeners = new Set<(state: ModelConfigPersistenceState) => void>();
+
+function activeRepository(): ScopedRepository {
+    const scope = captureUserScope();
+    if (active?.scope.userScope === scope.userScope && active.scope.epoch === scope.epoch) return active;
+    const repository = createModelConfigRepository({
+        read: () => getLocalModelConfig(scope),
+        write: (config, revision) => saveLocalModelConfig(config, revision, scope),
+        acknowledge: (submitted, current, durable) => applyAcknowledgedConfig(reconcileHostModelConfigAck(submitted, current, durable)),
+        applyRefresh: applyAcknowledgedConfig,
+        assertActive: () => assertUserScope(scope),
+    });
+    const entry = { scope, hydrated: false, repository };
+    repository.subscribe(state => {
+        const current = captureUserScope();
+        if (active === entry && current.userScope === scope.userScope && current.epoch === scope.epoch) listeners.forEach(listener => listener(state));
+    });
+    active = entry;
+    return entry;
+}
 
 export function modelConfigAcknowledgementInProgress() { return applyingAcknowledgement; }
 
-export const hydrateModelConfig = repository.hydrate;
-export function refreshModelConfig(merge: (durable: AiConfig) => AiConfig) {
-    const expected = captureUserScope();
-    return repository.refresh(merge, () => assertUserScope(expected));
+export async function hydrateModelConfig() {
+    const entry = activeRepository();
+    const result = await entry.repository.hydrate();
+    assertUserScope(entry.scope);
+    entry.hydrated = true;
+    return result;
 }
-export const commitModelConfig = repository.commit;
-export const flushModelConfig = repository.flush;
-export const getModelConfigPersistenceState = repository.getState;
-export const subscribeModelConfigPersistence = repository.subscribe;
+export function refreshModelConfig(merge: (durable: AiConfig) => AiConfig) {
+    return activeRepository().repository.refresh(merge);
+}
+export function discardAndReloadModelConfig() { return activeRepository().repository.discardAndReload(); }
+export function commitModelConfig(config: AiConfig) {
+    const entry = activeRepository();
+    return entry.hydrated ? entry.repository.commit(config) : Promise.resolve();
+}
+export function flushModelConfig() {
+    const entry = activeRepository();
+    return entry.hydrated ? entry.repository.flush() : Promise.resolve();
+}
+export function getModelConfigPersistenceState() { return activeRepository().repository.getState(); }
+export function subscribeModelConfigPersistence(listener: (state: ModelConfigPersistenceState) => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+}

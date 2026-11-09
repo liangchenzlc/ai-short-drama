@@ -13,7 +13,7 @@ import { connectDirectorReferenceNodes } from "@/lib/canvas/director/director-re
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { isAudioFile } from "@/lib/canvas/canvas-project-generation";
 import { fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
-import { CANVAS_UPLOAD_ACCEPT, createFileUploadPlaceholder, uploadNodeType, uploadPercent } from "@/lib/canvas/canvas-file-upload";
+import { CANVAS_TEXT_UPLOAD_ACCEPT, CANVAS_UPLOAD_ACCEPT, createFileUploadPlaceholder, readTextUploadFile, uploadNodeType, uploadPercent } from "@/lib/canvas/canvas-file-upload";
 import { importResourceFromUrl, resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { http } from "@/services/api/request";
 import { uploadMediaFile } from "@/services/file-storage";
@@ -28,6 +28,7 @@ import { createOwnedCanvasUploadGuard, persistOwnedCanvasUploadNode, shouldSuppr
 
 type UseCanvasUploadOptions = {
     canvasId: string;
+    readOnly: boolean;
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
     selectedNodeIdsRef: { current: Set<string> };
@@ -61,6 +62,7 @@ function isBatchTableDragEvent(event: DragEvent<HTMLElement>) {
 
 export function useCanvasUpload({
     canvasId,
+    readOnly,
     nodesRef,
     connectionsRef,
     selectedNodeIdsRef,
@@ -76,6 +78,8 @@ export function useCanvasUpload({
     const { message } = App.useApp();
     const canvasIdRef = useRef(canvasId);
     canvasIdRef.current = canvasId;
+    const readOnlyRef = useRef(readOnly);
+    readOnlyRef.current = readOnly;
     const { lifetime, mountedRef } = useCanvasOwnerLifetime(canvasId);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const uploadTargetRef = useRef<{ nodeId?: string; referenceToNodeId?: string; position?: Position } | null>(null);
@@ -125,10 +129,14 @@ export function useCanvasUpload({
             fail: (nextDetail = "处理失败") => {
                 if (!guard.alive()) return;
                 setUploadStatus((current) => (current?.id === id ? { ...current, detail: nextDetail, error: true } : current));
-                dismiss(1800);
+                dismiss(5000);
             },
         };
     }, [canvasId, lifetime, mountedRef]);
+
+    const reportFileError = useCallback((detail: string) => {
+        startUploadStatus("无法导入文件", detail, 1).fail(detail);
+    }, [startUploadStatus]);
 
     const selectInsertedNode = useCallback((nodeId: string, dialog: "open" | "close" | "preserve") => {
         setSelectedNodeIds(new Set([nodeId]));
@@ -205,7 +213,9 @@ export function useCanvasUpload({
     }, [canvasId, lifetime, mountedRef, setNodes]);
 
     const activeUploadsRef = useRef(new Set<string>());
+    const scriptImportsRef = useRef(new Map<string, symbol>());
     const createFileNode = useCallback(async (file: File, position: Position, replaceId?: string, expectedScope?: CapturedUserScope) => {
+        if (readOnlyRef.current) return null;
         const original = replaceId ? nodesRef.current.find((node) => node.id === replaceId) : undefined;
         if (replaceId && (!original || activeUploadsRef.current.has(replaceId))) return null;
         const id = replaceId || `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -244,7 +254,7 @@ export function useCanvasUpload({
             if (placeholder.type === CanvasNodeType.Image) {
                 metadata = imageMetadata(await uploadImage(file, onProgress, guard.expectedScope));
             } else if (placeholder.type === CanvasNodeType.Text) {
-                const content = await file.text();
+                const content = await readTextUploadFile(file);
                 if (!guard.alive()) return null;
                 const uploaded = await uploadMediaFile(file, "file", onProgress, guard.expectedScope);
                 metadata = { content, prompt: content, storageKey: uploaded.storageKey, mimeType: uploaded.mimeType || file.type || "text/plain", bytes: uploaded.bytes, status: "success" };
@@ -268,7 +278,7 @@ export function useCanvasUpload({
                         assetId: undefined, taskId: undefined, freeResize: false,
                         isBatchRoot: undefined, batchRootId: undefined, batchChildIds: undefined,
                         batchFailedCount: undefined, batchUsesReferenceImages: undefined,
-                        generationType: undefined, generationResultPlacement: undefined,
+                        generationType: undefined, generationResultPlacement: undefined, emotionEdit: undefined,
                         copiedFromNodeId: undefined, versionOfNodeId: undefined,
                         model: undefined, size: undefined, quality: undefined,
                         transparentBackground: undefined, count: undefined, references: undefined,
@@ -407,6 +417,7 @@ export function useCanvasUpload({
     }, [getCanvasCenter, selectInsertedNode, setContextMenu, setNodes]);
 
     const handleUploadRequest = useCallback((nodeId?: string, position?: Position) => {
+        if (readOnlyRef.current) return;
         uploadTargetRef.current = { nodeId, position };
         if (!nodeId) {
             setPendingUploadFiles([]);
@@ -421,7 +432,7 @@ export function useCanvasUpload({
                   ? "video/*"
                   : target?.type === CanvasNodeType.Audio
                     ? "audio/*,.mp3,.wav"
-                    : target?.type === CanvasNodeType.Text ? "text/plain,text/markdown,.txt,.md,.markdown" : CANVAS_UPLOAD_ACCEPT;
+                    : target?.type === CanvasNodeType.Text || target?.type === CanvasNodeType.Script ? CANVAS_TEXT_UPLOAD_ACCEPT : CANVAS_UPLOAD_ACCEPT;
             imageInputRef.current.multiple = !nodeId;
         }
         imageInputRef.current?.click();
@@ -437,6 +448,7 @@ export function useCanvasUpload({
     }, []);
 
     const handleUploadFiles = useCallback(async (files: File[]) => {
+        if (readOnlyRef.current) return false;
         const guard = createOwnedCanvasUploadGuard({
             lifetime,
             canvasId,
@@ -449,7 +461,7 @@ export function useCanvasUpload({
             ? uploadNodeType(file) === CanvasNodeType.Image
             : Boolean(uploadNodeType(file)));
         if (!supportedFiles.length) {
-            message.warning(uploadTarget?.referenceToNodeId ? "请选择图片作为导演台参考素材" : "请选择图片、视频、音频或 TXT / Markdown 文件");
+            message.warning(uploadTarget?.referenceToNodeId ? "请选择图片作为导演台参考素材" : "请选择图片、视频、音频或 DOCX / TXT / Markdown 文档");
             return false;
         }
         const center = uploadTarget?.position || getCanvasCenter();
@@ -601,12 +613,39 @@ export function useCanvasUpload({
     }, [canvasId, getCanvasCenter, lifetime, message, mountedRef, persistMediaNode, selectInsertedNode, setNodes, startUploadStatus]);
 
     const replaceNodeMedia = useCallback(async (nodeId: string, file: File, expectedScope?: CapturedUserScope) => {
+        if (readOnlyRef.current) return false;
         const currentNode = nodesRef.current.find((node) => node.id === nodeId);
         if (!currentNode || !uploadNodeType(file)) return false;
+        if (currentNode.type === CanvasNodeType.Script) {
+            if (uploadNodeType(file) !== CanvasNodeType.Text) return false;
+            const guard = createOwnedCanvasUploadGuard({ lifetime, canvasId, getLiveCanvasId: () => canvasIdRef.current, expectedScope, mounted: () => mountedRef.current });
+            const token = Symbol();
+            scriptImportsRef.current.set(nodeId, token);
+            const originalComposer = currentNode.metadata?.composerContent;
+            const originalPrompt = currentNode.metadata?.prompt;
+            try {
+                const content = await readTextUploadFile(file);
+                if (!content.trim()) throw new Error("文档中没有可导入的文本");
+                if (!guard.alive() || readOnlyRef.current) return false;
+                const latest = nodesRef.current.find((node) => node.id === nodeId);
+                if (!latest) return false;
+                if (scriptImportsRef.current.get(nodeId) !== token || latest.metadata?.composerContent !== originalComposer || latest.metadata?.prompt !== originalPrompt) {
+                    reportFileError("剧本已更新，未覆盖当前内容");
+                    return false;
+                }
+                setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, composerContent: content, prompt: content } } : node));
+                return true;
+            } catch (error) {
+                if (guard.alive() && !readOnlyRef.current) reportFileError(error instanceof Error ? error.message : "导入剧本失败，请检查文件");
+                return false;
+            } finally {
+                if (scriptImportsRef.current.get(nodeId) === token) scriptImportsRef.current.delete(nodeId);
+            }
+        }
         const typedNode = [CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio, CanvasNodeType.Text].includes(currentNode.type as CanvasNodeType);
         if (typedNode && uploadNodeType(file) !== currentNode.type) return false;
         return Boolean(await createFileNode(file, currentNode.position, nodeId, expectedScope));
-    }, [createFileNode, nodesRef]);
+    }, [canvasId, createFileNode, lifetime, mountedRef, nodesRef, reportFileError, setNodes]);
 
     const pasteSystemClipboard = useCallback(async (position?: Position, clipboardEvent?: ClipboardEvent | null) => {
         const guard = createOwnedCanvasUploadGuard({
@@ -688,13 +727,19 @@ export function useCanvasUpload({
         const file = files[0];
         const target = uploadTargetRef.current;
         try {
-            if (!file || !uploadNodeType(file)) return;
+            if (readOnlyRef.current) return;
+            if (!file) return;
+            if (!uploadNodeType(file)) {
+                reportFileError("请选择 DOCX / TXT / Markdown 文档或支持的媒体文件");
+                return;
+            }
             if (target?.nodeId) {
                 const targetNode = nodesRef.current.find((node) => node.id === target.nodeId);
                 const compatible = targetNode && (targetNode.type === uploadNodeType(file)
-                    || ![CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio, CanvasNodeType.Text].includes(targetNode.type as CanvasNodeType));
+                    || targetNode.type === CanvasNodeType.Script && uploadNodeType(file) === CanvasNodeType.Text
+                    || ![CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio, CanvasNodeType.Text, CanvasNodeType.Script].includes(targetNode.type as CanvasNodeType));
                 if (!compatible) {
-                    message.warning("请选择与当前节点相同类型的媒体文件");
+                    reportFileError(targetNode?.type === CanvasNodeType.Script ? "请选择 DOCX / TXT / Markdown 文档" : "请选择与当前节点相同类型的媒体文件");
                     return;
                 }
                 await replaceNodeMedia(target.nodeId, file);
@@ -702,12 +747,18 @@ export function useCanvasUpload({
             }
             await handleUploadFiles(files);
         } finally {
-            uploadTargetRef.current = null;
-            event.target.value = "";
+            if (uploadTargetRef.current === target) {
+                uploadTargetRef.current = null;
+                event.target.value = "";
+            }
         }
-    }, [getCanvasCenter, handleUploadFiles, message, nodesRef, replaceNodeMedia]);
+    }, [getCanvasCenter, handleUploadFiles, nodesRef, replaceNodeMedia, reportFileError]);
 
     const handleDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
+        if (readOnlyRef.current) {
+            event.preventDefault();
+            return;
+        }
         if (isBatchTableDragEvent(event)) {
             event.preventDefault();
             fileDragDepthRef.current = 0;
@@ -727,8 +778,18 @@ export function useCanvasUpload({
             void createImageAssetNode(asset, screenToCanvas(event.clientX, event.clientY));
             return;
         }
-        const files = Array.from(event.dataTransfer.files).filter((item) => uploadNodeType(item));
-        if (!files.length) return;
+        const droppedFiles = Array.from(event.dataTransfer.files);
+        const files = droppedFiles.filter((item) => uploadNodeType(item));
+        if (!files.length) {
+            if (droppedFiles.length) reportFileError("请选择图片、视频、音频或 DOCX / TXT / Markdown 文档");
+            return;
+        }
+        const targetElement = event.target instanceof Element ? event.target.closest("[data-node-id]") : null;
+        const target = nodesRef.current.find((node) => node.id === targetElement?.getAttribute("data-node-id"));
+        if (target?.type === CanvasNodeType.Script && droppedFiles.length > 1) {
+            reportFileError("一次只能导入一份剧本文档");
+            return;
+        }
         if (files.length > 1) {
             uploadTargetRef.current = { position: screenToCanvas(event.clientX, event.clientY) };
             setPendingUploadFiles(files);
@@ -737,19 +798,16 @@ export function useCanvasUpload({
         }
         const file = files[0];
         const position = screenToCanvas(event.clientX, event.clientY);
-        const target = [...nodesRef.current].reverse().find((node) => {
-            const compatible = node.type === uploadNodeType(file);
-            return compatible && position.x >= node.position.x && position.x <= node.position.x + node.width && position.y >= node.position.y && position.y <= node.position.y + node.height;
-        });
-        if (target) {
+        const compatible = target && (target.type === uploadNodeType(file) || target.type === CanvasNodeType.Script && uploadNodeType(file) === CanvasNodeType.Text);
+        if (target && compatible) {
             const expectedScope = captureUserScope();
             void replaceNodeMedia(target.id, file, expectedScope).then((replaced) => {
-                if (replaced && userScopeMatches(expectedScope)) message.success("媒体已替换，可撤销恢复");
+                if (replaced && userScopeMatches(expectedScope)) message.success(target.type === CanvasNodeType.Script ? "剧本已导入，可撤销恢复" : "媒体已替换，可撤销恢复");
             });
             return;
         }
         void createFileNode(file, position);
-    }, [createFileNode, createImageAssetNode, handleUploadFiles, message, nodesRef, replaceNodeMedia, screenToCanvas]);
+    }, [createFileNode, createImageAssetNode, handleUploadFiles, message, nodesRef, replaceNodeMedia, reportFileError, screenToCanvas]);
 
     const handleFileDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
         if (isBatchTableDragEvent(event)) {

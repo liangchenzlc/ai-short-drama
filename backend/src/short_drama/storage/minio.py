@@ -82,11 +82,23 @@ class MinioStorage:
         }
 
     def put(
-        self, bucket: str, key: str, data: BinaryIO, length: int, content_type: str
+        self,
+        bucket: str,
+        key: str,
+        data: BinaryIO,
+        length: int,
+        content_type: str,
+        *,
+        single_part: bool = False,
     ) -> StoredObject:
         with self._errors():
             result = self.client.put_object(
-                bucket, key, data, length=length, content_type=content_type
+                bucket,
+                key,
+                data,
+                length=length,
+                content_type=content_type,
+                **({"part_size": max(length, 5 * 1024**2)} if single_part else {}),
             )
         return StoredObject(
             bucket=bucket,
@@ -204,9 +216,62 @@ class MinioStorage:
         if self._provider_pool is not None:
             self._provider_pool.clear()
 
-    def copy(self, bucket: str, source_name: str, target_name: str) -> StoredObject:
+    def copy(
+        self, bucket: str, source_name: str, target_name: str, *, source_bucket: str | None = None
+    ) -> StoredObject:
         from minio.commonconfig import CopySource
 
         with self._errors():
-            self.client.copy_object(bucket, target_name, CopySource(bucket, source_name))
+            self.client.copy_object(
+                bucket, target_name, CopySource(source_bucket or bucket, source_name)
+            )
             return self.stat(bucket, target_name)
+
+    def compose(
+        self, bucket: str, sources: list[str], target: str, content_type: str
+    ) -> StoredObject:
+        from minio.commonconfig import ComposeSource
+
+        with self._errors():
+            self.client.compose_object(
+                bucket,
+                target,
+                [ComposeSource(bucket, source) for source in sources],
+                metadata={"Content-Type": content_type},
+            )
+            return self.stat(bucket, target)
+
+    def iter_incomplete_uploads(self, bucket: str, prefix: str):
+        """MinIO 7.2 exposes these S3 calls only through its private client API."""
+        marker = upload_marker = None
+        while True:
+            with self._errors():
+                result = self.client._list_multipart_uploads(
+                    bucket, key_marker=marker, upload_id_marker=upload_marker
+                )
+                for upload in result.uploads:
+                    if not upload.object_name.startswith(prefix) or not upload.upload_id:
+                        continue
+                    try:
+                        # Some MinIO releases list uploads from other buckets and
+                        # omit uploads when a prefix is specified. Verify ownership.
+                        self.client._list_parts(
+                            bucket, upload.object_name, upload.upload_id, max_parts=1
+                        )
+                    except S3Error as error:
+                        if error.code == "NoSuchUpload":
+                            continue
+                        raise
+                    yield upload
+            if not result.is_truncated or not result.uploads:
+                break
+            last = result.uploads[-1]
+            marker, upload_marker = last.object_name, last.upload_id
+
+    def abort_incomplete_upload(self, bucket: str, key: str, upload_id: str) -> None:
+        with self._errors():
+            self.client._abort_multipart_upload(bucket, key, upload_id)
+
+    def bucket_exists(self, bucket: str) -> bool:
+        with self._errors():
+            return self.client.bucket_exists(bucket)

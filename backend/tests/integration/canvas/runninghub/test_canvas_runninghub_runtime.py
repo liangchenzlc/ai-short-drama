@@ -326,7 +326,7 @@ def test_builtin_roundtrip_freezes_keys_fields_and_original_identity(
     completed = response.json()
     assert completed["status"] == "succeeded" and completed["providerRequestId"] == TASK_ID
     result = json.loads(completed["resultJson"])
-    item = result["images"][0] if mode == "image" else result[mode]
+    item = result["audio"] if mode == "audio" else result[f"{mode}s"][0]
     assert result["mode"] == mode and client.get(item["url"]).content == runtime.media[mode]
     assert member.get(item["url"]).status_code == stranger.get(item["url"]).status_code == 404
     assert member.get(f"{TASKS}/{task['id']}").status_code == 404
@@ -479,14 +479,14 @@ def test_missing_saved_schema_fetches_before_real_media_upload(runninghub_runtim
 def test_mixed_extensionless_outputs_use_actual_mime_and_last_media_projection(runninghub_runtime):
     runtime = runninghub_runtime
     runtime.state["output_kinds"] = ["video", "image", "audio", "video", "image", "audio"]
-    client, _, _, _, request = runninghub_seed(runtime)
+    client, _, _, _, request = runninghub_seed(runtime, mode="video")
     task = admit(client, request)
     execute(runtime, task)
     response = client.get(f"{TASKS}/{task['id']}").json()
     assert response["status"] == "succeeded", response
     result = json.loads(response["resultJson"])
     assert result["mode"] == "audio" and len(result["images"]) == 2
-    assert result["video"]["outputIndex"] == 3 and result["audio"]["outputIndex"] == 5
+    assert result["videos"][0]["outputIndex"] == 3 and result["audio"]["outputIndex"] == 5
     assert [item["outputIndex"] for item in response["outputs"]] == [1, 3, 4, 5]
     with runtime.app[1]() as session:
         assert sorted(session.scalars(select(CanvasResult.result_index))) == [1, 3, 4, 5]
@@ -497,7 +497,7 @@ def test_mixed_extensionless_outputs_use_actual_mime_and_last_media_projection(r
             4,
             5,
         ]
-    for item in [*result["images"], result["video"], result["audio"]]:
+    for item in [*result["images"], result["videos"][0], result["audio"]]:
         assert client.get(item["url"]).content == runtime.media[item["mimeType"].split("/", 1)[0]]
     assert (
         len(creates(runtime)) == 1
@@ -531,7 +531,7 @@ def test_empty_and_unsupported_downloads_are_skipped_without_losing_valid_output
     completed = client.get(f"{TASKS}/{task['id']}").json()
     assert completed["status"] == "succeeded", completed
     result = json.loads(completed["resultJson"])
-    item = result["images"][0] if mode == "image" else result[mode]
+    item = result["audio"] if mode == "audio" else result[f"{mode}s"][0]
     assert item["outputIndex"] == 1 and client.get(item["url"]).content == runtime.media[mode]
     assert [item["outputIndex"] for item in completed["outputs"]] == [1]
     with runtime.app[1]() as session:
@@ -709,7 +709,7 @@ def test_video_download_is_bounded_and_explicit_recovery_never_creates_again(
         execute(runtime, task)
         completed = client.get(f"{TASKS}/{task['id']}").json()
     assert completed["status"] == "succeeded" and completed["providerRequestId"] == TASK_ID
-    media = json.loads(completed["resultJson"])["video"]
+    media = json.loads(completed["resultJson"])["videos"][0]
     assert client.get(media["url"]).content == runtime.media["video"]
     assert len(creates(runtime)) == 1
 

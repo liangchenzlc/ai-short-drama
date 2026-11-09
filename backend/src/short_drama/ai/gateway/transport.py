@@ -93,6 +93,7 @@ class SafeTransport:
         on_send=None,
         read_error_body=False,
         read_server_error_body=False,
+        collect=True,
     ):
         url = validated_url(url, query=query)
         parts = urlsplit(url)
@@ -199,23 +200,26 @@ class SafeTransport:
                     return response.status, response_headers, b""
                 response_limit = min(max_bytes, 65536) if error_body else max_bytes
                 content_length = response.headers.get("Content-Length")
-                if content_length and int(content_length) > response_limit:
+                encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+                encoded_stream = not collect and encoding in {"gzip", "deflate"}
+                if content_length and int(content_length) > response_limit and not encoded_stream:
                     if error_body:
                         return response.status, response_headers, b""
                     raise GenerationError("response_too_large", accepted_unknown=method == "POST")
                 data = bytearray()
+                received = 0
                 while True:
                     if time.monotonic() >= deadline:
                         raise GenerationError(
                             "timeout", accepted_unknown=method == "POST", retryable=method != "POST"
                         )
                     chunk = response.read1(
-                        min(65536, response_limit + 1 - len(data)), decode_content=True
+                        min(65536, response_limit + 1 - received), decode_content=True
                     )
                     if not chunk:
                         break
-                    data.extend(chunk)
-                    if len(data) > response_limit:
+                    received += len(chunk)
+                    if received > response_limit:
                         if error_body:
                             return response.status, response_headers, b""
                         raise GenerationError(
@@ -223,6 +227,8 @@ class SafeTransport:
                         )
                     if on_chunk is not None:
                         on_chunk(chunk)
+                    if collect:
+                        data.extend(chunk)
                 return response.status, response_headers, bytes(data)
             except NewConnectionError:
                 last_error = GenerationError("connection_error", retryable=True)
@@ -246,6 +252,8 @@ class SafeTransport:
                     response.close()
                     response.release_conn()
                 pool.close()
+            if not collect and response is not None:
+                break
         raise last_error from None
 
     def download_media(self, url, max_bytes, *, deadline=None, canvas_video=False):

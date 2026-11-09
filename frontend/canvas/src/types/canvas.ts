@@ -342,6 +342,7 @@ export type CanvasNodeMetadata = {
     taskStatus?: "queued" | "running" | "succeeded" | "failed" | "cancelled" | string;
     taskProgress?: number;
     taskStage?: string;
+    taskDelivery?: import("@/services/api/task-center").GenerationTaskDelivery[];
     taskProvider?: string;
     taskStartedAt?: string;
     taskCompletedAt?: string;
@@ -473,6 +474,7 @@ export type CanvasNodeMetadata = {
     drawingPageCount?: number;
     emotionEdit?: {
         sourceNodeId: string;
+        sourceStorageKey: string;
         characterName: string;
         presetId: string;
         intimacy: number;

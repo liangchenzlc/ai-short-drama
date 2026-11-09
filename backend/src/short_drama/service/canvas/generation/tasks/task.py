@@ -27,6 +27,7 @@ from short_drama.service.canvas.generation.tasks.task_outputs import (
     durable_output,
     generation_metadata,
 )
+from short_drama.service.canvas.generation.tasks.task_state import canvas_task_stage
 
 
 class CanvasTaskService(BaseService):
@@ -139,6 +140,8 @@ class CanvasTaskService(BaseService):
         if not records or records[-1].status != "succeeded":
             raise WorkflowError("output_not_ready", "任务结果尚未持久保存", 409)
         record = records[-1]
+        if task.service_type == "text" and task.status != "succeeded":
+            raise WorkflowError("output_not_ready", "任务结果尚未持久保存", 409)
         kind, content, media_id = durable_output(self, canvas, task, record, index, binding=binding)
         result = CanvasResult(
             **self.canvases.child(canvas),
@@ -171,7 +174,7 @@ class CanvasTaskService(BaseService):
         ):
             raise NotFound("画布生成任务不存在或无权访问")
         self.canvases.require_canvas(canvas.project_id, canvas.id, lock=True)
-        if task.status != "succeeded":
+        if task.service_type == "text" and task.status != "succeeded":
             return []
         records = self.tasks.records(task.id)
         if not records or records[-1].status != "succeeded":
@@ -229,8 +232,6 @@ class CanvasTaskService(BaseService):
             raise WorkflowError("canvas_mismatch", "任务不属于这块画布", 409)
         if binding.node_key != args.node_id:
             raise WorkflowError("node_mismatch", "只能绑定到任务原先指定的节点", 409)
-        if task.status != "succeeded":
-            raise WorkflowError("task_not_succeeded", "只有成功的任务才能绑定到画布", 409)
         digest, receipt = self.canvases.begin_write(
             key, "canvas.task.bind", args.model_dump(mode="json", by_alias=True), lock=True
         )
@@ -251,6 +252,11 @@ class CanvasTaskService(BaseService):
             if (node.get("metadata") or {}).get("taskId") != str(task.id):
                 raise WorkflowError("node_task_mismatch", "节点已绑定到其他任务，未覆盖该节点", 409)
             result = self._result(canvas, binding, task, args.output_index)
+            attached = self.tasks.attached_result(binding.id)
+            if attached is not None and attached.result_index != args.output_index:
+                raise WorkflowError(
+                    "node_output_mismatch", "节点已有该任务的其他产物，未覆盖该节点", 409
+                )
             storyboard_source = (
                 records[-1].request_data.get("canvas_storyboard_source") if records else None
             )
@@ -276,7 +282,12 @@ class CanvasTaskService(BaseService):
                     )
             effect_key = f"attach-node:{task.id}:{args.node_id}:{args.output_index}"
             node["metadata"] = generation_metadata(
-                node.get("metadata") or {}, result, str(task.id), effect_key
+                node.get("metadata") or {},
+                result,
+                str(task.id),
+                effect_key,
+                task_status=task.status,
+                task_stage=canvas_task_stage(task, records[-1]),
             )
             if storyboard_source is not None:
                 node["title"] = result.content_json["storyboardTitle"]
@@ -369,11 +380,17 @@ class CanvasTaskService(BaseService):
             (item for item in document["nodes"] if item["id"] == operation.params.node_id), None
         )
         metadata = (node or {}).get("metadata") or {}
+        current_result = (
+            historical["effectKey"] in (metadata.get("generationEffectKeys") or [])
+            if historical["mediaType"] == "text"
+            else metadata.get("storageKey") == historical.get("storageKey")
+            and metadata.get("assetId") == historical.get("assetId")
+        )
         status = (
             "deleted"
             if node is None
             else "replaced"
-            if metadata.get("taskId") and metadata["taskId"] != historical["taskId"]
+            if metadata.get("taskId") != historical["taskId"] or not current_result
             else "bound"
         )
         result = {

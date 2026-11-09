@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { Button, Image } from "antd";
-import { FileText, Image as ImageIcon, Music2, Pencil, Sparkles, Video, X } from "lucide-react";
+import { FileText, Image as ImageIcon, Link2, Music2, Pencil, Sparkles, Video, X } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { isCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
@@ -10,6 +10,7 @@ import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-refer
 import { generationInputMentionLabel, normalizeGenerationNodeMentionTokens, type NodeGenerationInput } from "./canvas-node-generation";
 import { CanvasVideoPromptTools } from "./canvas-video-prompt-tools";
 import { CanvasPresetPicker, type CanvasPromptPreset } from "./canvas-preset-picker";
+import { CanvasCreationFeedback } from "./canvasCreationFeedback";
 import type { CanvasGenerationMode, CanvasNodeMetadata, CanvasWorkspaceMode } from "@/types/canvas";
 
 type CanvasConfigComposerProps = {
@@ -20,8 +21,11 @@ type CanvasConfigComposerProps = {
     metadata?: CanvasNodeMetadata;
     onChange: (value: string) => void;
     onMetadataChange?: (patch: Partial<CanvasNodeMetadata>) => void;
+    pickConnectActive?: boolean;
+    onTogglePickConnect?: () => void;
     onClose: () => void;
     workspaceMode?: CanvasWorkspaceMode;
+    readOnly?: boolean;
 };
 
 type Token =
@@ -31,6 +35,8 @@ type Token =
 type MentionState = {
     query: string;
 };
+
+type PresetSelection = { start: number[]; startOffset: number; end: number[]; endOffset: number };
 
 type ComposerCandidate =
     | {
@@ -44,9 +50,10 @@ type ComposerCandidate =
 
 export const CONFIG_REFERENCE_PATTERN = /@\[node:([^\]]+)\]|@(图片|视频|音频|文本|角色|绘图)(\d+)/g;
 
-export function CanvasConfigComposer({ value, inputs, skillReferences = [], generationMode, metadata, onChange, onMetadataChange, onClose, workspaceMode = "professional" }: CanvasConfigComposerProps) {
+export function CanvasConfigComposer({ value, inputs, skillReferences = [], generationMode, metadata, onChange, onMetadataChange, pickConnectActive = false, onTogglePickConnect, onClose, workspaceMode = "professional", readOnly = false }: CanvasConfigComposerProps) {
     const theme = canvasThemes[useActiveTheme()];
     const editorRef = useRef<HTMLDivElement>(null);
+    const presetRangeRef = useRef<PresetSelection | null>(null);
     const composingRef = useRef(false);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
@@ -73,7 +80,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
     }, [inputs, mention, skillReferences]);
 
     useEffect(() => {
-        if (normalizedValue !== value) {
+        if (normalizedValue !== value && !readOnly) {
             onChange(normalizedValue);
             return;
         }
@@ -89,9 +96,10 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
             const input = referenceById.get(token.nodeId);
             if (input) editor.append(createReferenceChip(input, inputs, theme, setImagePreview));
         });
-    }, [inputs, normalizedValue, onChange, referenceById, theme, tokens, value]);
+    }, [inputs, normalizedValue, onChange, readOnly, referenceById, theme, tokens, value]);
 
     const syncFromEditor = () => {
+        if (readOnly) return;
         const editor = editorRef.current;
         if (!editor) return;
         const next = serializeEditor(editor);
@@ -143,11 +151,31 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
 
     const stopCanvasInteraction = (event: PointerEvent | MouseEvent) => event.stopPropagation();
 
+    const rememberPresetRange = () => {
+        const editor = editorRef.current;
+        const selection = window.getSelection();
+        if (!editor || !selection?.rangeCount) return;
+        const range = selection.getRangeAt(0);
+        if (!editor.contains(range.commonAncestorContainer)) return;
+        presetRangeRef.current = { start: editorNodePath(editor, range.startContainer), startOffset: range.startOffset, end: editorNodePath(editor, range.endContainer), endOffset: range.endOffset };
+    };
+
     const insertPreset = (preset: CanvasPromptPreset) => {
         const editor = editorRef.current;
         if (!editor) return;
-        removeActiveSlash(editor);
         const selection = window.getSelection();
+        editor.focus();
+        const saved = presetRangeRef.current;
+        const start = saved && editorNodeAtPath(editor, saved.start);
+        const end = saved && editorNodeAtPath(editor, saved.end);
+        if (saved && start && end) {
+            const range = document.createRange();
+            range.setStart(start, saved.startOffset);
+            range.setEnd(end, saved.endOffset);
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+        }
+        removeActiveSlash(editor);
         const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
         const text = document.createTextNode(`${preset.prompt} `);
         if (range && editor.contains(range.commonAncestorContainer)) {
@@ -168,6 +196,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
             data-canvas-no-zoom
             className="canvas-config-composer aceternity-floating-panel rounded-xl p-4 backdrop-blur-2xl"
             style={{ background: theme.spatial.elevated, color: theme.node.text }}
+            onPointerDownCapture={(event) => { if ((event.target as Element).closest(".canvas-preset-picker-trigger")) rememberPresetRange(); }}
             onMouseDown={stopCanvasInteraction}
             onPointerDown={stopCanvasInteraction}
             onWheel={(event) => event.stopPropagation()}
@@ -178,11 +207,13 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                     <div className="truncate text-[var(--fs-label)] opacity-55">{simpleMode ? "已连接素材会自动带入" : workflowVideoReferenceMode ? "已连接媒体会按工作流字段顺序自动带入" : "@ 引用已连接素材或已激活技能，发送前自动组装"}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
+                    {!readOnly ? <CanvasPresetPicker mode={generationMode || "image"} skillReferences={skillReferences} currentPrompt={value} open={presetOpen} onOpenChange={setPresetOpen} onSelect={insertPreset} appearance="quiet" dense /> : null}
+                    {onTogglePickConnect && !readOnly ? <Button size="small" type="text" className="!h-7 !w-7 !min-w-7 !p-0" icon={<Link2 className="size-3.5" />} aria-label={pickConnectActive ? "退出点选连线引用" : "点选连线引用"} aria-pressed={pickConnectActive} title={pickConnectActive ? "点击画布节点连线引用，按 Esc 退出" : "点选连线引用（或按住 Alt 点击节点）"} onClick={onTogglePickConnect} /> : null}
                     <Button size="small" type="text" className="!h-7 !w-7 !min-w-7 !p-0" icon={<X className="size-3.5" />} onClick={onClose} />
                 </div>
             </div>
             {generationMode === "video" && onMetadataChange && !simpleMode ? (
-                <div className="mb-3 rounded-lg px-2 py-2" style={{ background: theme.node.fill }}>
+                <div className="mb-3 rounded-lg px-2 py-2" style={{ background: theme.node.fill }} inert={readOnly} key={readOnly ? "readonly" : "editable"}>
                     <CanvasVideoPromptTools
                         metadata={metadata}
                         frameOptions={videoFrameOptions}
@@ -192,7 +223,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                             videoCount: inputs.filter((input) => input.type === "video").length,
                             audioCount: inputs.filter((input) => input.type === "audio").length,
                         }}
-                        onMetadataChange={onMetadataChange}
+                        onMetadataChange={(patch) => { if (!readOnly) onMetadataChange(patch); }}
                     />
                 </div>
             ) : null}
@@ -200,7 +231,8 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                 {!value.trim() ? <div className="pointer-events-none absolute left-4 top-3 text-sm leading-7" style={{ color: theme.node.placeholder }}>输入提示词，按 @ 引用连接素材或技能</div> : null}
                 <div
                     ref={editorRef}
-                    contentEditable
+                    contentEditable={!readOnly}
+                    aria-readonly={readOnly || undefined}
                     suppressContentEditableWarning
                     className="thin-scrollbar min-h-32 max-h-[min(42vh,360px)] w-full overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 text-sm leading-7 outline-none"
                     style={{ color: theme.node.text }}
@@ -216,7 +248,8 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                     }}
                     onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                         event.stopPropagation();
-                        if (event.key === "/" && !mention) window.setTimeout(() => setPresetOpen(true));
+                        if (readOnly) return;
+                        if (event.key === "/" && !mention && !readOnly) window.setTimeout(() => { rememberPresetRange(); setPresetOpen(true); });
                         if (mention && candidates.length) {
                             if (event.key === "ArrowDown") {
                                 event.preventDefault();
@@ -250,10 +283,24 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                 />
                 {mention && candidates.length ? <MentionMenu candidates={candidates} allInputs={inputs} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertCandidate} /> : null}
             </div>
+            <CanvasCreationFeedback readOnly={readOnly} />
             {imagePreview ? <Image src={imagePreview} alt="引用图片预览" style={{ display: "none" }} preview={{ visible: true, src: imagePreview, onVisibleChange: (visible) => !visible && setImagePreview(null) }} /> : null}
         </div>
     );
 
+}
+
+function editorNodePath(editor: Node, node: Node) {
+    const path: number[] = [];
+    while (node !== editor && node.parentNode) {
+        path.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
+        node = node.parentNode;
+    }
+    return path;
+}
+
+function editorNodeAtPath(editor: Node, path: number[]) {
+    return path.reduce<Node | undefined>((node, index) => node?.childNodes[index], editor);
 }
 
 function removeActiveSlash(editor: HTMLDivElement) {

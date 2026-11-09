@@ -17,7 +17,7 @@ const stubs = {
     "@/stores/use-user-store": "export const useUserStore = Object.assign(() => undefined, { getState: () => ({ user: null }) });",
 };
 const bundled = await build({
-    stdin: { contents: 'export * from "./src/services/api/generation-task.ts"; export * from "./src/services/host-model-config.ts"; export { buildGenerationConfig } from "./src/lib/canvas/canvas-project-generation.ts"; export { modelCompatibilityError } from "./src/lib/model-selection.ts"; export { useConfigStore, configuredModelMatchesCapability } from "./src/stores/use-config-store.ts";', resolveDir: fileURLToPath(new URL("../..", import.meta.url)) },
+    stdin: { contents: 'export * from "./src/services/api/generation-task.ts"; export * from "./src/services/host-model-config.ts"; export * from "./src/lib/canvas/canvas-project-generation.ts"; export { modelCompatibilityError } from "./src/lib/model-selection.ts"; export { useConfigStore, configuredModelMatchesCapability } from "./src/stores/use-config-store.ts";', resolveDir: fileURLToPath(new URL("../..", import.meta.url)) },
     tsconfig: fileURLToPath(new URL("../../tsconfig.json", import.meta.url)),
     bundle: true, write: false, format: "esm", platform: "node", target: "node22",
     plugins: [{ name: "external-boundaries", setup(builder) {
@@ -25,7 +25,53 @@ const bundled = await build({
         builder.onLoad({ filter: /.*/, namespace: "controlled" }, args => ({ contents: stubs[args.path], loader: "js" }));
     } }],
 });
-const { runBackendGenerationTask, prepareBackendGenerationTask, backendProviderConfig, sourceModelConfig, parseBackendGenerationResult, buildGenerationConfig, logicalModelIDForConfig, useConfigStore, configuredModelMatchesCapability, modelCompatibilityError } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const { runBackendGenerationTask, runCanvasGenerationTaskToConsumer, prepareBackendGenerationTask, backendProviderConfig, sourceModelConfig, parseBackendGenerationResult, buildGenerationConfig, canvasCreationMetadata, logicalModelIDForConfig, useConfigStore, configuredModelMatchesCapability, modelCompatibilityError } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+
+test("画布任务运行时交付部分结果，最终失败仍等待结果绑定并保留失败", async () => {
+    let release;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const observed = [];
+    const output = { outputIndex: 7, mediaType: "image", materializedAssetId: "asset-7" };
+    const run = runCanvasGenerationTaskToConsumer({ projectId: "canvas", nodeId: "node", mode: "image", prompt: "test", config: {} }, {
+        bindTask: task => observed.push(`status:${task.status}`),
+        consumeTask: async task => { observed.push(`output:${task.outputs[0].outputIndex}:${task.status}`); },
+        runTask: async options => {
+            options.onTaskCreated({ id: "task", status: "running", outputs: [output] });
+            await waiting;
+            options.onTaskCreated({ id: "task", status: "failed", outputs: [output], error: "部分失败" });
+            throw new Error("部分失败");
+        },
+    });
+    try {
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(observed, ["status:running", "output:7:running"]);
+    } finally {
+        release();
+        await assert.rejects(run, /部分失败/);
+    }
+    assert.ok(observed.includes("output:7:failed"));
+});
+
+test("中途绑定失败后仍消费最终新输出，不丢失终态结果", async () => {
+    const observed = [];
+    const output2 = { outputIndex: 2, mediaType: "image", materializedAssetId: "asset-2" };
+    const output0 = { outputIndex: 0, mediaType: "image", materializedAssetId: "asset-0" };
+    const result = await runCanvasGenerationTaskToConsumer({ projectId: "canvas", nodeId: "node", mode: "image", prompt: "test", config: {} }, {
+        bindTask: () => {},
+        consumeTask: async task => {
+            observed.push([task.status, task.outputs.map(output => output.outputIndex)]);
+            if (task.status === "running") throw new Error("暂时绑定失败");
+        },
+        runTask: async options => {
+            options.onTaskCreated({ id: "task", status: "running", outputs: [output2] });
+            await new Promise(resolve => setImmediate(resolve));
+            options.onTaskCreated({ id: "task", status: "succeeded", outputs: [output0, output2] });
+            return { mode: "image" };
+        },
+    });
+    assert.equal(result.mode, "image");
+    assert.deepEqual(observed, [["running", [2]], ["succeeded", [0, 2]]]);
+});
 
 test("宿主推导能力允许六图参考视频，仍限制图数、时长并优先使用显式配置", () => {
     const id = "9007199254740999";
@@ -185,6 +231,20 @@ test("显式宿主能力默认值压制旧工作区值，节点明确选择仍�
     assert.deepEqual([selected.size, selected.videoSeconds, selected.vquality], ["16:9", "5", "480"]);
     const explicit = buildGenerationConfig(config, { id: "target", type: "video", metadata: { size: "9:16", seconds: "10", vquality: "720p" } }, "video");
     assert.deepEqual([explicit.size, explicit.videoSeconds, explicit.vquality], ["9:16", "10", "720"]);
+});
+
+test("新视频节点快照记忆参数，恢复初始默认不改变已有节点或个人预设", () => {
+    assert.equal(typeof canvasCreationMetadata, "function");
+    const preset = { id: "p1", name: "雾", prompt: "晨雾", modes: ["video"] };
+    const config = hostVideoConfig(videoRuntimeProfile(), { creation: { video: { ratio: "9:16", seconds: "10", videoQuality: "720" }, customPresets: [preset] } });
+    const node = { id: "old", type: "video", metadata: canvasCreationMetadata(config, "video") };
+    assert.deepEqual([node.metadata.size, node.metadata.seconds, node.metadata.vquality], ["9:16", "10", "720"]);
+    const reset = { ...config, creation: { customPresets: config.creation.customPresets } };
+    const fresh = { id: "new", type: "video", metadata: canvasCreationMetadata(reset, "video") };
+    assert.deepEqual([fresh.metadata.size, fresh.metadata.seconds, fresh.metadata.vquality], ["16:9", "5", "480"]);
+    const persisted = buildGenerationConfig(reset, node, "video");
+    assert.deepEqual([persisted.size, persisted.videoSeconds, persisted.vquality], ["9:16", "10", "720"]);
+    assert.deepEqual(reset.creation.customPresets, [preset]);
 });
 
 test("已有显式宿主协议仍使用协议默认值", () => {

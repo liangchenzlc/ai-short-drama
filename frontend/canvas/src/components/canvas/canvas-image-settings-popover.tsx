@@ -7,6 +7,7 @@ import { ImageSettingsPanel, imageQualityLabel, imageSizeLabel } from "@/compone
 import { canvasThemes } from "@/lib/canvas-theme";
 import { modelCapabilityConfigFor, normalizeImageValue } from "@/lib/model-capabilities";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { CanvasCreationDefaultsFooter } from "./canvasCreationFeedback";
 import type { AiConfig } from "@/stores/use-config-store";
 
 type CanvasImageSettingsPopoverProps = {
@@ -20,9 +21,10 @@ type CanvasImageSettingsPopoverProps = {
     autoAdjustOverflow?: boolean;
     showCount?: boolean;
     summaryOverride?: string;
+    readOnly?: boolean;
 };
 
-export function CanvasImageSettingsPopover({ config, onConfigChange, onOpenChange, buttonClassName, placement = "topLeft", showCount = true, summaryOverride }: CanvasImageSettingsPopoverProps) {
+export function CanvasImageSettingsPopover({ config, onConfigChange, onOpenChange, buttonClassName, placement = "topLeft", showCount = true, summaryOverride, readOnly = false }: CanvasImageSettingsPopoverProps) {
     const theme = canvasThemes[useActiveTheme()];
     const buttonRef = useRef<HTMLSpanElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -66,7 +68,7 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, onOpenChang
         };
     }, [onOpenChange, open]);
 
-    const panel = open && buttonRect ? <ImageSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} showCount={showCount} onConfigChange={onConfigChange} /> : null;
+    const panel = open && buttonRect ? <ImageSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} showCount={showCount} onConfigChange={onConfigChange} readOnly={readOnly} /> : null;
 
     if (!hasSettings) return null;
 
@@ -90,6 +92,7 @@ function ImageSettingsPortal({
     config,
     showCount,
     onConfigChange,
+    readOnly,
 }: {
     buttonRect: DOMRect;
     panelRef: RefObject<HTMLDivElement | null>;
@@ -98,6 +101,7 @@ function ImageSettingsPortal({
     config: AiConfig;
     showCount: boolean;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
+    readOnly: boolean;
 }) {
     const gap = 8;
     const margin = 12;
@@ -131,6 +135,7 @@ function ImageSettingsPortal({
             onClick={(event) => event.stopPropagation()}
         >
             <ImageSettingsPanel config={config} onConfigChange={(key, value) => onConfigChange(key, value)} theme={theme} showCount={showCount} quickCount={3} className="space-y-3" />
+            <CanvasCreationDefaultsFooter mode="image" readOnly={readOnly} />
         </div>,
         document.body,
     );

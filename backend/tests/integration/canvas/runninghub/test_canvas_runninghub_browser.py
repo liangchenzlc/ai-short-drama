@@ -335,7 +335,7 @@ def test_original_workflow_ui_saves_fields_and_restores_the_same_private_task(
         return
     assert completed["status"] == "succeeded"
     result = json.loads(completed["resultJson"])
-    media = result["images"][0] if mode == "image" else result[mode]
+    media = result["audio"] if mode == "audio" else result[f"{mode}s"][0]
     assert client.get(media["url"]).content == runtime.media[mode]
     assert member.get(media["url"]).status_code == 404
     assert outsider.get(media["url"]).status_code == 404

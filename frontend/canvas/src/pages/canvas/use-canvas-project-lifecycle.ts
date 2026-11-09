@@ -1,4 +1,5 @@
 import { mergeCanvasRefreshPatch } from "@/lib/canvas/canvas-patch-merge";
+import { mergeCanvasGenerationAutosaveNodes } from "@/lib/canvas/canvas-storage-revision";
 import { traceCanvasGraph } from "@/lib/canvas/canvas-graph-trace";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { App } from "antd";
@@ -330,9 +331,10 @@ export function useCanvasProjectLifecycle({
         const snapshot = { nodes, connections, chatSessions, activeChatId, canvasAppearance, backgroundMode, showImageInfo };
         if (!observedContentRef.current || JSON.stringify(observedContentRef.current) === JSON.stringify(snapshot)) return;
         traceCanvasGraph("editor.autosave", { observed: { id: projectId, ...observedContentRef.current }, render: { id: projectId, ...snapshot }, live: { id: projectId, nodes: nodesRef.current, connections: connectionsRef.current }, stored: useCanvasStore.getState().openProject(projectId) });
+        const previousNodes = observedContentRef.current.nodes;
         observedContentRef.current = snapshot;
-        const patch = { nodes, connections, chatSessions, activeChatId, appearance: canvasAppearance, backgroundMode, showImageInfo };
         const stored = useCanvasStore.getState().projects.find((project) => project.id === projectId);
+        const patch = { nodes: mergeCanvasGenerationAutosaveNodes(previousNodes, stored?.nodes, nodes), connections, chatSessions, activeChatId, appearance: canvasAppearance, backgroundMode, showImageInfo };
         // 远端结果投影到编辑器不是一次本地编辑，避免改写时间戳并触发反向保存。
         if (stored && Object.entries(patch).every(([key, value]) => JSON.stringify(stored[key as keyof CanvasProject]) === JSON.stringify(value))) return;
         updateProject(projectId, patch);
@@ -458,7 +460,7 @@ export function useCanvasProjectLifecycle({
                         ? { ...node, metadata: { ...node.metadata, ...imageMetadata(image!), assetId: binding.assetId } } : node);
                     nodesRef.current = live;
                     setNodes(live);
-                    updateProject(projectId, { nodes: live, connections: connectionsRef.current });
+                    updateProject(projectId, { nodes: mergeCanvasGenerationAutosaveNodes(observedContentRef.current?.nodes, useCanvasStore.getState().openProject(projectId)?.nodes, live), connections: connectionsRef.current });
                     await flushCanvasStorePersistence();
                     assertActive();
                 }
@@ -499,7 +501,7 @@ export function useCanvasProjectLifecycle({
                         ? { ...node, metadata: { ...node.metadata, ...metadata, assetId: binding.assetId } } : node);
                     nodesRef.current = live;
                     setNodes(live);
-                    updateProject(projectId, { nodes: live, connections: connectionsRef.current });
+                    updateProject(projectId, { nodes: mergeCanvasGenerationAutosaveNodes(observedContentRef.current?.nodes, useCanvasStore.getState().openProject(projectId)?.nodes, live), connections: connectionsRef.current });
                     await flushCanvasStorePersistence();
                     assertActive();
                 }
@@ -511,7 +513,7 @@ export function useCanvasProjectLifecycle({
         if (observedContentRef.current && JSON.stringify(observedContentRef.current) !== JSON.stringify(snapshot)) {
             traceCanvasGraph("editor.explicitSave", { observed: { id: projectId, ...observedContentRef.current }, live: { id: projectId, ...snapshot }, stored: useCanvasStore.getState().openProject(projectId) });
             updateProject(projectId, {
-                nodes: nodesRef.current,
+                nodes: mergeCanvasGenerationAutosaveNodes(observedContentRef.current.nodes, useCanvasStore.getState().openProject(projectId)?.nodes, nodesRef.current),
                 connections: connectionsRef.current,
                 chatSessions,
                 activeChatId,

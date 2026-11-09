@@ -199,7 +199,13 @@ def test_workspace_model_preferences_are_private_and_never_force_conflicts(db_se
     service = CanvasWorkspaceService(session)
     assert service.read_models()["row_version"] == "0"
     request = CanvasWorkspacePreferencesRequest(
-        expected_row_version="0", preferences={"audioInstructions": "私人生成指令", "size": "16:9"}
+        expected_row_version="0",
+        preferences={
+            "audioInstructions": "私人生成指令",
+            "size": "16:9",
+            "wheelBehavior": "pan",
+            "autoDownloadGeneratedMedia": "true",
+        },
     )
     saved = service.save_preferences(request)
     assert saved["row_version"] == "1" and saved["preferences"] == request.preferences
@@ -209,9 +215,59 @@ def test_workspace_model_preferences_are_private_and_never_force_conflicts(db_se
     with Session(session.bind, expire_on_commit=False, autoflush=False) as other:
         other.info["actor"] = actor(2)
         assert CanvasWorkspaceService(other).read_models()["preferences"] == {}
+        other_saved = CanvasWorkspaceService(other).save_preferences(
+            CanvasWorkspacePreferencesRequest(
+                expected_row_version="0",
+                preferences={"wheelBehavior": "zoom", "autoDownloadGeneratedMedia": "false"},
+            )
+        )
+        assert other_saved["preferences"]["wheelBehavior"] == "zoom"
+        assert other_saved["preferences"]["autoDownloadGeneratedMedia"] == "false"
+    assert service.read_models()["preferences"]["wheelBehavior"] == "pan"
+    assert service.read_models()["preferences"]["autoDownloadGeneratedMedia"] == "true"
     with session.begin():
         events = session.scalars(select(AuditEvent)).all()
         assert all("私人生成指令" not in repr(value.__dict__) for value in events)
+
+
+def test_personal_presets_share_model_preference_versions_and_account_scope(db_session):
+    session = db_session
+    create(session)
+    add_user(session)
+    service = CanvasWorkspaceService(session)
+    creation = {
+        "customPresets": [
+            {"id": "p1", "name": "山谷", "prompt": "晨雾中的山谷", "modes": ["image"]}
+        ],
+        "image": {"ratio": "16:9"},
+    }
+    saved = service.save_preferences(
+        CanvasWorkspacePreferencesRequest(
+            expected_row_version="0",
+            preferences={
+                "wheelBehavior": "pan",
+                "imageModel": "host-1::image",
+                "creation": creation,
+            },
+        )
+    )
+    assert saved["row_version"] == "1"
+    assert saved["preferences"]["creation"] == creation
+    with pytest.raises(WorkflowError) as conflict:
+        service.save_preferences(
+            CanvasWorkspacePreferencesRequest(
+                expected_row_version="0", preferences={"creation": {}}
+            )
+        )
+    assert conflict.value.code == "canvas_model_preferences_conflict"
+    with Session(session.bind, expire_on_commit=False, autoflush=False) as other:
+        other.info["actor"] = actor(2)
+        assert CanvasWorkspaceService(other).read_models()["preferences"] == {}
+    updated = {**saved["preferences"], "wheelBehavior": "zoom"}
+    result = service.save_preferences(
+        CanvasWorkspacePreferencesRequest(expected_row_version="1", preferences=updated)
+    )
+    assert result["preferences"] == updated
 
 
 def test_saved_legacy_modelhub_capabilities_reach_workspace_without_mutating_config(db_session):

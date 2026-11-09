@@ -3,7 +3,10 @@
 import base64
 import hashlib
 import time
+from contextlib import ExitStack
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
@@ -29,11 +32,15 @@ MAX_MEDIA_BYTES = {"image": 50 * 1024**2, "video": 1024**3, "audio": 100 * 1024*
 
 
 def inspect_media(data, kind):
-    if not data or len(data) > MAX_MEDIA_BYTES[kind]:
+    return inspect_media_stream(BytesIO(data), len(data), kind)
+
+
+def inspect_media_stream(stream, size, kind):
+    if not size or size > MAX_MEDIA_BYTES[kind]:
         raise ValueError("Media exceeds size limit or is empty")
     if kind == "image":
         try:
-            with Image.open(BytesIO(data)) as image:
+            with Image.open(stream) as image:
                 width, height = image.size
                 fmt = image.format
                 if fmt not in {"PNG", "JPEG", "WEBP", "GIF", "AVIF"}:
@@ -47,9 +54,10 @@ def inspect_media(data, kind):
                 }
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
             raise ValueError("Invalid image") from error
-    if len(data) >= 12 and data[4:8] == b"ftyp":
+    header = stream.read(12)
+    if len(header) >= 12 and header[4:8] == b"ftyp":
         return {"mime": "video/mp4", "ext": "mp4"}
-    if data.startswith(b"\x1aE\xdf\xa3"):
+    if header.startswith(b"\x1aE\xdf\xa3"):
         return {"mime": "video/webm", "ext": "webm"}
     raise ValueError("Unsupported video container")
 
@@ -91,7 +99,7 @@ class GenerationArchive:
                 )
         return data
 
-    def prepare(self, task, record, outputs):
+    def prepare(self, task, record, outputs, *, asset_ids=None):
         """Build recoverable identities BEFORE any object write, without storing inline bytes."""
         manifest = []
         for index, output in enumerate(outputs, start=1):
@@ -104,7 +112,7 @@ class GenerationArchive:
                 raise GenerationError("invalid_response", accepted_unknown=True)
             entry = {
                 "output_index": output_index,
-                "asset_id": str(next_id()),
+                "asset_id": (asset_ids or {}).get(output_index) or str(next_id()),
                 "media_type": output.get("media_type", task.service_type)
                 if record.adapter in RUNNINGHUB_ADAPTERS
                 else task.service_type,
@@ -217,6 +225,38 @@ class GenerationArchive:
             "locator": ObjectLocation(bucket, key).locator,
         }
 
+    def _describe_canvas_file(self, task, record, entry, path, checksum):
+        size = path.stat().st_size
+        kind = entry["media_type"]
+        if kind == "audio":
+            from short_drama.service.media.processing.audio import inspect_audio
+
+            if (record.request_data.get("canvas_parameters") or {}).get("format") == "pcm":
+                if not size or size > MAX_MEDIA_BYTES["audio"]:
+                    raise ValueError("Media exceeds size limit or is empty")
+                meta = {"mime": "audio/pcm", "ext": "pcm"}
+            else:
+                meta = inspect_audio(path, self.settings, canvas_formats=True)
+        else:
+            with path.open("rb") as stream:
+                meta = inspect_media_stream(stream, size, kind)
+                if kind == "video":
+                    from short_drama.service.canvas.resources.resource_io import probe_resource_file
+
+                    meta.update(probe_resource_file(path, "video", self.settings))
+        bucket = {
+            "image": self.settings.minio_image_bucket,
+            "video": self.settings.minio_video_bucket,
+            "audio": self.settings.minio_audio_bucket,
+        }[kind]
+        key = f"generations/{task.id}/{record.id}/{entry['asset_id']}-{checksum}.{meta['ext']}"
+        return {
+            **meta,
+            "byte_size": size,
+            "checksum": checksum,
+            "locator": ObjectLocation(bucket, key).locator,
+        }
+
     def _store(self, task_id, record_id, entry, data):
         meta = self._describe(task_id, record_id, entry, data)
         location = ObjectLocation.parse(
@@ -323,50 +363,87 @@ class GenerationArchive:
                         record.config_snapshot, record.request_data, plaintext
                     ),
                 }
-            try:
-                data, mime = self.gateway.download_media(
-                    url,
-                    max(MAX_MEDIA_BYTES.values())
-                    if record.adapter in RUNNINGHUB_ADAPTERS
-                    else MAX_MEDIA_BYTES[entry["media_type"]],
-                    **options,
-                )
-            except GenerationError as error:
-                from short_drama.service.canvas.generation.video.video_admission import (
-                    VIDEO_ADAPTERS,
-                )
-                from short_drama.service.canvas.generation.video.video_policy import (
-                    CanvasVideoDownloadError,
-                )
+            transfer = None
+            with ExitStack() as stack:
+                try:
+                    limit = (
+                        max(MAX_MEDIA_BYTES.values())
+                        if record.adapter in RUNNINGHUB_ADAPTERS
+                        else MAX_MEDIA_BYTES[entry["media_type"]]
+                    )
+                    if (record.request_data.get("source") or {}).get("scene") == "canvas_node":
+                        from short_drama.service.generations.results.transfer import (
+                            CanvasTransfer,
+                            transfer_temp_root,
+                        )
 
-                if record.adapter in VIDEO_ADAPTERS or record.adapter == RUNNINGHUB_VIDEO:
-                    raise CanvasVideoDownloadError(error) from None
-                raise
-            if record.adapter in RUNNINGHUB_ADAPTERS:
-                kind = runninghub_output_kind(url, mime)
-                if not data or kind is None:
-                    with self.factory.begin() as session:
-                        ownership_check(session, task.id, version, token)
-                        current_record = session.get(AIGenerationRecord, record.id)
-                        response = dict(current_record.response_data or {})
-                        manifest = [dict(item) for item in response.get("media_manifest", [])]
-                        for item in manifest:
-                            if item["output_index"] == entry["output_index"]:
-                                item.update(
-                                    ignored=True,
-                                    ignore_reason="empty" if not data else "unsupported_type",
-                                )
-                                item.pop("source_cipher", None)
-                                item.pop("save_error", None)
-                        response["media_manifest"] = manifest
-                        current_record.response_data = response
-                        current_record.updated_at = utcnow()
-                    return False
-                entry = {**entry, "media_type": kind}
-            entry = {
-                **entry,
-                **self._store(task.id, record.id, entry, self._processed(record, data)),
-            }
+                        transfer = CanvasTransfer(
+                            self, task, record, entry, version, token, ownership_check
+                        )
+                        root = transfer_temp_root()
+                        root.mkdir(parents=True, exist_ok=True)
+                        directory = stack.enter_context(
+                            TemporaryDirectory(
+                                prefix=f"{task.id}-{record.id}-{entry['asset_id']}-", dir=root
+                            )
+                        )
+                        path = Path(directory) / "media"
+                        mime, checksum = transfer.download(
+                            url,
+                            limit,
+                            options,
+                            path,
+                            allow_empty=record.adapter in RUNNINGHUB_ADAPTERS,
+                        )
+                        empty = path.stat().st_size == 0
+                    else:
+                        data, mime = self.gateway.download_media(url, limit, **options)
+                        empty = not data
+                except GenerationError as error:
+                    from short_drama.service.canvas.generation.video.video_admission import (
+                        VIDEO_ADAPTERS,
+                    )
+                    from short_drama.service.canvas.generation.video.video_policy import (
+                        CanvasVideoDownloadError,
+                    )
+
+                    if (
+                        record.adapter in VIDEO_ADAPTERS
+                        or record.adapter == RUNNINGHUB_VIDEO
+                        or transfer is not None
+                        and task.service_type == "video"
+                    ):
+                        raise CanvasVideoDownloadError(error) from None
+                    raise
+                if record.adapter in RUNNINGHUB_ADAPTERS:
+                    kind = runninghub_output_kind(url, mime)
+                    if empty or kind is None:
+                        with self.factory.begin() as session:
+                            ownership_check(session, task.id, version, token)
+                            current_record = session.get(AIGenerationRecord, record.id)
+                            response = dict(current_record.response_data or {})
+                            manifest = [dict(item) for item in response.get("media_manifest", [])]
+                            for item in manifest:
+                                if item["output_index"] == entry["output_index"]:
+                                    item.update(
+                                        ignored=True,
+                                        ignore_reason="empty" if empty else "unsupported_type",
+                                    )
+                                    item.pop("source_cipher", None)
+                                    item.pop("save_error", None)
+                            response["media_manifest"] = manifest
+                            current_record.response_data = response
+                            current_record.updated_at = utcnow()
+                        return False
+                    entry = {**entry, "media_type": kind}
+                if transfer is None:
+                    meta = self._store(task.id, record.id, entry, self._processed(record, data))
+                else:
+                    meta = self._describe_canvas_file(task, record, entry, path, checksum)
+                    transfer.finalize(meta)
+                entry = {**entry, **meta}
+                if transfer is not None:
+                    entry["transfer"] = transfer.state
         location = ObjectLocation.parse(
             entry["locator"],
             {
@@ -454,6 +531,8 @@ class GenerationArchive:
                     item.pop("inline_cipher", None)
                     item.pop("save_error", None)
                     item["saved"] = True
+                    if item.get("transfer"):
+                        item["transfer"]["phase"] = "complete"
                     if (
                         current_record.request_data.get("image_group_id")
                         or (current_record.request_data.get("source") or {}).get("scene")

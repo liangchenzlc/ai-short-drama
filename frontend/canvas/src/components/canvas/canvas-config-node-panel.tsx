@@ -56,6 +56,7 @@ type CanvasConfigNodePanelProps = {
     onGenerate: (nodeId: string) => void;
     onComposerToggle: () => void;
     workspaceMode?: CanvasWorkspaceMode;
+    readOnly?: boolean;
 };
 
 type WorkflowSelectOption = {
@@ -92,7 +93,7 @@ function runningHubWorkflowEntryKey(workflow: RunningHubWorkflow): string {
     return workflow.logicalModelId ? `host:${workflow.logicalModelId}` : `${runningHubWorkflowKind(workflow)}:${workflow.workflowId.trim()}`;
 }
 
-export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigChange, onGenerate, onComposerToggle, workspaceMode = "professional" }: CanvasConfigNodePanelProps) {
+export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigChange, onGenerate, onComposerToggle, workspaceMode = "professional", readOnly = false }: CanvasConfigNodePanelProps) {
     const globalConfig = useEffectiveConfig();
     const theme = canvasThemes[useActiveTheme()];
     const mode = node.metadata?.generationMode === "video" || node.metadata?.generationMode === "audio" ? node.metadata.generationMode : "image";
@@ -134,7 +135,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const selectedWorkflowFields: WorkflowVideoFieldLike[] = workflowProvider === "runninghub" ? (selectedRunningHubWorkflow?.fields?.length ? selectedRunningHubWorkflow.fields : workflowVideoFieldsFromJson(selectedRunningHubWorkflow?.workflowJson)) : [];
     const dynamicWorkflowFields = workflowParameterFields(selectedWorkflowFields);
     useEffect(() => {
-        if (workflowProvider === "runninghub" && !node.metadata?.runningHubWorkflowId?.trim()) {
+        if (!readOnly && workflowProvider === "runninghub" && !node.metadata?.runningHubWorkflowId?.trim()) {
             const capability = normalizeRunningHubCapability(globalConfig.runningHub.capability);
             // 模式切换后优先按当前能力选择工作流，不能沿用全局默认的视频工作流，
             // 否则点击“生图”会在下一次渲染时被自动改回“视频”。
@@ -158,6 +159,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
         node.id,
         node.metadata?.runningHubWorkflowId,
         onConfigChange,
+        readOnly,
         workflowCapability,
         workflowProvider,
     ]);
@@ -204,7 +206,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const canGenerate = (hasComposerContent || (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput)) && !capabilityError;
 
     return (
-        <div className="canvas-config-node-panel thin-scrollbar flex h-full w-full cursor-move flex-col gap-3.5 overflow-y-auto px-4 pb-4 pt-8 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
+        <div key={readOnly ? "readonly" : "editable"} className="canvas-config-node-panel thin-scrollbar flex h-full w-full cursor-move flex-col gap-3.5 overflow-y-auto px-4 pb-4 pt-8 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
             <div className="flex min-h-9 items-center justify-between gap-3">
                 <div className="shrink-0 text-sm font-semibold">{simpleMode ? "快速生成" : workflowProvider === "model" ? "生成配置" : "工作流生成"}</div>
                 {simpleMode ? (
@@ -215,6 +217,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     <div className="cursor-default" data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         <Segmented
                             size="small"
+                            disabled={readOnly}
                             className="canvas-config-mode !rounded-md !p-0.5"
                             value={mode}
                             onChange={(value) => onConfigChange(node.id, { generationMode: value as CanvasGenerationMode, runningHubWorkflowId: undefined, runningHubWorkflowKind: undefined, runningHubModelId: undefined, workflowParameters: {} })}
@@ -273,7 +276,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 <span className="min-w-0 flex-1">
                     <span className="block text-[var(--fs-label)] font-semibold">{simpleMode ? "编辑生成内容" : "组装提示词"}</span>
                     <span className="block truncate text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
-                        {hasComposerContent ? "已填写，可继续编辑或引用素材" : "输入提示词，或用 @ 引用连接素材"}
+                        {readOnly ? (hasComposerContent ? "已填写，点击查看" : "暂无提示词") : hasComposerContent ? "已填写，可继续编辑或引用素材" : "输入提示词，或用 @ 引用连接素材"}
                     </span>
                 </span>
                 <ChevronDown className="size-3.5 -rotate-90 opacity-45 transition-transform group-hover:translate-x-0.5" />
@@ -284,6 +287,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     {workflowProvider === "model" && isSeedance25Model(modelOptionName(config.model)) ? (
                         <Select
                             aria-label="视频生成模式"
+                            disabled={readOnly}
                             className="w-full"
                             value={resolveVideoOperation(inputSummary, node.metadata?.videoEditOperation)}
                             options={videoOperationOptions
@@ -334,6 +338,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         <Segmented
                             block
                             size="small"
+                            disabled={readOnly}
                             className="canvas-config-provider min-w-0 flex-1"
                             value={workflowProvider}
                             options={[{ label: "模型", value: "model" }, ...(workflowProviderPluginEnabled("runninghub") ? [{ label: "RunningHub", value: "runninghub" }] : [])]}
@@ -353,6 +358,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         {workflowProvider === "runninghub" ? (
                             <Select<string, WorkflowSelectOption>
                                 className="canvas-compact-control !h-9 w-full"
+                                disabled={readOnly}
                                 value={selectedRunningHubWorkflow ? runningHubWorkflowEntryKey(selectedRunningHubWorkflow) : undefined}
                                 title={selectedRunningHubWorkflow ? `${selectedRunningHubWorkflow.kind === "app" ? "App" : "工作流"} · ${selectedRunningHubWorkflow.title || selectedRunningHubWorkflow.workflowId}` : undefined}
                                 placeholder={`选择${capabilityLabel(workflowCapability)}工作流或 App`}
@@ -383,7 +389,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 </div>
             )}
 
-            {dynamicWorkflowFields.length ? <WorkflowParameterControls fields={dynamicWorkflowFields} node={node} theme={theme} onConfigChange={onConfigChange} /> : null}
+            {dynamicWorkflowFields.length ? <WorkflowParameterControls fields={dynamicWorkflowFields} node={node} theme={theme} onConfigChange={onConfigChange} readOnly={readOnly} /> : null}
 
             {capabilityError ? (
                 <div className="rounded-lg px-3 py-2 text-[var(--fs-tiny)]" style={{ background: theme.accent.danger + "18", color: theme.accent.danger }}>
@@ -391,7 +397,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 </div>
             ) : null}
 
-            <Button type="primary" className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" disabled={isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={() => onGenerate(node.id)}>
+            <Button type="primary" className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" disabled={readOnly || isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={() => onGenerate(node.id)}>
                 <span className="inline-flex items-center gap-1.5">
                     {isRunning ? (
                         <>
@@ -425,12 +431,14 @@ export function WorkflowParameterControls({
     theme,
     onConfigChange,
     defaultExpanded = true,
+    readOnly = false,
 }: {
     fields: WorkflowVideoFieldLike[];
     node: CanvasNodeData;
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
     onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
     defaultExpanded?: boolean;
+    readOnly?: boolean;
 }) {
     const [expanded, setExpanded] = useState(defaultExpanded);
     const values = node.metadata?.workflowParameters || {};
@@ -479,6 +487,7 @@ export function WorkflowParameterControls({
                       const control =
                           fieldType === "SELECT" || selectOptions.length ? (
                               <Select
+                                  disabled={readOnly}
                                   status={valueError ? "error" : undefined}
                                   size="small"
                                   className="w-full"
@@ -487,12 +496,12 @@ export function WorkflowParameterControls({
                                   onChange={(next) => update(field, next)}
                               />
                           ) : fieldType === "BOOLEAN" || typeof value === "boolean" ? (
-                              <Switch size="sm" checked={value === true || value === "true"} onChange={(checked) => update(field, checked)} />
+                              <Switch size="sm" disabled={readOnly} checked={value === true || value === "true"} onChange={(checked) => update(field, checked)} />
                           ) : fieldType === "SLIDER" && bounds.min !== undefined && bounds.max !== undefined ? (
                               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_64px] items-center gap-2">
-                                  <Slider disabled={randomEnabled} className="m-0" min={bounds.min} max={bounds.max} step={bounds.step || 0.01} value={numericValue ?? bounds.min} tooltip={{ open: false }} onChange={(next) => update(field, next)} />
+                                  <Slider disabled={readOnly || randomEnabled} className="m-0" min={bounds.min} max={bounds.max} step={bounds.step || 0.01} value={numericValue ?? bounds.min} tooltip={{ open: false }} onChange={(next) => update(field, next)} />
                                   <InputNumber
-                                      disabled={randomEnabled}
+                                      disabled={readOnly || randomEnabled}
                                       status={valueError ? "error" : undefined}
                                       size="small"
                                       className="w-full"
@@ -505,7 +514,7 @@ export function WorkflowParameterControls({
                               </div>
                           ) : numeric ? (
                               <InputNumber
-                                  disabled={randomEnabled}
+                                  disabled={readOnly || randomEnabled}
                                   status={valueError ? "error" : undefined}
                                   size="small"
                                   className="w-full"
@@ -516,7 +525,7 @@ export function WorkflowParameterControls({
                                   onChange={(next) => update(field, next)}
                               />
                           ) : (
-                              <Input status={valueError ? "error" : undefined} size="small" value={String(value ?? "")} onChange={(event) => update(field, event.target.value)} />
+                              <Input disabled={readOnly} status={valueError ? "error" : undefined} size="small" value={String(value ?? "")} onChange={(event) => update(field, event.target.value)} />
                           );
                       return (
                           <label
@@ -534,6 +543,7 @@ export function WorkflowParameterControls({
                                           <Button
                                               type="text"
                                               size="small"
+                                              disabled={readOnly}
                                               className="!size-7 !p-0"
                                               style={{ background: randomEnabled ? theme.accent.primarySoft : "transparent", color: randomEnabled ? theme.accent.primary : theme.node.muted }}
                                               icon={<Dice5 className="size-3.5" />}

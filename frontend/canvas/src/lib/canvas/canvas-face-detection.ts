@@ -30,8 +30,13 @@ export async function detectCanvasFaces(dataUrl: string, signal?: AbortSignal): 
     }
     if (signal?.aborted) throw new DOMException("人脸识别已取消", "AbortError");
     const response = await fetch(dataUrl, { signal });
+    signal?.throwIfAborted();
     if (!response.ok) throw new Error("无法读取源图片，请重新上传后再试");
-    const image = await createImageBitmap(await response.blob());
+    const blob = await response.blob();
+    signal?.throwIfAborted();
+    const image = await createImageBitmap(blob);
+    if (signal?.aborted) image.close();
+    signal?.throwIfAborted();
     const worker = getDetectorWorker();
     const id = ++requestSequence;
     return new Promise((resolve, reject) => {

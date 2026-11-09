@@ -217,6 +217,7 @@
         "frontend/canvas/src/components/canvas/canvas-config-node-panel.tsx",
         "frontend/canvas/src/components/canvas/canvas-connections.tsx",
         "frontend/canvas/src/components/canvas/canvas-create-menu.tsx",
+        "frontend/canvas/src/components/canvas/canvasCreationFeedback.tsx",
         "frontend/canvas/src/components/canvas/canvas-delete-projects-dialog.tsx",
         "frontend/canvas/src/components/canvas/canvas-emotion-head-preview.tsx",
         "frontend/canvas/src/components/canvas/canvas-emotion-workspace.tsx",
@@ -339,6 +340,7 @@
         "frontend/canvas/src/lib/canvas/canvas-appearance.ts",
         "frontend/canvas/src/lib/canvas/canvas-batch-connection.ts",
         "frontend/canvas/src/lib/canvas/canvas-batch-table.ts",
+        "frontend/canvas/src/lib/canvas/canvasBatchDownload.ts",
         "frontend/canvas/src/lib/canvas/canvas-connected-node-placement.ts",
         "frontend/canvas/src/lib/canvas/canvas-connection-policy.ts",
         "frontend/canvas/src/lib/canvas/canvas-connection-tilt.ts",
@@ -649,6 +651,7 @@
         "frontend/canvas/src/lib/canvas/canvas-generation-submission.ts",
         "frontend/canvas/src/lib/canvas/canvas-generation-task-sync.ts",
         "frontend/canvas/src/lib/canvas/canvas-generation-title.ts",
+        "frontend/canvas/src/lib/canvas/canvasAutoDownload.ts",
         "frontend/canvas/src/lib/canvas/canvas-node-task-state.ts",
         "frontend/canvas/src/lib/canvas/canvas-project-generation.ts",
         "frontend/canvas/src/lib/generation-error.ts",
@@ -6117,6 +6120,23 @@
       ]
     },
     {
+      "path": "backend/tests/integration/canvas/generation/test_canvas_delivery_projection.py",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/canvas/document/test_canvas_workspace.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/canvas/generation/test_canvas_task_bindings.py",
       "features": [
         "canvas.generation"
@@ -9435,6 +9455,27 @@
       "previous_path": "backend/tests/integration/test_generation_batches.py"
     },
     {
+      "path": "backend/tests/integration/shared/generation/test_canvas_generation_transfer.py",
+      "features": [
+        "canvas.generation",
+        "shared.generation"
+      ],
+      "runner": "mysql",
+      "level": "infra",
+      "requires": [
+        "TEST_MINIO_ENDPOINT",
+        "TEST_MINIO_ACCESS_KEY",
+        "TEST_MINIO_SECRET_KEY"
+      ],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/shared/generation/test_generation_execution.py",
+        "backend/tests/support/integration/identity.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/shared/generation/test_generation_broker.py",
       "features": [
         "shared.generation",
@@ -10259,6 +10300,32 @@
         "backend/tests/support/generation_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_canvas_task_list_revision_retry.py"
+    },
+    {
+      "path": "backend/tests/unit/canvas/generation/test_canvas_delivery_projection.py",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/canvas/generation/test_canvas_provider_query_refresh.py",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
     },
     {
       "path": "backend/tests/unit/canvas/generation/test_canvas_task_state.py",
@@ -11180,6 +11247,20 @@
       "previous_path": "backend/tests/unit/test_generation_adapters.py"
     },
     {
+      "path": "backend/tests/unit/shared/generation/test_canvas_transfer.py",
+      "features": [
+        "canvas.generation",
+        "shared.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
       "path": "backend/tests/unit/shared/generation/test_generation_archive.py",
       "features": [
         "shared.generation"
@@ -11952,6 +12033,65 @@
       "previous_path": "frontend/canvas/e2e/markdown-lazy.test.mjs"
     },
     {
+      "path": "frontend/canvas/e2e/document/canvasAutoDownload.test.mjs",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "canvas-browser",
+      "level": "browser",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/e2e/document/canvasEmotionSource.test.mjs",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "canvas-browser",
+      "level": "browser",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/e2e/document/canvasReferenceGestures.test.mjs",
+      "features": [
+        "canvas.document",
+        "canvas.text"
+      ],
+      "runner": "canvas-browser",
+      "level": "browser",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/e2e/document/canvasScriptImport.test.mjs",
+      "features": [
+        "canvas.document",
+        "canvas.resources",
+        "canvas.storyboard"
+      ],
+      "runner": "canvas-browser",
+      "level": "browser",
+      "requires": [],
+      "support": [
+        "frontend/canvas/tests/fixtures/scriptDocument.mjs"
+      ]
+    },
+    {
+      "path": "frontend/canvas/e2e/document/canvasVoicePreview.test.mjs",
+      "features": [
+        "canvas.audio",
+        "canvas.models"
+      ],
+      "runner": "canvas-browser",
+      "level": "browser",
+      "requires": [],
+      "support": [
+        "frontend/canvas/e2e/fixtures/canvasVoicePreview.tsx",
+        "frontend/canvas/e2e/fixtures/canvasVoiceSample.mp3"
+      ]
+    },
+    {
       "path": "frontend/canvas/e2e/document/host-canvas.test.mjs",
       "features": [
         "canvas.audio",
@@ -12081,6 +12221,17 @@
       "previous_path": "frontend/canvas/tests/app-routing.test.mjs"
     },
     {
+      "path": "frontend/canvas/tests/document/canvasBatchDownload.test.mjs",
+      "features": [
+        "canvas.document",
+        "canvas.resources"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
       "path": "frontend/canvas/tests/document/canvas-deletion-attempt.test.mjs",
       "features": [
         "canvas.document"
@@ -12176,6 +12327,39 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/canvas/tests/canvas-revision.test.mjs"
+    },
+    {
+      "path": "frontend/canvas/tests/document/canvasScriptImport.test.mjs",
+      "features": [
+        "canvas.document",
+        "canvas.resources",
+        "canvas.storyboard"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "frontend/canvas/tests/fixtures/scriptDocument.mjs"
+      ]
+    },
+    {
+      "path": "frontend/canvas/tests/document/canvasSelectionGestures.test.mjs",
+      "features": [
+        "canvas.document"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/document/canvasViewportSafeArea.test.mjs",
+      "features": [
+        "canvas.document"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "support": []
     },
     {
       "path": "frontend/canvas/tests/document/canvas-wheel.test.mjs",
@@ -12275,6 +12459,69 @@
       "previous_path": "frontend/canvas/tests/canvas-drawing-revision.test.mjs"
     },
     {
+      "path": "frontend/canvas/tests/generation/canvasTaskSubscription.test.mjs",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/generation/canvasGenerationCommitRecovery.test.mjs",
+      "features": [
+        "canvas.generation",
+        "canvas.document"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/generation/canvasGenerationQueue.test.mjs",
+      "features": [
+        "canvas.generation",
+        "canvas.document"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/generation/canvasGenerationAutosave.test.mjs",
+      "features": [
+        "canvas.generation",
+        "canvas.document"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/generation/canvasProviderRecovery.test.mjs",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
+      "path": "frontend/canvas/tests/generation/canvasAutoDownload.test.mjs",
+      "features": [
+        "canvas.generation"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
       "path": "frontend/canvas/tests/generation/canvas-delivery-progress.test.mjs",
       "features": [
         "canvas.generation"
@@ -12349,6 +12596,17 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/canvas/tests/host-generation-admission.test.mjs"
+    },
+    {
+      "path": "frontend/canvas/tests/models/canvasVoicePreview.test.mjs",
+      "features": [
+        "canvas.audio",
+        "canvas.models"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
     },
     {
       "path": "frontend/canvas/tests/models/host-model-external-media.test.mjs",
@@ -12625,6 +12883,16 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/canvas/tests/canvas-emotion-result.test.mjs"
+    },
+    {
+      "path": "frontend/canvas/tests/tools/canvasFaceDetection.test.mjs",
+      "features": [
+        "canvas.tools"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
     },
     {
       "path": "frontend/canvas/tests/tools/canvas-panorama-capture.test.mjs",
@@ -14663,6 +14931,34 @@
     }
   ],
   "auxiliary": [
+    {
+      "path": "frontend/canvas/e2e/fixtures/canvasVoicePreview.tsx",
+      "features": [
+        "canvas.audio",
+        "canvas.models"
+      ],
+      "kind": "fixture",
+      "status": "active"
+    },
+    {
+      "path": "frontend/canvas/e2e/fixtures/canvasVoiceSample.mp3",
+      "features": [
+        "canvas.audio",
+        "canvas.models"
+      ],
+      "kind": "sample",
+      "status": "active"
+    },
+    {
+      "path": "frontend/canvas/tests/fixtures/scriptDocument.mjs",
+      "features": [
+        "canvas.document",
+        "canvas.resources",
+        "canvas.storyboard"
+      ],
+      "kind": "fixture",
+      "status": "active"
+    },
     {
       "path": "frontend/e2e/creation/fixtures/workbenchPreviewAssetRail.tsx",
       "features": [

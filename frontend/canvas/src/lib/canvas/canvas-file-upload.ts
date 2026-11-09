@@ -2,10 +2,25 @@ import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "@/types/canvas";
 
-export const CANVAS_UPLOAD_ACCEPT = "image/*,video/*,audio/*,.mp3,.wav,text/plain,text/markdown,.txt,.md,.markdown";
+export const CANVAS_TEXT_UPLOAD_ACCEPT = "text/plain,text/markdown,.txt,.md,.markdown,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const CANVAS_UPLOAD_ACCEPT = `image/*,video/*,audio/*,.mp3,.wav,${CANVAS_TEXT_UPLOAD_ACCEPT}`;
 export function isTextUploadFile(file: Pick<File, "name" | "type">) {
-    return /\.(txt|md|markdown)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown";
+    return /\.(txt|md|markdown|docx)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown" || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 }
+
+export async function readTextUploadFile(file: File) {
+    if (!/\.docx$/i.test(file.name) && file.type !== "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return file.text();
+    let content: string;
+    try {
+        const { extractRawText } = await import("mammoth");
+        content = (await extractRawText({ arrayBuffer: await file.arrayBuffer() })).value.trim();
+    } catch {
+        throw new Error("无法读取 DOCX，请检查文件是否损坏");
+    }
+    if (!content) throw new Error("文档中没有可导入的文本");
+    return content;
+}
+
 export function uploadNodeType(file: Pick<File, "name" | "type">) {
     if (file.type.startsWith("image/")) return CanvasNodeType.Image;
     if (file.type.startsWith("video/")) return CanvasNodeType.Video;
@@ -23,7 +38,7 @@ export function uploadVeilOpacity(percent = 0) {
 
 export async function createFileUploadPlaceholder(id: string, file: File, position: Position) {
     const type = uploadNodeType(file);
-    if (!type) throw new Error("请选择图片、视频、音频或 TXT / Markdown 文件");
+    if (!type) throw new Error("请选择图片、视频、音频或 DOCX / TXT / Markdown 文档");
     if (type === CanvasNodeType.Image) return createImageUploadPlaceholder(id, file, position, await readUploadImageSize(file));
     const size = type === CanvasNodeType.Video ? fitNodeSize(...await readUploadVideoSize(file)) : NODE_DEFAULT_SIZE[type];
     return {

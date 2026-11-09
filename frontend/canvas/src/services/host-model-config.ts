@@ -29,7 +29,7 @@ export type HostModelConfig = {
     }>;
 };
 
-const preferenceKeys = ["model", "imageModel", "videoModel", "textModel", "audioModel", "assistantModel", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoSeconds", "vquality", "videoGenerateAudio", "videoWatermark", "videoArkPrivateAssetUpload", "quality", "size", "transparentBackground", "count", "canvasImageCount", "taskWorkflowProvider"] as const;
+const preferenceKeys = ["model", "imageModel", "videoModel", "textModel", "audioModel", "assistantModel", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoSeconds", "vquality", "videoGenerateAudio", "videoWatermark", "videoArkPrivateAssetUpload", "quality", "size", "transparentBackground", "count", "canvasImageCount", "taskWorkflowProvider", "wheelBehavior", "autoDownloadGeneratedMedia", "creation"] as const;
 /** 宿主模型是唯一目录，画布只回写个人偏好。 */
 export function sourceModelConfig(value: HostModelConfig): AiConfig {
     const isWorkflow = (model: HostModelConfig["models"][number]) => /^runninghub-workflow-(image|video|audio)$/.test(model.runtime_profile?.protocol || "");

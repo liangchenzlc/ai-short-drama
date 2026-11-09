@@ -28,8 +28,10 @@ export function normalizeCanvasNodesMentionTokens(
 export function useCanvasMentionNormalize(
     mentionReferencesByNodeId: Map<string, CanvasResourceReference[]>,
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>,
+    enabled: boolean,
 ) {
     useEffect(() => {
+        if (!enabled) return;
         setNodes((current) => normalizeCanvasNodesMentionTokens(current, mentionReferencesByNodeId));
-    }, [mentionReferencesByNodeId, setNodes]);
+    }, [enabled, mentionReferencesByNodeId, setNodes]);
 }

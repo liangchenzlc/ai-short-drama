@@ -8,7 +8,7 @@ const sessionFile = fileURLToPath(new URL("../../src/lib/user-session.ts", impor
 const sessionImports = new Map([...readFileSync(sessionFile, "utf8").matchAll(/import \{([^}]+)\} from "([^"]+)";/g)].map(([, names, path]) => [path, names.split(",").map(name => name.trim()).filter(name => !name.startsWith("type "))]));
 const stubs = {
     "@/stores/use-user-store": "export const useUserStore = Object.assign(() => undefined, { getState: () => ({ user: null }) }); export const defaultFeatureAvailability = {};",
-    "@/services/api/workspace": "export const getLocalModelConfig = async () => { throw new Error('unexpected read'); }; export const saveLocalModelConfig = getLocalModelConfig;",
+    "@/services/api/workspace": "export const getLocalModelConfig = (...args) => globalThis.modelTestBoundary.modelRead(...args); export const saveLocalModelConfig = (...args) => globalThis.modelTestBoundary.modelWrite(...args);",
     "@/services/host-session": "export const getAuthenticatedCanvasBootstrap = async () => { throw new Error('unexpected bootstrap'); };",
     "@/services/api/generation-task": "export const prepareBackendGenerationTask = options => globalThis.modelTestBoundary.prepare(options); export const runBackendGenerationTask = () => { throw new Error('canvas task must not be submitted'); };",
     "@/services/api/request": "export class ApiError extends Error { constructor(message, options = {}) { super(message); Object.assign(this, options); } } export const http = { post: (...args) => globalThis.modelTestBoundary.post(...args), put: (...args) => globalThis.modelTestBoundary.put(...args), get: (...args) => globalThis.modelTestBoundary.get(...args) };",
@@ -26,7 +26,7 @@ const bundled = await build({
         builder.onLoad({ filter: /.*/, namespace: "session-boundary" }, args => ({ contents: sessionImports.get(args.path).map(name => `export const ${name} = {};`).join("\n"), loader: "js" }));
     } }],
 });
-const { sourceModelConfig, modelPreferences, defaultConfig, normalizeConfigSnapshot, normalizeModelOptionValue, resolveModelChannel, logicalModelIDForConfig, resolveModelRequestConfig, assistantModelOptions, saveLocalModelConfig, useConfigStore, localWorkspaceConfig, reconcileHostModelConfigAck, createModelConfigRepository, runHostModelTest, testChannelModelConnection, useModelConnectionTests, currentModelConnectionReceipt, setActiveUserScope, ApiError } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const { sourceModelConfig, modelPreferences, defaultConfig, normalizeConfigSnapshot, normalizeModelOptionValue, resolveModelChannel, logicalModelIDForConfig, resolveModelRequestConfig, assistantModelOptions, saveLocalModelConfig, useConfigStore, localWorkspaceConfig, reconcileHostModelConfigAck, createModelConfigRepository, hydrateModelConfig, commitModelConfig, flushModelConfig, runHostModelTest, testChannelModelConnection, useModelConnectionTests, currentModelConnectionReceipt, setActiveUserScope, ApiError } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
 const channel = (id = "personal") => ({ id, name: "个人服务", baseUrl: "https://provider.example/v1", apiKey: "draft-key", secretKey: "draft-secret", apiFormat: "openai", enabled: true, models: ["model"], modelProfiles: [{ model: "model", capability: "text", protocol: "chat-completion" }] });
 const config = () => normalizeConfigSnapshot({ config: { ...defaultConfig, textModel: "personal::model", model: "personal::model", channels: [channel()] } }).config;
 const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
@@ -34,6 +34,36 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 const hostModel = (fields = {}) => ({ id: "9007199254740999", name: "宿主文本", model_key: "current-model", provider: "openai", service_type: "text", enabled: true, has_api_key: true, is_default: true,
     ...fields });
+
+test("画布滚轮偏好随账号模型偏好保存，模型更改和保存回执不抹掉用户选择", () => {
+    const saved = sourceModelConfig({ row_version: "1", preferences: { size: "16:9", wheelBehavior: "pan" }, models: [hostModel()] });
+    assert.equal(saved.wheelBehavior, "pan");
+    assert.equal(modelPreferences({ ...saved, size: "4:3" }).wheelBehavior, "pan");
+    const editing = { ...saved, wheelBehavior: "zoom" };
+    const ack = reconcileHostModelConfigAck(saved, editing, saved);
+    assert.equal(ack.wheelBehavior, "zoom");
+});
+
+test("模型和滚轮设置往返时保留个人预设及生成默认值", () => {
+    const creation = { customPresets: [{ id: "p1", name: "晨雾", prompt: "晨雾中的山谷", modes: ["image"] }], image: { ratio: "16:9", count: "2" } };
+    const saved = sourceModelConfig({ row_version: "1", preferences: { wheelBehavior: "pan", creation }, models: [hostModel()] });
+    assert.deepEqual(saved.creation, creation);
+    assert.deepEqual(modelPreferences({ ...saved, wheelBehavior: "zoom" }).creation, creation);
+    const current = { ...saved, creation: { ...creation, image: { ratio: "9:16" } } };
+    assert.deepEqual(reconcileHostModelConfigAck(saved, current, saved).creation, current.creation);
+});
+
+test("自动下载按账号偏好默认关闭，保存回执保留进行中的新选择", () => {
+    const a = sourceModelConfig({ row_version: "1", preferences: { autoDownloadGeneratedMedia: "true", wheelBehavior: "pan" }, models: [hostModel()] });
+    const b = sourceModelConfig({ row_version: "1", preferences: {}, models: [hostModel()] });
+    assert.equal(a.autoDownloadGeneratedMedia, "true");
+    assert.equal(b.autoDownloadGeneratedMedia, "false");
+    assert.equal(modelPreferences(a).autoDownloadGeneratedMedia, "true");
+    const current = { ...a, autoDownloadGeneratedMedia: "false" };
+    const acknowledged = reconcileHostModelConfigAck(a, current, a);
+    assert.equal(acknowledged.autoDownloadGeneratedMedia, "false");
+    assert.equal(acknowledged.wheelBehavior, "pan");
+});
 
 test("宿主目录使用当前模型身份并保留协议能力和逻辑ID", () => {
     const runtime = { version: 1, api_format: "claude", protocol: "claude-api", reference_asset_origin: "https://reference.example", concurrency_limit: 3,
@@ -196,6 +226,134 @@ test("串行保存先接收ACK再以新版本保存并发输入，没有额外�
     assert.equal(repository.getState().dirty, false);
 });
 
+test("A 的在途保存及排队修改不会写入 B，也不会以旧回执覆盖 B 的输入", async () => {
+    const firstAck = defer();
+    const writes = [];
+    const env = boundary({
+        modelRead: async () => ({ config: config(), revision: "7", health: "ready", source: "host" }),
+        modelWrite: async (body, revision) => {
+            writes.push({ scope: env.scope.userScope, revision, wheelBehavior: body.wheelBehavior });
+            if (writes.length === 1) return firstAck.promise;
+            return { saved: true, revision: "9", config: body };
+        },
+    });
+    await hydrateModelConfig();
+    const first = { ...config(), wheelBehavior: "pan" };
+    const saving = commitModelConfig(first);
+    void commitModelConfig({ ...first, wheelBehavior: "zoom" });
+    env.scope = { userScope: "account-B", epoch: 2 };
+    await hydrateModelConfig();
+    const accountB = { ...config(), wheelBehavior: "auto", audioSpeed: "2" };
+    useConfigStore.getState().replaceConfig(accountB);
+    firstAck.resolve({ saved: true, revision: "8", config: first });
+    await saving;
+    await flushModelConfig();
+    assert.deepEqual(writes, [{ scope: "account-A", revision: "7", wheelBehavior: "pan" }]);
+    assert.equal(useConfigStore.getState().config.audioSpeed, "2");
+});
+
+test("A→B→A 后第一次 A 的回执不能覆盖新会话", async () => {
+    const oldAck = defer();
+    const env = boundary({
+        scope: { userScope: "account-A", epoch: 10 },
+        modelRead: async () => ({ config: config(), revision: "7", health: "ready", source: "host" }),
+        modelWrite: async () => oldAck.promise,
+    });
+    await hydrateModelConfig();
+    const saving = commitModelConfig({ ...config(), audioSpeed: "1.5" });
+    env.scope = { userScope: "account-B", epoch: 11 };
+    await hydrateModelConfig();
+    env.scope = { userScope: "account-A", epoch: 12 };
+    await hydrateModelConfig();
+    useConfigStore.getState().replaceConfig({ ...config(), audioSpeed: "2" });
+    oldAck.resolve({ saved: true, revision: "8", config: { ...config(), audioSpeed: "1.5" } });
+    await saving;
+    assert.equal(useConfigStore.getState().config.audioSpeed, "2");
+});
+
+test("切换账号后恢复服务端偏好前不提交上一个账号的缓存", async () => {
+    const writes = [];
+    const env = boundary({
+        scope: { userScope: "account-A", epoch: 20 },
+        modelRead: async () => ({ config: config(), revision: "7", health: "ready", source: "host" }),
+        modelWrite: async body => { writes.push({ scope: env.scope.userScope, audioSpeed: body.audioSpeed }); return { saved: true, revision: "8", config: body }; },
+    });
+    await hydrateModelConfig();
+    env.scope = { userScope: "account-B", epoch: 21 };
+    void commitModelConfig({ ...config(), audioSpeed: "1.5" });
+    await hydrateModelConfig();
+    await flushModelConfig();
+    assert.deepEqual(writes, []);
+});
+
+test("工作区偏好写入使用请求开始时捕获的账号", async () => {
+    const expectedScope = { userScope: "account-A", epoch: 30 };
+    let requestOptions;
+    boundary({ put: async (_url, payload, options) => {
+        requestOptions = options;
+        return { row_version: "8", preferences: payload.preferences, models: [] };
+    } });
+    await saveLocalModelConfig(config(), "7", expectedScope);
+    assert.deepEqual(requestOptions?.expectedScope, expectedScope);
+});
+
+for (const status of [422, 503]) {
+    test(`${status}旧请求失败后继续保存更新的草稿，旧回执不覆盖后续更改`, async () => {
+        let rejectFirst;
+        const first = new Promise((_, reject) => { rejectFirst = reject; });
+        const second = defer();
+        const writes = [];
+        const states = [];
+        const repository = createModelConfigRepository({
+            read: async () => ({ config: config(), revision: "7" }),
+            write: async (body, revision) => {
+                writes.push({ body: structuredClone(body), revision });
+                if (writes.length === 1) return first;
+                if (writes.length === 2) return second.promise;
+                return { saved: true, revision: "9", config: body };
+            },
+            acknowledge: reconcileHostModelConfigAck,
+        });
+        repository.subscribe(state => states.push({ ...state }));
+        await repository.hydrate();
+        const oversized = { ...config(), creation: { customPresets: [{ id: "p1", name: "超限", prompt: "x".repeat(70000), modes: ["image"] }] } };
+        const corrected = { ...oversized, creation: { customPresets: [] } };
+        const saving = repository.commit(oversized);
+        void repository.commit(corrected);
+        rejectFirst(new ApiError("保存失败", { status }));
+        await tick();
+        assert.equal(writes.length, 2, "旧请求失败后应发送已修正的最新草稿");
+        assert.deepEqual(writes[1].body.creation.customPresets, []);
+        assert.equal(writes[1].revision, "7");
+        assert.equal(repository.getState().status, "saving");
+        assert.equal(states.some(state => state.status === "error"), false, "旧请求的错误不能覆盖较新的草稿");
+        void repository.commit({ ...corrected, wheelBehavior: "pan" });
+        second.resolve({ saved: true, revision: "8", config: corrected });
+        await saving;
+        assert.deepEqual(writes.map(item => item.revision), ["7", "7", "8"]);
+        assert.deepEqual(writes[2].body.creation.customPresets, []);
+        assert.equal(writes[2].body.wheelBehavior, "pan");
+        assert.equal(repository.getState().revision, "9");
+        assert.equal(repository.getState().dirty, false);
+        assert.equal(repository.getState().error, "");
+    });
+}
+
+test("409在途遇到新草稿仍保留冲突，不能自动重试", async () => {
+    let rejectFirst;
+    const first = new Promise((_, reject) => { rejectFirst = reject; });
+    const writes = [];
+    const repository = createModelConfigRepository({ read: async () => ({ config: config(), revision: "7" }), write: async (body, revision) => { writes.push({ body, revision }); return first; } });
+    await repository.hydrate();
+    const saving = repository.commit({ ...config(), wheelBehavior: "zoom" });
+    void repository.commit({ ...config(), wheelBehavior: "pan" });
+    rejectFirst(new ApiError("保存冲突", { status: 409 }));
+    await saving;
+    await repository.flush();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(repository.getState(), { status: "error", revision: "7", dirty: true, error: "保存冲突", failure: "conflict" });
+});
+
 test("409保留原草稿与版本，不自动覆盖或重试", async () => {
     let calls = 0;
     const repository = createModelConfigRepository({ read: async () => ({ config: config(), revision: "7" }), write: async () => { calls++; throw new ApiError("保存冲突", { status: 409 }); } });
@@ -205,7 +363,78 @@ test("409保留原草稿与版本，不自动覆盖或重试", async () => {
     await repository.commit(config());
     await tick();
     assert.equal(calls, 1);
-    assert.deepEqual(repository.getState(), { status: "error", revision: "7", dirty: true, error: "保存冲突" });
+    assert.deepEqual(repository.getState(), { status: "error", revision: "7", dirty: true, error: "保存冲突", failure: "conflict" });
+});
+
+test("网络失败可保留草稿手动重试，422提示修改内容", async () => {
+    for (const [status, expected] of [[503, "retryable"], [422, "invalid"]]) {
+        const writes = [];
+        const repository = createModelConfigRepository({ read: async () => ({ config: config(), revision: "7" }), write: async (body, revision) => {
+            writes.push({ body, revision });
+            if (writes.length === 1) throw new ApiError("保存失败", { status });
+            return { saved: true, revision: "8", config: body };
+        } });
+        await repository.hydrate();
+        const draft = { ...config(), wheelBehavior: "zoom" };
+        await repository.commit(draft);
+        assert.equal(repository.getState().failure, expected);
+        assert.equal(repository.getState().dirty, true);
+        if (status === 503) {
+            await repository.flush();
+            assert.equal(writes[1].body.wheelBehavior, "zoom");
+            assert.equal(writes[1].revision, "7");
+            assert.equal(repository.getState().dirty, false);
+        }
+    }
+});
+
+test("确认丢弃冲突草稿后读取服务端版本，新的输入可继续保存", async () => {
+    const saved = { ...config(), wheelBehavior: "pan" };
+    let reads = 0;
+    const writes = [];
+    let applied;
+    const repository = createModelConfigRepository({
+        read: async () => ({ config: saved, revision: ++reads === 1 ? "7" : "8", health: "ready", source: "host" }),
+        write: async (body, revision) => {
+            writes.push({ body, revision });
+            if (writes.length === 1) throw new ApiError("保存冲突", { status: 409 });
+            return { saved: true, revision: "9", config: body };
+        },
+        applyRefresh: value => { applied = value; },
+    });
+    await repository.hydrate();
+    await repository.commit({ ...saved, wheelBehavior: "zoom" });
+    assert.equal(repository.getState().dirty, true);
+    assert.equal(applied, undefined);
+    assert.equal(typeof repository.discardAndReload, "function");
+    await repository.discardAndReload();
+    assert.equal(applied.wheelBehavior, "pan");
+    assert.equal(repository.getState().revision, "8");
+    assert.equal(repository.getState().dirty, false);
+    await repository.commit({ ...saved, wheelBehavior: "auto" });
+    assert.deepEqual(writes.map(write => write.revision), ["7", "8"]);
+    assert.equal(writes[1].body.wheelBehavior, "auto");
+});
+
+test("重新读取期间出现的新草稿不会被服务端响应覆盖", async () => {
+    const pending = defer();
+    let reads = 0;
+    let applied;
+    const repository = createModelConfigRepository({
+        read: async () => ++reads === 1 ? { config: config(), revision: "7" } : pending.promise,
+        write: async () => { throw new ApiError("保存冲突", { status: 409 }); },
+        applyRefresh: value => { applied = value; },
+    });
+    await repository.hydrate();
+    await repository.commit({ ...config(), wheelBehavior: "zoom" });
+    assert.equal(typeof repository.discardAndReload, "function");
+    const reload = repository.discardAndReload();
+    await tick();
+    void repository.commit({ ...config(), wheelBehavior: "pan" });
+    pending.resolve({ config: config(), revision: "8" });
+    await assert.rejects(reload, /重新读取期间.*更改/);
+    assert.equal(applied, undefined);
+    assert.equal(repository.getState().dirty, true);
 });
 
 function boundary(overrides = {}) {
@@ -358,12 +587,46 @@ test("账号变化或观察取消后不使用旧响应、不发起取消供应�
     }
 });
 
+test("已受理模型测试轮询断网，再次试听只查询原任务", async () => {
+    const calls = [];
+    const env = boundary({
+        post: async (...args) => { calls.push(["post", ...args]); return { id: "913", status: "running" }; },
+        get: async (...args) => { calls.push(["get", ...args]); throw new ApiError("网络断开", { status: 503 }); },
+    });
+    const options = { mode: "audio", config: config(), prompt: "试听断网恢复" };
+    await assert.rejects(runHostModelTest(options), /网络断开/);
+    env.get = async (...args) => { calls.push(["get", ...args]); return { id: "913", status: "succeeded", result: { mode: "audio", audio: { storageKey: "resource:913" } } }; };
+    assert.equal((await runHostModelTest(options)).audio.storageKey, "resource:913");
+    assert.equal(calls.filter(([method]) => method === "post").length, 1, "已受理任务不得重复提交");
+    assert.equal(calls.at(-1)[1], "/model-tests/913");
+});
+
+test("停止观察已受理的模型测试后再次试听，继续观察同一任务", async () => {
+    const accepted = defer();
+    const controller = new AbortController();
+    let posts = 0;
+    const env = boundary({
+        post: async () => { posts++; return { id: "914", status: "running" }; },
+        get: async () => accepted.promise,
+    });
+    const options = { mode: "audio", config: config(), prompt: "试听停止恢复" };
+    const watching = runHostModelTest({ ...options, signal: controller.signal });
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    controller.abort();
+    accepted.resolve({ id: "914", status: "running" });
+    await assert.rejects(watching, { name: "AbortError" });
+    env.get = async () => ({ id: "914", status: "succeeded", result: { mode: "audio", audio: { storageKey: "resource:914" } } });
+    assert.equal((await runHostModelTest(options)).audio.storageKey, "resource:914");
+    assert.equal(posts, 1, "停止只结束观察，不重新创建已受理任务");
+});
+
 test("源模型测试保留注入执行器与逻辑ID，空供应商结果不能标为测试通过", async () => {
     const active = channel();
     active.modelProfiles[0].logicalModelId = "9007199254740999";
     const runTask = async options => { assert.equal(options.config.channels[0].modelProfiles[0].logicalModelId, "9007199254740999"); return { mode: "text", text: "OK" }; };
     assert.equal(await testChannelModelConnection(active, "model", "text", "chat-completion", runTask), "已收到文本响应");
     await assert.rejects(testChannelModelConnection(active, "model", "text", "chat-completion", async () => ({ mode: "text", text: " " })), /没有返回可用结果/);
+    assert.equal(await testChannelModelConnection(active, "model", "video", "openai-videos", async () => ({ mode: "video", video: { dataUrl: "/model-test.mp4" } })), "已完成视频生成，可在任务中心查看结果");
 });
 
 test("模型测试回执只属于当前账号会话，切换账号立即清空且A→B→A不恢复旧凭据证据", () => {

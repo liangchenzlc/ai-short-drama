@@ -13,6 +13,7 @@ import {
     type CanvasFaceBox,
 } from "@/lib/canvas/canvas-emotion";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import type { CapturedUserScope } from "@/lib/user-scope-guard";
 
 export type CanvasImageEmotionPayload = CanvasEmotionParams & {
     label: string;
@@ -23,6 +24,8 @@ export type CanvasImageEmotionPayload = CanvasEmotionParams & {
     editRegion: CanvasEmotionEditRegion;
     imageWidth: number;
     imageHeight: number;
+    sourceStorageKey: string;
+    expectedScope: CapturedUserScope;
 };
 
 export type CanvasEmotionCharacter = {

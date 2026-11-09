@@ -134,14 +134,32 @@ export async function runCanvasGenerationTaskToConsumer(
 ) {
     return runGenerationOperationOnce(input.clientOperationId, async () => {
         let completedTask: GenerationTask | undefined;
-        const result = await (dependencies.runTask ?? runBackendCanvasGenerationTask)({
-            ...input,
-            onTaskCreated: (task) => {
-                input.onTaskCreated?.(task);
-                dependencies.bindTask(task);
-                if (task.status === "succeeded") completedTask = task;
-            },
-        });
+        let pendingDelivery = Promise.resolve();
+        let delivered = "";
+        let result: Awaited<ReturnType<typeof runBackendCanvasGenerationTask>>;
+        try {
+            result = await (dependencies.runTask ?? runBackendCanvasGenerationTask)({
+                ...input,
+                onTaskCreated: (task) => {
+                    input.onTaskCreated?.(task);
+                    dependencies.bindTask(task);
+                    if (task.status === "succeeded") completedTask = task;
+                    else {
+                        const outputs = task.outputs?.filter((output) => output.materializedAssetId) ?? [];
+                        const signature = outputs.map((output) => `${output.outputIndex}:${output.materializedAssetId}`).join(",");
+                        if (signature && (signature !== delivered || task.status === "failed" || task.status === "cancelled")) {
+                            delivered = signature;
+                            pendingDelivery = pendingDelivery.catch(() => undefined).then(() => dependencies.consumeTask(task));
+                            void pendingDelivery.catch(() => undefined);
+                        }
+                    }
+                },
+            });
+        } catch (error) {
+            await pendingDelivery.catch(() => undefined);
+            throw error;
+        }
+        await pendingDelivery.catch(() => undefined);
         if (!completedTask) throw new Error("生成任务缺少成功终态");
         const taskForConsumer = input.mode === "text" && completedTask.type === "canvas_text" && result.text
             ? hydrateCompletedTextTask(completedTask, result.text)
@@ -178,6 +196,7 @@ export function generationTaskMetadata(task: GenerationTask): CanvasNodeMetadata
         taskStatus: task.status,
         taskProgress: progress,
         taskStage: task.stage,
+        taskDelivery: task.delivery,
         taskProvider: task.provider,
         taskStartedAt: task.startedAt,
         taskCompletedAt: task.completedAt,
@@ -211,6 +230,7 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.taskStatus;
     delete next.taskProgress;
     delete next.taskStage;
+    delete next.taskDelivery;
     delete next.taskProvider;
     delete next.taskStartedAt;
     delete next.taskCompletedAt;
@@ -443,6 +463,33 @@ export function generationWorkflowMetadata(config: AiConfig): Pick<CanvasNodeMet
         runningHubWorkflowId: provider === "runninghub" ? config.runningHub.workflowId : undefined,
         runningHubWorkflowKind: provider === "runninghub" ? config.runningHub.selectedKind : undefined,
         runningHubModelId: provider === "runninghub" ? config.runningHub.selectedLogicalModelId : undefined,
+    };
+}
+
+export function canvasCreationMetadata(config: AiConfig, mode: "image" | "video"): CanvasNodeMetadata {
+    const remembered = config.creation[mode];
+    const model = resolveCanvasGenerationModel(config, remembered?.model, mode) || (mode === "image" ? config.imageModel : config.videoModel);
+    const image = config.creation.image;
+    const video = config.creation.video;
+    const defaults = resolveModelGenerationDefaults(config, model, mode, mode === "image"
+        ? { size: image?.ratio, quality: image?.quality, count: image?.count, transparentBackground: image?.transparentBackground }
+        : { size: video?.ratio, videoSeconds: video?.seconds, vquality: video?.videoQuality, videoGenerateAudio: video?.generateAudio, videoWatermark: video?.watermark },
+    defaultConfig);
+    if (mode === "image") return {
+        ...(model ? { model } : {}),
+        size: defaults.size ?? image?.ratio ?? defaultConfig.size,
+        quality: defaults.quality ?? image?.quality ?? defaultConfig.quality,
+        count: Number(defaults.count ?? image?.count ?? defaultConfig.count),
+        transparentBackground: defaults.transparentBackground ?? image?.transparentBackground ?? defaultConfig.transparentBackground,
+    };
+    return {
+        ...(model ? { model } : {}),
+        size: defaults.size ?? video?.ratio ?? defaultConfig.size,
+        seconds: defaults.videoSeconds ?? video?.seconds ?? defaultConfig.videoSeconds,
+        vquality: defaults.vquality ?? video?.videoQuality ?? defaultConfig.vquality,
+        generateAudio: defaults.videoGenerateAudio ?? video?.generateAudio ?? defaultConfig.videoGenerateAudio,
+        watermark: defaults.videoWatermark ?? video?.watermark ?? defaultConfig.videoWatermark,
+        arkPrivateAssetUpload: video?.arkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
     };
 }
 

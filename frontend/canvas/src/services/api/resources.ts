@@ -401,7 +401,7 @@ export async function getResourcePlaybackBlob(storageKey: string, config?: HttpR
     return (await getResourcePlayback(storageKey, config))?.blob ?? null;
 }
 
-export async function getResourceBlob(storageKey: string) {
+export async function getResourceBlob(storageKey: string, config?: HttpRequestConfig) {
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
     // Do not use a bare fetch here. Desktop mode protects resource routes with
@@ -410,7 +410,7 @@ export async function getResourceBlob(storageKey: string) {
     // first be downloaded through this authenticated path and exposed as a
     // local object URL by resource-blob-cache.
     try {
-        const response = await http.raw<Blob>({ method: "get", url: `/resources/${encodeURIComponent(id)}/file?proxy=1`,
+        const response = await http.raw<Blob>({ ...config, method: "get", url: `/resources/${encodeURIComponent(id)}/file?proxy=1`,
             responseType: "blob",
             // Images may be much larger than JSON responses; keep the shared
             // authenticated media path independent of the 4 s JSON timeout.

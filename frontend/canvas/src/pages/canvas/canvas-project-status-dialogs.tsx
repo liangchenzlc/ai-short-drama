@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { TaskDetailItem } from "./canvas-project-feedback";
-import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
+import { generationTaskDeliveryLabel, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
 import { canRetrieveVideoResult, formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { VideoPlayer } from "@/components/video-player";
@@ -24,6 +24,7 @@ type CanvasProjectStatusDialogsProps = {
     onCancelTask?: (task: GenerationTask) => void;
     onRetrieveTask?: (task: GenerationTask) => void;
     retrievingTaskId?: string | null;
+    retrievalFeedback?: string;
     superResolveNode: CanvasNodeData | null;
     onCloseSuperResolve: () => void;
     onUseLocalUpscale: () => void;
@@ -34,18 +35,20 @@ type CanvasProjectStatusDialogsProps = {
     onConfirmClear: () => void;
 };
 
-export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading, taskError, superResolveNode, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, onCloseSuperResolve, onUseLocalUpscale, onClosePreview, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
+export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading, taskError, superResolveNode, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onRetrieveTask, retrievingTaskId, retrievalFeedback, onCloseSuperResolve, onUseLocalUpscale, onClosePreview, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     const config = useEffectiveConfig();
     const previewSource = useResolvedPreviewSource(previewNode);
     return (
         <>
-            <Modal title="任务详情" open={Boolean(task)} footer={null} width="min(920px, calc(100vw - 32px))" onCancel={onCloseTask}>
+            <Modal title="任务详情" open={Boolean(task)} footer={null} centered width="min(920px, calc(100vw - 32px))" onCancel={onCloseTask}>
                 {task ? (
                     <div className="space-y-4 text-sm">
                         {taskError ? <p role="status">任务详情暂时无法刷新，正在重试。</p> : null}
                         <div className="grid grid-cols-2 gap-3 rounded-lg border p-3" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
-                            <TaskDetailItem label="当前阶段" value={generationTaskStageLabel(task)} />
+                            <TaskDetailItem label="任务状态" value={generationTaskStatusLabel(task)} />
+                            {generationTaskStageLabel(task) !== generationTaskStatusLabel(task) ? <TaskDetailItem label="当前阶段" value={generationTaskStageLabel(task)} /> : null}
                             {generationTaskShowsProgress(task) ? <TaskDetailItem label="进度" value={`${task.progress ?? 0}%`} /> : null}
+                            {task.delivery?.map((delivery) => <TaskDetailItem key={delivery.outputIndex} label="结果传输" value={generationTaskDeliveryLabel(delivery)} />)}
                             <TaskDetailItem label="模型" value={task.model ? modelDisplayName(config, task.model) : "默认模型"} />
                             <TaskDetailItem label="任务 ID" value={task.id} />
                             <TaskDetailItem label="创建时间" value={formatTaskTime(task.createdAt)} />
@@ -63,6 +66,7 @@ export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading,
                         </div>
                         <TaskGenerationParameters inputJson={task.inputJson} theme={theme} />
                         {task.error ? <p role="status" className="whitespace-pre-wrap break-words">{task.error}</p> : null}
+                        {retrievalFeedback ? <p role="status" className="whitespace-pre-wrap break-words">{retrievalFeedback}</p> : null}
                         {onRetrieveTask && canRetrieveVideoResult(task) ? (
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <p>查询原任务并取回视频，不会重新生成。</p>

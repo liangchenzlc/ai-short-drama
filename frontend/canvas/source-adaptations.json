@@ -1,17 +1,17 @@
 {
   "src/services/api/task-center.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "f8a10eb296dd82839f63c2a26794930a6e724e365774b75a769cc6dadc20ed9a",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 增加按输出槽投影的真实传输字段，原视频取回允许取消等待且不设前端超时。 共享任务订阅在断网后继续观察原任务，随账号切换或取消订阅停止旧观察。",
+    "sha256": "ad0a296f2409d6f534eae4ec9ee42b7a3d51b64ad8a235efbb2cc55440ca20e2",
     "upstream_sha256": "d1711b8707c86dae71f3b26df4ae17f935179b50287ad0f0a7265aff21a8709a"
   },
   "src/services/api/generation-task.ts": {
-    "reason": "宿主逻辑模型请求保留原四类输入构造，显式分配稳定clientOperationId并传递取消信号；媒体结果支持可选真实outputIndex，保留源无该字段结果。 编辑器工具携带稳定画布、节点与操作身份，复用宿主保存屏障与本人epoch；仅传固定canonical和永久图片，凭据与协议由服务端冻结；等待和取消均沿宿主任务生命周期。 内置RunningHub请求仅发送宿主稳定logicalModelId、Workflow/App身份与标量workflowParameters，不传密钥、地址或完整描述符。 普通视频仅序列化所选模型支持的声音与水印开关，Ark素材开关仅随已声明Ark视频协议发送；RunningHub与非视频模式字段保持。",
-    "sha256": "bfef970a9db37c0cc74cbb72dcb40538998d577c67dbd5e88a61a552031108df",
+    "reason": "宿主逻辑模型请求保留原四类输入构造，显式分配稳定clientOperationId并传递取消信号；媒体结果支持可选真实outputIndex，保留源无该字段结果。 编辑器工具携带稳定画布、节点与操作身份，复用宿主保存屏障与本人epoch；仅传固定canonical和永久图片，凭据与协议由服务端冻结；等待和取消均沿宿主任务生命周期。 内置RunningHub请求仅发送宿主稳定logicalModelId、Workflow/App身份与标量workflowParameters，不传密钥、地址或完整描述符。 普通视频仅序列化所选模型支持的声音与水印开关，Ark素材开关仅随已声明Ark视频协议发送；RunningHub与非视频模式字段保持。 画布生成任务统一以 videos 数组描述视频输出和原始槽位。",
+    "sha256": "766abab4d600507860146ff19a656fd1ec49cd2427112b02a4229073a10c7579",
     "upstream_sha256": "fcb11684247b1909ede89ad0fa1faf52f48e4e797d2cafc39fc0b631281f2aea"
   },
   "src/pages/canvas/use-canvas-generation-executor.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "1816f7412d06c592ca3c8baeb67eba7dabc127d0e7c40161d727d669b1f4300f",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 生成任务失败时保留已经交付的媒体及真实失败状态。",
+    "sha256": "f3b771c00cb066395b4f0bdfd465495456b6eeacfbc8e2db2b026b625d803c4b",
     "upstream_sha256": "c8c8318ceb744d3d59705b7f0f0efc54f3f1fadcffafc28d6db6708bd0f2b925"
   },
   "src/pages/canvas/canvas-text-generation-executor.ts": {
@@ -20,18 +20,18 @@
     "upstream_sha256": "498543a10f642e0a89c2ae9ba5f41d01afe8025dc40291f34789eb6a8de061c2"
   },
   "src/pages/canvas/canvas-image-generation-executor.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "14483c4279f62dcaa0d6f3d08f2f5dd3b0781956da83816fb967f40b7785292f",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 图片任务后续失败时保留已交付节点内容。 普通图片生成清理旧表情参数。",
+    "sha256": "6a5e2684a2c133847d04634f40ba1d9c765d9a1f63246f157b1045c482c968b6",
     "upstream_sha256": "ca4ecdad38017bd599a1790a891cce77176c72214b2a2d1642856c797a14f761"
   },
   "src/pages/canvas/use-canvas-generation.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "516cd03b9cfbe23438a66994f85b6f81bd967fc3ba04fc1879d32bb4b095a828",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 按账号和输出槽恢复部分结果、自动下载与失败重试；原任务取回时校验当前节点并反馈真实绑定状态。 表情输出只下载已确认的合成成品，恢复原任务时继续保持账号与节点身份。 表情结果按冻结任务身份和输入校验，仅交付已确认合成图并保留实时任务状态及并发编辑。",
+    "sha256": "8ddb0207c5add4d93f622ef8df5029708f5a795173ac66a5165d01aacb0defd4",
     "upstream_sha256": "784265b28cad95eb943995eb839d92670ccb1e3f218d926229414a35afeb6c19"
   },
   "src/services/project-asset-sync.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "b4361eab8d15b676b77d576a96e1451a6d9ef099f7c28a9a76ef4b8524a16fd1",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将混合图片、视频和音频产物按真实输出槽投影并物化对应资源。",
+    "sha256": "adff53baeab36f46840d9f1737a737c062fbcffcc3296a9a96da670e4e4c505d",
     "upstream_sha256": "9c62799250a84dbf2578590c74f8d90918d18628d15242adfc5b554bc8c78c53"
   },
   "src/components/canvas/canvas-resource-mention-textarea.tsx": {
@@ -85,8 +85,8 @@
     "upstream_sha256": "807611a7176992868f69858c9450e987f6ffc9929ecf1b55609021520bbc08a6"
   },
   "src/pages/canvas/use-canvas-project-lifecycle.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。",
-    "sha256": "9c71c4419ac2b13fb738689ec1424bf0b42f79b382f3ccf141281c077d04df46",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。 自动保存、显式保存和重传合并已提交结果，避免旧节点回退。",
+    "sha256": "061ed56e60a58f8673f7be4655c643ee5cbe2637bab402ccdaecb9e07f45949d",
     "upstream_sha256": "0102c8ce9e1b14cf6473ada49c19459e9915da39a1fbe57845b857343a4a9fc3"
   },
   "src/pages/canvas/use-canvas-director.ts": {
@@ -110,8 +110,8 @@
     "upstream_sha256": "034729f4ceae0b171a467a9ba5ff0ca9220bd895a22f0535459043e44616e528"
   },
   "src/services/canvas-generation-consumer.ts": {
-    "reason": "服务端画布及模型偏好版本改为十进制字符串，保留原版几何、操作和本地缓存计数。 提交前读取原编辑器最新来源、目标与连线并等待Python保存ACK；私人任务操作关联与Config批次baseID先保存，导航或账号切换后禁止准入；默认结果绑定选择真实首槽。 ??????????????????????????????????????????????????????????????epoch??? 工具保存屏障只保存原来源与连线，不标记原图片loading；工具结果在任何普通绑定副作用之前明确拒绝，保留普通生成串行保存、绑定和回执采纳。 ????????????????????????????????????document.commit?????epoch????/??????????????????????????????",
-    "sha256": "8925f49ca433e0327ccee3d9a6846946f9f2d02724789a31ee2e23f16654766d",
+    "reason": "服务端画布及模型偏好版本改为十进制字符串，保留原版几何、操作和本地缓存计数。 提交前读取原编辑器最新来源、目标与连线并等待Python保存ACK；私人任务操作关联与Config批次baseID先保存，导航或账号切换后禁止准入；默认结果绑定选择真实首槽。 ??????????????????????????????????????????????????????????????epoch??? 工具保存屏障只保存原来源与连线，不标记原图片loading；工具结果在任何普通绑定副作用之前明确拒绝，保留普通生成串行保存、绑定和回执采纳。 ????????????????????????????????????document.commit?????epoch????/?????????????????????????????? 允许绑定已确认的部分结果，按媒体类型及真实输出槽防止覆盖已有素材并处理跨标签冲突。 表情成品确认后才交付下载，并在本地持久提交期间保留用户最新编辑。 合成提交前后核验当前用户输入和已确认成品，保留进行中的用户编辑。 表情结果按冻结任务身份和输入校验，仅交付已确认合成图并保留实时任务状态及并发编辑。 表情恢复核对冻结输入并保留实时任务状态及并发编辑。",
+    "sha256": "3cd44d25c5772f3d7b3a01f71ade45e3381a2820559ddf8e9a7d6fe4ec45b813",
     "upstream_sha256": "4b8fc900ec880d7e384b2e62299ccef87c3cae2c3c12763876e0e1017a79add8"
   },
   "src/services/canvas-operation-journal.ts": {
@@ -125,8 +125,8 @@
     "upstream_sha256": "b3dbb72d21d1c94b58668d9172cfe474168db860c24c509a9dff769a55f34ca7"
   },
   "src/stores/canvas/use-canvas-store.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "66e363d86dcc1acaff1785f6c7f50bed0986f846199b4a94834b098f7d3e37e7",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将生成提交后的待保存队列按真实结果与用户操作重新合并，避免旧状态复活覆盖。 保存队列区分媒体绑定与其他已确认效果，替换媒体时保留无关的节点效果。",
+    "sha256": "adbfeef047b0f7fd6d973ab27c27d453815d12565cfba15c5d2561f22806db86",
     "upstream_sha256": "2b73fdfa9de0defd7c3fa1887880ddb58cf962b1f5a542cc4f750899a9412f4d"
   },
   "src/components/workspace/workspace-bootstrap-hydrator.tsx": {
@@ -135,8 +135,8 @@
     "upstream_sha256": "ad156a2e31dadd2d7664306530710017be88a06bf0f8a32439953eb240039e16"
   },
   "src/lib/user-session.ts": {
-    "reason": "工作区 profile/storageMode 使用真实宿主账号合同，缓存按可信用户 ID 隔离。切换账号前等待回收记录写入，避免在途持久化跨账号。 保留源账号命名空间恢复及旧系统代理剔除规则；Python宿主投影host-ID且credentialRef=host:ID例外保留，避免只读scope:system模型在恢复时被删除。 宿主恢复仅保留服务端投影的host模型目录，不复活源旧个人或系统渠道。 工作区恢复保留宿主安全RunningHub条目与保存标记，清除旧浏览器地址及三种Key；非宿主旧配置继续按原适配重置。",
-    "sha256": "ba641b355acb346077da6af3d92f3b836a8303ec26eb8cea6f7ea98688fbfc7a",
+    "reason": "工作区 profile/storageMode 使用真实宿主账号合同，缓存按可信用户 ID 隔离。切换账号前等待回收记录写入，避免在途持久化跨账号。 保留源账号命名空间恢复及旧系统代理剔除规则；Python宿主投影host-ID且credentialRef=host:ID例外保留，避免只读scope:system模型在恢复时被删除。 宿主恢复仅保留服务端投影的host模型目录，不复活源旧个人或系统渠道。 工作区恢复保留宿主安全RunningHub条目与保存标记，清除旧浏览器地址及三种Key；非宿主旧配置继续按原适配重置。 个人预设合并至账号模型偏好，移除旧独立存储的会话恢复。",
+    "sha256": "8aceaaf49b6bed4503734732aa2f678b0094993b67b789a019957ee3ef565450",
     "upstream_sha256": "06ba4534ffe54d1c9e7337c516d6072a48b2fe7a45d18a545c73a39138a7d94c"
   },
   "src/main.tsx": {
@@ -145,8 +145,8 @@
     "upstream_sha256": "197f84eeeeed43e4d5f5e36e9a88ef7ce8c581e6ea8cddd048a9c11e262bb3da"
   },
   "src/pages/canvas/project.tsx": {
-    "reason": "源码目录重构：助手类型经宿主桥接入口导入，移除已退役助手历史对话的宿主参数。 清理历史兼容逻辑，保留现行保存与交互。",
-    "sha256": "4bf9ee1d0862e58fa135c147fafea8a2569c5f7e175469a2a455d0bd3c1684e1",
+    "reason": "源码目录重构：助手类型经宿主桥接入口导入，移除已退役助手历史对话的宿主参数。 清理历史兼容逻辑，保留现行保存与交互。 接入素材点选连线引用、多选批量下载与 Alt 拖拽复制。 素材引用失败时在画布就近显示原因。 接入 Script 文件选择、拖入目标、只读限制和导入反馈。 将只读状态传递给节点、快捷键和上传入口，避免只读操作写入文档或偏好。 接入自动下载失败项的手动下载和任务详情取回反馈。 表情面板使用当前画布资源范围。",
+    "sha256": "0ffe6ec297dce0bbed4af526429d690e4de41c01873df26194d107c0eeab0def",
     "upstream_sha256": "36ca409ced7f1d562a3630bd34fe3f53fdeb8cbb5831f4f0602750b5fd90a5e8"
   },
   "src/services/api/request.ts": {
@@ -155,13 +155,13 @@
     "upstream_sha256": "1e1a4915bbcacb977a54cbd82b3305fefa8ebfcc075de1c44a531688d3bbbc8a"
   },
   "src/services/api/resources.ts": {
-    "reason": "上传与URL导入在异步操作前捕获宿主画布范围；保留资源幂等键并经宿主认证客户端提交Python持久化。 2026-10-16：兼容预览显式准备、状态轮询及认证 Blob 读取，原文件下载保持稳定。",
-    "sha256": "0dc1ba226c79fedb388928a1827b342c2cc556e216fb744104c8c849d70a6e7f",
+    "reason": "上传与URL导入在异步操作前捕获宿主画布范围；保留资源幂等键并经宿主认证客户端提交Python持久化。 2026-10-16：兼容预览显式准备、状态轮询及认证 Blob 读取，原文件下载保持稳定。 2026-11-09：音色试听复用鉴权资源读取，并允许传入账号范围与取消信号。",
+    "sha256": "85c174cc30aff32815dd4ee1adcba20c9776a6be687e9f9dfa2ef93155e23ca0",
     "upstream_sha256": "54fa7cac64bff563e1b545f77b973c06f77960d68dc633cd228d19cdc3c4f703"
   },
   "src/services/api/workspace.ts": {
-    "reason": "以真实账号启动并读取 Python 私人模型目录/偏好，使用字符串版本和服务端凭据引用。 原模型偏好保存接入Python本人渠道目录与expected_row_version，返回脱敏完整配置ACK和逻辑模型ID，不改变源设置操作。 模型配置PUT仅保存个人偏好及expected_row_version，不回写只读源channels。",
-    "sha256": "230469177b4463ce63b287ab644825f8c3527a009108801e9b5e73cfa9bd9ea1",
+    "reason": "以真实账号启动并读取 Python 私人模型目录/偏好，使用字符串版本和服务端凭据引用。 原模型偏好保存接入Python本人渠道目录与expected_row_version，返回脱敏完整配置ACK和逻辑模型ID，不改变源设置操作。 模型配置PUT仅保存个人偏好及expected_row_version，不回写只读源channels。 模型偏好读写透传账号作用域并复用版本合同。",
+    "sha256": "1542addac1df313124c961dcf7c5b3810c51118480491e96a192cc385237901f",
     "upstream_sha256": "bc0578c2b43dea3a516226838f4a0021f7b6ef4454df655fbb74ee0a428811f9"
   },
   "src/services/local-workspace-repository.ts": {
@@ -170,8 +170,8 @@
     "upstream_sha256": "163df579bdd0f232637f0845e2e3bfa853ddba4b963ef20e4f8ba928954f08e3"
   },
   "src/services/model-config-repository.ts": {
-    "reason": "模型偏好版本改为字符串；初读失败不启用保存，409 保留偏好草稿并停止自动覆盖。 保留源串行保存机制，接收Python脱敏配置及稳定逻辑模型ID；ACK只替换未继续编辑字段，ACK更新不触发自动保存回声，409保留草稿和原版本。 保留源串行保存机制，接收Python脱敏配置及稳定逻辑模型ID；ACK只替换未继续编辑字段，ACK更新不触发自动保存回声，409保留草稿和原版本。新增clean-only企业目录刷新，等待既有drain并在等待/GET后核验账号epoch与generation；未保存输入或冲突不能借刷新自动覆盖，clean目录按服务端真实revision静默更新，不发保存回声。 2026-10-08核对已提交的身份恢复、ACK与草稿恢复合同后重新登记LF规范摘要；不变更该模块业务行为。",
-    "sha256": "5194e282eb722f21b81488c9747cbc6cde531eb0dd122917aad3b7a4a1060b5b",
+    "reason": "模型偏好版本改为字符串；初读失败不启用保存，409 保留偏好草稿并停止自动覆盖。 保留源串行保存机制，接收Python脱敏配置及稳定逻辑模型ID；ACK只替换未继续编辑字段，ACK更新不触发自动保存回声，409保留草稿和原版本。 保留源串行保存机制，接收Python脱敏配置及稳定逻辑模型ID；ACK只替换未继续编辑字段，ACK更新不触发自动保存回声，409保留草稿和原版本。新增clean-only企业目录刷新，等待既有drain并在等待/GET后核验账号epoch与generation；未保存输入或冲突不能借刷新自动覆盖，clean目录按服务端真实revision静默更新，不发保存回声。 2026-10-08核对已提交的身份恢复、ACK与草稿恢复合同后重新登记LF规范摘要；不变更该模块业务行为。 按账号隔离偏好保存队列，处理冲突、失败和重新读取。 按账号隔离保存队列，旧请求失败后继续保存较新草稿，版本冲突保留原草稿。",
+    "sha256": "78b0980e38ab85c7a02d3f107eaca3be63bd912f5becb6b1295b975cf6452a36",
     "upstream_sha256": "ea423762a35521ea98d77ad282fc81b0245fa2e4081bcb7253a9f8896671f515"
   },
   "src/services/workspace-mode.ts": {
@@ -180,8 +180,8 @@
     "upstream_sha256": "ef1e335fe6d03bc850d3bff08a20c777e67f8f6350a539b4d6ca1de2464cc3ab"
   },
   "src/stores/use-config-store.ts": {
-    "reason": "支持 host 配置凭据引用的就绪判断，不把服务端密钥送到浏览器。 宿主模型profile保留十进制logicalModelId与能力契约，自定义渠道保留服务端hasSecretKey脱敏状态，浏览器缓存继续清除全部凭据及私密header值。 宿主模型目录保留可信能力、并发与alias；未知或禁用显式选择不可用且不回退首模型；可信企业来源保留原助手白名单，alias请求保持真实逻辑ID。 增加宿主工作流稳定身份与凭据存在标记；生成就绪检查匹配保存条目和用途，不要求浏览器持有地址或密钥。 清理历史兼容逻辑，保留现行保存与交互。",
-    "sha256": "2e5a237eba6879e9ff8102d519a1d4f78cbb540203dd8a001158f6123041ff86",
+    "reason": "支持 host 配置凭据引用的就绪判断，不把服务端密钥送到浏览器。 宿主模型profile保留十进制logicalModelId与能力契约，自定义渠道保留服务端hasSecretKey脱敏状态，浏览器缓存继续清除全部凭据及私密header值。 宿主模型目录保留可信能力、并发与alias；未知或禁用显式选择不可用且不回退首模型；可信企业来源保留原助手白名单，alias请求保持真实逻辑ID。 增加宿主工作流稳定身份与凭据存在标记；生成就绪检查匹配保存条目和用途，不要求浏览器持有地址或密钥。 清理历史兼容逻辑，保留现行保存与交互。 个人配置增加滚轮模式，复用账号偏好保存。 在账号配置中保存个人提示词预设及图片、视频新建默认参数。 在账号画布偏好中保存默认关闭的生成结果自动下载开关。",
+    "sha256": "68ae7ddc780eb71f57b63b9e432f3bc0174d43c1b298168b8fee9ad2d66473c9",
     "upstream_sha256": "ff29768f4a862917f151b0ac76384f98edd9785479a9aac04ea905c0dc42906c"
   },
   "src/pages/canvas/canvas-sync-status.tsx": {
@@ -225,8 +225,8 @@
     "upstream_sha256": "014fccdfaa2b9d15be8d6cdeaaa678fc37270e6b768162ac38b672f2abd6c912"
   },
   "src/pages/canvas/use-canvas-node-operations.ts": {
-    "reason": "节点剪贴板按账号隔离并核对原系统标记，账号切换清除内存副本，保留源复制与粘贴操作。绘图数据库版本使用十进制字符串，保留原操作和布局。账号隔离的节点剪贴板保存来源画布键，跨画布绘图粘贴透传来源；异步复制回填复核账号、子文档身份及版本，保存目标预览定位，保留原菜单/快捷键/位置规则。 2026-10-16：对齐 F050，生成或批次节点删除费用确认，先发取消再删图，取消失败就近反馈并关闭旧上下文确认。",
-    "sha256": "9bc0ad596288c67abb69c9643264a290b4aa61dce3ef474bc6792e879c8aeb7b",
+    "reason": "节点剪贴板按账号隔离并核对原系统标记，账号切换清除内存副本，保留源复制与粘贴操作。绘图数据库版本使用十进制字符串，保留原操作和布局。账号隔离的节点剪贴板保存来源画布键，跨画布绘图粘贴透传来源；异步复制回填复核账号、子文档身份及版本，保存目标预览定位，保留原菜单/快捷键/位置规则。 2026-10-16：对齐 F050，生成或批次节点删除费用确认，先发取消再删图，取消失败就近反馈并关闭旧上下文确认。 复用复制快照与粘贴逻辑实现 Alt 拖拽按偏移复制。 新建图片和视频节点采用本人新建默认参数。",
+    "sha256": "fcee08fb92699823b6880204e2dcffca8148bc27edbfa1c955e95c50c82f6a25",
     "upstream_sha256": "1bf852081b5cf2c143cc6af0b6142a87f553ad9e3884195f5a15ab0350ba79ec"
   },
   "src/lib/canvas/canvas-content.ts": {
@@ -235,8 +235,8 @@
     "upstream_sha256": "c32d18629bbc0bc6c6a09dd3699d5eaad7e2b27dd88621331bbfad103ea0cd1e"
   },
   "src/lib/canvas/canvas-document-rebase.ts": {
-    "reason": "三方合并先规范媒体展示定位，保留实际作品修改，避免本机 Blob 与规范文件 URL 形成假冲突。",
-    "sha256": "cdc8ec4c6651f552832f4ff963d0778f382b74d22a574c959b4aef08a01adee8",
+    "reason": "三方合并先规范媒体展示定位，保留实际作品修改，避免本机 Blob 与规范文件 URL 形成假冲突。 表情结果合并时保留用户在合成期间修改的输入与引用。",
+    "sha256": "5f0d77157cbd87967904a3a4c629fb1e6a593f494a286f03cc3d9c891cb32556",
     "upstream_sha256": "ac7b6601faa852f7a4fa698627bd74617f3a2c37f8f6179b078a5f2d8ccd19fd"
   },
   "src/lib/canvas/canvas-drawing-storage.ts": {
@@ -245,8 +245,8 @@
     "upstream_sha256": "b1a46b1ca2718b1b01416f5bef2778a4d574be1a655080a237f5bf8812e11eaa"
   },
   "src/types/canvas.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "0e9d895f73bcd67429740b721c03a1a7a153b8c03925b8457aaf1ca821d9c7a4",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 节点任务元数据增加按输出槽记录的真实传输状态。 表情编辑记录裁片使用的原图资源身份。",
+    "sha256": "98704faaa1b81d473b4aace4579b6c86ad01ade27bdcfe707668ff6c34877d2c",
     "upstream_sha256": "8910399f5d6836a2feb09a7ddf0ef91f3034aa178a6b0e42213b4efe2b5333a1"
   },
   "src/types/image.ts": {
@@ -265,8 +265,8 @@
     "upstream_sha256": "2056527e78b91da7d69dc4219078052ba13f7054022b97a30f8137cbeb97642e"
   },
   "src/pages/canvas/canvas-project-editor-dialogs.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "af6e4cd6bf49b147d2920bb5b6185c2ad8e4c3121a53421a8ca21e2479d82e2b",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 向剧本全屏编辑器传递画布只读状态。 将原任务取回状态反馈传递至任务详情弹窗。",
+    "sha256": "c2fc086344f918be39d9a653f0a66c7d6107ba5906a237c3e5f84f0b0771e1d7",
     "upstream_sha256": "0bb8ce026fbd3e63fcbad6de0793b1c4b08e86156676d7543167039844dd487a"
   },
   "src/components/canvas/canvas-node-generation.ts": {
@@ -315,8 +315,8 @@
     "upstream_sha256": "9ee01b8f10365f961b895961421ae0403ca1b9a0c8b60ad12583d3b2a54309d1"
   },
   "src/components/canvas/canvas-node-prompt-panel.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 提示词优化插件宿主补充当前projectId与稳定node.id，防止切换节点后使用旧上下文；不改原布局和交互。；生成前校验失败在提示词面板就近显示原因并保留草稿",
-    "sha256": "14f20f5cf2630491019e5cb26f536361f21ab1e8080e661c9ddf75a30f32da28",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 提示词优化插件宿主补充当前projectId与稳定node.id，防止切换节点后使用旧上下文；不改原布局和交互。；生成前校验失败在提示词面板就近显示原因并保留草稿 提示词面板提供点选连线引用；素材单击插入引用，双击预览。 连续插入引用时保留已完成标记与最新输入。 节点及放大编辑器共享个人提示词预设，支持保存和应用。 节点预设与新建参数按账号保存，切换模型时记录有效参数，已有节点的可信素材设置优先；只读状态禁用写入。",
+    "sha256": "b94ebdf05e6c5b0775b6e1442356364976bb7e8fdc239d93ce18c9e6d8b02780",
     "upstream_sha256": "64c17ccb5743730870c596deeb5d9cbee9362df3c03dcd601a76167ae592a784"
   },
   "src/components/canvas/canvas-portrait-texture-popover.tsx": {
@@ -325,8 +325,8 @@
     "upstream_sha256": "6a5c67dcc656f1755777e8c0b513f98a1a5919917dfe4acce9dbe0bb477ca6b9"
   },
   "src/components/canvas/canvas-preset-picker.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。",
-    "sha256": "529406a76ac665df126045b7dc864cfe803dab594f726cb8dd5a839380b83bd0",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 按账号读取、搜索、保存和删除个人提示词预设，并展示保存状态。",
+    "sha256": "9c60764d175a76e7697bbf37f74688d3392851feff2a8716e7f6351169a49aa9",
     "upstream_sha256": "7d0579149600c739c1c54b37fd2dc9a6f47726d540dcbed3f76773cd4480f991"
   },
   "src/components/canvas/canvas-prompt-optimizer-drawer.tsx": {
@@ -420,8 +420,8 @@
     "upstream_sha256": "2e12ff30b5db24c17953715520c3779b334421faf8ecfa8c42dc824930b825fb"
   },
   "src/lib/model-connection-test.ts": {
-    "reason": "保留源实际结果判定与可注入执行器，生产默认走本人独立Python模型测试任务；构造测试profile时保留宿主logicalModelId，临时草稿不依赖画布项目。",
-    "sha256": "d1987adbfc55125016f1a3fc3e1e0c12afae5de962b2fb2c0b9b66ab9245104b",
+    "reason": "保留源实际结果判定与可注入执行器，生产默认走本人独立Python模型测试任务；构造测试profile时保留宿主logicalModelId，临时草稿不依赖画布项目。 将独立宿主模型测试结果类型与画布任务 videos 数组分开，保持模型测试自身的视频合同。",
+    "sha256": "656f7724620419423a289552d61d102fe43b62603427f655551ce6172bc3fb2a",
     "upstream_sha256": "61391f7df42bad58c973d82f04fe81eaba7e2161c0b4801f080cdfb5e41f2a2a"
   },
   "src/services/api/image-models.ts": {
@@ -485,8 +485,8 @@
     "upstream_sha256": "0aa31cee00c122071c1b80859a9e1f6201accb373797ef532f6e1b1fb2973019"
   },
   "src/lib/canvas/canvas-project-generation.ts": {
-    "reason": "旧节点模型通过宿主可信alias恢复；未知或能力不符显式选择保留不可用，空宿主目录不回退源默认模型。 原Config生成参数绑定本人宿主工作流的稳定模型ID，保留字段标量、用途及旧选择恢复；普通模型路径不变。",
-    "sha256": "864e05246b86a3d987d4817c0889a08d8012cfa79cdb48eda7eae82ea9958c61",
+    "reason": "旧节点模型通过宿主可信alias恢复；未知或能力不符显式选择保留不可用，空宿主目录不回退源默认模型。 原Config生成参数绑定本人宿主工作流的稳定模型ID，保留字段标量、用途及旧选择恢复；普通模型路径不变。 根据本人配置及模型能力解析图片、视频新建默认参数。 生成执行中消费已交付部分结果，并随任务状态同步真实传输信息。",
+    "sha256": "200348214d7c41a6b2031ad8e3a99d4ac3a9f16e9ab9058ef45a238c47f9ea88",
     "upstream_sha256": "b6a19ca3de5373a5bec4da91c1ab89a62bf58ef9482e0d3a1176c3f4f36bc07d"
   },
   "src/lib/settings-navigation.ts": {
@@ -900,8 +900,8 @@
     "upstream_sha256": "f04eaf840ab2e7f6ebb587a206d4066bac0ae8f324162264cc530b0c548ce88a"
   },
   "src/pages/canvas/use-canvas-media-tools.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "4dffae35452e56e0b8bf90753b576c5debe67a901af343a5445d2bb5a5cca5ed",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 媒体工具任务后续失败时保留已经交付的节点素材。 保留表情合成失败后可从原任务恢复的错误信息。 表情首发冻结原图和草稿并核对实时来源。",
+    "sha256": "86f685e2224db89cedee44c9c56cd06a19e3f0f4de35dc2afced0dc60dfe9863",
     "upstream_sha256": "f60d7d868ef3705f4304f0ac2ad402cba62e13a619e0faa8bf300f5cfe280fa6"
   },
   "src/services/plugin-host.ts": {
@@ -940,13 +940,13 @@
     "upstream_sha256": "069592586a1c458cd741db5e8bb61e7e4933f2adea01f5ca7d47aab33fd95226"
   },
   "src/components/canvas/canvas-config-node-panel.tsx": {
-    "reason": "宿主RunningHub条目按稳定logicalModelId选择，同供应商ID的多条本人配置保持独立，保留源Workflow/App分组、模式、字段控件和布局；切换模式或回到普通模型清除旧身份。",
-    "sha256": "3a5c4313327415b57cd7b73f760cc423c2edea659914d6760f54b4a744caaab9",
+    "reason": "宿主RunningHub条目按稳定logicalModelId选择，同供应商ID的多条本人配置保持独立，保留源Workflow/App分组、模式、字段控件和布局；切换模式或回到普通模型清除旧身份。 只读时禁止更改模式、工作流和参数或触发生成，保留提示词查看。",
+    "sha256": "03142adb58c35d1adb900ebac24d762daf523b0bd665be6fc858961e95321e41",
     "upstream_sha256": "f9bb0650b4f4efb1940ecb4225ec8c50649328d966af3b089e404db0c3a9cc69"
   },
   "src/lib/canvas/canvas-generation-task-sync.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "e70b42839dc239e3043814c0d3e420ca7b24f1a773c313e146f60ca6a0d6caac",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 按实际输出槽绑定已物化的图片和视频，统一读取 videos 数组。 表情合成按真实图片输出槽选取供应商结果，非成功任务不补造百分百进度。 表情结果按冻结任务身份和输入校验，仅交付已确认合成图并保留实时任务状态及并发编辑。 表情原图永久化，合成从冻结任务读取原图并保留输出槽。",
+    "sha256": "8a2445a84070bff029a89cda67b559266154df8478aca7eb068fcf80642248b8",
     "upstream_sha256": "d283d8bac454c41febc10d829f510537b514ff009e6c3ce1527c020aea0259c9"
   },
   "src/lib/generation-workflow-execution.ts": {
@@ -955,8 +955,8 @@
     "upstream_sha256": "5b20d2f338d6c53eb5b98c695c1b13820367f9eff0a00794b6f1b5d87cc28e6f"
   },
   "src/pages/canvas/use-canvas-connection-controller.ts": {
-    "reason": "原连接创建分支携带所选宿主工作流稳定模型ID，不改变源隐藏或禁用入口。",
-    "sha256": "3297d81cd45d9cc756864127f91f265abe76b055128915ea9b9148e1df70cf59",
+    "reason": "原连接创建分支携带所选宿主工作流稳定模型ID，不改变源隐藏或禁用入口。 连线新建 Script 使用分镜上下文连接点，图片和视频采用本人新建默认参数。 单击连接点时贴近来源创建，拖拽连线时使用松手位置。",
+    "sha256": "1210a7c0c6ae364ee313d0aa01a06a581749287025fb24d807fbea10d8a43f21",
     "upstream_sha256": "31bb40b8841371b186c0e32521b5419ad2f0fcea15fb44daca27fd02f6366696"
   },
   "src/components/canvas/canvas-batch-table-node.tsx": {
@@ -975,8 +975,8 @@
     "upstream_sha256": "b4daa432c720a34cd122d85978b164b4c1830919dc5f35e22acb487c24383e6d"
   },
   "src/pages/canvas/use-canvas-storyboard.ts": {
-    "reason": "原分镜UI、菜单与参数保持，补来源节点/稳定操作身份；成功通过宿主持久绑定回执更新Script及连线，关闭窗口由原消费者恢复同任务，不在前端生成随机镜头ID或上传媒体。",
-    "sha256": "13f990dd7f03cceae0d5c10cbef2835c3507d98b9f03186d6ea39332c9a054c3",
+    "reason": "原分镜UI、菜单与参数保持，补来源节点/稳定操作身份；成功通过宿主持久绑定回执更新Script及连线，关闭窗口由原消费者恢复同任务，不在前端生成随机镜头ID或上传媒体。 分镜生成缺少上下文时在 Script 节点显示错误。",
+    "sha256": "49776442e9b914f7f713e0509c9e7f66986851130bd397f884e254e764ab9fe7",
     "upstream_sha256": "221d3b592a11943574bbace5ad3443905e98ca35beecc7a0c9217fb08f6f3edc"
   },
   "src/lib/canvas/canvas-project-domain.ts": {
@@ -1020,8 +1020,8 @@
     "upstream_sha256": "e294198386f87f78ea825111156e4255cb14c1735a74187b9ba9971d2a60950d"
   },
   "src/components/canvas/canvas-workspace-overlays.tsx": {
-    "reason": "同机CPU与Timeline定位单选浮层同步布局；尺寸仅由ResizeObserver维护，按节点世界坐标和世界层内联变换/提交倍率计算实际边界，保留源缩放提交时的渲染状态、宽度、夹紧、媒体固定下方、底栏80px、拖拽和实时视口规则。",
-    "sha256": "a024322e356c8634c040ec5f71a24835827d386391ea81bedac68cda47322ed2",
+    "reason": "同机CPU与Timeline定位单选浮层同步布局；尺寸仅由ResizeObserver维护，按节点世界坐标和世界层内联变换/提交倍率计算实际边界，保留源缩放提交时的渲染状态、宽度、夹紧、媒体固定下方、底栏80px、拖拽和实时视口规则。 开放连线创建菜单中的 Script 节点入口。",
+    "sha256": "456c12e4dcd7b13ee2992f4336619878789272177fdcae59dd7d92167cbcad86",
     "upstream_sha256": "7cba044862a043938a1673e5d9606abb38a73360e7aff97c09cf1a45a4575a21"
   },
   "src/lib/generation-error.ts": {
@@ -1045,8 +1045,8 @@
     "upstream_sha256": "14e182a1d57097b963f2a38d1781b283b034f5905aa07292f32a46fd23d9ccf5"
   },
   "src/pages/canvas/use-canvas-resource-handoff.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "be7b2a56a95b47f9c0f91e050b0e12e4f293b9585d0f3bcf4bb0f89c866aba36",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 重新加载可用的原任务产物并支持恢复表情合成，不重新提交生成。",
+    "sha256": "fda63dbfcf4f5f02946c25c8c971b4b6fef81373826ede9ec8d91728e3fcee1c",
     "upstream_sha256": "1b82d48ce82c8c288a2474ca2e3defd3743acdb60a4a288bd7869d93954d74a4"
   },
   "src/pages/canvas/use-canvas-timeline-asset-insert.ts": {
@@ -1065,8 +1065,8 @@
     "upstream_sha256": "e7d0e03886865e1e92cb3e44b64896dd9fdc0919639905ebbdb91f56e0bd3424"
   },
   "src/pages/canvas/use-canvas-upload.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "e164bbfdd6dd434da747a27f2b124e800bd0971b8e2b5c9f15e6f8b962e342ca",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 支持文档拖放至画布或 Script，并处理文件选择、编辑及账号切换期间的导入结果。 替换媒体清理旧表情参数。",
+    "sha256": "7809a27787d7c843e7aa169fa3e869d6362dfb8541d259418b0436e3bdb2cfc3",
     "upstream_sha256": "6bb2bbf0c57dc61763a22cb0ba69b19daeebb0c2449f23a5a72df325b23bc342"
   },
   "src/components/canvas/canvas-project-sidebar.tsx": {
@@ -1110,8 +1110,8 @@
     "upstream_sha256": "acbf06ba4ef382d5d30f9c30a2c01b3b2e6c04d7f20ce95e6ac9ee50ba6a4838"
   },
   "src/components/canvas/canvas-node-emotion-panel.tsx": {
-    "reason": "仅在打开情绪面板时加载原Three.js与React Three Fiber人脸预览；原模型、表情参数、面板网格及交互保持，加载或失败时其余控件可用。",
-    "sha256": "4989c9eca90890b3a23b9afaa8d84600b59a17f854ef9c90727b1d8275726b45",
+    "reason": "仅在打开情绪面板时加载原Three.js与React Three Fiber人脸预览；原模型、表情参数、面板网格及交互保持，加载或失败时其余控件可用。 表情提交携带已确认原图和账号身份。",
+    "sha256": "4d9b8a6b217fa6e9670b242b5f1ecfc0e38a63f6f6f5462ee630d98364f84988",
     "upstream_sha256": "4cbb4e6a9e70a003cfb9b789aee9328a70d89906e41c9e0e565c5bba603728f0"
   },
   "src/lib/canvas/canvas-layout.ts": {
@@ -1125,8 +1125,8 @@
     "upstream_sha256": "06fb96c650dcd1ebd73c58e11765a3400078765eae52490d2bfba516d3a7b245"
   },
   "src/components/canvas/infinite-canvas.tsx": {
-    "reason": "捕获挂载的画布容器，在卸载时释放实时视口消费者观察器；保留原32ms通知、120ms提交及全部手势。 交互期React提交容器倍率时同步原继承值，保持世界层和浮层原变换关系。 2026-10-16：对齐 F017，新版滚轮意图判断、二百毫秒锁定及缩放锚点。 本轮核对源文本与重构前 HEAD 完全一致，补齐既有指纹登记，不改画布内部行为。",
-    "sha256": "34b8708638b8272923f62dcbf7fbe1d1c4e6505daffeccec543c43b3099f761c",
+    "reason": "捕获挂载的画布容器，在卸载时释放实时视口消费者观察器；保留原32ms通知、120ms提交及全部手势。 交互期React提交容器倍率时同步原继承值，保持世界层和浮层原变换关系。 2026-10-16：对齐 F017，新版滚轮意图判断、二百毫秒锁定及缩放锚点。 本轮核对源文本与重构前 HEAD 完全一致，补齐既有指纹登记，不改画布内部行为。 滚轮处理读取本人模式，修饰键继续优先。",
+    "sha256": "bddab969554c6727a58f7690f2ee67f123bf39ff334e929009b5a182da37b84d",
     "upstream_sha256": "562da1317a05664a4a680f04ff6ff591e629351cac5afadae6c1522c555176fb"
   },
   "src/lib/canvas/director/director-scene.ts": {
@@ -1140,13 +1140,13 @@
     "upstream_sha256": "88208646ae1c8adc2279a62babf41824cec6966cb6cef276a3a4c63376ed6b73"
   },
   "src/lib/canvas/canvas-feature-availability.ts": {
-    "reason": "按用户要求将导演台列为正在开发，统一禁用新建及打开入口，保留既有节点与场景数据。",
-    "sha256": "85100d4c446aa5687a45e7c970f51fc7ca6032401edb87b5a3fe97acf23772a9",
+    "reason": "按用户要求将导演台列为正在开发，统一禁用新建及打开入口，保留既有节点与场景数据。 开放已实现的 Script 节点创建。",
+    "sha256": "15b5c0c2dcb87ad44f51e3650b781bbc303cf1d0cec8c9110c1a721ab4a3af88",
     "upstream_sha256": "317eb013f36a56abc99f3afd8603de32dafbfec37b64981fba736157738c63dd"
   },
   "src/lib/canvas/tool-registry/definitions/add-node-menu-tools.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "f42071706d6b0549823fe6b9408261d61bab46a7a406b83cac3db9656fae5bc3",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 开放画布新建菜单中的 Script 节点入口。",
+    "sha256": "b2de4f2f4fb1d774f45a95c3170e87333d843c9abe82ef2e1b2c8a2d25c5f0a0",
     "upstream_sha256": "c45baf6b322f771e905f8efe5b622db5313ead20e3b2de4d427416739bc698f5"
   },
   "src/components/canvas/canvas-toolbar.tsx": {
@@ -1160,8 +1160,8 @@
     "upstream_sha256": "a190ee163a7585fdd3ca2e5cbe056da5da963343b732ce750cff04fcefcee806"
   },
   "src/components/canvas/canvas-context-menu.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "3c7703a3ca27590b2fafbae6d207905667d3c333466b270bed69cf68c5e0e5a3",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 多选菜单提供素材批量下载入口与可下载数量。",
+    "sha256": "3a4bdc5f63a228106b2fddb83c74484cb2ca5ae3e206d16066b034c028907221",
     "upstream_sha256": "3667107e02328dabea4296e23d61f70a4fcd73b7fb921e8d34cfccb0e2d02dcc"
   },
   "src/components/canvas/use-canvas-create-commands.ts": {
@@ -1240,13 +1240,13 @@
     "upstream_sha256": "278a067a335b7960bc5aaeff66f22987f2339c4c6bfc95c06cea2c084be17267"
   },
   "src/components/canvas/canvas-generation-history-picker.tsx": {
-    "reason": " 2026-10-16：对齐 F096/F097/F098，打开时每五秒刷新，插入显示加载并复核作用域，视频悬停兼容预览。 2026-10-16 逐项复核：复核修复 F097/F098：等待素材保存和画布提交后结束忙状态，失败就近显示；预览提供重新加载，重试不触发卡片插入。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "2ea628ecd9135877776315ec006766255c3f47f559ec85e20547be31f3af8b9c",
+    "reason": "2026-10-16：对齐 F096/F097/F098，打开时每五秒刷新，插入显示加载并复核作用域，视频悬停兼容预览。 2026-10-16 逐项复核：复核修复 F097/F098：等待素材保存和画布提交后结束忙状态，失败就近显示；预览提供重新加载，重试不触发卡片插入。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 生成历史的视频预览读取画布任务的 videos 数组及其原始资源。",
+    "sha256": "9297a953faf997ed1412b04e660eb213d240bbe9df1730704d36dd469830f580",
     "upstream_sha256": "3c804e6d1c2fefcd8d9a70f7a714590407fa13373f576ad6f42032e419f54e0f"
   },
   "src/components/canvas/canvas-node-content.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "84e3f58bb5093d96df36c1bac9d2deeb96b756267c79fd7224123c330d7283d8",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 生成节点展示真实传输阶段与取回、保存字节。 表情合成失败时提供从原任务重新合成入口，避免重复生成。",
+    "sha256": "514ca36cb6ab2950e93498c7c3ab6bff288d39cd3b46bcd9722a60b7ee40d1d1",
     "upstream_sha256": "b67ad41d9bd760106323907b1c819587f05edbe3a7631b553c4c134d7d284501"
   },
   "src/components/canvas/canvas-node-toolbar.tsx": {
@@ -1280,8 +1280,8 @@
     "upstream_sha256": "1e720abe65c9754c6e11234d05b1325d719648b218c76ba0e05a7ad29ad8d919"
   },
   "src/lib/generation-task-display.ts": {
-    "reason": " 2026-10-16：生成与交付阶段使用真实文案，无真实百分比时显示不确定进度，九十秒无更新给出停滞反馈。",
-    "sha256": "84e68f171b1e20a894f925906ec7762f9f48eebcd51ef780b0b832f2effad1fb",
+    "reason": "2026-10-16：生成与交付阶段使用真实文案，无真实百分比时显示不确定进度，九十秒无更新给出停滞反馈。 按输出槽格式化传输阶段和实际字节，未知总长不显示虚构百分比，终态保留真实任务状态。",
+    "sha256": "2abd915c40eb8a89e03ab8ebad6c8cfb4c2dc5d6289ab52928f9580dfef62034",
     "upstream_sha256": "a074234cb27dfa41d56428f64fec2276d8ec2cf0b97f602a047bcb78c694697e"
   },
   "src/lib/plugins/builtin/editor/editor-preview-monitor.tsx": {
@@ -1310,8 +1310,8 @@
     "upstream_sha256": "24350487919b2eadf05c966afb60f6825af24b8e5c45c33007e6c4e8dc618f38"
   },
   "src/pages/canvas/use-canvas-generation-orchestration.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。",
-    "sha256": "8dec6f1dda3bf54b6c9d4676c27dd81bd68272cc03932fd02feb528df50776d9",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。 向画布页面传递自动下载失败、重试及原任务取回反馈。",
+    "sha256": "f8d9173190d41b1ca78690174b6f0a39e98b45eb2900862d4a0ad6ce887dfd38",
     "upstream_sha256": "490f92a68729366d0728f2a076a62427a33695a311b050deb3db6a7e0e0adbf1"
   },
   "src/lib/canvas/canvas-image-data.ts": {
@@ -1340,8 +1340,8 @@
     "upstream_sha256": "07e6d6d9609855a46696ebf032c4cafa78b301ce033b5cc6d3e1ccbee507b942"
   },
   "src/components/canvas/canvas-node.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "ae2527329a128f03f09e161e857504cdde77c9fad0444d32ad4965c98dbf0cd3",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 部分媒体已交付时保留节点内容，并展示原任务仍在运行、失败或取消的状态入口。 批次子节点的表情合成失败支持从原任务恢复并禁止误触重新生成。",
+    "sha256": "5631b97330796581fb485fa78ccb278c1731e967e9594f591f4f62f88e2306af",
     "upstream_sha256": "777847c475903f0d01123f6e79a74f951d19e0fb17c7f33cf4bcf8ccce4289dc"
   },
   "src/lib/canvas/canvas-generation-submission.ts": {
@@ -1415,8 +1415,8 @@
     "upstream_sha256": "85f2559cd4d82455b144fecc3936286f170325e54541da8e2466fed579c60f98"
   },
   "src/pages/canvas/canvas-project-context-menu.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "dd6d5ad47e6a1b221057249c89a0cc168157df290483e40790b15d5cd092e756",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 复用宿主下载路径发起多选素材下载并显示结果。 显示原编号失败项并支持单独重试。 批量下载引用本项目小驼峰命名的实现文件。",
+    "sha256": "bd387e3be1d740bd02d2e838f65bf23c90b715630257f0569e5edf5f8755868e",
     "upstream_sha256": "8b962529394808f2494d171335abb8f1ac1afc74499d7abc83f54c3ae7f2e771"
   },
   "src/pages/canvas/canvas-project-selection-toolbar.tsx": {
@@ -1430,8 +1430,8 @@
     "upstream_sha256": "79ba93069f997bdb5bad4252cf0fe0551f76b35beb67b57908b61a9d368fd852"
   },
   "src/pages/canvas/use-canvas-generation-retry.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "9a303bec31da8c692e9f9845a7b8ad6a6dfcebcadbb6aa91b2eca4a6732f624e",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 重试任务后续失败时保留已交付结果。 表情结果可从原任务恢复时保留具体合成错误提示。 表情重试冻结草稿与原图，并隔离账号及在途编辑。 表情重试使用目标节点草稿，保留来源画风。 表情重试只读取冻结原图和目标草稿，不依赖无关上游媒体，同时保留技能与画风处理。",
+    "sha256": "cc7e40de91ab95f6bb5b6a4bb3c5fdab5ae56f1a3d21145e31cfdb0c60511e9b",
     "upstream_sha256": "ec89f7ed1ae1e5c93b1d24473052402c1aa4b410ea37ad2f5e3cd177a5495986"
   },
   "src/pages/canvas/use-canvas-node-editor.ts": {
@@ -1505,8 +1505,8 @@
     "upstream_sha256": "1773eadc215e84ff657b02ec8e8225a43ea5d3cacb94d8298357a5dafccd95c8"
   },
   "src/pages/canvas/canvas-project-status-dialogs.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "29ba60a3708b68e6623f79e424bada1e4eb361fa0cf7e1c1fb55ce7012e1f562",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 任务详情展示真实状态、各输出传输进度与原任务取回反馈。",
+    "sha256": "2c5c50b05f6ffb108aafca5ad4dcf7ff932edbc3afe79efff687c1809e0e3391",
     "upstream_sha256": "50e2b776f0a4957e6a6092db6a463b70cf96e3e63d08571e3b702cd10b8cb9a3"
   },
   "src/pages/canvas/canvas-version-history.css": {
@@ -1583,5 +1583,115 @@
     "reason": "清理历史兼容逻辑，保留现行保存与交互。",
     "sha256": "c35988e4e557b236e93f0a797740538c921ddaece99fd8f99acefef9ee7c6a71",
     "upstream_sha256": "5637dac51f4087dabf038f71648899e4a4fdf95307cfbe497f8caa29e6996d27"
+  },
+  "src/components/canvas/canvas-appearance-controls.tsx": {
+    "reason": "画布外观增加按账号保存的滚轮模式入口，保持深浅主题可读。 画布外观增加按账号保存、默认关闭的生成结果自动下载开关。",
+    "sha256": "1c213da43c0c027bbf3f6eddd58c3a3aa15bd63f7cf85344f4a5d6161c69df2e",
+    "upstream_sha256": "fbe3082f11204bbfe396d8d005bb02bb98cade652d889c9e9265ab83eda5df08"
+  },
+  "src/pages/canvas/canvas-viewport-safe-area.ts": {
+    "reason": "创建关联节点时已可见不移动，越界优先平移，必要时缩小且不放大。 触及缩放下限仍无法同时容纳来源时，优先保证新节点可见。",
+    "sha256": "0e765cae3eea9345ac3505c642368a8474800c01ec38c43a1c0dbe184d57ff64",
+    "upstream_sha256": "58a5dd3699d9ddf2917bdc6f9f188a4b0a2def72b8cbd79e7d0997c33005fd53"
+  },
+  "src/components/canvas/canvas-config-composer.tsx": {
+    "reason": "配置节点提供点选连线引用入口。 配置节点接入个人提示词预设的保存、选择和删除。 只读状态保留查看并阻止写入和引用规范化，个人预设在原光标位置插入。",
+    "sha256": "55d36473af6d26d78e7461d2d4fca8a0ea864aa4ecf76101e1b647a4c4f70155",
+    "upstream_sha256": "774bf9d4007ba48bd4344ee86828fb93f3d0f54e687d9ec3153d8fe207e47920"
+  },
+  "src/lib/canvas/canvas-text-mention.ts": {
+    "reason": "将画布节点素材连线引用拓展至图片、视频、音频等，并支持连线后插入提示词。",
+    "sha256": "2384b4ef167946fe22d20a35a708cb277afa3736e1b41b3604c016cee2971a3f",
+    "upstream_sha256": "a3c50aa4908ec8bcdd4da431a5add216e1b8e0e7090e84a3c6d3e7d893196dd7"
+  },
+  "src/pages/canvas/use-canvas-selection-controller.ts": {
+    "reason": "区分 Alt 点击素材引用与 Alt 拖拽复制，保留组合键选区操作。",
+    "sha256": "241eb6cc55e0068aeb94ffa6f419029c66900d0d8ac67afce1c9fd29b2f4734f",
+    "upstream_sha256": "ab8c2297faf57f34360bd26859ced3876b96d981b387b037359234482168884a"
+  },
+  "src/pages/canvas/canvas-project-feedback.tsx": {
+    "reason": "复用画布反馈容器展示可交互的下载失败清单和重试操作。 复用画布反馈浮层展示自动下载失败项及逐项重试入口。",
+    "sha256": "cfe7e50b0f96e3e442604369b017e45bbcc73439bc2a2f04234535e5c73d7800",
+    "upstream_sha256": "647ca574335163b9847c6dc66e7bfceba88a95cc0a10be23506989ce1ae24eb5"
+  },
+  "src/components/canvas/canvas-file-drop-overlay.tsx": {
+    "reason": "文档拖入时保留画布和目标节点可见，并提示支持的文件类型。",
+    "sha256": "eacf77b20cfdd1626fda0c6ae9ee6ec1d5796c8b80cfd4d4d4f538a15f4b3899",
+    "upstream_sha256": "2586466e962acd598b040c6e5a2c30eb965e8fbbe0695a2867b4418647d160a3"
+  },
+  "src/components/canvas/canvas-image-settings-popover.tsx": {
+    "reason": "图片参数面板接入本人新建参数重置与保存反馈。",
+    "sha256": "7009b0f04a88e9d46ac0bfa53fa5f88fe808bdbdf01213539ac868102f1f996d",
+    "upstream_sha256": "9699c7c459265271f8b4f1cdd3a24a4c37ec25b02fc9adfa3b244f2d8ae53c8a"
+  },
+  "src/components/canvas/canvas-script-node.tsx": {
+    "reason": "开放剧本文件导入，保持节点编辑内容同步并就近反馈错误。 只读时可查看和筛选剧本，禁止内容修改与生成，全屏列选择仅改变临时视图。",
+    "sha256": "7b80988c65699833bdc131292ecdb266033385493d6b6bdf7156b6f99e9e4d4f",
+    "upstream_sha256": "fa95376e10f9d0fba9db890b6caf9361ce921d76e92fb671b9934ed1385aabc4"
+  },
+  "src/components/canvas/canvas-video-settings-popover.tsx": {
+    "reason": "视频参数面板接入本人新建参数重置与保存反馈。",
+    "sha256": "2a310014578911f6c7441ec173797c416601bee58fd68398b25f0de417b3cf50",
+    "upstream_sha256": "66b914b619f5de2ba25a8754ba8aa257c4070e7d9d181d008a0e49223b8a1beb"
+  },
+  "src/lib/canvas/canvas-file-upload.ts": {
+    "reason": "支持识别和读取 DOCX、TXT、Markdown 文档。",
+    "sha256": "5946f2d35bf38c3c7c2cb250c59c1ed59649711df865f89a88cf5fb1adbe73b7",
+    "upstream_sha256": "afafb6c28697ba55cc72a6f6fc61b9e2a84cce5e97b5e5ecac0d4bc9138414d2"
+  },
+  "src/lib/prompts/catalog.ts": {
+    "reason": "预设目录支持标识账号个人预设。",
+    "sha256": "468c40cd87b88c8cefd695288ab13b339b4207fdb0227c191cb084df9ea1ad04",
+    "upstream_sha256": "72354cbdfecab18bc7684c04e7c5f19b2a2d78a57acac5482b5e3e4360b1a84c"
+  },
+  "src/stores/use-creation-preferences-store.ts": {
+    "action": "removed",
+    "reason": "个人预设和新建参数统一复用账号模型偏好及保存队列，移除旧的独立存储。",
+    "upstream_sha256": "ab0a283606f13410e507ad7dcd2e4b8a8c42038da40fb5f86b44895f5fc150ad"
+  },
+  "src/pages/canvas/use-canvas-keyboard.ts": {
+    "reason": "只读画布阻止写入快捷键和粘贴，保留浏览、复制及缩放。",
+    "sha256": "43589b146ea949bd97495b61c69b09874adcf66f310ee7dfd9a2d623ea366e39",
+    "upstream_sha256": "a9c53ede3dc5618ba8c89485bb7cd8c7b760fafee139ed09002c1ddacfea297c"
+  },
+  "src/pages/canvas/use-canvas-mention-normalize.ts": {
+    "reason": "只读画布展示旧引用时不自动规范化保存。",
+    "sha256": "3a36c5e140619073e1b93c6bdf6980d9160f4d13aa81cda4c5b0e44e3f0a8e44",
+    "upstream_sha256": "1d320b1c688077628d33349997a61f935304380da266432fb23f8d475c7ec33f"
+  },
+  "src/components/canvas/canvas-active-task-panel.tsx": {
+    "reason": "活动任务卡展示实际输出槽及已取回、已保存的传输字节。",
+    "sha256": "41488c1f86bf43fd5ee1864771ed8b4f833e761d5a4fe7c594179e52c27341dd",
+    "upstream_sha256": "fa5f59dfa6c7ae04e017a82089fd4778f3aa1c7d6b6b15479301fab23158c654"
+  },
+  "src/lib/canvas/canvas-generation-history.ts": {
+    "reason": "生成历史按统一的 videos 数组判断视频结果是否可用。",
+    "sha256": "7480892fd9142e50e67b78c74482d9233ee342fe4eaa4798cb90ec44fe38813d",
+    "upstream_sha256": "3ce67eab15b85942dc680ac360511a169fe50ff095d55cf9058e9ac1a9e97e46"
+  },
+  "src/lib/local-task-history.ts": {
+    "reason": "本地视频任务历史采用画布任务的 videos 数组和零基输出槽。",
+    "sha256": "c9cb35923d7364f27f4413f33f3df6bd106a6693863f08ec1adc92c92315d8fa",
+    "upstream_sha256": "a34c09bab4322bfa82c980d6215a87415dd5066643c6df568ebf192777f1d051"
+  },
+  "src/lib/canvas/canvas-storage-revision.ts": {
+    "reason": "检测生成提交期间的输入和结果变化，供本地保存队列保留用户编辑。 编辑器保存合并已提交生成结果，保留实时编辑并使用线性索引。",
+    "sha256": "2a3bb712f845bb1a11382e2e0db21c3004e09695fa71b2d4ee61d4a2c83512be",
+    "upstream_sha256": "53f8dab6cb95385ccf9b742be6135288394704dbf92534fc1552f4100404fd33"
+  },
+  "src/components/canvas/canvas-emotion-workspace.tsx": {
+    "reason": "表情裁片和原图使用同一字节，来源变化时取消未提交操作。 源图切换时取消旧人脸检测与准备，忽略迟到回调。",
+    "sha256": "4017557759be46e7147f89cd80a51d0b98202690712c3b95882954d19c8d6201",
+    "upstream_sha256": "0888a644607b6e06af42d453a9dbb317de20e0db2b987d92c68a1ffd6171983e"
+  },
+  "src/lib/canvas/canvas-face-detection.ts": {
+    "reason": "检测取消覆盖读取及位图解码阶段，并释放位图。",
+    "sha256": "73899af94907638b5499acb85eaa3dd6d99883f54f578869e5091f8f3ea15f06",
+    "upstream_sha256": "6d7c62432c976dfba33a08adf36f0c6b72ef8a6bdb91372a6f76a86c3b24e63a"
+  },
+  "src/components/audio-settings-panel.tsx": {
+    "reason": "2026-11-09：为画布音频设置增加基于本人所选模型的音色试听、停止控制与状态反馈。",
+    "sha256": "ae5ac7a6b6fe0fce425ef9857bd09db24b261e29103744a0307a539ac723556e",
+    "upstream_sha256": "8417ea7cd95d6f188bcbc6bff327e049d94cb02711b16044157568512ee7067c"
   }
 }

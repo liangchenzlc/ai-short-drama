@@ -12,6 +12,7 @@ import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-re
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedDirectorScenes, isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
 import { canOpenCanvasNodePromptPanel, mediaGeneratorMetadata } from "@/lib/canvas/canvas-node-semantics";
+import { canvasCreationMetadata } from "@/lib/canvas/canvas-project-generation";
 import { getCanvasNodeCreationDisabledReason } from "@/lib/canvas/canvas-feature-availability";
 import { CanvasNodeType, type CanvasConnection, type CanvasFolderStyle, type CanvasFolderTheme, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ContextMenuState, type Position } from "@/types/canvas";
 import { cloneCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
@@ -196,7 +197,7 @@ export function useCanvasNodeOperations({
             : type === CanvasNodeType.Config
                 ? { generationMode: "image", workflowProvider: selectedWorkflowProvider || "model" }
                 : type === CanvasNodeType.Image || type === CanvasNodeType.Video || type === CanvasNodeType.Audio
-                    ? mediaGeneratorMetadata({ generationMode: type === CanvasNodeType.Image ? "image" : type === CanvasNodeType.Video ? "video" : "audio" })
+                    ? mediaGeneratorMetadata({ ...(type === CanvasNodeType.Image || type === CanvasNodeType.Video ? canvasCreationMetadata(effectiveConfig, type === CanvasNodeType.Image ? "image" : "video") : {}), generationMode: type === CanvasNodeType.Image ? "image" : type === CanvasNodeType.Video ? "video" : "audio" })
                 : undefined;
         const center = position || getCanvasCenter();
         // Only menu-created nodes use the implicit canvas center; explicit
@@ -218,7 +219,7 @@ export function useCanvasNodeOperations({
         selectNodes(new Set([node.id]));
         if (type === CanvasNodeType.Script) setDialogNodeId(null);
         if (type !== CanvasNodeType.Text && type !== CanvasNodeType.Script && type !== CanvasNodeType.BatchTable && type !== CanvasNodeType.Frame && type !== CanvasNodeType.Drawing && type !== CanvasNodeType.MediaConversion) setDialogNodeId(node.id);
-    }, [commitNodes, defaultDrawingEngine, effectiveConfig.runningHub.enabled, effectiveConfig.runningHub.workflows.length, getCanvasCenter, message, nodesRef, selectNodes, setDialogNodeId, viewportScale]);
+    }, [commitNodes, defaultDrawingEngine, effectiveConfig, getCanvasCenter, message, nodesRef, selectNodes, setDialogNodeId, viewportScale]);
 
     const createFolder = useCallback((position?: Position, linked?: { id: string; projectId: string; title: string; style: CanvasFolderStyle; theme: CanvasFolderTheme; createdAt: string }) => {
         const folder = createCanvasNode(CanvasNodeType.Frame, position || getCanvasCenter(), {
@@ -532,8 +533,8 @@ export function useCanvasNodeOperations({
         message.success(`已将 ${target.metadata?.versionLabel || target.title} 设为主版本`);
     }, [commitNodes, message, nodesRef]);
 
-    const copyNodesToClipboard = useCallback((targetIds: Set<string>) => {
-        if (!targetIds.size) return;
+    const snapshotNodesForCopy = useCallback((targetIds: Set<string>): CanvasClipboard | null => {
+        if (!targetIds.size) return null;
         const copyIds = new Set(targetIds);
         nodesRef.current.forEach((node) => {
             if (targetIds.has(node.id) && isFrameNode(node)) getFrameChildIds(node.id, nodesRef.current).forEach((childId) => copyIds.add(childId));
@@ -541,14 +542,20 @@ export function useCanvasNodeOperations({
         const copiedNodes = nodesRef.current
             .filter((node) => copyIds.has(node.id))
             .map((node) => ({ ...node, position: { ...node.position }, metadata: node.metadata ? { ...node.metadata, frame: node.metadata.frame ? { ...node.metadata.frame } : undefined } : undefined }));
-        if (!copiedNodes.length) return;
+        if (!copiedNodes.length) return null;
         const copiedConnections = connectionsRef.current.filter((connection) => copyIds.has(connection.fromNodeId) && copyIds.has(connection.toNodeId)).map((connection) => ({ ...connection }));
         const sceneIds = new Set(copiedNodes.map((node) => node.metadata?.directorSceneId));
         const directorScenes = structuredClone((useCanvasStore.getState().projects.find((item) => item.id === projectId)?.directorScenes || []).filter((scene) => sceneIds.has(scene.id)));
-        clipboardRef.current = { sourceProjectId: projectId, nodes: copiedNodes, connections: copiedConnections, directorScenes };
+        return { sourceProjectId: projectId, nodes: copiedNodes, connections: copiedConnections, directorScenes };
+    }, [connectionsRef, nodesRef, projectId]);
+
+    const copyNodesToClipboard = useCallback((targetIds: Set<string>) => {
+        const clipboard = snapshotNodesForCopy(targetIds);
+        if (!clipboard) return;
+        clipboardRef.current = clipboard;
         const expected = captureUserScope();
         clipboardScopeRef.current = expected;
-        const marker = `${CANVAS_NODES_CLIPBOARD_PREFIX}${Date.now()}:${copiedNodes.length}`;
+        const marker = `${CANVAS_NODES_CLIPBOARD_PREFIX}${Date.now()}:${clipboard.nodes.length}`;
         try {
             sessionStorage.setItem(scopedStorageKey(CANVAS_NODES_CLIPBOARD_STORAGE_KEY, expected.userScope), JSON.stringify({ ...clipboardRef.current, marker }));
         } catch {
@@ -573,24 +580,14 @@ export function useCanvasNodeOperations({
             markerWritePendingRef.current = false;
             preferCopiedNodesRef.current = true;
         }
-    }, [connectionsRef, nodesRef, projectId]);
+    }, [snapshotNodesForCopy]);
 
     const copySelectedNodes = useCallback(() => {
         copyNodesToClipboard(new Set(selectedNodeIdsRef.current));
     }, [copyNodesToClipboard, selectedNodeIdsRef]);
 
-    const pasteCopiedNodes = useCallback((position?: Position) => {
-        const clipboard = clipboardRef.current;
-        if (!clipboard?.nodes.length || !clipboardScopeRef.current || !userScopeMatches(clipboardScopeRef.current)) return false;
-        const center = position || getCanvasCenter();
-        const bounds = clipboard.nodes.reduce((current, node) => ({
-            left: Math.min(current.left, node.position.x),
-            top: Math.min(current.top, node.position.y),
-            right: Math.max(current.right, node.position.x + node.width),
-            bottom: Math.max(current.bottom, node.position.y + node.height),
-        }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
-        const dx = center.x - (bounds.left + bounds.right) / 2;
-        const dy = center.y - (bounds.top + bounds.bottom) / 2;
+    const pasteNodes = useCallback((clipboard: CanvasClipboard, offset: Position) => {
+        const { x: dx, y: dy } = offset;
         const idMap = new Map(clipboard.nodes.map((node, index) => [node.id, `${node.type}-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`]));
         const copiedSourceIds = new Set(clipboard.nodes.map((node) => node.id));
         const reservedTitles = new Set(nodesRef.current.map((node) => node.title));
@@ -641,7 +638,25 @@ export function useCanvasNodeOperations({
         const primaryNode = nextNodes.find((node) => !node.parentId);
         setDialogNodeId(canOpenCanvasNodePromptPanel(primaryNode) ? primaryNode!.id : null);
         return true;
-    }, [cloneDrawingForNode, commitConnections, commitNodes, connectionsRef, getCanvasCenter, isolateDirectorCopies, nodesRef, projectId, selectNodes, setContextMenu, setDialogNodeId]);
+    }, [cloneDrawingForNode, commitConnections, commitNodes, connectionsRef, isolateDirectorCopies, nodesRef, projectId, selectNodes, setContextMenu, setDialogNodeId]);
+
+    const pasteCopiedNodes = useCallback((position?: Position) => {
+        const clipboard = clipboardRef.current;
+        if (!clipboard?.nodes.length || !clipboardScopeRef.current || !userScopeMatches(clipboardScopeRef.current)) return false;
+        const center = position || getCanvasCenter();
+        const bounds = clipboard.nodes.reduce((current, node) => ({
+            left: Math.min(current.left, node.position.x),
+            top: Math.min(current.top, node.position.y),
+            right: Math.max(current.right, node.position.x + node.width),
+            bottom: Math.max(current.bottom, node.position.y + node.height),
+        }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+        return pasteNodes(clipboard, { x: center.x - (bounds.left + bounds.right) / 2, y: center.y - (bounds.top + bounds.bottom) / 2 });
+    }, [getCanvasCenter, pasteNodes]);
+
+    const duplicateNodesByDelta = useCallback((nodeIds: string[], delta: Position) => {
+        const clipboard = snapshotNodesForCopy(new Set(nodeIds));
+        return clipboard ? pasteNodes(clipboard, delta) : false;
+    }, [pasteNodes, snapshotNodesForCopy]);
 
     const restoreCopiedNodesFromText = useCallback((value: string) => {
         const isMarker = value.startsWith(CANVAS_NODES_CLIPBOARD_PREFIX);
@@ -680,6 +695,7 @@ export function useCanvasNodeOperations({
         deleteWarning,
         dismissDeleteWarning,
         duplicateNode,
+        duplicateNodesByDelta,
         hasCopiedNodes,
         pasteCopiedNodes,
         restoreCopiedNodesFromText,

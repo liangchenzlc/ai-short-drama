@@ -20,8 +20,41 @@ PREFERENCE_FIELDS = frozenset(
     """model imageModel videoModel textModel audioModel assistantModel audioVoice audioFormat
 audioSpeed audioPitch audioVolume audioInstructions videoSeconds vquality videoGenerateAudio
 videoWatermark videoArkPrivateAssetUpload quality size transparentBackground count
-canvasImageCount taskWorkflowProvider""".split()
+canvasImageCount taskWorkflowProvider wheelBehavior autoDownloadGeneratedMedia creation""".split()
 )
+
+
+class CanvasPromptPresetInput(InputModel):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+    modes: list[Literal["text", "image", "video", "audio"]] = Field(min_length=1, max_length=4)
+
+
+class CanvasImageDefaultsInput(InputModel):
+    model: str | None = None
+    ratio: str | None = None
+    quality: str | None = None
+    count: str | None = None
+    transparent_background: str | None = Field(default=None, alias="transparentBackground")
+
+
+class CanvasVideoDefaultsInput(InputModel):
+    model: str | None = None
+    ratio: str | None = None
+    seconds: str | None = None
+    video_quality: str | None = Field(default=None, alias="videoQuality")
+    generate_audio: str | None = Field(default=None, alias="generateAudio")
+    watermark: str | None = None
+    ark_private_asset_upload: str | None = Field(default=None, alias="arkPrivateAssetUpload")
+
+
+class CanvasCreationPreferencesInput(InputModel):
+    image: CanvasImageDefaultsInput | None = None
+    video: CanvasVideoDefaultsInput | None = None
+    custom_presets: list[CanvasPromptPresetInput] | None = Field(
+        default=None, alias="customPresets"
+    )
 
 
 class CanvasWorkspacePreferencesRequest(InputModel):
@@ -36,8 +69,18 @@ class CanvasWorkspacePreferencesRequest(InputModel):
         validate_document_json(self.preferences)
         if len(json.dumps(self.preferences, ensure_ascii=False).encode()) > 65536:
             raise ValueError("canvas preferences exceed 64 KiB")
-        if any(not isinstance(value, str) for value in self.preferences.values()):
+        if any(
+            not isinstance(value, str)
+            for key, value in self.preferences.items()
+            if key != "creation"
+        ):
             raise ValueError("canvas model preferences require string values")
+        if "creation" in self.preferences:
+            CanvasCreationPreferencesInput.model_validate(self.preferences["creation"])
+        if self.preferences.get("wheelBehavior", "auto") not in {"auto", "zoom", "pan"}:
+            raise ValueError("invalid canvas wheel behavior")
+        if self.preferences.get("autoDownloadGeneratedMedia", "false") not in {"true", "false"}:
+            raise ValueError("invalid canvas auto download preference")
         if self.channels is not None:
             validate_channels(self.channels)
         return self

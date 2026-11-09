@@ -3,14 +3,17 @@
 import hashlib
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
 
 import pytest
 from sqlalchemy import func, select
 
 import short_drama.api.v1.canvas.generation.providers.provider_tasks as canvas_provider_tasks
-from short_drama.ai import GenerationGateway
+from short_drama.ai import GenerationError, GenerationGateway
+from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import StorageUnavailable
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost
 from short_drama.domain import AIGenerationRecord, AsyncTask, CanvasResult, MediaAsset, MediaFile
@@ -89,7 +92,14 @@ def query_path(task):
 
 
 def provider(
-    app, monkeypatch, *, status="running", observation=None, anonymous=False, content=None
+    app,
+    monkeypatch,
+    *,
+    status="running",
+    observation=None,
+    anonymous=False,
+    content=None,
+    media_url="https://controlled-media.example.test/original.mp4",
 ):
     """控制网络边界，仍执行真实 poll GET、认证头与 Ark 返回体解析。"""
     gateway = GenerationGateway(app[2])
@@ -116,11 +126,13 @@ def provider(
         return {
             "id": PROVIDER_ID,
             "status": status,
-            "content": {"video_url": "https://controlled-media.example.test/original.mp4"},
+            "content": {"video_url": media_url},
         }
 
-    def download(url, limit, *, snapshot, credential):
-        assert url == "https://controlled-media.example.test/original.mp4"
+    real_download = gateway.download_media_stream
+
+    def download(url, limit, *, snapshot, credential, **kwargs):
+        assert url == media_url
         assert content and limit >= len(content)
         assert snapshot["canvas_auth_version"] == 1
         assert credential.api_key.get_secret_value() == ("" if anonymous else FROZEN_KEY)
@@ -128,12 +140,53 @@ def provider(
             {"name": item.name, "value": item.value.get_secret_value()}
             for item in credential.headers
         ] == ([] if anonymous else [FROZEN_HEADER])
-        return content, "video/mp4"
+        return real_download(url, limit, snapshot=snapshot, credential=credential, **kwargs)
 
     monkeypatch.setattr(gateway, "_json_request", response)
-    monkeypatch.setattr(gateway, "download_media", download)
+    if content is not None:
+        monkeypatch.setattr(gateway, "download_media_stream", download)
     monkeypatch.setattr(canvas_provider_tasks, "GenerationGateway", lambda _settings: gateway)
     return calls
+
+
+@pytest.fixture
+def video_download_source(tmp_path):
+    content = playable_fixture(tmp_path, "video")
+    requests = []
+
+    class Source(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requested = self.headers.get("Range")
+            requests.append((requested, self.headers.get("Authorization")))
+            match = re.fullmatch(r"bytes=(\d+)-(\d+)", requested or "")
+            if match:
+                start, requested_end = map(int, match.groups())
+                end = min(requested_end, len(content) - 1)
+                data = content[start : end + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(content)}")
+                self.send_header("ETag", '"provider-video-v1"')
+            else:
+                data = content
+                self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Source)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/original.mp4", content, requests
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+        assert not thread.is_alive()
 
 
 @pytest.mark.parametrize("status", ["running", "failed"])
@@ -289,22 +342,79 @@ def test_default_archive_cannot_save_a_terminal_task_without_special_ownership(i
         assert session.scalar(select(func.count()).select_from(MediaFile)) == 0
 
 
+def test_expired_manifest_refreshes_original_provider_without_changing_output_identity(
+    identity_app, monkeypatch
+):
+    client, user, _, _, _, task = failed_video(identity_app, "canvas_video_query_expired_url")
+    key = identity_app[2].encryption_key
+    cipher = KeyCipher(key.get_secret_value() if key else None)
+    old_url = "https://controlled-media.example.test/expired.mp4"
+    with identity_app[1].begin() as session:
+        record = session.scalar(select(AIGenerationRecord))
+        record.status = "succeeded"
+        record.response_data = {
+            "expected_count": 1,
+            "media_manifest": [
+                {
+                    "output_index": 1,
+                    "asset_id": "123456789",
+                    "media_type": "video",
+                    "source_cipher": cipher.encrypt(old_url),
+                    "transfer": {"uploaded_bytes": 8},
+                    "save_error": {"code": "download_failed"},
+                }
+            ],
+        }
+    calls = provider(identity_app, monkeypatch, status="succeeded")
+    observed_urls = []
+
+    def save(_archive, _task, _record, entry, *_args, **_kwargs):
+        url = cipher.decrypt(entry["source_cipher"])
+        observed_urls.append(url)
+        if url == old_url:
+            raise GenerationError("download_failed", http_status=403)
+        raise StorageUnavailable("stop after refreshed URL is persisted")
+
+    monkeypatch.setattr(GenerationArchive, "save_one", save)
+    response = client.post(query_path(task))
+    assert response.status_code == 503
+    assert old_url not in response.text and FROZEN_KEY not in response.text
+    assert observed_urls == [old_url, "https://controlled-media.example.test/original.mp4"]
+    assert len(calls) == 1 and calls[0][0] == "GET"
+    assert records(identity_app, user) == {"tasks": 1, "records": 1, "bindings": 1}
+    with identity_app[1]() as session:
+        row = session.get(AsyncTask, int(task["id"]))
+        record = session.scalar(select(AIGenerationRecord))
+        entry = record.response_data["media_manifest"][0]
+        assert row.status == "failed" and row.lock_token is None
+        assert entry["output_index"] == 1 and entry["asset_id"] == "123456789"
+        assert cipher.decrypt(entry["source_cipher"]) == observed_urls[1]
+        assert entry["transfer"] == {"uploaded_bytes": 8}
+        assert "save_error" not in entry
+
+
 @pytest.mark.skipif(
     os.environ.get("RUN_CANVAS_RESOURCE_MINIO") != "1",
     reason="Enable actual isolated original-provider video MinIO verification",
 )
 @pytest.mark.parametrize("save_failure", [None, "lost-ack", "unavailable"])
 def test_original_video_manifest_is_reused_after_save_failure_then_private_bind(
-    resource_app, monkeypatch, tmp_path, save_failure
+    resource_app, monkeypatch, video_download_source, save_failure
 ):
+    app, factory, settings = resource_app
+    settings = settings.model_copy(update={"generation_allowed_hosts": ["127.0.0.1"]})
+    app.state.settings = settings
+    resource_app = app, factory, settings
     client, user, project, path, request, task = failed_video(
         resource_app, "canvas_video_query_save_" + str(save_failure)
     )
     member, other = account(resource_app, "canvas_video_query_share")
     member.headers["X-Canvas-Actor"] = other["id"]
     before = client.get(path + "/my-document").json()
-    content = playable_fixture(tmp_path, "video")
-    calls = provider(resource_app, monkeypatch, status="succeeded", content=content)
+    media_url, content, downloads = video_download_source
+    calls = provider(
+        resource_app, monkeypatch, status="succeeded", content=content, media_url=media_url
+    )
     storage = resource_app[0].state.storage
     original_put = storage.put
     puts = 0
@@ -341,7 +451,7 @@ def test_original_video_manifest_is_reused_after_save_failure_then_private_bind(
     assert current["status"] == "succeeded" and current["resultState"] == "READY"
     assert current["id"] == task["id"] and len(calls) == 1
     assert records(resource_app, user) == {"tasks": 1, "records": 1, "bindings": 1}
-    media = json.loads(current["resultJson"])["video"]
+    media = json.loads(current["resultJson"])["videos"][0]
     assert (media["width"], media["height"], media["durationMs"]) == (160, 90, 1000)
     assert media["bytes"] == len(content) and media["mimeType"] == "video/mp4"
     assert client.get(media["url"]).content == content
@@ -356,7 +466,8 @@ def test_original_video_manifest_is_reused_after_save_failure_then_private_bind(
         assert session.scalar(select(CanvasResult)).attachment_status == "detached"
     repeated = client.post(query_path(task))
     assert repeated.status_code == 200 and repeated.json() == result
-    assert len(calls) == 1 and puts == (2 if save_failure == "unavailable" else 1)
+    assert len(calls) == 1 and puts == (2 if save_failure else 1)
+    assert downloads == [("bytes=0-8388607", None)] * (2 if save_failure else 1)
     bound = bind(client, request, current)
     assert bound["result"]["node"]["metadata"]["storageKey"] == media["storageKey"]
     assert member.get(media["url"]).status_code == 404

@@ -1,7 +1,8 @@
 """真实 MySQL 事务/权限验证；供应商完成记录由测试替身写入，不发模型请求。"""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from threading import Barrier, Event
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -36,6 +37,7 @@ from short_drama.schemas.canvas.generation.generation import (
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.canvas.document.canvas import CanvasService
+from short_drama.service.canvas.generation.generation import CanvasGenerationService
 from short_drama.service.canvas.generation.tasks.task import CanvasTaskService
 from short_drama.service.canvas.generation.tasks.task_outputs import generated_asset_id
 from short_drama.service.generations.admission.generation import AIGenerationService
@@ -301,6 +303,57 @@ def test_bind_replay_projects_current_edits_and_never_reapplies_old_content(db_s
     )
     with db_session.begin():
         assert db_session.scalar(select(func.count()).select_from(CanvasResult)) == 1
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "audio"])
+def test_replaying_media_binding_after_restore_preserves_current_empty_node(db_session, kind):
+    project_id, canvas_id, task_id, _, operation = prepared(db_session, kind=kind)
+    complete(db_session, task_id)
+    service = CanvasTaskService(db_session)
+    historical = service.bind(operation)["result"]["historical"]
+
+    def restore_previous_state(document):
+        document["nodes"][0]["metadata"] = {"taskId": str(task_id), "content": ""}
+
+    edit_document(db_session, project_id, canvas_id, restore_previous_state)
+    before = CanvasService(db_session).read(project_id, canvas_id, private=True)
+    replay = service.bind(operation)
+    repeated = service.bind(operation.model_copy(update={"op_id": "restored-new-operation"}))
+
+    for response in (replay, repeated):
+        result = response["result"]
+        assert result["bindingStatus"] == "replaced"
+        assert result["historical"]["storageKey"] == historical["storageKey"]
+        assert result["node"]["metadata"].get("storageKey") is None
+        assert "storageKey" not in result and "assetId" not in result and "content" not in result
+    assert CanvasService(db_session).read(project_id, canvas_id, private=True) == before
+
+
+@pytest.mark.parametrize("node_type", ["text", "script"])
+def test_text_and_script_replay_preserve_edits_while_matching_effect_remains(db_session, node_type):
+    project_id, canvas_id, task_id, _, operation = prepared(db_session)
+    complete(db_session, task_id)
+    if node_type == "script":
+        edit_document(
+            db_session, project_id, canvas_id, lambda doc: doc["nodes"][0].update(type="script")
+        )
+    service = CanvasTaskService(db_session)
+    assert service.bind(operation)["result"]["bindingStatus"] == "bound"
+
+    def update_text(document):
+        document["nodes"][0]["metadata"]["content"] = "后来编辑的正文"
+
+    edit_document(db_session, project_id, canvas_id, update_text)
+    result = service.bind(operation)["result"]
+    assert result["bindingStatus"] == "bound" and result["content"] == "后来编辑的正文"
+
+    def restore_old_node(document):
+        document["nodes"][0]["metadata"] = {"taskId": str(task_id), "content": "之前的正文"}
+
+    edit_document(db_session, project_id, canvas_id, restore_old_node)
+    result = service.bind(operation)["result"]
+    assert result["bindingStatus"] == "replaced" and "content" not in result
+    assert result["node"]["metadata"]["content"] == "之前的正文"
 
 
 @pytest.mark.parametrize("kind", ["image", "video", "audio"])
@@ -596,3 +649,319 @@ def test_unready_and_invalid_outputs_do_not_change_graph(db_session, state):
     assert CanvasService(db_session).read(project_id, canvas_id, private=True) == before
     with db_session.begin():
         assert db_session.scalar(select(CanvasResult)) is None
+
+
+def partial_image(session, task_id, status):
+    media_id = complete(session, task_id)
+    with session.begin():
+        task = session.get(AsyncTask, task_id)
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task_id)
+        )
+        asset = session.scalar(select(MediaAsset).where(MediaAsset.record_id == record.id))
+        task.status = status
+        task.next_action = "save" if status == "running" else None
+        task.finished_at = None if status == "running" else utcnow()
+        task.error = (
+            {"code": "download_failed", "message": "其他产物保存失败"}
+            if status == "failed"
+            else None
+        )
+        record.request_data = {
+            **record.request_data,
+            "canvas_request": {
+                "type": "canvas_image",
+                "operation": "image",
+                "prompt": "本人提示词",
+                "input": {"metadata": {}},
+            },
+        }
+        record.response_data = {
+            "expected_count": 2,
+            "media_manifest": [
+                {
+                    "output_index": 1,
+                    "asset_id": str(asset.id),
+                    "media_type": "image",
+                    "saved": True,
+                },
+                {"output_index": 2, "asset_id": str(next_id()), "media_type": "image"},
+            ],
+        }
+    return media_id
+
+
+def two_partial_images(session, task_id, status):
+    first_id = partial_image(session, task_id, status)
+    with session.begin():
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task_id)
+        )
+        original = session.get(MediaFile, first_id)
+        second_id, second_asset_id = next_id(), next_id()
+        session.add(
+            MediaFile(
+                id=second_id,
+                project_id=original.project_id,
+                scope_user_id=None,
+                created_by=original.created_by,
+                updated_by=original.updated_by,
+                storage_locator=f"minio://fixture/{second_id}",
+                format_code="image/png",
+                byte_size=200,
+                width=128,
+                height=64,
+                created_at=utcnow(),
+                updated_at=utcnow(),
+            )
+        )
+        session.flush()
+        session.add(
+            MediaAsset(
+                id=second_asset_id,
+                record_id=record.id,
+                output_index=2,
+                media_id=second_id,
+                media_type="image",
+                name="第二个已交付产物",
+                row_version=1,
+                created_at=utcnow(),
+                updated_at=utcnow(),
+            )
+        )
+        manifest = list(record.response_data["media_manifest"])
+        manifest[1] = {
+            "output_index": 2,
+            "asset_id": str(second_asset_id),
+            "media_type": "image",
+            "saved": True,
+        }
+        record.response_data = {**record.response_data, "media_manifest": manifest}
+    return first_id, second_id
+
+
+@pytest.mark.parametrize("status", ["running", "failed"])
+@pytest.mark.parametrize("first_index", [0, 1])
+def test_partial_bind_keeps_first_output_and_other_result_in_private_library(
+    db_session, status, first_index
+):
+    project_id, canvas_id, task_id, _, operation = prepared(db_session, kind="image")
+    media_ids = two_partial_images(db_session, task_id, status)
+    detail = CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    assert [output["outputIndex"] for output in detail["outputs"]] == [0, 1]
+    service = CanvasTaskService(db_session)
+    operation.params.output_index = first_index
+    first = service.bind(operation)
+    assert first["result"]["storageKey"] == f"resource:{media_ids[first_index]}"
+    repeated = service.bind(operation.model_copy(update={"op_id": "same-slot-new-operation"}))
+    assert repeated["result"]["alreadyBound"]
+    other = operation.model_copy(deep=True, update={"op_id": "other-slot"})
+    other.params.output_index = 1 - first_index
+
+    with pytest.raises(WorkflowError) as error:
+        service.bind(other)
+
+    assert error.value.code == "node_output_mismatch" and error.value.status_code == 409
+    document = CanvasService(db_session).read(project_id, canvas_id, private=True)[
+        "source_document"
+    ]
+    assert document["nodes"][0]["metadata"]["storageKey"] == f"resource:{media_ids[first_index]}"
+    with db_session.begin():
+        results = list(db_session.scalars(select(CanvasResult).order_by(CanvasResult.result_index)))
+        assert [item.attachment_status for item in results] == [
+            "attached" if index == first_index else "detached" for index in (0, 1)
+        ]
+        assert db_session.scalar(select(func.count()).select_from(CanvasLibraryAsset)) == 2
+        assert db_session.get(MediaFile, media_ids[1 - first_index]).published_at is None
+
+
+def test_competing_partial_binds_from_separate_sessions_attach_only_one_output(db_session):
+    project_id, canvas_id, task_id, _, operation = prepared(db_session, kind="image")
+    media_ids = two_partial_images(db_session, task_id, "running")
+    CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    gate = Barrier(2)
+    engine = db_session.get_bind()
+
+    def bind_output(index):
+        other = operation.model_copy(deep=True, update={"op_id": f"concurrent-slot-{index}"})
+        other.params.output_index = index
+        with Session(engine, expire_on_commit=False, autoflush=False) as session:
+            session.info["actor"] = actor()
+            gate.wait(timeout=10)
+            try:
+                return index, CanvasTaskService(session).bind(other)
+            except WorkflowError as error:
+                return index, error
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(bind_output, (0, 1)))
+
+    successes = [(index, value) for index, value in outcomes if isinstance(value, dict)]
+    failures = [value for _, value in outcomes if isinstance(value, WorkflowError)]
+    assert len(successes) == len(failures) == 1
+    assert failures[0].code == "node_output_mismatch"
+    winner = successes[0][0]
+    document = CanvasService(db_session).read(project_id, canvas_id, private=True)[
+        "source_document"
+    ]
+    assert document["nodes"][0]["metadata"]["storageKey"] == f"resource:{media_ids[winner]}"
+
+
+@pytest.mark.parametrize("status", ["running", "failed", "cancelled"])
+def test_partial_image_is_projected_and_bound_without_claiming_task_success(db_session, status):
+    _, _, task_id, _, op = prepared(db_session, kind="image")
+    media_id = partial_image(db_session, task_id, status)
+    generation = CanvasGenerationService(db_session, SimpleNamespace())
+    detail = generation.detail(task_id)
+    assert detail["status"] == status and detail["id"] == str(task_id)
+    assert detail["resultState"] == "READY"
+    assert detail["outputs"] == [
+        {
+            "outputIndex": 0,
+            "mediaType": "image",
+            "materializedAssetId": generated_asset_id(task_id, 0),
+        }
+    ]
+    result = json.loads(detail["resultJson"])
+    assert result["images"][0]["outputIndex"] == 0
+    assert result["images"][0]["storageKey"] == f"resource:{media_id}"
+    assert generation.list()[0]["outputs"] == detail["outputs"]
+
+    service = CanvasTaskService(db_session)
+    receipt = service.bind(op)
+    metadata = receipt["result"]["node"]["metadata"]
+    assert metadata["taskId"] == str(task_id) and metadata["taskStatus"] == status
+    assert metadata["assetId"] == detail["outputs"][0]["materializedAssetId"]
+    assert metadata["storageKey"] == f"resource:{media_id}"
+    assert service.bind(op)["replayed"]
+    repeated = service.bind(op.model_copy(update={"op_id": "partial-repeat"}))
+    assert (
+        repeated["result"]["alreadyBound"]
+        and repeated["result"]["storageKey"] == f"resource:{media_id}"
+    )
+
+
+def test_partial_output_replay_after_failure_keeps_bound_media_and_rejects_unsaved_slot(db_session):
+    project_id, canvas_id, task_id, _, op = prepared(db_session, kind="image")
+    media_id = partial_image(db_session, task_id, "running")
+    service = CanvasTaskService(db_session)
+    receipt = service.bind(op)
+    with db_session.begin():
+        task = db_session.get(AsyncTask, task_id)
+        task.status = "failed"
+        task.next_action = None
+        task.finished_at = utcnow()
+        task.error = {"code": "download_failed", "message": "其他产物保存失败"}
+    detail = CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    assert detail["status"] == "failed" and detail["outputs"][0]["outputIndex"] == 0
+    replay = service.bind(op)
+    assert replay["replayed"] and replay["result"]["storageKey"] == f"resource:{media_id}"
+    assert replay["result"]["historical"]["assetId"] == receipt["result"]["assetId"]
+    unsaved = op.model_copy(deep=True, update={"op_id": "partial-missing-slot"})
+    unsaved.params.output_index = 1
+    with pytest.raises(WorkflowError) as error:
+        service.bind(unsaved)
+    assert error.value.code == "output_not_ready"
+    document = CanvasService(db_session).read(project_id, canvas_id, private=True)[
+        "source_document"
+    ]
+    assert document["nodes"][0]["metadata"]["storageKey"] == f"resource:{media_id}"
+
+
+@pytest.mark.parametrize("deleted", [True, False])
+def test_partial_output_never_overwrites_deleted_or_replaced_node(db_session, deleted):
+    project_id, canvas_id, task_id, _, op = prepared(db_session, kind="image")
+    partial_image(db_session, task_id, "failed")
+
+    def change(document):
+        if deleted:
+            document["nodes"] = []
+        else:
+            document["nodes"][0]["metadata"].update(taskId="999", content="更新的任务")
+
+    edit_document(db_session, project_id, canvas_id, change)
+    with pytest.raises(WorkflowError) as error:
+        CanvasTaskService(db_session).bind(op)
+    assert error.value.code == ("node_deleted" if deleted else "node_task_mismatch")
+
+
+def test_partial_outputs_and_receipts_remain_private(db_session):
+    _, _, task_id, _, op = prepared(db_session, kind="image")
+    partial_image(db_session, task_id, "running")
+    CanvasTaskService(db_session).bind(op)
+    add_user(db_session)
+    db_session.info["actor"] = actor(2)
+    with pytest.raises(NotFound):
+        CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    with pytest.raises(NotFound):
+        CanvasTaskService(db_session).bind(op)
+
+
+@pytest.mark.parametrize("unconfirmed", ["not_saved", "wrong_asset"])
+def test_partial_output_without_matching_confirmation_cannot_be_bound(db_session, unconfirmed):
+    _, _, task_id, _, op = prepared(db_session, kind="image")
+    partial_image(db_session, task_id, "running")
+    with db_session.begin():
+        record = db_session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task_id)
+        )
+        response = dict(record.response_data)
+        manifest = [dict(item) for item in response["media_manifest"]]
+        if unconfirmed == "not_saved":
+            manifest[0].pop("saved")
+        else:
+            manifest[0]["asset_id"] = str(next_id())
+        record.response_data = {**response, "media_manifest": manifest}
+    detail = CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    assert detail["status"] == "running" and detail["outputs"] == []
+    with pytest.raises(WorkflowError) as error:
+        CanvasTaskService(db_session).bind(op)
+    assert error.value.code == "output_not_ready"
+    with db_session.begin():
+        assert db_session.scalar(select(CanvasResult)) is None
+        assert db_session.scalar(select(CanvasLibraryAsset)) is None
+
+
+def test_partial_output_with_another_owner_is_not_delivered_or_bound(db_session):
+    _, _, task_id, _, op = prepared(db_session, kind="image")
+    media_id = partial_image(db_session, task_id, "running")
+    add_user(db_session)
+    with db_session.get_bind().begin() as connection:
+        connection.execute(
+            update(MediaFile.__table__)
+            .where(MediaFile.id == media_id)
+            .values(created_by=2, updated_by=2)
+        )
+    db_session.expire_all()
+    detail = CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    assert detail["outputs"] == []
+    with pytest.raises(WorkflowError) as error:
+        CanvasTaskService(db_session).bind(op)
+    assert error.value.code == "output_not_ready"
+
+
+def test_partial_output_from_another_record_is_not_delivered_or_bound(db_session):
+    _, _, task_id, _, op = prepared(db_session, kind="image")
+    partial_image(db_session, task_id, "running")
+    _, _, other_task_id, _, _ = prepared(db_session, kind="image", key="another-project")
+    with db_session.begin():
+        record = db_session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task_id)
+        )
+        other_record = db_session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == other_task_id)
+        )
+        asset = db_session.scalar(select(MediaAsset).where(MediaAsset.record_id == record.id))
+        asset_id, other_record_id = asset.id, other_record.id
+    with db_session.get_bind().begin() as connection:
+        connection.execute(
+            update(MediaAsset.__table__)
+            .where(MediaAsset.id == asset_id)
+            .values(record_id=other_record_id)
+        )
+    db_session.expire_all()
+    detail = CanvasGenerationService(db_session, SimpleNamespace()).detail(task_id)
+    assert detail["outputs"] == []
+    with pytest.raises(WorkflowError) as error:
+        CanvasTaskService(db_session).bind(op)
+    assert error.value.code == "output_not_ready"

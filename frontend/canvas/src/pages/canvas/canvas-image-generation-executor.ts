@@ -12,6 +12,7 @@ import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { CONTENT_MODERATION_ERROR_CODE, type GenerationFailureMetadata } from "@/lib/generation-error";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { canvasNodeHasDeliveredTaskResult } from "@/services/host-generation-admission";
 
 import type { CanvasGenerationExecution } from "./canvas-generation-executor-types";
 import { canvasGenerationFailureMetadata } from "./canvas-generation-failure";
@@ -112,6 +113,7 @@ export async function executeImageGeneration({
             ...generationMetadata,
             ...styleMetadata,
             ...skillMetadata,
+            emotionEdit: undefined,
             imageBatchExpanded: count > 1 ? true : undefined,
             generationErrorCode: undefined,
             resourceReloadAvailable: undefined,
@@ -268,7 +270,7 @@ export async function executeImageGeneration({
                 hasFailure = true;
                 failureCount += 1;
                 setNodes((current) => {
-                    const next = current.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: targetId === nodeId ? generationFailureNodeStatus(isExistingImageNode) : NODE_STATUS_ERROR, ...failure } } : node));
+                    const next = current.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: canvasNodeHasDeliveredTaskResult(node) ? NODE_STATUS_SUCCESS : targetId === nodeId ? generationFailureNodeStatus(isExistingImageNode) : NODE_STATUS_ERROR, ...failure } } : node));
                     if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: next });
                     return next;
                 });

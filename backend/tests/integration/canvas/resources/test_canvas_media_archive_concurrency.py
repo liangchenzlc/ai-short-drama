@@ -122,7 +122,7 @@ def test_original_task_list_and_video_archive_do_not_invert_parent_locks(
         assert len(values) == 1 and [item["id"] for item in values[0]] == [task["id"]]
         completed = client.get(f"{TASKS}/{task['id']}").json()
         assert completed["status"] == "succeeded" and completed["resultState"] == "READY"
-        media = json.loads(completed["resultJson"])["video"]
+        media = json.loads(completed["resultJson"])["videos"][0]
         assert client.get(media["url"]).content == runtime.media
     finally:
         archive_allowed.set()

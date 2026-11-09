@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Clock3, ListTodo, LoaderCircle, XCircle } from 
 import { useEffect, useState } from "react";
 
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
+import { formatTaskKind, generationTaskDeliveryLabel, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
 import { canvasThemes } from "@/lib/canvas-theme";
 import type { GenerationTask } from "@/services/api/task-center";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -151,6 +151,7 @@ function ActiveTaskCard({
                         <span className="mt-1 block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }} title={generationTaskStageLabel(task)}>
                             {generationTaskStageLabel(task)}
                         </span>
+                        {task.delivery?.[0] ? <span className="mt-1 block text-[var(--fs-tiny)] tabular-nums" style={{ color: theme.node.muted }}>{generationTaskDeliveryLabel(task.delivery[0])}</span> : null}
                     </span>
                     {expanded ? <ChevronUp className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} /> : <ChevronDown className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} />}
                 </div>

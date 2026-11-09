@@ -1,5 +1,6 @@
 import { generationErrorMessage } from "@/lib/generation-error";
-import { assertUserScope, captureUserScope, isUserScopeAbandonedError, type CapturedUserScope } from "@/lib/user-scope-guard";
+import { assertUserScope, captureUserScope, isUserScopeAbandonedError, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
+import { subscribeUserScope } from "@/lib/user-scope";
 import { http, apiBaseURL, ApiError, type BackendEnvelope, type HttpRequestConfig } from "@/services/api/request";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { createCanvasTaskAdmission } from "@/services/host-generation-admission";
@@ -17,6 +18,14 @@ export type GenerationTaskOutput = {
     providerArtifactRef?: string;
     materializedAssetId?: string;
     materializationErrorCode?: string;
+};
+
+export type GenerationTaskDelivery = {
+    outputIndex: number;
+    phase: "download" | "upload" | "verify" | "complete";
+    downloadedBytes: number;
+    uploadedBytes: number;
+    totalBytes: number | null;
 };
 
 export type GenerationTask = {
@@ -50,6 +59,7 @@ export type GenerationTask = {
     resultJson?: string;
     resultState?: GenerationTaskResultState;
     outputs?: GenerationTaskOutput[];
+    delivery?: GenerationTaskDelivery[];
     textDraft?: string;
     textDraftSequence?: number;
     error?: string;
@@ -250,21 +260,41 @@ export function queryGenerationTask(id: string, options?: { signal?: AbortSignal
 }
 
 type GenerationTaskSubscriptionDependencies = {
-    queryTask(id: string): Promise<GenerationTask>;
-    waitTask(id: string, options?: { initialTask?: GenerationTask; onTaskUpdate?: (task: GenerationTask) => void }): Promise<GenerationTask>;
+    queryTask(id: string, options?: { signal?: AbortSignal; expectedScope?: CapturedUserScope }): Promise<GenerationTask>;
+    waitTask(id: string, options?: { initialTask?: GenerationTask; onTaskUpdate?: (task: GenerationTask) => void; signal?: AbortSignal; expectedScope?: CapturedUserScope }): Promise<GenerationTask>;
     notifyTaskChanged?: (task: GenerationTask) => void;
 };
 
 export function createGenerationTaskSubscriptionService(dependencies: GenerationTaskSubscriptionDependencies) {
     type Entry = {
         listeners: Set<(task: GenerationTask) => void>;
+        scope: CapturedUserScope;
+        controller: AbortController;
+        unsubscribeScope: () => void;
         latest?: GenerationTask;
         observation?: Promise<void>;
+        retryTimer?: ReturnType<typeof setTimeout>;
+        refreshRequested?: boolean;
     };
     const entries = new Map<string, Entry>();
+    const active = (entry: Entry) => entry.listeners.size > 0 && !entry.controller.signal.aborted && userScopeMatches(entry.scope);
+    const terminal = (task?: GenerationTask) => task?.status === "succeeded" || task?.status === "failed" || task?.status === "cancelled";
+    const stop = (key: string, entry: Entry) => {
+        if (entries.get(key) !== entry) return;
+        entries.delete(key);
+        if (entry.retryTimer) clearTimeout(entry.retryTimer);
+        entry.controller.abort();
+        entry.unsubscribeScope();
+        entry.listeners.clear();
+    };
     const publish = (entry: Entry, task: GenerationTask) => {
+        if (!active(entry)) return;
         entry.latest = task;
-        for (const listener of entry.listeners) listener(task);
+        for (const listener of [...entry.listeners]) {
+            if (!active(entry)) return;
+            if (entry.listeners.has(listener)) listener(task);
+        }
+        if (!active(entry)) return;
         // Auxiliary broadcast failures must never prevent direct subscribers
         // from receiving a durable task update.
         try {
@@ -277,52 +307,80 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
         }
     };
     const observe = (id: string, entry: Entry) => {
-        if (entry.observation) return entry.observation;
+        if (entry.observation || entry.retryTimer || !active(entry) || terminal(entry.latest)) return;
         const observation = (async () => {
-            const initial = await dependencies.queryTask(id);
+            const options = { signal: entry.controller.signal, expectedScope: entry.scope };
+            const initial = await dependencies.queryTask(id, options);
             publish(entry, initial);
-            if (initial.status === "succeeded" || initial.status === "failed" || initial.status === "cancelled") return;
-            const terminal = await dependencies.waitTask(id, {
+            if (!active(entry) || terminal(initial)) return;
+            const result = await dependencies.waitTask(id, {
+                ...options,
                 initialTask: initial,
                 onTaskUpdate: (task) => publish(entry, task),
             });
-            publish(entry, terminal);
-        })().catch((error) => {
-            // 观察失败不能永久占住 entry，否则页面重新订阅时也不会再查询任务。
-            // Only clear this attempt: a newer subscriber may already have
-            // installed its replacement while this rejection was settling.
-            if (entry.observation === observation) entry.observation = undefined;
-            console.warn("生成任务观察中断，后续订阅将重新建立连接", { taskId: id, error });
-        });
+            publish(entry, result);
+        })();
         entry.observation = observation;
-        return observation;
+        void observation.then(() => {
+            if (entry.observation !== observation) return;
+            entry.observation = undefined;
+            if (entry.refreshRequested && active(entry)) {
+                entry.refreshRequested = false;
+                entry.latest = undefined;
+                observe(id, entry);
+            }
+        }, (error) => {
+            if (entry.observation !== observation) return;
+            entry.observation = undefined;
+            if (entry.refreshRequested && active(entry)) {
+                entry.refreshRequested = false;
+                entry.latest = undefined;
+                observe(id, entry);
+                return;
+            }
+            if (!active(entry) || terminal(entry.latest)) return;
+            console.warn("生成任务观察中断，将继续查询原任务", { taskId: id, error: error instanceof Error ? error.message : String(error) });
+            entry.retryTimer = setTimeout(() => {
+                entry.retryTimer = undefined;
+                observe(id, entry);
+            }, 2000);
+        });
     };
     return {
         subscribe(ids: readonly string[], listener: (task: GenerationTask) => void) {
             const uniqueIds = [...new Set(ids)];
+            const scope = captureUserScope();
             for (const id of uniqueIds) {
-                const entry = entries.get(id) ?? { listeners: new Set<(task: GenerationTask) => void>() };
-                entries.set(id, entry);
+                const key = JSON.stringify([scope.userScope, scope.epoch, id]);
+                let entry = entries.get(key);
+                if (!entry) {
+                    entry = { listeners: new Set(), scope, controller: new AbortController(), unsubscribeScope: () => {} };
+                    const current = entry;
+                    entry.unsubscribeScope = subscribeUserScope(() => { if (!userScopeMatches(current.scope)) stop(key, current); });
+                    entries.set(key, entry);
+                }
                 entry.listeners.add(listener);
-                if (entry.latest) listener(entry.latest);
-                const activeObservation = observe(id, entry);
-                // A subscriber can arrive after an observation has rejected but
-                // before its catch handler clears the shared promise. Hand off
-                // once that promise settles so this live subscriber cannot be
-                // stranded in that narrow cleanup window.
-                void activeObservation?.then(() => {
-                    if (entry.listeners.has(listener) && !entry.observation) observe(id, entry);
-                });
+                if (terminal(entry.latest)) {
+                    if (entry.observation) entry.refreshRequested = true;
+                    else entry.latest = undefined;
+                } else if (entry.latest) listener(entry.latest);
+                observe(id, entry);
             }
             return () => {
-                for (const id of uniqueIds) entries.get(id)?.listeners.delete(listener);
+                for (const id of uniqueIds) {
+                    const key = JSON.stringify([scope.userScope, scope.epoch, id]);
+                    const entry = entries.get(key);
+                    if (!entry) continue;
+                    entry.listeners.delete(listener);
+                    if (!entry.listeners.size) stop(key, entry);
+                }
             };
         },
     };
 }
 
 const generationTaskSubscriptionService = createGenerationTaskSubscriptionService({
-    queryTask: (id) => queryGenerationTask(id),
+    queryTask: (id, options) => queryGenerationTask(id, options),
     waitTask: (id, options) => waitForGenerationTask(id, options),
 });
 
@@ -353,8 +411,8 @@ export function cancelGenerationTask(id: string) {
     });
 }
 
-export function queryFailedVideoProviderTask(id: string) {
-    return http.post<ProviderTaskQueryResult>(`/tasks/${encodeURIComponent(id)}/query-provider`);
+export function queryFailedVideoProviderTask(id: string, options?: { signal?: AbortSignal }) {
+    return http.post<ProviderTaskQueryResult>(`/tasks/${encodeURIComponent(id)}/query-provider`, undefined, { timeout: 0, signal: options?.signal });
 }
 
 export function canRetrieveVideoResult(task: GenerationTask) {

@@ -8,7 +8,7 @@ import { traceCanvasGraph } from "@/lib/canvas/canvas-graph-trace";
 import { DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, readCanvasAppearanceDefault, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { decideExternalCanvasRevision } from "@/lib/canvas/canvas-external-revision";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument, type CanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
+import { canvasGenerationNodeChanged, parseCanvasStorageDocument, rebaseCanvasProjects, sameCanvasGenerationResult, serializeCanvasStorageDocument, type CanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -446,10 +446,30 @@ export function rebasePendingCanvasStorePersistenceAfterGenerationCommitLocked(s
     const queued = queuedCanvasPersists.get(scope);
     if (!queued) return;
     const latestMemory = canvasMemoryStates.get(scope)?.projects ?? queued.state.projects;
-    // Dedicated commit 已确认 generation stamp；用同 scope 最新内存重新投影队列，避免同节点普通编辑被旧 durable 快照替换。
+    const rebased = rebaseCanvasProjects({ document: { ...committed, state: { projects: latestMemory } }, baseProjects: queued.baseProjects, localProjects: committed.state.projects, baseRevision: queued.baseRevision }).document;
     queued.baseProjects = committed.state.projects;
     queued.baseRevision = committed.storageRevision;
-    queued.state = ordinaryCanvasPersistenceState(scope, { projects: latestMemory }, committed.state.projects);
+    queued.state = ordinaryCanvasPersistenceState(scope, { projects: rebased.state.projects }, committed.state.projects);
+    queued.state.projects = queued.state.projects.map((project) => {
+        const live = latestMemory.find((item) => item.id === project.id);
+        const attempts = pendingCanvasGenerationAttempts.get(`${scope}\0${project.id}`);
+        if (!live || !attempts) return project;
+        const nodes = project.nodes.map((node): CanvasNodeData => {
+            const liveNode = live.nodes.find((item) => item.id === node.id);
+            if (!liveNode) return node;
+            for (const [effectKey, attempt] of attempts) {
+                const previous = attempt.previousNodes?.find((item) => item.id === node.id);
+                const generated = attempt.nodes?.find((item) => item.id === node.id && item.metadata?.generationEffectKeys?.includes(effectKey));
+                if (!previous || !generated) continue;
+                if (canvasGenerationNodeChanged(previous, generated, liveNode)) return liveNode;
+                if (generated.metadata?.status === "success" && node.metadata?.content === generated.metadata.content && (node.metadata?.taskStatus === "failed" || node.metadata?.taskStatus === "cancelled")) {
+                    return { ...node, metadata: { ...node.metadata, status: "success" } };
+                }
+            }
+            return node;
+        });
+        return { ...project, nodes };
+    });
 }
 
 export function withCanvasStorePersistenceSuppressed<T>(operation: () => T) {
@@ -599,6 +619,15 @@ function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, du
                 else delete metadata.generationEffectKeys;
                 nodes.push({ ...rolledBack, metadata });
             }
+            continue;
+        }
+        const mediaKeys = durableNode && ["image", "video", "audio"].includes(durableNode.type) ? durableKeys?.filter((key) => key.startsWith("attach-node:")) : undefined;
+        if (durableNode && mediaKeys?.length && (node.type !== durableNode.type || !sameCanvasGenerationResult(node, durableNode))) {
+            const kept = Array.from(new Set([...(localKeys || []).filter((key) => !mediaKeys.includes(key)), ...(durableKeys || []).filter((key) => !mediaKeys.includes(key))]));
+            if (!sameGenerationEffectKeys(localKeys, kept)) {
+                changed = true;
+                nodes.push({ ...node, metadata: { ...node.metadata, generationEffectKeys: kept.length ? kept : undefined } });
+            } else nodes.push(node);
             continue;
         }
         if (sameGenerationEffectKeys(localKeys, durableKeys)) {

@@ -35,7 +35,7 @@ const stubs = {
 };
 const bundled = await build({
     stdin: {
-        contents: 'export { buildNodeGenerationContext } from "./src/components/canvas/canvas-node-generation.ts"; export { getGenerationCount } from "./src/lib/canvas/canvas-project-generation.ts"; export { resolveCanvasDrawingReference } from "./src/lib/canvas/canvas-drawing-reference.ts"; export { setDrawingBoundary, boundary } from "@/lib/canvas/canvas-drawing-storage";',
+        contents: 'export { buildNodeGenerationContext } from "./src/components/canvas/canvas-node-generation.ts"; export { getGenerationCount } from "./src/lib/canvas/canvas-project-generation.ts"; export { resolveCanvasDrawingReference } from "./src/lib/canvas/canvas-drawing-reference.ts"; export * from "./src/lib/canvas/canvas-text-mention.ts"; export { applyCanvasConnectionPromptSync } from "./src/lib/canvas/canvas-resource-references.ts"; export { setDrawingBoundary, boundary } from "@/lib/canvas/canvas-drawing-storage";',
         resolveDir: fileURLToPath(new URL("../..", import.meta.url)),
     },
     tsconfig: fileURLToPath(new URL("../../tsconfig.json", import.meta.url)),
@@ -54,6 +54,61 @@ const red = node("red", "image", { content: "/red.png", storageKey: "resource:10
 const blue = node("blue", "image", { content: "/blue.png", storageKey: "resource:102" });
 const target = node("text", "text");
 const edges = [red, blue].map(item => ({ id: item.id + "-text", fromNodeId: item.id, toNodeId: target.id }));
+
+test("选择未连接的各类画布素材会建立唯一引用连线并返回可用引用", () => {
+    const resources = [
+        node("picture", "image", { content: "/image.png" }),
+        node("clip", "video", { content: "/clip.mp4" }),
+        node("sound", "audio", { content: "/sound.mp3" }),
+        node("words", "text", { content: "一段文本" }),
+        node("character", "text", { workflowKind: "character", characterDefinition: { role: "主角" } }),
+    ];
+    const video = node("target", "video");
+    let current = { nodes: [...resources, video], connections: [] };
+    for (const [index, resource] of resources.entries()) {
+        const linked = source.connectCanvasResourceMention(current.nodes, current.connections, video.id, resource.id, `edge-${index}`);
+        assert.equal(linked.reference.nodeId, resource.id);
+        assert.equal(linked.reference.active, true);
+        assert.deepEqual(linked.connections.at(-1), { id: `edge-${index}`, fromNodeId: resource.id, toNodeId: video.id });
+        current = linked;
+    }
+    assert.equal(current.connections.length, resources.length);
+    const repeated = source.connectCanvasResourceMention(current.nodes, current.connections, video.id, resources[0].id, "duplicate");
+    assert.equal(repeated.connections.length, resources.length);
+});
+
+test("素材引用拒绝锁定目标、自引用和成环连线", () => {
+    const video = node("target", "video");
+    const picture = node("picture", "image", { content: "/image.png" });
+    assert.throws(() => source.connectCanvasResourceMention([picture, video], [], picture.id, picture.id, "edge"));
+    assert.throws(() => source.connectCanvasResourceMention([picture, { ...video, metadata: { locked: true } }], [], video.id, picture.id, "edge"), /锁定|无法/);
+    assert.throws(() => source.connectCanvasResourceMention([picture, video], [{ id: "back", fromNodeId: video.id, toNodeId: picture.id }], video.id, picture.id, "edge"), /循环/);
+});
+
+test("点选素材时同时创建连线并插入目标提示词", () => {
+    const picture = node("picture", "image", { content: "/image.png" });
+    const video = node("video", "video", { prompt: "镜头缓慢推进", composerContent: "镜头缓慢推进" });
+    assert.equal(typeof source.connectAndAppendCanvasResourceMention, "function");
+    const linked = source.connectAndAppendCanvasResourceMention([picture, video], [], video.id, picture.id, "edge");
+    assert.equal(linked.connections[0].fromNodeId, picture.id);
+    assert.equal(linked.nodes.find(item => item.id === video.id).metadata.composerContent, "镜头缓慢推进 @图片1 ");
+});
+
+test("调整参考连线顺序或删除引用后，不会把提示词静默绑定到其他素材", () => {
+    const video = node("target", "video", { composerContent: "运镜参考 @图片1" });
+    const nodes = [red, blue, video];
+    const original = [red, blue].map(item => ({ id: item.id, fromNodeId: item.id, toNodeId: video.id }));
+    const reordered = [...original].reverse();
+    const reorderedNodes = source.applyCanvasConnectionPromptSync(nodes, original, nodes, reordered);
+    const prompt = reorderedNodes.find(item => item.id === video.id).metadata.composerContent;
+    assert.equal(prompt, "运镜参考 @图片2");
+    const context = source.buildNodeGenerationContext(video.id, reorderedNodes, reordered, prompt, []);
+    assert.deepEqual(context.referenceImages.map(item => item.id), [red.id]);
+    const remaining = original.filter(edge => edge.fromNodeId === blue.id);
+    const afterRemoval = source.applyCanvasConnectionPromptSync(nodes, original, nodes, remaining);
+    const remainingPrompt = afterRemoval.find(item => item.id === video.id).metadata.composerContent;
+    assert.doesNotMatch(remainingPrompt, /@图片1/);
+});
 
 test("普通文字自动引用保持连线顺序，显式反序和重复引用按首次出现去重及重新编号", () => {
     const nodes = [red, blue, target];

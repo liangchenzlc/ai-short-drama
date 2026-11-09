@@ -7,7 +7,6 @@ import { captureUserScope } from "@/lib/user-scope-guard";
 import { ASSET_STORE_KEY, flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { preserveLegacyCacheOnlyAssetDrafts, usesWorkspaceAssetLibraryApi } from "@/services/workspace-asset-read";
 import { CONFIG_STORE_KEY, defaultConfig, isSystemProxyBaseUrl, normalizeConfigSnapshot, useConfigStore, type AiConfig } from "@/stores/use-config-store";
-import { CREATION_PREFERENCES_STORE_KEY, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { PLUGIN_STORE_KEY, usePluginStore } from "@/stores/use-plugin-store";
 import { defaultFeatureAvailability, useUserStore } from "@/stores/use-user-store";
 import type { WorkspaceBootstrapPayload } from "@/services/api/workspace";
@@ -42,7 +41,6 @@ async function hydrateLocalWorkspace(payload: WorkspaceBootstrapPayload) {
             localForageStorage.getItem(PLUGIN_STORE_KEY),
         ]);
         const persistedConfig = scopedLocalStorage.getItem(CONFIG_STORE_KEY);
-        const persistedCreationPreferences = scopedLocalStorage.getItem(CREATION_PREFERENCES_STORE_KEY);
 
         usePluginStore.setState({ hydrated: false });
         useUserStore.getState().setUser(payload.user);
@@ -56,7 +54,6 @@ async function hydrateLocalWorkspace(payload: WorkspaceBootstrapPayload) {
             useAssetStore.persist.rehydrate(),
             useConfigStore.persist.rehydrate(),
             usePluginStore.persist.rehydrate(),
-            useCreationPreferencesStore.persist.rehydrate(),
         ]);
 
         useConfigStore.getState().replaceConfig(localWorkspaceConfig(useConfigStore.getState().config));
@@ -76,7 +73,6 @@ async function hydrateLocalWorkspace(payload: WorkspaceBootstrapPayload) {
             }
         }
         if (!persistedPlugins) usePluginStore.setState({ installations: [] });
-        if (!persistedCreationPreferences) useCreationPreferencesStore.setState({ preferences: {} });
         if (!persistedConfig) useConfigStore.getState().replaceConfig(localWorkspaceConfig(defaultConfig));
     } finally {
         useUserStore.getState().setHydrated(true);

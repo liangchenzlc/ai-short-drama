@@ -1,8 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canvasConfigGenerationState, canvasGenerationOperationBase, canvasRecoveryTaskForNode, canvasTaskCanUpdateNode, createCanvasTaskAdmission } from "../../src/services/host-generation-admission.ts";
+import * as admission from "../../src/services/host-generation-admission.ts";
 
 const scope = { userScope: "101", epoch: 1 };
+
+test("取回结果只有素材和真实槽位仍绑定当前节点时才可报告已放回", () => {
+    assert.equal(typeof admission.canvasNodeDisplaysTaskOutput, "function");
+    const task = { id: "task", outputs: [{ outputIndex: 2, materializedAssetId: "asset-2" }] };
+    const node = { id: "node", metadata: { taskId: "task", content: "video-2", assetId: "asset-2", generationEffectKeys: ["attach-node:task:node:2"] } };
+    assert.equal(admission.canvasNodeDisplaysTaskOutput(node, task), true);
+    assert.equal(admission.canvasNodeDisplaysTaskOutput({ ...node, metadata: { ...node.metadata, assetId: "edited" } }, task), false);
+    assert.equal(admission.canvasNodeDisplaysTaskOutput({ ...node, metadata: { ...node.metadata, generationEffectKeys: ["attach-node:task:node:0"] } }, task), false);
+    assert.equal(admission.canvasNodeDisplaysTaskOutput(undefined, task), false);
+});
+
+test("按原节点身份区分删除、改绑其他任务和节点身份未知", () => {
+    assert.equal(typeof admission.canvasRetrievedTaskTarget, "function");
+    const nodes = [{ id: "original", metadata: { taskId: "other-task" } }];
+    assert.equal(admission.canvasRetrievedTaskTarget(nodes, "task", "original").status, "replaced");
+    assert.equal(admission.canvasRetrievedTaskTarget(nodes, "task", "deleted").status, "deleted");
+    assert.equal(admission.canvasRetrievedTaskTarget(nodes, "task", "").status, "unknown");
+    const current = [{ id: "original", metadata: { taskId: "task" } }];
+    assert.equal(admission.canvasRetrievedTaskTarget(current, "task", "original").status, "current");
+    assert.equal(admission.canvasRetrievedTaskTarget(current, "task", "").status, "current");
+});
 function input(mode = "text", operation = "one") {
     return { projectId: "canvas-key", type: `canvas_${mode}`, prompt: "生成内容", logicalModelId: "9007199254740999", input: { mode, prompt: "生成内容", config: {}, metadata: { nodeId: "target", sourceNodeId: "source", clientOperationId: operation } } };
 }

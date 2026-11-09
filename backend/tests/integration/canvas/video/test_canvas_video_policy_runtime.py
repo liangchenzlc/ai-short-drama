@@ -109,7 +109,7 @@ def test_valid_poll_resets_both_failure_counters_before_recovery(video_runtime):
     execute(runtime, task)
     completed = client.get(f"{TASKS}/{task['id']}").json()
     assert completed["status"] == "succeeded" and completed["resultState"] == "READY"
-    media = json.loads(completed["resultJson"])["video"]
+    media = json.loads(completed["resultJson"])["videos"][0]
     assert client.get(media["url"]).content == runtime.media
     assert len(poll_calls(runtime)) == 6 and len(submissions(runtime)) == 1
     assert poll_record(runtime, task)[2] == {"not_found": 0, "malformed": 0}
@@ -205,7 +205,7 @@ def test_real_content_download_uses_bounded_save_schedule_without_duplicate_crea
     assert len(content_calls(runtime)) == expected_attempts
     assert len(submissions(runtime)) == len(poll_calls(runtime)) == 1
     if expected == "succeeded":
-        media = json.loads(current["resultJson"])["video"]
+        media = json.loads(current["resultJson"])["videos"][0]
         assert client.get(media["url"]).content == runtime.media
     else:
         assert current["outputs"] == []
@@ -252,7 +252,7 @@ def test_original_query_retries_actual_transient_content_three_times_without_cre
         right["observed_at"] - left["observed_at"] >= 30
         for left, right in zip(downloaded[:-1], downloaded[1:], strict=True)
     )
-    media = json.loads(result["task"]["resultJson"])["video"]
+    media = json.loads(result["task"]["resultJson"])["videos"][0]
     assert client.get(media["url"]).content == runtime.media
     before = len(runtime.calls)
     assert client.post(f"{TASKS}/{task['id']}/query-provider").json() == result

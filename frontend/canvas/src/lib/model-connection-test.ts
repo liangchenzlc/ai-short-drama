@@ -1,10 +1,10 @@
-import { runBackendGenerationTask, type BackendGenerationResult } from "@/services/api/generation-task";
-import { runHostModelTest } from "@/services/host-model-test";
+import type { runBackendGenerationTask } from "@/services/api/generation-task";
+import { runHostModelTest, type HostModelTestResult } from "@/services/host-model-test";
 import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
 import { channelHasGenerationCredential, defaultConfig, encodeChannelModel, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
 import type { ModelProtocol } from "@/lib/model-protocols";
 
-export async function testChannelModelConnection(channel: ModelChannel, model: string, capability: ModelCapability, protocol: ModelProtocol, runTask: typeof runBackendGenerationTask = runHostModelTest) {
+export async function testChannelModelConnection(channel: ModelChannel, model: string, capability: ModelCapability, protocol: ModelProtocol, runTask: (options: Parameters<typeof runBackendGenerationTask>[0]) => Promise<HostModelTestResult> = runHostModelTest) {
     if (!channel.baseUrl.trim()) throw new Error("请先填写 Base URL");
     if (!channelHasGenerationCredential(channel)) {
         throw new Error("请先填写 API Key");
@@ -62,7 +62,7 @@ export async function testChannelModelConnection(channel: ModelChannel, model: s
     return modelConnectionResultDetail(result, capability);
 }
 
-export function modelConnectionResultDetail(result: BackendGenerationResult, capability: ModelCapability) {
+export function modelConnectionResultDetail(result: HostModelTestResult, capability: ModelCapability) {
     const media = capability === "image" ? result.images?.[0] : capability === "video" ? result.video : result.audio;
     if (capability === "text" ? !result.text?.trim() : !(media?.storageKey || media?.dataUrl || media?.url)) {
         throw new Error("任务已结束，但没有返回可用结果。请在任务中心查看详情。");

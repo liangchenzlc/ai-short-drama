@@ -18,6 +18,7 @@ import { modelCompatibilityError, modelGroupReferenceLimits, modelPromptLengthEr
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
 import type { GenerationTask } from "@/services/api/task-center";
+import { canvasNodeHasDeliveredTaskResult } from "@/services/host-generation-admission";
 import { useConfigStore, useEffectiveConfig, resolveModelRequestConfig } from "@/stores/use-config-store";
 import { seedanceReferenceRatioWarning } from "@/lib/seedance-channel-warning";
 import type { Asset } from "@/stores/use-asset-store";
@@ -396,6 +397,7 @@ export function useCanvasGenerationExecutor({
                         setNodes((current) =>
                             current.map((node) => {
                                 if (node.id !== nodeId && !pendingNodeIds.includes(node.id)) return node;
+                                if (canvasNodeHasDeliveredTaskResult(node)) return { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, ...failure } };
                                 if (node.id === nodeId && hasPreviousResult) {
                                     return { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined, generationErrorCode: undefined, failedPromptFingerprint: undefined, failedInputFingerprint: undefined } };
                                 }

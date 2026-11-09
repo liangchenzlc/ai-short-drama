@@ -10,6 +10,7 @@ import { batchReferenceHandleAtY } from "@/lib/canvas/canvas-batch-table";
 import { connectedNodeCenterFromEdgeDrop } from "@/lib/canvas/canvas-connected-node-placement";
 import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
 import { attachNodeToStoryboardRow, createCanvasNode, getConnectionTargetAnchor, isHiddenBatchChild, normalizeConnection, storyboardHandleAtY, storyboardPromptTemplateMetadata, storyboardRowFromHandle } from "@/lib/canvas/canvas-project-domain";
+import { canvasCreationMetadata } from "@/lib/canvas/canvas-project-generation";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
 import type { CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
 import { isFrameNode, isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
@@ -308,15 +309,12 @@ export function useCanvasConnectionController({
             : nodeType === CanvasNodeType.Video && storyboardRow
               ? { prompt: videoPrompt, composerContent: videoPrompt, ...storyboardPromptTemplateMetadata(storyboardRow, "video"), generationMode: "video" as const, videoEditOperation: "text_to_video" as const, workflowKind: "shot" as const, workflowTitle: `镜头 ${storyboardRow.shotNumber} 视频`, shotIndex: storyboardRow.shotNumber, seconds: String(storyboardRow.durationSeconds), status: NODE_STATUS_IDLE }
               : undefined;
-        // The create menu can be opened either by the quick pin click or by
-        // releasing a dragged connection in empty space. In both cases the
-        // pending connection already carries the real source/target node id;
-        // anchoring to that node keeps repeated output connections on the
-        // correct side instead of depending on the pointer-up world position.
+        // A pin click places the node beside its source; a dragged connection
+        // uses its recorded drop point.
         const sourceNodeForQuickCreate = nodesRef.current.find((node) => node.id === pending.connection.nodeId);
         const spec = getNodeSpec(nodeType);
         const anchorY = sourceNodeForQuickCreate ? sourceNodeForQuickCreate.position.y + sourceNodeForQuickCreate.height * (pending.connection.anchorRatio ?? 0.5) : pending.position.y;
-        const position = sourceNodeForQuickCreate
+        const position = pending.quick && sourceNodeForQuickCreate
             ? placeConnectedNodeWithoutOverlap(
                 nodesRef.current,
                 sourceNodeForQuickCreate,
@@ -327,7 +325,9 @@ export function useCanvasConnectionController({
             : batchSourceNodeIds.length
               ? pending.position
               : connectedNodeCenterFromEdgeDrop(pending.position, spec, pending.connection.handleType);
-        const newNode = createCanvasNode(nodeType, position, metadata);
+        const newNode = createCanvasNode(nodeType, position, nodeType === CanvasNodeType.Image || nodeType === CanvasNodeType.Video
+            ? { ...canvasCreationMetadata(config, nodeType), ...metadata }
+            : metadata);
         if (nodeType === CanvasNodeType.Config && selectedWorkflowProvider) newNode.title = "RunningHub 工作流";
         if (storyboardRow) newNode.title = `镜头 ${storyboardRow.shotNumber} · 视频`;
         if (batchSourceNodeIds.length && nodeType === CanvasNodeType.Drawing) {
@@ -337,7 +337,7 @@ export function useCanvasConnectionController({
             return;
         }
         const batchPlan = batchSourceNodeIds.length
-            ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: true })
+            ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, targetHandleId: nodeType === CanvasNodeType.Script ? "storyboard:context" : undefined, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: true })
             : null;
         if (batchPlan) {
             if (!batchPlan.connections.length) {
@@ -413,7 +413,7 @@ export function useCanvasConnectionController({
             }
         }
         const fromHandleId = connection.fromNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
-        const toHandleId = connection.toNodeId === pending.connection.nodeId ? pending.connection.handleId : undefined;
+        const toHandleId = connection.toNodeId === pending.connection.nodeId ? pending.connection.handleId : nodeType === CanvasNodeType.Script ? "storyboard:context" : undefined;
         const fromAnchorRatio = connection.fromNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
         const toAnchorRatio = connection.toNodeId === pending.connection.nodeId ? pending.connection.anchorRatio : 0.5;
         const connected = { ...connection, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio };

@@ -1,4 +1,5 @@
-import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
+import { formatStorageBytes } from "@/lib/account-storage-usage";
+import type { GenerationTask, GenerationTaskDelivery, TaskStatus } from "@/services/api/task-center";
 
 export const statusLabel: Record<TaskStatus, string> = {
     queued: "排队中",
@@ -8,7 +9,13 @@ export const statusLabel: Record<TaskStatus, string> = {
     cancelled: "已取消",
 };
 
-type GenerationTaskDisplayTarget = Pick<GenerationTask, "status" | "stage">;
+type GenerationTaskDisplayTarget = Pick<GenerationTask, "status" | "stage"> & Partial<Pick<GenerationTask, "delivery">>;
+
+export function generationTaskDeliveryLabel(delivery: GenerationTaskDelivery) {
+    const total = delivery.totalBytes === null ? "" : ` / ${formatStorageBytes(delivery.totalBytes)}`;
+    const phase = { download: "取回中", upload: "保存中", verify: "校验中", complete: "已保存" }[delivery.phase];
+    return `输出 ${delivery.outputIndex + 1} · ${phase} · 取回 ${formatStorageBytes(delivery.downloadedBytes)}${total} · 保存 ${formatStorageBytes(delivery.uploadedBytes)}`;
+}
 
 export function isGenerationTaskSubmissionUncertain(task: GenerationTaskDisplayTarget) {
     return task.stage === "submission_unknown";
@@ -21,6 +28,7 @@ export function generationTaskStatusLabel(task: GenerationTaskDisplayTarget) {
 
 export function generationTaskStageLabel(task: GenerationTaskDisplayTarget) {
     if (isGenerationTaskSubmissionUncertain(task)) return "为避免重复创建上游任务，未自动重试";
+    if (task.status === "failed" || task.status === "cancelled") return generationTaskStatusLabel(task);
     if (task.stage === "generating") return "生成中";
     if (task.stage === "queued") return "排队中";
     if (task.stage === "submitting") return "正在提交生成任务";
@@ -32,6 +40,7 @@ export function generationTaskStageLabel(task: GenerationTaskDisplayTarget) {
 
 export function generationTaskShowsProgress(task: GenerationTaskDisplayTarget) {
     if (isGenerationTaskSubmissionUncertain(task)) return false;
+    if (task.delivery?.length) return false;
     if (["queued", "submitting", "saving", "downloading", "materializing", "processing"].includes(task.stage || "")) return false;
     // 排队、后端接管和连接供应商都没有真实百分比。只有上游状态响应
     // 已经写回任务后才显示进度，避免所有图片/视频长期停在同一个假数值。

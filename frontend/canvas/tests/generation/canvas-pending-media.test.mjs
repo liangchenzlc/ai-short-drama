@@ -26,6 +26,7 @@ assert.ok(persist, "必须执行生产保存恢复回调");
 const javascript = ts.transpileModule([
     definitions("../../src/services/file-storage.ts", ["getMediaBlob", "retryPendingMediaUpload"]),
     definitions("../../src/lib/canvas/canvas-generation-task-sync.ts", ["audioMetadata", "videoMetadata"]),
+    definitions("../../src/lib/canvas/canvas-storage-revision.ts", ["deepEqual", "canvasGenerationNodeChanged", "isRecord", "mergeValue", "mergeRecord", "mergeCanvasGenerationAutosaveNodes"]),
     `this.retry = retryPendingMediaUpload; this.persist = ${persist};`,
 ].join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 

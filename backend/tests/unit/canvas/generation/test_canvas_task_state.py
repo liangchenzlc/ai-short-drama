@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from short_drama.service.canvas.generation.generation import CanvasGenerationService
+from short_drama.service.canvas.generation.tasks.task_outputs import delivery_indices
 from short_drama.service.canvas.models.model_test import CanvasModelTestService
 from short_drama.service.generations.admission.task_policy import can_retry
 
@@ -47,6 +48,7 @@ def project(kind, task, record):
     if kind == "canvas":
         service = object.__new__(CanvasGenerationService)
         service.runtime = SimpleNamespace(records=lambda identifier: [record])
+        service.tasks = SimpleNamespace(materialize_locked=lambda *_args: [])
         return service._project(
             SimpleNamespace(source_key="source-canvas"),
             task,
@@ -120,3 +122,76 @@ def test_canvas_download_guard_does_not_change_other_scene_retry_policy(scene):
     record.adapter = "canvas_openai_videos.v1"
     record.request_data["source"] = {"scene": scene}
     assert can_retry(task, record) is True
+
+
+@pytest.mark.parametrize("later", ["saved-video", "ignored"])
+def test_runninghub_waits_for_later_unknown_types_before_selecting_last_video(later):
+    task = SimpleNamespace(status="running", service_type="video")
+    manifest = [
+        {"output_index": 1, "asset_id": "101", "media_type": "video", "saved": True},
+        {"output_index": 2, "asset_id": "102", "media_type": "image", "saved": True},
+        {"output_index": 3, "asset_id": "103", "media_type": "image"},
+        {"output_index": 4, "asset_id": "104", "media_type": "audio", "saved": True},
+    ]
+    record = SimpleNamespace(
+        id=9,
+        status="succeeded",
+        adapter="canvas_runninghub_workflow_video.v1",
+        response_data={"media_manifest": manifest},
+    )
+    rows = [
+        (SimpleNamespace(id=101, output_index=1, media_type="video"), object()),
+        (SimpleNamespace(id=102, output_index=2, media_type="image"), object()),
+        (SimpleNamespace(id=104, output_index=4, media_type="audio"), object()),
+    ]
+    service = SimpleNamespace(tasks=SimpleNamespace(outputs=lambda _record_id: rows))
+    assert delivery_indices(service, task, record) == [1, 3]
+
+    if later == "saved-video":
+        manifest[2].update(saved=True, media_type="video")
+        rows.insert(2, (SimpleNamespace(id=103, output_index=3, media_type="video"), object()))
+        assert delivery_indices(service, task, record) == [1, 2, 3]
+    else:
+        manifest[2]["ignored"] = True
+        assert delivery_indices(service, task, record) == [0, 1, 3]
+
+
+def test_runninghub_workflow_waits_for_original_first_slot_even_if_later_slot_is_saved():
+    task = SimpleNamespace(status="running", service_type="video")
+    manifest = [
+        {"output_index": 1, "asset_id": "101", "media_type": "video"},
+        {"output_index": 2, "asset_id": "102", "media_type": "video", "saved": True},
+    ]
+    record = SimpleNamespace(
+        id=9,
+        status="succeeded",
+        adapter="canvas_runninghub_workflow.v1",
+        response_data={"media_manifest": manifest},
+    )
+    rows = [(SimpleNamespace(id=102, output_index=2, media_type="video"), object())]
+    service = SimpleNamespace(tasks=SimpleNamespace(outputs=lambda _record_id: rows))
+    assert delivery_indices(service, task, record) == []
+    manifest[0]["saved"] = True
+    rows.insert(0, (SimpleNamespace(id=101, output_index=1, media_type="video"), object()))
+    assert delivery_indices(service, task, record) == [0]
+
+
+def test_partial_output_requires_matching_saved_manifest_identity():
+    task = SimpleNamespace(status="failed", service_type="image")
+    record = SimpleNamespace(
+        id=9,
+        status="succeeded",
+        adapter="openai_image.v1",
+        response_data={
+            "media_manifest": [
+                {"output_index": 1, "asset_id": "101", "media_type": "image", "saved": True},
+                {"output_index": 2, "asset_id": "102", "media_type": "image"},
+            ]
+        },
+    )
+    rows = [
+        (SimpleNamespace(id=999, output_index=1, media_type="image"), object()),
+        (SimpleNamespace(id=102, output_index=2, media_type="image"), object()),
+    ]
+    service = SimpleNamespace(tasks=SimpleNamespace(outputs=lambda _record_id: rows))
+    assert delivery_indices(service, task, record) == []

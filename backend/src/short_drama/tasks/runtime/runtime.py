@@ -143,8 +143,17 @@ def main():
                     collect_media_results(factory, settings)
                     next_agent_poll = time.monotonic() + settings.agent_poll_seconds
                 if time.monotonic() >= next_cleanup:
+                    from short_drama.service.generations.results.transfer_cleanup import (
+                        cleanup_canvas_transfers,
+                    )
                     from short_drama.tasks.identity.email import prune_limits
 
+                    try:
+                        cleanup_canvas_transfers(factory, storage, settings, apply=True)
+                    except Exception as error:
+                        log.warning(
+                            "Canvas transfer cleanup unavailable: error=%s", type(error).__name__
+                        )
                     prune_limits(factory)
                     purge_credentials(factory)
                     from short_drama.service.media.imports.resources import cleanup_imports

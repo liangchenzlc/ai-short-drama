@@ -8,7 +8,9 @@ import { CanvasNodePanelOverlay } from "@/components/canvas/canvas-workspace-ove
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { buildEmotionImageArtifacts, buildEmotionPrompt, neutralEmotionPreset, type CanvasEmotionPreset, type CanvasFaceBox } from "@/lib/canvas/canvas-emotion";
+import { buildEmotionPrompt, neutralEmotionPreset, type CanvasEmotionPreset, type CanvasFaceBox } from "@/lib/canvas/canvas-emotion";
+import { prepareEmotionGenerationSource } from "@/lib/canvas/canvas-generation-task-sync";
+import { assertUserScope, captureUserScope, isUserScopeAbandonedError } from "@/lib/user-scope-guard";
 import { detectCanvasFaces } from "@/lib/canvas/canvas-face-detection";
 import { subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -17,6 +19,7 @@ import type { CanvasNodeData, Position, ViewportTransform } from "@/types/canvas
 type WorkspaceStatus = "detecting" | "selecting" | "manual" | "editing" | "generating" | "error";
 
 type CanvasEmotionWorkspaceProps = {
+    projectId: string;
     node: CanvasNodeData;
     viewport: ViewportTransform;
     containerRef: RefObject<HTMLDivElement | null>;
@@ -26,7 +29,7 @@ type CanvasEmotionWorkspaceProps = {
     onConfirm: (payload: CanvasImageEmotionPayload) => void;
 };
 
-export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffset, isDragging = false, onClose, onConfirm }: CanvasEmotionWorkspaceProps) {
+export function CanvasEmotionWorkspace({ projectId, node, viewport, containerRef, dragOffset, isDragging = false, onClose, onConfirm }: CanvasEmotionWorkspaceProps) {
     const dataUrl = node.metadata?.content || "";
     const [status, setStatus] = useState<WorkspaceStatus>("detecting");
     const [faces, setFaces] = useState<CanvasFaceBox[]>([]);
@@ -36,7 +39,12 @@ export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffse
     const [imageSize, setImageSize] = useState({ width: node.metadata?.naturalWidth || 0, height: node.metadata?.naturalHeight || 0 });
     const [error, setError] = useState("");
     const [manualDraft, setManualDraft] = useState<CanvasFaceBox | null>(null);
+    const preparationRef = useRef<AbortController | null>(null);
+    const sourceRef = useRef(node);
+    sourceRef.current = node;
     const portalTarget = containerRef.current;
+
+    useEffect(() => () => preparationRef.current?.abort(), []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -48,6 +56,7 @@ export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffse
         setPreset(neutralEmotionPreset);
         void detectCanvasFaces(dataUrl, controller.signal)
             .then((result) => {
+                if (controller.signal.aborted) return;
                 setImageSize({ width: result.imageWidth, height: result.imageHeight });
                 setFaces(result.faces);
                 if (result.faces.length) {
@@ -58,12 +67,15 @@ export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffse
                 setError("未识别到清晰人脸，请手动框选");
             })
             .catch((reason) => {
-                if (reason instanceof DOMException && reason.name === "AbortError") return;
+                if (controller.signal.aborted || reason instanceof DOMException && reason.name === "AbortError") return;
                 setStatus("error");
                 setError(reason instanceof Error ? `${reason.message}，请手动框选` : "人脸识别失败，请手动框选");
             });
-        return () => controller.abort();
-    }, [dataUrl]);
+        return () => {
+            controller.abort();
+            preparationRef.current?.abort();
+        };
+    }, [dataUrl, node.id, node.metadata?.storageKey, node.metadata?.fileUpload]);
 
     const selectFace = (face: CanvasFaceBox) => {
         const existing = characters.find((character) => sameFace(character.faceBox, face));
@@ -88,11 +100,18 @@ export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffse
 
     const confirmGeneration = async () => {
         const character = characters.find((item) => item.id === activeCharacterId);
-        if (!character || !imageSize.width || !imageSize.height) return;
+        if (!character || !imageSize.width || !imageSize.height || node.metadata?.fileUpload === "uploading") return;
         setStatus("generating");
         setError("");
+        const expectedScope = captureUserScope();
+        const controller = new AbortController();
+        preparationRef.current = controller;
         try {
-            const artifacts = await buildEmotionImageArtifacts(dataUrl, character.faceBox, imageSize.width, imageSize.height);
+            const artifacts = await prepareEmotionGenerationSource({ content: dataUrl, storageKey: node.metadata?.storageKey, faceBox: character.faceBox, imageWidth: imageSize.width, imageHeight: imageSize.height, canvasId: projectId, expectedScope, signal: controller.signal });
+            if (controller.signal.aborted) return;
+            assertUserScope(expectedScope);
+            const currentSource = sourceRef.current;
+            if (currentSource.id !== node.id || currentSource.metadata?.content !== dataUrl || currentSource.metadata?.storageKey !== node.metadata?.storageKey || currentSource.metadata?.fileUpload === "uploading") return;
             const params = { presetId: preset.id, intimacy: preset.intimacy, arousal: preset.arousal, characterName: character.name, faceBox: character.faceBox };
             onConfirm({
                 ...params,
@@ -104,10 +123,15 @@ export function CanvasEmotionWorkspace({ node, viewport, containerRef, dragOffse
                 editRegion: artifacts.editRegion,
                 imageWidth: artifacts.imageWidth,
                 imageHeight: artifacts.imageHeight,
+                sourceStorageKey: artifacts.sourceStorageKey,
+                expectedScope,
             });
         } catch (reason) {
+            if (controller.signal.aborted || isUserScopeAbandonedError(reason)) return;
             setStatus("editing");
             setError(reason instanceof Error ? reason.message : "生成前处理失败");
+        } finally {
+            if (preparationRef.current === controller) preparationRef.current = null;
         }
     };
 

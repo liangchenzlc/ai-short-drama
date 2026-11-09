@@ -1,0 +1,419 @@
+import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const baseUrl = process.env.CANVAS_BROWSER_BASE_URL || "http://127.0.0.1:4197";
+const canvasRoot = fileURLToPath(new URL("../..", import.meta.url));
+const frontendRoot = resolve(canvasRoot, "..");
+const initial = {
+    id: "parity-canvas", workspaceProjectId: "9007199254740995", revision: "1",
+    title: "引用与复制", canvasTitle: "主画布", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    nodes: [
+        { id: "source", type: "image", title: "参考图", position: { x: 340, y: 200 }, width: 220, height: 180, metadata: { content: "/api/v1/canvas-runtime/resources/501/file", storageKey: "resource:501", mimeType: "image/png", status: "success" } },
+        { id: "target", type: "video", title: "视频节点", position: { x: 760, y: 200 }, width: 260, height: 180, metadata: { prompt: "镜头缓慢推进", composerContent: "镜头缓慢推进" } },
+    ],
+    connections: [], chatSessions: [], activeChatId: null, directorScenes: [],
+    viewport: { x: 0, y: 0, k: 1 }, backgroundMode: "dots", showImageInfo: false,
+};
+
+async function installApi(page, overrides = {}) {
+    let document = structuredClone({ ...initial, ...overrides });
+    const missing = [];
+    const summary = () => ({ id: "9007199254740993", source_key: document.id, project_id: document.workspaceProjectId,
+        title: document.title, row_version: document.revision, schema_version: 1, created_at: document.createdAt, updated_at: document.updatedAt });
+    await page.route("**/api/v1/**", async route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname.replace("/api/v1", "");
+        let body;
+        if (path === "/canvas-runtime/resources/501/file") {
+            await route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64") });
+            return;
+        }
+        if (path === "/auth/me") body = { user: { id: "111", username: "canvas-test", display_name: "画布测试", email: "canvas@example.test" } };
+        else if (path === "/canvas-runtime/resources/normalize") body = { resource_map: Object.fromEntries(request.postDataJSON().resource_ids.map(id => [id, id])), resource_aliases: {} };
+        else if (path === "/agent/status") body = { enabled: true, schema_ready: true };
+        else if (path === "/agent/models") body = { items: [], preferred_id: null };
+        else if (path === "/agent/skills") body = { items: [], total: 0, offset: 0, limit: 50 };
+        else if (path === "/canvas-runtime/assets" || path === "/canvas-runtime/tasks") body = [];
+        else if (path === `/projects/${initial.workspaceProjectId}/assets`) body = { items: [], total: 0, offset: 0, limit: 20 };
+        else if (path === "/canvas-runtime/workspace/model-config") body = { row_version: "1", preferences: {}, models: [] };
+        else if (path === "/canvas-runtime/canvas-projects/parity-canvas/events") {
+            await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" });
+            return;
+        }
+        else if (path === "/canvas-workspace") body = { items: [{ ...summary(), canvas_title: document.canvasTitle, node_count: document.nodes.length, preview_nodes: [], source_document: document }], page: 1, page_size: 50, total: 1, has_more: false };
+        else if (path === "/canvas-workspace/resolve/parity-canvas") body = summary();
+        else if (path.endsWith("/my-document")) body = { ...summary(), source_document: document };
+        else if (path.endsWith("/viewport")) {
+            document.viewport = request.postDataJSON().viewport;
+            body = { viewport: document.viewport, preferences: {}, row_version: "1" };
+        }
+        else if (path.endsWith("/view-preferences")) {
+            document = { ...document, ...request.postDataJSON().preferences };
+            body = { preferences: request.postDataJSON().preferences, row_version: "1" };
+        }
+        else if (path.endsWith("/commits")) {
+            const input = request.postDataJSON();
+            assert.equal(input.expected_row_version, document.revision);
+            document = { ...input.source_document, viewport: document.viewport, revision: String(BigInt(document.revision) + 1n) };
+            body = summary();
+        } else {
+            missing.push(`${request.method()} ${path}`);
+            await route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Fixture does not implement this feature" } } });
+            return;
+        }
+        await route.fulfill({ json: body });
+    });
+    return { getDocument: () => document, missing };
+}
+
+async function waitForSavedDocument(getDocument, predicate) {
+    const deadline = Date.now() + 10000;
+    while (!predicate(getDocument())) {
+        assert.ok(Date.now() < deadline, "画布保存回执应包含最新内容");
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+}
+
+async function startReferenceServer() {
+    await mkdir(resolve(".runtime/browser"), { recursive: true });
+    const server = process.env.CANVAS_BROWSER_BASE_URL ? undefined : await createServer({
+        root: canvasRoot,
+        configFile: resolve(canvasRoot, "vite.config.ts"),
+        cacheDir: resolve(canvasRoot, ".runtime/vite-e2e-reference-gestures"),
+        server: { host: "127.0.0.1", port: 4197, strictPort: true, fs: { allow: [canvasRoot, frontendRoot, realpathSync(resolve(frontendRoot, "node_modules"))] } },
+        logLevel: "error",
+    });
+    await server?.listen();
+    return server;
+}
+
+async function openReferenceCanvas(browser, overrides) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
+    const page = await context.newPage();
+    const api = await installApi(page, overrides);
+    await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.locator('[data-node-id="source"]').waitFor({ state: "visible", timeout: 60000 });
+    await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
+    await page.locator('[data-node-id="target"]').click({ position: { x: 65, y: 8 } });
+    const composer = page.locator(".canvas-node-composer");
+    const prompt = composer.getByRole("textbox", { name: "视频提示词", exact: true });
+    await prompt.waitFor();
+    return { context, page, api, composer, prompt };
+}
+
+test("点选和 Alt 引用、拖拽复制和撤销保留原节点与参考连线", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    const page = await context.newPage();
+    let api;
+    page.on("pageerror", error => errors.push(error.message));
+    try {
+        await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
+        api = await installApi(page);
+        const { getDocument } = api;
+        await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 90000 });
+        const source = page.locator('[data-node-id="source"]');
+        const target = page.locator('[data-node-id="target"]');
+        await source.waitFor({ state: "visible", timeout: 60000 });
+        await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
+        await target.click({ position: { x: 65, y: 8 } });
+        const composer = page.locator(".canvas-node-composer");
+        const prompt = composer.getByRole("textbox", { name: "视频提示词", exact: true });
+        await prompt.waitFor();
+        await composer.getByRole("button", { name: "AutoLink", exact: true }).click();
+        const pickConnect = page.getByRole("button", { name: "点选连线引用", exact: true });
+        await pickConnect.waitFor({ state: "visible", timeout: 3000 });
+        await page.screenshot({ path: resolve(".runtime/browser/canvas-pick-connect-menu.png") });
+        await pickConnect.click();
+        await source.click({ position: { x: 65, y: 8 } });
+        await page.waitForFunction(() => document.querySelector('.canvas-node-composer [role="textbox"]')?.textContent?.includes("@图片1"));
+        await waitForSavedDocument(getDocument, doc => doc.connections.some(edge => edge.fromNodeId === "source" && edge.toNodeId === "target"));
+        const thumbnail = composer.getByRole("button", { name: "点击插入 @图片1（双击预览）", exact: true });
+        await prompt.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" 接着");
+        const beforePreview = await prompt.innerText();
+        await thumbnail.dblclick();
+        await page.locator(".ant-image-preview-wrap").waitFor({ state: "visible" });
+        assert.equal(await prompt.innerText(), beforePreview);
+        await page.keyboard.press("Escape");
+        await page.locator(".ant-image-preview-wrap").waitFor({ state: "hidden" });
+        await thumbnail.click();
+        await waitForSavedDocument(getDocument, doc => (doc.nodes.find(node => node.id === "target").metadata.composerContent.match(/@图片1/g) || []).length === 2);
+        await prompt.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" 再次");
+        await thumbnail.focus();
+        await page.keyboard.press("Enter");
+        await waitForSavedDocument(getDocument, doc => (doc.nodes.find(node => node.id === "target").metadata.composerContent.match(/@图片1/g) || []).length === 3);
+        await page.keyboard.press("Escape");
+        await composer.getByRole("button", { name: "AutoLink", exact: true }).click();
+        assert.equal(await pickConnect.getAttribute("aria-pressed"), "false");
+        await composer.getByRole("button", { name: "AutoLink", exact: true }).click();
+        await page.keyboard.down("Alt");
+        await source.click({ position: { x: 65, y: 8 } });
+        await page.keyboard.up("Alt");
+        await prompt.waitFor({ state: "visible" });
+        await waitForSavedDocument(getDocument, doc => (doc.nodes.find(node => node.id === "target").metadata.composerContent.match(/@图片1/g) || []).length === 4);
+        assert.equal(getDocument().connections.length, 1);
+        assert.match(getDocument().nodes.find(node => node.id === "target").metadata.composerContent, /@图片1/);
+        const originalPosition = { ...getDocument().nodes.find(node => node.id === "source").position };
+        await page.screenshot({ path: resolve(".runtime/browser/canvas-alt-reference.png") });
+
+        const bounds = await source.boundingBox();
+        assert.ok(bounds);
+        await page.keyboard.down("Alt");
+        await page.mouse.move(bounds.x + 65, bounds.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + 180, bounds.y + 155, { steps: 8 });
+        await page.mouse.up();
+        await page.keyboard.up("Alt");
+        await waitForSavedDocument(getDocument, doc => doc.nodes.length === 3);
+        assert.deepEqual(getDocument().nodes.find(node => node.id === "source").position, originalPosition);
+        const copy = getDocument().nodes.find(node => node.id !== "source" && node.id !== "target");
+        assert.ok(copy.position.x > originalPosition.x);
+        assert.ok(copy.position.y > originalPosition.y);
+        await page.keyboard.press("Control+z");
+        await waitForSavedDocument(getDocument, doc => doc.nodes.length === 2);
+        assert.deepEqual(getDocument().connections.map(edge => [edge.fromNodeId, edge.toNodeId]), [["source", "target"]]);
+        assert.deepEqual(errors, []);
+    } catch (error) {
+        await page.screenshot({ path: resolve(".runtime/browser/canvas-alt-gesture-failure.png") }).catch(() => {});
+        throw new Error(`${error.message}\n${JSON.stringify({ errors, missing: api?.missing, body: await page.locator("body").innerText().catch(() => "") })}`, { cause: error });
+    } finally {
+        await browser.close();
+        await server?.close();
+    }
+});
+
+test("快速点选多个缩略图及紧接着输入，不丢失已完成引用和文字", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    const second = { ...initial.nodes[0], id: "source-two", title: "另一张参考图", position: { x: 340, y: 480 } };
+    const connections = ["source", "source-two"].map((id, index) => ({ id: `edge-${index}`, fromNodeId: id, toNodeId: "target" }));
+    try {
+        const { api, composer, page, prompt } = await openReferenceCanvas(browser, { nodes: [...initial.nodes, second], connections });
+        const first = composer.getByRole("button", { name: "点击插入 @图片1（双击预览）", exact: true });
+        const other = composer.getByRole("button", { name: "点击插入 @图片2（双击预览）", exact: true });
+        await first.click();
+        await other.click();
+        await waitForSavedDocument(api.getDocument, doc => {
+            const text = doc.nodes.find(node => node.id === "target").metadata.composerContent;
+            return text.includes("@图片1") && text.includes("@图片2");
+        });
+        const ordered = api.getDocument().nodes.find(node => node.id === "target").metadata.composerContent;
+        assert.ok(ordered.indexOf("@图片1") < ordered.indexOf("@图片2"));
+        await prompt.fill("已有 @图片1");
+        await waitForSavedDocument(api.getDocument, doc => doc.nodes.find(node => node.id === "target").metadata.composerContent === "已有 @图片1");
+        await other.click();
+        await waitForSavedDocument(api.getDocument, doc => doc.nodes.find(node => node.id === "target").metadata.composerContent.trim() === "已有 @图片1 @图片2");
+        await prompt.fill("紧接输入测试");
+        await first.click();
+        await prompt.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" 不应丢失");
+        await waitForSavedDocument(api.getDocument, doc => {
+            const text = doc.nodes.find(node => node.id === "target").metadata.composerContent;
+            return text.includes("@图片1") && text.includes("不应丢失");
+        });
+    } finally {
+        await browser.close();
+        await server?.close();
+    }
+});
+
+test("缩略图点击后立即输入不会丢失文字", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        const connections = [{ id: "edge", fromNodeId: "source", toNodeId: "target" }];
+        const { api, composer, page, prompt } = await openReferenceCanvas(browser, { connections });
+        await composer.getByRole("button", { name: "点击插入 @图片1（双击预览）", exact: true }).click();
+        await prompt.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" 不应丢失");
+        await waitForSavedDocument(api.getDocument, doc => {
+            const text = doc.nodes.find(node => node.id === "target").metadata.composerContent;
+            return text.includes("@图片1") && text.includes("不应丢失");
+        });
+    } finally {
+        await browser.close();
+        await server?.close();
+    }
+});
+
+test("循环引用失败时显示错误，原有节点、连线和提示词保持不变", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    const connections = [{ id: "cycle", fromNodeId: "target", toNodeId: "source" }];
+    const nodes = [
+        { ...initial.nodes[0], width: 420, height: 420, metadata: { ...initial.nodes[0].metadata, naturalWidth: 1, naturalHeight: 1, manualSize: true, nodeRole: "result", resultOrigin: "unknown" }, createdAt: initial.createdAt, updatedAt: initial.updatedAt },
+        { ...initial.nodes[1], width: 420, height: 290, metadata: { ...initial.nodes[1].metadata, nodeRole: "generator" }, createdAt: initial.createdAt, updatedAt: initial.updatedAt },
+    ];
+    try {
+        const { api, page, prompt } = await openReferenceCanvas(browser, { nodes, connections });
+        const before = structuredClone(api.getDocument());
+        const readPrompt = () => prompt.evaluate(element => element instanceof HTMLTextAreaElement ? element.value : element.textContent);
+        const beforePrompt = await readPrompt();
+        await page.keyboard.down("Alt");
+        await page.locator('[data-node-id="source"]').click({ position: { x: 65, y: 8 } });
+        await page.keyboard.up("Alt");
+        const error = page.getByText("该引用会形成循环连线", { exact: true });
+        await error.waitFor({ state: "visible", timeout: 3000 });
+        assert.equal(await readPrompt(), beforePrompt);
+        assert.deepEqual(api.getDocument().nodes, before.nodes);
+        assert.deepEqual(api.getDocument().connections, before.connections);
+        await page.waitForFunction(() => {
+            const feedback = [...document.querySelectorAll('[aria-live]')].find(element => element.textContent?.includes("该引用会形成循环连线"));
+            return feedback && Number(getComputedStyle(feedback).opacity) > 0.99;
+        });
+        await page.screenshot({ path: resolve(".runtime/browser/canvas-reference-error.png") });
+        await error.waitFor({ state: "hidden", timeout: 7000 });
+        await prompt.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" @图片");
+        await waitForSavedDocument(api.getDocument, doc => doc.nodes.find(node => node.id === "target").metadata.composerContent.endsWith("@图片"));
+        const typed = structuredClone(api.getDocument());
+        const typedPrompt = await readPrompt();
+        await page.locator(".canvas-resource-mention-item").filter({ hasText: "图片1" }).click();
+        await error.waitFor({ state: "visible", timeout: 3000 });
+        assert.equal(await readPrompt(), typedPrompt);
+        assert.deepEqual(api.getDocument().nodes, typed.nodes);
+        assert.deepEqual(api.getDocument().connections, typed.connections);
+    } finally {
+        await browser.close();
+        await server?.close();
+    }
+});
+
+async function openConnectionPlacementCanvas(browser, nodes) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
+    const page = await context.newPage();
+    const api = await installApi(page, { nodes, viewport: { x: 1, y: 1, k: 1 } });
+    await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.locator('[data-node-id="source"]').waitFor({ state: "visible", timeout: 60000 });
+    await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector("[data-canvas-viewport]");
+        return Number.parseFloat(viewport?.style.getPropertyValue("--canvas-live-x")) === 1
+            && Number.parseFloat(viewport?.style.getPropertyValue("--canvas-live-y")) === 1;
+    });
+    return { context, page, api };
+}
+
+async function canvasViewport(page) {
+    return page.locator("[data-canvas-viewport]").evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom,
+            x: Number.parseFloat(element.style.getPropertyValue("--canvas-live-x")),
+            y: Number.parseFloat(element.style.getPropertyValue("--canvas-live-y")),
+            k: Number.parseFloat(element.style.getPropertyValue("--canvas-live-scale")) };
+    });
+}
+
+const connectionSource = (id, x, y, content) => ({
+    id, type: "text", title: id, position: { x, y }, width: 220, height: 140,
+    metadata: { content, prompt: content, status: "success" },
+});
+
+test("关联节点单击输出点时贴近来源且视口无需移动", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        const source = connectionSource("source", 120, 260, "第一场剧情");
+        const { context, page, api } = await openConnectionPlacementCanvas(browser, [source]);
+        const before = await canvasViewport(page);
+        const sourceElement = page.locator('[data-node-id="source"]');
+        await sourceElement.hover();
+        await sourceElement.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).click();
+        await page.locator("[data-connection-create-menu]").getByRole("button", { name: "脚本", exact: true }).click();
+        await waitForSavedDocument(api.getDocument, (doc) => doc.nodes.some((node) => node.type === "script") && doc.connections.length === 1);
+        const document = api.getDocument();
+        const created = document.nodes.find((node) => node.type === "script");
+        assert.equal(created.position.x, source.position.x + source.width + 96);
+        assert.equal(created.metadata.composerContent, "第一场剧情");
+        assert.equal(document.connections[0].toHandleId, "storyboard:context");
+        assert.deepEqual(await canvasViewport(page), before);
+        assert.deepEqual(api.missing, []);
+        await context.close();
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("关联节点拖出输出连线时在落点创建并保持可见", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        const source = connectionSource("source", 120, 260, "第一场剧情");
+        const { context, page, api } = await openConnectionPlacementCanvas(browser, [source]);
+        const before = await canvasViewport(page);
+        const sourceElement = page.locator('[data-node-id="source"]');
+        await sourceElement.hover();
+        const pin = await sourceElement.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).boundingBox();
+        assert.ok(pin);
+        const drop = { x: 850, y: 480 };
+        const world = { x: (drop.x - before.left - before.x) / before.k, y: (drop.y - before.top - before.y) / before.k };
+        await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(drop.x, drop.y, { steps: 12 });
+        await page.mouse.up();
+        await page.locator("[data-connection-create-menu]").getByRole("button", { name: "脚本", exact: true }).click();
+        await waitForSavedDocument(api.getDocument, (doc) => doc.nodes.some((node) => node.type === "script") && doc.connections.length === 1);
+        const document = api.getDocument();
+        const created = document.nodes.find((node) => node.type === "script");
+        assert.ok(Math.abs(created.position.x - world.x) < 1, JSON.stringify({ created: created.position, world }));
+        assert.ok(Math.abs(created.position.y + created.height / 2 - world.y) < 1);
+        assert.equal(created.metadata.composerContent, "第一场剧情");
+        assert.equal(document.connections[0].toHandleId, "storyboard:context");
+        const target = page.locator(`[data-node-id="${created.id}"]`);
+        await target.waitFor({ state: "visible" });
+        const after = await canvasViewport(page);
+        const box = await target.boundingBox();
+        assert.ok(box && after.k <= before.k);
+        assert.ok(box.x >= after.left + 23 && box.x + box.width <= after.right - 23);
+        assert.ok(box.y >= after.top + 63 && box.y + box.height <= after.bottom - 71);
+        assert.deepEqual(api.missing, []);
+        await context.close();
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("关联节点批量拖线在落点创建并保留全部来源", { timeout: 180000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        const nodes = [connectionSource("source", 100, 180, "第一场"), connectionSource("source-two", 100, 410, "第二场")];
+        const { context, page, api } = await openConnectionPlacementCanvas(browser, nodes);
+        await page.locator('[data-node-id="source"]').click({ position: { x: 80, y: 8 } });
+        await page.locator('[data-node-id="source-two"]').click({ position: { x: 80, y: 8 }, modifiers: ["Shift"] });
+        const pin = await page.getByRole("button", { name: "批量连接 2 个节点", exact: true }).boundingBox();
+        assert.ok(pin);
+        const before = await canvasViewport(page);
+        const drop = { x: 940, y: 460 };
+        const world = { x: (drop.x - before.left - before.x) / before.k, y: (drop.y - before.top - before.y) / before.k };
+        await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(drop.x, drop.y, { steps: 12 });
+        await page.mouse.up();
+        await page.locator("[data-connection-create-menu]").getByRole("button", { name: "脚本", exact: true }).click();
+        await waitForSavedDocument(api.getDocument, (doc) => doc.nodes.some((node) => node.type === "script") && doc.connections.length === 2);
+        const document = api.getDocument();
+        const created = document.nodes.find((node) => node.type === "script");
+        assert.ok(Math.abs(created.position.x + created.width / 2 - world.x) < 1);
+        assert.ok(Math.abs(created.position.y + created.height / 2 - world.y) < 1);
+        assert.deepEqual(new Set(document.connections.map((edge) => edge.fromNodeId)), new Set(nodes.map((node) => node.id)));
+        assert.ok(document.connections.every((edge) => edge.toNodeId === created.id && edge.toHandleId === "storyboard:context"));
+        assert.match(created.metadata.composerContent, /第一场/);
+        assert.match(created.metadata.composerContent, /第二场/);
+        assert.deepEqual(api.missing, []);
+        await context.close();
+    } finally { await browser.close(); await server?.close(); }
+});

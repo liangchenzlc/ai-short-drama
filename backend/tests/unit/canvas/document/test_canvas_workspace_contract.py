@@ -17,6 +17,76 @@ def test_preferences_only_accept_generation_settings_without_credentials():
     assert value.model_dump(mode="json")["expected_row_version"] == "9007199254740993"
 
 
+def test_workspace_wheel_behavior_is_an_account_preference_with_known_modes():
+    for behavior in ("auto", "zoom", "pan"):
+        value = CanvasWorkspacePreferencesRequest(
+            expected_row_version="0", preferences={"wheelBehavior": behavior, "size": "16:9"}
+        )
+        assert value.preferences["wheelBehavior"] == behavior
+    for behavior in ("other", True):
+        with pytest.raises(ValidationError):
+            CanvasWorkspacePreferencesRequest(
+                expected_row_version="0", preferences={"wheelBehavior": behavior}
+            )
+
+
+def test_workspace_auto_download_is_a_boolean_account_preference():
+    for enabled in ("true", "false"):
+        value = CanvasWorkspacePreferencesRequest(
+            expected_row_version="0",
+            preferences={"autoDownloadGeneratedMedia": enabled, "wheelBehavior": "pan"},
+        )
+        assert value.preferences["autoDownloadGeneratedMedia"] == enabled
+    for invalid in ("yes", True):
+        with pytest.raises(ValidationError):
+            CanvasWorkspacePreferencesRequest(
+                expected_row_version="0", preferences={"autoDownloadGeneratedMedia": invalid}
+            )
+
+
+def test_creation_preferences_accept_personal_presets_and_generation_defaults():
+    creation = {
+        "customPresets": [
+            {"id": "p1", "name": "晨雾", "prompt": "晨雾中的山谷", "modes": ["image"]}
+        ],
+        "image": {"model": "host-1::image", "ratio": "16:9", "quality": "high", "count": "2"},
+        "video": {"ratio": "9:16", "seconds": "8", "videoQuality": "720"},
+    }
+    value = CanvasWorkspacePreferencesRequest(
+        expected_row_version="3",
+        preferences={"wheelBehavior": "pan", "imageModel": "host-1::image", "creation": creation},
+    )
+    assert value.preferences["creation"] == creation
+    for invalid in (
+        {"customPresets": [{"id": "p1", "name": "x", "prompt": "x", "modes": ["unsupported"]}]},
+        {
+            "customPresets": [
+                {"id": "p1", "name": "x", "prompt": "x", "modes": ["image"], "apiKey": "secret"}
+            ]
+        },
+        {"image": {"ratio": 16}},
+        {"other": "unexpected"},
+    ):
+        with pytest.raises(ValidationError):
+            CanvasWorkspacePreferencesRequest(
+                expected_row_version="0", preferences={"creation": invalid}
+            )
+
+
+def test_creation_preferences_obey_shared_64_kib_limit():
+    with pytest.raises(ValidationError, match="64 KiB"):
+        CanvasWorkspacePreferencesRequest(
+            expected_row_version="0",
+            preferences={
+                "creation": {
+                    "customPresets": [
+                        {"id": "p1", "name": "x", "prompt": "大" * 22000, "modes": ["image"]}
+                    ]
+                }
+            },
+        )
+
+
 def test_canvas_actor_header_cannot_switch_the_authenticated_actor():
     from types import SimpleNamespace
 

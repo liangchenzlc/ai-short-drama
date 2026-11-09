@@ -6,6 +6,7 @@ import { resolveCanvasPointerIntent } from "@/lib/canvas/canvas-selection";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { applyCanvasLiveViewport, releaseCanvasLiveViewport, syncCanvasViewportStyleConsumers, subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { useConfigStore } from "@/stores/use-config-store";
 import type { ViewportTransform } from "@/types/canvas";
 
 type InfiniteCanvasProps = {
@@ -47,6 +48,7 @@ type PinchState = {
 
 export function InfiniteCanvas({ interactive = true, containerRef, viewport, appearance, backgroundMode = "lines", onViewportChange, onViewportPreviewChange, onCanvasMouseDown, boxSelectEnabled = false, onCanvasDoubleClick, onCanvasDeselect, onContextMenu, onDrop, onFileDragEnter, onFileDragLeave, onFileDragOver, graphicsLayer, children }: InfiniteCanvasProps) {
     const colorTheme = useActiveTheme();
+    const wheelBehavior = useConfigStore((state) => state.config.wheelBehavior);
     const resolvedAppearance = resolveCanvasAppearance(appearance, colorTheme);
     const panState = useRef({
         isPanning: false,
@@ -204,7 +206,7 @@ export function InfiniteCanvas({ interactive = true, containerRef, viewport, app
             const now = performance.now();
             const modifiers = Number(isPinchZoom) * 2 + Number(event.shiftKey);
             const previous = wheelGestureRef.current?.modifiers === modifiers ? wheelGestureRef.current : null;
-            const intent = canvasWheelIntent(event, previous, now);
+            const intent = canvasWheelIntent(event, previous, now, wheelBehavior);
             wheelGestureRef.current = { intent, at: now, modifiers };
             const looksLikeTrackpadPan = intent === "pan";
 
@@ -234,7 +236,7 @@ export function InfiniteCanvas({ interactive = true, containerRef, viewport, app
                 k: newScale,
             }, true);
         },
-        [containerRef, scheduleViewportChange],
+        [containerRef, scheduleViewportChange, wheelBehavior],
     );
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {

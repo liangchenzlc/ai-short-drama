@@ -22,6 +22,7 @@ from short_drama.dao.canvas.generation.generation import CanvasGenerationDAO
 from short_drama.dao.canvas.generation.text.text import CanvasTextDAO
 from short_drama.dao.canvas.models.model_test import CanvasModelTestDAO
 from short_drama.db.access.policies.canvas_tool_run_access import require_approved_tool_submission
+from short_drama.db.scope.resource_scope import scope_of
 from short_drama.domain import AsyncTask, CanvasTaskBinding, CanvasToolSubmission, ProjectCanvas
 from short_drama.schemas.canvas.document.canvas import CanvasDocument
 from short_drama.schemas.canvas.generation.generation import CanvasTaskRegistration
@@ -29,7 +30,11 @@ from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRunti
 from short_drama.service.base import BaseService
 from short_drama.service.canvas.document.audit import iso
 from short_drama.service.canvas.document.canvas import CanvasService
-from short_drama.service.canvas.document.document import content_hash
+from short_drama.service.canvas.document.document import (
+    RESOURCE_KEY,
+    content_hash,
+    resource_identifier,
+)
 from short_drama.service.canvas.generation.credential_freeze import freeze_canvas_credentials
 from short_drama.service.canvas.generation.generation_inputs import (
     frozen_canvas_parameters,
@@ -134,6 +139,7 @@ class CanvasGenerationService(BaseService):
             raise WorkflowError(
                 "canvas_generation_source_not_saved", "请先保存生成来源、目标节点与连线", 409
             )
+        self._validate_emotion_original(metadata.model_extra or {}, canvas)
         old_task_id = metadata.retry_of
         storyboard_source = None
         if payload.operation == "storyboard":
@@ -242,8 +248,6 @@ class CanvasGenerationService(BaseService):
             if parameters is not None:
                 mask_id = parameters.get("mask_media_id")
                 if mask_id:
-                    from short_drama.db.scope.resource_scope import scope_of
-
                     mask = self.generation._validate_media(mask_id, "image")
                     if scope_of(self.session, mask) != (None, canvas.project_id):
                         raise NotFound("蒙版不存在或不属于当前项目")
@@ -292,6 +296,25 @@ class CanvasGenerationService(BaseService):
                 canvas, CanvasDocument.model_validate(document), reason="generation_submit"
             )
         return self._project(canvas, task, binding), fresh
+
+    def _validate_emotion_original(self, metadata: dict, canvas: ProjectCanvas) -> None:
+        if metadata.get("edit") != "emotion":
+            return
+        emotion = metadata.get("emotion")
+        key = emotion.get("sourceStorageKey") if isinstance(emotion, dict) else None
+        if not isinstance(key, str) or not RESOURCE_KEY.fullmatch(key):
+            raise WorkflowError(
+                "canvas_reference_not_saved", "表情编辑原图必须先保存为永久图片", 422
+            )
+        media = self.generation._validate_media(resource_identifier(key), "image")
+        if scope_of(self.session, media) != (None, canvas.project_id):
+            raise NotFound("表情编辑原图不存在或不属于当前项目")
+        if not media.storage_locator.startswith("minio://") or not media.format_code.startswith(
+            "image/"
+        ):
+            raise WorkflowError(
+                "canvas_reference_not_saved", "表情编辑原图必须先保存为永久图片", 422
+            )
 
     def detail(self, identifier: int) -> dict:
         with self._transaction(lock_request_project=False):
@@ -449,6 +472,17 @@ class CanvasGenerationService(BaseService):
             "inputJson": json.dumps(request["input"], ensure_ascii=False, separators=(",", ":")),
             "resultState": "NOT_AVAILABLE",
             "outputs": [],
+            "delivery": [
+                {
+                    "outputIndex": item["output_index"] - 1,
+                    "phase": transfer["phase"],
+                    "downloadedBytes": transfer["downloaded_bytes"],
+                    "uploadedBytes": transfer["uploaded_bytes"],
+                    "totalBytes": transfer["total_bytes"],
+                }
+                for item in (latest.response_data or {}).get("media_manifest", [])
+                if not item.get("ignored") and (transfer := item.get("transfer"))
+            ],
             "error": error["message"] if error else None,
             "errorCode": error["code"] if error else None,
             "providerRequestId": latest.provider_task_id,
@@ -466,6 +500,7 @@ class CanvasGenerationService(BaseService):
             value["textDraftSequence"] = CanvasTextDAO(self.session).task_usage(
                 binding.id, lock=True
             )[0]
+        results = None
         if task.status != "succeeded":
             if task.service_type == "text":
                 value["textDraft"] = (latest.response_data or {}).get("canvas_text_draft", "")
@@ -473,7 +508,10 @@ class CanvasGenerationService(BaseService):
                     value["textDraft"] = latest.text_content or value["textDraft"]
             if latest.status == "succeeded":
                 value["resultState"] = "PENDING_MATERIALIZATION"
-            return value
+                if task.service_type != "text" and tool is None:
+                    results = self.tasks.materialize_locked(canvas, binding, task)
+            if not results:
+                return value
         if tool is not None:
             reply = validate_canvas_tool_reply(
                 (latest.response_data or {}).get("canvas_tool_reply", {}), tool, submitted=True
@@ -490,7 +528,8 @@ class CanvasGenerationService(BaseService):
             value["resultState"] = "READY"
             value["resultJson"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
             return value
-        results = self.tasks.materialize_locked(canvas, binding, task)
+        if results is None:
+            results = self.tasks.materialize_locked(canvas, binding, task)
         if not results:
             raise WorkflowError("output_not_ready", "成功任务尚无已归档的产物", 409)
         body = {"mode": task.service_type}
@@ -540,15 +579,19 @@ class CanvasGenerationService(BaseService):
             if latest.adapter in RUNNINGHUB_ADAPTERS:
                 for kind, items in grouped.items():
                     if items:
-                        body["images" if kind == "image" else kind] = (
-                            items if kind == "image" else items[-1]
-                        )
+                        if kind == "image":
+                            body["images"] = items
+                        elif kind == "video":
+                            body["videos"] = items[-1:]
+                        else:
+                            body[kind] = items[-1]
                 body["mode"] = (
                     "audio" if grouped["audio"] else "video" if grouped["video"] else "image"
                 )
             else:
-                body["images" if task.service_type == "image" else task.service_type] = (
-                    outputs if task.service_type == "image" else outputs[0]
+                kind = task.service_type
+                body[f"{kind}s" if kind in {"image", "video"} else kind] = (
+                    outputs if kind in {"image", "video"} else outputs[0]
                 )
             if body["mode"] in {"image", "video"}:
                 preview = grouped[body["mode"]][0]

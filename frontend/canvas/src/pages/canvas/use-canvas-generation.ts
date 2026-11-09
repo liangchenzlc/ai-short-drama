@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
-import { generationTaskCanReloadResource, generationTaskNodeId } from "@/lib/canvas/canvas-generation-task-sync";
-import { bindBackendCanvasGenerationResult, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
-import { captureUserScope, isUserScopeAbandonedError, userScopeMatches } from "@/lib/user-scope-guard";
-import { canvasConfigGenerationState, canvasRecoveryTaskForNode, canvasTaskCanUpdateNode } from "@/services/host-generation-admission";
+import { generationTaskCanReloadResource, generationTaskInput, generationTaskNodeId } from "@/lib/canvas/canvas-generation-task-sync";
+import { autoDownloadCanvasTask, claimCanvasAutoDownload, createCanvasAutoDownloadTracker, type CanvasAutoDownloadFailure, type ConfirmedCanvasOutput } from "@/lib/canvas/canvasAutoDownload";
+import { bindBackendCanvasGenerationResult, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError, type CanvasGenerationBindingStatus } from "@/services/canvas-generation-consumer";
+import { captureUserScope, isUserScopeAbandonedError, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
+import { canvasConfigGenerationState, canvasNodeDisplaysTaskOutput, canvasNodeHasDeliveredTaskResult, canvasRecoveryTaskForNode, canvasRetrievedTaskTarget, canvasTaskCanUpdateNode } from "@/services/host-generation-admission";
 import { ensureCanvasNodeAsset, retryCanvasAssetSyncAfterRateLimit } from "@/services/project-asset-sync";
 import { listGenerationTasks, queryFailedVideoProviderTask, subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
 import { useTaskDetails } from "@/hooks/use-task-details";
@@ -18,13 +19,22 @@ import { generationFailureMetadata } from "@/lib/generation-error";
 import { canvasTaskFailureMetadata } from "./canvas-generation-failure";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 import { consumeCanvasGenerationContinuation } from "./use-canvas-operation-history";
+import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
+import { http } from "@/services/api/request";
+import { downloadOwnedOrBrowserMedia } from "@/services/desktop-media-save";
+import { useConfigStore } from "@/stores/use-config-store";
+import { subscribeUserScope } from "@/lib/user-scope";
+import { attachNodeEffectKey } from "@/services/generation-task-materializer";
 
 type CanvasGenerationRequest = {
     targetNodeId: string;
     originNodeId: string;
     runningNodeId: string;
     controller: AbortController;
+    scope: CapturedUserScope;
 };
+
+type ScopedAutoDownloadFailure = CanvasAutoDownloadFailure & { scope: CapturedUserScope };
 
 type UseCanvasGenerationOptions = {
     projectId: string;
@@ -107,13 +117,17 @@ export async function recoverCanvasGenerationTaskNode(input: {
     try {
         if (input.completed.projectId && input.completed.projectId !== input.projectId) throw new Error("生成任务不属于当前画布");
         if (!isCurrentProject()) return;
-        if (input.completed.status === "failed" || input.completed.status === "cancelled") {
+        const failed = input.completed.status === "failed" || input.completed.status === "cancelled";
+        const delivered = input.completed.outputs?.some((output) => output.materializedAssetId);
+        const currentNode = input.nodesRef.current.find((item) => item.id === input.node.id) ?? input.node;
+        if (failed && !delivered && !canvasNodeHasDeliveredTaskResult(currentNode, input.completed.id)) {
             throw new Error(input.completed.error || (input.completed.status === "cancelled" ? "任务已取消" : "任务失败"));
         }
-        if (!input.continuationOnly) {
+        if (!input.continuationOnly && (!failed || delivered)) {
             if (!isCurrentProject()) return;
             await input.applyGenerationTaskResult(input.node.id, input.completed);
         }
+        if (failed) return;
         if (!isCurrentProject()) return;
         const continuation = input.nodesRef.current.find((item) => item.id === input.node.id)?.metadata?.agentGenerationContinuation ?? input.node.metadata?.agentGenerationContinuation;
         if (continuation?.status === "pending" && continuation.taskId === input.completed.id) {
@@ -156,7 +170,7 @@ export async function recoverCanvasGenerationTaskNode(input: {
                           ...item,
                           metadata: {
                               ...item.metadata,
-                              status: input.continuationOnly ? item.metadata?.status : NODE_STATUS_ERROR,
+                              status: input.continuationOnly ? item.metadata?.status : canvasNodeHasDeliveredTaskResult(item, input.completed.id) ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR,
                               ...(input.continuationOnly ? {} : failure),
                               ...(item.metadata?.agentGenerationContinuation?.status === "pending"
                                   ? {
@@ -177,22 +191,42 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
     const generationRequestsRef = useRef(new Map<string, CanvasGenerationRequest>());
     const recoveringTaskIdsRef = useRef(new Set<string>());
     const autoSavedTaskIdsRef = useRef(new Set<string>());
+    const autoDownloadTrackerRef = useRef(createCanvasAutoDownloadTracker());
     const consumerControllerRef = useRef(new AbortController());
     const recoveryCoordinatorRef = useRef<ReturnType<typeof createCanvasGenerationRecoveryCoordinator> | null>(null);
     if (!recoveryCoordinatorRef.current) recoveryCoordinatorRef.current = createCanvasGenerationRecoveryCoordinator();
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
     const [taskDetail, setTaskDetail] = useState<GenerationTask | null>(null);
+    const [autoDownloadErrors, setAutoDownloadErrors] = useState<ScopedAutoDownloadFailure[]>([]);
     const [retrievingTaskId, setRetrievingTaskId] = useState<string | null>(null);
+    const [retrievalFeedback, setRetrievalFeedback] = useState<{ taskId: string; text: string } | null>(null);
     const retrievalRef = useRef<object | null>(null);
     const taskDetailQuery = useTaskDetails(taskDetail?.id, projectId);
     const localMode = isLocalWorkspaceMode();
 
-    useEffect(() => setTaskDetail(null), [projectId]);
+    useEffect(() => {
+        setTaskDetail(null);
+        setAutoDownloadErrors([]);
+        setRetrievalFeedback(null);
+    }, [projectId]);
+    useEffect(() => subscribeUserScope(() => { setAutoDownloadErrors([]); setRetrievalFeedback(null); }), []);
+
+    const retryAutoDownload = useCallback((failure: ScopedAutoDownloadFailure) => {
+        if (!failure.storageKey || !failure.fileName || !userScopeMatches(failure.scope)) return;
+        const id = resourceIdFromStorageKey(failure.storageKey);
+        void downloadOwnedOrBrowserMedia({ fileName: failure.fileName, resourceId: id, browserUrl: resourceFileUrl(id) })
+            .then((result) => {
+                if (result !== "cancelled" && userScopeMatches(failure.scope)) setAutoDownloadErrors((current) => current.filter((item) => item !== failure));
+            })
+            .catch(() => {
+                if (userScopeMatches(failure.scope)) setAutoDownloadErrors((current) => current.map((item) => item === failure ? { ...item, message: "未能发起下载，请重试" } : item));
+            });
+    }, []);
 
     const startGenerationRequest = useCallback((targetNodeId: string, originNodeId: string, runningId = originNodeId, controller = new AbortController()) => {
         const previous = generationRequestsRef.current.get(targetNodeId);
         if (previous?.controller !== controller) previous?.controller.abort();
-        generationRequestsRef.current.set(targetNodeId, { targetNodeId, originNodeId, runningNodeId: runningId, controller });
+        generationRequestsRef.current.set(targetNodeId, { targetNodeId, originNodeId, runningNodeId: runningId, controller, scope: captureUserScope() });
         return controller;
     }, []);
 
@@ -205,12 +239,14 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId) return;
+            setRetrievalFeedback(null);
             setTaskDetail({
                 id: taskId,
                 type: "",
                 status: (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
                 stage: node.metadata?.taskStage,
                 progress: node.metadata?.taskProgress,
+                delivery: node.metadata?.taskDelivery,
                 prompt: node.metadata?.prompt || "",
                 attempts: 1,
                 createdAt: node.metadata?.taskCreatedAt || new Date().toISOString(),
@@ -222,19 +258,22 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
 
     const bindGenerationTask = useCallback(
         (targetNodeId: string, task: GenerationTask) => {
+            const request = generationRequestsRef.current.get(targetNodeId);
+            if (request && userScopeMatches(request.scope)) autoDownloadTrackerRef.current.track(task.id, request.scope);
             setNodes((current) =>
                 current.map((node) => {
                     if (node.id !== targetNodeId || !canvasTaskCanUpdateNode(node, task)) return node;
                     const failed = task.status === "failed" || task.status === "cancelled";
-                    const hasCompletedContent = task.status === "succeeded" && Boolean(node.metadata?.content);
+                    const hasCompletedContent = Boolean(node.metadata?.content) && (task.status === "succeeded" || canvasNodeHasDeliveredTaskResult(node, task.id));
+                    const awaitingEmotionRecovery = Boolean(generationTaskInput(task)?.metadata?.edit === "emotion" && node.metadata?.emotionEdit && node.metadata.resourceReloadAvailable && !canvasNodeHasDeliveredTaskResult(node, task.id));
                     const failure = failed ? canvasTaskFailureMetadata(task, node.metadata) : undefined;
                     return {
                         ...node,
                         metadata: {
                             ...node.metadata,
                             ...generationTaskMetadata(task),
-                            status: failed ? NODE_STATUS_ERROR : hasCompletedContent ? NODE_STATUS_SUCCESS : NODE_STATUS_LOADING,
-                            ...(failure || { errorDetails: undefined, generationErrorCode: undefined, resourceReloadAvailable: undefined, failedPromptFingerprint: undefined, failedInputFingerprint: undefined }),
+                            status: hasCompletedContent ? NODE_STATUS_SUCCESS : failed || awaitingEmotionRecovery ? NODE_STATUS_ERROR : NODE_STATUS_LOADING,
+                            ...(awaitingEmotionRecovery ? {} : failure || { errorDetails: undefined, generationErrorCode: undefined, resourceReloadAvailable: undefined, failedPromptFingerprint: undefined, failedInputFingerprint: undefined }),
                         },
                     };
                 }),
@@ -251,36 +290,88 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
         [projectId, queryClient, setNodes],
     );
 
+    const downloadTask = useCallback((task: GenerationTask, scope: CapturedUserScope, title: string, confirmedOutputs?: ConfirmedCanvasOutput[], isOutputCurrent?: () => boolean) => {
+        const controller = consumerControllerRef.current;
+        const eligible = autoDownloadTrackerRef.current.includes(task.id, scope);
+        if (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled") autoDownloadTrackerRef.current.forget(task.id, scope);
+        void autoDownloadCanvasTask(task, {
+            title,
+            scope,
+            eligible,
+            confirmedOutputs,
+            enabled: () => useConfigStore.getState().config.autoDownloadGeneratedMedia === "true",
+            isCurrent: () => !controller.signal.aborted && userScopeMatches(scope) && (isOutputCurrent?.() ?? true),
+            claim: claimCanvasAutoDownload,
+            prepare: async (storageKey) => {
+                const id = resourceIdFromStorageKey(storageKey);
+                await http.raw({ method: "head", url: `/resources/${encodeURIComponent(id)}/file`, expectedScope: scope, signal: controller.signal, timeout: 0 });
+            },
+            download: (output) => {
+                const id = resourceIdFromStorageKey(output.storageKey);
+                return downloadOwnedOrBrowserMedia({ fileName: output.fileName, resourceId: id, browserUrl: resourceFileUrl(id) });
+            },
+            onError: (_error, failure) => setAutoDownloadErrors((current) => [
+                ...current.filter((item) => item.taskId !== failure.taskId || item.outputIndex !== failure.outputIndex),
+                { ...failure, scope },
+            ]),
+        });
+    }, []);
+
     const applyGenerationTaskResult = useCallback(
-        async (nodeId: string, task: GenerationTask) => {
+        async (nodeId: string, task: GenerationTask, onBindingStatus?: (status: CanvasGenerationBindingStatus) => void, verifyExisting = false, explicitRecovery = false) => {
             const capturedScope = captureUserScope();
+            if (explicitRecovery) autoDownloadTrackerRef.current.track(task.id, capturedScope);
             const capturedCanvasId = projectId;
             const controller = consumerControllerRef.current;
             const isCurrentCanvas = () => !controller.signal.aborted && userScopeMatches(capturedScope);
-            if (task.status !== "succeeded") {
+            const isEmotion = generationTaskInput(task)?.metadata?.edit === "emotion";
+            let confirmedOutput: ConfirmedCanvasOutput | undefined;
+            const outputIndex = task.outputs?.find((output) => output.materializedAssetId)?.outputIndex;
+            if (task.status !== "succeeded" && outputIndex === undefined) {
                 if (generationTaskCanReloadResource(task) && isCurrentCanvas()) {
                     setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, resourceReloadAvailable: true } } : node)));
                 }
                 throw new Error(task.error || (task.status === "cancelled" ? "任务已取消" : "任务失败"));
             }
             try {
-                await bindBackendCanvasGenerationResult({
+                let bindingStatus: CanvasGenerationBindingStatus | undefined;
+                confirmedOutput = await bindBackendCanvasGenerationResult({
                     canvasId: capturedCanvasId,
                     nodeId,
                     task,
-                    outputIndex: task.outputs?.[0]?.outputIndex ?? 0,
                     signal: controller.signal,
                     isCurrent: isCurrentCanvas,
                     nodesRef,
                     setNodes,
+                    verifyExisting,
+                    onBindingStatus: (status) => { bindingStatus = status; onBindingStatus?.(status); },
                 });
+                if (bindingStatus === "unavailable" && (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled")) {
+                    setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails: "结果已保存到素材库，但没有与节点类型匹配的产物。" } } : node));
+                    if (task.status === "succeeded") throw new CanvasGenerationDurableAckError(new Error("结果已保存到素材库，但没有与节点类型匹配的产物。"));
+                }
             } catch (error) {
                 if (error instanceof Error && error.name === "AbortError") throw error;
                 if (isUserScopeAbandonedError(error)) return;
+                if (isEmotion && outputIndex !== undefined && isCurrentCanvas()) {
+                    const details = `表情合成未完成：${error instanceof Error ? error.message : "保存失败"}。可从原任务重新合成，无需重新生成。`;
+                    setNodes((current) => current.map((node) => node.id === nodeId && node.metadata?.taskId === task.id && !canvasNodeHasDeliveredTaskResult(node, task.id)
+                        ? { ...node, metadata: { ...node.metadata, ...generationTaskMetadata(task), status: NODE_STATUS_ERROR, errorDetails: details, resourceReloadAvailable: true } }
+                        : node));
+                    throw new CanvasGenerationDurableAckError(new Error(details));
+                }
                 throw error instanceof CanvasGenerationDurableAckError ? error : new CanvasGenerationDurableAckError(error);
+            } finally {
+                const node = nodesRef.current.find((item) => item.id === nodeId);
+                const isConfirmedCurrent = () => {
+                    const current = nodesRef.current.find((item) => item.id === nodeId);
+                    return Boolean(confirmedOutput && current?.metadata?.taskId === task.id && current.metadata.storageKey === confirmedOutput.storageKey
+                        && current.metadata.generationEffectKeys?.includes(attachNodeEffectKey(task.id, nodeId, confirmedOutput.outputIndex)));
+                };
+                downloadTask(task, capturedScope, node?.title || "生成素材", isEmotion ? isConfirmedCurrent() ? [confirmedOutput!] : [] : undefined, isEmotion ? isConfirmedCurrent : undefined);
             }
         },
-        [nodesRef, projectId, setNodes],
+        [downloadTask, nodesRef, projectId, setNodes],
     );
 
     const retrieveTaskResult = useCallback(async (task: GenerationTask) => {
@@ -288,32 +379,47 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
         const retrieval = {};
         retrievalRef.current = retrieval;
         const signal = consumerControllerRef.current.signal;
+        const scope = captureUserScope();
+        const isCurrent = () => !signal.aborted && userScopeMatches(scope);
         setRetrievingTaskId(task.id);
+        setRetrievalFeedback(null);
         try {
-            const result = await queryFailedVideoProviderTask(task.id);
-            if (signal.aborted) return;
+            const result = await queryFailedVideoProviderTask(task.id, { signal });
+            if (!isCurrent()) return;
             await queryClient.cancelQueries({ queryKey: ["task-details", projectId, task.id] });
-            if (signal.aborted) return;
+            if (!isCurrent()) return;
             queryClient.setQueryData(["task-details", projectId, task.id], (current: { task: GenerationTask; logs: unknown[] } | undefined) => ({ task: result.task, logs: current?.logs ?? [] }));
             if (result.recovered) {
-                const node = nodesRef.current.find((item) => item.metadata?.taskId === task.id);
-                if (!node) throw new Error("视频已取回，请在生成历史中查看");
-                await applyGenerationTaskResult(node.id, result.task);
-                if (signal.aborted) return;
-                message.success("视频已取回并放回画布，未重新生成");
+                autoDownloadTrackerRef.current.track(task.id, scope);
+                const target = canvasRetrievedTaskTarget(nodesRef.current, task.id, generationTaskNodeId(task) || generationTaskNodeId(result.task));
+                if (target.status !== "current") {
+                    downloadTask(result.task, scope, "生成素材");
+                    const text = target.status === "deleted" ? "视频已取回，原节点已删除，结果保留在素材库。" : "视频已取回，原节点已变化或不可用，结果保留在素材库。";
+                    setRetrievalFeedback({ taskId: task.id, text });
+                    return;
+                }
+                const node = target.node;
+                let bindingStatus: CanvasGenerationBindingStatus | undefined;
+                await applyGenerationTaskResult(node.id, result.task, (status) => { bindingStatus = status; }, true);
+                if (!isCurrent()) return;
+                const currentNode = nodesRef.current.find((item) => item.id === node.id);
+                let text = "视频已取回，原节点已变化或未匹配，结果保留在素材库。";
+                if (bindingStatus === "deleted" || !currentNode) text = "视频已取回，原节点已删除，结果保留在素材库。";
+                else if (bindingStatus === "bound" && canvasNodeDisplaysTaskOutput(currentNode, result.task)) text = "视频已取回并放回画布，未重新生成";
+                setRetrievalFeedback({ taskId: task.id, text });
             } else {
-                message.info("原任务仍在处理中，请稍后再取回结果");
+                setRetrievalFeedback({ taskId: task.id, text: "原任务仍在处理中，请稍后再取回结果" });
             }
             void queryClient.invalidateQueries({ queryKey: ["task-details", projectId, task.id] });
         } catch (error) {
-            if (!signal.aborted) message.error(error instanceof Error ? error.message : "暂时无法取回结果，请稍后再试");
+            if (isCurrent() && !isUserScopeAbandonedError(error)) setRetrievalFeedback({ taskId: task.id, text: error instanceof Error ? error.message : "暂时无法取回结果，请稍后再试" });
         } finally {
             if (retrievalRef.current === retrieval) {
                 retrievalRef.current = null;
                 setRetrievingTaskId(null);
             }
         }
-    }, [applyGenerationTaskResult, message, nodesRef, projectId, queryClient]);
+    }, [applyGenerationTaskResult, downloadTask, nodesRef, projectId, queryClient]);
 
     const observeSubscribedGenerationTask = useCallback(
         (taskId: string, signal: AbortSignal, onUpdate?: (task: GenerationTask) => void) =>
@@ -356,7 +462,7 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
                 if (node.type === CanvasNodeType.Config && !node.metadata?.taskId && !pendingAgentContinuation) return false;
                 const aggregateBatchRoot = node.metadata?.isBatchRoot && node.metadata.batchChildIds?.length && !node.metadata.taskId;
                 if (aggregateBatchRoot && !pendingAgentContinuation) return false;
-                return pendingAgentContinuation || node.metadata?.status === NODE_STATUS_LOADING || node.metadata?.errorDetails === "页面刷新后生成已中断，请重新生成。" || Boolean((node.metadata?.taskId || node.metadata?.taskClientOperationId) && node.metadata.status !== NODE_STATUS_SUCCESS);
+                return pendingAgentContinuation || node.metadata?.status === NODE_STATUS_LOADING || node.metadata?.taskStatus === "queued" || node.metadata?.taskStatus === "running" || node.metadata?.errorDetails === "页面刷新后生成已中断，请重新生成。" || Boolean((node.metadata?.taskId || node.metadata?.taskClientOperationId) && node.metadata.status !== NODE_STATUS_SUCCESS);
             });
             const needsDiscovery = recoveryNodes.some((node) => !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId);
             let projectTasks: GenerationTask[] = [];
@@ -400,14 +506,29 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
                     if (recoveringTaskIdsRef.current.has(taskId)) return;
                     recoveringTaskIdsRef.current.add(taskId);
                     const continuationOnly = !node.metadata?.taskId && node.metadata?.agentGenerationContinuation?.taskId === taskId && !discoveredTask;
+                    if (!continuationOnly && (node.metadata?.status === NODE_STATUS_LOADING || node.metadata?.taskStatus === "queued" || node.metadata?.taskStatus === "running")) {
+                        autoDownloadTrackerRef.current.track(taskId, captureUserScope());
+                    }
                     try {
+                        let pendingDelivery = Promise.resolve();
+                        let delivered = "";
                         const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
                             if (isCurrentProject()) {
                                 observedTasks.set(task.id, task);
                                 if (!continuationOnly) bindGenerationTask(node.id, task);
                                 updateSourceSummaries();
+                                if (!continuationOnly && (task.status === "queued" || task.status === "running")) {
+                                    const outputs = task.outputs?.filter((output) => output.materializedAssetId) ?? [];
+                                    const signature = outputs.map((output) => `${output.outputIndex}:${output.materializedAssetId}`).join(",");
+                                    if (signature && signature !== delivered) {
+                                        delivered = signature;
+                                        pendingDelivery = pendingDelivery.catch(() => undefined).then(() => applyGenerationTaskResult(node.id, task));
+                                        void pendingDelivery.catch(() => undefined);
+                                    }
+                                }
                             }
                         });
+                        await pendingDelivery.catch(() => undefined);
                         if (!isCurrentProject()) return;
                         const currentNode = nodesRef.current.find((item) => item.id === node.id);
                         if (!currentNode || (!continuationOnly && !canvasTaskCanUpdateNode(currentNode, completed))) return;
@@ -438,7 +559,7 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
                                                 ...item,
                                                 metadata: {
                                                     ...item.metadata,
-                                                    status: continuationOnly ? item.metadata?.status : NODE_STATUS_ERROR,
+                                                    status: continuationOnly ? item.metadata?.status : canvasNodeHasDeliveredTaskResult(item, taskId) ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR,
                                                     ...(continuationOnly ? {} : failure),
                                                     ...(item.metadata?.agentGenerationContinuation?.status === "pending"
                                                         ? {
@@ -547,12 +668,16 @@ export function useCanvasGeneration({ projectId, projectLoaded, nodes, nodesRef,
     }, [localMode, message, nodes, projectId, projectLoaded, saveGeneratedAsset]);
 
     return {
+        autoDownloadErrors,
+        clearAutoDownloadErrors: () => setAutoDownloadErrors([]),
+        retryAutoDownload,
         applyGenerationTaskResult,
         bindGenerationTask,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,
         retrievingTaskId,
+        retrievalFeedback: retrievalFeedback && retrievalFeedback.taskId === taskDetail?.id ? retrievalFeedback.text : undefined,
         runningNodeId,
         setRunningNodeId,
         setTaskDetail,

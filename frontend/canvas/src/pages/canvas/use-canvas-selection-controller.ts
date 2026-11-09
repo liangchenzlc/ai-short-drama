@@ -21,7 +21,8 @@ type UseCanvasSelectionControllerOptions = {
     onCanvasSelectionStart: () => void;
     onNodeInteractionStart: (selectionModifier: boolean) => void;
     onNodeBringToFront?: (nodeId: string) => void;
-    onNodeClick: (node: CanvasNodeData) => void;
+    onNodeClick: (node: CanvasNodeData, event?: { altKey: boolean }) => void;
+    onAltDragDuplicate?: (nodeIds: string[], delta: Position) => void;
     onNodeDragEnd?: (nodeId: string) => void;
     onBatchConnectionTarget?: (event: ReactMouseEvent | ReactPointerEvent, nodeId: string) => boolean;
     onLinkedFolderDrop?: (folder: CanvasNodeData, nodes: CanvasNodeData[]) => void;
@@ -32,6 +33,8 @@ type UseCanvasSelectionControllerOptions = {
 type DragState = {
     isDraggingNode: boolean;
     hasMoved: boolean;
+    altDuplicate: boolean;
+    lockedAltClick: boolean;
     openPanelOnClick: boolean;
     startX: number;
     startY: number;
@@ -48,6 +51,8 @@ type SelectionGestureState =
 const EMPTY_DRAG_STATE: DragState = {
     isDraggingNode: false,
     hasMoved: false,
+    altDuplicate: false,
+    lockedAltClick: false,
     openPanelOnClick: true,
     startX: 0,
     startY: 0,
@@ -79,6 +84,7 @@ export function useCanvasSelectionController({
     onNodeInteractionStart,
     onNodeBringToFront,
     onNodeClick,
+    onAltDragDuplicate,
     onNodeDragEnd,
     onBatchConnectionTarget,
     onLinkedFolderDrop,
@@ -165,8 +171,11 @@ export function useCanvasSelectionController({
         onNodeBringToFront?.(nodeId);
         setSelectedConnectionId(null);
         const currentNodes = nodesRef.current;
+        const clickedNode = currentNodes.find((node) => node.id === nodeId);
         const nextSelected = new Set(selectedNodeIdsRef.current);
-        const isSubtractClick = event.altKey;
+        const isAltOnly = event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey;
+        const isAltDuplicate = isAltOnly && !clickedNode?.metadata?.locked;
+        const isSubtractClick = event.altKey && !isAltOnly;
         const isMultiSelectClick = !isSubtractClick && (event.shiftKey || event.metaKey || event.ctrlKey);
         const isSelectionModifier = isSubtractClick || isMultiSelectClick;
         onNodeInteractionStart(isSelectionModifier);
@@ -187,10 +196,13 @@ export function useCanvasSelectionController({
             return;
         }
 
-        const clickedNode = currentNodes.find((node) => node.id === nodeId);
         if (clickedNode?.metadata?.locked) {
-            dragRef.current = { ...EMPTY_DRAG_STATE };
-            onNodeClick(clickedNode);
+            if (isAltOnly) {
+                dragRef.current = { ...EMPTY_DRAG_STATE, isDraggingNode: true, lockedAltClick: true, startX: event.clientX, startY: event.clientY, draggedNodeIds: [nodeId] };
+            } else {
+                dragRef.current = { ...EMPTY_DRAG_STATE };
+                onNodeClick(clickedNode, { altKey: event.altKey });
+            }
             return;
         }
 
@@ -210,7 +222,7 @@ export function useCanvasSelectionController({
         draggedNodesRef.current = currentNodes.filter((node) => dragIds.has(node.id) && !node.metadata?.locked);
         const draggedRenderNodeIds = initialSelectedNodes.map((item) => item.id);
         const draggedRenderNodeIdSet = new Set(draggedRenderNodeIds);
-        dragRef.current = { isDraggingNode: true, hasMoved: false, openPanelOnClick: !isMultiSelectClick, startX: event.clientX, startY: event.clientY, draggedNodeIds, draggedRenderNodeIds, draggedRenderNodeIdSet, initialSelectedNodes };
+        dragRef.current = { isDraggingNode: true, hasMoved: false, altDuplicate: isAltDuplicate, lockedAltClick: false, openPanelOnClick: !isMultiSelectClick, startX: event.clientX, startY: event.clientY, draggedNodeIds, draggedRenderNodeIds, draggedRenderNodeIdSet, initialSelectedNodes };
         historyPausedRef.current = true;
         nodeDraggingRef.current = true;
         pendingNodeDragRef.current = { x: 0, y: 0 };
@@ -229,8 +241,17 @@ export function useCanvasSelectionController({
             dragFrameRef.current = null;
         }
         if (!dragRef.current.isDraggingNode) return;
+        if (dragRef.current.lockedAltClick) {
+            const { startX, startY, hasMoved, draggedNodeIds } = dragRef.current;
+            dragRef.current = { ...EMPTY_DRAG_STATE };
+            if (clientX == null || clientY == null || hasMoved || Math.abs(clientX - startX) > 3 || Math.abs(clientY - startY) > 3) return;
+            const clickedNode = nodesRef.current.find((node) => node.id === draggedNodeIds[0]);
+            if (clickedNode) onNodeClick(clickedNode, { altKey: true });
+            return;
+        }
         const shouldOpenPanelOnClick = dragRef.current.openPanelOnClick;
         const wasClick = shouldOpenPanelOnClick && !dragRef.current.hasMoved && dragRef.current.draggedNodeIds.length === 1;
+        const wasAltClick = dragRef.current.altDuplicate;
         const clickedNodeId = dragRef.current.draggedNodeIds[0];
         const currentViewport = viewportRef.current;
         const rawOffset = { x: clientX == null ? 0 : (clientX - dragRef.current.startX) / currentViewport.k, y: clientY == null ? 0 : (clientY - dragRef.current.startY) / currentViewport.k };
@@ -248,7 +269,9 @@ export function useCanvasSelectionController({
         setIsNodeDragging(false);
         setDragPreview(null);
         setAlignmentGuides({});
-        if (dragRef.current.hasMoved) {
+        if (dragRef.current.hasMoved && dragRef.current.altDuplicate && clientX != null && clientY != null) {
+            onAltDragDuplicate?.(dragRef.current.draggedNodeIds, { x: dx, y: dy });
+        } else if (dragRef.current.hasMoved) {
             const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
             const positioned = clientX == null || clientY == null ? nodesRef.current : nodesRef.current.map((node) => {
                 const initial = initialById.get(node.id);
@@ -268,12 +291,16 @@ export function useCanvasSelectionController({
         dragRef.current = { ...EMPTY_DRAG_STATE };
         if (wasClick && clickedNodeId) {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
-            if (clickedNode) onNodeClick(clickedNode);
+            if (clickedNode) onNodeClick(clickedNode, { altKey: wasAltClick });
         }
-    }, [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, setNodes, snapToGrid, viewportRef]);
+    }, [historyPausedRef, nodesRef, onAltDragDuplicate, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, setNodes, snapToGrid, viewportRef]);
 
     const handleNodeDragMove = useCallback((event: MouseEvent | PointerEvent) => {
         if (!dragRef.current.isDraggingNode) return;
+        if (dragRef.current.lockedAltClick) {
+            if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.hasMoved = true;
+            return;
+        }
         const currentViewport = viewportRef.current;
         pendingNodeDragRef.current = { x: (event.clientX - dragRef.current.startX) / currentViewport.k, y: (event.clientY - dragRef.current.startY) / currentViewport.k };
         if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.hasMoved = true;

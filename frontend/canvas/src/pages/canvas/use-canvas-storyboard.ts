@@ -150,7 +150,8 @@ export function useCanvasStoryboard({
         try {
             storyboardContext = resolveStoryboardGenerationContext(nodesRef.current);
         } catch (error) {
-            message.warning(error instanceof Error ? error.message : "分镜上下文不完整");
+            const errorDetails = error instanceof Error ? error.message : "分镜上下文不完整";
+            setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node));
             return;
         }
         const shotDuration = scriptNode.metadata?.storyboardShotDuration || "auto";

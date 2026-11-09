@@ -250,7 +250,7 @@ def test_declarative_create_poll_archive_first_video_bind_and_author_boundaries(
     assert actions == ["submit", "poll", "save"]
     completed = client.get(f"{TASKS}/{task['id']}").json()
     assert completed["status"] == "succeeded" and completed["resultState"] == "READY"
-    media = json.loads(completed["resultJson"])["video"]
+    media = json.loads(completed["resultJson"])["videos"][0]
     assert client.get(media["url"]).content == runtime.media
     assert media["storageKey"].startswith("resource:")
     assert (media["width"], media["height"], media["durationMs"]) == (160, 90, 1000)

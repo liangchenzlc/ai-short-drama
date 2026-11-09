@@ -7,7 +7,6 @@ import { canvasAssetHandoffIds, consumeCanvasAssetHandoff } from "@/lib/canvas/c
 import { isUserScopeAbandonedError } from "@/lib/user-scope-guard";
 import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { loadAssetsForUse } from "@/services/local-workspace-sync";
-import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { persistCanvasDocument } from "@/services/local-workspace-repository";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
@@ -29,7 +28,7 @@ type UseCanvasResourceHandoffOptions = {
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     getCanvasCenter: () => Position;
     createHandoffNodes: (payloads: InsertAssetPayload[], origin: Position) => Promise<CanvasNodeData[]>;
-    applyGenerationTaskResult: (nodeId: string, task: GenerationTask) => Promise<void>;
+    applyGenerationTaskResult: (nodeId: string, task: GenerationTask, onBindingStatus?: undefined, verifyExisting?: boolean, explicitRecovery?: boolean) => Promise<void>;
 };
 
 export function useCanvasResourceHandoff({
@@ -222,18 +221,14 @@ export function useCanvasResourceHandoff({
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId || !node.metadata?.resourceReloadAvailable) return;
-            if (isLocalWorkspaceMode() || import.meta.env.VITE_CANVAS_LOCAL_MODE !== "false") {
-                message.info("本地工作区不会从云端重新加载任务资源，请直接在画布中重新生成");
-                return;
-            }
             const owner = lifetime.capture(projectId);
             const targetNodeId = node.id;
             setNodes((current) => current.map((item) => (item.id === targetNodeId ? { ...item, metadata: { ...item.metadata, status: "loading", taskStage: "正在重新加载资源", errorDetails: undefined } } : item)));
             try {
                 const task = await queryGenerationTask(taskId);
                 if (!lifetime.matches(owner, projectIdRef.current)) return;
-                if (task.status !== "succeeded") throw new Error("原生成任务尚未成功，无法重新加载资源");
-                await applyGenerationTaskResult(targetNodeId, task);
+                if (node.metadata.emotionEdit ? !task.outputs?.some((output) => output.mediaType === "image" && output.materializedAssetId) : task.status !== "succeeded") throw new Error("原任务尚无可重新加载的结果");
+                await applyGenerationTaskResult(targetNodeId, task, undefined, false, true);
             } catch (error) {
                 if (!lifetime.matches(owner, projectIdRef.current)) return;
                 setNodes((current) =>
@@ -241,7 +236,7 @@ export function useCanvasResourceHandoff({
                 );
             }
         },
-        [applyGenerationTaskResult, lifetime, message, projectId, setNodes],
+        [applyGenerationTaskResult, lifetime, projectId, setNodes],
     );
 
     return {

@@ -597,7 +597,7 @@ def test_protocol_create_poll_download_archive_bind_and_private_scope(video_runt
     assert response.status_code == 200, response.text
     completed = response.json()
     assert completed["status"] == "succeeded" and completed["resultState"] == "READY"
-    media = json.loads(completed["resultJson"])["video"]
+    media = json.loads(completed["resultJson"])["videos"][0]
     assert (media["width"], media["height"], media["durationMs"]) == (160, 90, 1000)
     assert media["bytes"] == len(runtime.media) and media["mimeType"] == "video/mp4"
     assert client.get(media["url"]).content == runtime.media

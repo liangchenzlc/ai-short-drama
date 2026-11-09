@@ -77,12 +77,16 @@ export function useCanvasGenerationOrchestration({
     const { lifetime } = useCanvasOwnerLifetime(projectId);
 
     const {
+        autoDownloadErrors,
+        clearAutoDownloadErrors,
+        retryAutoDownload,
         applyGenerationTaskResult,
         bindGenerationTask,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,
         retrievingTaskId,
+        retrievalFeedback,
         runningNodeId,
         setRunningNodeId,
         setTaskDetail,
@@ -304,12 +308,16 @@ export function useCanvasGenerationOrchestration({
     );
 
     return {
+        autoDownloadErrors,
+        clearAutoDownloadErrors,
+        retryAutoDownload,
         applyGenerationTaskResult,
         bindGenerationTask,
         finishGenerationRequest,
         openNodeTaskDetails,
         retrieveTaskResult,
         retrievingTaskId,
+        retrievalFeedback,
         runningNodeId,
         setRunningNodeId,
         setTaskDetail,
