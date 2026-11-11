@@ -165,7 +165,7 @@ def test_creation_replay_filters_and_stale_patch_preserve_data(documents_http):
         {"profile": None},
         {"archived": None},
         {"rename_mode": "keep_text"},
-        {"name": "新信", "rename_mode": "replace_script_mentions"},
+        {"name": "新信", "rename_mode": "unknown"},
     ]:
         rejected = client.patch(detail_path, json={"row_version": "2"} | change)
         assert rejected.status_code == 422, rejected.text[:500]
@@ -264,3 +264,34 @@ def test_subject_usage_rename_and_workspace_access_rules(documents_http):
     assert client.get(wrong_workspace + "/usage").status_code == 404
     client.cookies.clear()
     assert client.get(path).status_code == 401
+
+
+def test_explicit_subject_rename_replaces_script_and_exposes_atomic_revisions(documents_http):
+    client, project, _factory = documents_http
+    root = workspace_path(project)
+    created = client.post(
+        root + "/episodes",
+        headers={"Idempotency-Key": "rename-episode"},
+        json={"episodes_version": "1", "script": "林晚到来，林晚回头。", "outline": "林晚的大纲"},
+    )
+    assert created.status_code == 201, created.text
+    episode = created.json()["episode"]
+    subject = client.post(
+        root + "/subjects",
+        headers={"Idempotency-Key": "rename-subject"},
+        json={"kind": "character", "name": "林晚"},
+    ).json()
+    renamed = client.patch(
+        root + "/subjects/" + subject["id"],
+        json={"row_version": "1", "name": "林晓", "rename_mode": "replace_script_mentions"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["row_version"] == "2"
+    after = client.get(root + "/episodes/" + episode["id"]).json()
+    assert after["script"] == "林晓到来，林晓回头。" and after["outline"] == "林晚的大纲"
+    assert after["row_version"] == "2"
+    revisions = client.get(root + "/episodes/" + episode["id"] + "/script-revisions").json()[
+        "items"
+    ]
+    assert len(revisions) == 1 and revisions[0]["source"] == "rename"
+    assert revisions[0]["before_version"] == "1" and revisions[0]["after_version"] == "2"

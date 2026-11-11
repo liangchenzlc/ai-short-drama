@@ -81,7 +81,7 @@ class SubjectPatch(InputModel):
     description: WritingText | None = None
     profile: SubjectProfile | None = None
     archived: bool | None = None
-    rename_mode: Literal["keep_text"] = "keep_text"
+    rename_mode: Literal["keep_text", "replace_script_mentions"] = "keep_text"
 
     @field_validator("name", "summary", "description", "profile", "archived")
     @classmethod

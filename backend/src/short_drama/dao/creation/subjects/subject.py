@@ -48,17 +48,28 @@ class SubjectDAO(BaseDAO):
         )
 
     def script_match_episode_count(self, workspace_id, name):
+        return self.session.scalar(
+            select(func.count(Episode.id)).where(*self._script_match(workspace_id, name))
+        )
+
+    def script_matches(self, workspace_id, name):
+        return self.session.scalars(
+            select(Episode)
+            .where(*self._script_match(workspace_id, name))
+            .order_by(Episode.position, Episode.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+
+    @staticmethod
+    def _script_match(workspace_id, name):
         # INSTR has no wildcard syntax; binary operands preserve JS includes semantics
         # under MySQL's otherwise case/accent-insensitive default text collation.
-        return self.session.scalar(
-            select(func.count(Episode.id)).where(
-                Episode.workspace_id == workspace_id,
-                Episode.deleted_at.is_(None),
-                func.instr(
-                    cast(Episode.script, LargeBinary), cast(name.encode("utf-8"), LargeBinary)
-                )
-                > 0,
-            )
+        return (
+            Episode.workspace_id == workspace_id,
+            Episode.deleted_at.is_(None),
+            func.instr(cast(Episode.script, LargeBinary), cast(name.encode("utf-8"), LargeBinary))
+            > 0,
         )
 
     def creation(self, key):

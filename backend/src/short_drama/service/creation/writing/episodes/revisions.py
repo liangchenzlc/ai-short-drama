@@ -27,6 +27,21 @@ class EpisodeRevisionService:
             }
         )
 
+    def append_rename_locked(self, episode, *, old_name, new_name):
+        """Snapshot in SQL before the caller updates the locked episode's script."""
+        return self.dao.create_replacement(
+            {
+                "episode_id": episode.id,
+                "before_version": episode.row_version,
+                "after_version": episode.row_version + 1,
+                "source": "rename",
+                "created_at": utcnow(),
+                "created_by": getattr(self.session.info.get("actor"), "user_id", None),
+            },
+            old_name=old_name,
+            new_name=new_name,
+        )
+
     def read_locked(self, episode_id, *, offset=0, limit=20, revision_id=None):
         """Caller has resolved the visible episode in the same read transaction."""
         if revision_id is not None:

@@ -14883,9 +14883,44 @@
         "backend/tests/support/integration/identity.py",
         "backend/tests/support/workbench_fixtures.py"
       ]
+    },
+    {
+      "path": "backend/tests/unit/standard/writing/test_subject_rename.py",
+      "features": ["standard.writing"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/writing/test_workspace_settings.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/writing/test_subject_rename.py",
+      "features": ["standard.writing"],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
     }
   ],
   "auxiliary": [
+    {
+      "path": "backend/scripts/measure_workbench.py",
+      "features": ["standard.writing"],
+      "kind": "helper",
+      "status": "active"
+    },
     {
       "path": "frontend/e2e/creation/fixtures/workbenchPreviewAssetRail.tsx",
       "features": [

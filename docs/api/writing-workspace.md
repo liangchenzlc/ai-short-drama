@@ -81,7 +81,7 @@ summary 默认空串，最多 **65,535 UTF-8 字节**，与 TEXT 物理容量一
 
 archived true／false 由服务端映射归档时间，客户端不能提交时间。归档无需先读取 usage，同一当前工作台中的归档主体仍可修改资料、改名和恢复；没有 DELETE 或永久删除接口。整个工作台归档后可读，内容写入返回 409 workspace_archived；嵌套主体不属于该工作台、无权项目或已丢弃工作台返回 404。
 
-主体 row_version 从 "1" 开始，仅实际变化时递增并更新审计，无变化保存保持版本，旧令牌返回 409 entity_version_conflict。rename_mode 只能与 name 一起提交，当前支持 keep_text（默认）；改名不改分集正文、大纲、来源材料或正文修订。显式 replace_script_mentions 将随正文替换任务接入，目前返回 422。同键同请求重放返回创建主体的当前资料，同键异参或跨工作台复用键返回 409 idempotency_conflict。
+主体 row_version 从 "1" 开始，仅实际变化时递增并更新审计，无变化保存保持版本，旧令牌返回 409 entity_version_conflict。rename_mode 只能与 name 一起提交，支持 keep_text（默认）和 replace_script_mentions。默认改名保留正文；显式替换仅对当前工作台未删除分集的 script 按旧名称作大小写、重音敏感的字面替换，每个命中集推进 row_version 并保存 source=rename 的正文前后修订。大纲、故事、载入原文和其他工作台不变；同名无变化不产生修订。主体资料、所有命中正文与修订在一个项目锁事务中提交，重名、过期版本、任一替换后正文超过 1 MiB UTF-8（422 validation_error）或任一写入失败均整次回滚。同键同请求重放返回创建主体的当前资料，同键异参或跨工作台复用键返回 409 idempotency_conflict。
 
 usage 按当前名称对同工作台未删除分集正文做大小写、重音敏感的字面子串匹配；`%`、`_`、反斜杠无通配含义，同集重复出现只计 1 集。名称规范化只用于唯一性，不影响匹配；列表不扫描分集正文，统计不把正文全文载入应用层。bound_asset_count 暂为 0，后续资产绑定接入后统计实际未删除绑定资产，不按旧资产名称猜测关联。
 

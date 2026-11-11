@@ -1,6 +1,7 @@
 """Ownership parent resolution shared by scoped reads and immutable-write guards."""
 
 from sqlalchemy import inspect, select
+from sqlalchemy.orm import load_only
 
 from short_drama.core.exceptions import NotFound
 from short_drama.domain import AGENT_PRIVATE_TABLES, Base
@@ -147,7 +148,10 @@ def scope_of(session, entity):
                 None,
             )
             if obj is None:
-                obj = session.scalar(select(model).where(model.id == value))
+                statement = select(model).where(model.id == value)
+                if parent == "episodes":
+                    statement = statement.options(load_only(model.id, model.workspace_id))
+                obj = session.scalar(statement)
             if obj is None:
                 raise NotFound("Referenced resource does not exist")
             return scope_of(session, obj)
@@ -158,7 +162,10 @@ def _agent_parent(session, name, identifier):
     model = next(m.class_ for m in Base.registry.mappers if m.local_table.name == name)
     entity = next((x for x in session.new if isinstance(x, model) and x.id == identifier), None)
     if entity is None:
-        entity = session.scalar(select(model).where(model.id == identifier))
+        statement = select(model).where(model.id == identifier)
+        if name == "episodes":
+            statement = statement.options(load_only(model.id, model.workspace_id))
+        entity = session.scalar(statement)
     if entity is None:
         raise NotFound("Agent parent does not exist")
     return entity
