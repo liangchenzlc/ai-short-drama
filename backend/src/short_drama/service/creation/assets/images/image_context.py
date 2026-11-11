@@ -2,17 +2,26 @@ import hashlib
 import json
 
 
+def subject_content(subject) -> dict | None:
+    if subject is None:
+        return None
+    return {
+        "id": str(subject.id),
+        "kind": subject.kind,
+        "name": subject.name,
+        "summary": subject.summary,
+        "description": subject.description,
+        "profile": dict(subject.profile),
+    }
+
+
 def asset_image_content(asset) -> dict:
-    fields = ("kind", "name", "description", "prompt", "label", "tags", "scene_time")
-    result = {field: getattr(asset, field) for field in fields}
-    result["tags"] = sorted(set(result["tags"] or []))
-    profile = getattr(asset, "profile", None) or {}
-    if profile:
-        result["profile"] = dict(profile)
-    references = getattr(asset, "reference_media_ids", None) or []
-    if references:
-        result["reference_media_ids"] = list(map(str, references))
-    return result
+    return {
+        "kind": asset.kind,
+        "name": asset.name,
+        "subject_id": str(asset.subject_id) if asset.subject_id is not None else None,
+        "subject": subject_content(asset.subject),
+    }
 
 
 def asset_image_content_hash(content: dict) -> str:

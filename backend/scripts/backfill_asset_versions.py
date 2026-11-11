@@ -113,7 +113,6 @@ def backfill(session: Session, *, apply: bool = False) -> dict:
                     "source_created_by": str(asset.created_by) if asset.created_by else None,
                     "source_created_at": asset.created_at.isoformat() if asset.created_at else None,
                     "source_updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
-                    "state": asset.state,
                 },
             )
             validate_snapshot(snapshot)

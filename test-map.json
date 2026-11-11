@@ -1965,8 +1965,6 @@
         "backend/src/short_drama/schemas/creation/assembly/editing/__init__.py",
         "backend/src/short_drama/schemas/creation/assembly/editing/editor.py",
         "backend/src/short_drama/schemas/creation/assets/__init__.py",
-        "backend/src/short_drama/schemas/creation/assets/extraction/__init__.py",
-        "backend/src/short_drama/schemas/creation/assets/extraction/extraction.py",
         "backend/src/short_drama/schemas/creation/assets/images/__init__.py",
         "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/schemas/creation/assets/management/__init__.py",
@@ -2189,8 +2187,6 @@
         "backend/src/short_drama/service/creation/assembly/rendering/output.py",
         "backend/src/short_drama/service/creation/assembly/rendering/renderer.py",
         "backend/src/short_drama/service/creation/assets/__init__.py",
-        "backend/src/short_drama/service/creation/assets/extraction/__init__.py",
-        "backend/src/short_drama/service/creation/assets/extraction/extraction.py",
         "backend/src/short_drama/service/creation/assets/images/__init__.py",
         "backend/src/short_drama/service/creation/assets/images/image.py",
         "backend/src/short_drama/service/creation/assets/images/image_context.py",
@@ -2967,14 +2963,12 @@
         "backend/src/short_drama/domain/creation/assets/management/version.py",
         "backend/src/short_drama/domain/creation/storyboard/references/asset.py",
         "backend/src/short_drama/schemas/creation/assets/**",
-        "backend/src/short_drama/schemas/creation/assets/extraction/extraction.py",
         "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/schemas/creation/assets/management/assets.py",
         "backend/src/short_drama/schemas/creation/assets/management/library.py",
         "backend/src/short_drama/schemas/creation/assets/management/version.py",
         "backend/src/short_drama/schemas/creation/storyboard/references/asset.py",
         "backend/src/short_drama/service/creation/assets/**",
-        "backend/src/short_drama/service/creation/assets/extraction/extraction.py",
         "backend/src/short_drama/service/creation/assets/images/image.py",
         "backend/src/short_drama/service/creation/assets/images/image_context.py",
         "backend/src/short_drama/service/creation/assets/management/assets.py",
@@ -9707,7 +9701,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_asset_library.py"
     },
@@ -11711,8 +11706,7 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/generation_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_asset_extraction.py"
     },
@@ -11727,7 +11721,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_asset_image_generation.py"
     },
@@ -11757,7 +11752,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_asset_library.py"
     },
@@ -11772,7 +11768,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_asset_versions.py"
     },
@@ -16694,7 +16691,8 @@
       "path": "backend/tests/support/workbench_fixtures.py",
       "features": [
         "standard.projects",
-        "standard.writing"
+        "standard.writing",
+        "standard.assets"
       ],
       "kind": "fixture",
       "status": "active"
@@ -18314,6 +18312,48 @@
         "standard.assistant"
       ],
       "reason": "配置模块按统一导航、options目录和账号设置迁移；删除旧配置入口及用户媒体配额。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/creation/assets/extraction/__init__.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired asset extraction capability; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/schemas/creation/assets/extraction/extraction.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired asset extraction capability; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/assets/extraction/__init__.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired asset extraction capability; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/assets/extraction/extraction.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired asset extraction capability; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/service/asset_extraction_service.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired extraction implementation; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/schemas/asset_extraction.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Retired extraction implementation; original generation records remain readable."
     }
   ]
 }

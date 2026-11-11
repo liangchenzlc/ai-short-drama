@@ -16,6 +16,13 @@ def _value(asset: Mapping[str, Any] | object, name: str, default=None):
     return getattr(asset, name, default)
 
 
+def _subject(asset):
+    from short_drama.service.creation.assets.images.image_context import subject_content
+
+    subject = _value(asset, "subject")
+    return dict(subject) if isinstance(subject, Mapping) else subject_content(subject)
+
+
 def normalize_shot_context(
     *,
     shot_id: int,
@@ -38,13 +45,12 @@ def normalize_shot_context(
                 "id": str(identifier),
                 "kind": _value(asset, "kind"),
                 "name": _value(asset, "name"),
-                "label": _value(asset, "label", "") or "",
-                "description": _value(asset, "description", "") or "",
-                "prompt": _value(asset, "prompt", "") or "",
-                "tags": sorted(_value(asset, "tags", []) or []),
-                "scene_time": _value(asset, "scene_time", "") or "",
-                **({"profile": dict(_value(asset, "profile"))} if _value(asset, "profile") else {}),
-                "state": _value(asset, "state", "unconfirmed") or "unconfirmed",
+                "subject_id": (
+                    str(_value(asset, "subject_id"))
+                    if _value(asset, "subject_id") is not None
+                    else None
+                ),
+                "subject": _subject(asset),
                 "media_id": str(parse_identifier(media_id)) if media_id is not None else None,
             }
         )

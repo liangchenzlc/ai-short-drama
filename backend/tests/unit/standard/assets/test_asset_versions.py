@@ -52,15 +52,15 @@ def session():
     with generation_session() as baseline:
         with session_factory(baseline.get_bind())() as value:
             value.info.update(baseline.info)
-            value.info["test_project_id"] = int(
-                ProjectService(value).create({"name": "Version history"}).id
-            )
+            project = ProjectService(value).create_project({"name": "Version history"})
+            value.info["test_project_id"] = project.id
+            value.info["test_workspace_id"] = project.active_workspace_id
             yield value
 
 
 def character(session, **changes):
     return AssetService(session).create(
-        {"kind": "character", "name": "Hero", "description": "lead", **changes},
+        {"kind": "character", "name": "Hero", **changes},
         project_id=session.info["test_project_id"],
     )
 
@@ -100,62 +100,66 @@ def test_create_and_noop_replay_do_not_fabricate_history(session):
     item = character(session)
     first = versions(session, item.id)
     assert len(first) == 1 and first[0].version == first[0].source_row_version == 1
-    assert first[0].snapshot_json["definition"] == {"description": "lead", "prompt": ""}
+    assert first[0].snapshot_json["definition"] == {"prompt": ""}
     AssetService(session).get(item.id)
-    AssetService(session).update(item.id, {"row_version": "1", "description": "lead"})
+    AssetService(session).update(item.id, {"row_version": "1", "name": "Hero"})
     assert [row.id for row in versions(session, item.id)] == [first[0].id]
 
 
-def test_character_profile_is_saved_in_new_immutable_versions(session):
-    item = character(session, profile={"role": "主角", "appearance": "黑色短发"})
-    assert item.profile == {"role": "主角", "appearance": "黑色短发"}
-    first = versions(session, item.id)[0]
-    old_snapshot = copy.deepcopy(first.snapshot_json)
-    old_hash = first.content_hash
+def test_subject_changes_keep_history_until_asset_own_content_changes(session):
+    from short_drama.service.creation.subjects.subject import SubjectService
+    from tests.support.workbench_fixtures import new_subject
 
-    updated = AssetService(session).update(
-        item.id,
-        {"row_version": "1", "profile": {"role": "主角", "appearance": "白发"}},
+    p = SimpleNamespace(
+        id=session.info["test_project_id"], active_workspace_id=session.info["test_workspace_id"]
     )
-    assert updated.profile["appearance"] == "白发"
-    history = versions(session, item.id)
-    assert len(history) == 2
-    assert history[0].snapshot_json == old_snapshot
-    assert history[0].content_hash == old_hash
-    assert history[1].content_hash != old_hash
+    subject = new_subject(session, p, kind="character", name="Person", description="black hair")
+    item = character(session, subject_id=subject.id)
+    first = versions(session, item.id)[0]
+    old_snapshot, old_hash = copy.deepcopy(first.snapshot_json), first.content_hash
+    SubjectService(session).patch(
+        p.id, p.active_workspace_id, subject.id, {"row_version": 1, "description": "white hair"}
+    )
     with session.begin():
-        asset = session.get(Asset, int(item.id))
-        current = AssetVersionService(session).current_snapshot_locked(asset)
-        previous = AssetVersionService(session).snapshot_locked(asset, first.id)
-    assert current["asset"]["profile"]["appearance"] == "白发"
-    assert previous == old_snapshot
+        asset = session.get(Asset, item.id)
+        assert AssetVersionService(session).current_snapshot_locked(asset) == old_snapshot
+        asset.row_version += 1
+        session.flush()
+        AssetVersionService(session).append_locked(asset)
+    assert len(versions(session, item.id)) == 1
+    AssetService(session).update(item.id, {"row_version": 2, "name": "New costume"})
+    history = versions(session, item.id)
+    assert history[0].snapshot_json == old_snapshot and history[0].content_hash == old_hash
+    assert history[1].snapshot_json["subject"]["description"] == "white hair"
+    assert history[1].content_hash != old_hash
 
 
-def test_asset_profile_fields_follow_its_kind(session):
-    from pydantic import ValidationError
+def test_bound_subject_kind_is_validated_before_internal_edit(session):
+    from short_drama.service.creation.subjects.subject import SubjectService
 
-    with pytest.raises(ValidationError):
-        AssetService(session).create(
-            {"kind": "scene", "name": "Cafe", "profile": {"time": "evening"}},
-            project_id=session.info["test_project_id"],
-        )
+    subject, _ = SubjectService(session).create(
+        session.info["test_project_id"],
+        session.info["test_workspace_id"],
+        {"kind": "scene", "name": "Cafe"},
+        idempotency_key="scene-subject",
+    )
     item = character(session)
-    with pytest.raises(WorkflowError):
-        AssetService(session).update(item.id, {"row_version": "1", "profile": {"material": "wood"}})
+    with pytest.raises(WorkflowError) as error:
+        AssetService(session).update(item.id, {"row_version": 1, "subject_id": subject.id})
+    assert error.value.code == "subject_kind_mismatch"
 
 
-def test_reverting_content_is_new_version_and_state_only_is_not(session):
+def test_reverting_own_content_is_new_version_and_row_version_only_is_not(session):
     image = media(session)
     item = character(session, media_id=str(image.id))
-    AssetService(session).update(item.id, {"row_version": "1", "description": "changed"})
-    AssetService(session).update(item.id, {"row_version": "2", "description": "lead"})
+    AssetService(session).update(item.id, {"row_version": "1", "name": "Changed"})
+    AssetService(session).update(item.id, {"row_version": "2", "name": "Hero"})
     history = versions(session, item.id)
     assert [row.version for row in history] == [1, 2, 3]
     assert history[0].content_hash == history[2].content_hash
     assert history[0].id != history[2].id
     with session.begin():
         asset = session.get(Asset, int(item.id))
-        asset.state = "confirmed"
         asset.row_version += 1
         session.flush()
         AssetVersionService(session).append_locked(asset)
@@ -174,13 +178,15 @@ def test_noncharacter_paths_never_create_version(session):
 
 
 def test_hash_preserves_array_order_origin_and_extensions_excludes_audit(session):
-    item = character(session, tags=["a", "b"])
+    item = character(session)
     snapshot = versions(session, item.id)[0].snapshot_json
     modified = copy.deepcopy(snapshot)
     modified["source_audit"] = {"different_author": "3", "state": "confirmed"}
     assert snapshot_content_hash(modified) == snapshot_content_hash(snapshot)
-    modified["asset"]["tags"].reverse()
-    assert snapshot_content_hash(modified) != snapshot_content_hash(snapshot)
+    modified["definition"]["parts"] = ["a", "b"]
+    reversed_parts = copy.deepcopy(modified)
+    reversed_parts["definition"]["parts"].reverse()
+    assert snapshot_content_hash(modified) != snapshot_content_hash(reversed_parts)
     modified = copy.deepcopy(snapshot)
     modified["definition_origin"] = "structured"
     assert snapshot_content_hash(modified) != snapshot_content_hash(snapshot)
@@ -355,6 +361,7 @@ def test_readonly_current_version_refuses_unversioned_legacy_without_writing(ses
         legacy = Asset(
             id=next_id(),
             project_id=session.info["test_project_id"],
+            workspace_id=session.info["test_workspace_id"],
             position=1,
             kind="character",
             name="Legacy",
@@ -422,6 +429,7 @@ def test_current_backfill_is_explicit_reentrant_and_does_not_invent_old_versions
                     kind="character",
                     name=f"Legacy {ordinal}",
                     project_id=session.info["test_project_id"],
+                    workspace_id=session.info["test_workspace_id"],
                     position=ordinal + 1,
                     row_version=10,
                     created_at=utcnow(),
@@ -458,6 +466,7 @@ def test_backfill_missing_media_is_reported_without_pointer_or_false_history(ses
             kind="character",
             name="Missing reference",
             project_id=session.info["test_project_id"],
+            workspace_id=session.info["test_workspace_id"],
             position=1,
             reference_media_ids=["999"],
             created_at=utcnow(),
@@ -481,7 +490,7 @@ def test_media_import_freezes_publication_time_and_preserves_metadata(session, p
     with session.begin():
         source.published_at = published_at
         source.byte_size, source.checksum_sha256 = 4, "b" * 64
-    project = ProjectService(session).create({"name": "Target"})
+    project = ProjectService(session).create_project({"name": "Target"})
     session.info["actor"] = SessionActorContext(
         user_id=1,
         username="legacy_fixture",

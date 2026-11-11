@@ -42,56 +42,80 @@ def _version(value):
         ) from None
 
 
-def _list(service, kind, parent_id, project_id, asset_kind, q, offset, limit):
-    return service.list(
-        kind, parent_id, project_id, asset_kind=asset_kind, q=q.strip(), offset=offset, limit=limit
-    )
-
-
-@router.get("/projects/{project_id}/assets", response_model=PageResponse[LibraryAssetRead])
+@router.get(
+    "/projects/{project_id}/workspaces/{workspace_id}/assets",
+    response_model=PageResponse[LibraryAssetRead],
+)
 def list_project_assets(
     project_id: ScopedId,
+    workspace_id: ScopedId,
     service: Libraries,
     kind: Annotated[Literal["character", "scene", "prop"] | None, Query()] = None,
+    subject_id: Annotated[Identifier | None, Query()] = None,
     q: Annotated[str, Query(max_length=120)] = "",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
-    return _list(service, "project", project_id, project_id, kind, q, offset, limit)
+    return service.list(
+        project_id,
+        workspace_id,
+        asset_kind=kind,
+        subject_id=subject_id,
+        q=q.strip(),
+        offset=offset,
+        limit=limit,
+    )
 
 
-@router.post("/projects/{project_id}/assets", response_model=LibraryAssetRead)
+@router.post(
+    "/projects/{project_id}/workspaces/{workspace_id}/assets", response_model=LibraryAssetRead
+)
 def create_project_asset(
     project_id: ScopedId,
+    workspace_id: ScopedId,
     payload: AssetLibraryCreate,
     key: CreationKey,
     response: Response,
     service: Libraries,
 ):
-    result, created = service.create("project", project_id, project_id, payload, key)
+    result, created = service.create(project_id, workspace_id, payload, idempotency_key=key)
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return result
 
 
-@router.delete("/projects/{project_id}/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
-def unlink_project_asset(
+@router.delete(
+    "/projects/{project_id}/workspaces/{workspace_id}/assets/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_project_asset(
     project_id: ScopedId,
+    workspace_id: ScopedId,
     asset_id: AssetId,
     service: Libraries,
     if_match: Annotated[str, Header(alias="If-Match")],
 ):
-    service.unlink("project", project_id, project_id, asset_id, _version(if_match))
+    service.delete(project_id, workspace_id, asset_id, _version(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/assets/{asset_id}", response_model=AssetRead)
-def get_asset(asset_id: AssetId, service: Libraries):
-    return service.get(asset_id)
+@router.get(
+    "/projects/{project_id}/workspaces/{workspace_id}/assets/{asset_id}", response_model=AssetRead
+)
+def get_asset(project_id: ScopedId, workspace_id: ScopedId, asset_id: AssetId, service: Libraries):
+    return service.get(project_id, workspace_id, asset_id)
 
 
-@router.patch("/assets/{asset_id}", response_model=AssetRead)
-def patch_asset(asset_id: AssetId, payload: AssetPatch, service: Libraries):
-    return service.patch(asset_id, payload)
+@router.patch(
+    "/projects/{project_id}/workspaces/{workspace_id}/assets/{asset_id}", response_model=AssetRead
+)
+def patch_asset(
+    project_id: ScopedId,
+    workspace_id: ScopedId,
+    asset_id: AssetId,
+    payload: AssetPatch,
+    service: Libraries,
+):
+    return service.patch(project_id, workspace_id, asset_id, payload)
 
 
 @router.get(

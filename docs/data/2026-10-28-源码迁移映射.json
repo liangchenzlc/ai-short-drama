@@ -1394,9 +1394,7 @@
   "backend/src/short_drama/service/assembly_output.py": [
     "backend/src/short_drama/service/creation/assembly/rendering/output.py"
   ],
-  "backend/src/short_drama/service/asset_extraction_service.py": [
-    "backend/src/short_drama/service/creation/assets/extraction/extraction.py"
-  ],
+  "backend/src/short_drama/service/asset_extraction_service.py": [],
   "backend/src/short_drama/service/asset_image_context.py": [
     "backend/src/short_drama/service/creation/assets/images/image_context.py"
   ],
@@ -2188,9 +2186,7 @@
   "backend/src/short_drama/schemas/asset.py": [
     "backend/src/short_drama/schemas/creation/assets/management/assets.py"
   ],
-  "backend/src/short_drama/schemas/asset_extraction.py": [
-    "backend/src/short_drama/schemas/creation/assets/extraction/extraction.py"
-  ],
+  "backend/src/short_drama/schemas/asset_extraction.py": [],
   "backend/src/short_drama/schemas/asset_image_candidate.py": [
     "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py"
   ],

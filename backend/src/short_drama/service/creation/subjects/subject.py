@@ -127,8 +127,7 @@ class SubjectService(BaseService):
             workspace = self._workspace(project_id, workspace_id)
             subject = self._subject(workspace.id, subject_id, with_text=False)
             return SubjectUsage(
-                # Asset binding is introduced in Task 07; legacy asset names are unrelated.
-                bound_asset_count=0,
+                bound_asset_count=self.dao.bound_asset_count(workspace.id, subject.id),
                 script_match_episode_count=self.dao.script_match_episode_count(
                     workspace.id, subject.name
                 ),

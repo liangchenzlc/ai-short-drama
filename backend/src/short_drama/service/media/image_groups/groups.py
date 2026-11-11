@@ -212,18 +212,13 @@ class ImageGroupService(BaseService):
             else None
         )
         publish(media)
-        if (
-            self.current_media(kind, row) != media.id
-            or kind == "asset"
-            and row.state != "confirmed"
-            or kind == "shot"
-        ):
+        if self.current_media(kind, row) != media.id or kind == "shot":
             if kind == "asset":
                 from short_drama.service.creation.assets.management.version import (
                     AssetVersionService,
                 )
 
-                row.media_id, row.model_id, row.state = media.id, None, "confirmed"
+                row.media_id, row.model_id = media.id, None
                 row.row_version += 1
                 row.updated_at = utcnow()
                 self.session.flush()

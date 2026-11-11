@@ -387,19 +387,18 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
                     for field in (
                         "name",
                         "kind",
-                        "label",
-                        "description",
                         "prompt",
-                        "tags",
-                        "scene_time",
-                        "state",
                     )
                 }
                 if before
                 else {}
             )
-            if before is not None:
-                fields["profile"] = deepcopy(before.get("profile", {}))
+            if before:
+                fields["subject_id"] = (
+                    parse_identifier(before["subject_id"])
+                    if before["subject_id"] is not None
+                    else None
+                )
             assets = AssetService(session)
             assets._validate_update(row, fields)
             fields.update(
@@ -407,6 +406,8 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
                 row_version=row.row_version + 1,
             )
             assets._apply_update(row, fields)
+            if "subject_id" in fields:
+                session.expire(row, ["subject"])
             if before is not None:
                 AssetVersionService(session).append_locked(row)
         else:

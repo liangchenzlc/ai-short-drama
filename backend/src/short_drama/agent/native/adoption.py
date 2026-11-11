@@ -13,10 +13,8 @@ from short_drama.domain import (
     ShotScript,
     ShotVideo,
 )
-from short_drama.schemas.creation.assets.extraction.extraction import ExtractionApply
 from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
 from short_drama.schemas.media.library.assets import MediaAssetApply
-from short_drama.service.creation.assets.extraction.extraction import AssetExtractionService
 from short_drama.service.generations.admission.business import GenerationBusinessService
 from short_drama.service.media.library.assets import MediaAssetService
 
@@ -32,20 +30,9 @@ def _review(schema, values):
 
 def adopt_native_locked(session, creation, artifact, values, *, settings=None, storage=None):
     if artifact.kind == "extraction_candidate":
-        if values.get("native_review") is None:
-            raise WorkflowError(
-                "agent_native_review_required", "请核对提取候选的创建或复用方式", 409
-            )
-        review = _review(ExtractionApply, values["native_review"])
-        if review.content_version != values["content_version"]:
-            raise WorkflowError("agent_source_changed", "审核的正文版本不一致", 409)
-        receipt = AssetExtractionService(session).apply_locked(
-            creation.id,
-            artifact.generation_task_id,
-            review.model_dump(mode="json"),
-            f"agent-artifact:{artifact.id}",
+        raise WorkflowError(
+            "agent_artifact_retired", "Asset extraction candidates can no longer be adopted", 409
         )
-        return {**receipt, "action": "apply_extraction", "changed": not receipt["already_applied"]}
     if artifact.kind == "storyboard_candidate":
         if values.get("native_review") is None:
             raise WorkflowError("agent_native_review_required", "请选择分镜追加或替换方式", 409)

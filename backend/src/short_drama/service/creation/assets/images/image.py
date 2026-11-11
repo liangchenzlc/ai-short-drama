@@ -352,7 +352,7 @@ class AssetImageService(BaseService):
                 "Provide a name before confirming",
                 400,
             )
-        if asset.state == "confirmed" and asset.media_id == parsed.media_id:
+        if asset.media_id == parsed.media_id:
             return asset, media
         generated = self._generated_image(parsed.media_id)
         if generated is not None:
@@ -374,7 +374,6 @@ class AssetImageService(BaseService):
             {
                 "media_id": parsed.media_id,
                 "model_id": model_id,
-                "state": "confirmed",
                 "row_version": asset.row_version + 1,
             },
         )

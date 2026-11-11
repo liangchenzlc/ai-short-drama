@@ -87,23 +87,6 @@ class ScriptShotsSource(InputModel):
         return self
 
 
-class ScriptAssetsSource(InputModel):
-    scene: Literal["script_assets"]
-    project_id: Identifier
-    script_id: Identifier
-    content_version: Identifier
-
-
-class ExtractionOptions(InputModel):
-    kinds: list[Literal["character", "scene", "prop"]] = Field(min_length=1, max_length=3)
-
-    @model_validator(mode="after")
-    def unique_kinds(self):
-        if len(set(self.kinds)) != len(self.kinds):
-            raise ValueError("Extraction kinds must be unique")
-        return self
-
-
 class StoryboardOptions(InputModel):
     average_shot_duration_ms: int = Field(default=3000, strict=True, ge=1000, le=10000)
 
@@ -134,17 +117,12 @@ class TextGenerationCreate(InputModel):
     parameters: TextParameters = Field(default_factory=TextParameters)
     source: (
         Annotated[
-            ScriptRewriteSource
-            | ScriptShotsSource
-            | ScriptAssetsSource
-            | DialogueExtractSource
-            | ImageOperationSource,
+            ScriptRewriteSource | ScriptShotsSource | DialogueExtractSource | ImageOperationSource,
             Field(discriminator="scene"),
         ]
         | None
     ) = None
     instructions: str = Field(default="", max_length=4000)
-    extraction: ExtractionOptions | None = None
     storyboard: StoryboardOptions | None = None
 
     @model_validator(mode="after")
@@ -155,11 +133,6 @@ class TextGenerationCreate(InputModel):
             and not self.instructions.strip()
         ):
             raise ValueError("请填写修改要求")
-        if self.source is not None and self.source.scene == "script_assets":
-            if self.extraction is None:
-                self.extraction = ExtractionOptions(kinds=["character", "scene", "prop"])
-        elif self.extraction is not None:
-            raise ValueError("Extraction options require script_assets source")
         if self.source is not None and self.source.scene == "script_shots":
             if self.storyboard is None:
                 self.storyboard = StoryboardOptions(average_shot_duration_ms=3000)

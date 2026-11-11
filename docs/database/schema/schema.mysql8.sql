@@ -985,54 +985,6 @@ CREATE TABLE `ai_generation_records` (
   KEY `idx_ai_records_provider_task` (`provider_task_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `assets` (
-  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
-  `project_id` BIGINT UNSIGNED NOT NULL,
-  `position` INT UNSIGNED NOT NULL,
-  `deleted_at` DATETIME(6) NULL,
-  `kind` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '角色 / 场景 / 道具',
-  `name` VARCHAR(255) NOT NULL COMMENT '素材名称，允许重名',
-  `label` VARCHAR(120) NOT NULL DEFAULT '' COMMENT '单个标签或分类文本，不存逗号分隔的多标签',
-  `description` MEDIUMTEXT NOT NULL DEFAULT ('') COMMENT '素材描述',
-  `profile` JSON NOT NULL DEFAULT (JSON_OBJECT()) COMMENT '素材类型专属资料',
-  `prompt` MEDIUMTEXT NOT NULL DEFAULT ('') COMMENT '素材生成提示词',
-  `model_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '使用的模型配置；手动建立、导入时可空',
-  `media_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '当前素材图片，尚未生成时可空',
-  `reference_media_ids` JSON NOT NULL DEFAULT (JSON_ARRAY()) COMMENT '持久化生成参考图片',
-  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '编辑并发版本',
-  `current_version_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '角色当前不可变作品版本；非角色及未回填旧数据为空',
-  `state` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT 'unconfirmed' COMMENT '素材确认状态',
-  `tags` JSON NOT NULL DEFAULT (JSON_ARRAY()) COMMENT '素材标签数组',
-  `scene_time` VARCHAR(60) NOT NULL DEFAULT '' COMMENT '场景时间',
-  `creation_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NULL DEFAULT NULL,
-  `creation_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
-  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
-  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
-  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
-  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_assets_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
-  CONSTRAINT ck_assets_character_version CHECK (kind = 'character' OR current_version_id IS NULL),
-  CONSTRAINT ck_assets_confirmed_media CHECK (`state` <> 'confirmed' OR `media_id` IS NOT NULL),
-  CONSTRAINT ck_assets_creation_pair CHECK ((`creation_key` IS NULL AND `creation_hash` IS NULL) OR (`creation_key` IS NOT NULL AND CHAR_LENGTH(TRIM(`creation_key`)) > 0 AND `creation_hash` IS NOT NULL AND CHAR_LENGTH(`creation_hash`) = 64)),
-  CONSTRAINT ck_assets_kind CHECK (`kind` IN ('character', 'scene', 'prop')),
-  CONSTRAINT ck_assets_name CHECK (CHAR_LENGTH(TRIM(`name`)) > 0),
-  CONSTRAINT ck_assets_position CHECK (position > 0),
-  CONSTRAINT ck_assets_row_version CHECK (`row_version` > 0),
-  CONSTRAINT ck_assets_scene_time CHECK (`kind` = 'scene' OR `scene_time` = ''),
-  CONSTRAINT ck_assets_state CHECK (`state` IN ('unconfirmed', 'confirmed')),
-  CONSTRAINT ck_assets_tags CHECK (JSON_TYPE(`tags`) = 'ARRAY' AND JSON_LENGTH(`tags`) <= 20),
-  CONSTRAINT fk_assets_media_id FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_assets_model_id FOREIGN KEY (model_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_assets_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  KEY `idx_assets_current_version` (`id`, `current_version_id`),
-  KEY `idx_assets_kind_name` (`kind`, `name`),
-  KEY `idx_assets_media_id` (`media_id`),
-  KEY `idx_assets_model_id` (`model_id`),
-  KEY `idx_assets_project_order` (`project_id`, `deleted_at`, `position`, `id`),
-  UNIQUE KEY `uk_assets_creation_key` (`creation_key`)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='素材' COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `canvas_creation_resources` (
   `attempt_id` BIGINT UNSIGNED NOT NULL,
   `user_id` BIGINT UNSIGNED NOT NULL,
@@ -1733,39 +1685,47 @@ CREATE TABLE `agent_messages` (
   KEY `idx_agent_messages_task` (`task_id`, `seq`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `asset_image_candidates` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `asset_id` BIGINT UNSIGNED NOT NULL,
-  `media_id` BIGINT UNSIGNED NOT NULL,
-  `created_by` BIGINT UNSIGNED NULL COMMENT '候选创建人；无法证明的历史归属保持为空',
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+CREATE TABLE `assets` (
+  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
+  `project_id` BIGINT UNSIGNED NOT NULL,
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `subject_id` BIGINT UNSIGNED NULL,
+  `position` INT UNSIGNED NOT NULL,
+  `deleted_at` DATETIME(6) NULL,
+  `kind` VARCHAR(16) COLLATE utf8mb4_bin NOT NULL COMMENT '角色 / 场景 / 道具',
+  `name` VARCHAR(255) NOT NULL COMMENT '素材名称，允许重名',
+  `prompt` MEDIUMTEXT NOT NULL DEFAULT ('') COMMENT '素材生成提示词',
+  `model_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '使用的模型配置；手动建立、导入时可空',
+  `media_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '当前素材图片，尚未生成时可空',
+  `reference_media_ids` JSON NOT NULL DEFAULT (JSON_ARRAY()) COMMENT '持久化生成参考图片',
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '编辑并发版本',
+  `current_version_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '角色当前不可变作品版本；非角色及未回填旧数据为空',
+  `creation_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NULL DEFAULT NULL,
+  `creation_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
+  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
+  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
+  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
+  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
   PRIMARY KEY (`id`),
-  CONSTRAINT fk_asset_image_candidates_asset FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_asset_image_candidates_media FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_asset_image_candidates_media` (created_by, asset_id, media_id),
-  KEY `idx_asset_image_candidates_media` (`media_id`),
-  KEY `idx_asset_image_candidates_owner` (`created_by`, `asset_id`, `created_at`, `id`),
-  KEY `idx_asset_image_candidates_time` (`asset_id`, `created_at`, `id`)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='素材参考图片候选' COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `asset_versions` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `asset_id` BIGINT UNSIGNED NOT NULL,
-  `version` BIGINT UNSIGNED NOT NULL,
-  `source_row_version` BIGINT UNSIGNED NOT NULL,
-  `snapshot_json` JSON NOT NULL,
-  `content_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_asset_versions_hash CHECK (CHAR_LENGTH(content_hash) = 64),
-  CONSTRAINT ck_asset_versions_snapshot CHECK (JSON_TYPE(snapshot_json) = 'OBJECT'),
-  CONSTRAINT ck_asset_versions_source_version CHECK (source_row_version > 0),
-  CONSTRAINT ck_asset_versions_version CHECK (version > 0),
-  CONSTRAINT fk_asset_versions_asset FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_asset_versions_owner_id` (asset_id, id),
-  UNIQUE KEY `uk_asset_versions_version` (asset_id, version)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='角色不可变作品版本；审计不编造旧历史' COLLATE utf8mb4_0900_ai_ci;
+  CONSTRAINT ck_assets_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
+  CONSTRAINT ck_assets_character_version CHECK (kind = 'character' OR current_version_id IS NULL),
+  CONSTRAINT ck_assets_creation_pair CHECK ((`creation_key` IS NULL AND `creation_hash` IS NULL) OR (`creation_key` IS NOT NULL AND CHAR_LENGTH(TRIM(`creation_key`)) > 0 AND `creation_hash` IS NOT NULL AND CHAR_LENGTH(`creation_hash`) = 64)),
+  CONSTRAINT ck_assets_kind CHECK (`kind` IN ('character', 'scene', 'prop')),
+  CONSTRAINT ck_assets_name CHECK (CHAR_LENGTH(TRIM(`name`)) > 0),
+  CONSTRAINT ck_assets_position CHECK (position > 0),
+  CONSTRAINT ck_assets_row_version CHECK (`row_version` > 0),
+  CONSTRAINT fk_assets_media_id FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_assets_model_id FOREIGN KEY (model_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_assets_subject_workspace_kind FOREIGN KEY (subject_id, workspace_id, kind) REFERENCES subjects (id, workspace_id, kind) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_assets_workspace_project FOREIGN KEY (workspace_id, project_id) REFERENCES project_workspaces (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_assets_id_workspace` (id, workspace_id),
+  KEY `idx_assets_current_version` (`id`, `current_version_id`),
+  KEY `idx_assets_kind_name` (`kind`, `name`),
+  KEY `idx_assets_media_id` (`media_id`),
+  KEY `idx_assets_model_id` (`model_id`),
+  KEY `idx_assets_workspace_order` (`workspace_id`, `deleted_at`, `position`, `id`),
+  UNIQUE KEY `uk_assets_creation_key` (`creation_key`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='素材' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `canvas_binary_references` (
   `node_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NULL,
@@ -2311,21 +2271,6 @@ CREATE TABLE `canvas_user_media_references` (
   UNIQUE KEY `uk_canvas_user_media_slot` (user_id, canvas_id, owner_kind, owner_key, slot, ordinal)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `character_voices` (
-  `project_id` BIGINT UNSIGNED NOT NULL,
-  `asset_id` BIGINT UNSIGNED NOT NULL,
-  `row_version` BIGINT UNSIGNED NOT NULL,
-  `record_id` BIGINT UNSIGNED NULL,
-  `media_id` BIGINT UNSIGNED NULL,
-  PRIMARY KEY (`project_id`, `asset_id`),
-  CONSTRAINT ck_character_voice_binding_pair CHECK ((record_id IS NULL AND media_id IS NULL) OR (record_id IS NOT NULL AND media_id IS NOT NULL)),
-  CONSTRAINT ck_character_voice_version CHECK (row_version > 0),
-  CONSTRAINT fk_charactervoice_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_charactervoice_media_id FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_charactervoice_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_charactervoice_record_id FOREIGN KEY (record_id) REFERENCES ai_generation_records (id) ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `episode_script_revisions` (
   `id` BIGINT UNSIGNED NOT NULL,
   `episode_id` BIGINT UNSIGNED NOT NULL,
@@ -2340,39 +2285,6 @@ CREATE TABLE `episode_script_revisions` (
   CONSTRAINT ck_episode_revisions_version CHECK (after_version > before_version),
   CONSTRAINT fk_episode_revisions_episode FOREIGN KEY (episode_id) REFERENCES episodes (id) ON DELETE RESTRICT,
   UNIQUE KEY `uk_episode_revisions_version` (episode_id, after_version)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `image_groups` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `asset_id` BIGINT UNSIGNED NULL,
-  `shot_id` BIGINT UNSIGNED NULL,
-  `active_slot` INT UNSIGNED NULL,
-  `kind` VARCHAR(24) NOT NULL,
-  `status` VARCHAR(24) NOT NULL,
-  `expected_count` INT UNSIGNED NOT NULL,
-  `task_id` BIGINT UNSIGNED NULL,
-  `primary_index` INT UNSIGNED NULL,
-  `primary_mode` VARCHAR(16) NOT NULL,
-  `primary_version` BIGINT UNSIGNED NOT NULL,
-  `source_context` JSON NOT NULL,
-  `notice` VARCHAR(255) NULL,
-  `created_by` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME(6) NOT NULL,
-  `scope_user_id` BIGINT UNSIGNED NULL,
-  `project_id` BIGINT UNSIGNED NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_image_groups_active CHECK (active_slot IS NULL OR active_slot = 1),
-  CONSTRAINT ck_image_groups_count CHECK (expected_count BETWEEN 1 AND 25),
-  CONSTRAINT ck_image_groups_target CHECK ((asset_id IS NULL) <> (shot_id IS NULL)),
-  CONSTRAINT fk_image_groups_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id),
-  CONSTRAINT fk_image_groups_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_image_groups_scope_user_id FOREIGN KEY (scope_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_image_groups_shot_id FOREIGN KEY (shot_id) REFERENCES shot_scripts (id),
-  CONSTRAINT fk_image_groups_task_id FOREIGN KEY (task_id) REFERENCES async_tasks (id),
-  UNIQUE KEY `uk_image_groups_asset_current` (asset_id, active_slot),
-  UNIQUE KEY `uk_image_groups_shot_current` (shot_id, active_slot),
-  UNIQUE KEY `uk_image_groups_task` (task_id),
-  KEY `idx_image_groups_scope` (`project_id`, `scope_user_id`, `created_at`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `media_assets` (
@@ -2481,25 +2393,6 @@ CREATE TABLE `project_sounds` (
   CONSTRAINT ck_sounds_version CHECK (row_version > 0),
   CONSTRAINT fk_sounds_assembly FOREIGN KEY (assembly_id) REFERENCES project_assemblies (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `shot_assets` (
-  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
-  `project_id` BIGINT UNSIGNED NOT NULL COMMENT '必须等于镜头所属项目',
-  `asset_id` BIGINT UNSIGNED NOT NULL COMMENT '镜头引用的素材',
-  `shot_id` BIGINT UNSIGNED NOT NULL COMMENT '所属镜头',
-  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
-  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
-  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
-  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_shot_assets_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
-  CONSTRAINT fk_shot_assets_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_shot_assets_shot_creation FOREIGN KEY (shot_id, project_id) REFERENCES shot_scripts (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_shot_assets_asset` (shot_id, asset_id),
-  KEY `idx_shot_assets_asset_id` (`asset_id`),
-  KEY `idx_shot_assets_creation` (`project_id`, `shot_id`),
-  KEY `idx_shot_assets_shot_id_project_id` (`shot_id`, `project_id`)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='分镜素材关联' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `sound_media_references` (
   `assembly_id` BIGINT UNSIGNED NOT NULL,
@@ -2634,22 +2527,39 @@ CREATE TABLE `agent_task_inputs` (
   UNIQUE KEY `uk_agent_task_inputs_revision` (task_id, input_revision)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `asset_version_media_references` (
+CREATE TABLE `asset_image_candidates` (
   `id` BIGINT UNSIGNED NOT NULL,
   `asset_id` BIGINT UNSIGNED NOT NULL,
-  `version_id` BIGINT UNSIGNED NOT NULL,
-  `purpose` VARCHAR(24) COLLATE utf8mb4_0900_bin NOT NULL,
-  `role` VARCHAR(32) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT '',
-  `ordinal` INT UNSIGNED NOT NULL,
   `media_id` BIGINT UNSIGNED NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL COMMENT '候选创建人；无法证明的历史归属保持为空',
+  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_asset_version_media_ordinal CHECK (ordinal >= 0),
-  CONSTRAINT ck_asset_version_media_purpose_role CHECK ((purpose = 'representation' AND `role` IN ('primary','front','side','back','turnaround_sheet','expression_sheet')) OR (purpose = 'generation_reference' AND `role` = '')),
-  CONSTRAINT fk_asset_version_media_file FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_asset_version_media_version FOREIGN KEY (asset_id, version_id) REFERENCES asset_versions (asset_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_asset_version_media_slot` (asset_id, version_id, purpose, ordinal),
-  KEY `idx_asset_version_media_file` (`media_id`)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='角色版本表示图及生成参考；真实媒体外键保护历史' COLLATE utf8mb4_0900_ai_ci;
+  CONSTRAINT fk_asset_image_candidates_asset FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_asset_image_candidates_media FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_asset_image_candidates_media` (created_by, asset_id, media_id),
+  KEY `idx_asset_image_candidates_media` (`media_id`),
+  KEY `idx_asset_image_candidates_owner` (`created_by`, `asset_id`, `created_at`, `id`),
+  KEY `idx_asset_image_candidates_time` (`asset_id`, `created_at`, `id`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='素材参考图片候选' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `asset_versions` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `asset_id` BIGINT UNSIGNED NOT NULL,
+  `version` BIGINT UNSIGNED NOT NULL,
+  `source_row_version` BIGINT UNSIGNED NOT NULL,
+  `snapshot_json` JSON NOT NULL,
+  `content_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_asset_versions_hash CHECK (CHAR_LENGTH(content_hash) = 64),
+  CONSTRAINT ck_asset_versions_snapshot CHECK (JSON_TYPE(snapshot_json) = 'OBJECT'),
+  CONSTRAINT ck_asset_versions_source_version CHECK (source_row_version > 0),
+  CONSTRAINT ck_asset_versions_version CHECK (version > 0),
+  CONSTRAINT fk_asset_versions_asset FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_asset_versions_owner_id` (asset_id, id),
+  UNIQUE KEY `uk_asset_versions_version` (asset_id, version)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='角色不可变作品版本；审计不编造旧历史' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `canvas_drawing_media_references` (
   `drawing_version_id` BIGINT UNSIGNED NOT NULL,
@@ -2712,21 +2622,72 @@ CREATE TABLE `canvas_revision_drawing_references` (
   UNIQUE KEY `uk_canvas_revision_drawing` (revision_id, drawing_version_id)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `image_group_items` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `group_id` BIGINT UNSIGNED NOT NULL,
-  `output_index` INT UNSIGNED NOT NULL,
+CREATE TABLE `character_voices` (
+  `project_id` BIGINT UNSIGNED NOT NULL,
+  `asset_id` BIGINT UNSIGNED NOT NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL,
+  `record_id` BIGINT UNSIGNED NULL,
   `media_id` BIGINT UNSIGNED NULL,
-  `item_version` BIGINT UNSIGNED NOT NULL,
-  `origin` JSON NOT NULL,
+  PRIMARY KEY (`project_id`, `asset_id`),
+  CONSTRAINT ck_character_voice_binding_pair CHECK ((record_id IS NULL AND media_id IS NULL) OR (record_id IS NOT NULL AND media_id IS NOT NULL)),
+  CONSTRAINT ck_character_voice_version CHECK (row_version > 0),
+  CONSTRAINT fk_charactervoice_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_charactervoice_media_id FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_charactervoice_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_charactervoice_record_id FOREIGN KEY (record_id) REFERENCES ai_generation_records (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `image_groups` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `asset_id` BIGINT UNSIGNED NULL,
+  `shot_id` BIGINT UNSIGNED NULL,
+  `active_slot` INT UNSIGNED NULL,
+  `kind` VARCHAR(24) NOT NULL,
+  `status` VARCHAR(24) NOT NULL,
+  `expected_count` INT UNSIGNED NOT NULL,
+  `task_id` BIGINT UNSIGNED NULL,
+  `primary_index` INT UNSIGNED NULL,
+  `primary_mode` VARCHAR(16) NOT NULL,
+  `primary_version` BIGINT UNSIGNED NOT NULL,
+  `source_context` JSON NOT NULL,
+  `notice` VARCHAR(255) NULL,
+  `created_by` BIGINT UNSIGNED NULL,
   `created_at` DATETIME(6) NOT NULL,
+  `scope_user_id` BIGINT UNSIGNED NULL,
+  `project_id` BIGINT UNSIGNED NULL,
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_image_group_items_position CHECK (output_index BETWEEN 1 AND 25),
-  CONSTRAINT ck_image_group_items_version CHECK (item_version > 0),
-  CONSTRAINT fk_image_group_items_group_id FOREIGN KEY (group_id) REFERENCES image_groups (id),
-  CONSTRAINT fk_image_group_items_media_id FOREIGN KEY (media_id) REFERENCES media_files (id),
-  UNIQUE KEY `uk_image_group_items_position` (group_id, output_index)
+  CONSTRAINT ck_image_groups_active CHECK (active_slot IS NULL OR active_slot = 1),
+  CONSTRAINT ck_image_groups_count CHECK (expected_count BETWEEN 1 AND 25),
+  CONSTRAINT ck_image_groups_target CHECK ((asset_id IS NULL) <> (shot_id IS NULL)),
+  CONSTRAINT fk_image_groups_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id),
+  CONSTRAINT fk_image_groups_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_image_groups_scope_user_id FOREIGN KEY (scope_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_image_groups_shot_id FOREIGN KEY (shot_id) REFERENCES shot_scripts (id),
+  CONSTRAINT fk_image_groups_task_id FOREIGN KEY (task_id) REFERENCES async_tasks (id),
+  UNIQUE KEY `uk_image_groups_asset_current` (asset_id, active_slot),
+  UNIQUE KEY `uk_image_groups_shot_current` (shot_id, active_slot),
+  UNIQUE KEY `uk_image_groups_task` (task_id),
+  KEY `idx_image_groups_scope` (`project_id`, `scope_user_id`, `created_at`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `shot_assets` (
+  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
+  `project_id` BIGINT UNSIGNED NOT NULL COMMENT '必须等于镜头所属项目',
+  `asset_id` BIGINT UNSIGNED NOT NULL COMMENT '镜头引用的素材',
+  `shot_id` BIGINT UNSIGNED NOT NULL COMMENT '所属镜头',
+  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
+  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
+  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
+  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_shot_assets_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
+  CONSTRAINT fk_shot_assets_asset_id FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_shot_assets_shot_creation FOREIGN KEY (shot_id, project_id) REFERENCES shot_scripts (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_shot_assets_asset` (shot_id, asset_id),
+  KEY `idx_shot_assets_asset_id` (`asset_id`),
+  KEY `idx_shot_assets_creation` (`project_id`, `shot_id`),
+  KEY `idx_shot_assets_shot_id_project_id` (`shot_id`, `project_id`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='分镜素材关联' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_discussion_revisions` (
   `id` BIGINT UNSIGNED NOT NULL,
@@ -2880,6 +2841,66 @@ CREATE TABLE `agent_memory_jobs` (
   KEY `idx_agent_memory_jobs_due` (`status`, `message_status`, `next_run_at`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
+CREATE TABLE `asset_version_media_references` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `asset_id` BIGINT UNSIGNED NOT NULL,
+  `version_id` BIGINT UNSIGNED NOT NULL,
+  `purpose` VARCHAR(24) COLLATE utf8mb4_0900_bin NOT NULL,
+  `role` VARCHAR(32) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT '',
+  `ordinal` INT UNSIGNED NOT NULL,
+  `media_id` BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_asset_version_media_ordinal CHECK (ordinal >= 0),
+  CONSTRAINT ck_asset_version_media_purpose_role CHECK ((purpose = 'representation' AND `role` IN ('primary','front','side','back','turnaround_sheet','expression_sheet')) OR (purpose = 'generation_reference' AND `role` = '')),
+  CONSTRAINT fk_asset_version_media_file FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_asset_version_media_version FOREIGN KEY (asset_id, version_id) REFERENCES asset_versions (asset_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_asset_version_media_slot` (asset_id, version_id, purpose, ordinal),
+  KEY `idx_asset_version_media_file` (`media_id`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='角色版本表示图及生成参考；真实媒体外键保护历史' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `image_group_items` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `group_id` BIGINT UNSIGNED NOT NULL,
+  `output_index` INT UNSIGNED NOT NULL,
+  `media_id` BIGINT UNSIGNED NULL,
+  `item_version` BIGINT UNSIGNED NOT NULL,
+  `origin` JSON NOT NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_image_group_items_position CHECK (output_index BETWEEN 1 AND 25),
+  CONSTRAINT ck_image_group_items_version CHECK (item_version > 0),
+  CONSTRAINT fk_image_group_items_group_id FOREIGN KEY (group_id) REFERENCES image_groups (id),
+  CONSTRAINT fk_image_group_items_media_id FOREIGN KEY (media_id) REFERENCES media_files (id),
+  UNIQUE KEY `uk_image_group_items_position` (group_id, output_index)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `agent_turns` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `run_id` BIGINT UNSIGNED NOT NULL,
+  `scope_id` BIGINT UNSIGNED NOT NULL,
+  `turn_no` INT UNSIGNED NOT NULL,
+  `status` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT 'prepared',
+  `request_messages` JSON NOT NULL DEFAULT (JSON_ARRAY()),
+  `response` JSON NULL,
+  `usage` JSON NOT NULL DEFAULT (JSON_OBJECT()),
+  `provider_response_id` VARCHAR(255) COLLATE utf8mb4_0900_bin NULL,
+  `error` JSON NULL,
+  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `started_at` DATETIME(6) NULL,
+  `finished_at` DATETIME(6) NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_agent_turns_number CHECK (turn_no > 0),
+  CONSTRAINT ck_agent_turns_payload CHECK (JSON_TYPE(request_messages) = 'ARRAY' AND JSON_TYPE(`usage`) = 'OBJECT'),
+  CONSTRAINT ck_agent_turns_result CHECK ((response IS NULL OR JSON_TYPE(response) = 'OBJECT') AND (error IS NULL OR JSON_TYPE(error) = 'OBJECT')),
+  CONSTRAINT ck_agent_turns_status CHECK (status IN ('prepared','sent','succeeded','failed','unknown')),
+  CONSTRAINT ck_agent_turns_time CHECK (updated_at >= created_at AND (started_at IS NULL OR started_at >= created_at) AND (finished_at IS NULL OR finished_at >= created_at) AND (started_at IS NULL OR finished_at IS NULL OR finished_at >= started_at)),
+  CONSTRAINT fk_agent_turns_run FOREIGN KEY (run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_agent_turns_scope FOREIGN KEY (scope_id, run_id) REFERENCES agent_execution_scopes (id, run_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_agent_turns_number` (scope_id, turn_no),
+  UNIQUE KEY `uk_agent_turns_parent` (id, run_id)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
 CREATE TABLE `image_operations` (
   `id` BIGINT UNSIGNED NOT NULL,
   `item_id` BIGINT UNSIGNED NOT NULL,
@@ -2912,33 +2933,6 @@ CREATE TABLE `image_operations` (
   CONSTRAINT fk_image_operations_task_id FOREIGN KEY (task_id) REFERENCES async_tasks (id),
   UNIQUE KEY `uk_image_operations_request` (created_by, request_key),
   KEY `idx_image_operations_item` (`item_id`, `created_at`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `agent_turns` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `run_id` BIGINT UNSIGNED NOT NULL,
-  `scope_id` BIGINT UNSIGNED NOT NULL,
-  `turn_no` INT UNSIGNED NOT NULL,
-  `status` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT 'prepared',
-  `request_messages` JSON NOT NULL DEFAULT (JSON_ARRAY()),
-  `response` JSON NULL,
-  `usage` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `provider_response_id` VARCHAR(255) COLLATE utf8mb4_0900_bin NULL,
-  `error` JSON NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `started_at` DATETIME(6) NULL,
-  `finished_at` DATETIME(6) NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_turns_number CHECK (turn_no > 0),
-  CONSTRAINT ck_agent_turns_payload CHECK (JSON_TYPE(request_messages) = 'ARRAY' AND JSON_TYPE(`usage`) = 'OBJECT'),
-  CONSTRAINT ck_agent_turns_result CHECK ((response IS NULL OR JSON_TYPE(response) = 'OBJECT') AND (error IS NULL OR JSON_TYPE(error) = 'OBJECT')),
-  CONSTRAINT ck_agent_turns_status CHECK (status IN ('prepared','sent','succeeded','failed','unknown')),
-  CONSTRAINT ck_agent_turns_time CHECK (updated_at >= created_at AND (started_at IS NULL OR started_at >= created_at) AND (finished_at IS NULL OR finished_at >= created_at) AND (started_at IS NULL OR finished_at IS NULL OR finished_at >= started_at)),
-  CONSTRAINT fk_agent_turns_run FOREIGN KEY (run_id) REFERENCES agent_runs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_turns_scope FOREIGN KEY (scope_id, run_id) REFERENCES agent_execution_scopes (id, run_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_turns_number` (scope_id, turn_no),
-  UNIQUE KEY `uk_agent_turns_parent` (id, run_id)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_tool_calls` (

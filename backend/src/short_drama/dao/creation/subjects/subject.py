@@ -2,7 +2,7 @@ from sqlalchemy import LargeBinary, cast, func, select
 from sqlalchemy.orm import load_only
 
 from short_drama.dao.base import BaseDAO
-from short_drama.domain import Episode, Project, ProjectWorkspace, Subject
+from short_drama.domain import Asset, Episode, Project, ProjectWorkspace, Subject
 
 
 class SubjectDAO(BaseDAO):
@@ -45,6 +45,15 @@ class SubjectDAO(BaseDAO):
             select(func.count())
             .select_from(Subject)
             .where(*self._filters(workspace_id, kind, archived))
+        )
+
+    def bound_asset_count(self, workspace_id, subject_id):
+        return self.session.scalar(
+            select(func.count(Asset.id)).where(
+                Asset.workspace_id == workspace_id,
+                Asset.subject_id == subject_id,
+                Asset.deleted_at.is_(None),
+            )
         )
 
     def script_match_episode_count(self, workspace_id, name):

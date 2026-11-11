@@ -12,11 +12,9 @@ def _binding_matches(standard: dict, binding: dict) -> bool:
         return False
     media = standard["media_state"]
     if "media_id" in media:
-        return (
-            media["media_id"] == binding.get("media_id")
-            and standard["current_version_id"] == binding.get("current_version_id")
-            and standard["state"] == binding.get("state")
-        )
+        return media["media_id"] == binding.get("media_id") and standard[
+            "current_version_id"
+        ] == binding.get("current_version_id")
     for field, plural in (("image", "images"), ("video", "videos")):
         if field in binding:
             value = binding[field]
@@ -83,7 +81,6 @@ def _advance_group_versions(expected: dict, inverse: dict, receipts: list[AgentB
     candidate["row_version"] = applied["row_version"]
     if "current_version_id" in candidate:
         candidate["current_version_id"] = applied["current_version_id"]
-        candidate["state"] = applied["state"]
     if not _binding_matches(applied, candidate):
         return expected
     for receipt in receipts:

@@ -24,7 +24,6 @@ def _target_state(session, row, kind):
         result.update(
             media_id=str(row.media_id) if row.media_id else None,
             model_id=str(row.model_id) if row.model_id else None,
-            state=row.state,
             current_version_id=str(row.current_version_id) if row.current_version_id else None,
         )
     else:

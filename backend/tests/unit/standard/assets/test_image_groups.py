@@ -85,14 +85,13 @@ def flow():
     )
     settings = Settings(_env_file=None, auth_enabled=False, agent_enabled=False)
     storage = Storage()
-    project = ProjectService(session).create({"name": "图片组"})
+    project = ProjectService(session).create_project({"name": "图片组"})
     library = AssetLibraryService(session, settings, storage)
     asset, _ = library.create(
-        "project",
         project.id,
-        project.id,
+        project.active_workspace_id,
         {"name": "庭院", "kind": "scene", "prompt": "雨夜"},
-        str(uuid4()),
+        idempotency_key=str(uuid4()),
     )
     config = AIModelConfigService(session, settings=settings).create(
         {
@@ -123,7 +122,7 @@ def flow():
 
 
 def group(flow, count=1):
-    asset = flow.library.get(flow.asset.id)
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     receipt, _ = flow.generations.create(
         "image",
         {
@@ -268,7 +267,14 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         )
         assert previous["items"][0]["url"]
     if kind == "asset":
-        assert str(flow.library.get(target_id).media_id) == generated_id
+        assert (
+            str(
+                flow.library.get(
+                    flow.project.id, flow.project.active_workspace_id, target_id
+                ).media_id
+            )
+            == generated_id
+        )
     else:
         assert (storyboard.get(flow.project.id, target_id)["shot"]["image"] or {}).get(
             "media_id"
@@ -285,7 +291,14 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         },
     )
     if kind == "asset":
-        assert str(flow.library.get(target_id).media_id) == generated_id
+        assert (
+            str(
+                flow.library.get(
+                    flow.project.id, flow.project.active_workspace_id, target_id
+                ).media_id
+            )
+            == generated_id
+        )
     else:
         assert (
             storyboard.get(flow.project.id, target_id)["shot"]["image"]["media_id"] == generated_id
@@ -332,7 +345,14 @@ def test_partial_image_group_adopts_the_successful_result(flow):
     assert current["status"] == "partial"
     assert current["primary_index"] == 2
     assert current["items"][1]["status"] == "ready"
-    assert str(flow.library.get(flow.asset.id).media_id) == current["items"][1]["media_id"]
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == current["items"][1]["media_id"]
+    )
 
 
 def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
@@ -383,8 +403,13 @@ def test_changed_image_source_still_becomes_the_primary(flow):
     from short_drama.domain import AIGenerationRecord, AsyncTask
 
     current = group(flow)
-    asset = flow.library.get(flow.asset.id)
-    flow.library.patch(asset.id, {"row_version": str(asset.row_version), "description": "新设定"})
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
+    flow.library.patch(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        asset.id,
+        {"row_version": str(asset.row_version), "name": "新设定"},
+    )
     with flow.tools._transaction():
         record = flow.session.scalar(
             select(AIGenerationRecord).where(AIGenerationRecord.task_id == int(current["task_id"]))
@@ -397,7 +422,10 @@ def test_changed_image_source_still_becomes_the_primary(flow):
     current = flow.groups.current("asset", asset.id)
     assert current["items"][0]["status"] == "ready"
     assert current["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == current["items"][0]["media_id"]
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == current["items"][0]["media_id"]
+    )
     assert current["notice"] is None
 
 
@@ -460,7 +488,7 @@ def test_fixed_positions_and_explicit_first_primary(flow, count):
     assert len(current["items"]) == count
     assert all(item["status"] == "generating" for item in current["items"])
     current = fill(flow, current, 1)
-    asset = flow.library.get(flow.asset.id)
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     assert str(asset.media_id) == current["items"][0]["media_id"]
     assert current["primary_index"] == 1
     with flow.tools._transaction(read_only=True):
@@ -487,7 +515,14 @@ def test_manual_primary_survives_late_first_result_and_version_conflict(flow):
         flow.groups.attach(task, record, media.id, 1)
     current = flow.groups.current("asset", flow.asset.id)
     assert current["primary_index"] == 2
-    assert str(flow.library.get(flow.asset.id).media_id) == current["items"][1]["media_id"]
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == current["items"][1]["media_id"]
+    )
     with pytest.raises(WorkflowError, match="主图或图片已变化"):
         flow.groups.primary(current["id"], payload)
 
@@ -528,7 +563,14 @@ def test_older_generation_cannot_replace_edited_newer_primary(flow, operation_ki
         task = flow.session.get(AsyncTask, record.task_id)
         media = flow.tools._media(flow.tools._upload(pixels()), (None, flow.project.id), 1)
         flow.groups.attach(task, record, media.id, 1)
-    assert str(flow.library.get(flow.asset.id).media_id) == edited_media
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == edited_media
+    )
     assert flow.groups.current("asset", flow.asset.id)["id"] == edited["id"]
 
 

@@ -205,9 +205,9 @@ class AssistantStandardService(BaseService):
             if action.action in SOUND_ACTIONS:
                 continue
             if action.action == "create_asset":
-                row, _link = AssetLibraryService(self.session).create_locked(
-                    "project",
+                row = AssetLibraryService(self.session).create_locked(
                     creation.id,
+                    creation.active_workspace_id,
                     action.values,
                     f"assistant:{operation_id}:{index}",
                     patch_hash(action.values.model_dump(mode="json")),
@@ -449,7 +449,7 @@ class AssistantStandardService(BaseService):
         row: Asset | ShotScript, kind: str, storyboard: ProjectStoryboardService
     ) -> dict[str, Any]:
         fields = (
-            ("name", "kind", "label", "description", "prompt", "tags", "scene_time", "state")
+            ("name", "kind", "prompt")
             if kind == "asset"
             else (
                 "title",
@@ -466,8 +466,7 @@ class AssistantStandardService(BaseService):
         result["position"] = row.position
         result["deleted"] = row.deleted_at is not None
         if kind == "asset":
-            if row.profile:
-                result["profile"] = deepcopy(row.profile)
+            result["subject_id"] = str(row.subject_id) if row.subject_id is not None else None
             voice = storyboard.session.get(
                 CharacterVoice, (row.project_id, row.id), with_for_update=True
             )

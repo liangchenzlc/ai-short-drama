@@ -18,6 +18,7 @@ from short_drama.schemas.assistant.context.context import AttachmentRead, Attach
 from short_drama.schemas.base import parse_identifier
 from short_drama.service.assistant.conversations.conversation import AgentConversationService
 from short_drama.service.base import Page, utcnow
+from short_drama.service.creation.assets.images.image_context import subject_content
 from short_drama.service.media.files.storage import StorageService
 from short_drama.storage.minio import MinioStorage
 from short_drama.utils.snowflake import next_id
@@ -285,7 +286,7 @@ class AgentAttachmentService(AgentConversationService):
                 text_content = json.dumps(
                     {
                         "name": asset.name,
-                        "description": asset.description,
+                        "subject": subject_content(asset.subject),
                         "prompt": asset.prompt,
                         "row_version": str(asset.row_version),
                     },

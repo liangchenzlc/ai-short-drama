@@ -135,37 +135,39 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
             return f"https://signed.test/{locator.rsplit('/', 1)[-1]}"
 
     with generation_session() as session:
-        project = ProjectService(session).create({"name": "P"})
+        project = ProjectService(session).create_project({"name": "P"})
         item, _ = AssetLibraryService(session).create(
-            "project",
             project.id,
-            project.id,
+            project.active_workspace_id,
             {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"},
-            "upload-1",
+            idempotency_key="upload-1",
         )
         storage = Storage()
         service = AssetImageService(session, SimpleNamespace(), storage)
         data = image_bytes()
         first, created = service.upload(item.id, BytesIO(data), len(data), "one.png", "image/png")
         assert created is True
-        assert AssetLibraryService(session).get(item.id).row_version == 1
+        assert (
+            AssetLibraryService(session)
+            .get(project.id, project.active_workspace_id, item.id)
+            .row_version
+            == 1
+        )
         sibling, _ = AssetLibraryService(session).create(
-            "project",
             project.id,
-            project.id,
+            project.active_workspace_id,
             {"kind": "scene", "name": "street", "prompt": "rain"},
-            "upload-2",
+            idempotency_key="upload-2",
         )
         shared, created = service.add_candidate(sibling.id, first.media_id)
         assert created is True
         assert shared.media_id == first.media_id
-        other_project = ProjectService(session).create({"name": "Q"})
+        other_project = ProjectService(session).create_project({"name": "Q"})
         foreign, _ = AssetLibraryService(session).create(
-            "project",
             other_project.id,
-            other_project.id,
+            other_project.active_workspace_id,
             {"kind": "scene", "name": "other", "prompt": "dry"},
-            "upload-3",
+            idempotency_key="upload-3",
         )
         with pytest.raises(WorkflowError) as error:
             service.add_candidate(foreign.id, first.media_id)
@@ -183,9 +185,8 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
                 "expected_media_id": None,
             },
         )
-        assert (confirmed.media_id, confirmed.state, confirmed.row_version) == (
+        assert (confirmed.media_id, confirmed.row_version) == (
             first.media_id,
-            "confirmed",
             2,
         )
         again = service.confirm(

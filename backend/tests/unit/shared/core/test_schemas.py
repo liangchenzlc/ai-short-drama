@@ -201,13 +201,24 @@ def test_every_update_rejects_system_fields_and_null_for_nonnullable_columns(cla
 def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
     from short_drama import domain
 
-    model_name = (
-        "ProjectWorkspace" if class_name == "WorkspaceRead" else class_name.removesuffix("Read")
-    )
+    if class_name == "EpisodeMutationRead":
+        assert set(schemas.EpisodeMutationRead.model_fields) == {"episode", "episodes_version"}
+        return
+    model_name = {
+        "WorkspaceRead": "ProjectWorkspace",
+        "EpisodeRevisionRead": "EpisodeScriptRevision",
+    }.get(class_name, class_name.removesuffix("Read"))
     model = getattr(domain, model_name)
     expected = set(model.__table__.columns.keys())
     if class_name == "WorkspaceRead":
         expected -= {"creation_key", "creation_hash"}
+    if class_name == "SubjectRead":
+        expected -= {"name_key", "creation_key", "creation_hash", "archived_at"}
+        expected.add("archived")
+    if class_name == "EpisodeRead":
+        expected -= {"active_position", "deleted_at", "creation_key", "creation_hash"}
+    if class_name == "EpisodeRevisionRead":
+        expected -= {"before_content", "after_content", "created_by"}
     if class_name == "ProjectRead":
         expected.remove("archived_at")
         expected.update({"capabilities", "primary_canvas_id", "canvas_count", "cover_url"})
@@ -224,18 +235,14 @@ def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
     if class_name == "AssetRead":
         expected -= {
             "scope_user_id",
-            "project_id",
             "creation_key",
             "creation_hash",
             "model_id",
-            "created_by",
-            "updated_by",
-            "current_version_id",  # 内部历史指针不属于 AssetRead 的公开合同。
             "position",
             "deleted_at",
         }
         expected -= {"reference_media_ids"}  # Exposed by the dedicated input-image endpoint.
-        expected |= {"image", "reference_count"}
+        expected |= {"image", "reference_count", "subject"}
     if class_name == "ShotScriptRead":
         expected -= {"active_position", "creation_key", "creation_hash", "reference_media_ids"}
     assert set(getattr(schemas, class_name).model_fields) == expected

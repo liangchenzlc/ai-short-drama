@@ -17,7 +17,7 @@ from short_drama.schemas.creation.assets.management.version import (
 from short_drama.service.base import utcnow
 from short_drama.utils.snowflake import next_id
 
-_FLAT_FIELDS = ("kind", "name", "label", "description", "prompt", "tags", "scene_time")
+_FLAT_FIELDS = ("kind", "name", "prompt")
 
 
 def canonical_current(
@@ -25,14 +25,13 @@ def canonical_current(
 ) -> dict:
     """保持可信结构化定义及多视角，仅刷新当前入口拥有的平面、主图和参考槽。"""
     flat = {key: copy.deepcopy(getattr(asset, key)) for key in _FLAT_FIELDS}
-    if asset.profile:
-        flat["profile"] = copy.deepcopy(asset.profile)
+    flat["subject_id"] = str(asset.subject_id) if asset.subject_id is not None else None
     flat["media_id"] = str(asset.media_id) if asset.media_id is not None else None
     if previous is None:
         snapshot = {
             "schema_version": 1,
             "asset": flat,
-            "definition": {"description": asset.description, "prompt": asset.prompt},
+            "definition": {"prompt": asset.prompt},
             "definition_origin": "legacy_current",
             "representations": (
                 [{"role": "primary", "media_id": str(asset.media_id)}] if asset.media_id else []
@@ -43,7 +42,7 @@ def canonical_current(
         old_media = snapshot["asset"]["media_id"]
         snapshot["asset"] = flat
         if snapshot["definition_origin"] == "legacy_current":
-            snapshot["definition"] = {"description": asset.description, "prompt": asset.prompt}
+            snapshot["definition"] = {"prompt": asset.prompt}
         if old_media != flat["media_id"]:
             slots = snapshot["representations"]
             if flat["media_id"] is None:
@@ -57,6 +56,9 @@ def canonical_current(
                     min(primary, len(retained)), {"role": "primary", "media_id": flat["media_id"]}
                 )
                 snapshot["representations"] = retained
+    from short_drama.service.creation.assets.images.image_context import subject_content
+
+    snapshot["subject"] = subject_content(asset.subject)
     snapshot["generation_reference_ids"] = [str(mid) for mid in asset.reference_media_ids or []]
     snapshot["source_audit"] = copy.deepcopy(source_audit or {})
     return validate_snapshot(snapshot).model_dump(mode="json")
@@ -114,11 +116,12 @@ class AssetVersionService:
         if version is None or version.version != self.dao.latest_number(asset.id):
             raise Conflict("角色当前版本指针所属不匹配")
         snapshot = self._stored_snapshot(asset, version)
+        expected = canonical_current(asset, previous=snapshot)
         if (
-            snapshot_content_hash(canonical_current(asset, previous=snapshot))
-            != version.content_hash
+            snapshot["asset"] != expected["asset"]
+            or snapshot["generation_reference_ids"] != expected["generation_reference_ids"]
         ):
-            raise Conflict("角色当前内容与不可变版本不一致")
+            raise Conflict("Current asset content does not match its immutable version")
         return copy.deepcopy(snapshot)
 
     def snapshot_locked(self, asset: Asset, version_id: int) -> dict:
@@ -171,9 +174,15 @@ class AssetVersionService:
             previous = self._stored_snapshot(asset, version)
         elif latest:
             raise Conflict("角色已有历史但当前指针为空，不能伪造新初版")
-        audit = source_audit if source_audit is not None else {"state": asset.state}
+        audit = source_audit if source_audit is not None else {}
         if snapshot is None:
             snapshot = canonical_current(asset, previous=previous, source_audit=audit)
+            if (
+                previous is not None
+                and snapshot["asset"] == previous["asset"]
+                and (snapshot["generation_reference_ids"] == previous["generation_reference_ids"])
+            ):
+                return version
         else:
             snapshot = validate_snapshot(snapshot).model_dump(mode="json")
             expected = canonical_current(asset, previous=snapshot)

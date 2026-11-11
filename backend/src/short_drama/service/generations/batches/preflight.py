@@ -1,6 +1,6 @@
 """批量请求的来源权限、能力与预算预检。"""
 
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import or_, select
 
 from short_drama.ai import GenerationError, validate_request
 from short_drama.core.exceptions import (
@@ -42,14 +42,7 @@ class PreflightOperations(GenerationBatchServiceBase):
             if scope.asset_kind:
                 query = query.where(Asset.kind == scope.asset_kind)
             if scope.search:
-                query = query.where(
-                    or_(
-                        Asset.name.contains(scope.search, autoescape=True),
-                        Asset.description.contains(scope.search, autoescape=True),
-                        Asset.label.contains(scope.search, autoescape=True),
-                        cast(Asset.tags, String).contains(scope.search, autoescape=True),
-                    )
-                )
+                query = query.where(Asset.name.contains(scope.search, autoescape=True))
             model = Asset
         else:
             model = ShotScript

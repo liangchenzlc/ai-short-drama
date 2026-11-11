@@ -14,7 +14,6 @@ from short_drama.domain import (
     ScriptShotRecord,
 )
 from short_drama.schemas.base import parse_identifier
-from short_drama.schemas.creation.assets.extraction.extraction import parse_extraction_result
 from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
 from short_drama.schemas.creation.storyboard.management.results import parse_storyboard_result
 from short_drama.schemas.creation.storyboard.management.storyboard import StoryboardResultPage
@@ -50,31 +49,23 @@ class GenerationBusinessService(BaseService):
             record.updated_at = utcnow()
             self.session.flush()
             return result
-        if source.get("scene") not in {"script_shots", "script_assets"}:
+        if source.get("scene") != "script_shots":
             return None
         snapshot = record.request_data["source_snapshot"]
-        if source["scene"] == "script_assets":
-            try:
-                result = parse_extraction_result(content, snapshot)
-            except ValueError:
-                raise WorkflowError(
-                    "invalid_structured_output", "素材提取格式不正确，原始文本已保留", 422
-                ) from None
-        elif source["scene"] == "script_shots":
-            try:
-                parsed = parse_storyboard_result(
-                    content,
-                    {int(a["id"]) for a in snapshot["assets"]},
-                    snapshot["content"],
-                )
-            except ValueError as error:
-                code = (
-                    "unknown_asset_reference"
-                    if str(error) == "unknown_asset_reference"
-                    else "invalid_structured_output"
-                )
-                raise WorkflowError(code, "分镜结果格式不正确，原始文本已保留", 422) from None
-            result = {"kind": "script_shots", "schema_version": 1, **parsed, "applied": None}
+        try:
+            parsed = parse_storyboard_result(
+                content,
+                {int(a["id"]) for a in snapshot["assets"]},
+                snapshot["content"],
+            )
+        except ValueError as error:
+            code = (
+                "unknown_asset_reference"
+                if str(error) == "unknown_asset_reference"
+                else "invalid_structured_output"
+            )
+            raise WorkflowError(code, "分镜结果格式不正确，原始文本已保留", 422) from None
+        result = {"kind": "script_shots", "schema_version": 1, **parsed, "applied": None}
         response["business_result"] = result
         record.response_data = response
         record.updated_at = utcnow()

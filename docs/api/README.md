@@ -10,7 +10,7 @@
 
 当前接口统一使用 `/api/v1`。本文描述已实现契约；完整字段、类型和默认值以运行中的 `/openapi.json`、`/docs` 及 [Pydantic schemas](../../backend/src/short_drama/schemas) 为准。账号验证默认启用；两种模式的项目均仅所有者可访问；模型配置和私人资源仅本人可读。
 
-下文 `E` 表示 `/projects/{project_id}`；`L` 表示流程素材 `/projects/{project_id}/assets`。角色、场景、道具直接属于项目，不再存在分集、项目素材库或全局素材库。`asset_id` 在素材接口表示业务素材，在 `/media-library/items` 表示生成媒体资产；`media_id` 表示文件。
+下文 `E` 表示 `/projects/{project_id}`，`W` 表示 `E/workspaces/{workspace_id}`，`L` 表示工作台素材 `W/assets`。角色、场景、道具属于指定工作台，可选择绑定同工作台、同类型的主体。`asset_id` 在素材接口表示业务素材，在 `/media-library/items` 表示生成媒体资产；`media_id` 表示文件。
 
 ## 公共规则
 
@@ -19,7 +19,7 @@
 - 分页一般为 `{items,total,offset,limit}`，`offset>=0`，HTTP `limit` 为 1–100，默认 20；分镜列表默认 100，并额外返回集合版本。
 - 错误格式为 `{error:{code,message,fields?,details?}}`。字段错误为 `{field,message}`；业务 details 仅包含允许的版本或引用信息，不回显任意请求、凭据或供应商异常。
 - 404 表示不存在或嵌套归属错误；409 为版本/业务冲突；422 为参数/内容校验；413 为上传超限；503 为依赖不可用。
-- `Idempotency-Key` 通常长度 1–128，生成、新任务重试、素材/分镜新建、素材提取采用必填；助手消息及明确新建会话必填且长度 1–64。同键同请求返回原结果，同键异参 409。创作模式项目创建不提供该保障；无限画布模式项目创建要求该键并原子创建主画布。
+- `Idempotency-Key` 通常长度 1–128，生成、新任务重试、素材/分镜新建必填；助手消息及明确新建会话必填且长度 1–64。同键同请求返回原结果，同键异参 409。创作模式项目创建不提供该保障；无限画布模式项目创建要求该键并原子创建主画布。
 - 读取内容不创建空白稿，不自动生成或采用。未保存内容应先成功保存，再提交依赖它的操作。
 
 ## 账号与个人资源
@@ -60,7 +60,7 @@
 | GET | `E/agent-artifacts/{artifact_id}` | 本人候选正文/patch/差异与来源快照 |
 | POST | `E/agent-artifacts/{artifact_id}/adopt` | 按候选与当前作品版本明确采用，返回稳定采用回执 |
 
-采用携带十进制字符串 `row_version/content_version` 以及适用的 `storyboard_version/target_row_version`，继续运行同样使用字符串 `artifact_row_version`。提取与分镜候选通过 `native_review` 提交原流程的完整逐项选项或追加/替换审核；媒体省略该对象，由后端从冻结成果推导并校验原生采用契约。来源过期或版本冲突不能被确认选项绕过。作品 DTO 不包含他人的候选、任务或生成记录关联；采用不会自动唤醒任何人的付费运行。
+采用携带十进制字符串 `row_version/content_version` 以及适用的 `storyboard_version/target_row_version`，继续运行同样使用字符串 `artifact_row_version`。分镜候选通过 `native_review` 提交追加/替换审核；媒体省略该对象，由后端从冻结成果推导并校验原生采用契约。已退役的素材提取候选保留历史读取，采用返回 409 `agent_artifact_retired`。来源过期或版本冲突不能被确认选项绕过。作品 DTO 不包含他人的候选、任务或生成记录关联；采用不会自动唤醒任何人的付费运行。
 
 候选详情的 `content` 来自冻结的原稿快照；后续采用和编辑不会改变该快照。没有正文快照的候选返回 null，不以当前剧本代替。停止时已生成但尚未展示的候选在取消事务内补消息引用，已受理媒体的延迟结果归档后也在原会话追加候选消息；相同候选不重复展示。运行保持停止终态，不能自动继续或采用。
 
@@ -196,13 +196,13 @@ OpenAI Images 接入的 `gpt-image-*` 模型（包括网关别名）支持参考
 }
 ```
 
-ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 是用户本次提交的完整提示词（≤4000字符），服务端不额外拼接版式模板，reference_media_ids 可传额外输入参考图，并与素材已保存参考图合并去重（合计最多 16 张）。名称及描述/prompt 的已保存内容由服务端读取，版本冲突返回 `asset_version_conflict`，缺少必要内容返回 `asset_content_required`。参数省略时沿用模型默认；不隐式继承入口项目风格。
+ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 是本次提示词（≤4000字符）；服务端同时读取资产名称和实时主体资料，冻结到来源快照并加入模型输入。reference_media_ids 可传额外输入参考图，并与素材已保存参考图合并去重（合计最多 16 张）。版本冲突返回 `asset_version_conflict`，名称为空返回 `asset_content_required`。参数省略时沿用模型默认；不隐式继承入口项目风格。
 
 任务和媒体库列表都支持 `source_scene=asset_image&source_id=<素材ID>`。本人按项目内素材身份读取历史，新素材 ID 不继承其他素材任务。任务详情提供 source_snapshot 与 effective_prompt；幂等重放先返回既有任务，不因素材后来编辑而重新生成。
 
 素材和分镜图片任务在准入时建立固定图位，回执返回 `image_group_id`。归档直接写入作品主图，第一张成功即成为主图；第一张失败时使用序号最小的成功图。最新生成优先，晚到的旧任务不覆盖。详见[图片组与工具 API](image-groups.md)。
 
-流程素材 confirm 兼容入口仍校验 `row_version/expected_media_id` 及来源确认；媒体库 apply 的分镜入口校验当前目标版本、上下文和已采用媒体，不因生成记录较旧额外要求来源确认。创作模式的主图选择改用图片组 primary API，校验目标、图位和主图版本；未通过的并发写入不自动覆盖。
+素材 confirm 校验 `row_version/expected_media_id` 及来源确认；媒体库 apply 的分镜入口校验当前目标版本、上下文和已采用媒体，不因生成记录较旧额外要求来源确认。创作模式的主图选择使用图片组 primary API，校验目标、图位和主图版本；未通过的并发写入不自动覆盖。
 
 图片组通过外键保留来源及媒体。分镜被提取替换为历史记录后，已受理生成仍可保存结果，但不更新该镜头主图。部分输出失败沿用 `partial_result`，成功图保留原序号；恢复保存修复原任务，不重新调用模型。retry 使用旧快照，使用最新内容需新建任务。旧的非图片组任务仍保留其来源缺失警告兼容。
 
@@ -216,55 +216,36 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 分镜模型结果每次1–100镜，包含 `title/shot_size/source_excerpt/story_beat/script/duration_ms/asset_ids`；AI 建议时长为 1000–10000 毫秒且必须整秒。`shot_size` 可缺省或 null，非空须是下文固定枚举。原文依据须能在输入剧本中按序定位，引用素材须在输入快照内；单镜正文≤32 KiB，最多50个不重复素材引用。不合法/截断输出保留原文并失败，不部分写入镜头。
 
-任务详情 `result.business` 包含类型、schema_version 和候选：分镜结果含 shots 和 applied；素材提取见下一节。历史分镜缺失的新字段有读取兼容，不降低新模型输出校验。
+任务详情 `result.business` 包含类型、schema_version 和候选；分镜结果含 shots 和 applied。历史分镜缺失的新字段有读取兼容，不降低新模型输出校验。
 
 项目级 `GET/PUT /projects/{project_id}/story-settings` 已退役；作品设置与故事文档改为工作台归属。现有剧本接口见[工作台契约](writing-workspace.md)。
 
 ### 剧本素材提取
 
-同一文本生成接口，source.scene=`script_assets`，带 project_id、script_id、content_version；可传 `extraction:{kinds:["character","scene","prop"]}` 和 instructions。标准工作台新任务使用当前已保存的非空剧本，不要求单独定稿。服务端冻结 `script_source_policy=current_saved_v1`；客户端不能设置或伪造该策略。生成分镜省略 script_text 时沿用同一来源规则。受理仍校验正文版本、当前编辑指针、项目权限和 Agent 候选采用来源；结果采用按剧本身份及正文哈希判定来源，纯格式变化不误判过期。未带新策略的历史任务和内部旧 Agent 调用保留原确认合同。默认输入≤30000字符、候选≤100、输出上限8192 Token；超限不静默截断。
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `E/asset-extraction-results/{generation_id}` | 候选、result_version、content_version、stale、同名匹配与重复提示 |
-| PATCH | 同上 | `{result_version,items:[{candidate_id,draft}]}`，保存人工修改 |
-| POST | `E/asset-extraction-results/{generation_id}/apply` | 部分采用，需 Idempotency-Key |
-
-候选 ID 为32位十六进制字符串，不是雪花 ID。候选 original 含类别、名称、别名、描述、提示词、`importance`（core/continuity）与叙事作用；draft 是可编辑素材字段。提取协议不再要求或返回 evidence，旧结果中的该字段在读取时忽略。叙事作用帮助判断是否需要这个素材，不把文本里每个名词都当成必须生成的对象。
-
-采用请求：
-
-```json
-{
-  "result_version": "2",
-  "content_version": "4",
-  "items": [
-    {"candidate_id": "0123456789abcdef0123456789abcdef", "action": "create", "confirm_duplicate": false}
-  ]
-}
-```
-
-复用使用 `action=reuse` 并提供 `asset_id/expected_row_version`。重复新建需明确确认；版本冲突、来源过期和未解决的复用冲突应先重新核对。新建结果直接属于当前项目，不自动覆盖同名素材。
+该能力已退役。文本生成不再接受 `source.scene=script_assets` 或 `extraction`；原候选读取、编辑、采用三个路由均已移除。既有 AI 调用记录及原始请求、输出继续按原权限读取，正常原始输出不再生成素材业务对象，也不改写历史。
 
 ## 流程素材与图片接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / POST | `L` | `kind/q` 搜索与分页；新建需 Idempotency-Key，首次201/重放200 |
-| GET / PATCH | `/assets/{asset_id}` | 本体详情；修改需 row_version |
+| GET / POST | `L` | `kind/subject_id/q` 筛选与分页；新建需 Idempotency-Key，首次201/重放200 |
+| GET / PATCH | `L/{asset_id}` | 本体详情；修改需 row_version |
+| DELETE | `L/{asset_id}` | `If-Match: "<row_version>"`；逻辑删除，204 无响应体 |
 | GET / POST | `/assets/{asset_id}/image-candidates` | 候选分页；关联已有图片 `{media_id}`，新建201/已有200 |
 | POST | `/assets/{asset_id}/image-candidates/upload` | multipart 字段 file，真实上传，201/去重200 |
 | POST | `/assets/{asset_id}/confirm` | 确认采用候选，返回素材详情 |
 
-新建字段：`kind/name/label/description/profile/prompt/tags/scene_time`。kind 为 character/scene/prop；名称必填且≤255、label≤120；tags最多20项，每项≤40字符，去首尾空格并去重，空白标签拒绝；scene_time≤60且仅场景可填。`profile` 是完整替换的类型专属字符串对象：角色允许 `role/gender/age/identity/appearance/personality`，场景允许 `scene_type/location/lighting/environment/atmosphere`，道具允许 `prop_type/material/color/size/condition/appearance/purpose`。每项最多 4000 字符；切换类型须同时清空或替换不属于新类型的资料。角色资料写入新版本快照，不修改旧快照及摘要。
+新建字段：`kind/name/subject_id?/prompt`。kind 为 character/scene/prop；名称必填且≤255；`subject_id` 可省略或为 null。创建资产不自动创建主体。`description/profile/scene_time/label/tags/state` 已从资产移除。列表按本工作台 position 排序，新建在项目短事务锁内取含已删除行的 MAX+1；关键词只搜索资产名称。
 
-公开 PATCH 支持 `kind`，沿用 `row_version`。每次受理保存均推进 `row_version`；无变化保存保留确认状态、内容 hash 和角色作品历史，不因无变化保存要求额外确认。转为非场景时必须明确清除已有 `scene_time`；角色已有不可变作品历史、声音绑定或对白引用时返回 422 `asset_kind_incompatible`，不删除这些依赖。新角色创建即产生不可变版本，因此不能通过改类型丢弃历史。允许的转换保留通用分镜关联，推进版本并取消确认；受影响媒体继续按原内容上下文判断过期。无权限与行版本冲突仍分别返回 404 与 409。
+读取包含 `project_id/workspace_id/subject_id`、行版本与审计、当前媒体和制作快照指针；列表与新建响应另含 position。嵌套 `subject` 为实时只读 Subject DTO，资料编辑走主体接口。绑定、更换和解绑只改变资产的 subject_id，保留制作名称、输入及媒体；主体必须同工作台、同 kind。已归档主体保留既有绑定，新增或更换绑定返回 409 `subject_archived`；错误工作台或嵌套归属返回 404，类型不符返回 422。
 
-素材直接属于当前项目。全局库、项目素材库、跨库引用及共享确认已取消；流程内生成与分镜关联继续可用。
+公开 PATCH 支持 `kind/name/subject_id/prompt`，携带 `row_version`；每次受理保存均推进行版本。无变化保存不追加角色制作历史。角色已有不可变作品历史、声音绑定或对白引用时，类型变更返回 422 `asset_kind_incompatible`，不删除这些依赖。内容写入仅允许当前工作台；归档工作台可读，写入返回 409。
+
+角色制作快照仅在资产自身内容、生成参考或采用图片变化时追加，并冻结当时的主体资料。主体资料修改会立即反映到绑定资产的读取和新生成来源，不修改资产行版本、制作名称、私人输入、媒体或既有快照。生成来源 hash 使用实时主体事实，制作快照 hash 使用完整不可变快照，两者独立，原始生成请求不重算。当前删除仍对旧分镜引用返回 409 `asset_in_use`；新镜头关联的批量解绑与镜头行版本更新随镜头模型接入。
 
 上传支持实际 PNG/JPEG/WebP，最大20 MiB、4000万像素。服务端检查文件内容并计算 SHA-256；不只信任文件扩展名或声明 MIME。上传只创建候选，不自动采用。
 
-确认请求为 `{row_version,media_id,expected_media_id,acknowledge_stale_source?}`，expected_media_id为读取时当前图片或null。所选图片必须是有效候选，素材需非空名称且至少有描述或提示词。这些候选接口保留流程内旧客户端兼容；标准素材图、分镜图的生图与逐图工具使用作品图片组，生成即保存，详见[图片组合同](image-groups.md)。
+确认请求为 `{row_version,media_id,expected_media_id,acknowledge_stale_source?}`，expected_media_id 为读取时当前图片或 null。所选图片必须是有效候选，素材需非空名称。候选、上传与确认仍使用表中的媒体路由；标准素材图、分镜图的生图与逐图工具使用作品图片组，生成即保存，详见[图片组合同](image-groups.md)。
 
 ## 分镜与图片生成
 

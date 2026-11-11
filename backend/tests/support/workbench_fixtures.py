@@ -29,3 +29,15 @@ def new_subject(session, project, **values):
         idempotency_key=f"subject-{uuid4().hex}",
     )
     return result
+
+
+def new_asset(session, project, **values):
+    from short_drama.service.creation.assets.management.library import AssetLibraryService
+
+    result, _created = AssetLibraryService(session).create(
+        project.id,
+        project.active_workspace_id,
+        values,
+        idempotency_key=f"asset-{uuid4().hex}",
+    )
+    return result

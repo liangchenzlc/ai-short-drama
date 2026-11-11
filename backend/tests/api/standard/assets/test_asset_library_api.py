@@ -14,15 +14,12 @@ def library_item():
     now = datetime(2026, 9, 21, 1, 2, 3)
     return LibraryAssetRead(
         id=2**60,
+        project_id=1,
+        workspace_id=2,
         position=1,
         kind="prop",
         name="umbrella",
-        label="",
-        description="",
         prompt="red umbrella",
-        tags=["rain"],
-        scene_time="",
-        state="unconfirmed",
         row_version=1,
         media_id=None,
         image=None,
@@ -35,10 +32,13 @@ def library_item():
 def test_asset_routes_require_idempotency_and_expose_real_multipart_upload():
     document = create_app(Settings(_env_file=None)).openapi()
     assert "/api/v1/libraries/global/assets" not in document["paths"]
-    assert not any("/episodes/" in path for path in document["paths"])
+    assert "/api/v1/projects/{project_id}/assets" not in document["paths"]
+    assert "/api/v1/assets/{asset_id}" not in document["paths"]
     upload = document["paths"]["/api/v1/assets/{asset_id}/image-candidates/upload"]["post"]
     assert "multipart/form-data" in upload["requestBody"]["content"]
-    parameters = document["paths"]["/api/v1/projects/{project_id}/assets"]["post"]["parameters"]
+    parameters = document["paths"][
+        "/api/v1/projects/{project_id}/workspaces/{workspace_id}/assets"
+    ]["post"]["parameters"]
     key = next(parameter for parameter in parameters if parameter["name"] == "Idempotency-Key")
     assert key["required"] is True
 
@@ -50,13 +50,14 @@ def test_asset_http_status_serialization_headers_and_upload_boundary():
         replay = False
         unlinked = []
 
-        def create(self, kind, parent_id, project_id, payload, key):
+        def create(self, project_id, workspace_id, payload, *, idempotency_key):
+            assert (project_id, workspace_id, idempotency_key) == (1, 2, "create-1")
             created = not self.replay
             self.replay = True
             return item, created
 
-        def unlink(self, kind, parent_id, project_id, asset_id, row_version):
-            self.unlinked.append((kind, asset_id, row_version))
+        def delete(self, project_id, workspace_id, asset_id, row_version):
+            self.unlinked.append((project_id, workspace_id, asset_id, row_version))
 
     class Images:
         def upload(self, asset_id, stream, length, name, content_type):
@@ -83,30 +84,30 @@ def test_asset_http_status_serialization_headers_and_upload_boundary():
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
             payload = {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"}
-            missing = await client.post("/api/v1/projects/1/assets", json=payload)
+            missing = await client.post("/api/v1/projects/1/workspaces/2/assets", json=payload)
             assert missing.status_code == 422
             first = await client.post(
-                "/api/v1/projects/1/assets",
+                "/api/v1/projects/1/workspaces/2/assets",
                 headers={"Idempotency-Key": "create-1"},
                 json=payload,
             )
             assert first.status_code == 201
             assert first.json()["id"] == str(2**60)
             replay = await client.post(
-                "/api/v1/projects/1/assets",
+                "/api/v1/projects/1/workspaces/2/assets",
                 headers={"Idempotency-Key": "create-1"},
                 json=payload,
             )
             assert replay.status_code == 200
             invalid = await client.delete(
-                f"/api/v1/projects/1/assets/{2**60}", headers={"If-Match": "1"}
+                f"/api/v1/projects/1/workspaces/2/assets/{2**60}", headers={"If-Match": "1"}
             )
             assert invalid.status_code == 422
             deleted = await client.delete(
-                f"/api/v1/projects/1/assets/{2**60}", headers={"If-Match": '"1"'}
+                f"/api/v1/projects/1/workspaces/2/assets/{2**60}", headers={"If-Match": '"1"'}
             )
             assert deleted.status_code == 204
-            assert libraries.unlinked == [("project", 2**60, 1)]
+            assert libraries.unlinked == [(1, 2, 2**60, 1)]
             uploaded = await client.post(
                 f"/api/v1/assets/{2**60}/image-candidates/upload",
                 files={"file": ("one.png", b"image", "image/png")},

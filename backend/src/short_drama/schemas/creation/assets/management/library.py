@@ -1,13 +1,11 @@
-from typing import Literal
-
 from pydantic import Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, PositiveUInt32
+from short_drama.schemas.base import PositiveUInt32
 from short_drama.schemas.creation.assets.management.assets import AssetCreate, AssetRead
 
 
 class AssetLibraryCreate(AssetCreate):
-    """Public manual creation; model/media/state are server-owned."""
+    """Public manual creation; model/media are server-owned."""
 
     model_id: None = Field(
         default=None, exclude=True, description="服务端管理的模型配置身份；助手新建素材时禁止传入。"
@@ -28,10 +26,4 @@ class AssetLibraryCreate(AssetCreate):
 
 
 class LibraryAssetRead(AssetRead):
-    position: PositiveUInt32 | None = None
-
-
-class AssetLibraryScope(InputModel):
-    kind: Literal["project"]
-    parent_id: Identifier | None = None
-    project_id: Identifier | None = None
+    position: PositiveUInt32

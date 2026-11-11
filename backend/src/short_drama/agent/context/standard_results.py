@@ -99,6 +99,7 @@ def read_standard_results_locked(
             in {
                 "name",
                 "kind",
+                "subject_id",
                 "label",
                 "description",
                 "prompt",

@@ -38,17 +38,11 @@ def script_source_is_current(
 
 
 def asset_snapshot(asset):
+    from short_drama.service.creation.assets.images.image_context import asset_image_content
+
     return {
         "id": str(asset.id),
-        "kind": asset.kind,
-        "name": asset.name,
-        "description": asset.description,
-        "prompt": asset.prompt,
-        "label": asset.label,
-        "tags": getattr(asset, "tags", []) or [],
-        "scene_time": getattr(asset, "scene_time", "") or "",
-        **({"profile": dict(asset.profile)} if getattr(asset, "profile", None) else {}),
-        "state": getattr(asset, "state", "unconfirmed"),
+        **asset_image_content(asset),
         "media_id": str(asset.media_id) if asset.media_id else None,
     }
 
@@ -84,7 +78,7 @@ class GenerationContextService:
         document = None
         if explicit_text is not None:
             content = source.pop("script_text")
-        elif scene in {"script_shots", "script_assets"}:
+        elif scene == "script_shots":
             ProjectWritingService(self.session).dao.require_idle(creation.id, "script")
             document = self.session.scalar(
                 select(ProjectScript)
@@ -122,7 +116,7 @@ class GenerationContextService:
         }
         if explicit_text is not None:
             snapshot["script_source_policy"] = "input_snapshot_v1"
-        elif use_current_saved_script and scene in {"script_shots", "script_assets"}:
+        elif use_current_saved_script and scene == "script_shots":
             snapshot["script_source_policy"] = CURRENT_SAVED_SCRIPT_SOURCE_POLICY
         if scene == "script_shots":
             snapshot["episode_number"] = source.get("episode_number", 1)
@@ -134,18 +128,6 @@ class GenerationContextService:
             )
             snapshot["assets"] = [asset_snapshot(asset) for asset in assets]
             snapshot["storyboard"] = request["storyboard"]
-        if scene == "script_assets":
-            max_chars = getattr(self.settings, "extraction_max_script_chars", 30000)
-            if len(document.content) > max_chars:
-                raise WorkflowError(
-                    "script_too_long", f"素材提取支持最多 {max_chars} 字，请精简剧本后重试", 422
-                )
-            snapshot["extraction"] = request["extraction"]
-            snapshot["max_candidates"] = getattr(self.settings, "extraction_max_candidates", 100)
-            token_limit = getattr(self.settings, "extraction_max_output_tokens", 8192)
-            request["parameters"]["max_output_tokens"] = min(
-                request["parameters"].get("max_output_tokens") or token_limit, token_limit
-            )
         source["source_id"] = str(document.id) if document is not None else str(creation.id)
         source["script_id"] = str(document.id) if document is not None else None
         instructions = request.pop("instructions", "")

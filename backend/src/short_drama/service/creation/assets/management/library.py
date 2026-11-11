@@ -1,13 +1,11 @@
 import hashlib
 import json
-from contextlib import contextmanager
-from typing import Any
 
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
-from short_drama.domain.creation.assets.management.assets import Asset
-from short_drama.domain.projects.management.project import Project
+from short_drama.dao.creation.subjects.subject import SubjectDAO
+from short_drama.domain import Asset, Project
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
 from short_drama.schemas.creation.assets.management.assets import (
     AssetImageRead,
@@ -18,18 +16,25 @@ from short_drama.schemas.creation.assets.management.library import (
     AssetLibraryCreate,
     LibraryAssetRead,
 )
-from short_drama.service.base import BaseService
+from short_drama.service.base import BaseService, utcnow
+from short_drama.service.creation.subjects.subject import SubjectService
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.media.files.storage import StorageService
 
 
-def creation_fingerprint(kind, parent_id, payload):
-    if hasattr(payload, "model_dump") and not isinstance(payload, AssetLibraryCreate):
+def creation_fingerprint(project_id, workspace_id, payload):
+    if hasattr(payload, "model_dump"):
         payload = payload.model_dump(exclude={"model_id", "media_id"})
     values = AssetLibraryCreate.model_validate(payload).model_dump(
         mode="json", exclude={"model_id", "media_id"}
     )
     raw = json.dumps(
-        {"scope": kind, "parent_id": parent_id, "asset": values},
+        {
+            "kind": "asset",
+            "project_id": int(project_id),
+            "workspace_id": int(workspace_id),
+            "asset": values,
+        },
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -52,91 +57,119 @@ class AssetLibraryService(BaseService):
             else None
         )
 
-    def _validate_scope(self, kind, parent_id=None, project_id=None, *, for_update=False):
-        if kind != "project":
-            raise NotFound("Asset is unavailable")
-        parent_id = parse_identifier(parent_id)
-        project = self._require(Project, parent_id, for_update=for_update)
-        if project_id is not None and parse_identifier(project_id) != project.id:
-            raise NotFound("Asset is unavailable")
-        return project
+    def _workspace(self, project_id, workspace_id, *, writable=False):
+        return require_workspace(
+            self.session,
+            parse_identifier(project_id),
+            parse_identifier(workspace_id),
+            writable=writable,
+        )
 
-    @contextmanager
-    def _library_transaction(self, kind):
-        if kind != "project":
-            raise NotFound("Asset is unavailable")
-        with self._transaction():
-            yield
+    def _asset(self, project_id, workspace_id, asset_id, *, for_update=False):
+        asset = self.library.link(
+            project_id, workspace_id, parse_identifier(asset_id), for_update=for_update
+        )
+        if asset is None:
+            raise NotFound("Asset does not exist in this workspace")
+        return asset
 
-    def _lock_scope(self, kind, parent_id, project_id=None):
-        return self._validate_scope(kind, parent_id, project_id, for_update=True)
+    def validate_binding_locked(self, workspace_id, kind, subject_id, *, current_subject_id=None):
+        if subject_id is None:
+            return
+        subject = SubjectDAO(self.session).for_workspace(workspace_id, subject_id, for_update=True)
+        if subject is None:
+            raise NotFound("Subject does not exist in this workspace")
+        if subject.kind != kind:
+            raise WorkflowError("subject_kind_mismatch", "Subject kind must match the asset", 422)
+        if subject.archived_at is not None and subject.id != current_subject_id:
+            raise WorkflowError("subject_archived", "Restore the subject before binding", 409)
 
     def _url(self, media):
-        if media is None or self.storage is None:
-            return None
-        return self.storage.download_url(media.storage_locator)
+        return self.storage.download_url(media.storage_locator) if self.storage and media else None
 
-    def _read(self, asset, media=None, *, link=None, library=False, reference_count=None):
+    def _read(self, asset, media=None, *, library=False, reference_count=None):
         schema = LibraryAssetRead if library else AssetRead
         values = {
-            name: getattr(asset, name) for name in schema.model_fields if hasattr(asset, name)
+            name: getattr(asset, name)
+            for name in schema.model_fields
+            if name != "subject" and hasattr(asset, name)
         }
+        values["subject"] = (
+            SubjectService(self.session)._read(asset.subject) if asset.subject else None
+        )
         values["reference_count"] = (
             self.library.reference_count(asset.id) if reference_count is None else reference_count
         )
-        values["image"] = None
-        if self.session.info.get("actor") and "model_id" in schema.model_fields:
-            from short_drama.service.ai_config.preferences.preferences import get_model_preference
-
-            values["model_id"] = get_model_preference(self.session, f"asset:{asset.id}:image")
-        if media is not None:
-            values["image"] = AssetImageRead(
+        values["image"] = (
+            AssetImageRead(
                 media_id=media.id,
                 url=self._url(media) or "",
                 width=media.width,
                 height=media.height,
             )
-        if library:
-            values.update(position=asset.position)
-            return LibraryAssetRead.model_validate(values)
-        return AssetRead.model_validate(values)
+            if media
+            else None
+        )
+        return schema.model_validate(values)
 
     def list(
-        self, kind, parent_id=None, project_id=None, *, asset_kind=None, q="", offset=0, limit=20
+        self,
+        project_id,
+        workspace_id,
+        *,
+        asset_kind=None,
+        subject_id=None,
+        q="",
+        offset=0,
+        limit=20,
     ):
         with self._transaction(read_only=True):
             return self.list_locked(
-                kind, parent_id, project_id, asset_kind=asset_kind, q=q, offset=offset, limit=limit
+                project_id,
+                workspace_id,
+                asset_kind=asset_kind,
+                subject_id=subject_id,
+                q=q,
+                offset=offset,
+                limit=limit,
             )
 
     def list_locked(
         self,
-        kind: str,
-        parent_id: int | str | None = None,
-        project_id: int | str | None = None,
+        project_id,
+        workspace_id,
         *,
-        asset_kind: str | None = None,
-        q: str = "",
-        offset: int = 0,
-        limit: int = 20,
-    ) -> dict[str, Any]:
+        asset_kind=None,
+        subject_id=None,
+        q="",
+        offset=0,
+        limit=20,
+    ):
         self.assets.validate_pagination(offset, limit)
-        self._validate_scope(kind, parent_id, project_id, for_update=False)
+        workspace = self._workspace(project_id, workspace_id)
+        if subject_id is not None:
+            subject_id = parse_identifier(subject_id)
         rows, total = self.library.links(
-            kind, parent_id, asset_kind=asset_kind, query=q, offset=offset, limit=limit
+            workspace.project_id,
+            workspace.id,
+            asset_kind=asset_kind,
+            subject_id=subject_id,
+            query=q,
+            offset=offset,
+            limit=limit,
         )
         counts = self.library.reference_counts([asset.id for _link, asset, _media in rows])
         return {
             "items": [
-                self._read(asset, media, link=link, library=True, reference_count=counts[asset.id])
-                for link, asset, media in rows
+                self._read(asset, media, library=True, reference_count=counts[asset.id])
+                for _link, asset, media in rows
             ],
             "total": total,
             "offset": offset,
             "limit": limit,
         }
 
-    def create(self, kind, parent_id, project_id, payload, idempotency_key):
+    def create(self, project_id, workspace_id, payload, *, idempotency_key):
         key = idempotency_key.strip() if isinstance(idempotency_key, str) else ""
         if not 1 <= len(key) <= 128:
             raise WorkflowError(
@@ -146,157 +179,138 @@ class AssetLibraryService(BaseService):
 
         key = scoped_key(self.session, key)
         parsed = AssetLibraryCreate.model_validate(payload)
-        digest = creation_fingerprint(kind, parent_id, parsed)
+        digest = creation_fingerprint(project_id, workspace_id, parsed)
         try:
-            with self._library_transaction(kind):
-                self._lock_scope(kind, parent_id, project_id)
+            with self._transaction():
+                self._require(Project, project_id)
+                workspace = self._workspace(project_id, workspace_id, writable=True)
                 existing = self.library.creation(key, for_update=True)
                 if existing is not None:
-                    return self._creation_replay(kind, parent_id, existing, digest)
+                    return self._creation_replay(workspace, existing, digest)
                 removed_hash = self.library.removed_creation_hash(key)
                 if removed_hash is not None:
-                    if removed_hash != digest:
-                        raise WorkflowError(
-                            "idempotency_conflict", "Idempotency-Key was used for another request"
-                        )
-                    raise WorkflowError(
-                        "asset_creation_removed",
-                        "This creation was removed; use a new Idempotency-Key",
-                    )
-                asset, link = self.create_locked(kind, parent_id, parsed, key, digest)
-                return self._read(asset, link=link, library=True), True
+                    self._removed_replay(removed_hash, digest)
+                asset = self.create_locked(workspace.project_id, workspace.id, parsed, key, digest)
+                return self._read(asset, library=True), True
         except Conflict:
-            # Different scope parents do not share a row lock. Resolve a creation-key
-            # unique race after rollback instead of surfacing an unstable SQL conflict.
             with self._transaction():
+                self._require(Project, project_id)
+                workspace = self._workspace(project_id, workspace_id, writable=True)
                 existing = self.library.creation(key)
                 if existing is None:
                     raise
-                return self._creation_replay(kind, parent_id, existing, digest)
+                return self._creation_replay(workspace, existing, digest)
 
-    def create_locked(self, kind, parent_id, parsed, key, digest, *, model_id=None):
-        """Caller owns the scope lock, idempotency check, and transaction."""
+    def create_locked(self, project_id, workspace_id, parsed, key, digest, *, model_id=None):
+        """Caller holds the project lock and has checked writable workspace and intent."""
         values = parsed.model_dump(exclude={"model_id", "media_id"})
+        self.validate_binding_locked(workspace_id, values["kind"], values["subject_id"])
         values.update(
+            project_id=project_id,
+            workspace_id=workspace_id,
+            position=self.library.next_position(workspace_id),
+            deleted_at=None,
             model_id=model_id,
             media_id=None,
-            state="unconfirmed",
             row_version=1,
             creation_key=key,
             creation_hash=digest,
         )
-        if kind != "project":
-            raise NotFound("Asset is unavailable")
-        values["project_id"] = parse_identifier(parent_id)
-        values["position"] = self.library.next_position(kind, parent_id)
-        values["deleted_at"] = None
         if values["position"] > 2**32 - 1:
-            raise Conflict("Asset is unavailable")
+            raise Conflict("Asset position exhausted")
         from short_drama.db.access.identity import set_scope
-
-        set_scope(self.session, (None, values["project_id"]))
-        asset = self.assets.create(self._creation_audit(values))
         from short_drama.service.creation.assets.management.version import AssetVersionService
 
+        set_scope(self.session, (None, project_id))
+        asset = self.assets.create(self._creation_audit(values))
         AssetVersionService(self.session).append_locked(asset, initial=True)
-        return asset, asset
-
-    def link_locked(self, kind, parent, asset_id):
-        asset = self.library.link(kind, parent.id, asset_id, for_update=True)
-        if asset is None or asset.deleted_at is not None:
-            raise NotFound("Asset is unavailable")
         return asset
 
-    def _creation_replay(self, kind, parent_id, existing, digest):
-        if existing.creation_hash != digest:
+    @staticmethod
+    def _removed_replay(removed_hash, digest):
+        if removed_hash != digest:
             raise WorkflowError(
                 "idempotency_conflict", "Idempotency-Key was used for another request"
             )
-        link = self.library.link(kind, parent_id, existing.id)
-        if link is None or existing.deleted_at is not None:
-            raise WorkflowError(
-                "asset_creation_removed", "This creation was removed; use a new Idempotency-Key"
-            )
-        media = self.library.media(existing.media_id) if existing.media_id else None
-        return self._read(existing, media, link=link, library=True), False
+        raise WorkflowError(
+            "asset_creation_removed", "This creation was removed; use a new Idempotency-Key"
+        )
 
-    def unlink(self, kind, parent_id, project_id, asset_id, row_version):
-        asset_id, row_version = parse_identifier(asset_id), parse_identifier(row_version)
-        with self._library_transaction(kind):
-            self._lock_scope(kind, parent_id, project_id)
-            link = self.library.link(kind, parent_id, asset_id, for_update=True)
-            if link is None:
-                return
-            asset = self.assets.get(asset_id, for_update=True)
-            if asset.row_version != row_version:
-                raise WorkflowError(
-                    "asset_version_conflict",
-                    "Asset changed; refresh before removing",
-                    details={"current_version": asset.row_version},
-                )
-            if asset.row_version >= UINT64_MAX:
-                raise Conflict("Asset version exhausted")
-            shot_ids = self.library.active_shot_ids(parent_id, asset_id)
+    def _creation_replay(self, workspace, existing, digest):
+        if existing.workspace_id != workspace.id or existing.creation_hash != digest:
+            raise WorkflowError(
+                "idempotency_conflict", "Idempotency-Key was used for another request"
+            )
+        if existing.deleted_at is not None:
+            self._removed_replay(existing.creation_hash, digest)
+        media = self.library.media(existing.media_id) if existing.media_id else None
+        return self._read(existing, media, library=True), False
+
+    def delete(self, project_id, workspace_id, asset_id, row_version):
+        row_version = parse_identifier(row_version)
+        with self._transaction():
+            self._require(Project, project_id)
+            self._workspace(project_id, workspace_id)
+            asset = self._asset(project_id, workspace_id, asset_id, for_update=True)
+            self._workspace(project_id, workspace_id, writable=True)
+            self._check_version(asset, row_version)
+            shot_ids = self.library.active_shot_ids(asset.project_id, asset.id)
             if shot_ids:
                 raise WorkflowError(
                     "asset_in_use",
                     "Asset is unavailable",
                     details={"references": [str(value) for value in shot_ids]},
                 )
-            from short_drama.service.base import utcnow
-
             self._apply_update(
                 asset, {"deleted_at": utcnow(), "row_version": asset.row_version + 1}
             )
 
-    def get(self, asset_id):
-        asset_id = parse_identifier(asset_id)
+    def get(self, project_id, workspace_id, asset_id):
         with self._transaction(read_only=True):
-            asset = self.assets.get(asset_id)
-            if asset is None or asset.deleted_at is not None:
-                raise NotFound("Asset does not exist")
+            self._workspace(project_id, workspace_id)
+            asset = self._asset(project_id, workspace_id, asset_id)
             media = self.library.media(asset.media_id) if asset.media_id else None
             return self._read(asset, media)
 
-    def patch(self, asset_id, payload):
+    def patch(self, project_id, workspace_id, asset_id, payload):
         parsed = AssetPatch.model_validate(payload)
         values = parsed.model_dump(exclude_unset=True, exclude={"row_version"})
         with self._transaction():
-            asset = self.assets.get(parse_identifier(asset_id), for_update=True)
-            if asset is None or asset.deleted_at is not None:
-                raise NotFound("Asset does not exist")
-            if asset.row_version != parsed.row_version:
-                raise WorkflowError(
-                    "asset_version_conflict",
-                    "Asset changed; refresh before saving",
-                    details={"current_version": asset.row_version},
-                )
+            self._require(Project, project_id)
+            self._workspace(project_id, workspace_id)
+            asset = self._asset(project_id, workspace_id, asset_id, for_update=True)
+            self._workspace(project_id, workspace_id, writable=True)
+            self._check_version(asset, parsed.row_version)
             from short_drama.service.creation.assets.management.kinds import (
                 validate_asset_kind_change,
             )
+            from short_drama.service.creation.assets.management.version import AssetVersionService
 
             validate_asset_kind_change(self.session, asset, values)
-            if self.session.info.get("actor") and "model_id" in values:
-                from short_drama.service.ai_config.preferences.preferences import (
-                    save_model_preference,
-                )
-
-                save_model_preference(
-                    self.session, f"asset:{asset.id}:image", values.pop("model_id")
-                )
+            self.validate_binding_locked(
+                asset.workspace_id,
+                values.get("kind", asset.kind),
+                values.get("subject_id", asset.subject_id),
+                current_subject_id=asset.subject_id,
+            )
             changes = {
                 name: value for name, value in values.items() if getattr(asset, name) != value
             }
-            if asset.row_version >= UINT64_MAX:
-                raise Conflict("Asset version exhausted")
-            if not changes:
-                self._apply_update(asset, {"row_version": asset.row_version + 1})
-                media = self.library.media(asset.media_id) if asset.media_id else None
-                return self._read(asset, media)
-            changes.update(row_version=asset.row_version + 1, state="unconfirmed")
-            self._apply_update(asset, changes)
-            from short_drama.service.creation.assets.management.version import AssetVersionService
-
-            AssetVersionService(self.session).append_locked(asset)
+            self._apply_update(asset, changes | {"row_version": asset.row_version + 1})
+            if "subject_id" in changes:
+                self.session.expire(asset, ["subject"])
+            if changes:
+                AssetVersionService(self.session).append_locked(asset)
             media = self.library.media(asset.media_id) if asset.media_id else None
             return self._read(asset, media)
+
+    @staticmethod
+    def _check_version(asset, version):
+        if asset.row_version != version:
+            raise WorkflowError(
+                "asset_version_conflict",
+                "Asset changed; refresh before saving",
+                details={"current_version": asset.row_version},
+            )
+        if asset.row_version >= UINT64_MAX:
+            raise Conflict("Asset version exhausted")
