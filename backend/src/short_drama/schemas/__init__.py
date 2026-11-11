@@ -33,6 +33,15 @@ from short_drama.schemas.creation.storyboard.videos.video import (
     ShotVideoUpdate,
 )
 from short_drama.schemas.creation.workspaces.lifecycle import WorkspaceRead
+from short_drama.schemas.creation.writing.settings.settings import (
+    WorkspaceSettingsRead,
+    WorkspaceSettingsSave,
+    WorkspaceSettingsValues,
+)
+from short_drama.schemas.creation.writing.story.document import (
+    StoryDocumentPatch,
+    StoryDocumentRead,
+)
 from short_drama.schemas.media.files.files import MediaFileCreate, MediaFileRead, MediaFileUpdate
 from short_drama.schemas.media.recycle.recycle import MediaRecycleBinCreate, MediaRecycleBinRead
 from short_drama.schemas.projects.management.project import (
@@ -42,6 +51,11 @@ from short_drama.schemas.projects.management.project import (
 )
 
 __all__ = [
+    "WorkspaceSettingsValues",
+    "WorkspaceSettingsSave",
+    "WorkspaceSettingsRead",
+    "StoryDocumentPatch",
+    "StoryDocumentRead",
     "WorkspaceRead",
     "ProjectCreate",
     "ProjectUpdate",

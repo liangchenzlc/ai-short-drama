@@ -3427,6 +3427,7 @@
         "standard.identity"
       ],
       "contracts": [
+        "backend/tests/api/standard/writing/test_workspace_documents_api.py",
         "backend/tests/unit/shared/core/test_schemas.py",
         "backend/tests/unit/shared/core/test_service_boundaries.py"
       ]
@@ -14742,6 +14743,50 @@
         "backend/tests/support/integration/identity.py",
         "backend/tests/support/workbench_fixtures.py"
       ]
+    },
+    {
+      "path": "backend/tests/unit/standard/writing/test_workspace_settings.py",
+      "features": ["standard.writing"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/api/standard/writing/test_workspace_documents_api.py",
+      "features": ["standard.writing"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/writing/test_workspace_documents.py",
+      "features": ["standard.writing"],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/writing/test_workspace_settings.py"
+      ]
     }
   ],
   "auxiliary": [
@@ -16517,7 +16562,8 @@
     {
       "path": "backend/tests/support/workbench_fixtures.py",
       "features": [
-        "standard.projects"
+        "standard.projects",
+        "standard.writing"
       ],
       "kind": "fixture",
       "status": "active"

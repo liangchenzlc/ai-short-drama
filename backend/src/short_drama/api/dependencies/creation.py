@@ -10,6 +10,18 @@ def get_project_writing_service(session: Session = Depends(get_session)):
     return ProjectWritingService(session)
 
 
+def get_workspace_settings_service(session: Session = Depends(get_session)):
+    from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
+
+    return WorkspaceSettingsService(session)
+
+
+def get_story_document_service(session: Session = Depends(get_session)):
+    from short_drama.service.creation.writing.story.document import StoryDocumentService
+
+    return StoryDocumentService(session)
+
+
 def get_asset_library_service(request: Request, session: Session = Depends(get_session)):
     from short_drama.service.creation.assets.management.library import AssetLibraryService
 

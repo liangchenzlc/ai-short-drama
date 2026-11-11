@@ -20,11 +20,11 @@ from short_drama.domain import AIModelConfig, Base
 from tests.support.integration.identity import actor
 
 
-def generation_session():
+def generation_session(**engine_options):
     """Local behavior fixture; MySQL constraint/concurrency tests stay integration tests."""
     import short_drama.db.access as access  # noqa: F401
 
-    engine = create_engine("sqlite://")
+    engine = create_engine("sqlite://", **engine_options)
 
     def sqlite_functions(db, _):
         db.create_function("CHAR_LENGTH", 1, len)
