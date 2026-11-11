@@ -28,6 +28,12 @@ def get_episode_service(session: Session = Depends(get_session)):
     return EpisodeService(session)
 
 
+def get_subject_service(session: Session = Depends(get_session)):
+    from short_drama.service.creation.subjects.subject import SubjectService
+
+    return SubjectService(session)
+
+
 def get_asset_library_service(request: Request, session: Session = Depends(get_session)):
     from short_drama.service.creation.assets.management.library import AssetLibraryService
 

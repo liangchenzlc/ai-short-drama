@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 125 tables.
+-- Canonical MySQL 8 schema: 126 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -1635,6 +1635,38 @@ CREATE TABLE `story_documents` (
   CONSTRAINT ck_story_documents_version CHECK (row_version > 0),
   CONSTRAINT fk_story_document_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='工作台故事文档；梗概、世界背景与全局大纲独立于来源原文' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `subjects` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `kind` VARCHAR(16) COLLATE utf8mb4_bin NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `name_key` VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL,
+  `summary` TEXT NOT NULL,
+  `description` MEDIUMTEXT NOT NULL,
+  `profile` JSON NOT NULL DEFAULT (JSON_OBJECT()),
+  `archived_at` DATETIME(6) NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `creation_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `creation_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_subjects_audit_time CHECK (updated_at >= created_at),
+  CONSTRAINT ck_subjects_creation_pair CHECK ((creation_key IS NULL AND creation_hash IS NULL) OR (creation_key IS NOT NULL AND CHAR_LENGTH(TRIM(creation_key)) > 0 AND creation_hash IS NOT NULL AND CHAR_LENGTH(creation_hash) = 64)),
+  CONSTRAINT ck_subjects_kind CHECK (kind IN ('character','scene','prop')),
+  CONSTRAINT ck_subjects_name CHECK (CHAR_LENGTH(TRIM(name)) > 0),
+  CONSTRAINT ck_subjects_name_key CHECK (CHAR_LENGTH(name_key) > 0),
+  CONSTRAINT ck_subjects_profile CHECK (JSON_TYPE(profile) = 'OBJECT'),
+  CONSTRAINT ck_subjects_version CHECK (row_version > 0),
+  CONSTRAINT fk_subjects_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT,
+  UNIQUE KEY `uk_subjects_id_workspace_kind` (id, workspace_id, kind),
+  UNIQUE KEY `uk_subjects_workspace_kind_name` (workspace_id, kind, name_key),
+  KEY `idx_subjects_workspace_kind_archived_id` (`workspace_id`, `kind`, `archived_at`, `id`),
+  UNIQUE KEY `uk_subjects_creation_key` (`creation_key`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `workspace_settings` (
   `workspace_id` BIGINT UNSIGNED NOT NULL,

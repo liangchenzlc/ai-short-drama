@@ -3382,16 +3382,21 @@
         "backend/scripts/script_revision_migration.py",
         "backend/scripts/writing_workspace_migration.py",
         "backend/src/short_drama/api/v1/creation/writing/**",
+        "backend/src/short_drama/api/v1/creation/subjects/**",
         "backend/src/short_drama/api/v1/creation/writing/script/documents.py",
         "backend/src/short_drama/dao/creation/writing/**",
+        "backend/src/short_drama/dao/creation/subjects/**",
         "backend/src/short_drama/dao/creation/writing/script/documents.py",
         "backend/src/short_drama/domain/creation/writing/**",
+        "backend/src/short_drama/domain/creation/subjects/**",
         "backend/src/short_drama/domain/creation/writing/script/revisions.py",
         "backend/src/short_drama/domain/creation/writing/script/script.py",
         "backend/src/short_drama/domain/creation/writing/settings/settings.py",
         "backend/src/short_drama/schemas/creation/writing/**",
+        "backend/src/short_drama/schemas/creation/subjects/**",
         "backend/src/short_drama/schemas/creation/writing/script/documents.py",
         "backend/src/short_drama/service/creation/writing/**",
+        "backend/src/short_drama/service/creation/subjects/**",
         "backend/src/short_drama/service/creation/writing/rewrite/generation.py",
         "backend/src/short_drama/service/creation/writing/script/documents.py",
         "frontend/src/api/creation/writing.ts",
@@ -3428,6 +3433,7 @@
       ],
       "contracts": [
         "backend/tests/api/standard/writing/test_episodes_api.py",
+        "backend/tests/api/standard/writing/test_subjects_api.py",
         "backend/tests/api/standard/writing/test_workspace_documents_api.py",
         "backend/tests/unit/shared/core/test_schemas.py",
         "backend/tests/unit/shared/core/test_service_boundaries.py"
@@ -14821,6 +14827,51 @@
     },
     {
       "path": "backend/tests/integration/standard/writing/test_episodes.py",
+      "features": ["standard.writing"],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/writing/test_subjects.py",
+      "features": ["standard.writing"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/writing/test_episodes.py",
+        "backend/tests/unit/standard/writing/test_workspace_settings.py"
+      ]
+    },
+    {
+      "path": "backend/tests/api/standard/writing/test_subjects_api.py",
+      "features": ["standard.writing"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/api/standard/writing/test_workspace_documents_api.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/writing/test_subjects.py",
       "features": ["standard.writing"],
       "runner": "mysql",
       "level": "mysql",

@@ -32,6 +32,16 @@ from short_drama.schemas.creation.storyboard.videos.video import (
     ShotVideoRead,
     ShotVideoUpdate,
 )
+from short_drama.schemas.creation.subjects.subject import (
+    CharacterProfile,
+    PropProfile,
+    SceneProfile,
+    SubjectCreate,
+    SubjectPage,
+    SubjectPatch,
+    SubjectRead,
+    SubjectUsage,
+)
 from short_drama.schemas.creation.workspaces.lifecycle import WorkspaceRead
 from short_drama.schemas.creation.writing.episodes.episode import (
     EpisodeCreate,
@@ -64,6 +74,14 @@ from short_drama.schemas.projects.management.project import (
 )
 
 __all__ = [
+    "CharacterProfile",
+    "PropProfile",
+    "SceneProfile",
+    "SubjectCreate",
+    "SubjectPage",
+    "SubjectPatch",
+    "SubjectRead",
+    "SubjectUsage",
     "EpisodeCreate",
     "EpisodeMutationRead",
     "EpisodePage",

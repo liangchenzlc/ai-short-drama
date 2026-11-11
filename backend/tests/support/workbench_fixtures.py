@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.projects.management.project import ProjectService
 
@@ -18,3 +19,13 @@ def new_episode(session, project, **values):
         idempotency_key=f"episode-{uuid4().hex}",
     )
     return result.episode
+
+
+def new_subject(session, project, **values):
+    result, _created = SubjectService(session).create(
+        project.id,
+        project.active_workspace_id,
+        values,
+        idempotency_key=f"subject-{uuid4().hex}",
+    )
+    return result
