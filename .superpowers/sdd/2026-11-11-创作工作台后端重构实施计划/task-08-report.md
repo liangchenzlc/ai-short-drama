@@ -2,6 +2,10 @@
 
 日期：2026-11-12。基线：`72acd4a40139bde639b21ae031c039b198128b3d`。实施目录：`C:/Users/snow/.codex/worktrees/1725/ai-short-drama`。
 
+最终结论（Fix round1）：独立审查的图片用途超长输入异常与过时文档两项反馈已修复。真实保存路径覆盖两种图片用途的首次和更新：4001/16000 字符拒绝 422，失败不落新行、不改原输入及双版本；4000 字符有效。修复轮聚焦 7 项与 API 契约 2 项通过，3 个变更 Python 静态检查通过；初次实施的 20/5/135 通过结果保留为当时证据，未在本轮重跑。
+
+提交范围：初次实施提交 `befa39312d33bbd150517b5c687fce6d2dd10fe4`；Fix round1 以该提交为基线，修复代码和本报告由同一个后续提交交付，不重写初次提交。Task08 最终范围为 `72acd4a40139bde639b21ae031c039b198128b3d..HEAD`；修复轮范围为 `befa39312d33bbd150517b5c687fce6d2dd10fe4..HEAD`。
+
 ## 1. 交付结果
 
 私人制作输入的持久化入口统一为工作台 Draft。新增非空 `workspace_id`、工作台与项目组合外键，以及唯一键 `(user_id, workspace_id, object_id, purpose)`。HTTP 入口仅保留：
@@ -196,3 +200,46 @@ uv run pytest tests/unit/standard/assets/test_asset_library.py tests/unit/standa
 - `docs/data/2026-10-28-源码迁移映射.json`
 - `test-map.json`
 - 本报告
+
+## 10. Fix round1：审查反馈修复
+
+### 真实路径与根因
+
+核对独立审查后，新增参数化真实 Service 测试：素材图/分镜图 × 首次保存/更新，共四种情形。对象通过现有业务 helper 创建，未替换事务、scope 或 DAO。用例要求超长保存抛出 `WorkflowError(status_code=422, code=invalid_creation_draft)`；首次失败后 Draft 不存在，更新失败后完整 Read DTO（包括原输入、row_version、draft_version）与之前一致。随后验证 4000 字符仍能保存。
+
+```powershell
+uv run pytest tests/unit/shared/creation/test_user_creation_drafts.py -k image_draft_save_rejects_overlong_input -q --tb=short --basetemp='../.runtime/workbench-migration/pytest-task-08-fix1-red'
+```
+
+有效 RED：`4 failed, 15 deselected in 14.50s`。四种情形均在真实 `save_for_scope` 的 `UserCreationDraftCreate.model_validate(merged)` 处抛出普通 Pydantic ValidationError，而非预期 WorkflowError。这是业务路径失败，不是建数、导入或替身问题。
+
+公开 Save schema 允许最多 16000 字符，内部 Create 的图片用途 validator 却在既有业务 `_validate_content` 前抛错。`main.py` 注册的是 BusinessError 和 RequestValidationError 处理器；普通内部 ValidationError 不受它们处理。既有 BusinessError 处理器原样使用 `exc.status_code`，所以真实 Service 产生的 WorkflowError 422 会按现有 HTTP 映射返回 422；没有修改 main 或新增全局异常兜底。
+
+### 最小修复
+
+- 删除内部 `UserCreationDraftCreate.prompt_limit` 与孤儿 model_validator 导入。用途长度仍只由现有 `_validate_content` 校验；16000 的通用请求/schema 上限保留。
+- 移除 API 契约替身直接调用 `_validate_content` 的做法，以及依赖该替身宣称验证图片用途长度的断言。API 用例继续验证路由、ID、请求枚举和通用长度上限；实际用途长度由上面的真实保存用例覆盖。
+- 改正文档中错误的“私人视频输入与 duration_ms 不参与生成”和“素材图仍合并参考”表述：私人视频输入是当次补充提示词，Draft duration_ms 决定当次生成时长，缺省沿用镜头时长且不回写预期时长；私人图片参考来自冻结 Draft 的显式列表。私人设置与共享事实摘要的职责分别说明。
+
+### GREEN 与检查
+
+```powershell
+uv run pytest tests/unit/shared/creation/test_user_creation_drafts.py -k 'image_draft_save_rejects_overlong_input or purpose_settings or put_requires_current_row_version' tests/api/shared/creation/test_standard_creation_contracts_api.py -q --tb=short --basetemp='../.runtime/workbench-migration/pytest-task-08-fix1-green'
+```
+
+结果：`7 passed, 14 deselected in 46.82s`。选中四个新真实保存用例、两个既有用途设置用例和一个既有双版本/CAS 用例。API 文件在这条命令中受 `-k` 过滤，另执行下列命令，而不将 deselected 算通过。
+
+```powershell
+uv run pytest tests/api/shared/creation/test_standard_creation_contracts_api.py -q --tb=short --basetemp='../.runtime/workbench-migration/pytest-task-08-fix1-api'
+```
+
+结果：`2 passed in 20.59s`。
+
+```powershell
+uv run ruff check src/short_drama/schemas/creation/drafts/drafts.py tests/unit/shared/creation/test_user_creation_drafts.py tests/api/shared/creation/test_standard_creation_contracts_api.py
+uv run ruff format --check src/short_drama/schemas/creation/drafts/drafts.py tests/unit/shared/creation/test_user_creation_drafts.py tests/api/shared/creation/test_standard_creation_contracts_api.py
+```
+
+结果：`All checks passed!`、`3 files already formatted`。本轮没有 ORM/DDL 变更，没有理由重跑既有 MySQL 5 项、相关 135 项或完整 20 项组。测试仍沿用真实 Service + SQLite 的本地行为边界；HTTP 422 处理器映射通过现有 main.py 的源码核验，不宣称新增真实数据库 HTTP 端到端验收。
+
+本轮变更仅含 Draft schema、真实 Service 单元测试、API 契约测试、API 文档和本报告。无供应商、权限框架、前端、实际应用库或原工作区改动；未派生 reviewer，交回控制器 scoped 复核。

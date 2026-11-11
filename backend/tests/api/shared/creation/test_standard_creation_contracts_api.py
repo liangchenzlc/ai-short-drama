@@ -8,7 +8,6 @@ from short_drama.api.dependencies.generations import get_ai_generation_service
 from short_drama.api.v1.generations.admission.router import router as generations_router
 from short_drama.core.config import Settings
 from short_drama.main import create_app
-from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 
 
 def test_idempotency_lookup_is_read_only_and_validates_query_before_service():
@@ -76,9 +75,6 @@ def test_private_draft_http_contract_keeps_scope_on_route_and_preserves_large_id
             return None
 
         def save_for_scope(self, project, workspace, purpose, obj, body):
-            UserCreationDraftService(None)._validate_content(
-                purpose, body.model_dump(exclude_unset=True), project, workspace, 4
-            )
             calls.append((project, workspace, purpose, obj, body.row_version))
             return {
                 **row,
@@ -104,12 +100,11 @@ def test_private_draft_http_contract_keeps_scope_on_route_and_preserves_large_id
             assert created.json()["created_at"] == row["created_at"]
             assert (await client.put(target, json={"user_id": "9"})).status_code == 422
             assert (await client.get(path + "/invalid/2")).status_code == 422
-            for purpose in ("novel_adaptation", "asset_image", "storyboard_image"):
-                rejected = await client.put(
-                    path + f"/{purpose}/9007199254740995", json={"input_text": "x" * 4001}
-                )
-                assert rejected.status_code == 422
-                assert "x" * 4001 not in rejected.text
+            rejected = await client.put(
+                path + "/novel_adaptation/9007199254740995", json={"input_text": "x" * 4001}
+            )
+            assert rejected.status_code == 422
+            assert "x" * 4001 not in rejected.text
             video_target = path + "/storyboard_video/9007199254740995"
             saved = await client.put(
                 video_target, json={"row_version": row["row_version"], "input_text": "x" * 16000}

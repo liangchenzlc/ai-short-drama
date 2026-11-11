@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, field_serializer, field_validator, model_validator
+from pydantic import Field, field_serializer, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
 from short_drama.schemas.generations.admission.generation import Aspect
@@ -68,13 +68,6 @@ class UserCreationDraftSave(DraftContent):
 class UserCreationDraftCreate(DraftContent):
     object_id: Identifier
     purpose: DraftPurpose
-
-    @model_validator(mode="after")
-    def prompt_limit(self):
-        maximum = draft_prompt_limit(self.purpose)
-        if len(self.input_text) > maximum:
-            raise ValueError(f"当前生成用途的输入不能超过 {maximum} 字符")
-        return self
 
 
 class DraftReferenceImage(ReadModel):

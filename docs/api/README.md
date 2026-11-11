@@ -117,7 +117,7 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 `source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version/content_version/context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`，`asset_image` 须带当前项目 ID。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
-私人图片输入替代本次补充提示词，模型与可见参数在该任务内使用已保存草稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，隐藏 `layout` 仍需匹配来源值。视频生成仅使用镜头 `script` 和 `duration_ms`；旧 `video_prompt`、私人视频 `input_text` 以及共享／私人 `video_settings.duration_ms` 不再参与新任务的提示词、有效时长或上下文摘要。视频草稿保存模型、画幅、清晰度与显式参考。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。图片参考按永久 ID 去重，并校验 16 张及模型上限；分镜图片带私人草稿时仅使用草稿的显式 reference_media_ids（包括空数组），不自动补入关联素材或镜头旧参考。素材图仍按原规则合并参考。图片和视频的参考分别保存。
+引用私人图片草稿时，本次补充提示词、模型和可见图像参数使用冻结稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，分镜 `layout` 必须匹配草稿布局。私人视频 `input_text` 用作当次补充提示词；设置 `video_settings.duration_ms` 时用于当次生成时长，未设置则沿用镜头 `duration_ms`，不覆盖镜头保存的预期时长。草稿中的输入和时长设置不参与共享事实摘要，后来保存草稿不会改写已冻结任务或让其来源失效。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。素材图与分镜图引用私人草稿时均只使用草稿的显式 `reference_media_ids`（包括空数组），不自动补入关联素材图片；参考按永久 ID 去重，并校验 16 张及模型上限。图片和视频的参考分别保存。
 
 视频草稿的 `video_references` 接受 `[{"type":"asset","asset_id":"..."},{"type":"shot_image","media_id":"..."}]`，最多保存 100 个身份，提交时去重并按模型能力及最多 9 张限制校验。首次创建时省略该字段，会带入当前关联且有主图的角色、场景和道具；显式 `[]` 是主动清空，刷新后保持为空。素材身份在提交时解析为当时的主图，分镜图必须属于本镜图片组；所有引用均校验项目、可见性和媒体类型。素材图、分镜图和视频生成后直接成为作品当前图片或视频；晚到的旧任务不覆盖更新的结果。
 

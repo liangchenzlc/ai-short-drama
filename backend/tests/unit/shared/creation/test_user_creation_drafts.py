@@ -158,6 +158,35 @@ def test_put_requires_current_row_version_and_advances_draft_version_only_for_co
         assert get(session, project, "asset_image", asset).input_text == "new"
 
 
+@pytest.mark.parametrize("purpose", ["asset_image", "storyboard_image"])
+@pytest.mark.parametrize("existing", [False, True], ids=["create", "update"])
+def test_image_draft_save_rejects_overlong_input_without_persisting_changes(purpose, existing):
+    with generation_session() as session:
+        project = new_workbench(session)
+        obj = (
+            new_asset(session, project, kind="prop", name="umbrella")
+            if purpose == "asset_image"
+            else new_shot(session, project, new_episode(session, project))
+        )
+        before = save(session, project, purpose, obj, input_text="original") if existing else None
+        versions = {"row_version": before.row_version} if before else {}
+        for length in (4001, 16000):
+            with pytest.raises(WorkflowError) as rejected:
+                save(session, project, purpose, obj, input_text="x" * length, **versions)
+            assert rejected.value.status_code == 422
+            assert rejected.value.code == "invalid_creation_draft"
+            loaded = get(session, project, purpose, obj)
+            if before:
+                assert loaded.model_dump() == before.model_dump()
+            else:
+                assert loaded is None
+                with session.begin():
+                    assert session.scalar(select(func.count()).select_from(UserCreationDraft)) == 0
+        saved = save(session, project, purpose, obj, input_text="x" * 4000, **versions)
+        assert saved.input_text == "x" * 4000
+        assert (saved.row_version, saved.draft_version) == ((2, 2) if existing else (1, 1))
+
+
 def test_purpose_workspace_and_object_membership_are_independent():
     with generation_session() as session:
         first = new_workbench(session)
