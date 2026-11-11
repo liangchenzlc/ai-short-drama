@@ -36,8 +36,27 @@ def inspect_video_upload(stream, settings):
                 output.write(chunk)
         with path.open("rb") as source:
             head = source.read(4096)
-        if head[4:8] == b"ftyp":
-            mime = "video/quicktime" if head[8:12] == b"qt  " else "video/mp4"
+        brand = head[8:12] if head[4:8] == b"ftyp" else None
+        if brand == b"qt  ":
+            mime = "video/quicktime"
+        elif brand in {
+            b"isom",
+            b"iso2",
+            b"iso3",
+            b"iso4",
+            b"iso5",
+            b"iso6",
+            b"iso7",
+            b"iso8",
+            b"iso9",
+            b"mp41",
+            b"mp42",
+            b"avc1",
+            b"dash",
+            b"M4V ",
+            b"MSNV",
+        }:
+            mime = "video/mp4"
         elif head.startswith(b"\x1aE\xdf\xa3") and b"webm" in head:
             mime = "video/webm"
         else:

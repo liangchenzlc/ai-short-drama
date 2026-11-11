@@ -1,6 +1,7 @@
-"""Business behavior with a probe double and versioned in-memory object storage."""
+"""Business behavior with versioned in-memory storage; container regressions use real probes."""
 
 import asyncio
+import subprocess
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -28,7 +29,7 @@ from short_drama.domain import (
 )
 from short_drama.main import create_app
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer
+from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer, executable
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.creation.storyboard.videos.uploads import ShotVideoUploadService
 from short_drama.service.media.library.assets import MediaAssetService
@@ -36,7 +37,7 @@ from tests.support.generation_fixtures import config, generation_session
 from tests.support.workbench_fixtures import new_episode, new_shot, new_workbench
 from tests.unit.standard.assets.test_manual_images import VersionedStorage
 
-# Container identification is real; media decoding is deliberately replaced at the probe boundary.
+# Business cases replace the probe; container regressions below restore the real implementation.
 VIDEO_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42" + b"video-test"
 PROBED = {
     "probe_version": 2,
@@ -66,6 +67,7 @@ def manual(monkeypatch):
     project = new_workbench(session)
     episode = new_episode(session, project)
     shot = new_shot(session, project, episode, script="雨夜", duration_ms=7000)
+    real_probe = VideoRenderer.probe
     monkeypatch.setattr(VideoRenderer, "probe", fake_probe)
     app = create_app(settings)
     app.state.storage = storage
@@ -76,6 +78,7 @@ def manual(monkeypatch):
             session=session,
             settings=settings,
             storage=storage,
+            real_probe=real_probe,
             project=project,
             episode=episode,
             shot=shot,
@@ -89,6 +92,81 @@ def manual(monkeypatch):
 
 def client(manual):
     return httpx.AsyncClient(transport=httpx.ASGITransport(manual.app), base_url="http://test")
+
+
+def encoded_video(settings, tmp_path, container):
+    path = tmp_path / f"video.{container}"
+    args = [
+        executable(settings.render_ffmpeg_path),
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=16x16:r=5:d=1",
+        "-an",
+        "-c:v",
+        "libvpx-vp9" if container == "webm" else "mpeg4",
+    ]
+    if container != "webm":
+        args += ["-movflags", "empty_moov+frag_keyframe"]
+    subprocess.run(args + ["-f", container, str(path)], check=True, capture_output=True, timeout=30)
+    return path
+
+
+def test_real_3gp_disguised_as_mp4_is_rejected_without_storage_or_records(
+    manual, monkeypatch, tmp_path
+):
+    path = encoded_video(manual.settings, tmp_path, "3gp")
+    data = path.read_bytes()
+    assert data[4:12] == b"ftyp3gp4"
+    metadata = manual.real_probe(VideoRenderer(manual.settings), path)
+    assert (metadata["duration_ms"], metadata["width"], metadata["height"]) == (1000, 16, 16)
+    monkeypatch.setattr(VideoRenderer, "probe", manual.real_probe)
+
+    async def run():
+        async with client(manual) as http:
+            response = await http.post(
+                f"{manual.path}/videos", files={"file": ("disguised.mp4", data, "video/mp4")}
+            )
+            assert response.status_code == 422, response.text
+
+    asyncio.run(run())
+    assert not manual.storage.objects and not manual.storage.deleted
+    with manual.session.begin():
+        for model in (MediaFile, MediaAsset, ShotVideo):
+            assert manual.session.scalar(select(func.count()).select_from(model)) == 0
+
+
+@pytest.mark.parametrize(
+    "container,mime,suffix",
+    [
+        ("mp4", "video/mp4", ".mp4"),
+        ("mov", "video/quicktime", ".mov"),
+        ("webm", "video/webm", ".webm"),
+    ],
+)
+def test_real_supported_containers_keep_correct_mime_despite_client_metadata(
+    manual, monkeypatch, tmp_path, container, mime, suffix
+):
+    data = encoded_video(manual.settings, tmp_path, container).read_bytes()
+    monkeypatch.setattr(VideoRenderer, "probe", manual.real_probe)
+
+    async def run():
+        async with client(manual) as http:
+            response = await http.post(
+                f"{manual.path}/videos",
+                files={"file": ("misleading.3gp", data, "video/3gpp")},
+            )
+            assert response.status_code == 201, response.text
+            media = response.json()["media"]
+            assert media["format_code"] == mime
+            assert (media["duration_ms"], media["width"], media["height"]) == (1000, 16, 16)
+
+    asyncio.run(run())
+    assert len(manual.storage.objects) == 1
+    (_bucket, key), (stored_data, stored_mime) = next(iter(manual.storage.objects.items()))
+    assert key.endswith(suffix) and stored_mime == mime and stored_data == data
 
 
 def test_upload_without_image_or_ai_then_select_withdraw_and_reselect_history(manual):
