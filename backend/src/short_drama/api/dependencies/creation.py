@@ -4,6 +4,12 @@ from sqlalchemy.orm import Session
 from short_drama.api.dependencies.session import get_session
 
 
+def get_workspace_service(session: Session = Depends(get_session)):
+    from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
+
+    return WorkspaceService(session)
+
+
 def get_project_writing_service(session: Session = Depends(get_session)):
     from short_drama.service.creation.writing.script.documents import ProjectWritingService
 

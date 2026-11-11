@@ -40,6 +40,7 @@
 - workspaces.episodes_version保护实际分集集合，episodes.shots_version保护本集镜头增删和排序；资料、关联及媒体使用镜头自身row_version，排序与补位不推进其余镜头行版本。ID及版本对外均为十进制字符串。旧项目级写作／镜头令牌仍随旧消费者阶段性保留，不能用于新分集接口或映射为分集令牌。
 - 镜头活动顺序唯一键为(episode_id,active_position)，查询索引为(episode_id,deleted_at,position,id)。删除镜头／分集紧缩所属集合并解除镜头资产关联；删除资产一次查询同工作台受影响关联和镜头，经实体守卫统一flush，每个镜头行版本推进一次。媒体、文件及历史保留，普通查询和封面／预览排除已删镜头和分集。新增归属仅在随机MySQL库验证；实际升级DDL由工作台迁移任务统一交付。
 - 普通项目创建时，同事务建立首个 project_workspaces、workspace_settings 与 story_documents，并回填 projects.active_workspace_id；画布项目不建立这些记录。当前指针的复合外键保证工作台属于本项目。设置与故事文档各有独立 row_version；旧 project_story_settings 及其项目级 API 已退役。
+- Workspace 切换沿用 Project 锁并在一次事务核验项目、当前指针和设置令牌；按 archive_current 归档或丢弃原记录，新建身份仅复制保存的设置与原文（显式 NULL 保留），不建分集。sequence 包含丢弃记录，恢复不改序号或实体编辑版本；恢复始终归档被替换当前。只有 active_workspace_id 决定当前，非当前记录恰为归档或丢弃；状态 CHECK 拒绝两时间同时非空。creation_key/hash 保留幂等身份及 archive_current 摘要，重放不再次切换、不复活丢弃记录。列表按创建序号降序，仅当前页批量聚合在用分集、主体、资产、镜头计数。全部仍仅在随机隔离 MySQL 验证，实际应用库保持 legacy，最终同版迁移另行执行。
 - subjects 通过 workspace_id 继承项目访问权与当前工作台写入守卫，资料按主体独立 row_version 保存。name_key 使用 utf8mb4_0900_bin，并按 `(workspace_id,kind,name_key)` 唯一；主体归档仍占名，可编辑及恢复。summary 为 TEXT（入口最多 65,535 UTF-8 字节），description 为 MEDIUMTEXT（入口最多 1 MiB UTF-8），profile 只保存类型专属字段。完整 SQL 为目标结构，仅在随机隔离 MySQL 验证；当前应用库保持旧结构，工作台迁移最终同版切换。
 - 私有 Agent 候选同时校验作者及项目访问权，只有明确采用才改变业务内容。脚本保存、选择及确认不能绕过采用回执。
 - project_script_revisions 保存破坏性正文变更的前后内容与版本；恢复产生新版本及恢复前快照，不回退并发令牌，普通按键编辑不逐次记录。

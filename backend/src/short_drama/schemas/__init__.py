@@ -35,7 +35,14 @@ from short_drama.schemas.creation.subjects.subject import (
     SubjectRead,
     SubjectUsage,
 )
-from short_drama.schemas.creation.workspaces.lifecycle import WorkspaceRead
+from short_drama.schemas.creation.workspaces.lifecycle import (
+    WorkspaceArchiveRead,
+    WorkspaceCreate,
+    WorkspacePage,
+    WorkspaceRead,
+    WorkspaceRestore,
+    WorkspaceSwitchRead,
+)
 from short_drama.schemas.creation.writing.episodes.episode import (
     EpisodeCreate,
     EpisodeMutationRead,
@@ -90,6 +97,11 @@ __all__ = [
     "StoryDocumentPatch",
     "StoryDocumentRead",
     "WorkspaceRead",
+    "WorkspaceArchiveRead",
+    "WorkspaceCreate",
+    "WorkspacePage",
+    "WorkspaceRestore",
+    "WorkspaceSwitchRead",
     "ProjectCreate",
     "ProjectUpdate",
     "ProjectRead",

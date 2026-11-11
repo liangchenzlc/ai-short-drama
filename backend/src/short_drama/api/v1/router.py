@@ -37,6 +37,7 @@ from short_drama.api.v1.creation.storyboard.management.storyboard import (
 from short_drama.api.v1.creation.storyboard.references.asset import router as shot_assets_router
 from short_drama.api.v1.creation.storyboard.videos.video import router as shot_videos_router
 from short_drama.api.v1.creation.subjects.subject import router as subjects_router
+from short_drama.api.v1.creation.workspaces.lifecycle import router as workspaces_router
 from short_drama.api.v1.creation.writing.episodes.episode import router as episodes_router
 from short_drama.api.v1.creation.writing.script.documents import router as project_writing_router
 from short_drama.api.v1.creation.writing.settings.settings import (
@@ -88,6 +89,7 @@ router.include_router(native_voice_router)
 router.include_router(project_writing_router)
 router.include_router(episodes_router)
 router.include_router(subjects_router)
+router.include_router(workspaces_router)
 router.include_router(workspace_settings_router)
 router.include_router(story_document_router)
 router.include_router(assets_router)

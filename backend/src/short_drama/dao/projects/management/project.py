@@ -45,7 +45,6 @@ class ProjectDAO(BaseDAO):
                 ShotScript.workspace_id == Project.active_workspace_id,
                 ShotScript.deleted_at.is_(None),
                 Episode.deleted_at.is_(None),
-                ShotImage.state == "confirmed",
                 ShotImage.project_id == ShotScript.project_id,
                 MediaFile.project_id == ShotScript.project_id,
             )

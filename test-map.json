@@ -3173,6 +3173,7 @@
       "sources": [
         "backend/scripts/workbench_migration.py",
         "backend/src/short_drama/api/dependencies/projects.py",
+        "backend/src/short_drama/api/v1/creation/workspaces/**",
         "backend/src/short_drama/api/v1/projects/**",
         "backend/src/short_drama/api/v1/projects/management/router.py",
         "backend/src/short_drama/dao/creation/workspaces/**",
@@ -11824,7 +11825,11 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/projects/test_workspaces.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assets/test_manual_images.py"
       ],
       "previous_path": "backend/tests/unit/test_episode_covers.py"
     },
@@ -14796,7 +14801,12 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
-        "backend/tests/support/workbench_fixtures.py"
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/unit/standard/projects/test_workspaces.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assets/test_manual_images.py",
+        "backend/tests/unit/standard/shot_video/test_manual_videos.py"
       ]
     },
     {
@@ -14810,6 +14820,24 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assets/test_manual_images.py",
+        "backend/tests/unit/standard/shot_video/test_manual_videos.py"
+      ]
+    },
+    {
+      "path": "backend/tests/api/standard/projects/test_workspace_lifecycle_api.py",
+      "features": ["standard.projects"],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/api/standard/writing/test_workspace_documents_api.py",
         "backend/tests/support/generation_fixtures.py",
         "backend/tests/support/integration/identity.py",
         "backend/tests/support/workbench_fixtures.py"
