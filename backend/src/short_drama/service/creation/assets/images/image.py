@@ -16,13 +16,10 @@ from short_drama.domain.media.files.files import MediaFile
 from short_drama.domain.media.library.assets import MediaAsset
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.assets.images.image_candidate import (
-    AssetConfirm,
     AssetImageCandidateRead,
     AssetImageGeneration,
 )
 from short_drama.service.base import BaseService, utcnow
-from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.creation.writing.script.publication import publish
 from short_drama.service.media.files.storage import StorageService
 
 MAX_UPLOAD_BYTES = 20 * 1024**2
@@ -314,73 +311,3 @@ class AssetImageService(BaseService):
             raise
         finally:
             inspected.stream.close()
-
-    def confirm(self, asset_id, payload):
-        asset_id = parse_identifier(asset_id)
-        parsed = AssetConfirm.model_validate(payload)
-        with self._transaction():
-            asset, media = self.confirm_locked(asset_id, parsed)
-            result = AssetLibraryService(self.session, self.settings, self.storage)._read(
-                asset, media
-            )
-        return result
-
-    def confirm_locked(self, asset_id, payload, *, add_generated_candidate=False):
-        """Adopt a candidate while the caller owns a transaction; returns ORM rows."""
-        asset_id = parse_identifier(asset_id)
-        parsed = AssetConfirm.model_validate(payload)
-        if add_generated_candidate:
-            self.ensure_candidate_locked(asset_id, parsed.media_id)
-        asset = self._active_asset(asset_id, for_update=True)
-        if asset.row_version != parsed.row_version:
-            raise WorkflowError(
-                "asset_version_conflict",
-                "Asset changed; refresh before confirming",
-                details={"current_version": asset.row_version},
-            )
-        if asset.media_id != parsed.expected_media_id:
-            raise WorkflowError(
-                "asset_version_conflict", "Current asset image changed; refresh first"
-            )
-        candidate = self.candidates.get_for_asset(asset_id, parsed.media_id, for_update=True)
-        media = self.media.get(parsed.media_id)
-        if candidate is None or media is None or not media.format_code.startswith("image/"):
-            raise WorkflowError("invalid_image", "Selected image is not an asset candidate", 422)
-        if not asset.name.strip():
-            raise WorkflowError(
-                "asset_content_required",
-                "Provide a name before confirming",
-                400,
-            )
-        if asset.media_id == parsed.media_id:
-            return asset, media
-        generated = self._generated_image(parsed.media_id)
-        if generated is not None:
-            from short_drama.service.creation.assets.images.image_context import (
-                asset_image_stale_reason,
-            )
-
-            stale_reason = asset_image_stale_reason(asset, generated[1].request_data)
-            if stale_reason is not None and not parsed.acknowledge_stale_source:
-                raise WorkflowError(
-                    "stale_source",
-                    "This image was generated from different or older asset content",
-                    details={"reason": stale_reason},
-                )
-        self.assets.update(
-            asset,
-            {
-                "media_id": parsed.media_id,
-                "row_version": asset.row_version + 1,
-            },
-        )
-        publish(media)
-        from short_drama.service.creation.assets.management.version import AssetVersionService
-
-        AssetVersionService(self.session).append_locked(asset)
-        return asset, media
-
-
-def confirm_asset_image(session, settings, storage, asset_id, payload):
-    """Shared adoption entry point used by both asset API and media-library apply."""
-    return AssetImageService(session, settings, storage).confirm(asset_id, payload)

@@ -310,7 +310,7 @@ def test_wrong_scope_or_type_rolls_back_edit_and_version_together(session):
     assert len(versions(session, item.id)) == 1
 
 
-def test_candidate_and_repeated_adoption_have_exactly_one_content_append(session):
+def test_legacy_candidate_registration_does_not_append_content_version(session):
     item = character(session)
     image = media(session, published=True)
     storage = SimpleNamespace(
@@ -320,15 +320,6 @@ def test_candidate_and_repeated_adoption_have_exactly_one_content_append(session
     service = AssetImageService(session, SimpleNamespace(), storage)
     service.add_candidate(item.id, image.id)
     assert len(versions(session, item.id)) == 1
-    result = service.confirm(
-        item.id, {"row_version": "1", "media_id": str(image.id), "expected_media_id": None}
-    )
-    assert result.row_version == 2
-    assert len(versions(session, item.id)) == 2
-    service.confirm(
-        item.id, {"row_version": "2", "media_id": str(image.id), "expected_media_id": str(image.id)}
-    )
-    assert len(versions(session, item.id)) == 2
 
 
 def test_readonly_current_version_refuses_unversioned_legacy_without_writing(session):

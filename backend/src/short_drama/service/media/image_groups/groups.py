@@ -4,9 +4,15 @@ import json
 
 from sqlalchemy import func, or_, select
 
-from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
+from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
 from short_drama.dao.base import BaseDAO
+from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
+from short_drama.dao.creation.storyboard.management.storyboard import (
+    ProjectStoryboardDAO,
+    advance_shot_version,
+)
+from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.dao.generations.runtime.lifecycle import latest_record
 from short_drama.dao.media.image_groups.groups import ImageGroupDAO
 from short_drama.db.access.identity import set_scope
@@ -25,13 +31,14 @@ from short_drama.domain import (
     ShotScript,
 )
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
-from short_drama.schemas.media.image_groups.groups import ImagePrimarySet
+from short_drama.schemas.media.image_groups.groups import CurrentImageSet, ImagePrimarySet
 from short_drama.service.assistant.operations.authorization import require_receipt_capability_locked
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.creation.assets.images.image_context import (
     asset_image_content,
     asset_image_content_hash,
 )
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.creation.writing.script.publication import publish
 from short_drama.service.media.files.storage import StorageService
 
@@ -47,23 +54,54 @@ class ImageGroupService(BaseService):
     def target(self, kind, identifier, *, lock=True, allow_archived=False):
         if kind not in {"asset", "shot"}:
             raise NotFound("图片所属内容不存在")
-        initial = self._require(
-            Asset if kind == "asset" else ShotScript, identifier, for_update=False
-        )
-        initial_scope = scope_of(self.session, initial)
-        if initial_scope[1]:
-            require_project(self.session, initial_scope[1], lock=lock)
-        if kind == "shot" and lock:
-            project_id = self.session.scalar(
-                select(ShotScript.project_id).where(ShotScript.id == parse_identifier(identifier))
-            )
-            if project_id is None:
-                raise NotFound("镜头不存在")
-            self._require(Project, project_id)
-        row = self._require(Asset if kind == "asset" else ShotScript, identifier, for_update=lock)
+        model = Asset if kind == "asset" else ShotScript
+        if lock and self.groups.lock_project_for(model, parse_identifier(identifier)) is None:
+            raise NotFound("图片所属作品不存在")
+        row = self._require(model, identifier, for_update=lock)
         if row.deleted_at is not None and not allow_archived:
             raise NotFound("素材已删除" if kind == "asset" else "镜头已归档")
         scope = scope_of(self.session, row)
+        if (
+            kind == "shot"
+            and EpisodeDAO(self.session).for_workspace(
+                row.workspace_id, row.episode_id, with_text=False
+            )
+            is None
+        ):
+            raise NotFound("分集不存在或已删除")
+        require_workspace(
+            self.session, row.project_id, row.workspace_id, writable=lock and not allow_archived
+        )
+        set_scope(self.session, scope)
+        return row, scope
+
+    def scoped_target(
+        self, kind, project_id, workspace_id, identifier, *, episode_id=None, writable=False
+    ):
+        project_id, workspace_id, identifier = map(
+            parse_identifier, (project_id, workspace_id, identifier)
+        )
+        self._require(Project, project_id, for_update=writable)
+        require_workspace(self.session, project_id, workspace_id)
+        if kind == "asset":
+            row = AssetLibraryDAO(self.session).link(
+                project_id, workspace_id, identifier, for_update=writable
+            )
+            if row is None:
+                raise NotFound("素材不存在或不属于此工作台")
+        else:
+            episode_id = parse_identifier(episode_id)
+            if (
+                EpisodeDAO(self.session).for_workspace(workspace_id, episode_id, with_text=False)
+                is None
+            ):
+                raise NotFound("分集不存在或不属于此工作台")
+            row = ProjectStoryboardDAO(self.session).scoped_shot(
+                project_id, workspace_id, episode_id, identifier, for_update=writable
+            )
+        if writable:
+            require_workspace(self.session, project_id, workspace_id, writable=True)
+        scope = (None, project_id)
         set_scope(self.session, scope)
         return row, scope
 
@@ -146,7 +184,6 @@ class ImageGroupService(BaseService):
             return
         kind = "asset" if source["scene"] == "asset_image" else "shot"
         row, scope = self.target(kind, source[f"{kind}_id"])
-        self.sync_current(kind, row, scope)
         parameters = request.get("parameters") or {}
         origin = {
             "layout": source.get("layout", "single"),
@@ -189,6 +226,8 @@ class ImageGroupService(BaseService):
         if item.media_id is None:
             raise WorkflowError("image_not_ready", "图片尚未保存完成", 409)
         media = self._validate_media(item.media_id, "image")
+        if scope_of(self.session, media) != scope_of(self.session, row):
+            raise NotFound("图片不属于目标作品")
         if not manual and (
             group.primary_mode == "manual"
             or not self._auto_adoption_allowed(group)
@@ -198,6 +237,8 @@ class ImageGroupService(BaseService):
         if not manual and (group.primary_version == UINT64_MAX or row.row_version == UINT64_MAX):
             group.notice = "图片或作品版本已达到上限，结果已保存，未更新主图。"
             return False
+        if manual and (group.primary_version == UINT64_MAX or row.row_version == UINT64_MAX):
+            raise Conflict("图片或作品版本已达到上限")
         current_hash = self.context(kind, row)
         if group.active_slot != 1:
             for previous in self.groups.for_target(kind, row.id, current=True, lock=True):
@@ -235,10 +276,10 @@ class ImageGroupService(BaseService):
                     "shot_id": row.id,
                     "media_id": media.id,
                     "model_id": None,
-                    "prompt": "",
-                    "layout": metadata.get("layout", "single"),
+                    "prompt": metadata.get("prompt"),
+                    "layout": metadata.get("layout"),
                     "aspect": metadata.get("aspect"),
-                    "resolution": metadata.get("resolution", "2K"),
+                    "resolution": metadata.get("resolution"),
                     "context_hash": current_hash
                     if manual
                     else metadata.get("context_hash") or current_hash,
@@ -409,45 +450,6 @@ class ImageGroupService(BaseService):
         if ready and group.primary_mode == "pending":
             self.write_primary(group, ready[0])
 
-    def _legacy(self, kind, row, scope):
-        media_id = self.current_media(kind, row)
-        if media_id is None:
-            return None
-        group = self.new_group(kind, row, scope, 1, "legacy")
-        item = self.groups.items(group.id, lock=True)[0]
-        item.media_id = media_id
-        if kind == "shot":
-            image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
-            item.origin = {
-                "layout": image.layout,
-                "aspect": image.aspect,
-                "resolution": image.resolution,
-                "context_hash": image.context_hash,
-            }
-        group.primary_index, group.primary_mode = 1, "manual"
-        group.status = "completed"
-        self.session.flush()
-        return group
-
-    def sync_current(self, kind, row, scope):
-        """兼容上传、媒体库和回收恢复入口，保留它们替换前后的整组历史。"""
-        group = self.groups.for_target(kind, row.id, current=True, lock=True).first()
-        current_media_id = self.current_media(kind, row)
-        if group is not None:
-            items = self.groups.items(group.id)
-            primary = next(
-                (item for item in items if item.output_index == group.primary_index), None
-            )
-            expected = primary.media_id if primary else group.source_context.get("media_id")
-            if str(current_media_id or "") == str(expected or ""):
-                return group
-        if current_media_id is not None:
-            return self._legacy(kind, row, scope)
-        if group is not None:
-            group.active_slot = None
-            self.session.flush()
-        return None
-
     def _target_version(self, group):
         if not group.asset_id:
             return self._require(ShotScript, group.shot_id, for_update=False).row_version
@@ -561,35 +563,96 @@ class ImageGroupService(BaseService):
         return (record.request_data.get("input") or {}).get("prompt") if record else None
 
     def current(self, kind, identifier):
-        with self._transaction():
-            row, scope = self.target(kind, identifier)
-            group = self.sync_current(kind, row, scope)
+        with self._transaction(read_only=True):
+            row, _scope = self.target(kind, identifier, lock=False)
+            group = self.groups.for_target(kind, row.id, current=True).first()
             return self.read_group(group) if group else None
 
     def history(self, kind, identifier, offset=0, limit=20):
+        self.groups.validate_pagination(offset, limit)
         with self._transaction(read_only=True):
             row, _scope = self.target(kind, identifier, lock=False)
-            field = ImageGroup.asset_id if kind == "asset" else ImageGroup.shot_id
-            groups = self.session.scalars(
-                select(ImageGroup)
-                .where(field == row.id)
-                .order_by(ImageGroup.created_at.desc(), ImageGroup.id.desc())
-                .offset(offset)
-                .limit(limit)
+            return self._history_locked(kind, row.id, offset, limit)
+
+    def _history_locked(self, kind, identifier, offset, limit):
+        groups, total = self.groups.page_for_target(kind, identifier, offset, limit)
+        return {
+            "items": [self.read_group(group) for group in groups],
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+        }
+
+    def history_for_scope(
+        self, kind, project_id, workspace_id, identifier, *, episode_id=None, offset=0, limit=20
+    ):
+        self.groups.validate_pagination(offset, limit)
+        with self._transaction(read_only=True):
+            row, _scope = self.scoped_target(
+                kind, project_id, workspace_id, identifier, episode_id=episode_id
             )
-            total = self.session.scalar(
-                select(func.count()).select_from(ImageGroup).where(field == row.id)
-            )
-            return {
-                "items": [self.read_group(g) for g in groups],
-                "total": total,
-                "offset": offset,
-                "limit": limit,
-            }
+            return self._history_locked(kind, row.id, offset, limit)
 
     def detail(self, identifier):
         with self._transaction(read_only=True):
-            return self.read_group(self._require(ImageGroup, identifier, for_update=False))
+            group = self._require(ImageGroup, identifier, for_update=False)
+            self.target(
+                "asset" if group.asset_id else "shot", group.asset_id or group.shot_id, lock=False
+            )
+            return self.read_group(group)
+
+    def primary_for_scope(
+        self, kind, project_id, workspace_id, identifier, payload, *, episode_id=None
+    ):
+        parsed = CurrentImageSet.model_validate(self._payload(CurrentImageSet, payload))
+        with self._transaction():
+            self._require(Project, project_id)
+            row, _scope = self.scoped_target(
+                kind, project_id, workspace_id, identifier, episode_id=episode_id
+            )
+            group = self._require(ImageGroup, parsed.group_id, for_update=False)
+            if (group.asset_id if kind == "asset" else group.shot_id) != row.id:
+                raise NotFound("图片组不属于此目标")
+            payload = parsed.model_dump(exclude={"group_id"})
+            return self.read_group(self.primary_locked(group.id, payload))
+
+    def remove_current(
+        self, kind, project_id, workspace_id, identifier, *, row_version, episode_id=None
+    ):
+        expected = parse_identifier(row_version)
+        with self._transaction():
+            row, _scope = self.scoped_target(
+                kind, project_id, workspace_id, identifier, episode_id=episode_id, writable=True
+            )
+            if row.row_version != expected:
+                raise WorkflowError("image_version_conflict", "当前图片已变化，请刷新核对", 409)
+            groups = list(self.groups.for_target(kind, row.id, current=True, lock=True))
+            current = self.current_media(kind, row)
+            if current is None and not groups:
+                return
+            if row.row_version == UINT64_MAX:
+                raise Conflict("作品版本已达到上限")
+            for group in groups:
+                group.active_slot = None
+            if kind == "asset":
+                from short_drama.service.creation.assets.management.version import (
+                    AssetVersionService,
+                )
+
+                row.media_id = None
+                row.row_version += 1
+                row.updated_at = utcnow()
+                row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
+                self.session.flush()
+                AssetVersionService(self.session).append_locked(row)
+            else:
+                image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
+                if image is not None:
+                    self.session.delete(image)
+                advance_shot_version(row)
+                row.updated_at = utcnow()
+                row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
+                self.session.flush()
 
     def primary(self, identifier, payload):
         parsed = ImagePrimarySet.model_validate(payload)
@@ -602,13 +665,15 @@ class ImageGroupService(BaseService):
         if not self.session.in_transaction():
             raise WorkflowError("transaction_required", "主图写入需要已有事务", 500)
         parsed = ImagePrimarySet.model_validate(self._payload(ImagePrimarySet, payload))
+        if self.groups.lock_project_for(ImageGroup, parse_identifier(identifier)) is None:
+            raise NotFound("图片组不存在")
         group = self._require(ImageGroup, identifier, for_update=False)
-        kind = "asset" if group.asset_id else "shot"
-        row, _scope = self.target(kind, group.asset_id or group.shot_id)
-        group = self._require(ImageGroup, identifier)
         item = self._require(ImageGroupItem, parsed.item_id)
         if item.group_id != group.id:
             raise NotFound("图片不属于该组")
+        kind = "asset" if group.asset_id else "shot"
+        row, _scope = self.target(kind, group.asset_id or group.shot_id)
+        group = self._require(ImageGroup, identifier)
         if (
             group.primary_version != parsed.expected_primary_version
             or item.item_version != parsed.expected_item_version
@@ -621,9 +686,8 @@ class ImageGroupService(BaseService):
     def source(self, identifier):
         with self._transaction(read_only=True):
             media = self._validate_media(parse_identifier(identifier), "image", for_update=False)
-            item = self.session.scalar(
-                select(ImageGroupItem)
-                .where(
+            items = self.session.scalars(
+                select(ImageGroupItem).where(
                     or_(
                         ImageGroupItem.media_id == media.id,
                         func.json_contains(
@@ -632,8 +696,17 @@ class ImageGroupService(BaseService):
                         == 1,
                     )
                 )
-                .limit(1)
             )
-            if item is None:
-                raise NotFound("图片不属于可访问的图片组")
-            return media.storage_locator, media.format_code
+            for item in items:
+                group = self._require(ImageGroup, item.group_id, for_update=False)
+                try:
+                    _row, scope = self.target(
+                        "asset" if group.asset_id else "shot",
+                        group.asset_id or group.shot_id,
+                        lock=False,
+                    )
+                except NotFound:
+                    continue
+                if scope_of(self.session, media) == scope:
+                    return media.storage_locator, media.format_code
+            raise NotFound("图片不属于可访问的图片组")

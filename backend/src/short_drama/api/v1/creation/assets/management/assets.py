@@ -7,7 +7,6 @@ from short_drama.core.exceptions import WorkflowError
 from short_drama.schemas.base import Identifier, parse_identifier
 from short_drama.schemas.common import PageResponse
 from short_drama.schemas.creation.assets.images.image_candidate import (
-    AssetConfirm,
     AssetImageCandidateCreate,
     AssetImageCandidateRead,
 )
@@ -152,8 +151,3 @@ def upload_asset_image_candidate(
     )
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return result
-
-
-@router.post("/assets/{asset_id}/confirm", response_model=AssetRead)
-def confirm_asset_image(asset_id: AssetId, payload: AssetConfirm, service: Images):
-    return service.confirm(asset_id, payload)

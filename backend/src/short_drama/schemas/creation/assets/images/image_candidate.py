@@ -27,10 +27,3 @@ class AssetImageCandidateRead(ReadModel):
     height: int | None = Field(default=None, ge=1)
     created_at: datetime
     generation: AssetImageGeneration | None = None
-
-
-class AssetConfirm(InputModel):
-    row_version: Identifier
-    media_id: Identifier
-    expected_media_id: Identifier | None
-    acknowledge_stale_source: bool = False

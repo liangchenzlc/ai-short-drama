@@ -199,7 +199,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 素材和分镜图片任务在准入时建立固定图位，回执返回 `image_group_id`。归档直接写入作品主图，第一张成功即成为主图；第一张失败时使用序号最小的成功图。最新生成优先，晚到的旧任务不覆盖。详见[图片组与工具 API](image-groups.md)。
 
-素材 confirm 校验 `row_version/expected_media_id` 及来源确认；媒体库 apply 的分镜入口校验当前目标版本、上下文和已采用媒体，不因生成记录较旧额外要求来源确认。创作模式的主图选择使用图片组 primary API，校验目标、图位和主图版本；未通过的并发写入不自动覆盖。
+图片采用统一使用图片组 primary API 或嵌套 current-image，校验目标、图位和主图版本；未通过的并发写入不自动覆盖。旧素材 confirm 已退役，媒体库 apply 的图片请求返回 422 image_group_adoption_required。
 
 图片组通过外键保留来源及媒体。分镜被提取替换为历史记录后，已受理生成仍可保存结果，但不更新该镜头主图。部分输出失败沿用 `partial_result`，成功图保留原序号；恢复保存修复原任务，不重新调用模型。retry 使用旧快照，使用最新内容需新建任务。旧的非图片组任务仍保留其来源缺失警告兼容。
 
@@ -230,7 +230,8 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 | DELETE | `L/{asset_id}` | `If-Match: "<row_version>"`；逻辑删除，204 无响应体 |
 | GET / POST | `/assets/{asset_id}/image-candidates` | 候选分页；关联已有图片 `{media_id}`，新建201/已有200 |
 | POST | `/assets/{asset_id}/image-candidates/upload` | multipart 字段 file，真实上传，201/去重200 |
-| POST | `/assets/{asset_id}/confirm` | 确认采用候选，返回素材详情 |
+| POST / GET | `L/{asset_id}/images` | 手工图片上传与图片组历史，见[图片组 API](image-groups.md) |
+| PUT / DELETE | `L/{asset_id}/current-image` | 通过组／图位及三个版本采用；撤下带 row_version，历史保留 |
 
 新建字段：`kind/name/subject_id?/prompt`。kind 为 character/scene/prop；名称必填且≤255；`subject_id` 可省略或为 null。创建资产不自动创建主体。`description/profile/scene_time/label/tags/state` 已从资产移除。列表按本工作台 position 排序，新建在项目短事务锁内取含已删除行的 MAX+1；关键词只搜索资产名称。
 
@@ -284,21 +285,19 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/media-library/items` | 本人 AI 图片/视频/音频，可选媒体类型、工作台、名称、来源、项目与时间筛选 |
+| GET | `/media-library/items` | 可访问的生成媒体和手工作品上传，可选媒体类型、工作台、名称、来源、项目与时间筛选 |
 | GET / PATCH | `/media-library/items/{asset_id}` | 详情、重命名 `{name,row_version}` |
-| POST | `/media-library/items/{asset_id}/apply` | 明确采用到素材图片、分镜图片或视频 |
+| POST | `/media-library/items/{asset_id}/apply` | 现仅支持分镜视频；图片请求返回 422 image_group_adoption_required |
 
-`media_type` 可省略或为 `image/video/audio`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略工作台条件时包含无项目来源的本人历史生成；指定时按生成任务所属项目模式过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序；不收录手动上传的输入媒体。主页每页请求 24 项。
+`media_type` 可省略或为 `image/video/audio`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略工作台条件时包含无项目来源的本人历史生成；指定时按媒体所属项目模式过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序。工作台手工作品上传进入本目录，`record_id/generation_id/source` 为 null；私人参考输入上传不收录。权限从 MediaFile 解析，不能因生成记录为空而漏掉结果。主页每页请求 24 项。
 
-> 2026-10-28：主页资产库已改为纯预览，打开时重新 GET 详情获取签名地址；不再展示重命名、采用或任务跳转。PATCH/apply 继续兼容原创作场景，下述采用契约仍有效。独立任务管理页面已退役，后台生成及批次接口保留。
+> 2026-10-28：主页资产库已改为纯预览，打开时重新 GET 详情获取签名地址；不再展示重命名、采用或任务跳转。PATCH 和视频 apply 保留。独立任务管理页面已退役，后台生成及批次接口保留。
 
-采用公共字段：`target:{type,id}`、`expected_media_id`、`parameters`。target.type为asset_image/shot_image/shot_video。不同目标的版本与参数校验范围不同，不能把分镜图片采用的保证推广到所有类型。
+视频采用字段：`target:{type:"shot_video",id}`、`expected_media_id`、`parameters`。
 
-- asset_image：必须带expected_row_version；会添加候选并执行素材确认逻辑，不使用parameters中的生成参数。
-- shot_image：必须带expected_row_version和expected_context_hash，并核对expected_media_id；历史生成记录可在核对当前目标后采用，acknowledge_stale_source保留兼容，不能跳过当前并发版本检查。parameters可补layout/aspect/resolution，但不得与已有生成记录中的值冲突。分镜候选页面省略parameters，采用原生成记录中的参数；当前图片设置不同不应被传成历史图片参数。
 - shot_video：明确采用视频候选须带 expected_row_version 和 expected_context_hash（来自分镜的 video_context_hash），并比较 expected_media_id。分镜视频候选必须属于该镜头；来源内容或所选素材主图已变化时须明确传 `acknowledge_stale_source:true`，该确认不能绕过当前版本冲突。生成参数不得与冻结记录冲突；同一已采用且来源未变的视频允许重复采用请求返回当前状态。
 
-生成输出不会因未采用而自动删除；替换旧分镜媒体保留回收记录。HTTP 当前未提供物理媒体删除或自动清理接口。签名URL过期后应重新读取详情。
+生成输出不会因未采用而自动删除；图片替换／撤下只保留图片组与图位历史，不双写回收站。HTTP 当前未提供物理媒体删除或自动清理接口。签名URL过期后应重新读取详情。
 
 ## 依赖检查
 

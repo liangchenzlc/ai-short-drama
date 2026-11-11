@@ -45,6 +45,7 @@
 - project_script_revisions 保存破坏性正文变更的前后内容与版本；恢复产生新版本及恢复前快照，不回退并发令牌，普通按键编辑不逐次记录。
 - async_tasks 的幂等请求、生成来源快照、原始输出和业务归档共同支撑恢复；恢复保存复用已收到输出，不重复请求供应商。DAO 不提交事务，组合 Service 共享 Session。
 - 媒体保存稳定 MinIO 定位与元数据，签名 URL 不作持久身份。声音与成片上传失败时，独立核对数据库是否已引用，再按准确对象版本补偿清理。
+- 手工作品图片沿用 image_groups/image_group_items：upload 组为 completed、task_id 为空，MediaAsset.record_id 可空。MediaAsset 权限从 MediaFile 继承。shot_images 仅作当前图片投影，layout/resolution/prompt 可空且没有 state；撤下删除该投影、解除组 active_slot，保留图位与文件。上述完整 SQL 仍是重构目标结构，只在随机 MySQL 验证，当前应用库留待工作台迁移最终同版升级。
 - scope 0–2 的 HTTP 会话入口已退役；现行 V3 引擎、Harness 任务、私有候选和有效运行记录继续维护。已有范围列不因源码命名变更盲目删改。
 
 ## 保持完整 SQL 同步

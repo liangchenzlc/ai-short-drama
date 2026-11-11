@@ -98,7 +98,7 @@ def test_project_creation_replay_does_not_restore_removed_asset():
             service.get(project.id, project.active_workspace_id, first.id)
 
 
-@pytest.mark.parametrize("operation", ["list", "candidate", "confirm", "upload", "edit"])
+@pytest.mark.parametrize("operation", ["list", "candidate", "upload", "edit"])
 def test_removed_asset_rejects_internal_image_and_edit_operations(operation):
     with generation_session() as session:
         project = ProjectService(session).create_project({"name": "Work"})
@@ -122,11 +122,6 @@ def test_removed_asset_rejects_internal_image_and_edit_operations(operation):
                 images.list(item.id)
             elif operation == "candidate":
                 images.add_candidate(item.id, "999")
-            elif operation == "confirm":
-                images.confirm(
-                    item.id,
-                    {"row_version": item.row_version, "media_id": "999", "expected_media_id": None},
-                )
             elif operation == "upload":
                 images.upload(item.id, BytesIO(b""), 0, "image.png")
             else:

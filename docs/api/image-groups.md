@@ -6,6 +6,31 @@
 
 ## 共享图片组
 
+手工图片的目标 `T` 为 `/projects/{project_id}/workspaces/{workspace_id}/assets/{asset_id}`
+或 `/projects/{project_id}/workspaces/{workspace_id}/episodes/{episode_id}/shots/{shot_id}`。
+
+| 方法 | 路径（前缀 `/api/v1`） | 返回／用途 |
+| --- | --- | --- |
+| POST | `T/images` | multipart 重复字段 `files`，返回 201 ImageGroupRead |
+| GET | `T/images?offset=0&limit=20` | 当前与历史组分页，limit 1–100 |
+| PUT | `T/current-image` | `{group_id,item_id,expected_target_version,expected_primary_version,expected_item_version}` |
+| DELETE | `T/current-image?row_version=...` | 204，撤下当前图并保留历史 |
+
+无需选择模型。每组 1–25 张，每张最多 20 MiB、4000 万像素，按真实文件识别 PNG/JPEG/WebP。
+第二张或任意文件无效时整批返回 422，超限返回 413，不建立部分组。探测和存储在项目锁外；
+最后在项目短事务内登记全部文件、媒体资产、组与图位。失败后经独立持久引用核验，只补偿本次准确对象版本；
+不能确认是否已持久登记时保留文件，不承诺存储与数据库整体事务。
+
+上传返回 `kind=upload/status=completed/task_id=null`，全部图位为 ready，初始不是当前组，也没有主图选择。
+它不创建任务、生成记录或旧素材候选。手工媒体资产的 `record_id/generation_id/source` 为 null。
+镜头当前图片的 `layout/resolution/prompt` 可空，没有 state；不伪填请求参数。
+选用后统一维护当前组与素材／镜头的媒体投影。路径目标、组、图位不匹配返回 404，三个版本冲突返回 409。
+归档工作台只读，内容写入返回 409 workspace_archived；丢弃工作台及删除目标的组、历史和内容读取返回 404。
+
+撤下会清空素材 media_id 并更新角色制作快照，或删除镜头当前图片投影，同时解除 active_slot。
+目标 row_version 递增一次，分集集合版本不变；组内主图选择、primary_version、图位与 item_version 保留。
+当前图已撤下时，携带当前 row_version 再次撤下不产生变更。没有从媒体投影反推旧图片组的读取回退。
+
 | 方法 | 路径（前缀 `/api/v1`） | 返回／用途 |
 | --- | --- | --- |
 | GET | `/image-groups/current/{asset\|shot}/{target_id}` | 最新活动组或 null；生成受理后为新生成组 |
@@ -39,8 +64,16 @@
 原组仍保留历史。素材信息已修改时，可重新生成或将核对后的当前图片设为主图。
 分镜主图沿用图片原有布局、画幅和分辨率，手动设置时更新当前引用上下文，不改下一次生成设置。
 
+原图历史仍位于同组、同图位的 history 中。先采用历史组，再以该图位 ID、最新 expected_item_version
+创建 `operation_type=replace, restore_media_id=<历史 media_id>` 并 execute，可恢复原图。
+媒体必须属于这个图位的历史；恢复主图时同时更新当前媒体投影。不能仅凭媒体 ID 推断图位。
+旧 `/assets/{asset_id}/confirm` 已退役；媒体库 apply 的图片请求返回 422 image_group_adoption_required，
+图片统一使用这里的组、图位和三个版本采用。
+
 项目成员可读整组、全部图位和原图历史；他人的 `task_id/prompt` 为 null，无法读取其任务和操作。
 个人素材组仅本人可访问。content API 只允许属于可访问组或其原图历史的媒体，不能据此读取任意媒体。
+校验沿图片组的资产／镜头所属工作台进行；同项目其他有效组仍可引用同一文件，不把 MediaFile 推断为仅属于一个工作台。
+原始成功生成记录与个人输出保留各自的读取权限，不因这里的组被丢弃而全局隐藏文件。
 
 ## 私人处理记录
 

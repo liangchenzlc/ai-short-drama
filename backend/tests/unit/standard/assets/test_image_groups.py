@@ -27,6 +27,7 @@ from short_drama.service.media.processing.image import (
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.generation_fixtures import generation_session
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 
 def pixels(size=(12, 8), color=(30, 70, 120, 255)):
@@ -90,7 +91,7 @@ def flow():
     asset, _ = library.create(
         project.id,
         project.active_workspace_id,
-        {"name": "庭院", "kind": "scene", "prompt": "雨夜"},
+        {"name": "庭院", "kind": "scene"},
         idempotency_key=str(uuid4()),
     )
     config = AIModelConfigService(session, settings=settings).create(
@@ -176,39 +177,44 @@ def operation(flow, current, kind, parameters=None, index=1, **extra):
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("batch", [False, True])
 def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch):
-    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask
-    from short_drama.service.creation.storyboard.images.image import ShotImageService
+    from fastapi import UploadFile
+
+    from short_drama.domain import AIGenerationRecord, AsyncTask
     from short_drama.service.creation.storyboard.management.storyboard import (
         ProjectStoryboardService,
     )
     from short_drama.service.generations.batches.batch import GenerationBatchService
+    from short_drama.service.media.image_groups.uploads import ImageUploadService
 
     storyboard = ProjectStoryboardService(flow.session)
     target_id = flow.asset.id
+    episode = None
     if kind == "shot":
-        shot = storyboard.create(
-            flow.project.id, {"storyboard_version": "1", "script": "雨夜"}, str(uuid4())
-        )["shot"]
-        target_id = shot["id"]
+        episode = new_episode(flow.session, flow.project)
+        target_id = new_shot(flow.session, flow.project, episode, script="雨夜").id
+
+    def read_shot():
+        return storyboard.get(
+            flow.project.id, flow.project.active_workspace_id, episode.id, target_id
+        ).model_dump(mode="json")
+
     before = None
     if existing:
-        with flow.tools._transaction():
-            values = flow.tools._upload(pixels())
-            media = flow.tools._media(values, (None, flow.project.id), 1)
-            before = str(media.id)
-            if kind == "asset":
-                flow.session.get(Asset, target_id).media_id = media.id
-        if kind == "shot":
-            ShotImageService(flow.session).create(
-                {
-                    "project_id": str(flow.project.id),
-                    "shot_id": target_id,
-                    "media_id": before,
-                    "layout": "single",
-                    "resolution": "2K",
-                    "context_hash": shot["context_hash"],
-                }
-            )
+        uploads = ImageUploadService(flow.session, flow.settings, flow.storage)
+        files = [UploadFile(filename="original.png", file=BytesIO(pixels()))]
+        args = [flow.project.id, flow.project.active_workspace_id]
+        args.extend([target_id] if kind == "asset" else [episode.id, target_id])
+        previous = getattr(uploads, f"upload_{kind}")(*args, files)
+        before = str(previous.items[0].media_id)
+        flow.groups.primary(
+            previous.id,
+            {
+                "item_id": previous.items[0].id,
+                "expected_item_version": previous.items[0].item_version,
+                "expected_primary_version": previous.primary_version,
+                "expected_target_version": previous.target_version,
+            },
+        )
     if batch:
         flow.settings.generation_batches_enabled = True
         service = GenerationBatchService(flow.session, flow.settings)
@@ -228,7 +234,7 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
     elif kind == "asset":
         group(flow)
     else:
-        shot = storyboard.get(flow.project.id, target_id)["shot"]
+        shot = read_shot()
         flow.generations.create(
             "image",
             {
@@ -276,9 +282,7 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
             == generated_id
         )
     else:
-        assert (storyboard.get(flow.project.id, target_id)["shot"]["image"] or {}).get(
-            "media_id"
-        ) == generated_id
+        assert (read_shot()["image"] or {}).get("media_id") == generated_id
     item = current["items"][0]
     assert item["media_id"] == generated_id
     flow.groups.primary(
@@ -300,9 +304,7 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
             == generated_id
         )
     else:
-        assert (
-            storyboard.get(flow.project.id, target_id)["shot"]["image"]["media_id"] == generated_id
-        )
+        assert read_shot()["image"]["media_id"] == generated_id
     if previous:
         old = flow.groups.detail(previous["id"])
         old_item = old["items"][0]
@@ -360,11 +362,12 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     from short_drama.service.creation.drafts.drafts import UserCreationDraftService
     from short_drama.service.generations.batches.batch import GenerationBatchService
 
-    UserCreationDraftService(flow.session).create_for_scope(
+    UserCreationDraftService(flow.session).save_for_scope(
         flow.project.id,
+        flow.project.active_workspace_id,
+        "asset_image",
+        flow.asset.id,
         {
-            "object_id": str(flow.asset.id),
-            "purpose": "asset_image",
             "model_config_id": str(flow.config.id),
             "input_text": "红色灯笼",
             "image_settings": {"aspect": "9:16", "resolution": "4K", "count": 1},
@@ -392,6 +395,7 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     record = flow.session.scalars(select(AIGenerationRecord)).one()
     assert record.request_data["parameters"] == preview["items"][0]["parameters"]
     assert record.request_data["source_snapshot"]["creation_draft"]["image_settings"] == {
+        "layout": "single",
         "aspect": "16:9",
         "resolution": "2K",
         "count": 2,

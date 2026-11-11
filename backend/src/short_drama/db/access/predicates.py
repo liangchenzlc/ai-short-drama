@@ -54,6 +54,7 @@ def condition(table, user_id):
     if name == "image_groups":
         ordinary = and_(
             ordinary,
+            or_(table.c.asset_id.is_(None), table.c.asset_id.in_(allowed_ids("assets", user_id))),
             or_(
                 table.c.shot_id.is_(None), table.c.shot_id.in_(allowed_ids("shot_scripts", user_id))
             ),
@@ -74,6 +75,8 @@ def _condition(table, user_id):
         return and_(c.project_id.in_(project_ids(user_id)), c.deleted_at.is_(None))
     if name == "image_group_items":
         return c.group_id.in_(allowed_ids("image_groups", user_id))
+    if name == "media_assets":
+        return c.media_id.in_(allowed_ids("media_files", user_id))
     if name == "image_operations":
         return and_(
             c.created_by == user_id,

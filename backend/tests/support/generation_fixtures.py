@@ -42,6 +42,13 @@ def generation_session(**engine_options):
             ),
         )
         db.create_function("JSON_LENGTH", 1, lambda value: len(json.loads(value)))
+        db.create_function(
+            "JSON_CONTAINS",
+            3,
+            lambda value, candidate, path: int(
+                json.loads(candidate) in (json.loads(value).get(path.removeprefix("$.")) or [])
+            ),
+        )
         # SQLite JSON_EXTRACT 已将字符串标量解码；只适配该原生返回值。
         db.create_function("JSON_UNQUOTE", 1, lambda value: value)
 

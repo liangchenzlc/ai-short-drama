@@ -14,7 +14,6 @@ from short_drama.domain import (
 )
 from short_drama.schemas.media.library.assets import MediaAssetApply, MediaAssetRename
 from short_drama.service.base import BaseService, utcnow
-from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.videos.video import ShotVideoService
 from short_drama.service.creation.storyboard.videos.video_context import video_source_changed
 from short_drama.service.creation.writing.script.publication import public_voice_context
@@ -31,7 +30,10 @@ class MediaAssetService(BaseService):
         self.dao = MediaAssetDAO(session)
 
     def _dto(self, asset, record=None, media=None):
-        record = record or self._require(AIGenerationRecord, asset.record_id, for_update=False)
+        if record is None and asset.record_id is not None:
+            record = self.session.scalar(
+                select(AIGenerationRecord).where(AIGenerationRecord.id == asset.record_id)
+            )
         media = media or self._require(MediaFile, asset.media_id, for_update=False)
         url = (
             StorageService(self.storage, self.settings).download_url(media.storage_locator)
@@ -41,8 +43,8 @@ class MediaAssetService(BaseService):
         return {
             "asset_id": str(asset.id),
             "id": str(asset.id),
-            "record_id": str(record.id),
-            "generation_id": str(record.task_id),
+            "record_id": str(record.id) if record else None,
+            "generation_id": str(record.task_id) if record else None,
             "media_id": str(media.id),
             "project_id": str(media.project_id) if media.project_id else None,
             "scope_user_id": str(media.scope_user_id) if media.scope_user_id else None,
@@ -50,7 +52,7 @@ class MediaAssetService(BaseService):
             "name": asset.name,
             "row_version": str(asset.row_version),
             "url": url,
-            "source": record.request_data.get("source"),
+            "source": record.request_data.get("source") if record else None,
             "width": media.width,
             "height": media.height,
             "duration_ms": media.duration_ms,
@@ -104,15 +106,15 @@ class MediaAssetService(BaseService):
         if not self.session.in_transaction():
             raise BusinessError("Native adoption requires an active transaction")
         parsed = MediaAssetApply.model_validate(payload)
+        if parsed.target.type in {"asset_image", "shot_image"}:
+            raise WorkflowError(
+                "image_group_adoption_required", "请通过图片组和图位的版本统一采用图片", 422
+            )
         asset = self._require(MediaAsset, identifier, for_update=False)
         record = self._require(AIGenerationRecord, asset.record_id, for_update=False)
         kind = "video" if parsed.target.type == "shot_video" else "image"
         if asset.media_type != kind:
             raise BusinessError("Asset type does not match the target")
-        if parsed.target.type == "shot_image":
-            return self._apply_shot_image(asset, record, parsed)
-        if parsed.target.type == "asset_image":
-            return self._apply_asset_image(asset, parsed)
         if parsed.target.type == "shot_video":
             return self._apply_shot_video(asset, record, parsed)
 
@@ -363,83 +365,3 @@ class MediaAssetService(BaseService):
             }
         self.session.flush()
         return response()
-
-    def _apply_shot_image(self, asset, record, parsed):
-        from short_drama.service.generations.admission.context import GenerationContextService
-
-        creation, shot, _assets, _snapshot, digest = GenerationContextService(
-            self.session
-        ).locked_shot_context(parsed.target.id)
-        current = self.session.scalar(
-            select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
-        )
-
-        def response():
-            return {
-                "target": parsed.target.model_dump(mode="json"),
-                "media_id": str(asset.media_id),
-                "row_version": str(shot.row_version),
-                "storyboard_version": str(creation.storyboard_version),
-                "context_hash": digest,
-            }
-
-        if current and current.media_id == asset.media_id and current.context_hash == digest:
-            return response()
-        if (
-            shot.row_version != parsed.expected_row_version
-            or digest != parsed.expected_context_hash
-        ):
-            raise WorkflowError("shot_version_conflict", "分镜内容已变化，请重新核对后采用")
-        if (current.media_id if current else None) != parsed.expected_media_id:
-            raise WorkflowError("shot_version_conflict", "当前图片已变化，请重新选择")
-        request = record.request_data
-        source = request.get("source") or {}
-        original = {**request.get("parameters", {})}
-        if source.get("layout"):
-            original["layout"] = source["layout"]
-        provided = parsed.parameters.model_dump(exclude_none=True)
-        for key in ("layout", "aspect", "resolution"):
-            if original.get(key) and provided.get(key) and original[key] != provided[key]:
-                raise WorkflowError(
-                    "generation_parameters_conflict", "采用参数必须与生成记录一致", 422
-                )
-        parameters = {**provided, **{k: v for k, v in original.items() if v is not None}}
-        if not all(parameters.get(k) for k in ("layout", "resolution")):
-            raise WorkflowError("missing_adoption_parameters", "请补全图片布局、画幅和分辨率", 422)
-        service = ShotImageService(self.session)
-        values = service.create_schema.model_validate(
-            {
-                "project_id": shot.project_id,
-                "shot_id": shot.id,
-                "media_id": asset.media_id,
-                "model_id": record.config_id,
-                "prompt": request.get("input", {}).get("prompt", ""),
-                "layout": parameters["layout"],
-                "aspect": parameters.get("aspect"),
-                "resolution": parameters["resolution"],
-                "context_hash": digest,
-            }
-        ).model_dump()
-        service._write_confirmed(values, shot, existing=current, historical=True)
-        self.session.flush()
-        return response()
-
-    def _apply_asset_image(self, asset, parsed):
-        from short_drama.service.creation.assets.images.image import AssetImageService
-
-        service = AssetImageService(self.session, self.settings, self.storage)
-        target, _media = service.confirm_locked(
-            parsed.target.id,
-            {
-                "row_version": parsed.expected_row_version,
-                "media_id": asset.media_id,
-                "expected_media_id": parsed.expected_media_id,
-                "acknowledge_stale_source": parsed.acknowledge_stale_source,
-            },
-            add_generated_candidate=True,
-        )
-        return {
-            "target": parsed.target.model_dump(mode="json"),
-            "media_id": str(asset.media_id),
-            "row_version": str(target.row_version),
-        }

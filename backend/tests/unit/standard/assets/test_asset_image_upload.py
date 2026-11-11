@@ -108,7 +108,7 @@ def test_uncertain_database_outcome_retains_uploaded_object(monkeypatch, lookup)
     assert deleted == []
 
 
-def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
+def test_legacy_candidate_upload_deduplicates_without_changing_current_image():
     from short_drama.service.creation.assets.images.image import AssetImageService
     from short_drama.service.creation.assets.management.library import AssetLibraryService
     from short_drama.service.projects.management.project import ProjectService
@@ -139,7 +139,7 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
         item, _ = AssetLibraryService(session).create(
             project.id,
             project.active_workspace_id,
-            {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"},
+            {"kind": "prop", "name": "umbrella"},
             idempotency_key="upload-1",
         )
         storage = Storage()
@@ -156,7 +156,7 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
         sibling, _ = AssetLibraryService(session).create(
             project.id,
             project.active_workspace_id,
-            {"kind": "scene", "name": "street", "prompt": "rain"},
+            {"kind": "scene", "name": "street"},
             idempotency_key="upload-2",
         )
         shared, created = service.add_candidate(sibling.id, first.media_id)
@@ -166,7 +166,7 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
         foreign, _ = AssetLibraryService(session).create(
             other_project.id,
             other_project.active_workspace_id,
-            {"kind": "scene", "name": "other", "prompt": "dry"},
+            {"kind": "scene", "name": "other"},
             idempotency_key="upload-3",
         )
         with pytest.raises(WorkflowError) as error:
@@ -177,24 +177,7 @@ def test_upload_deduplicates_then_explicit_confirm_advances_asset_version():
         assert replay.id == first.id
         assert storage.deleted == [("minio://image/2.png", "v2")]
 
-        confirmed = service.confirm(
-            item.id,
-            {
-                "row_version": "1",
-                "media_id": first.media_id,
-                "expected_media_id": None,
-            },
+        unchanged = AssetLibraryService(session).get(
+            project.id, project.active_workspace_id, item.id
         )
-        assert (confirmed.media_id, confirmed.row_version) == (
-            first.media_id,
-            2,
-        )
-        again = service.confirm(
-            item.id,
-            {
-                "row_version": "2",
-                "media_id": first.media_id,
-                "expected_media_id": first.media_id,
-            },
-        )
-        assert again.row_version == 2
+        assert unchanged.row_version == 1 and unchanged.media_id is None

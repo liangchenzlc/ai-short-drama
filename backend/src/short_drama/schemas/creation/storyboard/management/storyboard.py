@@ -141,9 +141,9 @@ class ShotImageRead(ReadModel):
     url: str | None = None
     width: int | None = None
     height: int | None = None
-    layout: Literal["single", "four", "five", "nine"]
+    layout: Literal["single", "four", "five", "nine"] | None
     aspect: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] | None = None
-    resolution: str
+    resolution: str | None
     is_stale: bool
 
 

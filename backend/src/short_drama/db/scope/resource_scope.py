@@ -28,6 +28,18 @@ def require_project(session, project_id, *, owner=False, lock=True):
 def scope_of(session, entity):
     """Resolve the actual ownership path, independent of the caller's entry point."""
     table = inspect(type(entity)).local_table
+    if table.name == "media_assets":
+        from short_drama.domain import MediaFile
+
+        media = next(
+            (x for x in session.new if isinstance(x, MediaFile) and x.id == entity.media_id),
+            None,
+        )
+        if media is None:
+            media = session.get(MediaFile, entity.media_id)
+        if media is None:
+            raise NotFound("媒体不存在")
+        return scope_of(session, media)
     if table.name == "image_group_items":
         from short_drama.domain import ImageGroup
 
