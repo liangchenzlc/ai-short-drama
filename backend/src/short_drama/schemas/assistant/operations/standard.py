@@ -12,9 +12,7 @@ from short_drama.schemas.creation.sound.tracks.sound import Dialogue
 from short_drama.schemas.creation.sound.voices.voices import NativeDialogueDocument, NativeLine
 from short_drama.schemas.creation.storyboard.management.script import ShotSizeEnum, ShotTitle
 from short_drama.schemas.creation.storyboard.management.storyboard import (
-    ShotImageSettings,
     ShotScriptText,
-    ShotVideoSettings,
     StoryboardUpdate,
 )
 
@@ -58,15 +56,6 @@ class StandardShotValues(InputModel):
         le=3600000,
         multiple_of=1000,
         description="分场建议时长，单位毫秒；10 秒传 10000。",
-    )
-    image_settings: ShotImageSettings = Field(
-        default_factory=ShotImageSettings, description="该分场下一次图片生成设置。"
-    )
-    video_prompt: Annotated[
-        str, Field(max_length=16000, description="该分场下一次视频生成的补充提示词。")
-    ] = ""
-    video_settings: ShotVideoSettings = Field(
-        default_factory=ShotVideoSettings, description="该分场下一次视频生成设置。"
     )
 
 

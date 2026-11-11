@@ -91,7 +91,7 @@ def guard_writes(session, _context, _instances):
                 raise NotFound("私人创作草稿不存在")
             if not new and any(
                 inspect(entity).attrs[field].history.has_changes()
-                for field in ("user_id", "project_id", "object_id", "purpose")
+                for field in ("user_id", "project_id", "workspace_id", "object_id", "purpose")
             ):
                 raise WorkflowError("ownership_immutable", "私人草稿所属和用途不可修改", 403)
         if name in {"agent_skills", "agent_attachments"}:

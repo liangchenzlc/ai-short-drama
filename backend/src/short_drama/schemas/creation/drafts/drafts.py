@@ -1,4 +1,4 @@
-"""按本人、分集、稳定对象和用途隔离的生成草稿合同。"""
+"""按本人、工作台、稳定对象和用途隔离的生成草稿合同。"""
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -19,6 +19,7 @@ class DraftImageSettings(InputModel):
     aspect: Aspect | None = None
     resolution: Literal["1K", "2K", "4K"] | None = None
     count: int = Field(default=1, strict=True, ge=1, le=4)
+    layout: Literal["single", "four", "five", "nine"] = "single"
 
     @field_validator("count")
     @classmethod
@@ -51,9 +52,7 @@ DraftVideoReference = Annotated[
 ]
 
 
-class UserCreationDraftCreate(InputModel):
-    object_id: Identifier
-    purpose: DraftPurpose
+class DraftContent(InputModel):
     model_config_id: Identifier | None = None
     input_text: Annotated[str, Field(max_length=16000)] = ""
     image_settings: DraftImageSettings | None = None
@@ -61,22 +60,21 @@ class UserCreationDraftCreate(InputModel):
     reference_media_ids: list[Identifier] = Field(default_factory=list, max_length=16)
     video_references: list[DraftVideoReference] = Field(default_factory=list, max_length=100)
 
+
+class UserCreationDraftSave(DraftContent):
+    row_version: Identifier | None = None
+
+
+class UserCreationDraftCreate(DraftContent):
+    object_id: Identifier
+    purpose: DraftPurpose
+
     @model_validator(mode="after")
     def prompt_limit(self):
         maximum = draft_prompt_limit(self.purpose)
         if len(self.input_text) > maximum:
             raise ValueError(f"当前生成用途的输入不能超过 {maximum} 字符")
         return self
-
-
-class UserCreationDraftUpdate(InputModel):
-    row_version: Identifier
-    model_config_id: Identifier | None = None
-    input_text: Annotated[str, Field(max_length=16000)] = None
-    image_settings: DraftImageSettings | None = None
-    video_settings: DraftVideoSettings | None = None
-    reference_media_ids: list[Identifier] = Field(default=None, max_length=16)
-    video_references: list[DraftVideoReference] = Field(default=None, max_length=100)
 
 
 class DraftReferenceImage(ReadModel):
@@ -90,6 +88,7 @@ class UserCreationDraftRead(ReadModel):
     id: Identifier
     user_id: Identifier
     project_id: Identifier
+    workspace_id: Identifier
     object_id: Identifier
     purpose: DraftPurpose
     model_config_id: Identifier | None

@@ -2260,7 +2260,6 @@
         "backend/src/short_drama/service/generations/execution/settlement.py",
         "backend/src/short_drama/service/generations/execution/support.py",
         "backend/src/short_drama/service/generations/references/__init__.py",
-        "backend/src/short_drama/service/generations/references/reference.py",
         "backend/src/short_drama/service/generations/references/references.py",
         "backend/src/short_drama/service/generations/references/task_references.py",
         "backend/src/short_drama/service/generations/results/__init__.py",
@@ -2487,7 +2486,6 @@
         "backend/src/short_drama/service/generations/batches/batch.py",
         "backend/src/short_drama/service/generations/execution/execution.py",
         "backend/src/short_drama/service/generations/execution/support.py",
-        "backend/src/short_drama/service/generations/references/reference.py",
         "backend/src/short_drama/service/generations/references/references.py",
         "backend/src/short_drama/service/generations/references/task_references.py",
         "backend/src/short_drama/service/generations/results/archive.py",
@@ -11171,8 +11169,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/shot_video/test_shot_video_generation.py",
-        "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_user_creation_drafts.py"
     },
@@ -14967,6 +14964,26 @@
         "backend/tests/support/integration/identity.py",
         "backend/tests/support/workbench_fixtures.py"
       ]
+    },
+    {
+      "path": "backend/tests/integration/shared/creation/test_workspace_drafts.py",
+      "features": [
+        "shared.creation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [
+        "TEST_DATABASE_URL"
+      ],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/shared/creation/test_user_creation_drafts.py",
+        "backend/tests/unit/shared/generation/test_task_reference_upload.py"
+      ]
     }
   ],
   "auxiliary": [
@@ -18417,6 +18434,22 @@
         "standard.assets"
       ],
       "reason": "Retired extraction implementation; original generation records remain readable."
+    },
+    {
+      "path": "backend/src/short_drama/service/generations/references/reference.py",
+      "features": [
+        "shared.creation",
+        "shared.generation"
+      ],
+      "reason": "Entity reference-input writes retired; personal upload plus workspace draft is the sole input store."
+    },
+    {
+      "path": "backend/src/short_drama/service/generation_reference_service.py",
+      "features": [
+        "shared.creation",
+        "shared.generation"
+      ],
+      "reason": "Entity reference-input writes retired; personal upload plus workspace draft is the sole input store."
     }
   ]
 }

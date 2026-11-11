@@ -36,7 +36,6 @@ from short_drama.service.creation.assets.management.library import AssetLibraryS
 from short_drama.service.creation.sound.voices.voices import NativeVoiceService
 from short_drama.service.creation.storyboard.management.script import ShotScriptService
 from short_drama.service.creation.storyboard.management.storyboard import (
-    DEFAULT_IMAGE_SETTINGS,
     ProjectStoryboardService,
 )
 
@@ -239,12 +238,6 @@ class AssistantStandardService(BaseService):
                 row = resolve(action.shot, "shot")
                 before = self._snapshot(row, "shot", storyboard)
                 values = action.patch.model_dump(exclude_unset=True, exclude={"row_version"})
-                if "image_settings" in values:
-                    values["image_settings"] = action.patch.image_settings.model_dump()
-                if "video_settings" in values:
-                    values["video_settings"] = action.patch.video_settings.model_dump(
-                        exclude_none=True
-                    )
                 ShotScriptService(self.session).apply_patch_locked(
                     creation, row, values, action.patch.row_version
                 )
@@ -360,16 +353,13 @@ class AssistantStandardService(BaseService):
         row: Asset | ShotScript, kind: str, storyboard: ProjectStoryboardService
     ) -> dict[str, Any]:
         fields = (
-            ("name", "kind", "prompt")
+            ("name", "kind")
             if kind == "asset"
             else (
                 "title",
                 "script",
                 "duration_ms",
                 "shot_size",
-                "image_settings",
-                "video_prompt",
-                "video_settings",
             )
         )
         result = {field: deepcopy(getattr(row, field)) for field in fields}
@@ -404,7 +394,6 @@ class AssistantStandardService(BaseService):
                 for kind, model in (("images", ShotImage), ("videos", ShotVideo))
             }
             result["asset_ids"] = [str(value) for value in storyboard.dao.asset_ids(row.id)]
-            result["image_settings"] = result["image_settings"] or DEFAULT_IMAGE_SETTINGS.copy()
             dialogue = storyboard.session.get(ShotDialogue, row.id, with_for_update=True)
             result["dialogue"] = {
                 "row_version": str(dialogue.row_version) if dialogue else "0",

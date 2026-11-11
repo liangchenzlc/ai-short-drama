@@ -387,7 +387,6 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
                     for field in (
                         "name",
                         "kind",
-                        "prompt",
                     )
                 }
                 if before
@@ -418,9 +417,6 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
                     "script",
                     "duration_ms",
                     "shot_size",
-                    "image_settings",
-                    "video_prompt",
-                    "video_settings",
                     "position",
                 ):
                     setattr(row, field, deepcopy(before[field]))

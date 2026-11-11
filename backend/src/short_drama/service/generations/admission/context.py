@@ -187,17 +187,7 @@ class GenerationContextService:
         )
         request["input"] = {
             "prompt": prompt,
-            "reference_media_ids": list(
-                dict.fromkeys(
-                    map(
-                        str,
-                        [
-                            *(getattr(asset, "reference_media_ids", None) or []),
-                            *request["input"].get("reference_media_ids", []),
-                        ],
-                    )
-                )
-            ),
+            "reference_media_ids": request["input"].get("reference_media_ids", []),
         }
         return request
 
@@ -242,7 +232,6 @@ class GenerationContextService:
             "shot_id": shot.id,
             "workspace_id": shot.workspace_id,
             "episode_id": shot.episode_id,
-            "reference_media_ids": getattr(shot, "reference_media_ids", None) or [],
             "script": shot.script,
             "title": shot.title,
             "shot_size": shot.shot_size,
@@ -263,32 +252,14 @@ class GenerationContextService:
         creation, shot, assets, snapshot, digest = self.locked_shot_context(source["shot_id"])
         if shot.row_version != int(source["row_version"]) or source["context_hash"] != digest:
             raise WorkflowError("shot_version_conflict", "分镜内容已变化，请刷新后生成")
-        settings = shot.image_settings or {
-            "resolution": "2K",
-            "aspect": None,
-            "layout": "single",
-        }
-        aspect = settings["aspect"]
         private_draft = request.get("creation_draft_snapshot")
-        if source["layout"] != settings["layout"] or (
-            not private_draft
-            and (
-                request["parameters"].get("aspect") != aspect
-                or request["parameters"].get("resolution") != settings["resolution"]
-            )
-        ):
-            raise WorkflowError("generation_settings_changed", "请先保存图片设置")
         if private_draft:
             personal = private_draft.get("image_settings") or {}
-            request["parameters"].update(
-                aspect=personal.get("aspect", aspect),
-                resolution=personal.get("resolution") or settings["resolution"],
-                count=personal.get("count", 1),
-            )
+            if source["layout"] != personal.get("layout", "single"):
+                raise WorkflowError("generation_settings_changed", "Saved image layout changed")
         references = []
         if include_saved_references and not private_draft:
             references = [str(a.media_id) for a in assets if a.media_id is not None]
-            references.extend(map(str, getattr(shot, "reference_media_ids", None) or []))
         extra = request["input"].get("reference_media_ids", [])
         for identifier in [] if private_draft or not include_saved_references else extra:
             if str(identifier) not in references and not self.session.scalar(
@@ -355,7 +326,6 @@ class GenerationContextService:
         from short_drama.domain import ShotImage, ShotVideo
         from short_drama.service.creation.sound.voices.context import native_context, native_prompt
         from short_drama.service.creation.storyboard.videos.video_context import (
-            DEFAULT_VIDEO_SETTINGS,
             video_context_hash,
         )
 
@@ -371,12 +341,9 @@ class GenerationContextService:
         reference_id = requested_reference if selection is None else None
         if requested_reference is not None and image is None:
             raise WorkflowError("video_reference_required", "请先采用一张分镜参考图", 422)
-        settings = shot.video_settings or DEFAULT_VIDEO_SETTINGS
         digest = video_context_hash(
             image_hash,
             image.media_id if image else None,
-            shot.video_prompt,
-            settings,
             session=self.session,
             shot=shot,
         )
@@ -387,20 +354,15 @@ class GenerationContextService:
             and int(requested_reference) != image.media_id
         ):
             raise WorkflowError("shot_version_conflict", "分镜、提示词或参考图已变化，请刷新后生成")
-        duration = shot.duration_ms
-        expected = {"duration_ms": duration, "resolution": settings["resolution"]}
-        supplied = {
-            k: v for k, v in request["parameters"].items() if k in expected and v is not None
+        personal = (private_draft.get("video_settings") or {}) if private_draft else {}
+        duration = personal.get("duration_ms") or shot.duration_ms
+        expected = {
+            "duration_ms": duration,
+            "resolution": personal.get("resolution")
+            or request["parameters"].get("resolution")
+            or "720p",
         }
-        if not private_draft and supplied and supplied != expected:
-            raise WorkflowError("generation_settings_changed", "请先保存视频时长和清晰度", 422)
-        prompt = ""
-        if private_draft:
-            personal = private_draft.get("video_settings") or {}
-            expected = {
-                "duration_ms": duration,
-                "resolution": personal.get("resolution") or settings["resolution"],
-            }
+        prompt = private_draft["input_text"] if private_draft else ""
         references = [str(reference_id)] if reference_id is not None else []
         reference_assets = []
         if selection is not None:
@@ -456,8 +418,6 @@ class GenerationContextService:
             "generation_context_hash": video_context_hash(
                 image_hash,
                 reference_id,
-                shot.video_prompt,
-                settings,
                 session=self.session,
                 shot=shot,
             ),

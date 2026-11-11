@@ -40,14 +40,14 @@ def test_library_idempotency_sharing_boundaries_and_in_use_removal(db_session):
     item, created = libraries.create(
         first_project.id,
         first_project.active_workspace_id,
-        {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"},
+        {"kind": "prop", "name": "umbrella"},
         idempotency_key="asset-key",
     )
     assert created is True
     replay, created = libraries.create(
         first_project.id,
         first_project.active_workspace_id,
-        {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"},
+        {"kind": "prop", "name": "umbrella"},
         idempotency_key="asset-key",
     )
     assert (created, replay.id) == (False, item.id)
@@ -106,7 +106,7 @@ def test_concurrent_identical_upload_keeps_one_candidate_and_compensates_loser(
     item, _ = AssetLibraryService(db_session).create(
         project.id,
         project.active_workspace_id,
-        {"kind": "prop", "name": "umbrella", "prompt": "red umbrella"},
+        {"kind": "prop", "name": "umbrella"},
         idempotency_key="upload-key",
     )
     data = png_bytes()

@@ -3,15 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import AIGenerationRecord, AssetImageCandidate, AsyncTask, MediaFile
-from short_drama.service.creation.assets.management.library import AssetLibraryService
+from short_drama.domain import AIGenerationRecord, AsyncTask
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.generations.admission.business import GenerationBusinessService
 from short_drama.service.generations.admission.generation import AIGenerationService
-from short_drama.service.generations.references.reference import GenerationReferenceService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.generation_fixtures import config, generation_session, settings
 
@@ -43,102 +41,6 @@ def png():
 def workspace(session):
     project = ProjectService(session).create_project({"name": "雨夜"})
     return project.id
-
-
-def test_asset_references_persist_deduplicate_freeze_into_requests_and_never_adopt():
-    with generation_session() as session:
-        config(session)
-        project_id = workspace(session)
-        asset, _ = AssetLibraryService(session).create(
-            "project",
-            project_id,
-            None,
-            {"kind": "character", "name": "林晚", "description": "黑发"},
-            "new-asset",
-        )
-        storage = MemoryStorage()
-        data = png()
-        service = GenerationReferenceService(session, settings, storage, "asset", asset.row_version)
-        result, created = service.upload(asset.id, BytesIO(data), len(data), "人物.png")
-        assert created and result["row_version"] == "2"
-        media_id = result["items"][0]["media_id"]
-        reopened = GenerationReferenceService(session, settings, storage, "asset", "2")
-        assert reopened.list_references(asset.id)["items"][0]["media_id"] == media_id
-        same, created = reopened.upload(asset.id, BytesIO(data), len(data), "人物.png")
-        assert not created and same["row_version"] == "2"
-        assert storage.deleted == ["minio://image/ref-2.png"]
-        with pytest.raises(WorkflowError, match="内容已修改"):
-            service.upload(asset.id, BytesIO(data), len(data), "人物.png")
-        assert storage.count == 2  # stale version rejected before upload
-        task, _ = AIGenerationService(session, settings).create(
-            "image",
-            {
-                "input": {"prompt": "保留雨夜与人物细节"},
-                "source": {
-                    "scene": "asset_image",
-                    "asset_id": str(asset.id),
-                    "row_version": "2",
-                    "project_id": str(project_id),
-                },
-            },
-            "reference-generation",
-        )
-        record = session.scalar(select(AIGenerationRecord))
-        assert record.request_data["input"]["reference_media_ids"] == [media_id]
-        assert task["display_context"]["subject"] == "角色：林晚"
-        assert task["display_context"]["project"] == "雨夜"
-        assert task["display_context"]["scope"] == "素材生成"
-        assert "episode" not in task["display_context"]
-        assert session.scalar(select(func.count()).select_from(AssetImageCandidate)) == 0
-        session.commit()
-        removed = reopened.remove_reference(asset.id, media_id)
-        assert removed == {"row_version": "3", "items": []}
-        assert session.get(MediaFile, int(media_id)) is not None
-
-
-def test_shot_reference_changes_context_and_saved_generation_includes_it():
-    with generation_session() as session:
-        config(session)
-        project_id = workspace(session)
-        storyboard = ProjectStoryboardService(session)
-        original = storyboard.create(
-            project_id,
-            {
-                "storyboard_version": "1",
-                "script": "林晚走入雨夜",
-                "image_settings": {"aspect": "16:9", "resolution": "2K", "layout": "single"},
-            },
-            "new-shot",
-        )
-        shot = original["shot"]
-        data = png()
-        result, _ = GenerationReferenceService(
-            session, settings, MemoryStorage(), "shot", "1"
-        ).upload(shot["id"], BytesIO(data), len(data), "雨夜.png")
-        current = storyboard.get(project_id, shot["id"])["shot"]
-        assert current["context_hash"] != shot["context_hash"]
-        assert current["row_version"] == "2"
-        task, _ = AIGenerationService(session, settings).create(
-            "image",
-            {
-                "input": {"prompt": "保留雨夜与人物细节"},
-                "source": {
-                    "scene": "shot_image",
-                    "shot_id": shot["id"],
-                    "context_mode": "saved",
-                    "context_hash": current["context_hash"],
-                    "row_version": "2",
-                    "layout": "single",
-                },
-                "parameters": {"aspect": "16:9", "resolution": "2K", "count": 1},
-            },
-            "shot-reference-generation",
-        )
-        record = session.scalar(select(AIGenerationRecord))
-        assert record.request_data["input"]["reference_media_ids"] == [
-            result["items"][0]["media_id"]
-        ]
-        assert task["display_context"]["subject"] == "分镜 01 生图"
 
 
 def test_storyboard_history_pages_only_requested_shots_and_checks_episode_scope():

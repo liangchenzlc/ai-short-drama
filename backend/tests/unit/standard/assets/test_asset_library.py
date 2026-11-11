@@ -205,9 +205,7 @@ def test_shared_subject_is_live_without_changing_production_facts_or_history():
             description="black hair",
             profile={"identity": "lead"},
         )
-        a = new_asset(
-            session, p, kind="character", name="雨衣", subject_id=subject.id, prompt="wet coat"
-        )
+        a = new_asset(session, p, kind="character", name="雨衣", subject_id=subject.id)
         b = new_asset(session, p, kind="character", name="便装", subject_id=subject.id)
         loose = new_asset(session, p, kind="prop", name="红伞")
         assert a.subject.id == b.subject.id == subject.id and loose.subject is None
@@ -255,11 +253,10 @@ def test_shared_subject_is_live_without_changing_production_facts_or_history():
             current = library.get(p.id, p.active_workspace_id, saved.id)
             assert current.subject.name == updated.name
             assert current.subject.description == "white hair"
-            assert (current.name, current.row_version, current.media_id, current.prompt) == (
+            assert (current.name, current.row_version, current.media_id) == (
                 saved.name,
                 saved.row_version,
                 saved.media_id,
-                saved.prompt,
             )
         with session.begin():
             from short_drama.schemas.assistant.operations.projects import ReadProjectCollection
@@ -289,7 +286,7 @@ def test_shared_subject_is_live_without_changing_production_facts_or_history():
                 {"row_version": a.row_version, "subject_id": subject_id},
             )
             assert a.subject_id == subject_id
-            assert (a.name, a.prompt, a.media_id) == ("雨衣", "wet coat", media.id)
+            assert (a.name, a.media_id) == ("雨衣", media.id)
 
 
 def test_archived_subject_keeps_existing_binding_and_usage_counts_only_active_assets():

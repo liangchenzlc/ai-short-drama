@@ -218,7 +218,7 @@ class ImageGroupService(BaseService):
                     AssetVersionService,
                 )
 
-                row.media_id, row.model_id = media.id, None
+                row.media_id = media.id
                 row.row_version += 1
                 row.updated_at = utcnow()
                 self.session.flush()

@@ -24,9 +24,9 @@ from short_drama.service.media.files.storage import StorageService
 
 def creation_fingerprint(project_id, workspace_id, payload):
     if hasattr(payload, "model_dump"):
-        payload = payload.model_dump(exclude={"model_id", "media_id"})
+        payload = payload.model_dump(exclude={"media_id"})
     values = AssetLibraryCreate.model_validate(payload).model_dump(
-        mode="json", exclude={"model_id", "media_id"}
+        mode="json", exclude={"media_id"}
     )
     raw = json.dumps(
         {
@@ -201,16 +201,15 @@ class AssetLibraryService(BaseService):
                     raise
                 return self._creation_replay(workspace, existing, digest)
 
-    def create_locked(self, project_id, workspace_id, parsed, key, digest, *, model_id=None):
+    def create_locked(self, project_id, workspace_id, parsed, key, digest):
         """Caller holds the project lock and has checked writable workspace and intent."""
-        values = parsed.model_dump(exclude={"model_id", "media_id"})
+        values = parsed.model_dump(exclude={"media_id"})
         self.validate_binding_locked(workspace_id, values["kind"], values["subject_id"])
         values.update(
             project_id=project_id,
             workspace_id=workspace_id,
             position=self.library.next_position(workspace_id),
             deleted_at=None,
-            model_id=model_id,
             media_id=None,
             row_version=1,
             creation_key=key,

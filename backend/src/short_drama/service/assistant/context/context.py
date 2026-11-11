@@ -66,7 +66,6 @@ def _asset(row):
         "name": row.name,
         "subject_id": str(row.subject_id) if row.subject_id is not None else None,
         "subject": subject_content(row.subject),
-        "prompt": row.prompt,
     }
 
 
@@ -79,5 +78,4 @@ def _shot(row):
         "script": row.script,
         "duration_ms": row.duration_ms,
         "source_excerpt": row.source_excerpt,
-        "video_prompt": row.video_prompt,
     }

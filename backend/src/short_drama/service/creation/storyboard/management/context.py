@@ -31,7 +31,6 @@ def normalize_shot_context(
     script: str,
     duration_ms: int,
     assets: Iterable[Mapping[str, Any] | object],
-    reference_media_ids: Iterable[str] = (),
     details: Mapping[str, str] | None = None,
     title: str = "",
     shot_size: str | None = None,
@@ -70,11 +69,6 @@ def normalize_shot_context(
             **({"details": dict(details)} if details else {}),
         },
         "assets": normalized_assets,
-        **(
-            {"reference_media_ids": list(map(str, reference_media_ids))}
-            if reference_media_ids
-            else {}
-        ),
     }
 
 

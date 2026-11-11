@@ -12,7 +12,6 @@ from short_drama.service.creation.storyboard.management.storyboard import (
     ProjectStoryboardService,
 )
 from short_drama.service.creation.storyboard.videos.video_context import (
-    DEFAULT_VIDEO_SETTINGS,
     video_context_hash,
 )
 from short_drama.utils.json_digest import digest as digest
@@ -77,8 +76,6 @@ class AssemblyServiceBase(BaseService):
             current_hash = video_context_hash(
                 context,
                 str(image[1].id) if image else None,
-                shot.video_prompt or "",
-                shot.video_settings or DEFAULT_VIDEO_SETTINGS,
                 session=self.session,
                 shot=shot,
                 native_speech=native[shot.id],

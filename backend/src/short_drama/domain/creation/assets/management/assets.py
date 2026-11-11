@@ -12,8 +12,6 @@ from sqlalchemy.dialects.mysql import (
     CHAR,
     DATETIME,
     INTEGER,
-    JSON,
-    MEDIUMTEXT,
     VARCHAR,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -44,23 +42,11 @@ class Asset(Base):
         VARCHAR(16, collation="utf8mb4_bin"), nullable=False, comment="角色 / 场景 / 道具"
     )
     name: Mapped[str] = mapped_column(VARCHAR(255), nullable=False, comment="素材名称，允许重名")
-    prompt: Mapped[str] = mapped_column(
-        MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="素材生成提示词"
-    )
-    model_id: Mapped[int | None] = mapped_column(
-        BIGINT(unsigned=True),
-        nullable=True,
-        server_default=text("NULL"),
-        comment="使用的模型配置；手动建立、导入时可空",
-    )
     media_id: Mapped[int | None] = mapped_column(
         BIGINT(unsigned=True),
         nullable=True,
         server_default=text("NULL"),
         comment="当前素材图片，尚未生成时可空",
-    )
-    reference_media_ids: Mapped[list] = mapped_column(
-        JSON(), nullable=False, server_default=text("(JSON_ARRAY())"), comment="持久化生成参考图片"
     )
     row_version: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, server_default=text("1"), comment="编辑并发版本"
@@ -121,17 +107,9 @@ class Asset(Base):
             onupdate="RESTRICT",
         ),
         Index("idx_assets_kind_name", "kind", "name"),
-        Index("idx_assets_model_id", "model_id"),
         Index("idx_assets_media_id", "media_id"),
         Index("idx_assets_current_version", "id", "current_version_id"),
         Index("uk_assets_creation_key", "creation_key", unique=True),
-        ForeignKeyConstraint(
-            ["model_id"],
-            ["ai_model_configs.id"],
-            name="fk_assets_model_id",
-            ondelete="RESTRICT",
-            onupdate="RESTRICT",
-        ),
         ForeignKeyConstraint(
             ["media_id"],
             ["media_files.id"],

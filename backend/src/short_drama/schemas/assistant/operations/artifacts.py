@@ -95,7 +95,6 @@ class CandidateAssetPatch(AssetPatch):
 class CandidateShotPatch(InputModel):
     script: MediumText = None
     duration_ms: int = Field(default=None, strict=True, ge=1000, le=10000)
-    video_prompt: MediumText = None
 
     @model_validator(mode="before")
     @classmethod

@@ -287,7 +287,6 @@ class AgentAttachmentService(AgentConversationService):
                     {
                         "name": asset.name,
                         "subject": subject_content(asset.subject),
-                        "prompt": asset.prompt,
                         "row_version": str(asset.row_version),
                     },
                     ensure_ascii=False,

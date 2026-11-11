@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
 from short_drama.schemas.creation.storyboard.management.script import (
@@ -9,32 +9,6 @@ from short_drama.schemas.creation.storyboard.management.script import (
     ShotSizeEnum,
     ShotTitle,
 )
-
-
-class ShotImageSettings(InputModel):
-    resolution: Literal["1K", "2K", "4K"] = Field(
-        default="2K", description="下一次分镜图片生成的分辨率预设。"
-    )
-    aspect: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] | None = Field(
-        default=None, description="下一次图片生成的画幅比例；null 表示使用模型默认比例。"
-    )
-    layout: Literal["single", "four", "five", "nine"] = Field(
-        default="single", description="生成图片组布局预设；不是分镜正文中的镜头数量。"
-    )
-
-
-class ShotVideoSettings(InputModel):
-    resolution: Literal["480p", "720p", "1080p"] = Field(
-        default="720p", description="下一次分镜视频生成的分辨率预设。"
-    )
-    duration_ms: int | None = Field(
-        default=None,
-        strict=True,
-        ge=1000,
-        le=3600000,
-        multiple_of=1000,
-        description="下一次视频生成时长，单位毫秒且必须整秒；null 表示沿用模型/请求默认值。",
-    )
 
 
 def shot_script_text(value: str) -> str:
@@ -46,14 +20,6 @@ def shot_script_text(value: str) -> str:
 ShotScriptText = Annotated[str, AfterValidator(shot_script_text)]
 
 
-def _require_complete_image_settings(data):
-    if isinstance(data, dict) and "image_settings" in data:
-        settings = data["image_settings"]
-        if not isinstance(settings, dict) or set(settings) != {"resolution", "aspect", "layout"}:
-            raise ValueError("image_settings must contain resolution, aspect, and layout")
-    return data
-
-
 class StoryboardCreate(InputModel):
     shots_version: Identifier
     title: ShotTitle = ""
@@ -62,9 +28,6 @@ class StoryboardCreate(InputModel):
     details: ShotDetails = Field(default_factory=dict)
     duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
     asset_ids: list[Identifier] = Field(default_factory=list, max_length=100)
-    image_settings: ShotImageSettings = Field(default_factory=ShotImageSettings)
-
-    _complete_settings = model_validator(mode="before")(_require_complete_image_settings)
 
     @field_validator("asset_ids")
     @classmethod
@@ -92,24 +55,12 @@ class StoryboardUpdate(InputModel):
         multiple_of=1000,
         description="镜头建议时长，单位毫秒。",
     )
-    image_settings: ShotImageSettings = Field(
-        default=None, description="替换下一次图片生成设置，提供时须含完整设置对象。"
-    )
-    video_prompt: Annotated[
-        str, Field(max_length=16000, description="下一次分镜视频生成的补充提示词。")
-    ] = None
-    video_settings: ShotVideoSettings = Field(default=None, description="替换下一次视频生成设置。")
-
-    _complete_settings = model_validator(mode="before")(_require_complete_image_settings)
 
     @field_validator(
         "title",
         "script",
         "details",
         "duration_ms",
-        "image_settings",
-        "video_prompt",
-        "video_settings",
     )
     @classmethod
     def require_value(cls, value):
@@ -220,15 +171,12 @@ class ShotRead(ReadModel):
     source_excerpt: str
     row_version: Identifier
     asset_ids: list[Identifier]
-    image_settings: ShotImageSettings
     context_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     image: ShotImageRead | None
     has_image: bool
     has_video: bool
-    video_prompt: str = ""
     video_default_prompt: str = ""
     video_system_prompt: str = ""
-    video_settings: ShotVideoSettings = Field(default_factory=ShotVideoSettings)
     video_context_hash: str = ""
     native_speech: dict | None = None
     video: ShotVideoRead | None = None

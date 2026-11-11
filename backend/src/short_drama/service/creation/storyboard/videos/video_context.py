@@ -5,36 +5,25 @@ import json
 
 from sqlalchemy import select
 
-from short_drama.domain import Asset, UserCreationDraft
+from short_drama.domain import Asset
 
 DEFAULT_VIDEO_SETTINGS = {"resolution": "720p"}
 _UNSET = object()
 
 
-def video_settings_content(settings):
-    return {
-        key: value
-        for key, value in (settings or DEFAULT_VIDEO_SETTINGS).items()
-        if key != "duration_ms" and value is not None
-    }
-
-
 def video_context_hash(
     shot_context_hash,
     reference_media_id,
-    prompt,
-    settings,
     *,
     session=None,
     shot=None,
     native_speech=_UNSET,
 ):
     value = {
-        "version": "shot-video-context-v2",
+        "version": "shot-video-context-v3",
         "input_mode": "omni_reference",
         "shot_context_hash": shot_context_hash,
         "reference_media_id": str(reference_media_id) if reference_media_id else None,
-        "video_settings": video_settings_content(settings),
     }
     if native_speech is _UNSET and session is not None and shot is not None:
         from short_drama.service.creation.sound.voices.context import native_context
@@ -67,19 +56,7 @@ def video_source_changed(session, captured, shot_hash, shot, image, project_id, 
     reference = captured["reference_media_id"]
     if captured["reference_tracks_primary"]:
         reference = image.media_id if image else None
-    current = video_context_hash(
-        shot_hash, reference, shot.video_prompt, shot.video_settings, session=session, shot=shot
-    )
-    draft = captured.get("creation_draft")
-    if draft:
-        saved = session.get(UserCreationDraft, int(draft["id"]))
-        if (
-            saved is None
-            or saved.video_references != draft["video_references"]
-            or video_settings_content(saved.video_settings)
-            != video_settings_content(draft.get("video_settings"))
-        ):
-            return True
+    current = video_context_hash(shot_hash, reference, session=session, shot=shot)
     return captured["generation_context_hash"] != current or video_references_changed(
         session, captured, project_id, for_update=for_update
     )

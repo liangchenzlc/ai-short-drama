@@ -49,14 +49,11 @@ def prepare_image_locked(session, owner, project_id, values, trusted_version):
         _project, _shot, _assets, _snapshot, context_hash = GenerationContextService(
             session
         ).locked_shot_context(target.id)
-        saved = target.image_settings or {"aspect": None, "resolution": "2K", "layout": "single"}
-        if values.aspect != saved["aspect"] or values.resolution != saved["resolution"]:
-            raise Conflict("图片参数与已保存分镜设置不一致，请先明确修改设置")
         source.update(
             context_mode="saved",
             row_version=str(target.row_version),
             context_hash=context_hash,
-            layout=saved["layout"],
+            layout="single",
         )
     payload = {
         "project_id": str(project.id),

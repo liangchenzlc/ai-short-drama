@@ -23,7 +23,6 @@ from short_drama.domain import (
 )
 from short_drama.schemas.generations.batches.batch import BatchPreflight
 from short_drama.service.creation.storyboard.videos.video_context import (
-    DEFAULT_VIDEO_SETTINGS,
     video_context_hash,
 )
 from short_drama.service.generations.admission.context import GenerationContextService
@@ -96,13 +95,10 @@ class PreflightOperations(GenerationBatchServiceBase):
         }
         if request.scene == "shot_video":
             image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
-            settings = shot.video_settings or DEFAULT_VIDEO_SETTINGS
             source.update(
                 context_hash=video_context_hash(
                     context_hash,
                     image.media_id if image else None,
-                    shot.video_prompt,
-                    settings,
                     session=self.session,
                     shot=shot,
                 ),
@@ -117,7 +113,7 @@ class PreflightOperations(GenerationBatchServiceBase):
                     if asset.kind in {"character", "scene", "prop"} and asset.media_id
                 ],
             }
-        settings = shot.image_settings or {
+        settings = {
             "aspect": None,
             "resolution": "2K",
             "layout": "single",
@@ -222,9 +218,13 @@ class PreflightOperations(GenerationBatchServiceBase):
                     )
 
                     draft = UserCreationDraftDAO(self.session).scoped(
-                        actor.user_id, row.project_id, row.id, SCENE_PURPOSE[request.scene]
+                        actor.user_id, row.workspace_id, row.id, SCENE_PURPOSE[request.scene]
                     )
                     if draft:
+                        if request.scene == "shot_image":
+                            payload["source"]["layout"] = (draft.image_settings or {}).get(
+                                "layout", "single"
+                            )
                         payload["source"].update(
                             draft_id=str(draft.id), draft_version=str(draft.draft_version)
                         )

@@ -19,7 +19,6 @@ from short_drama.db.access.identity import scoped_key
 from short_drama.domain import ShotScript
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.storyboard.management.storyboard import (
-    ShotImageSettings,
     ShotMutationRead,
     ShotOrderRead,
     ShotPage,
@@ -35,7 +34,6 @@ from short_drama.service.creation.storyboard.management.context import (
     normalize_shot_context,
 )
 from short_drama.service.creation.storyboard.videos.video_context import (
-    DEFAULT_VIDEO_SETTINGS,
     video_context_hash,
     video_source_changed,
 )
@@ -43,7 +41,6 @@ from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.creation.writing.script.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
 
-DEFAULT_IMAGE_SETTINGS = {"resolution": "2K", "aspect": None, "layout": "single"}
 MAX_ACTIVE_SHOTS = 500
 _UNSET = object()
 
@@ -151,7 +148,6 @@ class ProjectStoryboardService(BaseService):
                     "details": values.get("details", {}),
                     "source_excerpt": values.get("source_excerpt", ""),
                     "row_version": 1,
-                    "image_settings": values.get("image_settings"),
                     "creation_key": key,
                     "creation_hash": digest,
                 }
@@ -167,7 +163,6 @@ class ProjectStoryboardService(BaseService):
             "shot_id": shot.id,
             "workspace_id": shot.workspace_id,
             "episode_id": shot.episode_id,
-            "reference_media_ids": getattr(shot, "reference_media_ids", None) or [],
             "script": shot.script,
             "title": shot.title,
             "shot_size": shot.shot_size,
@@ -225,19 +220,14 @@ class ProjectStoryboardService(BaseService):
         )
         assets = self.dao.assets(shot.id) if assets is None else assets
         _context, digest = self._context(creation, shot, assets)
-        settings = shot.image_settings or DEFAULT_IMAGE_SETTINGS
         if image_row is _UNSET:
             image_row = self.dao.image_row(shot.id)
         image = self._image(creation, shot, digest, image_row)
-        prompt = getattr(shot, "video_prompt", "") or ""
-        video_settings = getattr(shot, "video_settings", None) or DEFAULT_VIDEO_SETTINGS
         if native_speech is _UNSET:
             native_speech = native_context(self.session, shot, settings=self.settings)
         video_hash = video_context_hash(
             digest,
             image["media_id"] if image else None,
-            prompt,
-            video_settings,
             session=self.session,
             shot=shot,
             native_speech=native_speech,
@@ -289,15 +279,12 @@ class ProjectStoryboardService(BaseService):
             source_excerpt=shot.source_excerpt,
             row_version=shot.row_version,
             asset_ids=asset_ids,
-            image_settings=ShotImageSettings.model_validate(settings),
             context_hash=digest,
             image=image,
             has_image=image is not None,
             has_video=video is not None,
-            video_prompt=prompt,
             video_default_prompt=video_default_prompt(_context),
             video_system_prompt=shot_video_system_prompt(),
-            video_settings=video_settings,
             video_context_hash=video_hash,
             native_speech=public_voice_context(native_speech),
             video=video,

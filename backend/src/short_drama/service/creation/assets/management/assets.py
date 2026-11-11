@@ -49,7 +49,6 @@ class AssetService(BaseService):
             return self._read(asset)
 
     def _validate_create(self, values):
-        self._validate_model(values.get("model_id"), "image")
         self._validate_media(values.get("media_id"), "image")
 
     def _validate_update(self, entity, values):
@@ -64,8 +63,6 @@ class AssetService(BaseService):
             values.get("subject_id", entity.subject_id),
             current_subject_id=entity.subject_id,
         )
-        if "model_id" in values and values["model_id"] != entity.model_id:
-            self._validate_model(values["model_id"], "image")
         if "media_id" in values and values["media_id"] != entity.media_id:
             self._validate_media(values["media_id"], "image")
 

@@ -1,5 +1,6 @@
 """Upload durable input images before an independent generation task exists."""
 
+from short_drama.core.identity import require_actor
 from short_drama.service.base import utcnow
 from short_drama.service.creation.assets.images.image import AssetImageService
 
@@ -14,6 +15,8 @@ class TaskReferenceService(AssetImageService):
             now = utcnow()
             media = self.media.create(
                 {
+                    "scope_user_id": require_actor(self.session).user_id,
+                    "project_id": None,
                     "format_code": inspected.content_type,
                     "storage_locator": stored.storage_locator,
                     "original_name": (original_name or "参考图片")[:255],

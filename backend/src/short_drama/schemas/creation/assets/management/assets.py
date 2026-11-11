@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, MediumText, ReadModel, nonblank
+from short_drama.schemas.base import Identifier, InputModel, ReadModel, nonblank
 from short_drama.schemas.creation.subjects.subject import SubjectRead
 
 
@@ -26,7 +26,6 @@ class AssetCreate(InputModel):
     kind: AssetKind
     name: Name
     subject_id: Identifier | None = None
-    prompt: MediumText = ""
     media_id: Identifier | None = None
 
 
@@ -35,8 +34,6 @@ class AssetUpdate(InputModel):
     kind: AssetKind = None
     name: Name = None
     subject_id: Identifier | None = None
-    prompt: MediumText = None
-    model_id: Identifier | None = None
     media_id: Identifier | None = None
 
 
@@ -45,7 +42,6 @@ class AssetPatch(InputModel):
     kind: AssetKind = None
     name: Name = None
     subject_id: Identifier | None = None
-    prompt: MediumText = None
 
     @model_validator(mode="before")
     @classmethod
@@ -63,7 +59,6 @@ class AssetRead(ReadModel):
     name: Name
     subject_id: Identifier | None = None
     subject: SubjectRead | None = None
-    prompt: MediumText
     row_version: Identifier = 1
     media_id: Identifier | None = None
     current_version_id: Identifier | None = None
@@ -84,8 +79,6 @@ class AssetRecordRead(ReadModel):
     kind: AssetKind
     name: Name
     subject_id: Identifier | None = None
-    prompt: MediumText
-    model_id: Identifier | None = None
     media_id: Identifier | None = None
     row_version: Identifier = 1
     current_version_id: Identifier | None = None

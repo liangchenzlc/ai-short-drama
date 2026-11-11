@@ -182,7 +182,6 @@ def restore_media_locked(
                     row,
                     {
                         "media_id": int(before["media_id"]) if before["media_id"] else None,
-                        "model_id": int(before["model_id"]) if before["model_id"] else None,
                         "row_version": row.row_version + 1,
                     },
                 )

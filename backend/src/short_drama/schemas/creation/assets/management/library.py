@@ -7,9 +7,6 @@ from short_drama.schemas.creation.assets.management.assets import AssetCreate, A
 class AssetLibraryCreate(AssetCreate):
     """Public manual creation; model/media are server-owned."""
 
-    model_id: None = Field(
-        default=None, exclude=True, description="服务端管理的模型配置身份；助手新建素材时禁止传入。"
-    )
     media_id: None = Field(
         default=None,
         exclude=True,

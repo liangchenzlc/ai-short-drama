@@ -19,7 +19,7 @@ class AssetVersionAsset(InputModel):
     kind: Literal["character"]
     name: Annotated[str, Field(max_length=255)]
     subject_id: Identifier | None = None
-    prompt: MediumText
+    prompt: MediumText = ""
     media_id: Identifier | None
 
     @model_validator(mode="after")

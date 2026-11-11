@@ -39,7 +39,7 @@ def png():
 def test_local_upload_can_be_used_in_standalone_task_without_creating_asset_or_task():
     with generation_session() as session:
         model = config(session)
-        model.base_url = "https://relay.example"
+        model.base_url = "https://api.openai.com"
         model.model_key = "gpt-image-1"
         session.commit()
         storage = Storage()

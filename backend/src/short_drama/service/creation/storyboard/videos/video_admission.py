@@ -78,8 +78,6 @@ def _current(
     context = video_context_hash(
         image_hash,
         image.media_id if image else None,
-        shot.video_prompt,
-        shot.video_settings,
         session=session,
         shot=shot,
         native_speech=native,

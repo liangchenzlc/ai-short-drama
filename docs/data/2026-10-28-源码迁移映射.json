@@ -1717,9 +1717,7 @@
   "backend/src/short_drama/service/generation_references.py": [
     "backend/src/short_drama/service/generations/references/references.py"
   ],
-  "backend/src/short_drama/service/generation_reference_service.py": [
-    "backend/src/short_drama/service/generations/references/reference.py"
-  ],
+  "backend/src/short_drama/service/generation_reference_service.py": [],
   "backend/src/short_drama/service/generation_service.py": [
     "backend/src/short_drama/service/generations/results/generation.py"
   ],

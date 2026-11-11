@@ -190,8 +190,6 @@ class MediaAssetService(BaseService):
         digest = video_context_hash(
             shot_hash,
             image.media_id if image else None,
-            shot.video_prompt,
-            shot.video_settings,
             session=self.session,
             shot=shot,
         )
@@ -291,8 +289,6 @@ class MediaAssetService(BaseService):
         digest = video_context_hash(
             shot_hash,
             image.media_id if image else None,
-            shot.video_prompt,
-            shot.video_settings,
             session=self.session,
             shot=shot,
         )

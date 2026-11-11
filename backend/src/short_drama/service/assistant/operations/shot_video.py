@@ -119,7 +119,7 @@ def prepare_shot_video_locked(
         raise WorkflowError("assistant_model_unavailable", "本人视频模型已停用或不可用", 409)
     if model.row_version != values.model_version:
         raise Conflict("视频模型配置已变化，请重新核对")
-    saved = shot.video_settings or DEFAULT_VIDEO_SETTINGS
+    saved = DEFAULT_VIDEO_SETTINGS
     before = _video_state(session, shot)
     return {
         "project_id": str(project.id),

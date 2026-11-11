@@ -75,17 +75,17 @@ def test_private_draft_http_contract_keeps_scope_on_route_and_preserves_large_id
             calls.append(args)
             return None
 
-        def create_for_scope(self, project, body):
-            calls.append((project, body.model_dump()))
-            return {**row, "purpose": body.purpose, "input_text": body.input_text}
-
-        def update_for_scope(self, project, obj, purpose, body):
-            # 只替换存储层，实际执行分用途校验和应用的 HTTP 异常处理。
+        def save_for_scope(self, project, workspace, purpose, obj, body):
             UserCreationDraftService(None)._validate_content(
-                purpose, body.model_dump(exclude_unset=True), project, 4
+                purpose, body.model_dump(exclude_unset=True), project, workspace, 4
             )
-            calls.append((project, obj, purpose, body.row_version))
-            return {**row, "purpose": purpose, "input_text": body.input_text or row["input_text"]}
+            calls.append((project, workspace, purpose, obj, body.row_version))
+            return {
+                **row,
+                "workspace_id": str(workspace),
+                "purpose": purpose,
+                "input_text": body.input_text,
+            }
 
     async def run():
         app = create_app(Settings(_env_file=None))
@@ -93,49 +93,32 @@ def test_private_draft_http_contract_keeps_scope_on_route_and_preserves_large_id
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
-            path = "/api/v1/projects/1/drafts"
-            target = path + "/9007199254740995/storyboard_image"
+            path = "/api/v1/projects/1/workspaces/2/creation-drafts"
+            target = path + "/storyboard_image/9007199254740995"
             assert (await client.get(target)).json() is None
-            body = {"object_id": row["object_id"], "purpose": "storyboard_image"}
-            created = await client.post(path, json=body)
-            assert created.status_code == 201
+            created = await client.put(target, json={"input_text": "side light"})
+            assert created.status_code == 200
             assert created.json()["id"] == row["id"]
             assert created.json()["draft_version"] == row["draft_version"]
-            assert created.json()["video_references"] == []
+            assert created.json()["workspace_id"] == "2"
             assert created.json()["created_at"] == row["created_at"]
-            updated = await client.patch(target, json={"row_version": row["row_version"]})
-            assert updated.status_code == 200
-            assert (await client.patch(target, json={"input_text": "new"})).status_code == 422
-            assert (await client.post(path, json={**body, "user_id": "9"})).status_code == 422
-            assert (await client.get(path + "/2/not_a_purpose")).status_code == 422
+            assert (await client.put(target, json={"user_id": "9"})).status_code == 422
+            assert (await client.get(path + "/invalid/2")).status_code == 422
             for purpose in ("novel_adaptation", "asset_image", "storyboard_image"):
-                rejected = await client.post(
-                    path, json={**body, "purpose": purpose, "input_text": "x" * 4001}
+                rejected = await client.put(
+                    path + f"/{purpose}/9007199254740995", json={"input_text": "x" * 4001}
                 )
                 assert rejected.status_code == 422
                 assert "x" * 4001 not in rejected.text
-            video_body = {**body, "purpose": "storyboard_video", "input_text": "x" * 16000}
-            video = await client.post(path, json=video_body)
-            assert video.status_code == 201
-            assert len(video.json()["input_text"]) == 16000
-            assert (
-                await client.patch(
-                    target, json={"row_version": row["row_version"], "input_text": "x" * 4001}
-                )
-            ).status_code == 422
-            video_target = path + "/9007199254740995/storyboard_video"
-            saved_video = await client.patch(
-                video_target,
-                json={"row_version": row["row_version"], "input_text": "x" * 16000},
+            video_target = path + "/storyboard_video/9007199254740995"
+            saved = await client.put(
+                video_target, json={"row_version": row["row_version"], "input_text": "x" * 16000}
             )
-            assert saved_video.status_code == 200
-            assert len(saved_video.json()["input_text"]) == 16000
+            assert saved.status_code == 200 and len(saved.json()["input_text"]) == 16000
             assert (
-                await client.patch(
-                    video_target,
-                    json={"row_version": row["row_version"], "input_text": "x" * 16001},
-                )
+                await client.put(video_target, json={"input_text": "x" * 16001})
             ).status_code == 422
-        assert calls[-1] == (1, 9007199254740995, "storyboard_video", 9007199254740997)
+            assert (await client.post("/api/v1/projects/1/drafts", json={})).status_code == 404
+        assert calls[-1] == (1, 2, "storyboard_video", 9007199254740995, 9007199254740997)
 
     asyncio.run(run())

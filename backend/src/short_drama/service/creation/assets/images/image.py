@@ -367,13 +367,10 @@ class AssetImageService(BaseService):
                     "This image was generated from different or older asset content",
                     details={"reason": stale_reason},
                 )
-        generated = self._generated_image(parsed.media_id)
-        model_id = generated[1].config_id if generated is not None else None
         self.assets.update(
             asset,
             {
                 "media_id": parsed.media_id,
-                "model_id": model_id,
                 "row_version": asset.row_version + 1,
             },
         )

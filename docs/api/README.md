@@ -89,34 +89,31 @@
 
 ## 本人创作草稿
 
-草稿仅支持当前素材／分镜的下一次生成参数，小说改编用途已删除。
+草稿按本人、工作台、稳定对象与用途保存下一次制作输入。资产图、分镜图、分镜视频互相隔离，模型可空。
 
 这些资源只保存本人下一次生成的输入，不修改作品或当前采用媒体。非所有者不能访问项目及草稿；本人身份来自可信 Actor，不接受客户端指定归属或操作人。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `E/drafts` | 本人在本项目的草稿数组 |
-| POST | `E/drafts` | 首次创建，201；相同对象与用途已有草稿时返回 409 `draft_version_conflict` |
-| GET | `E/drafts/{object_id}/{purpose}` | 有效对象的本人草稿，不存在时返回 null |
-| PATCH | 同上 | 必带 `row_version`；冲突 409，保留输入后核对当前版本 |
-| DELETE | 同上 | 删除本人的该范围草稿，204；不删除生成历史或作品 |
+| GET | `W/creation-drafts/{purpose}/{object_id}` | 有效对象的本人草稿，不存在时返回 null |
+| PUT | 同上 | 首次省略 `row_version`，已有稿须带当前版本；200 返回草稿，冲突 409 `draft_version_conflict` |
 
-`purpose` 为 `asset_image/storyboard_image/storyboard_video`。素材须已关联本项目，分镜须是本项目活动镜头。POST 请求为：
+`purpose` 为 `asset_image/storyboard_image/storyboard_video`。对象必须真实属于路径中的工作台；分镜所在实际分集也须有效。归档工作台的本人草稿只读，PUT 返回409 `workspace_archived`；丢弃工作台、已删除对象、嵌套归属错误或无权限均返回404。旧项目级草稿列表、POST/PATCH/DELETE 入口已移除。PUT 请求示例：
 
 ```json
 {
-  "object_id": "360000000000000003",
-  "purpose": "storyboard_image",
   "model_config_id": "201",
   "input_text": "突出侧光",
-  "image_settings": {"aspect": "9:16", "resolution": "2K", "count": 2},
+  "image_settings": {"aspect": "9:16", "resolution": "2K", "count": 2, "layout": "single"},
   "reference_media_ids": []
 }
 ```
 
-`model_config_id` 可空，以便保存尚未完成的输入；非空时必须是本人可用且用途匹配的模型。`input_text` 按用途限制：素材图和分镜图最多 4000 字符，分镜视频最多 16000 字符，POST 与合并后的版本化 PATCH 均校验。图片用途才接受 `image_settings` 和参考媒体，视频用途才接受 `video_settings`。图片画幅为 `16:9/9:16/1:1/4:3/3:4`，清晰度为 `1K/2K/4K`，张数仅 `1/2/4`；视频草稿的有效设置仅为画幅和清晰度，清晰度为 `480p/720p/1080p`。画幅、清晰度可空，生成时使用相应模型默认或镜头设置；私人设置不包含隐藏的 `layout`。
+`model_config_id` 可空；非空时必须是本人可用且用途匹配的模型。`input_text` 按用途限制：素材图和分镜图最多4000字符，分镜视频最多16000字符，合并后的保存内容也校验。图片用途才接受 `image_settings/reference_media_ids`，视频用途才接受 `video_settings/video_references`。图片画幅为 `16:9/9:16/1:1/4:3/3:4`，清晰度为 `1K/2K/4K`，张数仅 `1/2/4`，布局为 `single/four/five/nine`；视频清晰度为 `480p/720p/1080p`，可保存画幅及1000–3600000毫秒整秒时长。未指定设置时使用请求／生成默认值。资产、镜头读写合同不再包含重复的下一次 prompt、模型、参考图或图视频设置。
 
-PATCH 只更新提供的字段，`model_config_id:null` 清除模型。每次受理保存均推进 `row_version`；保存内容与来源版本未变化时保留 `draft_version`，避免无变化保存使生成参数失效。返回含 `id/user_id/project_id/object_id/purpose`、保存内容、`source_version/row_version/draft_version` 和 UTC 时间；全部 ID、版本为十进制字符串。`reference_media_ids` 最多 16 项，只保存可用的 MinIO 永久媒体 ID，允许本人私人图片或当前项目可访问图片；去重后另返回 `reference_images:[{media_id,url,width,height}]`，URL 每次读取现签，不作为持久化身份。
+PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携带版本、已有稿省略版本或版本不匹配都返回409；不使用0版本或自动覆盖。每次成功保存均推进 `row_version`；只有保存内容或来源版本实际变化才推进 `draft_version`。返回含 `id/user_id/project_id/workspace_id/object_id/purpose`、保存内容、`source_version/row_version/draft_version` 和 UTC 时间；全部 ID、版本为十进制字符串。`reference_media_ids` 最多16项，只保存可用的 MinIO 永久媒体 ID，允许本人私人图片或当前项目可访问图片；去重后另返回 `reference_images:[{media_id,url,width,height}]`，URL 每次读取现签，不持久化。视频参考资产必须同工作台，`shot_image` 必须是目标镜头已有图片／图片组中的媒体；首次未传视频参考时默认选择关联且有图的资产，显式空数组始终保留为空。
+
+`POST /generation-references/uploads` 继续上传本人参考图片并返回稳定媒体ID；它不修改资产、镜头、采用媒体或角色制作快照。旧 `GET/POST /generation-references/{kind}/{owner_id}` 与其 `DELETE /{media_id}` 已退役。上传后通过上述 PUT 绑定私人草稿。保存草稿本身不产生任务、候选、AI record 或制作快照。
 
 `source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version/content_version/context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`，`asset_image` 须带当前项目 ID。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
@@ -279,7 +276,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 }
 ```
 
-示例 hash 需替换为读取的真实 context_hash。无私人草稿引用时，参数需匹配已保存设置，不支持 inherit；空画幅使用模型默认值；引用草稿时按上文“本人创作草稿”冻结本次可见参数。两种请求的隐藏 layout 均需匹配保存值。无私人草稿时，服务端把关联素材当前图片与分镜已保存参考图按原顺序合并去重；无当前图片的素材不加入图片引用。额外图片须来自生成资产库或服务端已加入的参考图。私人草稿使用本人选定的参考图并单独校验权限，最终参考图最多 16 张。绑定主体的非空 profile 加入最终提示词，无主体素材仍可使用。saved 模式 prompt 仅为补充要求，最长 4000 字符，允许空。
+示例 hash 需替换为读取的真实 context_hash。引用私人草稿时冻结已保存的输入和图像设置，layout 必须匹配草稿布局；任务的原始请求及冻结快照不随后来编辑草稿重算。无私人草稿的明确请求继续使用本次参数及关联资产当前图片，不读取已经删除的资产／镜头重复输入。私人草稿使用本人选定的参考图并校验权限，最终参考图最多16张。绑定主体的非空 profile 加入最终提示词，无主体资产仍可使用。saved 模式 prompt 仅为补充要求，最长4000字符，允许空。视频来源追踪镜头事实、采用参考图、冻结资产参考的真实媒体及原生声音；后来改变私人草稿本身不使旧作品失效。
 
 图片组与逐图工具独立使用[图片组 API](image-groups.md)。创作模式与无限画布继续共用 `AIGenerationService`、生成执行、适配器和归档服务，两套 HTTP 入口各自保留。
 

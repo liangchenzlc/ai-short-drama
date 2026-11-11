@@ -37,7 +37,6 @@ from short_drama.service.creation.assets.management.version import (
     AssetVersionService,
     canonical_current,
 )
-from short_drama.service.generations.references.reference import GenerationReferenceService
 from short_drama.service.media.imports.resources import (
     ResourceImportService,
     _complete_import,
@@ -100,7 +99,7 @@ def test_create_and_noop_replay_do_not_fabricate_history(session):
     item = character(session)
     first = versions(session, item.id)
     assert len(first) == 1 and first[0].version == first[0].source_row_version == 1
-    assert first[0].snapshot_json["definition"] == {"prompt": ""}
+    assert first[0].snapshot_json["definition"] == {}
     AssetService(session).get(item.id)
     AssetService(session).update(item.id, {"row_version": "1", "name": "Hero"})
     assert [row.id for row in versions(session, item.id)] == [first[0].id]
@@ -171,7 +170,7 @@ def test_noncharacter_paths_never_create_version(session):
     item = AssetService(session).create(
         {"kind": "prop", "name": "Umbrella"}, project_id=session.info["test_project_id"]
     )
-    AssetService(session).update(item.id, {"row_version": "1", "prompt": "red"})
+    AssetService(session).update(item.id, {"row_version": "1", "name": "red"})
     assert versions(session, item.id) == []
     with session.begin():
         assert session.get(Asset, int(item.id)).current_version_id is None
@@ -217,7 +216,7 @@ def test_structured_definition_empty_object_and_multiview_survive_flat_edit(sess
         empty = canonical_current(asset, previous=current)
         empty["definition"] = {}
         AssetVersionService(session).append_locked(asset, snapshot=empty)
-    AssetService(session).update(item.id, {"row_version": "3", "prompt": "new"})
+    AssetService(session).update(item.id, {"row_version": "3", "name": "new"})
     assert versions(session, item.id)[-1].snapshot_json["definition"] == {}
 
 
@@ -330,29 +329,6 @@ def test_candidate_and_repeated_adoption_have_exactly_one_content_append(session
         item.id, {"row_version": "2", "media_id": str(image.id), "expected_media_id": str(image.id)}
     )
     assert len(versions(session, item.id)) == 2
-
-
-def test_generation_reference_dedup_and_remove_append_only_real_changes(session):
-    item = character(session)
-    storage = SimpleNamespace(
-        upload=lambda *_args, **_kwargs: None,
-        download_url=lambda locator: "https://signed.test/reference",
-    )
-    inspected = SimpleNamespace(
-        content_type="image/png", checksum_sha256="a" * 64, byte_size=6, width=2, height=3
-    )
-    stored = SimpleNamespace(storage_locator="minio://image/reference.png")
-    first = GenerationReferenceService(session, SimpleNamespace(), storage, "asset", "1")
-    output, created = first._persist_upload(int(item.id), inspected, stored, "ref.png")
-    assert created and len(versions(session, item.id)) == 2
-    second = GenerationReferenceService(session, SimpleNamespace(), storage, "asset", "2")
-    _, created = second._persist_upload(int(item.id), inspected, stored, "same.png")
-    assert created is False and len(versions(session, item.id)) == 2
-    second.remove_reference(item.id, output["items"][0]["media_id"])
-    assert len(versions(session, item.id)) == 3
-    third = GenerationReferenceService(session, SimpleNamespace(), storage, "asset", "3")
-    third.remove_reference(item.id, output["items"][0]["media_id"])
-    assert len(versions(session, item.id)) == 3
 
 
 def test_readonly_current_version_refuses_unversioned_legacy_without_writing(session):
@@ -468,7 +444,7 @@ def test_backfill_missing_media_is_reported_without_pointer_or_false_history(ses
             project_id=session.info["test_project_id"],
             workspace_id=session.info["test_workspace_id"],
             position=1,
-            reference_media_ids=["999"],
+            media_id=999,
             created_at=utcnow(),
             updated_at=utcnow(),
         )
@@ -574,19 +550,6 @@ def test_history_scope_follows_asset_and_private_owner_cannot_be_bypassed(sessio
             is None
         )
         assert session.scalar(select(Asset).where(Asset.id == int(item.id))) is None
-
-
-def test_legacy_model_selection_updates_edit_number_without_content_version(session):
-    from tests.support.generation_fixtures import config
-
-    model = config(session)
-    item = character(session)
-    result = AssetService(session).update(item.id, {"row_version": "1", "model_id": str(model.id)})
-    assert result.row_version == 2
-    history = versions(session, item.id)
-    assert len(history) == 1 and history[0].source_row_version == 1
-    with session.begin():
-        AssetVersionService(session).verify_locked(session.get(Asset, int(item.id)))
 
 
 def test_factory_creates_session_with_legacy_bulk_guards(session):
