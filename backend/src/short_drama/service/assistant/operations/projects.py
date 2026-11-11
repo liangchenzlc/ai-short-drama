@@ -15,7 +15,6 @@ from short_drama.schemas.assistant.operations.projects import (
 )
 from short_drama.service.assistant.operations.invocation import BusinessInvocation
 from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.projects.management.project import ProjectService
 
 
@@ -79,6 +78,8 @@ def read_storyboard_locked(
     settings: Settings | None,
 ) -> dict[str, Any]:
     _standard_project(session, values.project_id)
-    return ProjectStoryboardService(session, settings).list_locked(
-        values.project_id, offset=values.offset, limit=values.limit
+    raise WorkflowError(
+        "storyboard_source_unavailable",
+        "Assistant storyboard reading awaits stable episode scope",
+        409,
     )

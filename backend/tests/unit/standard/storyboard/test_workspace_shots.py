@@ -42,6 +42,23 @@ def test_shot_edit_does_not_advance_the_collection_version():
         )
 
 
+def test_legacy_assistant_storyboard_read_requires_stable_episode_scope():
+    import pytest
+
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.schemas.assistant.operations.projects import ReadProjectCollection
+    from short_drama.service.assistant.operations.projects import read_storyboard_locked
+
+    with generation_session() as session:
+        project = new_workbench(session)
+        with session.begin(), pytest.raises(WorkflowError) as error:
+            read_storyboard_locked(
+                session, None, ReadProjectCollection(project_id=project.id), None, None
+            )
+        assert error.value.code == "storyboard_source_unavailable"
+        assert error.value.status_code == 409
+
+
 def current_media(session, project, shot):
     from short_drama.domain import MediaFile, ShotImage, ShotVideo
     from short_drama.service.base import utcnow
