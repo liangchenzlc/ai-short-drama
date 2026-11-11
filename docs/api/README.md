@@ -285,7 +285,7 @@ replace需confirm_replace=true；只归档任务冻结的 episode_number 内旧�
 }
 ```
 
-示例 hash 需替换为读取的真实 context_hash。无私人草稿引用时，参数需匹配已保存设置，不支持 inherit；空画幅使用模型默认值；引用草稿时按上文“本人创作草稿”冻结本次可见参数。两种请求的隐藏 layout 均需匹配保存值。已确认关联素材图片由服务端自动加入参考图；旧请求额外图片限生成资产或当前已确认素材；草稿中的本人私人参考图单独校验权限，两类合并去重后最多 16 张。saved 模式 prompt 仅为补充要求，最长 4000 字符，允许空。
+示例 hash 需替换为读取的真实 context_hash。无私人草稿引用时，参数需匹配已保存设置，不支持 inherit；空画幅使用模型默认值；引用草稿时按上文“本人创作草稿”冻结本次可见参数。两种请求的隐藏 layout 均需匹配保存值。无私人草稿时，服务端把关联素材当前图片与分镜已保存参考图按原顺序合并去重；无当前图片的素材不加入图片引用。额外图片须来自生成资产库或服务端已加入的参考图。私人草稿使用本人选定的参考图并单独校验权限，最终参考图最多 16 张。绑定主体的非空 profile 加入最终提示词，无主体素材仍可使用。saved 模式 prompt 仅为补充要求，最长 4000 字符，允许空。
 
 图片组与逐图工具独立使用[图片组 API](image-groups.md)。创作模式与无限画布继续共用 `AIGenerationService`、生成执行、适配器和归档服务，两套 HTTP 入口各自保留。
 
@@ -319,7 +319,7 @@ replace需confirm_replace=true；只归档任务冻结的 episode_number 内旧�
 - `GET /generation-references/{kind}/{owner_id}`：kind 为 asset 或 shot，返回 `{row_version,items:[{media_id,name,url,width,height}]}`。
 - `POST` 同路径：multipart `file` 上传，`If-Match` 为所属素材/分镜当前 row_version。支持 PNG/JPEG/WebP、20 MiB、4000 万像素，最多 16 张；重复内容去重，不创建候选或自动采用。
 - `DELETE /generation-references/{kind}/{owner_id}/{media_id}`：同样需要 `If-Match`；仅解除关联，保留历史生成所需文件。
-- 参考图变化推进所属行版本，分镜同时推进集合版本及上下文摘要；旧版本返回 409 `reference_version_conflict`。保存图会与关联素材的确认图合并用于生成，不支持参考图的模型明确报错。
+- 参考图变化推进所属行版本，分镜同时推进集合版本及上下文摘要；旧版本返回 409 `reference_version_conflict`。无私人草稿时，保存图会与关联素材的当前图片合并用于生成，不支持参考图的模型明确报错。
 - `GET E/storyboard-results/{generation_id}/shots?offset=0&limit=20`：分页返回 `{generation_id,items,total,total_duration_ms,offset,limit,applied}`，只读取本人、本项目成功分镜任务。每项包含 `{position,title,shot_size,script,duration_ms,asset_ids,assets,source_excerpt,story_beat}`；`assets` 为 `{id,kind,name,available,snapshot_missing}`，名称和类别来自生成时冻结的素材快照，`available` 表示当前仍属于本项目，旧快照缺失时明确标记而不冒充当前名称。`total_duration_ms` 为整批计划时长，与分页无关。`applied` 为 `null` 或 `{mode,shot_ids,applied_at,storyboard_version}`，数据库 ID/版本均为十进制字符串。采用仍是整批操作，不限当前加载的页；预览不执行采用或自动生成。
 - `POST E/shots/{shot_id}/move`：`{storyboard_version,direction}`，direction 为 -1 或 1。服务端交换相邻活动镜头，返回新集合版本，客户端无需加载整集排序 ID。
 

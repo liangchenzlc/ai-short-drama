@@ -285,7 +285,7 @@ class GenerationContextService:
             )
         references = []
         if include_saved_references and not private_draft:
-            references = [str(a.media_id) for a in assets if a.media_id and a.state == "confirmed"]
+            references = [str(a.media_id) for a in assets if a.media_id is not None]
             references.extend(map(str, getattr(shot, "reference_media_ids", None) or []))
         extra = request["input"].get("reference_media_ids", [])
         for identifier in [] if private_draft or not include_saved_references else extra:
@@ -295,7 +295,7 @@ class GenerationContextService:
                 )
             ):
                 raise WorkflowError(
-                    "invalid_reference_media", "额外参考图必须来自生成资产库或当前已确认素材", 422
+                    "invalid_reference_media", "额外参考图必须来自生成资产库或素材当前图片", 422
                 )
         references = list(dict.fromkeys([*references, *map(str, extra)]))
         if len(references) > 16:
@@ -329,7 +329,12 @@ class GenerationContextService:
         if visual_details:
             prompt_parts.append("镜头资料：" + json.dumps(visual_details, ensure_ascii=False))
         for asset in snapshot["assets"]:
-            profile = {key: value for key, value in asset.get("profile", {}).items() if value}
+            subject = asset["subject"]
+            profile = (
+                {key: value for key, value in subject["profile"].items() if value}
+                if subject
+                else {}
+            )
             if profile:
                 prompt_parts.append(
                     f"{asset['name']}资料：{json.dumps(profile, ensure_ascii=False)}"

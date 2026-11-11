@@ -256,3 +256,110 @@ def test_asset_image_accepts_reference_inputs():
         request(input={"prompt": "", "reference_media_ids": ["9"]})
     )
     assert parsed.input.reference_media_ids == [9]
+
+
+@pytest.mark.parametrize("with_current_media", [True, False])
+def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_current_media):
+    from short_drama.domain import MediaFile, ShotScript
+    from short_drama.service.base import utcnow
+    from short_drama.service.creation.assets.management.assets import AssetService
+    from short_drama.service.creation.storyboard.management.storyboard import (
+        ProjectStoryboardService,
+    )
+    from short_drama.service.creation.subjects.subject import SubjectService
+    from short_drama.service.generations.admission.generation import AIGenerationService
+
+    with generation_session() as session:
+        config(session)
+        project = new_workbench(session)
+        subject = new_subject(
+            session,
+            project,
+            kind="character",
+            name="Lin",
+            profile={"identity": "investigator", "role": "主角"},
+        )
+        bound = new_asset(
+            session, project, kind="character", name="Raincoat", subject_id=subject.id
+        )
+        loose = new_asset(session, project, kind="prop", name="Umbrella")
+        without_media = new_asset(session, project, kind="prop", name="Notebook")
+        if with_current_media:
+            now = utcnow()
+            with session.begin():
+                session.add_all(
+                    MediaFile(
+                        id=identifier,
+                        project_id=project.id,
+                        format_code="image/png",
+                        storage_locator=f"minio://images/{identifier}.png",
+                        original_name=str(identifier),
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    for identifier in (701, 702, 703)
+                )
+            for asset, media_id in ((bound, 701), (loose, 702)):
+                AssetService(session).update(
+                    asset.id, {"row_version": asset.row_version, "media_id": media_id}
+                )
+        storyboard = ProjectStoryboardService(session)
+        shot = storyboard.create(
+            project.id,
+            {
+                "storyboard_version": "1",
+                "script": "Lin opens the umbrella.",
+                "asset_ids": [without_media.id, loose.id, bound.id],
+            },
+            "subject-shot",
+        )["shot"]
+        if with_current_media:
+            with session.begin():
+                session.get(ShotScript, int(shot["id"])).reference_media_ids = ["702", "703"]
+            shot = storyboard.get(project.id, shot["id"])["shot"]
+        body = {
+            "source": {
+                "scene": "shot_image",
+                "shot_id": shot["id"],
+                "layout": "single",
+                "context_mode": "saved",
+                "row_version": shot["row_version"],
+                "context_hash": shot["context_hash"],
+            },
+            "input": {
+                "prompt": "soft daylight",
+                "reference_media_ids": ["703", "701"] if with_current_media else [],
+            },
+            "parameters": {"resolution": "2K"},
+        }
+        original_body = deepcopy(body)
+        generations = AIGenerationService(session, settings)
+        task, created = generations.create("image", body, "shot-subject-image")
+        detail = generations.detail(task["generation_id"])
+        assert created and body == original_body
+        assert detail["input"]["reference_media_ids"] == (
+            ["701", "702", "703"] if with_current_media else []
+        )
+        snapshot = detail["source_snapshot"]
+        assets = {asset["id"]: asset for asset in snapshot["assets"]}
+        assert snapshot["context_hash"] == shot["context_hash"]
+        assert assets[str(bound.id)]["subject"]["profile"] == subject.profile
+        assert assets[str(loose.id)]["subject"] is None
+        assert assets[str(without_media.id)]["media_id"] is None
+        prompt = detail["effective_prompt"]
+        assert "investigator" in prompt and "主角" in prompt
+        assert "soft daylight" in prompt and shot["script"] in prompt
+        SubjectService(session).patch(
+            project.id,
+            project.active_workspace_id,
+            subject.id,
+            {"row_version": subject.row_version, "profile": {"identity": "reporter"}},
+        )
+        current = storyboard.get(project.id, shot["id"])["shot"]
+        assert current["row_version"] == shot["row_version"]
+        assert current["context_hash"] != snapshot["context_hash"]
+        replay, created = generations.create("image", original_body, "shot-subject-image")
+        assert not created and replay["generation_id"] == task["generation_id"]
+        frozen = generations.detail(task["generation_id"])
+        assert frozen["source_snapshot"] == snapshot
+        assert frozen["effective_prompt"] == prompt
