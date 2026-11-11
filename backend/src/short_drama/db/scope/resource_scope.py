@@ -89,6 +89,27 @@ def scope_of(session, entity):
         )
     if name == "projects":
         return (None, entity.id)
+    if "workspace_id" in table.c:
+        from short_drama.domain import ProjectWorkspace
+
+        parent = next(
+            (
+                x
+                for x in session.new
+                if isinstance(x, ProjectWorkspace) and x.id == entity.workspace_id
+            ),
+            None,
+        )
+        if parent is None:
+            parent = session.scalar(
+                select(ProjectWorkspace).where(
+                    ProjectWorkspace.id == entity.workspace_id,
+                    ProjectWorkspace.deleted_at.is_(None),
+                )
+            )
+        if parent is None:
+            raise NotFound("工作台不存在或已丢弃")
+        return (None, parent.project_id)
     if name == "canvas_style_profiles":
         return (entity.scope_user_id, None)
     if isinstance(entity, ResourceScope):

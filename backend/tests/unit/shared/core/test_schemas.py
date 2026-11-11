@@ -201,8 +201,13 @@ def test_every_update_rejects_system_fields_and_null_for_nonnullable_columns(cla
 def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
     from short_drama import domain
 
-    model = getattr(domain, class_name.removesuffix("Read"))
+    model_name = (
+        "ProjectWorkspace" if class_name == "WorkspaceRead" else class_name.removesuffix("Read")
+    )
+    model = getattr(domain, model_name)
     expected = set(model.__table__.columns.keys())
+    if class_name == "WorkspaceRead":
+        expected -= {"creation_key", "creation_hash"}
     if class_name == "ProjectRead":
         expected.remove("archived_at")
         expected.update({"capabilities", "primary_canvas_id", "canvas_count", "cover_url"})

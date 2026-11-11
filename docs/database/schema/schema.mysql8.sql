@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 121 tables.
+-- Canonical MySQL 8 schema: 123 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -298,6 +298,7 @@ CREATE TABLE `projects` (
   `owner_user_id` BIGINT UNSIGNED NOT NULL,
   `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
   `archived_at` DATETIME(6) NULL,
+  `active_workspace_id` BIGINT UNSIGNED NULL,
   `name` VARCHAR(120) NOT NULL COMMENT '项目名称，允许重名',
   `editing_script_id` BIGINT UNSIGNED NULL,
   `content_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
@@ -752,21 +753,6 @@ CREATE TABLE `project_sound_modes` (
   CONSTRAINT fk_projectsoundmode_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `project_story_settings` (
-  `project_id` BIGINT UNSIGNED NOT NULL,
-  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
-  `logline` VARCHAR(200) NOT NULL DEFAULT '',
-  `synopsis` MEDIUMTEXT NOT NULL,
-  `genre` VARCHAR(100) NOT NULL DEFAULT '',
-  `character_bios` MEDIUMTEXT NOT NULL,
-  `created_at` DATETIME(6) NOT NULL,
-  `updated_at` DATETIME(6) NOT NULL,
-  PRIMARY KEY (`project_id`),
-  CONSTRAINT ck_story_settings_time CHECK (updated_at >= created_at),
-  CONSTRAINT ck_story_settings_version CHECK (row_version > 0),
-  CONSTRAINT fk_story_settings_project FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='项目故事设定；独立版本，不修改剧本或历史大纲' COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `project_voice_defaults` (
   `project_id` BIGINT UNSIGNED NOT NULL,
   `row_version` BIGINT UNSIGNED NOT NULL,
@@ -776,6 +762,31 @@ CREATE TABLE `project_voice_defaults` (
   CONSTRAINT ck_voice_defaults_voices CHECK (JSON_TYPE(voices) = 'OBJECT'),
   CONSTRAINT fk_voice_defaults_project FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `project_workspaces` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `project_id` BIGINT UNSIGNED NOT NULL,
+  `sequence` INT UNSIGNED NOT NULL,
+  `episodes_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `archived_at` DATETIME(6) NULL,
+  `deleted_at` DATETIME(6) NULL,
+  `creation_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `creation_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_workspaces_audit_time CHECK (updated_at >= created_at),
+  CONSTRAINT ck_workspaces_creation_pair CHECK ((creation_key IS NULL AND creation_hash IS NULL) OR (creation_key IS NOT NULL AND CHAR_LENGTH(TRIM(creation_key)) > 0 AND creation_hash IS NOT NULL AND CHAR_LENGTH(creation_hash) = 64)),
+  CONSTRAINT ck_workspaces_episodes_version CHECK (episodes_version > 0),
+  CONSTRAINT ck_workspaces_sequence CHECK (sequence > 0),
+  CONSTRAINT ck_workspaces_state CHECK (archived_at IS NULL OR deleted_at IS NULL),
+  CONSTRAINT fk_workspaces_project FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_workspaces_id_project` (id, project_id),
+  UNIQUE KEY `uk_workspaces_project_sequence` (project_id, sequence),
+  UNIQUE KEY `uk_workspaces_creation_key` (`creation_key`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='一轮完整创作工作台；当前身份由项目指针决定' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `resource_imports` (
   `id` BIGINT UNSIGNED NOT NULL,
@@ -1578,6 +1589,53 @@ CREATE TABLE `shot_videos` (
   KEY `idx_shot_videos_model_id` (`model_id`),
   KEY `idx_shot_videos_shot_id_project_id` (`shot_id`, `project_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='分镜视频' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `story_documents` (
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `logline` TEXT NOT NULL,
+  `synopsis` MEDIUMTEXT NOT NULL,
+  `world_background` MEDIUMTEXT NOT NULL,
+  `global_outline` MEDIUMTEXT NOT NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`workspace_id`),
+  CONSTRAINT ck_story_documents_audit_time CHECK (updated_at >= created_at),
+  CONSTRAINT ck_story_documents_version CHECK (row_version > 0),
+  CONSTRAINT fk_story_document_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='工作台故事文档；梗概、世界背景与全局大纲独立于来源原文' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `workspace_settings` (
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `origin` VARCHAR(16) COLLATE utf8mb4_bin NULL,
+  `source_text` MEDIUMTEXT NOT NULL,
+  `format` VARCHAR(16) COLLATE utf8mb4_bin NOT NULL DEFAULT 'single',
+  `planned_episode_count` INT UNSIGNED NULL,
+  `target_episode_duration_seconds` INT UNSIGNED NULL,
+  `aspect_ratio` VARCHAR(5) COLLATE utf8mb4_bin NULL,
+  `genre` VARCHAR(120) NOT NULL DEFAULT '',
+  `visual_style` VARCHAR(120) NOT NULL DEFAULT '写实电影',
+  `audience_gender` VARCHAR(16) COLLATE utf8mb4_bin NULL DEFAULT 'all',
+  `audience_age` VARCHAR(16) COLLATE utf8mb4_bin NULL DEFAULT 'young',
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`workspace_id`),
+  CONSTRAINT ck_settings_aspect_ratio CHECK (aspect_ratio IN ('9:16','16:9')),
+  CONSTRAINT ck_settings_audience_age CHECK (audience_age IN ('all','young','middle','senior')),
+  CONSTRAINT ck_settings_audience_gender CHECK (audience_gender IN ('all','female','male')),
+  CONSTRAINT ck_settings_audit_time CHECK (updated_at >= created_at),
+  CONSTRAINT ck_settings_duration CHECK (target_episode_duration_seconds BETWEEN 1 AND 3600),
+  CONSTRAINT ck_settings_episode_count CHECK (planned_episode_count BETWEEN 1 AND 200),
+  CONSTRAINT ck_settings_format CHECK (format IN ('single','series')),
+  CONSTRAINT ck_settings_origin CHECK (origin IN ('idea','novel','outline','script')),
+  CONSTRAINT ck_settings_version CHECK (row_version > 0),
+  CONSTRAINT fk_settings_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='工作台作品设置与独立载入原文' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_messages` (
   `id` BIGINT UNSIGNED NOT NULL,
@@ -2991,3 +3049,5 @@ ALTER TABLE agent_conversations ADD CONSTRAINT fk_agent_conversations_summary FO
 ALTER TABLE agent_execution_scopes ADD CONSTRAINT fk_agent_scopes_parent_call FOREIGN KEY(parent_tool_call_id, run_id) REFERENCES agent_tool_calls (id, run_id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 ALTER TABLE assets ADD CONSTRAINT fk_assets_current_version FOREIGN KEY(id, current_version_id) REFERENCES asset_versions (asset_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE projects ADD CONSTRAINT fk_projects_active_workspace FOREIGN KEY(active_workspace_id, id) REFERENCES project_workspaces (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT;

@@ -11,7 +11,6 @@ from short_drama.domain import (
     Project,
     ProjectScript,
     ProjectScriptRevision,
-    ProjectStorySettings,
 )
 from short_drama.schemas.base import UINT64_MAX
 
@@ -43,14 +42,6 @@ class ProjectWritingDAO(BaseDAO):
         if row is None:
             raise NotFound("Project does not exist in this project")
         return row
-
-    def story_settings(self, project_id, *, for_update=False):
-        statement = (
-            select(ProjectStorySettings)
-            .where(ProjectStorySettings.project_id == project_id)
-            .execution_options(populate_existing=True)
-        )
-        return self.session.scalar(statement.with_for_update() if for_update else statement)
 
     def active_tasks(self, project_id, *, for_update=False):
         # 写入方等待项目锁后必须读取最新任务；普通查询会沿用 MySQL 可重复读的旧快照，

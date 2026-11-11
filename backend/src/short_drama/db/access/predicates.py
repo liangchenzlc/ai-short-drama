@@ -30,9 +30,36 @@ def allowed_ids(name, user_id):
     return select(table.c.id).where(condition(table, user_id))
 
 
+def workspace_ids(user_id):
+    workspaces = Base.metadata.tables["project_workspaces"].alias("allowed_workspaces")
+    projects = Base.metadata.tables["projects"].alias("workspace_projects")
+    return (
+        select(workspaces.c.id)
+        .select_from(workspaces.join(projects, projects.c.id == workspaces.c.project_id))
+        .where(
+            workspaces.c.deleted_at.is_(None),
+            projects.c.archived_at.is_(None),
+            projects.c.owner_user_id == user_id,
+        )
+    )
+
+
 def condition(table, user_id):
+    ordinary = _condition(table, user_id)
+    if "workspace_id" in table.c:
+        return and_(
+            ordinary,
+            table.c.workspace_id.in_(workspace_ids(user_id)),
+            table.c.deleted_at.is_(None) if "deleted_at" in table.c else True,
+        )
+    return ordinary
+
+
+def _condition(table, user_id):
     name = table.original.name if hasattr(table, "original") else table.name
     c = table.c
+    if name == "project_workspaces":
+        return and_(c.project_id.in_(project_ids(user_id)), c.deleted_at.is_(None))
     if name == "image_group_items":
         return c.group_id.in_(allowed_ids("image_groups", user_id))
     if name == "image_operations":
@@ -235,6 +262,8 @@ def condition(table, user_id):
         return false()
     if "project_id" in c:
         return c.project_id.in_(project_ids(user_id))
+    if "workspace_id" in c:
+        return True
     for field, parent in [
         ("shot_id", "shot_scripts"),
         ("assembly_id", "project_assemblies"),
@@ -340,6 +369,11 @@ def invocation_condition(table, projects: frozenset[int]):
         return table.c.id.in_(projects)
     if "project_id" in table.c:
         return table.c.project_id.in_(projects)
+    if "workspace_id" in table.c:
+        workspaces = Base.metadata.tables["project_workspaces"]
+        return table.c.workspace_id.in_(
+            select(workspaces.c.id).where(workspaces.c.project_id.in_(projects))
+        )
     for field, parent in (
         ("group_id", "image_groups"),
         ("shot_id", "shot_scripts"),
@@ -372,6 +406,7 @@ def invocation_scope_options(
         if (
             mapper.local_table.name == "projects"
             or "project_id" in mapper.local_table.c
+            or "workspace_id" in mapper.local_table.c
             or not mapper.local_table.name.startswith("agent_")
             and any(
                 field in mapper.local_table.c

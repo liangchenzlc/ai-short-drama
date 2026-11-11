@@ -108,34 +108,6 @@ def seed(session):
     return project.id
 
 
-def test_story_settings_concurrent_first_save_and_script_version(mysql_engine, db_session):
-    project_id = seed(db_session)
-    service = ProjectWritingService(db_session)
-    empty = service.story_settings(project_id)
-    barrier = Barrier(2)
-
-    def save(index):
-        with Session(
-            mysql_engine, expire_on_commit=False, autoflush=False, info={"actor": fixture_actor()}
-        ) as session:
-            barrier.wait(timeout=10)
-            try:
-                return ProjectWritingService(session).save_story_settings(
-                    project_id, {**empty, "logline": f"writer {index}"}
-                )
-            except WorkflowError as cause:
-                assert cause.code == "story_settings_version_conflict"
-                return "conflict"
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        outcomes = list(executor.map(save, range(2)))
-    assert outcomes.count("conflict") == 1
-    winner = next(value for value in outcomes if isinstance(value, dict))
-    assert winner["row_version"] == "1"
-    assert service.story_settings(project_id) == winner
-    assert service.get(project_id)["content_version"] == "1"
-
-
 @pytest.mark.parametrize("kind", ["script"])
 def test_concurrent_initial_save_has_one_winner(mysql_engine, db_session, kind):
     project_id = seed(db_session)

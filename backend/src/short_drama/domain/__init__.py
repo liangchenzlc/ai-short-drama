@@ -103,8 +103,10 @@ from short_drama.domain.creation.storyboard.management.records import ScriptShot
 from short_drama.domain.creation.storyboard.management.script import ShotScript
 from short_drama.domain.creation.storyboard.references.asset import ShotAsset
 from short_drama.domain.creation.storyboard.videos.video import ShotVideo
+from short_drama.domain.creation.workspaces.workspace import ProjectWorkspace
 from short_drama.domain.creation.writing.script.script import ProjectScript
-from short_drama.domain.creation.writing.settings.settings import ProjectStorySettings
+from short_drama.domain.creation.writing.settings.settings import WorkspaceSettings
+from short_drama.domain.creation.writing.story.document import StoryDocument
 from short_drama.domain.generations.batches.batch import GenerationBatchItem, GenerationBatchJob
 from short_drama.domain.generations.results.records import AIGenerationRecord
 from short_drama.domain.generations.runtime.tasks import AsyncTask
@@ -184,7 +186,9 @@ __all__ = [
     "ProjectAssembly",
     "ProjectAssemblyClip",
     "ProjectRenderJob",
-    "ProjectStorySettings",
+    "ProjectWorkspace",
+    "WorkspaceSettings",
+    "StoryDocument",
     "ProjectScript",
     "Asset",
     "AssetImageCandidate",

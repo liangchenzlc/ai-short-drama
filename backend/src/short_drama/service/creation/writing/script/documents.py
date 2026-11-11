@@ -12,16 +12,13 @@ from short_drama.domain import (
     Project,
     ProjectScript,
     ProjectScriptRevision,
-    ProjectStorySettings,
 )
-from short_drama.schemas.base import UINT64_MAX, parse_identifier
+from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.writing.script.documents import (
     ScriptRevisionDetail,
     ScriptRevisionRead,
     ScriptSave,
     ScriptSaved,
-    StorySettingsRead,
-    StorySettingsSave,
     WritingRead,
     WritingScript,
 )
@@ -92,41 +89,6 @@ class ProjectWritingService(BaseService):
     def get(self, project_id):
         with self._transaction(read_only=True):
             return self._view(self._scope(project_id, for_update=False), for_update=False)
-
-    def story_settings(self, project_id):
-        with self._transaction(read_only=True):
-            creation = self._scope(project_id, for_update=False)
-            row = self.dao.story_settings(creation.id)
-            view = StorySettingsRead.model_validate(row) if row else StorySettingsRead()
-            return view.model_dump(mode="json")
-
-    def save_story_settings(self, project_id, payload):
-        data = self._payload(StorySettingsSave, payload)
-        version = data.pop("row_version")
-        with self._transaction():
-            creation = self._scope(project_id)
-            row = self.dao.story_settings(creation.id, for_update=True)
-            if version != (row.row_version if row else 0):
-                raise WorkflowError(
-                    "story_settings_version_conflict",
-                    "故事设定已变化，本机输入已保留，请核对版本",
-                    409,
-                )
-            if version >= UINT64_MAX:
-                raise Conflict("Story settings version exhausted")
-            now = utcnow()
-            if row is None:
-                row = ProjectStorySettings(
-                    project_id=creation.id, row_version=1, created_at=now, updated_at=now, **data
-                )
-                self.session.add(row)
-            else:
-                for field, value in data.items():
-                    setattr(row, field, value)
-                row.row_version += 1
-                row.updated_at = now
-            self.session.flush()
-            return StorySettingsRead.model_validate(row).model_dump(mode="json")
 
     def _create_document(self, model, project_id, content, **extra):
         now = utcnow()

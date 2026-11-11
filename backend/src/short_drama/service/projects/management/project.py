@@ -71,6 +71,9 @@ class ProjectService(BaseService):
                     result=result.model_dump(mode="json"),
                 )
                 return result
+            from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
+
+            WorkspaceService(self.session).initialize_locked(project)
             if settings.native_video_enabled and settings.audio_production_enabled:
                 self.session.add(
                     ProjectSoundMode(project_id=project.id, mode="native", row_version=1)

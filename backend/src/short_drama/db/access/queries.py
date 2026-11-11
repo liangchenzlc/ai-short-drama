@@ -32,6 +32,13 @@ def restrict_queries(state):
             "unscoped_query_forbidden", "Use scoped ORM queries for account data", 403
         )
     if (state.is_update or state.is_delete) and any(
+        mapper.local_table.name == "project_workspaces" or "workspace_id" in mapper.local_table.c
+        for mapper in state.all_mappers
+    ):
+        raise WorkflowError(
+            "guarded_workspace_bulk_write", "工作台内容须经项目锁和当前身份检查", 403
+        )
+    if (state.is_update or state.is_delete) and any(
         mapper.local_table.name in CANVAS_TABLES for mapper in state.all_mappers
     ):
         raise WorkflowError(
@@ -53,6 +60,8 @@ def restrict_queries(state):
             "owner_user_id",
             "scope_user_id",
             "project_id",
+            "workspace_id",
+            "active_workspace_id",
             "initiated_by",
             "user_id",
             "media_id",

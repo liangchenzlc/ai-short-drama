@@ -24,6 +24,7 @@ class ProjectRead(ReadModel):
     cover_url: str | None = None
     workspace_mode: Literal["standard", "infinite_canvas"] = "standard"
     primary_canvas_id: Identifier | None = None
+    active_workspace_id: Identifier | None = None
     canvas_count: int = 0
     owner_user_id: Identifier | None = None
     row_version: Identifier = 1

@@ -8,7 +8,7 @@
 
 006已追加离线切换：审计归档后删除退役要求表、ToolCall审核列及Operation监督列，当前完整结构为 **121 张表**；引擎 `assistant-runtime.1` 的新Run不恢复旧checkpoint。先停入口与Agent Worker、备份，再运行 `agent_runtime_migration.py --precheck/--apply`；有效租约、队列消费者、未知结构或未关闭Agent开关均拒绝执行。专用随机测试库已从冻结119表完整演练001→006，应用库未执行，详见上方迁移说明。
 
-当前完整结构包含 **121 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
+完整建库 SQL 现为 **123 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。它包含创作工作台骨架，仅供隔离测试库；实际开发库仍为 121 表旧结构，未执行切换。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
 
 2026-10-28 已在当前配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
 
@@ -25,7 +25,7 @@
 | ai_config | 2 | `ai_model_configs`、`user_model_preferences` |
 | assistant | 27 | `business_tool_invocations`、`agent_artifacts`、`agent_attachments`、`agent_batch_undos`、`agent_conversation_summaries`、`agent_conversations`、`agent_discussion_revisions`、`agent_events`、`agent_execution_scopes`、`agent_graph_checkpoints`、`agent_graph_writes`、`agent_media_requests`、`agent_memory_forget_rules`、`agent_memory_items`、`agent_memory_jobs`、`agent_memory_revisions`、`agent_memory_sources`、`agent_messages`、`agent_operations`、`agent_preferences`、`agent_runs`、`agent_skills`、`agent_task_controls`、`agent_task_inputs`、`agent_tasks`、`agent_tool_calls`、`agent_turns` |
 | canvas | 49 | `canvas_binary_references`、`canvas_binary_resources`、`canvas_channel_models`、`canvas_creation_attempts`、`canvas_creation_resources`、`canvas_director_scenes`、`canvas_drawing_media_references`、`canvas_drawing_versions`、`canvas_drawings`、`canvas_edges`、`canvas_generation_media_deletions`、`canvas_library_asset_references`、`canvas_library_assets`、`canvas_library_folder_items`、`canvas_library_folders`、`canvas_local_jobs`、`canvas_media_references`、`canvas_model_catalogs`、`canvas_node_user_states`、`canvas_nodes`、`canvas_project_folder_items`、`canvas_project_folders`、`canvas_render_jobs`、`canvas_render_media_references`、`canvas_resource_chunks`、`canvas_resource_copy_sources`、`canvas_resource_deletions`、`canvas_resource_uploads`、`canvas_results`、`canvas_revision_drawing_references`、`canvas_revision_media_references`、`canvas_revision_user_states`、`canvas_revisions`、`canvas_style_media_references`、`canvas_style_preferences`、`canvas_style_profiles`、`canvas_task_bindings`、`canvas_task_media_references`、`canvas_task_text_deltas`、`canvas_timelines`、`canvas_tool_runs`、`canvas_tool_submissions`、`canvas_user_binary_references`、`canvas_user_media_references`、`canvas_user_states`、`canvas_workspace_user_states`、`canvas_write_receipts`、`project_canvas_settings`、`project_canvases` |
-| creation | 22 | `asset_image_candidates`、`asset_version_media_references`、`asset_versions`、`assets`、`character_voices`、`project_assemblies`、`project_assembly_clips`、`project_render_jobs`、`project_script_revisions`、`project_scripts`、`project_sound_modes`、`project_sounds`、`project_story_settings`、`project_voice_defaults`、`script_shot_records`、`shot_assets`、`shot_dialogues`、`shot_images`、`shot_scripts`、`shot_videos`、`sound_media_references`、`user_creation_drafts` |
+| creation | 24 | `asset_image_candidates`、`asset_version_media_references`、`asset_versions`、`assets`、`character_voices`、`project_assemblies`、`project_assembly_clips`、`project_render_jobs`、`project_script_revisions`、`project_scripts`、`project_sound_modes`、`project_sounds`、`project_voice_defaults`、`project_workspaces`、`script_shot_records`、`shot_assets`、`shot_dialogues`、`shot_images`、`shot_scripts`、`shot_videos`、`sound_media_references`、`story_documents`、`user_creation_drafts`、`workspace_settings` |
 | generations | 4 | `ai_generation_records`、`async_tasks`、`generation_batch_items`、`generation_batches` |
 | identity | 7 | `audit_events`、`auth_rate_limits`、`email_challenges`、`email_outbox`、`mcp_access_tokens`、`user_sessions`、`users` |
 | media | 7 | `image_group_items`、`image_groups`、`image_operations`、`media_assets`、`media_files`、`media_recycle_bin`、`resource_imports` |
@@ -36,7 +36,7 @@
 
 - projects 由所有者独占，直接拥有剧本、故事设定、素材、分镜与成片，不存在独立分集管理表、成员邀请及跨库素材关联。镜头通过 episode_number（1–1000，默认1）隔离每集顺序与生成采用，storyboard_version 继续作品级共享。ORM 查询与写入守卫从可信 Actor 推导权限，HTTP 不接受客户端指定拥有者。
 - projects.content_version 保护正文与有效编辑稿操作，storyboard_version 保护镜头集合；镜头、素材、草稿与声音分别使用自身行版本。ID 与版本对外均为十进制字符串。
-- project_story_settings 四项故事设定使用独立 row_version，读取未保存文档不插库；不与正文共享版本、不自动成为生成提示词。
+- 普通项目创建时，同事务建立首个 project_workspaces、workspace_settings 与 story_documents，并回填 projects.active_workspace_id；画布项目不建立这些记录。当前指针的复合外键保证工作台属于本项目。设置与故事文档各有独立 row_version；旧 project_story_settings 及其项目级 API 已退役。
 - 私有 Agent 候选同时校验作者及项目访问权，只有明确采用才改变业务内容。脚本保存、选择及确认不能绕过采用回执。
 - project_script_revisions 保存破坏性正文变更的前后内容与版本；恢复产生新版本及恢复前快照，不回退并发令牌，普通按键编辑不逐次记录。
 - async_tasks 的幂等请求、生成来源快照、原始输出和业务归档共同支撑恢复；恢复保存复用已收到输出，不重复请求供应商。DAO 不提交事务，组合 Service 共享 Session。

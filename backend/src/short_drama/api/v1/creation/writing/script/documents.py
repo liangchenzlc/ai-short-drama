@@ -9,8 +9,6 @@ from short_drama.schemas.creation.writing.script.documents import (
     ScriptRevisionRead,
     ScriptSave,
     ScriptSaved,
-    StorySettingsRead,
-    StorySettingsSave,
     WritingRead,
 )
 from short_drama.service.creation.writing.script.documents import ProjectWritingService
@@ -18,16 +16,6 @@ from short_drama.service.creation.writing.script.documents import ProjectWriting
 router = APIRouter(prefix="/projects/{project_id}", tags=["Project writing"])
 ScopedId = Annotated[Identifier, Path(description="Decimal Snowflake identifier")]
 Writing = Annotated[ProjectWritingService, Depends(get_project_writing_service)]
-
-
-@router.get("/story-settings", response_model=StorySettingsRead)
-def read_story_settings(project_id: ScopedId, service: Writing):
-    return service.story_settings(project_id)
-
-
-@router.put("/story-settings", response_model=StorySettingsRead)
-def save_story_settings(project_id: ScopedId, payload: StorySettingsSave, service: Writing):
-    return service.save_story_settings(project_id, payload)
 
 
 @router.get("/script-revisions", response_model=dict[str, list[ScriptRevisionRead]])

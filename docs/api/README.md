@@ -77,6 +77,8 @@
 
 `name` 去除首尾空格后为 1–120 字符，允许重名。`workspace_mode` 仅为 `standard/infinite_canvas`，创建后不可修改。界面称 `standard` 为“创作模式”，创建成功直接进入项目的四阶段工作台。项目不接受或返回 `synopsis/aspect/style/episode_count`。普通创作阶段只接受 `standard` 项目，画布入口只接受 `infinite_canvas` 项目。
 
+普通项目创建同事务建立首个工作台、默认设置与空故事文档，响应 `active_workspace_id` 为十进制字符串，不预建实际分集。画布项目该字段为 null，继续使用原画布创建与幂等语义。
+
 项目删除使用现有 `archived_at` 作逻辑删除，项目及其内容从本人列表与普通访问入口移除；越权、重复删除及之后打开均返回 404。无限画布项目的所有画布同时推进归档版本，旧画布回收站收据不能恢复该项目。媒体、生成记录和已受理任务保留，任务不会自动取消，但删除后不能新增付费提交。删除冲突须重新读取项目，再由用户确认，不自动沿用新版本重试。
 
 ## 剧本、故事设定与候选
@@ -216,7 +218,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 任务详情 `result.business` 包含类型、schema_version 和候选：分镜结果含 shots 和 applied；素材提取见下一节。历史分镜缺失的新字段有读取兼容，不降低新模型输出校验。
 
-故事设定新增`GET/PUT /projects/{project_id}/story-settings`，四项字段使用独立`row_version`；读取未保存文档返回版本0和空值，保存CAS冲突返回409，字段上限及语义见[工作台契约](writing-workspace.md#故事设定)。素材和分镜提取API保留兼容，主页面入口已移除。
+项目级 `GET/PUT /projects/{project_id}/story-settings` 已退役；作品设置与故事文档改为工作台归属。现有剧本接口见[工作台契约](writing-workspace.md)。
 
 ### 剧本素材提取
 

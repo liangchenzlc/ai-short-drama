@@ -162,6 +162,15 @@ def guard_writes(session, _context, _instances):
                     "publication_immutable", "Published works cannot be unpublished", 403
                 )
         entity_scope = scope_of(session, entity)
+        if "workspace_id" in table.c:
+            from short_drama.service.creation.workspaces.access import require_workspace
+
+            require_workspace(
+                session,
+                getattr(entity, "project_id", entity_scope[1]),
+                entity.workspace_id,
+                writable=True,
+            )
         if entity_scope[1] and not (new and name == "projects"):
             recycle = recycle_scope(session)
             disposal = (
@@ -182,7 +191,14 @@ def guard_writes(session, _context, _instances):
         if name == "projects" and entity in session.deleted:
             require_project(session, entity.id, owner=True)
         # Ownership is immutable through normal edits.
-        for field in ("owner_user_id", "scope_user_id", "project_id", "initiated_by", "created_by"):
+        for field in (
+            "owner_user_id",
+            "scope_user_id",
+            "project_id",
+            "workspace_id",
+            "initiated_by",
+            "created_by",
+        ):
             if not new and field in table.c and inspect(entity).attrs[field].history.has_changes():
                 raise WorkflowError(
                     "ownership_immutable", "Resource ownership cannot be changed", 403
@@ -330,7 +346,13 @@ def guard_writes(session, _context, _instances):
                 actor_user_id=actor.user_id,
                 project_id=entity_scope[1],
                 object_type=name,
-                object_id=str(getattr(entity, "id", getattr(entity, "project_id", ""))),
+                object_id=str(
+                    getattr(
+                        entity,
+                        "id",
+                        getattr(entity, "workspace_id", getattr(entity, "project_id", "")),
+                    )
+                ),
                 action=action,
                 request_id=actor.request_id,
                 source=(

@@ -10,16 +10,12 @@
 | --- | --- | --- |
 | GET | `E/writing` | project_id、content_version、editing_script、confirmed_script_id、active_writing_tasks |
 | PUT | `E/script` | content、content_version、script_id、change_source?；首次 script_id 为 null |
-| GET | `E/story-settings` | row_version、logline、synopsis、genre、character_bios |
-| PUT | `E/story-settings` | 完整四字段及 row_version，返回新版本 |
 
 读取未创建的稿返回 null，不插入空稿。正文保留空白与换行，允许空串，最大 1 MiB UTF-8；每次受理保存推进 content_version，内容相同也推进，阻止迟到旧请求覆盖最后输入。409 writing_version_conflict 保留本机输入。非空当前剧本保存即生效；空稿取消可用状态，不回退旧稿。普通保存不能替代私有 Agent 候选采用回执。
 
 剧本正文以纯文本保存，保留输入中的空白和换行；不再保存额外的富文本结构。
 
-## 故事设定
-
-首次 GET 返回四项空值及版本 0，不创建记录。PUT 首次以 0 建立版本 1，后续 CAS 递增，冲突返回 story_settings_version_conflict。四字段都为非 null 字符串，保留空白；上限分别是 200、20000、100、20000 字符。设定版本独立于正文，不修改当前剧本，也不自动注入生成提示词。
+项目级 `GET/PUT E/story-settings` 已退役；作品设置与故事文档按工作台分别保存。
 
 ## 选区改写
 

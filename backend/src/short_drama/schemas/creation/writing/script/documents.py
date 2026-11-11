@@ -3,9 +3,9 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, field_serializer
+from pydantic import AfterValidator, field_serializer
 
-from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, ReadModel
+from short_drama.schemas.base import Identifier, InputModel, ReadModel
 
 
 def writing_text(value: str) -> str:
@@ -19,22 +19,6 @@ WritingText = Annotated[str, AfterValidator(writing_text)]
 
 class WritingVersion(InputModel):
     content_version: Identifier
-
-
-class StorySettingsSave(InputModel):
-    row_version: NonnegativeVersion
-    logline: str = Field(max_length=200)
-    synopsis: str = Field(max_length=20000)
-    genre: str = Field(max_length=100)
-    character_bios: str = Field(max_length=20000)
-
-
-class StorySettingsRead(ReadModel):
-    row_version: NonnegativeVersion = 0
-    logline: str = ""
-    synopsis: str = ""
-    genre: str = ""
-    character_bios: str = ""
 
 
 class ScriptSave(WritingVersion):
