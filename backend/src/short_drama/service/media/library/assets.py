@@ -6,59 +6,19 @@ from short_drama.core.exceptions import BusinessError, Conflict, WorkflowError
 from short_drama.dao.media.library.assets import MediaAssetDAO
 from short_drama.domain import (
     AIGenerationRecord,
-    Asset,
     AsyncTask,
     MediaAsset,
     MediaFile,
     ShotImage,
     ShotVideo,
-    UserCreationDraft,
 )
 from short_drama.schemas.media.library.assets import MediaAssetApply, MediaAssetRename
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.videos.video import ShotVideoService
+from short_drama.service.creation.storyboard.videos.video_context import video_source_changed
 from short_drama.service.creation.writing.script.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
-
-
-def video_references_changed(session, captured, project_id):
-    for reference in captured.get("video_reference_assets", []):
-        asset = session.scalar(
-            select(Asset).where(Asset.id == int(reference["asset_id"])).with_for_update()
-        )
-        if (
-            asset is None
-            or asset.deleted_at is not None
-            or asset.project_id != project_id
-            or str(asset.media_id) != reference["media_id"]
-        ):
-            return True
-    return False
-
-
-def video_source_changed(session, captured, shot_hash, shot, image, project_id):
-    from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
-
-    if "generation_context_hash" not in captured:
-        return True
-    reference = captured["reference_media_id"]
-    if captured["reference_tracks_primary"]:
-        reference = image.media_id if image else None
-    current = video_context_hash(
-        shot_hash, reference, shot.video_prompt, shot.video_settings, session=session, shot=shot
-    )
-    draft = captured.get("creation_draft")
-    if draft:
-        saved = session.get(UserCreationDraft, int(draft["id"]))
-        if saved is None or any(
-            getattr(saved, key) != draft[key]
-            for key in ("input_text", "video_settings", "video_references")
-        ):
-            return True
-    return captured["generation_context_hash"] != current or video_references_changed(
-        session, captured, project_id
-    )
 
 
 class MediaAssetService(BaseService):
@@ -393,7 +353,7 @@ class MediaAssetService(BaseService):
                 "prompt": request.get("input", {}).get("prompt", ""),
                 "resolution": resolution,
                 "duration": duration,
-                "context_hash": captured.get("context_hash"),
+                "context_hash": digest,
                 "first_frame_media_id": request.get("input", {}).get("first_frame_media_id"),
             }
         ).model_dump()

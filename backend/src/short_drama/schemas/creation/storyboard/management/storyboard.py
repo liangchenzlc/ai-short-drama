@@ -55,12 +55,13 @@ def _require_complete_image_settings(data):
 
 
 class StoryboardCreate(InputModel):
+    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
     storyboard_version: Identifier
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
     script: ShotScriptText = ""
     details: ShotDetails = Field(default_factory=dict)
-    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=10000)
+    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
     asset_ids: list[Identifier] = Field(default_factory=list, max_length=100)
     image_settings: ShotImageSettings = Field(default_factory=ShotImageSettings)
 
@@ -85,7 +86,12 @@ class StoryboardUpdate(InputModel):
     )
     details: ShotDetails = Field(default=None, description="机位、运镜、对白设想和声音设想。")
     duration_ms: int = Field(
-        default=None, strict=True, ge=1000, le=10000, description="镜头建议时长，单位毫秒。"
+        default=None,
+        strict=True,
+        ge=1000,
+        le=3600000,
+        multiple_of=1000,
+        description="镜头建议时长，单位毫秒。",
     )
     asset_ids: list[Identifier] = Field(
         default=None,
@@ -111,6 +117,7 @@ class StoryboardUpdate(InputModel):
 
 
 class StoryboardOrder(InputModel):
+    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
     storyboard_version: Identifier
     shot_ids: list[Identifier] = Field(max_length=500)
 
@@ -138,7 +145,7 @@ class StoryboardGeneratedShot(InputModel):
     source_excerpt: Annotated[str, Field(max_length=8000)] = ""
     story_beat: Annotated[str, Field(max_length=8000)] = ""
     script: ShotScriptText
-    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=10000)
+    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
     asset_ids: list[Identifier] = Field(default_factory=list, max_length=100)
 
     @field_validator("asset_ids")
@@ -162,7 +169,7 @@ class StoryboardResultShot(ReadModel):
     title: str
     shot_size: ShotSizeEnum | None = None
     script: str
-    duration_ms: int = Field(ge=1000, le=10000)
+    duration_ms: int = Field(ge=1000, le=3600000)
     source_excerpt: str
     story_beat: str
     asset_ids: list[Identifier]
@@ -209,6 +216,7 @@ class ShotVideoRead(ReadModel):
 
 
 class StoryboardShotRead(ReadModel):
+    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
     id: Identifier
     position: int
     title: ShotTitle = ""

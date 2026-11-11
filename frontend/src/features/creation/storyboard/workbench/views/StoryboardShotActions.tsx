@@ -6,8 +6,6 @@ import { Ellipsis } from 'lucide-react';
 export function StoryboardShotActions({
   readOnly,
   selectedShot,
-  batchEnabled,
-  batchMode,
   total,
   open,
   selectionDisabled,
@@ -15,7 +13,7 @@ export function StoryboardShotActions({
   onOpenChange,
   onAction,
 }: StoryboardShotActionsProps) {
-  return !readOnly && (selectedShot || batchEnabled) ? (
+  return !readOnly && selectedShot ? (
     <Dropdown
       trigger={['click']}
       overlayClassName="standard-creation-popup"
@@ -23,15 +21,6 @@ export function StoryboardShotActions({
       onOpenChange={onOpenChange}
       menu={{
         items: [
-          ...(batchEnabled
-            ? [
-              {
-                key: 'batch',
-                label: batchMode ? '退出批量操作' : '批量操作',
-              },
-              { type: 'divider' as const },
-            ]
-            : []),
           ...(selectedShot
             ? [
               {
@@ -47,7 +36,7 @@ export function StoryboardShotActions({
             ]
             : []),
         ],
-        onClick: ({ key }) => onAction(key as 'up' | 'down' | 'batch'),
+        onClick: ({ key }) => onAction(key as 'up' | 'down'),
         onKeyDown: (event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();

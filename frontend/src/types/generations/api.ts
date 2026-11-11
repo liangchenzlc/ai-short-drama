@@ -59,9 +59,17 @@ export type GenerationSource = (
       selected_text: string;
     }
   | {
-      scene: 'script_shots' | 'script_assets';
+      scene: 'script_assets';
       project_id: string;
       script_id: string;
+      content_version: string;
+    }
+  | {
+      scene: 'script_shots';
+      project_id: string;
+      script_id?: string;
+      script_text?: string;
+      episode_number?: number;
       content_version: string;
     }
 ) &
@@ -70,6 +78,7 @@ interface CreateBase {
   config_id?: string;
 }
 export interface TextGenerationRequest extends CreateBase {
+  project_id?: string;
   input?: {
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
   };
@@ -233,6 +242,7 @@ export interface GenerationRecord {
   finish_reason?: string | null;
 }
 export interface GenerationFilters {
+  episode_number?: number;
   service_type: GenerationKind;
   status?: string;
   config_id?: string;

@@ -9,6 +9,7 @@ from short_drama.domain.creation.storyboard.images.image import ShotImage
 from short_drama.domain.creation.storyboard.management.script import ShotScript
 from short_drama.domain.creation.storyboard.references.asset import ShotAsset
 from short_drama.domain.creation.storyboard.videos.video import ShotVideo
+from short_drama.domain.generations.results.records import AIGenerationRecord
 from short_drama.domain.media.files.files import MediaFile
 from short_drama.domain.media.library.assets import MediaAsset
 from short_drama.domain.projects.management.project import Project
@@ -83,8 +84,12 @@ class ProjectStoryboardDAO(BaseDAO):
             .execution_options(populate_existing=True)
         )
 
-    def list_rows(self, project_id: int, offset: int, limit: int):
-        conditions = [ShotScript.project_id == project_id, ShotScript.deleted_at.is_(None)]
+    def list_rows(self, project_id: int, offset: int, limit: int, episode_number: int = 1):
+        conditions = [
+            ShotScript.project_id == project_id,
+            ShotScript.episode_number == episode_number,
+            ShotScript.deleted_at.is_(None),
+        ]
         ordering = [ShotScript.position, ShotScript.id]
         rows = list(
             self.session.scalars(
@@ -98,12 +103,13 @@ class ProjectStoryboardDAO(BaseDAO):
         total = self.session.scalar(select(func.count()).select_from(ShotScript).where(*conditions))
         return rows, total
 
-    def list_active_for_update(self, project_id: int) -> list[ShotScript]:
+    def list_active_for_update(self, project_id: int, episode_number: int) -> list[ShotScript]:
         return list(
             self.session.scalars(
                 select(ShotScript)
                 .where(
                     ShotScript.project_id == project_id,
+                    ShotScript.episode_number == episode_number,
                     ShotScript.deleted_at.is_(None),
                 )
                 .order_by(ShotScript.position, ShotScript.id)
@@ -164,20 +170,22 @@ class ProjectStoryboardDAO(BaseDAO):
 
     def image_row(self, shot_id: int):
         return self.session.execute(
-            select(ShotImage, MediaFile, MediaAsset.id)
+            select(ShotImage, MediaFile, MediaAsset.id, AIGenerationRecord.request_data)
             .join(MediaFile, MediaFile.id == ShotImage.media_id)
             .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
+            .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
             .where(ShotImage.shot_id == shot_id)
         ).first()
 
     def video_rows(self, shot_ids):
         return (
             {
-                video.shot_id: (video, media, asset_id)
-                for video, media, asset_id in self.session.execute(
-                    select(ShotVideo, MediaFile, MediaAsset.id)
+                video.shot_id: (video, media, asset_id, request)
+                for video, media, asset_id, request in self.session.execute(
+                    select(ShotVideo, MediaFile, MediaAsset.id, AIGenerationRecord.request_data)
                     .join(MediaFile, MediaFile.id == ShotVideo.media_id)
                     .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
+                    .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
                     .where(ShotVideo.shot_id.in_(shot_ids))
                 )
             }
@@ -197,11 +205,18 @@ class ProjectStoryboardDAO(BaseDAO):
             .order_by(ShotAsset.shot_id, Asset.id)
         ):
             assets[shot_id].append(asset)
-        for shot_id, image, media, media_asset_id in self.session.execute(
-            select(ShotImage.shot_id, ShotImage, MediaFile, MediaAsset.id)
+        for shot_id, image, media, media_asset_id, request in self.session.execute(
+            select(
+                ShotImage.shot_id,
+                ShotImage,
+                MediaFile,
+                MediaAsset.id,
+                AIGenerationRecord.request_data,
+            )
             .join(MediaFile, MediaFile.id == ShotImage.media_id)
             .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
+            .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
             .where(ShotImage.shot_id.in_(shot_ids))
         ):
-            images[shot_id] = (image, media, media_asset_id)
+            images[shot_id] = (image, media, media_asset_id, request)
         return assets, images

@@ -55,7 +55,8 @@ class StandardShotValues(InputModel):
         default=3000,
         strict=True,
         ge=1000,
-        le=10000,
+        le=3600000,
+        multiple_of=1000,
         description="分场建议时长，单位毫秒；10 秒传 10000。",
     )
     image_settings: ShotImageSettings = Field(

@@ -346,16 +346,24 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
     result, inverse = [], []
     shot_keys = [key for key in selected if changes[key]["kind"] == "shot"]
     # Move changed rows out of the active ordering range before restoring positions.
-    active = storyboard.list_active_for_update(project.id) if shot_keys else []
-    maximum = max((row.position for row in active), default=0)
-    if maximum + len(shot_keys) > 2**32 - 1:
-        raise Conflict("没有足够的临时分镜排序空间")
+    by_episode = {}
+    for key in shot_keys:
+        by_episode.setdefault(rows[key].episode_number, []).append(key)
+    temporary_positions = {}
+    for episode_number, keys in by_episode.items():
+        active = storyboard.list_active_for_update(project.id, episode_number)
+        maximum = max((row.position for row in active), default=0)
+        if maximum + len(keys) > 2**32 - 1:
+            raise Conflict("没有足够的临时分镜排序空间")
+        temporary_positions.update(
+            (key, position) for position, key in enumerate(keys, maximum + 1)
+        )
     snapshots = {
         key: AssistantStandardService._snapshot(rows[key], changes[key]["kind"], storyboard)
         for key in selected
     }
-    for index, key in enumerate(shot_keys, maximum + 1):
-        rows[key].position = index
+    for key, position in temporary_positions.items():
+        rows[key].position = position
     session.flush()
     # Restored assets precede their links; removed new assets follow removed links.
     ordered = sorted(

@@ -9882,6 +9882,20 @@
       "previous_path": "backend/tests/integration/test_episode_sound.py"
     },
     {
+      "path": "backend/tests/integration/standard/storyboard/test_episode_storyboard.py",
+      "features": [
+        "standard.storyboard"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/standard/storyboard/test_project_storyboard.py",
       "features": [
         "standard.storyboard"
@@ -11851,6 +11865,21 @@
       "previous_path": "backend/tests/unit/test_sound_production.py"
     },
     {
+      "path": "backend/tests/unit/standard/storyboard/test_episode_storyboard.py",
+      "features": [
+        "standard.storyboard"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
+      ]
+    },
+    {
       "path": "backend/tests/unit/standard/storyboard/test_project_storyboard.py",
       "features": [
         "standard.storyboard"
@@ -13006,7 +13035,8 @@
     {
       "path": "frontend/e2e/workspace/episode-workflow-refinement.spec.ts",
       "features": [
-        "shared.workspace"
+        "shared.workspace",
+        "standard.writing"
       ],
       "runner": "playwright",
       "level": "browser",
@@ -13078,6 +13108,7 @@
       "level": "browser",
       "requires": [],
       "support": [
+        "frontend/e2e/support/writingSetup.ts",
         "frontend/e2e/support/studio-fixture.ts"
       ]
     },
@@ -16115,6 +16146,10 @@
       "kind": "helper",
       "status": "active",
       "previous_path": "frontend/e2e/refinement-visual.ts"
+    },
+    {
+      "path": "frontend/e2e/support/writingSetup.ts",
+      "features": ["standard.writing"]
     },
     {
       "path": "frontend/e2e/support/studio-fixture.ts",

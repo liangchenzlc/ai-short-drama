@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 /** 列表、离页详情与本机草稿共享版本下限，旧响应不得重新带回已删除镜头。 */
 export function useStoryboardCollection({
   projectId,
+  episodeNumber,
+  onResolveEpisode,
   account,
   refreshToken,
   subject,
@@ -18,9 +20,9 @@ export function useStoryboardCollection({
   context: { epoch: contextEpoch, isCurrent: isCurrentContext },
   setMessage,
 }: StoryboardCollectionOptions) {
-  const api = storyboardApi(projectId);
-  const contextKey = projectId;
-  const editingKey = `storyboard-edits:${projectId}`;
+  const api = storyboardApi(projectId, episodeNumber);
+  const contextKey = `${projectId}:${episodeNumber}`;
+  const editingKey = `storyboard-edits:${contextKey}`;
 
   const editing = useMemo(
     () =>
@@ -291,8 +293,12 @@ export function useStoryboardCollection({
     setDetailError('');
     api
       .shot(id, controller.signal)
-      .then((result) => {
+      .then(async (result) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;
+        if (result.shot.episode_number !== episodeNumber) {
+          await onResolveEpisode(result.shot.episode_number);
+          return;
+        }
         if (BigInt(result.storyboard_version) < BigInt(storyboardVersionFloor.current)) return;
         if (result.shot.deleted_at) {
           unavailableShot(id, result.shot);

@@ -1,5 +1,4 @@
 import type { GenerationSummary } from '@host/types/generations/api';
-import type { ReactNode } from 'react';
 
 export interface StoryboardHistoryProps {
   projectId: string;
@@ -21,7 +20,6 @@ export interface StoryboardHistoryProps {
   setTaskDetailId: (id: string) => void;
   tasksTotal: number;
   loadMoreTasks: () => Promise<void>;
-  renderShotActions: (origin: 'main' | 'history') => ReactNode;
   setActionsOrigin: (origin: 'main' | 'history' | null) => void;
   setHistoryOpen: (open: boolean) => void;
 }

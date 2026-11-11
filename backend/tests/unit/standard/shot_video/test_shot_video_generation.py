@@ -148,7 +148,7 @@ def test_video_prompt_includes_saved_camera_and_sound_details():
         assert "门铃轻响" in detail["effective_prompt"]
 
 
-def test_video_prompt_keeps_saved_shot_content_with_a_custom_prompt():
+def test_video_ignores_retired_prompt_and_keeps_saved_shot_content():
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
@@ -169,7 +169,7 @@ def test_video_prompt_keeps_saved_shot_content_with_a_custom_prompt():
         assert "雨中回望" in detail["effective_prompt"]
         assert "close_up" in detail["effective_prompt"]
         assert "林晚先抬眼" in detail["effective_prompt"]
-        assert "镜头微微晃动" in detail["effective_prompt"]
+        assert "镜头微微晃动" not in detail["effective_prompt"]
 
 
 @pytest.mark.parametrize("references", [[], [101, 102]])
@@ -310,12 +310,12 @@ def test_video_saved_snapshot_replay_and_history(layout, aspect):
             shot["id"],
             {
                 "row_version": adopted["row_version"],
-                "video_prompt": "右手握住伞柄，固定机位。",
+                "script": "右手握住伞柄，固定机位。",
             },
         )["shot"]
         assert updated["video_context_hash"] != adopted["video_context_hash"]
         assert updated["video"]["media_id"] == "201"
-        assert not updated["video"]["is_stale"] and not updated["image"]["is_stale"]
+        assert updated["video"]["is_stale"] and updated["image"]["is_stale"]
         assert (
             flow.generations.detail(task["generation_id"])["source_snapshot"]
             == detail["source_snapshot"]
@@ -358,7 +358,7 @@ def test_legacy_image_context_does_not_invalidate_the_current_video_reference():
         image.context_hash = "a" * 64
         session.commit()
         shot = current(flow)
-        assert not shot["image"]["is_stale"]
+        assert shot["image"]["is_stale"]
         task, created = flow.generations.create("video", request(shot), "legacy-image-context")
         assert created
         detail = flow.generations.detail(task["generation_id"])
@@ -366,7 +366,7 @@ def test_legacy_image_context_does_not_invalidate_the_current_video_reference():
         assert detail["source_snapshot"]["reference_media_id"] == "101"
 
 
-def test_video_duration_override_is_saved_without_invalidating_adopted_works():
+def test_shot_duration_controls_video_and_marks_older_media_stale():
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
@@ -379,21 +379,21 @@ def test_video_duration_override_is_saved_without_invalidating_adopted_works():
             flow.shot_id,
             {
                 "row_version": adopted["row_version"],
-                "video_settings": {"resolution": "720p", "duration_ms": 15000},
+                "duration_ms": 15000,
             },
         )["shot"]
-        assert updated["duration_ms"] == 5000
-        assert updated["context_hash"] == shot["context_hash"]
+        assert updated["duration_ms"] == 15000
+        assert updated["context_hash"] != shot["context_hash"]
         assert updated["video_context_hash"] != adopted["video_context_hash"]
-        assert not updated["image"]["is_stale"] and not updated["video"]["is_stale"]
-        assert current(flow)["video_settings"]["duration_ms"] == 15000
+        assert updated["image"]["is_stale"] and updated["video"]["is_stale"]
+        assert current(flow)["duration_ms"] == 15000
         body = request(updated)
         body["parameters"] = {"resolution": "720p", "duration_ms": 15000}
         task, _ = flow.generations.create("video", body, "longer-video")
         detail = flow.generations.detail(task["generation_id"])
         assert detail["parameters"]["duration_ms"] == 15000
         assert detail["source_snapshot"]["video_duration_ms"] == 15000
-        assert detail["source_snapshot"]["shot"]["duration_ms"] == 5000
+        assert detail["source_snapshot"]["shot"]["duration_ms"] == 15000
         assert "本次视频时长：15 秒" in detail["effective_prompt"]
         body["parameters"]["duration_ms"] = 5000
         with pytest.raises(WorkflowError) as caught:
@@ -411,7 +411,7 @@ def test_video_adoption_blocks_concurrent_edits_even_when_stale_is_acknowledged(
         flow.storyboard.update(
             flow.project,
             shot["id"],
-            {"row_version": shot["row_version"], "video_prompt": "缓慢抬头"},
+            {"row_version": shot["row_version"], "script": "缓慢抬头"},
         )
         media = MediaAssetService(session, settings, None)
         with pytest.raises(WorkflowError, match="分镜"):
@@ -426,7 +426,7 @@ def test_video_adoption_blocks_concurrent_edits_even_when_stale_is_acknowledged(
             media.apply(asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True})
             == applied
         )
-        assert not current(flow)["video"]["is_stale"]
+        assert current(flow)["video"]["is_stale"]
         latest = flow.storyboard.get(flow.project, shot["id"])
         flow.storyboard.delete(
             flow.project,

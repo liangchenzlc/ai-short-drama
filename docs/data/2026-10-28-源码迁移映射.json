@@ -45,7 +45,6 @@
     "frontend/src/features/creation/storyboard/workbench/views/StoryboardShotActions.tsx",
     "frontend/src/pages/creation/storyboard/index.tsx",
     "frontend/src/types/creation/storyboard/history/views.ts",
-    "frontend/src/types/creation/storyboard/list/views.ts",
     "frontend/src/types/creation/storyboard/workbench.ts",
     "frontend/src/types/creation/storyboard/workbench/views.ts"
   ],

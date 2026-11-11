@@ -198,28 +198,41 @@ class GenerationBusinessService(BaseService):
         if creation.content_version != parsed.content_version:
             raise WorkflowError("writing_version_conflict", "剧本版本已变化，请重新核对")
         storyboard.lock_project(project_id, parsed.storyboard_version)
-        script = self.session.scalar(
-            select(ProjectScript)
-            .where(
-                ProjectScript.id == int(source["script_id"]),
-                ProjectScript.project_id == project_id,
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        explicit_text = (
+            record.request_data["source_snapshot"].get("script_source_policy")
+            == "input_snapshot_v1"
         )
-        if not script_source_is_current(
+        script = (
+            None
+            if explicit_text
+            else self.session.scalar(
+                select(ProjectScript)
+                .where(
+                    ProjectScript.id == int(source["script_id"]),
+                    ProjectScript.project_id == project_id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        if not explicit_text and not script_source_is_current(
             self.session, creation, script, record.request_data["source_snapshot"]
         ):
             raise WorkflowError("source_changed", "来源剧本已变化，请基于当前剧本重新生成")
+        episode_number = source.get("episode_number", 1)
         if parsed.mode == "replace":
-            storyboard.archive_active_locked(storyboard.list_active_for_update(creation.id))
-        rows = storyboard.create_generated_locked(creation, result["shots"])
+            storyboard.archive_active_locked(
+                storyboard.list_active_for_update(creation.id, episode_number)
+            )
+        rows = storyboard.create_generated_locked(
+            creation, result["shots"], episode_number=episode_number
+        )
         records = BaseDAO(self.session, ScriptShotRecord)
         now = utcnow()
         for row in rows:
             records.create(
                 {
-                    "script_id": script.id,
+                    "script_id": script.id if script is not None else None,
                     "shot_id": row.id,
                     "batch_id": task.id,
                     "model_id": record.config_id,

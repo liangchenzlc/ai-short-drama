@@ -135,7 +135,8 @@ def test_shot_image_freezes_and_uses_saved_title_size_and_script():
         assert "胶片色彩" in detail["input"]["prompt"]
 
 
-def test_video_draft_defaults_linked_assets_but_preserves_an_explicit_empty_selection():
+@pytest.mark.parametrize("kind", ["character", "scene", "prop"])
+def test_video_draft_defaults_linked_assets_but_preserves_an_explicit_empty_selection(kind):
     from short_drama.service.creation.assets.management.assets import AssetService
 
     with generation_session() as session:
@@ -151,7 +152,7 @@ def test_video_draft_defaults_linked_assets_but_preserves_an_explicit_empty_sele
         )
         session.commit()
         asset = AssetService(session).create(
-            {"kind": "character", "name": "Lin", "media_id": "501"},
+            {"kind": kind, "name": "Lin", "media_id": "501"},
             project_id=flow.project,
         )
         flow.storyboard.update(
@@ -480,10 +481,10 @@ def test_private_video_keeps_current_adopted_image_script_and_source_checks(prom
         body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
         result, _ = flow.generations.create("video", body, "private-video")
         detail = flow.generations.detail(result["generation_id"])
-        assert detail["parameters"]["duration_ms"] == 7000
+        assert detail["parameters"]["duration_ms"] == 5000
         assert detail["parameters"]["resolution"] == "480p"
         assert detail["input"]["reference_media_ids"] == ["101"]
-        assert prompt in detail["input"]["prompt"]
+        assert prompt not in detail["input"]["prompt"]
         assert "林晚先抬眼" in detail["input"]["prompt"]
         assert current(flow)["duration_ms"] == 5000
         assert current(flow)["video_prompt"] == shot["video_prompt"]

@@ -1,0 +1,104 @@
+.web-episode .standard-storyboard-panel.storyboardProduction {
+  display: flex; flex-direction: column; container: storyboardResult / inline-size;
+  .storyboardViewHeader { min-height: 56px; padding-inline: 24px; gap: 24px; flex-wrap: nowrap; }
+  .storyboardViewHeader h2 { white-space: nowrap; font-size: 14px; font-weight: 500; }
+  .storyboardMediaTabs { display: flex; align-self: stretch; gap: 24px;
+    > button { position: relative; padding: 0 2px; border: 0; background: transparent; color: var(--sub); font: inherit; font-size: 13px; cursor: pointer;
+      &[aria-selected='true'] { color: var(--ink); &::after { position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); content: ''; } }
+      &:hover { color: var(--ink); } &:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 4px; }
+    }
+  }
+  .storyboardEditorActions { display: flex; gap: 6px; margin-left: auto; .ant-btn { color: var(--sub); font-size: 12px; } }
+  .storyboardResultBody { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 340px; flex: 1; min-width: 0; min-height: 0;
+    &:has(.shotInfoPanel.isCollapsed) { grid-template-columns: minmax(0, 1fr) 48px; }
+  }
+  .storyboardResultMain { display: flex; min-width: 0; min-height: 0; padding: 24px 28px; overflow: hidden; background: var(--canvas);
+    > [role='tabpanel'] { display: flex; flex: 1; min-width: 0; min-height: 0; &[hidden] { display: none; } }
+    .standard-shot-media { display: flex; flex: 1; flex-direction: column; height: 100%; min-height: 0; width: 100%; gap: 24px; overflow: hidden; }
+    .standard-object-preview { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; background: transparent; }
+    .standard-object-preview > video.creation-video-preview { flex: 1 1 0; width: 100%; min-height: 0; height: 0; max-height: none; aspect-ratio: auto; border-radius: 8px; object-fit: contain; }
+    .creation-preview-state { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; aspect-ratio: auto; color: var(--sub); background: transparent; font-size: 13px; > svg { color: var(--placeholder); } }
+    .standard-object-settings { flex: 0 0 auto; width: 100%; max-height: 58%; min-height: 0; overflow-y: auto; border: 0; background: transparent; }
+    .shot-settings-scroll { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: visible; }
+    .generation-inputs { margin: 0; min-height: 0; }
+    .generation-composer { display: flex; flex-direction: column; min-height: 0; padding: 16px 18px; border: 1px solid var(--border-control); border-radius: 14px; background: var(--surface);
+      &:focus-within { border-color: var(--accent); }
+      textarea.ant-input { flex: 0 0 auto; height: 110px; min-height: 110px; max-height: 200px; padding: 0; font-size: 14px; line-height: 1.8; }
+    }
+    .asset-prompt-input { min-height: 100px; }
+    .asset-prompt-editor { min-height: 100px; max-height: 180px; padding: 0; font-size: 14px; line-height: 1.8; }
+    .generation-composer-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 0 0; border: 0; }
+    .generation-composer-model { flex: 0 1 190px; width: 190px; max-width: 190px; }
+    .generation-composer-parameters { display: flex; align-items: center; gap: 8px; }
+    .generation-composer-send-anchor { flex: 0 0 auto; width: auto; height: 40px; margin-left: auto; }
+    .generation-composer-send.ant-btn { flex: 0 0 auto; width: auto; height: 40px; min-width: 128px; margin: 0; padding: 0 18px; gap: 8px; border-radius: var(--radius-control); font-size: 13px; line-height: 20px; }
+    .standard-image-group.is-asset-creation { min-height: 0; padding: 0; background: transparent;
+      .image-subject-grid { flex: 1 1 0; height: auto; min-height: 0; aspect-ratio: auto; }
+      .image-subject { min-height: 0; height: 100%; border: 0; background: transparent; }
+    }
+    .imageGalleryControls { flex: 0 0 auto; padding-top: 4px; }
+    .imageGalleryThumbs > button { flex-basis: 48px; width: 48px; height: 48px; }
+    .shotVideoReferences, .standard-private-references { flex: 0 0 auto; margin: 0; }
+    .standard-reference-heading { display: none; }
+    .standard-reference-strip { display: flex; align-items: center; gap: 10px; overflow-x: auto; padding: 4px; }
+    .standard-reference-strip figure { flex: 0 0 44px; width: 44px; height: 44px; margin: 0; }
+    .standard-reference-strip figure img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+    .standard-reference-add-tile { flex: 0 0 44px; width: 44px; height: 44px; border: 1px dashed var(--border-control); border-radius: 7px; }
+    .shotVideoReferences { flex-wrap: nowrap; gap: 10px; min-height: 44px; overflow-x: auto; padding-block: 2px; }
+    .shotVideoReferences > span { display: none; }
+    .shotReference { position: relative; flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; padding: 4px 24px 4px 4px; border: 1px solid var(--hair); background: var(--surface); }
+    .shotReference img { width: 36px; height: 36px; }
+    .shotReference > button { position: absolute; right: 4px; width: 20px; height: 24px; }
+    .shotReference.isStoryboard { order: -1; }
+    .shotProgress { display: flex; align-items: center; gap: 12px; min-height: 28px; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; .ant-btn { margin-left: auto; font-size: 12px; } }
+    .shotStale { position: absolute; top: 12px; left: 12px; padding: 4px 8px; border: 1px solid var(--hair); border-radius: 5px; color: var(--sub); background: var(--surface); font-size: 12px; }
+    .shot-video-workspace > .standard-object-preview { position: relative; }
+  }
+  .shotInfoPanel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid var(--hair); background: var(--navigation); }
+  .shotInfoHeader { display: flex; flex: 0 0 52px; align-items: center; justify-content: space-between; padding: 8px 12px 8px 24px; border-bottom: 1px solid var(--hair);
+    h3 { margin: 0; color: var(--sub); font-size: 12px; font-weight: 400; } .ant-btn { color: var(--sub); }
+  }
+  .shotInfoPanel.isCollapsed .shotInfoHeader { justify-content: center; padding-inline: 6px; border: 0; }
+  .shotInfoContent { flex: 1; min-height: 0; padding: 24px; overflow-y: auto; overscroll-behavior: contain; &[hidden] { display: none; }
+    label { display: grid; min-width: 0; gap: 8px; color: var(--sub); font-size: 12px; }
+    .storyboard-shot-information { display: grid; gap: 20px; .writing-control { margin: 0; } }
+    .storyboardFieldRow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+    .ant-input[readonly] { color: var(--ink); background: var(--surface); border-color: var(--hair); cursor: text; resize: none;
+      &:hover { border-color: var(--hair); } &:focus { border-color: var(--border-control); box-shadow: none; }
+    }
+    textarea.ant-input { font-size: 13px; line-height: 1.8; }
+    .shotScriptReadout.ant-input { height: 260px; min-height: 260px; padding: 12px; overflow-y: auto; overscroll-behavior: contain; }
+  }
+  .shotImageEntry { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 24px; padding: 16px 0; border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+    > img, > span:first-child { display: grid; flex: 0 0 64px; place-items: center; width: 64px; height: 44px; border-radius: 5px; object-fit: cover; background: var(--surface-raised); color: var(--placeholder); }
+    > span:last-child { display: grid; gap: 6px; font-size: 13px; } small { color: var(--sub); font-size: 12px; }
+  }
+  .storyboardEmpty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 20px; color: var(--sub); font-size: 14px;
+    > svg { color: var(--placeholder); } > div { display: flex; gap: 12px; }
+  }
+}
+.storyboardScope { display: flex; gap: 16px; color: var(--sub); font-size: 12px; > span { color: var(--placeholder); } }
+.web-episode .standard-storyboard-list {
+  .shotCount { margin-left: 6px; color: var(--sub); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .storyboardFilterTabs { display: flex; gap: 4px; padding-block: 8px 4px; > button { flex: 1; padding: 5px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--sub); font: inherit; font-size: 12px; cursor: pointer;
+    &[aria-pressed='true'] { color: var(--ink); background: var(--surface-raised); } &:hover { color: var(--ink); } }
+  }
+  .shotCardStatus { display: block; margin-top: 5px; color: var(--sub); font-size: 11px; }
+  .storyboard-shot-card .storyboard-card-copy { display: flex; flex-direction: column; align-items: stretch; justify-content: center; flex: 0 0 54px; height: 54px; }
+  .storyboard-shot-card .shotCardStatus { white-space: nowrap; }
+  &.resource-view-list .storyboard-shot-card { flex-basis: 64px; height: 64px; min-height: 64px; }
+  &.resource-view-list .storyboard-shot-card > .storyboard-summary { height: 64px; }
+  &.resource-view-list .storyboard-shot-card .storyboard-card-copy { flex: 1; }
+  &.resource-view-list .storyboard-card-media { flex-basis: 44px; width: 44px; height: 44px; }
+  &.resource-view-list .storyboard-card-actions { top: 18px; }
+  .storyboardCreateActions { display: grid; grid-template-columns: 1fr 1fr; flex-shrink: 0; padding: 8px 4px; border-top: 1px solid var(--hair);
+    .ant-btn { width: 100%; color: var(--sub); font-size: 12px; padding-inline: 4px; } }
+}
+.shotReferenceMenu { max-height: 300px; overflow-y: auto; .shotReferenceEmpty { padding: 12px; color: var(--sub); font-size: 12px; } }
+@container storyboardResult (width < 1060px) {
+  .web-episode .storyboardProduction .storyboardResultBody { grid-template-columns: minmax(0, 1fr) 48px; }
+  .web-episode .storyboardProduction .shotInfoPanel:not(.isCollapsed) { position: absolute; z-index: 3; inset: 0 0 0 auto; width: 340px; box-shadow: -16px 0 36px rgb(0 0 0 / 24%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .storyboardMediaTabs button, .shotInfoHeader .ant-btn, .shotImageEntry { transition: color 160ms, background-color 160ms; }
+}

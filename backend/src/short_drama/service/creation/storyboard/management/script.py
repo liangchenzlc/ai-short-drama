@@ -75,6 +75,7 @@ class ShotScriptService(BaseService):
                     select(ShotScript)
                     .where(
                         ShotScript.project_id == shot.project_id,
+                        ShotScript.episode_number == shot.episode_number,
                         ShotScript.deleted_at.is_(None),
                     )
                     .order_by(ShotScript.position, ShotScript.id)

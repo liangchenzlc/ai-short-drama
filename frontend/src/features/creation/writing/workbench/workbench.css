@@ -1,0 +1,888 @@
+/* 剧本创作：左侧模块列表 + 右侧文档。列表只放产出，不放步骤。 */
+.wb {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  transition: grid-template-columns 180ms var(--ease-out);
+}
+.wb.isCollapsed {
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+.wbNav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px 0 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.wbNavBrief {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  margin-bottom: 16px;
+  padding: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+.wbNavBrief:hover {
+  border-color: var(--border-control);
+  color: var(--ink);
+}
+.wbNavBrief.isCurrent {
+  color: var(--ink);
+  border-color: var(--border-control);
+}
+.wbNavBrief .wbNavLabel {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wbNavGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 18px;
+}
+.wbNavItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbNavItem:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbNavItem.isCurrent {
+  background: var(--pale);
+  color: var(--ink);
+  font-weight: 600;
+}
+.wbNavLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wbNavDot {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--sub);
+}
+.wbNavItem.isCurrent .wbNavDot {
+  background: var(--ink);
+}
+.wbNavToggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+.wbNavToggle:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbNav:focus-within .wbNavToggle {
+  color: var(--sub);
+}
+.wb.isCollapsed .wbNavLabel,
+.wb.isCollapsed .wbNavDot {
+  display: none;
+}
+.wb.isCollapsed .wbNavItem,
+.wb.isCollapsed .wbNavBrief {
+  justify-content: center;
+  padding-inline: 0;
+  border-color: transparent;
+}
+.wbMain {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.wbMain > [hidden] {
+  display: none;
+}
+.wbNotice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 12px 0;
+  padding: 7px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 7px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12px;
+}
+.wbNotice button {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.wbNotice button:hover {
+  opacity: 1;
+}
+
+/* 文档壳：故事设定、分集共用 */
+.wbDoc {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.wbDocHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 6px max(28px, calc((100% - 860px) / 2));
+}
+.wbDocHead h1 {
+  margin: 0;
+  margin-right: auto;
+  font-size: 15px;
+  font-weight: 600;
+}
+.wbDocTag {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wbDocScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px max(28px, calc((100% - 860px) / 2)) 40px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+
+/* 故事设定：一份文档，五个区块，只有标签和内容 */
+.wbStory {
+  display: grid;
+  gap: 28px;
+  padding-top: 6px;
+}
+.wbStoryField {
+  display: grid;
+  gap: 7px;
+}
+.wbStoryLabel {
+  color: var(--sub);
+  font-size: 12px;
+  transition: color 140ms ease-out;
+}
+.wbStoryField:has(:focus-visible) .wbStoryLabel {
+  color: var(--ink);
+}
+.wbStoryText {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.95;
+  resize: none;
+  outline: none;
+  field-sizing: content;
+}
+.wbStoryText::placeholder {
+  color: var(--placeholder);
+}
+.wbStoryText:focus-visible {
+  outline: none;
+}
+.wbStoryField.isLead .wbStoryText {
+  font-size: 17px;
+  line-height: 1.75;
+}
+.wbStoryField.isBody .wbStoryText {
+  min-height: 190px;
+}
+
+/* 分集：只有卡片 */
+.wbEpisodeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+}
+.wbEpisodeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 124px;
+  padding: 12px 14px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbEpisodeCard:hover {
+  border-color: var(--border-control);
+  background: var(--surface-muted);
+}
+.wbEpisodeCard.isCurrent {
+  border-color: var(--accent-border);
+}
+.wbEpisodeCardNo {
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wbEpisodeCardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wbEpisodeCardSummary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.wbEpisodeCardHook {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--placeholder);
+  font-size: 11px;
+}
+.wbEpisodeCardStats {
+  margin-top: auto;
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 一集：集信息在上，正文在下，“节奏”按需展开 */
+.wbEpisodeBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 10px var(--sd-inline) 4px;
+}
+.wbBack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+.wbBack:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbEpisodeBarNo {
+  flex: 0 0 auto;
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wbEpisodeTitle {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+.wbEpisodeTitle::placeholder {
+  color: var(--placeholder);
+  font-weight: 400;
+}
+.wbRhythm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbRhythm:hover,
+.wbRhythm[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbRhythmIcon {
+  transition: transform 160ms var(--ease-out);
+}
+.wbRhythm[aria-expanded='true'] .wbRhythmIcon {
+  transform: rotate(180deg);
+}
+.wbEpisodeStrip {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 2px var(--sd-inline) 10px;
+}
+.wbEpisodeSummary {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.8;
+  resize: none;
+  outline: none;
+}
+.wbEpisodeSummary::placeholder {
+  color: var(--placeholder);
+}
+.wbEpisodeHook {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wbEpisodeHook > span {
+  flex: 0 0 auto;
+  color: var(--sub);
+  font-size: 11px;
+}
+.wbEpisodeHook input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  border-bottom: 1px dashed var(--sd-line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.wbEpisodeHook input::placeholder {
+  color: var(--placeholder);
+}
+.wbEpisodeHook input:focus {
+  border-bottom-color: var(--border-control);
+}
+.wbEpisodeStatus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 0 var(--sd-inline) 10px;
+  border-bottom: 1px solid var(--sd-line);
+}
+.wbStatusAction {
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.wbStatusAction:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbScriptMeta {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wbAi {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+.wbAi:hover:not(:disabled) {
+  border-color: var(--border-control);
+  color: var(--ink);
+}
+.wbAi:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wbAiError {
+  margin: 0;
+  padding: 0 var(--sd-inline) 8px;
+  color: var(--danger);
+  font-size: 12px;
+}
+.wbPlot {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 320px;
+  border-top: 1px solid var(--sd-line);
+}
+.wbPlotHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 6px var(--sd-inline);
+}
+.wbPlotToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbPlotToggle:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbPlotIcon {
+  transition: transform 160ms var(--ease-out);
+}
+.wbPlotToggle[aria-expanded='false'] .wbPlotIcon {
+  transform: rotate(-90deg);
+}
+.wbPlotCount {
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wbPlot .wbAi {
+  margin-left: auto;
+}
+.wbPlotBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--sd-inline) 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+.wbView {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px var(--sd-inline) 32px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+
+/* 节奏：本集节拍 + 全剧骨架，点开才出现 */
+.wbRhythmGroup {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 32px;
+}
+.wbRhythmGroup h2 {
+  margin: 0;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+.wbBeatList {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.wbBeats {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hair);
+}
+.wbBeat {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 62px auto 24px;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.wbBeatNo {
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wbBeat input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.wbBeat input::placeholder {
+  color: var(--placeholder);
+}
+.wbBeat input:hover {
+  background: var(--surface-muted);
+}
+.wbBeat input:focus {
+  background: var(--surface-muted);
+  outline: 1px solid var(--border-control);
+  outline-offset: -1px;
+}
+.wbBeatKind {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  text-align-last: center;
+  appearance: none;
+  cursor: pointer;
+}
+.wbBeatKind:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+.wbBeatKind option {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.wbBeatLevels {
+  display: flex;
+  gap: 3px;
+}
+.wbBeatLevel {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid var(--hair);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+.wbBeatLevel.isOn {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.wbBeatLevel:disabled {
+  cursor: default;
+}
+.wbAdd {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbAdd:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wbRemove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.wbBeat:hover .wbRemove,
+.wbRemove:focus-visible {
+  opacity: 1;
+}
+.wbRemove:hover {
+  background: var(--surface-hover);
+  color: var(--danger);
+}
+.wbStructure {
+  display: grid;
+  gap: 4px;
+}
+.wbActRow {
+  display: grid;
+  grid-template-columns: 44px 98px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.wbActName {
+  color: var(--sub);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wbActRange {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--sub);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wbActBreak {
+  width: 26px;
+  padding: 1px 0;
+  border: 0;
+  border-bottom: 1px dashed var(--border-control);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+  outline: none;
+}
+.wbActBreak::-webkit-inner-spin-button,
+.wbActBreak::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.wbActTurn {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  resize: none;
+  outline: none;
+  field-sizing: content;
+}
+.wbActTurn::placeholder {
+  color: var(--placeholder);
+}
+.wbActTurn:focus {
+  color: var(--ink);
+}
+.wbCurve {
+  position: relative;
+  height: 92px;
+  margin: 2px 0 4px;
+  color: var(--ink);
+}
+.wbCurve svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wbCurve .wbCurveSep {
+  stroke: var(--hair);
+}
+.wbCurveDots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wbCurveDot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--sub);
+  transform: translate(-50%, -50%);
+}
+.wbCurveDot.isPayoff {
+  width: 7px;
+  height: 7px;
+  background: var(--ink);
+}
+.wbCurveDot.isEmpty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.wbPayoff {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wbPayoffLabel {
+  flex: 0 0 auto;
+  color: var(--sub);
+  font-size: 11px;
+}
+.wbPayoffCells {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.wbPayoffCell {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--surface-muted);
+}
+.wbPayoffCell.isOn {
+  background: var(--ink);
+}
+.wbEmpty {
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  padding: 88px 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+.wbEmpty p {
+  margin: 0;
+}
+.wbEmptyNote {
+  margin: 0;
+  color: var(--placeholder);
+  font-size: 12px;
+}
+.wb :where(button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb,
+  .wbRhythmIcon {
+    transition: none;
+  }
+}

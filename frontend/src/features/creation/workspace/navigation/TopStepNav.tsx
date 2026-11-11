@@ -1,11 +1,10 @@
 import type { CreationStage as StageId } from '@host/types/creation/workspace/model';
 import { Tooltip } from 'antd';
-import { Clapperboard, FilePenLine, Images, MonitorPlay } from 'lucide-react';
+import { Clapperboard, FilePenLine, Images } from 'lucide-react';
 const steps = [
   { id: 'source', label: '剧本创作', icon: FilePenLine },
   { id: 'assets', label: '资产生成', icon: Images },
   { id: 'storyboard', label: '分镜制作', icon: Clapperboard },
-  { id: 'assembly', label: '成片预览', icon: MonitorPlay },
 ] as const;
 export function TopStepNav({
   currentStage,

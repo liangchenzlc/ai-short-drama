@@ -112,15 +112,15 @@
 }
 ```
 
-`model_config_id` 可空，以便保存尚未完成的输入；非空时必须是本人可用且用途匹配的模型。`input_text` 按用途限制：素材图和分镜图最多 4000 字符，分镜视频最多 16000 字符，POST 与合并后的版本化 PATCH 均校验。图片用途才接受 `image_settings` 和参考媒体，视频用途才接受 `video_settings`。图片画幅为 `16:9/9:16/1:1/4:3/3:4`，清晰度为 `1K/2K/4K`，张数仅 `1/2/4`；视频清晰度为 `480p/720p/1080p`，时长为 1000–3600000 整数毫秒且必须整秒，仍需通过生成时的具体模型限制。画幅、清晰度或视频时长可空，生成时使用相应模型默认或镜头时长；私人设置不包含隐藏的 `layout`。
+`model_config_id` 可空，以便保存尚未完成的输入；非空时必须是本人可用且用途匹配的模型。`input_text` 按用途限制：素材图和分镜图最多 4000 字符，分镜视频最多 16000 字符，POST 与合并后的版本化 PATCH 均校验。图片用途才接受 `image_settings` 和参考媒体，视频用途才接受 `video_settings`。图片画幅为 `16:9/9:16/1:1/4:3/3:4`，清晰度为 `1K/2K/4K`，张数仅 `1/2/4`；视频草稿的有效设置仅为画幅和清晰度，清晰度为 `480p/720p/1080p`。画幅、清晰度可空，生成时使用相应模型默认或镜头设置；私人设置不包含隐藏的 `layout`。
 
 PATCH 只更新提供的字段，`model_config_id:null` 清除模型。每次受理保存均推进 `row_version`；保存内容与来源版本未变化时保留 `draft_version`，避免无变化保存使生成参数失效。返回含 `id/user_id/project_id/object_id/purpose`、保存内容、`source_version/row_version/draft_version` 和 UTC 时间；全部 ID、版本为十进制字符串。`reference_media_ids` 最多 16 项，只保存可用的 MinIO 永久媒体 ID，允许本人私人图片或当前项目可访问图片；去重后另返回 `reference_images:[{media_id,url,width,height}]`，URL 每次读取现签，不作为持久化身份。
 
 `source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version/content_version/context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`，`asset_image` 须带当前项目 ID。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
-私人图片输入替代本次补充提示词，模型与可见参数在该任务内使用已保存草稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，隐藏 `layout` 仍需匹配来源值。私人视频输入补充镜头正文，时长不修改脚本时长。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。图片参考按永久 ID 合并去重，共同校验 16 张及模型上限；图片和视频的参考分别保存。
+私人图片输入替代本次补充提示词，模型与可见参数在该任务内使用已保存草稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，隐藏 `layout` 仍需匹配来源值。视频生成仅使用镜头 `script` 和 `duration_ms`；旧 `video_prompt`、私人视频 `input_text` 以及共享／私人 `video_settings.duration_ms` 不再参与新任务的提示词、有效时长或上下文摘要。视频草稿保存模型、画幅、清晰度与显式参考。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。图片参考按永久 ID 去重，并校验 16 张及模型上限；分镜图片带私人草稿时仅使用草稿的显式 reference_media_ids（包括空数组），不自动补入关联素材或镜头旧参考。素材图仍按原规则合并参考。图片和视频的参考分别保存。
 
-视频草稿的 `video_references` 接受 `[{"type":"asset","asset_id":"..."},{"type":"shot_image","media_id":"..."}]`，最多保存 100 个身份，提交时去重并按模型能力及最多 9 张限制校验。首次创建时省略该字段，会带入当前关联且有主图的角色和场景；显式 `[]` 是主动清空，刷新后保持为空。素材身份在提交时解析为当时的主图，分镜图必须属于本镜图片组；所有引用均校验项目、可见性和媒体类型。素材图、分镜图和视频生成后直接成为作品当前图片或视频；晚到的旧任务不覆盖更新的结果。
+视频草稿的 `video_references` 接受 `[{"type":"asset","asset_id":"..."},{"type":"shot_image","media_id":"..."}]`，最多保存 100 个身份，提交时去重并按模型能力及最多 9 张限制校验。首次创建时省略该字段，会带入当前关联且有主图的角色、场景和道具；显式 `[]` 是主动清空，刷新后保持为空。素材身份在提交时解析为当时的主图，分镜图必须属于本镜图片组；所有引用均校验项目、可见性和媒体类型。素材图、分镜图和视频生成后直接成为作品当前图片或视频；晚到的旧任务不覆盖更新的结果。
 
 旧分集版本需离线切换，不叠加历史增量迁移。
 
@@ -210,9 +210,9 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 ### 分镜生成
 
-业务请求禁止同时提交 `input.messages`；后端读取保存内容构建提示词，instructions 最长4000字符。分镜生成使用 `source.scene=script_shots`，另带 `script_id`；使用当前已保存的非空编辑剧本，内部旧 Agent 调用仍按其原确认合同校验。可传 `storyboard:{average_shot_duration_ms:3000}`，范围1000–10000毫秒。
+业务请求禁止同时提交 `input.messages`；后端读取保存内容构建提示词，instructions 最长4000字符。分镜生成使用 `source.scene=script_shots`，带 `project_id/content_version` 与 `episode_number`（默认 1，范围 1–1000）。可传 `script_text` 冻结本机当前集正文（非空、最多 1048576 字符）；此时无需 `script_id`，不创建服务端剧本记录，不要求服务端确认状态。省略 `script_text` 时须带 `script_id`，使用当前已保存的非空编辑剧本，内部旧 Agent 调用仍按其原确认合同校验。快照保存正文、hash、集号与来源策略。可传 `storyboard:{average_shot_duration_ms:3000}`，范围1000–10000毫秒。
 
-分镜模型结果每次1–100镜，包含 `title/shot_size/source_excerpt/story_beat/script/duration_ms/asset_ids`；`shot_size` 可缺省或 null，非空须是下文固定枚举。原文依据须能在输入剧本中按序定位，引用素材须在输入快照内；单镜正文≤32 KiB，最多50个不重复素材引用。不合法/截断输出保留原文并失败，不部分写入镜头。
+分镜模型结果每次1–100镜，包含 `title/shot_size/source_excerpt/story_beat/script/duration_ms/asset_ids`；AI 建议时长为 1000–10000 毫秒且必须整秒。`shot_size` 可缺省或 null，非空须是下文固定枚举。原文依据须能在输入剧本中按序定位，引用素材须在输入快照内；单镜正文≤32 KiB，最多50个不重复素材引用。不合法/截断输出保留原文并失败，不部分写入镜头。
 
 任务详情 `result.business` 包含类型、schema_version 和候选：分镜结果含 shots 和 applied；素材提取见下一节。历史分镜缺失的新字段有读取兼容，不降低新模型输出校验。
 
@@ -220,7 +220,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 ### 剧本素材提取
 
-同一文本生成接口，source.scene=`script_assets`，带 project_id、script_id、content_version；可传 `extraction:{kinds:["character","scene","prop"]}` 和 instructions。标准工作台新任务使用当前已保存的非空剧本，不要求单独定稿。服务端冻结 `script_source_policy=current_saved_v1`；客户端不能设置或伪造该策略。生成分镜沿用同一来源规则。受理仍校验正文版本、当前编辑指针、项目权限和 Agent 候选采用来源；结果采用按剧本身份及正文哈希判定来源，纯格式变化不误判过期。未带新策略的历史任务和内部旧 Agent 调用保留原确认合同。默认输入≤30000字符、候选≤100、输出上限8192 Token；超限不静默截断。
+同一文本生成接口，source.scene=`script_assets`，带 project_id、script_id、content_version；可传 `extraction:{kinds:["character","scene","prop"]}` 和 instructions。标准工作台新任务使用当前已保存的非空剧本，不要求单独定稿。服务端冻结 `script_source_policy=current_saved_v1`；客户端不能设置或伪造该策略。生成分镜省略 script_text 时沿用同一来源规则。受理仍校验正文版本、当前编辑指针、项目权限和 Agent 候选采用来源；结果采用按剧本身份及正文哈希判定来源，纯格式变化不误判过期。未带新策略的历史任务和内部旧 Agent 调用保留原确认合同。默认输入≤30000字符、候选≤100、输出上限8192 Token；超限不静默截断。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -268,17 +268,17 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / POST | `E/shots` | 列表默认100；新建需 Idempotency-Key，201/重放200 |
+| GET / POST | `E/shots` | 列表默认100，query episode_number 默认1；新建 body 同名字段；需 Idempotency-Key，201/重放200 |
 | GET / PATCH | `E/shots/{shot_id}` | 单镜详情/编辑；修改需行版本 |
 | DELETE | `E/shots/{shot_id}` | `{row_version,storyboard_version}` → `{deleted_id,storyboard_version}`；软删除并移出活动列表 |
-| PUT | `E/shots/order` | `{storyboard_version,shot_ids}`，必须包含全部活动镜头 |
+| PUT | `E/shots/order` | `{storyboard_version,episode_number,shot_ids}`，必须完整包含该集活动镜头 |
 | POST | `E/storyboard-results/{generation_id}/apply` | 将候选追加或替换到本项目 |
 
-列表包含 `project_id/storyboard_version/items/total/offset/limit`。单镜读取/新建/编辑返回 `{shot,storyboard_version}`。shot 含 id、position、title、shot_size、script、details、duration_ms、source_excerpt、row_version、asset_ids、image_settings、context_hash、image、deleted_at，以及下文的视频字段。
+列表包含 `project_id/storyboard_version/items/total/offset/limit`。单镜读取/新建/编辑返回 `{shot,storyboard_version}`。shot 含 id、episode_number、position、title、shot_size、script、details、duration_ms、source_excerpt、row_version、asset_ids、image_settings、context_hash、image、deleted_at，以及下文的视频字段。
 
-新建需 storyboard_version；编辑需 row_version。可编辑 title（≤255 字符，默认空）、shot_size、script、details、duration_ms（1000–10000，默认3000）、asset_ids 和 image_settings。`details` 完整替换，仅含 `camera_angle/camera_movement/dialogue_note/sound` 字符串，每项最多 4000 字符；对白设想不改变已审核的原生对白。shot_size 可空，非空值固定为 `full_shot/medium_shot/close_up/extreme_close_up/wide_shot/two_shot`。名称、景别和资料纳入生成上下文及内容 hash。素材关联为完整集合替换；image_settings 若提供必须包含全部字段：`resolution=1K|2K|4K`、`aspect=null|16:9|9:16|1:1|4:3|3:4`、`layout=single|four|five|nine`。source_excerpt 为生成来源，不通过普通编辑伪造。
+新建需 storyboard_version；编辑需 row_version。可编辑 title（≤255 字符，默认空）、shot_size、script、details、duration_ms（1000–3600000 整数毫秒且必须整秒，默认3000）、asset_ids 和 image_settings。`details` 完整替换，仅含 `camera_angle/camera_movement/dialogue_note/sound` 字符串，每项最多 4000 字符；对白设想不改变已审核的原生对白。shot_size 可空，非空值固定为 `full_shot/medium_shot/close_up/extreme_close_up/wide_shot/two_shot`。名称、景别和资料纳入生成上下文及内容 hash。素材关联为完整集合替换；image_settings 若提供必须包含全部字段：`resolution=1K|2K|4K`、`aspect=null|16:9|9:16|1:1|4:3|3:4`、`layout=single|four|five|nine`。source_excerpt 为生成来源，不通过普通编辑伪造。
 
-每次受理镜头编辑均推进行版本，包括内容未变化的保存；仅有效修改推进集合版本，无变化保存保留内容 hash。活动分镜最多500个。删除同时核验行版本和集合版本，冲突分别返回 409 `shot_version_conflict/storyboard_version_conflict`；删除后提升两个版本并解绑素材，将剩余活动镜头压紧为连续序号，序号变化的镜头递增 `row_version`，集合版本只提升一次。序号不进入图片或视频内容 hash，已有采用媒体保持有效。删除保留历史媒体与已入轨剪辑，成片按既有规则显示来源已归档，需要明确处理同步变化；不会自动移除剪辑或取消已发出的生成任务，也不再允许编辑、生成或采用到已删除镜头。重复删除返回 404。
+每次受理镜头编辑均推进行版本，包括内容未变化的保存；仅有效修改推进集合版本，无变化保存保留内容 hash。每集活动分镜最多500个；集号只在创建时指定，镜头编辑不跨集移动。排序、上下移动和删除压紧均只作用于镜头所属集；集合版本仍是作品级共享。助手的同一 `reorder_shots` 动作只能包含同集镜头，混集返回 422 `assistant_cross_episode_reorder`；删除和撤销按镜头实际所属集处理。删除同时核验行版本和集合版本，冲突分别返回 409 `shot_version_conflict/storyboard_version_conflict`；删除后提升两个版本并解绑素材，将剩余活动镜头压紧为连续序号，序号变化的镜头递增 `row_version`，集合版本只提升一次。序号不进入图片或视频内容 hash，已有采用媒体保持有效。删除保留历史媒体与已入轨剪辑，成片按既有规则显示来源已归档，需要明确处理同步变化；不会自动移除剪辑或取消已发出的生成任务，也不再允许编辑、生成或采用到已删除镜头。重复删除返回 404。
 
 分镜候选采用请求：
 
@@ -286,7 +286,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 {"mode":"append","content_version":"4","storyboard_version":"1","confirm_replace":false}
 ```
 
-replace需confirm_replace=true；旧镜头归档，新镜头整批创建。来源剧本仍需当前且确认，内容与生成快照一致。重复同模式采用返回原shot_ids及already_applied=true，不重复写入；换模式冲突。
+replace需confirm_replace=true；只归档任务冻结的 episode_number 内旧镜头，新镜头整批写入同集，append 同样只追加到任务所属集。服务端剧本来源需符合任务保存的来源策略且内容 hash 一致；本机正文来源使用冻结快照，不比对服务端整篇正文。生成记录列表支持 episode_number 查询过滤，历史未带集号的任务归第 1 集。重复同模式采用返回原shot_ids及already_applied=true，不重复写入；换模式冲突。
 
 已保存分镜生图使用 `/ai/generations/image`：
 
@@ -344,7 +344,7 @@ replace需confirm_replace=true；旧镜头归档，新镜头整批创建。来�
 
 ## 分镜视频生成
 
-旧库还需执行 [分镜视频迁移](../database/migrations/2026-09-28-shot-video/README.md)。分镜 PATCH 新增 `video_prompt`（最多 16000 字符，空表示使用默认内容）、`video_settings:{resolution}`（480p/720p/1080p）。GET 返回 `video_default_prompt`、`video_system_prompt`、`video_context_hash` 及 `video`（播放 URL、时长、清晰度和 is_stale）。已保存图片与视频的兼容字段 `is_stale` 固定为 false，后续修改参数不会使作品失效；图片组的来源变化通过 `notice` 表达。历史 `first_frame_media_id` 字段保留；全能参考任务不填该字段，参考信息保存在生成记录中。
+旧库还需执行 [分镜视频迁移](../database/migrations/2026-09-28-shot-video/README.md)。分镜视频文本统一编辑 `script`；新任务忽略旧 `video_prompt` 与私人视频 `input_text`，正文只进入提示词一次。`video_settings:{resolution}` 支持480p/720p/1080p。GET 保留 `video_default_prompt`、`video_system_prompt`、`video_context_hash` 及 `video`（播放 URL、时长、清晰度和 is_stale）。图片按保存的生成 context_hash 与当前上下文比较；无生成 hash 的手动图片不标过期。视频优先比对真实生成快照与当前正文、参考、设置；来源变化时 is_stale=true，历史快照和媒体保留。历史 `first_frame_media_id` 字段保留；全能参考任务不填该字段，参考信息保存在生成记录中。
 
 `POST /ai/generations/video` 支持以下业务来源，保留通用 `input` 请求；业务来源与客户端 `input` 互斥：
 
@@ -363,7 +363,7 @@ ID、版本及 hash 必须替换为实际读取值。`reference_media_id` 可省
 
 模型能力返回可选 `video_input:{first_frame,reference_images,duration_seconds,resolutions}`。有图片参考时需要模型支持参考图片；无参考使用文本路径。通用视频仍保留原首尾帧输入，另支持 reference_media_ids（最多 9 张），两种方式不可混用。数组为 NULL 表示尚无该模型的完整本地约束，不等于已验证全部参数；整数秒等协议规则仍由服务端校验。
 
-视频设置另支持 `video_settings.duration_ms`：可空整数毫秒，1000–3600000 且必须整秒，实际生成范围由模型约束。缺省或 NULL 沿用分镜脚本时长；设置后独立保存，不修改 `shot.duration_ms` 或图片上下文。生成参数与提示词均使用有效视频时长，当前 ModelHub Mini 可设 4–15 秒。
+视频时长统一读取 `shot.duration_ms`，生成参数与提示词使用同一时长。旧共享／私人 `video_settings.duration_ms` 可以保留在历史存储和快照中，新任务忽略该字段。实际生成仍校验模型能力，当前 ModelHub Mini 支持 4–15 秒；超出模型范围的镜头须先调整镜头时长或选择支持的模型。
 
 标准 `source.scene=shot_video` 任务成功归档后自动写入镜头视频槽，替换原视频并保留历史；晚到的旧任务不覆盖更新的结果。成片继续读取当前视频；已有成片草稿仍须显式同步来源。原生音轨必须通过技术检查才能写入。
 

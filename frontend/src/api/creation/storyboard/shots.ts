@@ -11,7 +11,7 @@ import type {
   StoryboardResultPage,
 } from '@host/types/creation/storyboard/shots';
 import type { Page } from '@host/types/generations/api';
-export function storyboardApi(projectId: string): StoryboardApi {
+export function storyboardApi(projectId: string, episodeNumber = 1): StoryboardApi {
   const root = `/projects/${encodeURIComponent(projectId)}`;
   return {
     async scripts(signal?: AbortSignal, offset = 0) {
@@ -28,7 +28,7 @@ export function storyboardApi(projectId: string): StoryboardApi {
     async shots(signal?: AbortSignal, includeArchived = false, offset = 0, limit = 20) {
       return (
         await http.get<StoryboardPage>(`${root}/shots`, {
-          params: { offset, limit, include_archived: includeArchived },
+          params: { offset, limit, include_archived: includeArchived, episode_number: episodeNumber },
           signal,
         })
       ).data;
@@ -42,6 +42,7 @@ export function storyboardApi(projectId: string): StoryboardApi {
           `${root}/shots`,
           {
             storyboard_version: storyboardVersion,
+            episode_number: episodeNumber,
             script: '',
             asset_ids: [],
             image_settings: {
@@ -90,6 +91,7 @@ export function storyboardApi(projectId: string): StoryboardApi {
       return (
         await http.put<{ storyboard_version: string; ordered_ids: string[] }>(`${root}/shots/order`, {
           storyboard_version: storyboardVersion,
+          episode_number: episodeNumber,
           shot_ids: shotIds,
         })
       ).data;

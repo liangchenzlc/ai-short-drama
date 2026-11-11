@@ -1,0 +1,219 @@
+.assetView:has(.assetResultBody) {
+  container: assetResult / inline-size;
+
+  .assetViewHeader { min-height: 52px; padding-inline: 24px; }
+  .assetDraftName { flex: 0 1 240px; width: 240px; font-size: 14px; }
+  .assetDraftKind { flex: 0 0 108px; width: 108px; }
+  .standard-asset-object-actions > .assetHistoryButton {
+    width: auto;
+    padding-inline: 10px;
+    color: var(--sub);
+    font-size: 12px;
+  }
+}
+
+.assetResultBody {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  transition: grid-template-columns 180ms var(--ease-out);
+
+  &:has(.assetInfoPanel.isCollapsed) { grid-template-columns: minmax(0, 1fr) 48px; }
+
+  .assetResultMain {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 24px 28px;
+    background: var(--canvas);
+  }
+
+  .productionAssetPreview,
+  .productionAssetSettings { align-self: center; width: 100%; max-width: 960px; }
+
+  .productionAssetPreview {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .standard-image-group.is-asset-creation {
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+
+    .image-subject-grid { flex: 1 1 0; min-height: 0; height: auto; aspect-ratio: auto; }
+    .image-subject { min-height: 0; height: 100%; border: 0; background: transparent; }
+
+    .image-subject-empty .image-subject-state {
+      gap: 14px;
+      color: var(--sub);
+      > svg { margin-bottom: 2px; color: var(--placeholder); }
+      .ant-btn { margin-top: 2px; color: var(--ink); font-size: 12px; }
+    }
+  }
+
+  .assetImageProgress {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 16px;
+    color: var(--sub);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    > span { flex-shrink: 0; }
+  }
+
+  .imageGalleryControls { flex: 0 0 auto; padding-top: 4px; }
+  .imageGalleryThumbs > button { flex-basis: 48px; width: 48px; height: 48px; }
+
+  .assetImageLoading {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    .ant-skeleton,
+    .ant-skeleton-image { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; }
+    > span { z-index: 1; }
+  }
+}
+
+.assetResultBody .assetResultMain .productionAssetSettings {
+  flex: 0 0 auto;
+  max-height: 60%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: 0;
+  background: transparent;
+
+  .generation-inputs,
+  .generation-composer { flex: 0 0 auto; min-height: 0; margin: 0; }
+
+  .generation-composer {
+    padding: 16px 18px;
+    border: 1px solid var(--border-control);
+    border-radius: 14px;
+    background: var(--surface);
+    transition: border-color 160ms;
+    &:focus-within { border-color: var(--accent); }
+  }
+
+  .assetGenerationHeading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 32px;
+    margin-bottom: 10px;
+    [role='status'] { flex-shrink: 0; margin-left: auto; color: var(--sub); font-size: 12px; }
+    > .ant-btn { flex-shrink: 0; color: var(--ink); }
+  }
+
+  .assetComposerReferences {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 55%;
+    margin: 0 auto 0 0;
+    padding: 0;
+    .standard-reference-strip { align-items: center; gap: 8px; min-width: 0; padding: 3px; }
+    .assetReferenceTrigger {
+      order: -1;
+      flex: 0 0 auto;
+      height: 28px;
+      padding: 0 8px;
+      border: 0;
+      color: var(--sub);
+      font-size: 12px;
+      small { color: var(--sub); font-variant-numeric: tabular-nums; }
+    }
+    figure { flex: 0 0 36px; width: 36px; height: 36px; }
+    figure > button:not(.standard-reference-remove),
+    figure img { width: 36px; height: 36px; }
+    .standard-reference-remove { top: -3px; right: -3px; width: 18px; height: 18px; min-width: 18px; }
+  }
+
+  .asset-prompt-input { flex: 0 0 auto; min-height: 100px; }
+  .asset-prompt-editor { min-height: 100px; max-height: 180px; padding: 0; font-size: 14px; line-height: 1.8; }
+
+  .generation-composer-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 0 0;
+    border: 0;
+  }
+  .generation-composer-model { flex: 0 1 200px; width: 200px; max-width: 200px; }
+  .generation-composer-parameters { display: flex; align-items: center; gap: 8px; }
+  .generation-composer-send-anchor { flex: 0 0 auto; width: auto; height: 36px; margin-left: auto; }
+  .generation-composer-send {
+    flex: 0 0 auto;
+    width: auto;
+    height: 36px;
+    min-width: 88px;
+    margin: 0;
+    padding-inline: 16px;
+    border-radius: var(--radius-control);
+    font-size: 13px;
+  }
+  .standard-image-count { width: 76px; }
+
+}
+
+.assetInfoPanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--hair);
+  background: var(--navigation);
+  .assetInfoHeader {
+    display: flex;
+    flex: 0 0 52px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px 8px 24px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .assetInfoHeader h3 { margin: 0; color: var(--sub); font-size: 12px; font-weight: 400; }
+  .assetInfoHeader .ant-btn { flex-shrink: 0; color: var(--sub); }
+  .assetInfoContent { display: flex; flex: 1; min-height: 0; }
+  .assetInfoContent[hidden] { display: none; }
+  .assetInfoEmpty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    color: var(--sub);
+    font-size: 13px;
+    > svg { color: var(--placeholder); }
+  }
+  &.isCollapsed .assetInfoHeader { justify-content: center; padding-inline: 6px; border: 0; }
+}
+
+@container assetResult (width < 1060px) {
+  .assetResultBody { grid-template-columns: minmax(0, 1fr) 48px; }
+  .assetInfoPanel:not(.isCollapsed) {
+    position: absolute;
+    z-index: 3;
+    inset: 0 0 0 auto;
+    width: 340px;
+    box-shadow: -16px 0 36px rgb(0 0 0 / 24%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assetResultBody { transition: none; }
+}

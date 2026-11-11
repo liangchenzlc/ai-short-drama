@@ -20,6 +20,8 @@ import {
 } from '@host/features/creation/workspace/navigation/assistant-navigation';
 import { creationStages } from '@host/features/creation/workspace/navigation/StageNav';
 import { TopStepNav } from '@host/features/creation/workspace/navigation/TopStepNav';
+import { EpisodePicker } from '@host/features/creation/workspace/navigation/episodePicker';
+import { readWritingDemo } from '@host/features/creation/writing/workbench/useWritingDemo';
 import { useProjectWriting } from '@host/features/creation/writing/sessions/useProjectWriting';
 import { hasUnsettledWriting } from '@host/features/creation/writing/sessions/writing-navigation';
 import { useAuth } from '@host/features/identity/session/AuthSession';
@@ -35,7 +37,7 @@ import type { CreationPreferences, CreationStage as StageId } from '@host/types/
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { RemoteProject } from '@host/types/projects/management';
 import type { ProjectSession } from '@host/types/projects/model';
-import { Button, Skeleton, Spin } from 'antd';
+import { Button, Spin } from 'antd';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import '../../features/assistant/runtime/agents.css';
@@ -136,6 +138,32 @@ function CreationPageBody({
   );
   const parameters = assistantView(location.search);
   const step = stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
+  const writingDemo = readWritingDemo(session.projectId, auth.user?.id);
+  const series = writingDemo.settings.series;
+  const episode = Math.min(1000, Math.max(1, Math.floor(Number(parameters.get('episode') ?? '1') || 1)));
+  const resolveEpisode = useCallback(async (number: number) => {
+    if (!(await getStoryboardBarrier().flush())) return;
+    updateParameters((previous) => {
+      previous.set('episode', String(number));
+      const selected = writingDemo.episodes[number - 1];
+      if (selected) previous.set('demoEpisode', selected.id);
+      else previous.delete('demoEpisode');
+      return previous;
+    });
+  }, [updateParameters, getStoryboardBarrier, writingDemo.episodes]);
+  const setEpisode = useCallback(
+    async (next: number) => {
+      if (!(await getStoryboardBarrier().flush())) return;
+      updateParameters((previous) => {
+        previous.set('episode', String(next));
+        const selected = writingDemo.episodes[next - 1];
+        if (selected) previous.set('demoEpisode', selected.id);
+        previous.delete('shot');
+        return previous;
+      });
+    },
+    [updateParameters, writingDemo.episodes],
+  );
   const [visitedStages, setVisitedStages] = useState(() => new Set([step]));
   useEffect(() => {
     setVisitedStages((previous) => (previous.has(step) ? previous : new Set([...previous, step])));
@@ -188,9 +216,21 @@ function CreationPageBody({
   const readOnly = false;
   const writingReadOnly =
     readOnly || !writing.loaded || writing.status === 'loading' || !!writing.recoverable || !!writing.recoveryBlocked;
-  function goToStep(next: StageId) {
-    navigate(withCreationView(projectPath(session.projectId, next), assistantView(window.location.search).toString()));
+  async function goToStep(next: StageId) {
+    if (sourceBarrier.current?.hasUnsettled() && !(await sourceBarrier.current.flush())) return;
+    if (!(await getStoryboardBarrier().flush())) return;
+    const view = assistantView(window.location.search);
+    const demo = readWritingDemo(session.projectId, auth.user?.id);
+    if (step === 'source') {
+      const selected = demo.episodes.findIndex((item) => item.id === view.get('demoEpisode'));
+      if (selected >= 0) { view.set('episode', String(selected + 1)); view.delete('shot'); }
+    }
+    navigate(withCreationView(projectPath(session.projectId, next), view.toString()));
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  async function returnToProjects() {
+    if (sourceBarrier.current?.hasUnsettled() && !(await sourceBarrier.current.flush())) return;
+    navigate('/projects');
   }
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
@@ -350,7 +390,7 @@ function CreationPageBody({
             className="detail-back"
             aria-label="返回项目列表"
             icon={<Icon name="back" size={16} />}
-            onClick={() => navigate('/projects')}
+            onClick={() => void returnToProjects()}
           />
           <span className="creation-brand-mark" aria-hidden="true">
             <Icon name="film" size={22} />
@@ -361,12 +401,20 @@ function CreationPageBody({
             onUpdated={onProjectUpdated}
             registerBarrier={registerNameBarrier}
           />
-          <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
+          {step === 'source' && <span id="writingDemoHeader" />}
+          {series && step !== 'source' && (
+            <EpisodePicker
+              episodes={writingDemo.episodes}
+              current={episode}
+              onChange={setEpisode}
+            />
+          )}
+          {step !== 'source' && <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
             {readOnly ? '只读模式' : '创作模式'}
-          </span>
+          </span>}
         </div>
         <div className="creation-project-actions">
-          <StandardSaveStatus>
+          {step !== 'source' && <StandardSaveStatus>
             {(writing.message || writing.recoverable || writing.recoveryBlocked) && (
               <details className="standard-writing-review">
                 <summary>内容同步核对</summary>
@@ -432,7 +480,7 @@ function CreationPageBody({
             <Button type="link" size="small" onClick={exportReplacement}>
               下载替换前的本机副本
             </Button>
-          </StandardSaveStatus>
+          </StandardSaveStatus>}
           <Button
             className="creation-assistant-entry"
             aria-label="AI 创作助手"
@@ -459,6 +507,8 @@ function CreationPageBody({
           assistantOpen={assistantOpen}
           assistantPanel={
             assistantMounted ? (
+              <>
+              {step === 'source' && <div className="writingAssistantNotice">本机演示内容暂未接入助手</div>}
               <Suspense
                 fallback={
                   <div role="status" className="studio-empty">
@@ -477,7 +527,7 @@ function CreationPageBody({
                   projectId={session.projectId}
                   projectTitle={project.name}
                   accountId={auth.user?.id}
-                  readOnly={readOnly}
+                  readOnly={readOnly || step === 'source'}
                   onClose={closeAssistant}
                   selectedConversationId={conversationId}
                   onConversationChange={(id) =>
@@ -503,6 +553,7 @@ function CreationPageBody({
                   prepareContext={prepareAssistantContext}
                 />
               </Suspense>
+              </>
             ) : null
           }
         >
@@ -514,15 +565,6 @@ function CreationPageBody({
               noticeKey={`creation-operation:${session.projectId}`}
             />
           )}
-          {!writing.loaded && step === 'source' && (
-            <div className="studio-empty" role="status" aria-label="载入剧本">
-              {writing.status === 'loading' ? (
-                <Skeleton active title={false} paragraph={{ rows: 6 }} style={{ maxWidth: 728 }} />
-              ) : (
-                '内容未载入，请从保存状态重试后编辑。'
-              )}
-            </div>
-          )}
           <Suspense
             fallback={
               <div className="studio-empty" role="status">
@@ -530,7 +572,7 @@ function CreationPageBody({
               </div>
             }
           >
-            {writing.loaded && (step === 'source' || visitedStages.has('source')) && (
+            {(step === 'source' || visitedStages.has('source')) && (
               <section
                 hidden={step !== 'source'}
                 id="creation-stage-source"
@@ -539,12 +581,7 @@ function CreationPageBody({
                 aria-label="剧本创作"
               >
                 <SourceStage
-                  value={value}
-                  writing={writing}
-                  readOnly={writingReadOnly}
-                  onChange={update}
                   projectId={session.projectId}
-                  writingSession={writing.session}
                   accountId={auth.user?.id}
                   registerBarrier={(barrier) => {
                     sourceBarrier.current = barrier;
@@ -583,11 +620,15 @@ function CreationPageBody({
                 aria-label="分镜制作"
               >
                 <StoryboardStage
+                  key={`${session.projectId}:${episode}`}
                   refreshToken={assistantRevision}
                   value={workflow}
                   readOnly={writingReadOnly}
                   onChange={update}
                   projectId={session.projectId}
+                  episodeNumber={episode}
+                  onResolveEpisode={resolveEpisode}
+                  currentScript={writingDemo.episodes[episode - 1]?.script ?? ''}
                   contentVersion={writing.contentVersion}
                   scriptId={writing.scriptId}
                   confirmed={writing.confirmed}

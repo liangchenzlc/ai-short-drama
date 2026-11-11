@@ -8,7 +8,7 @@ import type { ScriptSelection } from '@host/types/creation/writing/rewrite/writi
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { WritingSnapshot } from '@host/types/creation/writing/sessions/writing-session';
 import { Button } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import './script-desk.css';
 export function ScriptWorkspace({
   projectId,
@@ -19,6 +19,9 @@ export function ScriptWorkspace({
   registerBarrier,
   model,
   onModel,
+  views,
+  panel,
+  showScript,
 }: {
   projectId: string;
   accountId?: string;
@@ -28,25 +31,18 @@ export function ScriptWorkspace({
   registerBarrier?: (barrier: NavigationBarrier | null) => void;
   model: string;
   onModel: (model: string) => void;
+  views?: ReactNode;
+  panel?: ReactNode;
+  showScript?: boolean;
 }) {
-  const barriers = useRef<{
-    generation: NavigationBarrier | null;
-    settings: NavigationBarrier | null;
-  }>({ generation: null, settings: null });
+  const generationBarrier = useRef<NavigationBarrier | null>(null);
   const registerGeneration = useCallback((barrier: NavigationBarrier | null) => {
-    barriers.current.generation = barrier;
-  }, []);
-  const registerSettings = useCallback((barrier: NavigationBarrier | null) => {
-    barriers.current.settings = barrier;
+    generationBarrier.current = barrier;
   }, []);
   useEffect(() => {
     registerBarrier?.({
-      hasUnsettled: () => Object.values(barriers.current).some((barrier) => barrier?.hasUnsettled()),
-      flush: async () => {
-        for (const barrier of Object.values(barriers.current))
-          if (barrier?.hasUnsettled() && !(await barrier.flush())) return false;
-        return true;
-      },
+      hasUnsettled: () => !!generationBarrier.current?.hasUnsettled(),
+      flush: async () => (await generationBarrier.current?.flush()) ?? true,
     });
     return () => registerBarrier?.(null);
   }, [registerBarrier]);
@@ -102,7 +98,6 @@ export function ScriptWorkspace({
   return (
     <>
       <ScriptDesk
-        projectId={projectId}
         writing={writing}
         session={session}
         readOnly={readOnly}
@@ -114,7 +109,9 @@ export function ScriptWorkspace({
         onStop={(task) => void generation.stop(task)}
         stopping={generation.stopping}
         feedback={feedback}
-        registerSettings={registerSettings}
+        views={views}
+        panel={panel}
+        showScript={showScript}
       />
       {selection && open && (
         <ScriptRewriteDialog

@@ -7,7 +7,7 @@ import { ImagePreview } from '@host/shared/ui/ImagePreview';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ImageGroupItem, ImageMedia, ImageTool } from '@host/types/media/image-groups';
 import type { ImageGroupPreviewProps } from '@host/types/media/image-groups/ImageGroupPreview';
-import { Button, Dropdown, Spin } from 'antd';
+import { Button, Dropdown, Progress, Skeleton, Spin } from 'antd';
 import { Check, Expand, Image as ImageIcon, MoreHorizontal, Pencil, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import '../image-tools/image-tools.css';
@@ -28,6 +28,7 @@ export function ImageGroupPreview({
   emptyAction,
   emptyCount = 1,
   historical = false,
+  hideRefresh = false,
   primaryStale = false,
   currentImage,
   presentation,
@@ -282,6 +283,7 @@ export function ImageGroupPreview({
                 label={label}
                 primary={isCurrentPrimary(item)}
                 onRetry={assetCreation ? onRefresh : undefined}
+                skeleton={assetCreation}
               >
                 <div className="image-subject-toolbar" role="toolbar" aria-label={`第 ${item.output_index} 张图片工具`}>
                   <Button
@@ -358,7 +360,11 @@ export function ImageGroupPreview({
                     <span>{index + 1}</span>
                   </div>
                 )}
-                {loading ? (
+                {loading && assetCreation ? (
+                  <div className="image-subject-state assetImageLoading" role="status" aria-label="正在读取图片">
+                    <Skeleton.Node active />
+                  </div>
+                ) : loading ? (
                   <div className="image-subject-state" role="status">
                     <Spin />
                     <span>正在读取图片…</span>
@@ -366,7 +372,7 @@ export function ImageGroupPreview({
                 ) : (
                   <div className="image-subject-state">
                     {assetCreation ? (
-                      <span>还没有生成图片</span>
+                      <><ImageIcon size={30} strokeWidth={1.25} /><span>暂无图片</span>{emptyAction}</>
                     ) : (
                       <>
                         <ImageIcon size={28} />
@@ -382,6 +388,11 @@ export function ImageGroupPreview({
               </div>
             ))}
       </div>
+      {assetCreation && group && <div className="assetImageProgress" role="status">
+        <span>{group.items.filter((item) => item.status === 'ready').length} / {group.expected_count} 张</span>
+        {group.status === 'generating' && <Progress percent={Math.round(group.items.filter((item) => item.status === 'ready').length / group.expected_count * 100)}
+          showInfo={false} size="small" strokeColor="var(--accent)" trailColor="var(--hair)" />}
+      </div>}
       {assetCreation && group && (group.items.length > 1 || separatePrimary ||
         !!selectedItem?.media_id && (primaryStale || !isCurrentPrimary(selectedItem))) && (
         <div className="imageGalleryControls">
@@ -428,14 +439,14 @@ export function ImageGroupPreview({
                   ? ' · 未完成'
                   : ''}
           </span>
-          <Button
+          {!hideRefresh && <Button
             type="text"
             size="small"
             aria-label="刷新图片组"
             title="刷新图片组"
             icon={<RefreshCw size={13} />}
             onClick={onRefresh}
-          />
+          />}
         </div>
       )}
       {message && <StudioFeedback type={message.type} title={`${label} · 图片操作`} message={message.text} />}
@@ -513,12 +524,14 @@ function ImageSubject({
   label,
   primary,
   onRetry,
+  skeleton = false,
   children,
 }: {
   item: ImageGroupItem;
   label: string;
   primary: boolean;
   onRetry?: () => void;
+  skeleton?: boolean;
   children: React.ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
@@ -549,10 +562,10 @@ function ImageSubject({
           {children}
         </>
       ) : (
-        <div className="image-subject-state">
+        <div className={'image-subject-state' + (skeleton && item.status === 'generating' ? ' assetImageLoading' : '')}>
           {item.status === 'generating' ? (
             <>
-              <Spin />
+              {skeleton ? <Skeleton.Node active /> : <Spin />}
               <span>第 {item.output_index} 张生成中…</span>
             </>
           ) : (

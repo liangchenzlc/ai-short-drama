@@ -121,7 +121,7 @@ class PreflightOperations(GenerationBatchServiceBase):
                 "default_video_references": [
                     {"type": "asset", "asset_id": str(asset.id)}
                     for asset in assets
-                    if asset.kind in {"character", "scene"} and asset.media_id
+                    if asset.kind in {"character", "scene", "prop"} and asset.media_id
                 ],
             }
         settings = shot.image_settings or {

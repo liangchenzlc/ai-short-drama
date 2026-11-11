@@ -17,10 +17,10 @@ import { isPendingShotGeneration } from '@host/features/creation/storyboard/edit
 import { ShotGenerationSettings } from '@host/features/creation/storyboard/editor/ShotGenerationSettings';
 import { useShotImageGeneration } from '@host/features/creation/storyboard/images/useShotImageGeneration';
 import { shotVideoRequest, videoBlockReason } from '@host/features/creation/storyboard/videos/shot-video-workflow';
-import { taskLabel } from '@host/features/generations/presentation/presentation';
+import { ShotGenerationProgress } from '@host/features/creation/storyboard/editor/shotGenerationProgress';
+import { ShotMediaHistory } from '@host/features/creation/storyboard/history/shotMediaHistory';
 import { TaskDetail } from '@host/features/generations/tasks/TaskDetail';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
-import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback as Alert, feedbackType } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AiModelCapabilitiesDto } from '@host/types/ai-config/api';
@@ -31,21 +31,23 @@ import type { PreparedShot } from '@host/types/creation/storyboard/images/shot-i
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { MediaAsset } from '@host/types/generations/api';
-import { Button, Alert as InlineAlert, InputNumber, Popover, Spin } from 'antd';
-import { Plus, SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Button, InputNumber, Popover, Spin } from 'antd';
+import { Film, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 function ShotVideoParameters({
   settings,
   durationMs,
   disabled,
   capabilities,
   onChange,
+  onDurationChange,
 }: {
   settings: NonNullable<CreationDraftValue['video_settings']>;
   durationMs: number;
   disabled: boolean;
   capabilities: AiModelCapabilitiesDto | null;
   onChange: (value: Partial<CreationDraftValue>) => void;
+  onDurationChange: (durationMs: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const popupId = useId();
@@ -59,7 +61,7 @@ function ShotVideoParameters({
     onChange({ video_settings: { ...settings, ...patch } });
   const supports = (key: string) => !capabilities?.known || capabilities.parameters.includes(key);
   const durations = capabilities?.video_input?.duration_seconds;
-  const seconds = (settings.duration_ms ?? durationMs) / 1000;
+  const seconds = durationMs / 1000;
   useEffect(() => {
     if (!open) return;
     const focus = requestAnimationFrame(() =>
@@ -171,7 +173,7 @@ function ShotVideoParameters({
                       aria-label={`视频时长 ${value}秒`}
                       aria-pressed={seconds === value}
                       disabled={disabled || !durations.includes(value)}
-                      onClick={() => set({ duration_ms: value * 1000 })}
+                      onClick={() => onDurationChange(value * 1000)}
                     >
                       {value}秒
                     </button>
@@ -189,7 +191,7 @@ function ShotVideoParameters({
                 value={seconds}
                 disabled={disabled}
                 onChange={(value) => {
-                  if (value !== null) set({ duration_ms: value * 1000 });
+                  if (value !== null) onDurationChange(value * 1000);
                 }}
               />
             )}
@@ -224,36 +226,35 @@ export function ShotVideoCandidates({
   disabled,
   model,
   onModelChange,
+  onTextChange,
+  onDurationChange,
   prepareShot,
   onChanged,
   projectId,
   registerBarrier,
-  information,
-  settingsOpen = true,
   active,
-  onCloseSettings,
   historyOpen,
   onHistoryOpenChange,
   assets,
+  assetsReady,
   referenceRequest,
   handledReference,
 }: {
   projectId: string;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
-  information?: ReactNode;
-  settingsOpen?: boolean;
   active: boolean;
-  onCloseSettings: () => void;
-  onOpenSettings: () => void;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
   assets: LibraryAssetRead[];
+  assetsReady: boolean;
   referenceRequest: { shotId: string; reference: DraftVideoReference; sequence: number } | null;
   handledReference: RefObject<number>;
   shot: ShotRead;
   disabled: boolean;
   model: string;
   onModelChange: (id: string) => void;
+  onTextChange: (script: string) => void;
+  onDurationChange: (durationMs: number) => void;
   prepareShot: () => Promise<PreparedShot | null>;
   onChanged: () => void;
 }) {
@@ -266,22 +267,24 @@ export function ShotVideoCandidates({
     registerBarrier,
     initialValue: {
       model_config_id: model || null,
-      input_text: shot.video_prompt || '',
+      input_text: '',
       video_settings: {
         aspect: null,
         resolution: shot.video_settings.resolution,
-        duration_ms: shot.video_settings.duration_ms ?? shot.duration_ms,
       },
     },
   });
-  const selectedSettings = draft.value.video_settings ?? {
-    aspect: null,
-    resolution: shot.video_settings.resolution,
-    duration_ms: shot.video_settings.duration_ms ?? shot.duration_ms,
+  const selectedSettings = {
+    aspect: draft.value.video_settings?.aspect ?? null,
+    resolution: draft.value.video_settings?.resolution ?? shot.video_settings.resolution,
   };
   const defaults: DraftVideoReference[] = assets
-    .filter((asset) => shot.asset_ids.includes(asset.id) && ['character', 'scene'].includes(asset.kind) && asset.media_id)
+    .filter((asset) => shot.asset_ids.includes(asset.id) && asset.media_id)
     .map((asset) => ({ type: 'asset', asset_id: asset.id }));
+  useEffect(() => {
+    if (draft.loaded && assetsReady && draft.value.video_references === undefined && !disabled)
+      draft.edit({ video_references: defaults });
+  }, [draft.loaded, assetsReady, draft.value.video_references, draft.session, disabled, JSON.stringify(defaults)]);
   const references = draft.value.video_references ?? draft.saved?.video_references ?? defaults;
   const selectedAssets = references.filter((item): item is Extract<DraftVideoReference, { type: 'asset' }> => item.type === 'asset');
   const shotReference = references.find((item): item is Extract<DraftVideoReference, { type: 'shot_image' }> => item.type === 'shot_image');
@@ -327,6 +330,11 @@ export function ShotVideoCandidates({
     enabled: true,
     kind: 'video',
   });
+  const activeTask = history.tasks.find((task) => task.status === 'queued' || task.status === 'running');
+  const running = !!activeTask;
+  const progressTask = activeTask ?? history.tasks[0];
+  const [taskBusy, setTaskBusy] = useState(false);
+  const inputDisabled = disabled || busy || taskBusy || running || !draft.loaded || !assetsReady;
   const refreshedResults = useRef('');
   useEffect(() => {
     if (history.loading) return;
@@ -405,7 +413,6 @@ export function ShotVideoCandidates({
       ...shot.video_settings,
       resolution:
         (selectedSettings.resolution as ShotRead['video_settings']['resolution']) ?? shot.video_settings.resolution,
-      duration_ms: selectedSettings.duration_ms,
     },
   };
   const reason =
@@ -423,25 +430,8 @@ export function ShotVideoCandidates({
       : disabled
         ? '镜头存在未解决的编辑或保存状态，请先核对。'
         : reason;
-  const blockerActions = uncertain ? (
-    <Button size="small" loading={busy} onClick={() => void resolveUnknown()}>
-      核对原视频请求
-    </Button>
-  ) : capError ? (
-    <Button size="small" onClick={() => setRevision((value) => value + 1)}>
-      重试读取能力
-    </Button>
-  ) : draft.status === 'error' ? (
-    <Button size="small" onClick={() => void draft.retry()}>
-      重试保存设置
-    </Button>
-  ) : draft.status === 'conflict' ? (
-    <Button size="small" onClick={() => void draft.reload()}>
-      核对服务端设置
-    </Button>
-  ) : undefined;
   async function generate() {
-    if (mutation.current || disabled || reason || uncertain || recoveryBlocked || !modelId) return;
+    if (mutation.current || running || disabled || reason || uncertain || recoveryBlocked || !modelId) return;
     mutation.current = true;
     setBusy(true);
     setMessage('');
@@ -488,7 +478,7 @@ export function ShotVideoCandidates({
           ...savedDraft.video_settings,
           aspect: savedDraft.video_settings?.aspect ?? undefined,
           resolution: savedDraft.video_settings?.resolution ?? undefined,
-          duration_ms: savedDraft.video_settings?.duration_ms ?? request.parameters.duration_ms,
+          duration_ms: prepared.shot.duration_ms,
         },
       };
       const key = await requestAttempt(scope, body, attemptStorage());
@@ -497,13 +487,13 @@ export function ShotVideoCandidates({
       saveRecovery(attemptScope, pending);
       setUncertain(pending);
       submitted = true;
-      const task = await generations.generateVideo(body, key);
+      await generations.generateVideo(body, key);
       clearRecovery(attemptScope);
       if (!alive.current || currentScope.current !== attemptScope) return;
       clearAttempt(scope, attemptStorage());
       setUncertain(null);
-      setMessage(`视频任务 ${task.generation_id} 已提交。`);
-      void history.refresh();
+      setMessage('视频已开始生成。');
+      await history.refresh();
     } catch (cause) {
       const rejected = cause instanceof ApiError && !!cause.status && cause.status < 500 && cause.status !== 408;
       if (submitted && rejected) clearRecovery(attemptScope);
@@ -533,7 +523,7 @@ export function ShotVideoCandidates({
       clearAttempt(scope, attemptStorage());
       setUncertain(null);
       setMessage(`已找到原视频任务 ${receipt.generation_id}。`);
-      void history.refresh();
+      await history.refresh();
     } catch (cause) {
       if (alive.current && currentScope.current === attemptScope)
         setMessage(`原视频请求核对失败：${errorMessage(cause)}`);
@@ -563,15 +553,15 @@ export function ShotVideoCandidates({
       } catch (cause) {
         if (!(cause instanceof ApiError) || cause.code !== 'shot_video_source_changed') throw cause;
         if (!(await confirmAction('此视频基于此前的分镜内容或参考生成。确认将它设为当前视频？', {
-          title: '视频来源已变化', confirmText: '确认采用',
+          title: '视频来源已变化', confirmText: '设为当前',
         }))) return;
         if (!alive.current || !prepared.isCurrent()) return;
         await mediaLibrary.apply(asset.asset_id, { ...body, acknowledge_stale_source: true });
       }
       if (!alive.current || !prepared.isCurrent()) return;
-      setMessage('已采用视频。');
+      setMessage('已设为当前视频。');
       onChanged();
-      void history.refresh();
+      await history.refresh();
     } catch (cause) {
       if (alive.current) setMessage(errorMessage(cause));
     } finally {
@@ -582,247 +572,82 @@ export function ShotVideoCandidates({
   }
 
   return (
-    <section className={`shot-video-workspace standard-shot-media${settingsOpen ? '' : ' is-settings-collapsed'}`}>
+    <section className="shot-video-workspace standard-shot-media">
       <div className="standard-object-preview" aria-label="分镜视频预览">
+        {shot.video?.is_stale && <span className="shotStale">内容已更新</span>}
         {shot.video?.url && !previewFailed ? (
-          <video
-            className="creation-video-preview"
-            src={shot.video.url}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label="当前分镜视频"
-            onError={() => setPreviewFailed(true)}
-          />
-        ) : (
-          <div className="creation-video-preview creation-preview-state">
-            {previewFailed || shot.video ? (
-              <>
-                <strong>{previewFailed ? '视频预览加载失败' : '视频预览暂不可用'}</strong>
-                <Button
-                  onClick={() => {
-                    setPreviewFailed(false);
-                    onChanged();
-                  }}
-                >
-                  刷新视频预览
-                </Button>
-              </>
-            ) : history.loading ? (
-              <div role="status">
-                <Spin />
-                <span>正在读取视频…</span>
-              </div>
-            ) : history.error ? (
-              <InlineAlert
-                type="error"
-                message={history.error}
-                action={<Button onClick={() => void history.refresh()}>重新读取视频</Button>}
-              />
-            ) : (
-              <span>还没有生成视频</span>
-            )}
-          </div>
-        )}
+          <video className="creation-video-preview" src={shot.video.url} controls playsInline preload="metadata"
+            aria-label="当前分镜视频" onError={() => setPreviewFailed(true)} />
+        ) : <div className="creation-video-preview creation-preview-state">
+          {previewFailed || shot.video ? <><strong>视频暂时无法播放</strong><Button onClick={() => { setPreviewFailed(false); onChanged(); }}>重新加载</Button></> :
+            history.loading ? <Spin /> : <><Film size={36} strokeWidth={1.2} /><span>{running ? '视频正在生成' : '生成这个镜头的视频'}</span>
+              {history.error && <Button onClick={() => void history.refresh()}>重新读取</Button>}</>}
+        </div>}
       </div>
-      <ShotGenerationSettings
-        id="storyboard-video-settings"
-        open={settingsOpen}
-        active={active}
-        onClose={onCloseSettings}
-      >
-        {information}
-        <div className="shotVideoReferences"><span>视频参考</span>
+      <ShotGenerationSettings id="storyboard-video-settings" active={active}>
+        <ShotGenerationProgress task={progressTask} onRefresh={history.refresh} onBusy={setTaskBusy} quiet={!active} />
+        <div className="shotVideoReferences" aria-label="视频参考图片">
+          {shotReference && <div className="shotReference isStoryboard">
+            {shot.image?.media_id === shotReference.media_id && shot.image.url && <img src={shot.image.url} alt="" />}
+            <span>分镜图</span><button type="button" aria-label="移除参考：分镜图" disabled={inputDisabled}
+              onClick={() => draft.edit({ video_references: references.filter((item) => item !== shotReference) })}><X size={12} /></button>
+          </div>}
           {selectedAssets.map((item) => {
             const asset = assets.find((value) => value.id === item.asset_id);
             return <div className="shotReference" key={item.asset_id}>
               {asset?.image?.url && <img src={asset.image.url} alt="" />}
               <span>{asset?.name ?? '素材'}{asset?.media_id ? '' : ' · 缺图'}</span>
-              <button type="button" aria-label={`移除参考：${asset?.name ?? '素材'}`} disabled={disabled || busy}
+              <button type="button" aria-label={`移除参考：${asset?.name ?? '素材'}`} disabled={inputDisabled}
                 onClick={() => draft.edit({ video_references: references.filter((value) => value !== item) })}><X size={12} /></button>
             </div>;
           })}
-          {shotReference && <div className="shotReference">
-            {shot.image?.media_id === shotReference.media_id && shot.image.url && <img src={shot.image.url} alt="" />}
-            <span>分镜图</span>
-            <button type="button" aria-label="移除参考：分镜图" disabled={disabled || busy}
-              onClick={() => draft.edit({ video_references: references.filter((item) => item !== shotReference) })}><X size={12} /></button>
-          </div>}
-          <Popover trigger="click" title="添加视频参考" content={<div className="shotReferenceMenu">
+          <Popover trigger="click" placement="topLeft" overlayClassName="standard-creation-popup" title="视频参考" content={<div className="shotReferenceMenu">
+            {shot.image && !shotReference && <button type="button" onClick={() => draft.edit({ video_references: [
+              { type: 'shot_image', media_id: shot.image!.media_id }, ...references,
+            ] })}>{shot.image.url && <img src={shot.image.url} alt="" />}分镜图</button>}
             {assets.filter((asset) => asset.media_id && !selectedAssets.some((item) => item.asset_id === asset.id))
               .map((asset) => <button type="button" key={asset.id} onClick={() => draft.edit({
                 video_references: [...references, { type: 'asset', asset_id: asset.id }],
               })}>{asset.image?.url && <img src={asset.image.url} alt="" />}{asset.name}</button>)}
-          </div>}>
-            <Button size="small" type="text" aria-label="添加视频参考" disabled={disabled || busy} icon={<Plus size={15} />} />
-          </Popover>
+            {!assets.some((asset) => asset.media_id && !selectedAssets.some((item) => item.asset_id === asset.id)) &&
+              (!shot.image || shotReference) && <span className="shotReferenceEmpty">暂无可添加的参考图</span>}
+          </div>}><Button type="text" className="standard-reference-add-tile" aria-label="添加视频参考" disabled={inputDisabled} icon={<Plus size={16} />} /></Popover>
         </div>
-        <GenerationComposer
-          feedbackRef={setModelFeedback}
-          purpose="video"
-          prompt={draft.value.input_text}
-          onPrompt={(input_text) => draft.edit({ input_text })}
-          maxLength={16000}
-          busy={busy}
-          disabled={disabled || !draft.loaded}
-          sendDisabled={disabled || !!reason || !!uncertain || recoveryBlocked}
-          sendTitle={sendReason || undefined}
-          blocker={
-            sendReason && !busy && !sendReason.startsWith('正在')
-              ? { message: sendReason, actions: blockerActions }
-              : undefined
-          }
-          onSend={() => void generate()}
-          model={
-            <CreationModelSelect
-              presentation="standard-creation"
-              optionLayout="compact"
-              feedbackContainer={modelFeedback}
-              kind="video"
-              value={draft.value.model_config_id ?? model}
-              label="视频模型"
-              disabled={disabled || busy || !draft.loaded}
-              onResolvedChange={onResolved}
-              onChange={(id) => {
-                setModelId(undefined);
-                setCapabilities(null);
-                draft.edit({ model_config_id: id || null });
-                onModelChange(id);
-              }}
-            />
-          }
-          parameters={
-            <ShotVideoParameters
-              settings={selectedSettings}
-              durationMs={shot.duration_ms}
-              disabled={disabled || busy || !draft.loaded || capLoading}
-              capabilities={capabilities}
-              onChange={draft.edit}
-            />
-          }
-        />
+        <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="镜头文本" prompt={shot.script} onPrompt={onTextChange}
+          maxLength={16000} busy={busy} disabled={inputDisabled} sendDisabled={inputDisabled || !!sendReason}
+          sendTitle={running ? '视频正在生成' : sendReason || undefined} sendLabel="生成视频" onSend={() => void generate()}
+          model={<CreationModelSelect presentation="standard-creation" optionLayout="compact" feedbackContainer={modelFeedback}
+            kind="video" value={draft.value.model_config_id ?? model} label="视频模型" disabled={inputDisabled}
+            onResolvedChange={onResolved} onChange={(id) => { setModelId(undefined); setCapabilities(null);
+              draft.edit({ model_config_id: id || null }); onModelChange(id); }} />}
+          parameters={<ShotVideoParameters settings={selectedSettings} durationMs={shot.duration_ms} disabled={inputDisabled || capLoading}
+            capabilities={capabilities} onChange={draft.edit} onDurationChange={onDurationChange} />} />
         <CreationDraftFeedback draft={draft} />
-        {reason && !reason.startsWith('正在') && modelId && (
-          <Alert
-            quiet
-            type="warning"
-            message={reason}
-            action={
-              <Button size="small" onClick={() => setRevision((value) => value + 1)}>
-                重新核对
-              </Button>
-            }
-          />
-        )}
-        {uncertain && (
-          <Alert
-            type="warning"
-            showIcon
-            message="上次视频请求仍待核对，已保留原请求。"
-            action={
-              <Button loading={busy} onClick={() => void resolveUnknown()}>
-                核对原视频请求
-              </Button>
-            }
-          />
-        )}
-        {message && !historyOpen && <Alert quiet={!active} type={feedbackType(message)} message={message} />}
+        {capError && <Alert quiet={!active} type="error" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
+        {uncertain && !busy && <Alert quiet={!active} type="warning" message="上次视频请求仍待核对，已保留原请求。"
+          action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原视频请求</Button>} />}
+        {history.error && <Alert quiet={!active} type="error" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
+        {message && <Alert quiet={!active} type={feedbackType(message)} message={message} />}
       </ShotGenerationSettings>
-      {historyOpen && (
-        <Dialog
-          title="分镜视频生成记录"
-          className="storyboard-history-dialog standard-creation-dialog"
-          canClose={!busy}
-          onClose={() => setHistoryOpen(false)}
-        >
-          <div className="shot-image-history-body">
-            <div className="candidate-history-toolbar">
-              <Button loading={history.loading} onClick={() => void history.refresh()}>
-                刷新记录
-              </Button>
-            </div>
-            {message && <Alert type={feedbackType(message)} message={message} />}
-            {history.error && <Alert type="error" showIcon message={history.error} />}
-            {history.loading && !history.candidates.length ? (
-              <Spin />
-            ) : !history.candidates.length ? (
-              <p className="creation-help">暂无历史视频，生成完成后会显示在这里。</p>
-            ) : (
-              <div className="shot-video-candidates">
-                {history.candidates.map((asset) => (
-                  <article key={asset.asset_id}>
-                    <HistoryVideo asset={asset} onRefresh={() => void history.refresh()} />
-                    {asset.native_quality && (
-                      <InlineAlert
-                        type={asset.native_quality.technical_pass ? 'info' : 'error'}
-                        message={
-                          asset.native_quality.technical_pass
-                            ? '音轨检查通过，可播放核对音色、台词、说话顺序与口型。'
-                            : '未检测到有效对白音轨，此结果未设为镜头视频。'
-                        }
-                      />
-                    )}
-                    <div className="candidate-history-toolbar">
-                      <span>
-                        {asset.name}
-                        {asset.duration_ms ? ` · ${asset.duration_ms / 1000} 秒` : ''}
-                      </span>
-                      <Button size="small" aria-label={`采用${asset.name}`} loading={busy}
-                        disabled={disabled || asset.media_id === shot.video?.media_id}
-                        onClick={() => void adoptVideo(asset)}>
-                        {asset.media_id === shot.video?.media_id ? '已采用' : '采用'}
-                      </Button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-            {history.hasMoreCandidates && (
-              <Button onClick={() => void history.loadMoreCandidates()}>加载更多视频</Button>
-            )}
-            <details className="shot-task-records" open={!history.candidates.length}>
-              <summary>任务记录 · {history.tasks.length} 条</summary>
-              {history.tasks.map((task) => (
-                <div className="resource-import-row" key={task.generation_id}>
-                  <span>
-                    {taskLabel(task)}
-                    {task.error ? ` · ${task.error.message}` : ''}
-                  </span>
-                  <Button
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      setTaskId(task.generation_id);
-                    }}
-                  >
-                    查看任务
-                  </Button>
-                </div>
-              ))}
-              {history.hasMoreTasks && <Button onClick={() => void history.loadMoreTasks()}>加载更多任务</Button>}
-            </details>
-          </div>
-          <div className="production-dialog-footer">
-            <span>历史视频保留生成时的参考图和提示词。</span>
-            <Button disabled={busy} onClick={() => setHistoryOpen(false)}>
-              关闭
-            </Button>
-          </div>
-        </Dialog>
-      )}
-      {taskId && (
-        <TaskDetail
-          presentation="standard-creation"
-          id={taskId}
-          onClose={() => setTaskId(null)}
-          onChanged={() => {
-            void history.refresh();
-          }}
-          onCreated={(task) => {
-            setTaskId(task.generation_id);
-            void history.refresh();
-          }}
-        />
-      )}
+      {historyOpen && <ShotMediaHistory title="视频生成记录" mediaLabel="历史视频" busy={busy || taskBusy} loading={history.loading}
+        error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks} onMoreTasks={history.loadMoreTasks}
+        onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => void history.refresh()}
+        onClose={() => setHistoryOpen(false)} renderMedia={() => <>
+          {history.loading && !history.candidates.length ? <Spin /> : !history.candidates.length ?
+            <div className="storyboardHistoryEmpty"><Film size={30} strokeWidth={1.3} /><span>暂无历史视频</span></div> :
+            <div className="shotVideoHistoryGrid">{history.candidates.map((asset) => <article key={asset.asset_id}>
+              <HistoryVideo asset={asset} onRefresh={() => void history.refresh()} />
+              <div className="shotVideoHistoryMeta"><div><strong>{asset.name}</strong><span>{asset.duration_ms ? `${asset.duration_ms / 1000} 秒` : ''}
+                {asset.native_quality && <small title={asset.native_quality.technical_pass ? '音轨检查通过' : '未检测到有效对白音轨'}>
+                  {asset.native_quality.technical_pass ? '含音轨' : '音轨待核对'}</small>}</span></div>
+                <Button size="small" aria-label={`设为当前视频：${asset.name}`} loading={busy}
+                  disabled={disabled || running || asset.media_id === shot.video?.media_id} onClick={() => void adoptVideo(asset)}>
+                  {asset.media_id === shot.video?.media_id ? '当前视频' : '设为当前'}</Button></div>
+            </article>)}</div>}
+          {history.hasMoreCandidates && <Button className="storyboardHistoryMore" onClick={() => void history.loadMoreCandidates()}>加载更多</Button>}
+        </>} />}
+      {taskId && <TaskDetail presentation="standard-creation" id={taskId} onClose={() => setTaskId(null)}
+        onChanged={() => void history.refresh()} onCreated={(task) => { setTaskId(task.generation_id); void history.refresh(); }} />}
     </section>
   );
 }

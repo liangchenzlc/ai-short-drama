@@ -1,0 +1,100 @@
+.ui-dialog.assetGenerationHistoryDialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, calc(100vw - 80px));
+  max-width: none;
+  height: min(700px, calc(100dvh - 80px));
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+
+  > header {
+    flex: 0 0 auto;
+    gap: 12px;
+    padding: 20px 24px 12px;
+    border: 0;
+    h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; }
+  }
+
+  .assetHistoryTabs {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    > .ant-tabs-nav { flex: 0 0 auto; margin: 0; padding: 0 24px; }
+    .ant-tabs-tab { padding-block: 12px; font-size: 13px; }
+    .ant-tabs-content-holder { display: flex; flex: 1; min-height: 0; }
+    .ant-tabs-content { flex: 1; min-height: 0; }
+    .ant-tabs-tabpane { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
+    .ant-tabs-tab-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+    .ant-tabs-extra-content .ant-btn { color: var(--sub); font-size: 12px; }
+  }
+
+  .assetHistoryEmpty {
+    display: flex;
+    min-height: 320px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    color: var(--sub);
+    font-size: 13px;
+    > svg { color: var(--placeholder); }
+  }
+
+  .assetHistoryLoading { padding-block: 12px; }
+  .image-history-group { padding-bottom: 24px; }
+  .image-history-group + .image-history-group { margin-top: 20px; }
+  .image-history-group:last-child { border-bottom: 0; padding-bottom: 0; }
+  .image-history-group-title { padding: 0 0 12px; font-variant-numeric: tabular-nums; }
+  .image-history-group-title > span { color: var(--ink); }
+  .image-history-group .standard-image-group { padding: 0; background: transparent; }
+  .image-history-group .image-subject-grid { min-height: 200px; height: 240px; }
+
+  .assetHistoryTask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 20px;
+    padding-block: 18px;
+    border-bottom: 1px solid var(--hair);
+    &:first-child { padding-top: 0; }
+    &:last-child { border-bottom: 0; }
+    .generation-status { margin: 0; font-size: 12px; }
+    .assetHistoryTaskInfo {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      min-width: 0;
+      strong { overflow-wrap: anywhere; color: var(--ink); font-size: 14px; font-weight: 500; }
+      time { overflow-wrap: anywhere; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+    }
+    .assetHistoryTaskActions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      .ant-btn { padding-inline: 0; font-size: 12px; }
+      &:empty { display: none; }
+    }
+    .assetHistoryTaskError {
+      grid-column: 1 / -1;
+      margin: 12px 0 0;
+      color: var(--danger);
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .assetHistoryLoadMore { display: block; margin: 16px auto 0; }
+  > .production-dialog-footer {
+    flex: 0 0 auto;
+    justify-content: space-between;
+    margin: 0;
+    padding: 14px 24px;
+    border-top: 1px solid var(--hair);
+    .standard-asset-history-actions { margin-right: auto; }
+    .standard-asset-history-actions .ant-btn { color: var(--sub); }
+  }
+}

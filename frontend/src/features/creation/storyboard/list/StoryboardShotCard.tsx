@@ -1,15 +1,13 @@
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
-import { Button, Checkbox, Dropdown } from 'antd';
+import { Button, Dropdown } from 'antd';
 import { Check, Ellipsis, Image, Trash2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 export function StoryboardShotCard({
   shot,
   selected,
   disabled,
-  batch,
-  checked,
   onSelect,
-  onCheck,
+  onReorder,
   onDelete,
   deleting = false,
   deleteDisabled = false,
@@ -18,10 +16,8 @@ export function StoryboardShotCard({
   shot: ShotRead;
   selected: boolean;
   disabled: boolean;
-  batch: boolean;
-  checked: boolean;
   onSelect: () => void;
-  onCheck: (checked: boolean) => void;
+  onReorder?: (id: string, target: string) => void;
   onDelete?: () => void;
   deleting?: boolean;
   deleteDisabled?: boolean;
@@ -47,16 +43,11 @@ export function StoryboardShotCard({
       id={`storyboard-shot-${shot.id}`}
       className={`storyboard-item storyboard-shot-card${selected ? ' is-selected' : ''}${onDelete ? ' has-card-actions' : ''}`}
       aria-busy={deleting}
+      draggable={!disabled && !!onReorder}
+      onDragStart={(event) => { event.dataTransfer.setData('application/x-storyboard-shot', shot.id); event.dataTransfer.effectAllowed = 'move'; }}
+      onDragOver={(event) => { if (onReorder && !disabled && event.dataTransfer.types.includes('application/x-storyboard-shot')) event.preventDefault(); }}
+      onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('application/x-storyboard-shot'); if (id && id !== shot.id && !disabled) onReorder?.(id, shot.id); }}
     >
-      {batch && (
-        <Checkbox
-          className="batch-item-select"
-          aria-label={`批量选择分镜 ${shot.position}`}
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => onCheck(event.target.checked)}
-        />
-      )}
       <button
         type="button"
         className="storyboard-summary"
@@ -98,6 +89,7 @@ export function StoryboardShotCard({
             <strong title={shot.title || '未命名镜头'}>{shot.title || '未命名镜头'}</strong>
             <span>{shot.shot_size ? size[shot.shot_size] : ''}</span>
           </span>
+          <span className="shotCardStatus">{!shot.video ? '待生成视频' : shot.video.is_stale ? '视频待更新' : '视频已完成'}</span>
         </span>
         <span id={descriptionId} className="sr-only">
           {shot.script || '尚未编写镜头脚本'} · {shot.duration_ms / 1000} 秒 · 图片：{shot.image ? '已生图' : '待制作'}{' '}

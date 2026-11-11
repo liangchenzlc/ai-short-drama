@@ -80,7 +80,11 @@ class GenerationContextService:
         if creation.content_version != int(source["content_version"]):
             raise WorkflowError("writing_version_conflict", "正文已变化，请刷新后生成")
         scene = source["scene"]
-        if scene in {"script_shots", "script_assets"}:
+        explicit_text = source.get("script_text") if scene == "script_shots" else None
+        document = None
+        if explicit_text is not None:
+            content = source.pop("script_text")
+        elif scene in {"script_shots", "script_assets"}:
             ProjectWritingService(self.session).dao.require_idle(creation.id, "script")
             document = self.session.scalar(
                 select(ProjectScript)
@@ -109,14 +113,19 @@ class GenerationContextService:
                 raise WorkflowError("script_empty", message, 422)
         else:
             raise WorkflowError("invalid_source", "不支持的文本业务场景", 422)
+        if document is not None:
+            content = document.content
         snapshot = {
-            "content": document.content,
-            "content_hash": content_hash(document.content),
+            "content": content,
+            "content_hash": content_hash(content),
             "content_version": str(creation.content_version),
         }
-        if use_current_saved_script and scene in {"script_shots", "script_assets"}:
+        if explicit_text is not None:
+            snapshot["script_source_policy"] = "input_snapshot_v1"
+        elif use_current_saved_script and scene in {"script_shots", "script_assets"}:
             snapshot["script_source_policy"] = CURRENT_SAVED_SCRIPT_SOURCE_POLICY
         if scene == "script_shots":
+            snapshot["episode_number"] = source.get("episode_number", 1)
             assets = self.session.scalars(
                 select(Asset)
                 .where(Asset.project_id == creation.id, Asset.deleted_at.is_(None))
@@ -137,8 +146,8 @@ class GenerationContextService:
             request["parameters"]["max_output_tokens"] = min(
                 request["parameters"].get("max_output_tokens") or token_limit, token_limit
             )
-        source["source_id"] = str(document.id)
-        source["script_id"] = str(document.id)
+        source["source_id"] = str(document.id) if document is not None else str(creation.id)
+        source["script_id"] = str(document.id) if document is not None else None
         instructions = request.pop("instructions", "")
         request["source_snapshot"] = snapshot
         if request.get("creation_draft_snapshot"):
@@ -293,7 +302,7 @@ class GenerationContextService:
                 count=personal.get("count", 1),
             )
         references = []
-        if include_saved_references:
+        if include_saved_references and not private_draft:
             references = [str(a.media_id) for a in assets if a.media_id and a.state == "confirmed"]
             references.extend(map(str, getattr(shot, "reference_media_ids", None) or []))
         extra = request["input"].get("reference_media_ids", [])
@@ -310,7 +319,9 @@ class GenerationContextService:
         if len(references) > 16:
             raise WorkflowError("reference_limit_exceeded", "参考图片不能超过16张", 422)
         supplement = request["input"].get("prompt", "")
-        source.update(project_id=str(creation.id), source_id=str(shot.id))
+        source.update(
+            project_id=str(creation.id), source_id=str(shot.id), episode_number=shot.episode_number
+        )
         request["source_snapshot"] = {
             **snapshot,
             "context_hash": digest,
@@ -384,22 +395,20 @@ class GenerationContextService:
             and int(requested_reference) != image.media_id
         ):
             raise WorkflowError("shot_version_conflict", "分镜、提示词或参考图已变化，请刷新后生成")
-        duration = settings.get("duration_ms") or shot.duration_ms
+        duration = shot.duration_ms
         expected = {"duration_ms": duration, "resolution": settings["resolution"]}
         supplied = {
             k: v for k, v in request["parameters"].items() if k in expected and v is not None
         }
         if not private_draft and supplied and supplied != expected:
             raise WorkflowError("generation_settings_changed", "请先保存视频时长和清晰度", 422)
-        prompt = shot.video_prompt
+        prompt = ""
         if private_draft:
             personal = private_draft.get("video_settings") or {}
-            duration = personal.get("duration_ms") or duration
             expected = {
                 "duration_ms": duration,
                 "resolution": personal.get("resolution") or settings["resolution"],
             }
-            prompt = private_draft["input_text"]
         references = [str(reference_id)] if reference_id is not None else []
         reference_assets = []
         if selection is not None:
@@ -437,23 +446,12 @@ class GenerationContextService:
             effective_aspect = (private_draft.get("video_settings") or {}).get(
                 "aspect", effective_aspect
             )
-            actual_prompt = (
-                (
-                    "已保存分镜脚本（创作依据）：\n"
-                    + snapshot["shot"]["script"]
-                    + "\n本次视频提示词：\n"
-                    + prompt
-                )
-                if prompt.strip()
-                else prompt
-            )
-            parts = video_prompt_parts(
-                {**prompt_snapshot, "output": {"aspect": effective_aspect}},
-                actual_prompt,
-            )
-        else:
-            parts = video_prompt_parts(prompt_snapshot, prompt)
-        source.update(project_id=str(creation.id), source_id=str(shot.id))
+        parts = video_prompt_parts(
+            {**prompt_snapshot, "output": {"aspect": effective_aspect}}, prompt
+        )
+        source.update(
+            project_id=str(creation.id), source_id=str(shot.id), episode_number=shot.episode_number
+        )
         current_video = self.session.scalar(
             select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
         )
@@ -480,7 +478,7 @@ class GenerationContextService:
             "input_mode": prompt_snapshot["input_mode"],
             "row_version": str(shot.row_version),
             "video_prompt": prompt,
-            "video_settings": expected if private_draft else settings,
+            "video_settings": expected,
             "system_prompt": parts["system"],
             "user_prompt": parts["user"],
         }

@@ -51,6 +51,7 @@ export interface ShotVideo {
 }
 
 export interface ShotRead extends WorkflowShot {
+  episode_number: number;
   position: number;
   script: string;
   details: {

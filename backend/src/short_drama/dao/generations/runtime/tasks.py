@@ -24,6 +24,11 @@ def source_conditions(record, filters, *, scoped=False):
     conditions = []
     if scene:
         conditions.append(record.request_data["source"]["scene"].as_string() == scene)
+    if filters.get("episode_number") is not None:
+        conditions.append(
+            func.coalesce(record.request_data["source"]["episode_number"].as_integer(), 1)
+            == filters["episode_number"]
+        )
     if identifier:
         field = {
             "shot_image": "shot_id",

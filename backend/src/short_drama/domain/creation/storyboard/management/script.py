@@ -35,6 +35,9 @@ class ShotScript(Base):
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="所属项目"
     )
+    episode_number: Mapped[int] = mapped_column(
+        INTEGER(unsigned=True), nullable=False, server_default=text("1"), comment="所属集号"
+    )
     position: Mapped[int] = mapped_column(
         INTEGER(unsigned=True), nullable=False, comment="项目内镜头顺序"
     )
@@ -126,12 +129,18 @@ class ShotScript(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("project_id", "active_position", name="uk_shots_creation_active_position"),
+        UniqueConstraint(
+            "project_id",
+            "episode_number",
+            "active_position",
+            name="uk_shots_creation_active_position",
+        ),
         UniqueConstraint("creation_key", name="uk_shots_creation_key"),
         UniqueConstraint("id", "project_id", name="uk_shots_id_creation"),
         Index(
             "idx_shots_creation_deleted_position",
             "project_id",
+            "episode_number",
             "deleted_at",
             "position",
             "id",
@@ -143,8 +152,13 @@ class ShotScript(Base):
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
+        CheckConstraint(
+            "`episode_number` BETWEEN 1 AND 1000", name="ck_shot_scripts_episode_number"
+        ),
         CheckConstraint("`position` > 0", name="ck_shot_scripts_position"),
-        CheckConstraint("`duration_ms` BETWEEN 1000 AND 10000", name="ck_shot_scripts_duration_ms"),
+        CheckConstraint(
+            "`duration_ms` BETWEEN 1000 AND 3600000", name="ck_shot_scripts_duration_ms"
+        ),
         CheckConstraint("`row_version` > 0", name="ck_shot_scripts_row_version"),
         CheckConstraint(
             "`shot_size` IS NULL OR `shot_size` IN "

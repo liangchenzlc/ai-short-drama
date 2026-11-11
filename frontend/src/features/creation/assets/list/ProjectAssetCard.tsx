@@ -2,7 +2,7 @@ import { Icon } from '@host/shared/ui/Icon';
 import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
 import { Button, Dropdown } from 'antd';
-import { Check, Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon } from 'lucide-react';
 import { useRef, useState, type RefCallback } from 'react';
 export function ProjectAssetCard({
   asset,
@@ -51,11 +51,6 @@ export function ProjectAssetCard({
             <ImageIcon size={27} aria-hidden="true" />
           )}
           {!image && <span className="standard-asset-pending">待制作</span>}
-          {selected && (
-            <span className="standard-asset-selected" aria-hidden="true">
-              <Check size={13} />
-            </span>
-          )}
         </span>
         <span className="standard-asset-card-caption">
           <strong title={asset.name}>{asset.name || '未命名素材'}</strong>

@@ -91,3 +91,14 @@ export function assetPrivateInputBlockReason(
   if (count && !acceptsReferences) return '当前模型不支持参考图片，请选择兼容模型或移除个人参考图片。';
   return null;
 }
+
+export function buildAssetImagePrompt(asset: Pick<LibraryAssetRead, 'kind' | 'name' | 'profile' | 'description' | 'prompt'>): string {
+  if (asset.prompt.trim()) return asset.prompt.trim().slice(0, 4000);
+  const fields = asset.kind === 'character'
+    ? [asset.profile.identity, asset.profile.appearance, asset.profile.personality]
+    : asset.kind === 'scene'
+      ? [asset.profile.location, asset.profile.environment, asset.profile.atmosphere]
+      : [asset.profile.appearance, asset.profile.material, asset.profile.color];
+  const details = fields.filter(Boolean).join('，') || (asset.kind === 'prop' ? '' : asset.description);
+  return [asset.name, details].filter(Boolean).join('，').slice(0, 4000);
+}

@@ -215,7 +215,7 @@ class UserCreationDraftService(BaseService):
                     .join(ShotAsset, ShotAsset.asset_id == Asset.id)
                     .where(
                         ShotAsset.shot_id == obj.id,
-                        Asset.kind.in_(("character", "scene")),
+                        Asset.kind.in_(("character", "scene", "prop")),
                         Asset.media_id.is_not(None),
                         Asset.deleted_at.is_(None),
                     )

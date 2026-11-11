@@ -37,6 +37,7 @@ from short_drama.service.creation.storyboard.management.context import (
 from short_drama.service.creation.storyboard.videos.video_context import (
     DEFAULT_VIDEO_SETTINGS,
     video_context_hash,
+    video_source_changed,
 )
 from short_drama.service.creation.writing.script.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
@@ -58,6 +59,7 @@ def normalize_creation_key(value: str) -> str:
 def storyboard_creation_hash(project_id: int, payload: dict) -> str:
     intent = {
         "project_id": str(project_id),
+        "episode_number": payload["episode_number"],
         "script": payload["script"],
         "duration_ms": payload["duration_ms"],
         "asset_ids": sorted(str(item) for item in payload["asset_ids"]),
@@ -88,8 +90,8 @@ class ProjectStoryboardService(BaseService):
             require_storyboard_version(creation, parse_identifier(expected_storyboard_version))
         return creation
 
-    def list_active_for_update(self, project_id):
-        return self.dao.list_active_for_update(parse_identifier(project_id))
+    def list_active_for_update(self, project_id, episode_number):
+        return self.dao.list_active_for_update(parse_identifier(project_id), episode_number)
 
     @staticmethod
     def advance_storyboard_version(creation):
@@ -107,12 +109,12 @@ class ProjectStoryboardService(BaseService):
         return rows
 
     def create_generated_locked(
-        self, creation: Project, shots: Iterable[Mapping], *, append=True
+        self, creation: Project, shots: Iterable[Mapping], *, append=True, episode_number=1
     ) -> list[ShotScript]:
         parsed = TypeAdapter(list[StoryboardGeneratedShot]).validate_python(list(shots))
         if len(parsed) > 100:
             raise WorkflowError("shot_limit_exceeded", "单次最多生成100个分镜", 422)
-        active = self.dao.list_active_for_update(creation.id)
+        active = self.dao.list_active_for_update(creation.id, episode_number)
         if len(active) + len(parsed) > MAX_ACTIVE_SHOTS:
             raise WorkflowError("shot_limit_exceeded", "活动分镜最多500个", 422)
         position = max((row.position for row in active), default=0) + 1 if append else 1
@@ -125,6 +127,7 @@ class ProjectStoryboardService(BaseService):
             row = BaseDAO(self.session, ShotScript).create(
                 {
                     "project_id": creation.id,
+                    "episode_number": episode_number,
                     "position": position,
                     "script": values["script"],
                     "title": values["title"],
@@ -172,7 +175,9 @@ class ProjectStoryboardService(BaseService):
         result = self.dao.image_row(shot.id) if row is _UNSET else row
         if result is None:
             return None
-        image, media, media_asset_id = result
+        image, media, media_asset_id, request = result
+        captured = (request or {}).get("source_snapshot") or {}
+        source_hash = captured.get("context_hash") or image.context_hash
         url = None
         if self.storage is not None and self.settings is not None:
             url = StorageService(self.storage, self.settings).download_url(media.storage_locator)
@@ -185,7 +190,7 @@ class ProjectStoryboardService(BaseService):
             "layout": image.layout,
             "aspect": image.aspect,
             "resolution": image.resolution,
-            "is_stale": False,
+            "is_stale": source_hash is not None and source_hash != current_hash,
         }
 
     def _shot(
@@ -208,6 +213,8 @@ class ProjectStoryboardService(BaseService):
         assets = self.dao.assets(shot.id) if assets is None else assets
         _context, digest = self._context(creation, shot, assets)
         settings = shot.image_settings or DEFAULT_IMAGE_SETTINGS
+        if image_row is _UNSET:
+            image_row = self.dao.image_row(shot.id)
         image = self._image(creation, shot, digest, image_row)
         prompt = getattr(shot, "video_prompt", "") or ""
         video_settings = getattr(shot, "video_settings", None) or DEFAULT_VIDEO_SETTINGS
@@ -225,7 +232,20 @@ class ProjectStoryboardService(BaseService):
         result = self.dao.video_rows([shot.id]).get(shot.id) if video_row is _UNSET else video_row
         video = None
         if result:
-            current, media, asset_id = result
+            current, media, asset_id, request = result
+            captured = (request or {}).get("source_snapshot") or {}
+            if "generation_context_hash" in captured:
+                stale = video_source_changed(
+                    self.session,
+                    captured,
+                    digest,
+                    shot,
+                    image_row[0] if image_row else None,
+                    creation.id,
+                    for_update=False,
+                )
+            else:
+                stale = current.context_hash is not None and current.context_hash != video_hash
             actor = self.session.info.get("actor")
             video = {
                 "media_id": str(media.id),
@@ -240,10 +260,11 @@ class ProjectStoryboardService(BaseService):
                 "first_frame_media_id": current.first_frame_media_id
                 if actor is None or media.created_by == actor.user_id
                 else None,
-                "is_stale": False,
+                "is_stale": stale,
             }
         return StoryboardShotRead(
             id=shot.id,
+            episode_number=shot.episode_number,
             position=shot.position,
             title=getattr(shot, "title", "") or "",
             shot_size=getattr(shot, "shot_size", None),
@@ -266,16 +287,16 @@ class ProjectStoryboardService(BaseService):
             deleted_at=shot.deleted_at,
         ).model_dump(mode="json")
 
-    def list(self, project_id, offset=0, limit=100):
+    def list(self, project_id, offset=0, limit=100, episode_number=1):
         with self._transaction(read_only=True):
-            return self.list_locked(project_id, offset, limit)
+            return self.list_locked(project_id, offset, limit, episode_number)
 
     def list_locked(
-        self, project_id: int | str, offset: int = 0, limit: int = 100
+        self, project_id: int | str, offset: int = 0, limit: int = 100, episode_number: int = 1
     ) -> dict[str, Any]:
         self.dao.validate_pagination(offset, limit)
         creation = self.lock_project(project_id, for_update=False)
-        rows, total = self.dao.list_rows(creation.id, offset, limit)
+        rows, total = self.dao.list_rows(creation.id, offset, limit, episode_number)
         assets_by_shot, images_by_shot = self.dao.list_details([row.id for row in rows])
         videos_by_shot = self.dao.video_rows([row.id for row in rows])
         from short_drama.service.creation.sound.voices.context import native_contexts
@@ -333,7 +354,8 @@ class ProjectStoryboardService(BaseService):
                     "created": False,
                 }
             require_storyboard_version(creation, data["storyboard_version"])
-            active = self.dao.list_active_for_update(creation.id)
+            episode_number = data["episode_number"]
+            active = self.dao.list_active_for_update(creation.id, episode_number)
             if len(active) >= MAX_ACTIVE_SHOTS:
                 raise WorkflowError("shot_limit_exceeded", "活动分镜最多500个", 422)
             self.dao.require_project_assets(creation.id, data["asset_ids"])
@@ -341,6 +363,7 @@ class ProjectStoryboardService(BaseService):
             shot = BaseDAO(self.session, ShotScript).create(
                 {
                     "project_id": creation.id,
+                    "episode_number": episode_number,
                     "position": max((row.position for row in active), default=0) + 1,
                     "script": data["script"],
                     "details": data["details"],
@@ -421,10 +444,10 @@ class ProjectStoryboardService(BaseService):
             }
 
     def reorder(self, project_id, payload):
-        data = self._payload(StoryboardOrder, payload)
+        data = StoryboardOrder.model_validate(payload).model_dump()
         with self._transaction():
             creation = self.lock_project(project_id, data["storyboard_version"])
-            rows = self.dao.list_active_for_update(creation.id)
+            rows = self.dao.list_active_for_update(creation.id, data["episode_number"])
             identifiers = data["shot_ids"]
             by_id = {row.id: row for row in rows}
             if set(identifiers) != set(by_id) or len(identifiers) != len(rows):
@@ -468,7 +491,7 @@ class ProjectStoryboardService(BaseService):
             if shot.deleted_at is not None:
                 raise NotFound("分镜不存在或已删除")
             require_shot_version(shot, data["row_version"])
-            rows = self.dao.list_active_for_update(creation.id)
+            rows = self.dao.list_active_for_update(creation.id, shot.episode_number)
             remaining = [row for row in rows if row.id != shot.id]
             changed = [
                 (row, position)
@@ -505,7 +528,8 @@ class ProjectStoryboardService(BaseService):
         data = StoryboardMove.model_validate(payload)
         with self._transaction():
             creation = self.lock_project(project_id, data.storyboard_version)
-            rows = self.dao.list_active_for_update(creation.id)
+            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id))
+            rows = self.dao.list_active_for_update(creation.id, shot.episode_number)
             index = next(
                 (i for i, row in enumerate(rows) if row.id == parse_identifier(shot_id)), None
             )

@@ -11,7 +11,7 @@ import type { AssetReferenceChange } from '@host/types/creation/assets/images/Pr
 import type { UserCreationDraft } from '@host/types/creation/drafts/requests';
 import type { ReferenceImage } from '@host/types/generations/references/requests';
 import { Button, Dropdown, Skeleton } from 'antd';
-import { Plus, X } from 'lucide-react';
+import { ImagePlus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 export function PrivateAssetReferences({
   assetId,
@@ -23,6 +23,7 @@ export function PrivateAssetReferences({
   onState,
   onBusyChange,
   onImagesChange,
+  presentation,
 }: {
   assetId: string;
   projectId: string;
@@ -33,6 +34,7 @@ export function PrivateAssetReferences({
   onState: (state: { blocked: boolean; sharedIds: string[] }) => void;
   onBusyChange?: (busy: boolean) => void;
   onImagesChange?: (images: AssetPromptReference[]) => void;
+  presentation?: 'composer';
 }) {
   const [shared, setShared] = useState<ReferenceImage[]>([]);
   const [privateImages, setPrivateImages] = useState<Record<string, { media_id: string; url: string | null }>>({});
@@ -226,21 +228,21 @@ export function PrivateAssetReferences({
     >
       <Button
         type="text"
-        className="standard-reference-add-tile"
+        className={presentation === 'composer' ? 'assetReferenceTrigger' : 'standard-reference-add-tile'}
         aria-label="添加个人参考图片"
         title="添加参考图片"
-        icon={<Plus size={16} />}
+        icon={presentation === 'composer' ? <ImagePlus size={15} /> : <Plus size={16} />}
         loading={busy}
         disabled={!canAdd}
-      />
+      >{presentation === 'composer' && <><span>参考图</span>{count > 0 && <small>{count}</small>}</>}</Button>
     </Dropdown>
   );
   return (
-    <section className="standard-asset-references" aria-label="参考图片">
-      <header>
+    <section className={'standard-asset-references' + (presentation === 'composer' ? ' assetComposerReferences' : '')} aria-label="参考图片">
+      {presentation !== 'composer' && <header>
         <span>参考图片</span>
         <small>{count} / 16</small>
-      </header>
+      </header>}
       <input
         ref={fileInput}
         type="file"

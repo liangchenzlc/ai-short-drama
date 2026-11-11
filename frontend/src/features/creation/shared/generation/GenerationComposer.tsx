@@ -18,6 +18,8 @@ export function GenerationComposer({
   feedbackRef,
   promptInput,
   blocker,
+  sendLabel,
+  header,
 }: {
   prompt: string;
   onPrompt: (value: string) => void;
@@ -34,6 +36,8 @@ export function GenerationComposer({
   feedbackRef?: Ref<HTMLDivElement>;
   promptInput?: (id: string) => ReactNode;
   blocker?: { message: string; actions?: ReactNode };
+  sendLabel?: string;
+  header?: ReactNode;
 }) {
   const id = useId();
   const text = label ?? (purpose === 'novel' ? '创作要求' : purpose === 'video' ? '视频提示词' : '画面要求');
@@ -43,6 +47,7 @@ export function GenerationComposer({
         {text}
       </label>
       <div className={`generation-composer generation-composer-${purpose}`}>
+        {header}
         {promptInput ? (
           promptInput(id)
         ) : (
@@ -91,14 +96,14 @@ export function GenerationComposer({
             >
               <Button
                 type="primary"
-                shape="circle"
+                shape={sendLabel ? undefined : 'circle'}
                 className="generation-composer-send"
                 aria-label={purpose === 'novel' ? '生成剧本' : purpose === 'video' ? '生成视频' : '生成图片'}
                 loading={busy}
                 disabled={sendDisabled}
                 icon={<Icon name="arrow" size={18} style={{ transform: 'rotate(-90deg)' }} />}
                 onClick={onSend}
-              />
+              >{sendLabel}</Button>
             </span>
           </Tooltip>
         </div>

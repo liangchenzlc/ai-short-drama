@@ -7,6 +7,9 @@ export type StoryboardWorkspaceProps = {
   readOnly: boolean;
   onChange: (next: CreationPreferences) => void;
   projectId: string;
+  episodeNumber?: number;
+  currentScript?: string;
+  onResolveEpisode: (episode: number) => Promise<void>;
 
   contentVersion: string;
   scriptId: string | null;

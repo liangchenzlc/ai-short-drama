@@ -22,11 +22,12 @@ ShotDetails = dict[
 
 
 class ShotScriptCreate(InputModel):
+    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
     project_id: Identifier
     position: PositiveUInt32
     script: MediumText = ""
     details: ShotDetails = Field(default_factory=dict)
-    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=10000)
+    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
 
@@ -35,13 +36,14 @@ class ShotScriptUpdate(InputModel):
     position: PositiveUInt32 = None
     script: MediumText = None
     details: ShotDetails = None
-    duration_ms: int = Field(default=None, strict=True, ge=1000, le=10000)
+    duration_ms: int = Field(default=None, strict=True, ge=1000, le=3600000, multiple_of=1000)
     title: ShotTitle = None
     shot_size: ShotSizeEnum | None = None
     row_version: Identifier = None
 
 
 class ShotScriptRead(ReadModel):
+    episode_number: int = 1
     id: Identifier
     project_id: Identifier
     position: PositiveUInt32

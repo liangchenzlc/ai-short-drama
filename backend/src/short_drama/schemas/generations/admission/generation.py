@@ -75,12 +75,23 @@ class ScriptRewriteSource(WritingVersion):
 class ScriptShotsSource(InputModel):
     scene: Literal["script_shots"]
     project_id: Identifier
+    script_id: Identifier | None = None
+    content_version: Identifier
+    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
+    script_text: Prompt | None = None
+
+    @model_validator(mode="after")
+    def script_source(self):
+        if self.script_id is None and self.script_text is None:
+            raise ValueError("Provide script_id or script_text")
+        return self
+
+
+class ScriptAssetsSource(InputModel):
+    scene: Literal["script_assets"]
+    project_id: Identifier
     script_id: Identifier
     content_version: Identifier
-
-
-class ScriptAssetsSource(ScriptShotsSource):
-    scene: Literal["script_assets"]
 
 
 class ExtractionOptions(InputModel):

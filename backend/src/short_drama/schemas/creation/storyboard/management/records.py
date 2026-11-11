@@ -16,7 +16,7 @@ class ScriptShotRecordCreate(InputModel):
 
 class ScriptShotRecordRead(ReadModel):
     id: Identifier
-    script_id: Identifier
+    script_id: Identifier | None = None
     shot_id: Identifier
     batch_id: Identifier
     model_id: Identifier | None = None

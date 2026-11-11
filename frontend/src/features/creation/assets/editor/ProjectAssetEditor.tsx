@@ -1,6 +1,7 @@
+import './assetView.css';
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
-import { AssetDetails } from '@host/features/creation/assets/editor/assetView';
+import { AssetInfoPanel } from '@host/features/creation/assets/editor/assetInfoPanel';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
 import { PrivateAssetReferences } from '@host/features/creation/assets/images/PrivateAssetReferences';
@@ -29,12 +30,12 @@ import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AssetReferenceChange } from '@host/types/creation/assets/images/PrivateAssetReferences';
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
-import type { AssetDraft, AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
+import type { AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
 import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Alert, Button, Popover, Skeleton, Upload } from 'antd';
-import { Check, History, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Button, Input, Popover, Select, Skeleton, Upload } from 'antd';
+import { Check, History, ImageUp, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 const labels = { character: '角色', scene: '场景', prop: '道具' };
 
@@ -87,32 +88,16 @@ export function LocalAssetEditor({
   return (
     <section ref={editor} className="assetView creation-asset-detail productionAssetView" aria-label={`素材 ${draft.name || '未命名素材'}`}>
       <header className="assetViewHeader">
-        <h2>{draft.name || '未命名素材'}</h2>
-        {draft.kind && <span>{labels[draft.kind]}</span>}
+        <Input className="assetDraftName" aria-label="素材名称" placeholder="素材名称"
+          value={draft.name} disabled={readOnly || draft.status === 'saving'}
+          onChange={(event) => onChange({ name: event.target.value })} />
+        <Select className="assetDraftKind" aria-label="素材类型" placeholder="选择类型"
+          value={draft.kind ?? undefined} disabled={readOnly || draft.status === 'saving'}
+          options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+          onChange={(kind: LocalAssetDraft['kind']) => onChange({ kind, scene_time: '' })} />
       </header>
-      <div className="assetViewBody">
-        <AssetDetails
-          asset={{
-            kind: draft.kind,
-            name: draft.name,
-            description: draft.description,
-            profile: { ...draft.profile, ...(draft.kind === 'scene' ? { time: draft.scene_time } : {}) },
-          }}
-          nameAriaLabel="素材名称"
-          descriptionAriaLabel="描述"
-          disabled={readOnly}
-          onChange={({ profile, ...fields }) => {
-            const patch: Partial<LocalAssetDraft> = { ...fields };
-            if (profile) {
-              const { time, ...otherProfile } = profile;
-              patch.profile = otherProfile;
-              if (fields.kind && fields.kind !== draft.kind) patch.scene_time = '';
-              else if (draft.kind === 'scene') patch.scene_time = time ?? '';
-            }
-            onChange(patch);
-          }}
-        />
-        <div className="assetMedia">
+      <div className="assetResultBody">
+        <div className="assetResultMain">
           <section className="productionAssetPreview" aria-label="素材图片预览">
             <ImageGroupPreview
               presentation="asset-creation"
@@ -138,24 +123,28 @@ export function LocalAssetEditor({
             />
           )}
           <div className="standard-object-settings productionAssetSettings" aria-label="素材生成设置">
-            <PrivateAssetReferences
-              assetId={draft.id}
-              projectId=""
-              privateIds={value.reference_media_ids}
-              saved={null}
-              disabled={readOnly || draft.status === 'saving'}
-              onChange={onReferencesChange}
-              onState={ignoredReferenceState}
-              onImagesChange={setReferenceImages}
-              onBusyChange={handleUploadBusy}
-            />
             <GenerationComposer
+              header={<div className="assetGenerationHeading">
+                <PrivateAssetReferences
+                  presentation="composer"
+                  assetId={draft.id}
+                  projectId=""
+                  privateIds={value.reference_media_ids}
+                  saved={null}
+                  disabled={readOnly || draft.status === 'saving'}
+                  onChange={onReferencesChange}
+                  onState={ignoredReferenceState}
+                  onImagesChange={setReferenceImages}
+                  onBusyChange={handleUploadBusy}
+                />
+              </div>}
               feedbackRef={setModelFeedback}
               prompt={value.input_text}
               onPrompt={(input_text) => editPrivate({ input_text })}
               promptInput={(id) => (
                 <AssetPromptInput
                   id={id}
+                  ariaLabel="资产图片提示词"
                   value={value.input_text}
                   onChange={(input_text) => editPrivate({ input_text })}
                   references={referenceImages}
@@ -180,18 +169,21 @@ export function LocalAssetEditor({
               }
               parameters={
                 <AssetGenerationParameters
-                  countPlacement="options"
+                  countPlacement="inline"
                   value={value}
                   disabled={readOnly}
                   onChange={editPrivate}
                 />
               }
               sendDisabled
+              sendTitle={draft.status === 'saving' ? '正在创建素材…' : '填写素材名称和类型后即可生成'}
+              sendLabel="生成"
               busy={false}
               onSend={() => {}}
             />
           </div>
         </div>
+        <AssetInfoPanel />
       </div>
     </section>
   );
@@ -512,6 +504,10 @@ export function ProjectAssetEditor({
         onChanged={artworkChanged}
         onAddReference={addReference}
         onBusyChange={setToolBusy}
+        emptyAction={!readOnly && <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false}
+          disabled={busy || generationBusy || blocked} beforeUpload={upload}>
+          <Button type="text" icon={<ImageUp size={15} />} disabled={busy || generationBusy || blocked}>上传图片</Button>
+        </Upload>}
       />
       {state.saved.state === 'unconfirmed' && state.saved.media_id && (
         <StudioFeedback
@@ -544,11 +540,12 @@ export function ProjectAssetEditor({
   );
   const status = (
     <span className={`standard-asset-status${state.saved.media_id ? ' is-success' : ''}`}>
-      {state.saved.media_id && <Check size={12} />} {state.saved.media_id ? '已生图' : '尚未制作'}
+      {state.saved.media_id && <Check size={12} />} {state.saved.media_id ? '已生图' : '缺图'}
     </span>
   );
   const candidateHistory = (
     <ImageGroupHistory
+      presentation="asset-creation"
       kind="asset"
       targetId={asset.id}
       disabled={readOnly || busy || generationBusy || blocked}
@@ -655,43 +652,14 @@ export function ProjectAssetEditor({
           <span>{labels[state.asset.kind]}</span>
           <div className="standard-asset-object-actions">
             {status}
-            <Button
-              type="text"
-              aria-label="生成记录"
-              title="生成记录"
-              icon={<History size={16} />}
-              onClick={() => {
-                setToolsOrigin(null);
-                setHistoryOpen(true);
-              }}
-            />
+            {readOnly && <span>只读</span>}
+            <Button type="text" className="assetHistoryButton" aria-label="生成记录" icon={<History size={15} />}
+              onClick={() => { setToolsOrigin(null); setHistoryOpen(true); }}>生成记录</Button>
             {renderActions('main')}
           </div>
         </header>
-        <div className="assetViewBody">
-          <AssetDetails
-            asset={{
-              ...state.asset,
-              profile: {
-                ...state.asset.profile,
-                ...(state.asset.kind === 'scene' ? { time: state.asset.scene_time } : {}),
-              },
-            }}
-            nameAriaLabel="素材名称"
-            descriptionAriaLabel="描述"
-            disabled={readOnly || busy || toolBusy || generationBusy || state.recoveryBlocked}
-            onChange={({ profile, ...fields }) => {
-              const patch: Partial<AssetDraft> = { ...fields };
-              if (profile) {
-                const { time, ...otherProfile } = profile;
-                patch.profile = otherProfile;
-                if (fields.kind && fields.kind !== state.asset.kind) patch.scene_time = '';
-                else if (state.asset.kind === 'scene') patch.scene_time = time ?? '';
-              }
-              session.edit(patch);
-            }}
-          />
-          <div className="assetMedia">
+        <div className="assetResultBody">
+          <div className="assetResultMain">
             <section className="productionAssetPreview" aria-label="素材图片预览">{preview}</section>
             {state.status === 'error' && (
               <StudioFeedback
@@ -745,6 +713,7 @@ export function ProjectAssetEditor({
                 draft={draft}
                 readOnly={readOnly}
                 disabled={blocked || busy || toolBusy}
+                currentGroupTaskId={images.group?.task_id ?? null}
                 historyOpen={historyOpen}
                 onCloseHistory={closeHistory}
                 onSaveBeforeGenerate={saveBeforeGenerate}
@@ -756,6 +725,15 @@ export function ProjectAssetEditor({
               />
             </div>
           </div>
+          <AssetInfoPanel
+            asset={{
+              ...state.asset,
+              profile: {
+                ...state.asset.profile,
+                ...(state.asset.kind === 'scene' ? { time: state.asset.scene_time } : {}),
+              },
+            }}
+          />
         </div>
       </section>
       {showImages && (
@@ -781,10 +759,12 @@ export function ProjectAssetEditor({
             {reviewLoading ? (
               <Skeleton active paragraph={{ rows: 3 }} />
             ) : reviewError ? (
-              <Alert
+              <StudioFeedback
                 type="error"
+                title="核对素材版本"
+                noticeKey={`asset-review:${asset.id}`}
                 message={reviewError}
-                action={<Button onClick={() => void reviewConflict()}>重试读取最新版本</Button>}
+                actions={<Button onClick={() => void reviewConflict()}>重试读取最新版本</Button>}
               />
             ) : (
               latest && (

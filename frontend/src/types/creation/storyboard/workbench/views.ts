@@ -9,12 +9,10 @@ export type StoryboardEditorHeaderProps = {
 export type StoryboardShotActionsProps = {
   readOnly: boolean;
   selectedShot: ShotRead | undefined;
-  batchEnabled: boolean;
-  batchMode: boolean;
   total: number | null;
   open: boolean;
   selectionDisabled: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onOpenChange: (open: boolean) => void;
-  onAction: (action: 'up' | 'down' | 'batch') => void;
+  onAction: (action: 'up' | 'down') => void;
 };

@@ -24,9 +24,9 @@ export function createShotMutations({
     extraShots,
     editing,
   } = collection;
-  const { selectedShotRef, selectionEpoch, selectShotId, selectSubject, toggleBatch } = selection;
+  const { selectedShotRef, selectionEpoch, selectShotId, selectSubject } = selection;
   const { contextEpoch, isCurrentContext, currentAccess } = lifecycle;
-  const { shotMutation, shotLocks, dialogueBarrier } = locks;
+  const { shotMutation, shotLocks } = locks;
   const { setBusy, setMessage, setDeletingShotId, setDeleteNotice, setLoading, setLoadError, setStoryboardRevision } =
     state;
   async function mutateShot(id: string, action: 'up' | 'down') {
@@ -41,10 +41,6 @@ export function createShotMutations({
       selectedShotRef.current !== id
     )
       return;
-    if (dialogueBarrier.current?.hasUnsettled()) {
-      setMessage('对白尚未保存，请先在对白窗口保存或明确放弃修改。');
-      return;
-    }
     const epoch = contextEpoch.current;
     const token = Symbol(id);
     shotMutation.current = token;
@@ -82,14 +78,6 @@ export function createShotMutations({
       shotLocks.current.size
     )
       return;
-    if (dialogueBarrier.current?.hasUnsettled()) {
-      setDeleteNotice({
-        id,
-        type: 'warning',
-        message: '对白尚未保存，请先保存或明确放弃对白修改，再删除分镜。',
-      });
-      return;
-    }
     const epoch = contextEpoch.current,
       token = Symbol(id);
     shotMutation.current = token;
@@ -146,7 +134,6 @@ export function createShotMutations({
       setPage(null);
       setLoading(true);
       setLoadError('');
-      toggleBatch(id, false);
       if (wasSelected) {
         selectShotId(null);
         selectSubject?.(null);

@@ -287,6 +287,11 @@ class AssistantStandardService(BaseService):
                 remember(row, "shot", before)
             elif action.action == "reorder_shots":
                 rows = [resolve(ref, "shot") for ref in action.shots]
+                episode_number = rows[0].episode_number
+                if any(row.episode_number != episode_number for row in rows):
+                    raise WorkflowError(
+                        "assistant_cross_episode_reorder", "一次排序只能包含同一集的分镜", 422
+                    )
                 for ref, row in zip(action.shots, rows, strict=True):
                     require_shot_version(row, action.versions[ref])
                 positions = sorted(row.position for row in rows)
@@ -299,7 +304,10 @@ class AssistantStandardService(BaseService):
                     row.id: self._snapshot(row, "shot", storyboard) for row, _position in changed
                 }
                 maximum = max(
-                    (row.position for row in storyboard.list_active_for_update(creation.id)),
+                    (
+                        row.position
+                        for row in storyboard.list_active_for_update(creation.id, episode_number)
+                    ),
                     default=0,
                 )
                 if maximum + len(changed) > 2**32 - 1:
@@ -355,7 +363,7 @@ class AssistantStandardService(BaseService):
             else:
                 row = resolve(action.shot, "shot")
                 require_shot_version(row, action.row_version)
-                active = storyboard.list_active_for_update(creation.id)
+                active = storyboard.list_active_for_update(creation.id, row.episode_number)
                 remaining = [item for item in active if item.id != row.id]
                 compacted = [
                     (item, position)

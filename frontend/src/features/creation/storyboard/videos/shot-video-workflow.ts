@@ -8,7 +8,7 @@ export function videoBlockReason(
   loading: boolean,
   referenceCount: number,
 ): string {
-  const duration = shot.video_settings.duration_ms ?? shot.duration_ms;
+  const duration = shot.duration_ms;
   if (!modelId) return '请选择已启用的视频模型。';
   if (loading) return '正在核对视频模型能力…';
   if (!capabilities?.known) return '视频模型能力尚未确认，请刷新能力或更换模型。';
@@ -45,7 +45,7 @@ export function shotVideoRequest(shot: ShotRead, modelId: string): VideoGenerati
     },
     parameters: {
       resolution: shot.video_settings.resolution,
-      duration_ms: shot.video_settings.duration_ms ?? shot.duration_ms,
+      duration_ms: shot.duration_ms,
     },
   };
 }

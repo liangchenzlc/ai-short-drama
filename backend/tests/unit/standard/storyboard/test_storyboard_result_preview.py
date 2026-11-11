@@ -46,7 +46,7 @@ def test_storyboard_preview_preserves_complete_candidates_and_frozen_asset_names
                         {
                             "title": "first title",
                             "script": "first shot",
-                            "duration_ms": 2500,
+                            "duration_ms": 2000,
                             "source_excerpt": "first",
                             "story_beat": "opening",
                             "asset_ids": [str(asset.id)],
@@ -70,14 +70,14 @@ def test_storyboard_preview_preserves_complete_candidates_and_frozen_asset_names
         )
         business = GenerationBusinessService(session)
         first = business.storyboard_result_page(project_id, task_id, 0, 1)
-        assert first["total_duration_ms"] == 6500
+        assert first["total_duration_ms"] == 6000
         assert first["total"] == 2 and first["applied"] is None
         assert first["items"][0] == {
             "position": 1,
             "title": "first title",
             "shot_size": None,
             "script": "first shot",
-            "duration_ms": 2500,
+            "duration_ms": 2000,
             "source_excerpt": "first",
             "story_beat": "opening",
             "asset_ids": [str(asset.id)],

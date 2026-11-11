@@ -226,7 +226,7 @@ def test_batch_setting_is_enabled_by_default_and_explicit_false_disables(monkeyp
     )["enabled"]
 
 
-def test_video_batch_uses_each_shots_saved_prompt_and_references():
+def test_video_batch_uses_each_shots_script_and_saved_references():
     from sqlalchemy import select
 
     from short_drama.domain import AIGenerationRecord
@@ -265,7 +265,8 @@ def test_video_batch_uses_each_shots_saved_prompt_and_references():
         )
         record = session.scalar(select(AIGenerationRecord))
         assert record.request_data["input"]["reference_media_ids"] == ["101"]
-        assert "镜头缓慢推进" in record.request_data["input"]["prompt"]
+        assert "镜头缓慢推进" not in record.request_data["input"]["prompt"]
+        assert record.request_data["input"]["prompt"].count("林晚先抬眼") == 1
 
 
 def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():

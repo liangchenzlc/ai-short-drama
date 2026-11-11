@@ -804,6 +804,7 @@ CREATE TABLE `resource_imports` (
 CREATE TABLE `shot_scripts` (
   `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
   `project_id` BIGINT UNSIGNED NOT NULL COMMENT '所属项目',
+  `episode_number` INT UNSIGNED NOT NULL DEFAULT 1 COMMENT '所属集号',
   `position` INT UNSIGNED NOT NULL COMMENT '项目内镜头顺序',
   `script` MEDIUMTEXT NOT NULL DEFAULT ('') COMMENT '分镜脚本正文',
   `details` JSON NOT NULL DEFAULT (JSON_OBJECT()) COMMENT '镜头创作资料',
@@ -828,17 +829,18 @@ CREATE TABLE `shot_scripts` (
   CONSTRAINT ck_shot_scripts_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
   CONSTRAINT ck_shot_scripts_creation CHECK ((`creation_key` IS NULL AND `creation_hash` IS NULL) OR (`creation_key` IS NOT NULL AND CHAR_LENGTH(TRIM(`creation_key`)) > 0 AND `creation_hash` IS NOT NULL AND CHAR_LENGTH(`creation_hash`) = 64)),
   CONSTRAINT ck_shot_scripts_deleted_time CHECK (`deleted_at` IS NULL OR `created_at` IS NULL OR `deleted_at` >= `created_at`),
-  CONSTRAINT ck_shot_scripts_duration_ms CHECK (`duration_ms` BETWEEN 1000 AND 10000),
+  CONSTRAINT ck_shot_scripts_duration_ms CHECK (`duration_ms` BETWEEN 1000 AND 3600000),
+  CONSTRAINT ck_shot_scripts_episode_number CHECK (`episode_number` BETWEEN 1 AND 1000),
   CONSTRAINT ck_shot_scripts_image_settings CHECK (`image_settings` IS NULL OR JSON_TYPE(`image_settings`) = 'OBJECT'),
   CONSTRAINT ck_shot_scripts_position CHECK (`position` > 0),
   CONSTRAINT ck_shot_scripts_row_version CHECK (`row_version` > 0),
   CONSTRAINT ck_shot_scripts_shot_size CHECK (`shot_size` IS NULL OR `shot_size` IN ('full_shot','medium_shot','close_up','extreme_close_up','wide_shot','two_shot')),
   CONSTRAINT ck_shot_scripts_video_settings CHECK (`video_settings` IS NULL OR JSON_TYPE(`video_settings`) = 'OBJECT'),
   CONSTRAINT fk_shot_scripts_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_shots_creation_active_position` (project_id, active_position),
+  UNIQUE KEY `uk_shots_creation_active_position` (project_id, episode_number, active_position),
   UNIQUE KEY `uk_shots_creation_key` (creation_key),
   UNIQUE KEY `uk_shots_id_creation` (id, project_id),
-  KEY `idx_shots_creation_deleted_position` (`project_id`, `deleted_at`, `position`, `id`)
+  KEY `idx_shots_creation_deleted_position` (`project_id`, `episode_number`, `deleted_at`, `position`, `id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='分镜脚本' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `user_creation_drafts` (
@@ -1483,7 +1485,7 @@ CREATE TABLE `project_script_revisions` (
 
 CREATE TABLE `script_shot_records` (
   `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
-  `script_id` BIGINT UNSIGNED NOT NULL COMMENT '作为生成来源的剧本',
+  `script_id` BIGINT UNSIGNED NULL COMMENT '来源剧本；本机正文快照来源为空',
   `shot_id` BIGINT UNSIGNED NOT NULL COMMENT '生成得到的分镜',
   `batch_id` BIGINT UNSIGNED NOT NULL COMMENT '一次生成的批次标识；不是外键',
   `model_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '本次使用的文本模型配置；演示数据可空',

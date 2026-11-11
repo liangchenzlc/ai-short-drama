@@ -16,28 +16,26 @@ import { creationScope, saveRecovery } from '@host/features/creation/shared/reco
 import { ResourceCollection } from '@host/features/creation/shared/resource-view/resourceCollection';
 import { ResourceViewToggle, useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
 import {
-  flushStandardProjectSessions,
   getStandardSaveSnapshot,
   releaseStandardSession,
   retainStandardSession,
 } from '@host/features/creation/shared/sessions/registry';
-import { BatchLauncher, useBatchSelection } from '@host/features/generations/batches/BatchGeneration';
 import { useCollectionBatchProgress } from '@host/features/generations/batches/useCollectionBatchProgress';
 import { CreationEditorSlot, useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { ProjectAssetScope } from '@host/types/creation/assets/editor/ProjectAssetWorkspace';
-import type { AssetKind, LibraryAssetRead } from '@host/types/creation/assets/management';
+import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
 import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
 import type { ResourceView } from '@host/types/creation/shared/resource-view/ResourceViewToggle';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Button, Checkbox, Input, Pagination, Skeleton, Spin, Tooltip } from 'antd';
+import { Button, Input, Pagination, Skeleton, Spin } from 'antd';
 import { Image as ImageIcon, Plus, Search, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import '../list/index.css';
-const labels = { all: '全部', character: '角色', scene: '场景', prop: '道具' };
+const labels = { character: '角色', scene: '场景', prop: '道具' };
 
 export function ProjectAssetWorkspace({
   scope,
@@ -91,28 +89,22 @@ function ScopedProjectAssets({
 }) {
   const creation = useCreationControls();
   const [view, setView] = useResourceView('assets');
-  const [kind, setKind] = useState<AssetKind | 'all'>('all');
   const [query, setQuery] = useState('');
   const [collectionMode, setCollectionMode] = useState<ResourceView>('single');
-  const batchSelection = useBatchSelection(`assets:${scope.projectId}`);
   const [visibleCollectionIds, setVisibleCollectionIds] = useState<string[]>([]);
   const { statuses: batchProgress, candidates: batchCandidates, onCandidateState } = useCollectionBatchProgress(scope.projectId, actor, 'asset_image', visibleCollectionIds);
   const [collectionAssets, setCollectionAssets] = useState<LibraryAssetRead[]>([]);
-  const [collectionLoading, setCollectionLoading] = useState(true);
   const [collectionError, setCollectionError] = useState('');
   const [offset, setOffset] = useState(0);
-  const { items, total, loading, error, refresh: refreshItems } = useAssetLibrary(scope, kind, query, offset);
-  const [categoryCounts, setCategoryCounts] = useState<Record<AssetKind | 'all', number> | null>(null);
-  const [countError, setCountError] = useState('');
-  const [countRevision, setCountRevision] = useState(0);
+  const { items, total, loading, error, refresh: refreshItems } = useAssetLibrary(scope, 'all', query, offset);
+  const [collectionRevision, setCollectionRevision] = useState(0);
   const refresh = useCallback(() => {
     refreshItems();
-    setCountRevision((value) => value + 1);
+    setCollectionRevision((value) => value + 1);
   }, [refreshItems]);
   useEffect(() => {
     const controller = new AbortController();
     async function loadCollection() {
-      setCollectionLoading(true);
       setCollectionError('');
       try {
         const items: LibraryAssetRead[] = [];
@@ -120,7 +112,6 @@ function ScopedProjectAssets({
         let total = 0;
         do {
           const page = await projectAssetsApi.list(scope, {
-            kind: kind === 'all' ? undefined : kind,
             q: query.trim() || undefined,
             offset,
             limit: 100,
@@ -133,36 +124,11 @@ function ScopedProjectAssets({
         if (!controller.signal.aborted) setCollectionAssets(items);
       } catch (cause) {
         if (!controller.signal.aborted) setCollectionError(errorMessage(cause));
-      } finally {
-        if (!controller.signal.aborted) setCollectionLoading(false);
       }
     }
     void loadCollection();
     return () => controller.abort();
-  }, [scope.kind, scope.projectId, kind, query, countRevision]);
-  useEffect(() => {
-    const controller = new AbortController();
-    const kinds = ['all', 'character', 'scene', 'prop'] as const;
-    setCountError('');
-    Promise.all(
-      kinds.map(async (category) => {
-        const page = await projectAssetsApi.list(
-          scope,
-          { kind: category === 'all' ? undefined : category, limit: 1 },
-          controller.signal,
-        );
-        return [category, page.total] as const;
-      }),
-    )
-      .then((entries) => {
-        if (!controller.signal.aborted)
-          setCategoryCounts(Object.fromEntries(entries) as Record<AssetKind | 'all', number>);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setCountError(`读取素材分类数量失败：${errorMessage(cause)}`);
-      });
-    return () => controller.abort();
-  }, [scope.projectId, countRevision]);
+  }, [scope.kind, scope.projectId, query, collectionRevision]);
   const recoveryKey = localAssetDraftKey(actor, scope.projectId);
   const localResource = `asset-new:${scope.projectId}`;
   const localSession = useMemo(
@@ -231,7 +197,6 @@ function ScopedProjectAssets({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [overrides, setOverrides] = useState<Record<string, LibraryAssetRead>>({});
-  const countedVersions = useRef(new Map<string, { kind: AssetKind; rowVersion: string }>());
   const [privateInitial, setPrivateInitial] = useState<Record<string, CreationDraftValue>>({});
   const [notice, setNotice] = useState<{
     type: 'warning' | 'error';
@@ -291,11 +256,8 @@ function ScopedProjectAssets({
   }
   const localSelected = drafts.find((draft) => draft.id === selectedId);
   const known = items.filter((item) => !removedIds.current.has(item.id)).map((item) => overrides[item.id] ?? item);
-  const collectionIds = collectionAssets.filter((item) => !removedIds.current.has(item.id)).map((item) => item.id);
-  const selectedCollectionIds = batchSelection.ids.filter((id) => collectionIds.includes(id));
   const visibleDrafts = drafts.filter(
     (item) =>
-      (kind === 'all' || item.kind === kind) &&
       (!query.trim() || `${item.name}${item.description}`.includes(query.trim())),
   );
 
@@ -303,14 +265,6 @@ function ScopedProjectAssets({
     (asset: LibraryAssetRead) => {
       if (!alive.current || removedIds.current.has(asset.id)) return;
       setOverrides((current) => ({ ...current, [asset.id]: asset }));
-      const counted = countedVersions.current.get(asset.id);
-      if (!counted || counted.rowVersion !== asset.row_version) {
-        countedVersions.current.set(asset.id, {
-          kind: asset.kind,
-          rowVersion: asset.row_version,
-        });
-        if (counted && counted.kind !== asset.kind) refresh();
-      }
       if (selection.current === asset.id) {
         creation.selectSubject?.({
           type: 'asset',
@@ -320,7 +274,7 @@ function ScopedProjectAssets({
         });
       }
     },
-    [creation.selectSubject, refresh],
+    [creation.selectSubject],
   );
 
   async function selectAsset(id: string, seed?: LibraryAssetRead, reveal = true) {
@@ -404,7 +358,6 @@ function ScopedProjectAssets({
     loading,
     items,
     drafts,
-    kind,
     query,
     error,
     recoveryError,
@@ -414,7 +367,7 @@ function ScopedProjectAssets({
     if (readOnly || recoveryError || switching.current || removing.current) return;
     setCollectionMode('single');
     if (editorBarrier.current?.hasUnsettled()) void editorBarrier.current.flush();
-    const draft = blankAssetDraft(kind);
+    const draft = blankAssetDraft('all');
     keepDrafts([...draftsRef.current, draft]);
     setQuery('');
     selection.current = draft.id;
@@ -517,7 +470,6 @@ function ScopedProjectAssets({
       await projectAssetsApi.unlink(scope, asset.id, saved.row_version);
       if (!alive.current) return;
       removedIds.current.add(asset.id);
-      batchSelection.toggle(asset.id, false);
       if (selection.current === asset.id) {
         requests.current.detail?.abort();
         selection.current = null;
@@ -593,7 +545,8 @@ function ScopedProjectAssets({
         <div className="standard-asset-workspace-state" role="alert">
           <TriangleAlert size={30} />
           <strong>作品加载失败</strong>
-          <p>{detailError}</p>
+          <StudioFeedback type="error" title="素材工作区" noticeKey="asset-detail" message={detailError}
+            actions={<Button onClick={() => selectedId && void readDetail(selectedId)}>重新读取素材</Button>} />
           <Button onClick={() => selectedId && void readDetail(selectedId)}>重新读取素材</Button>
         </div>
       ) : (
@@ -611,7 +564,7 @@ function ScopedProjectAssets({
       <header className="standard-assets-heading">
         <h2>
           <span className="standard-assets-title-text">资产库</span>{' '}
-          <small>{categoryCounts ? categoryCounts.all + drafts.length : '—'}</small>
+          <small>{total + visibleDrafts.length}</small>
         </h2>
         <div className="standard-assets-tools">
           <ResourceViewToggle value={view} onChange={setView} options={['list', 'grid']} />
@@ -630,42 +583,7 @@ function ScopedProjectAssets({
           placeholder="搜索名称或描述"
           allowClear
         />
-        <div className="standard-asset-category-tabs" aria-label="素材类别">
-          {Object.entries(labels).map(([value, label]) => (
-            <button
-              type="button"
-              key={value}
-              aria-label={label}
-              aria-pressed={kind === value}
-              onClick={() => {
-                setKind(value as AssetKind | 'all');
-                setOffset(0);
-              }}
-            >
-              <span>{label}</span>
-              <small>
-                {categoryCounts
-                  ? categoryCounts[value as AssetKind | 'all'] +
-                    drafts.filter((item) => value === 'all' || item.kind === value).length
-                  : '—'}
-              </small>
-            </button>
-          ))}
-        </div>
       </div>
-      {countError && (
-        <StudioFeedback
-          type="error"
-          title="素材分类"
-          noticeKey={`asset-counts`}
-          message={countError}
-          actions={
-            <Button size="small" onClick={() => setCountRevision((value) => value + 1)}>
-              重试读取分类数量
-            </Button>
-          }
-        />
-      )}
       {notice && (
         <StudioFeedback
           type={notice.type}
@@ -729,8 +647,7 @@ function ScopedProjectAssets({
         />
       )}
       <div className="standard-assets-scroll" aria-busy={loading}>
-        {error &&
-          (known.length ? (
+        {error && (
             <StudioFeedback
               type="error"
               title="素材列表"
@@ -738,14 +655,7 @@ function ScopedProjectAssets({
               message={error}
               actions={<Button onClick={refresh}>重新加载素材</Button>}
             />
-          ) : (
-            <div className="standard-assets-list-state" role="alert">
-              <TriangleAlert size={30} />
-              <strong>列表加载失败</strong>
-              <p>{error}</p>
-              <Button onClick={refresh}>重新加载素材</Button>
-            </div>
-          ))}
+          )}
         {loading && !known.length ? (
           <div role="status" aria-label="正在加载素材列表">
             {[0, 1, 2].map((index) => (
@@ -791,7 +701,7 @@ function ScopedProjectAssets({
           <div className="standard-assets-list-state">
             <ImageIcon size={30} />
             <strong>{query ? '没有匹配的条目' : '还没有资产'}</strong>
-            <p>{query ? '试试其他关键词或分类。' : '点击下方创建，添加角色、场景或道具。'}</p>
+            <p>{query ? '试试其他关键词。' : '点击下方创建，添加角色、场景或道具。'}</p>
           </div>
         )}
         <Pagination
@@ -818,12 +728,12 @@ function ScopedProjectAssets({
         <ResourceCollection
           title="资产工作区"
           mode={collectionMode}
-          selectedIds={selectedCollectionIds}
-          selectable={batchSelection.enabled}
+          selectedIds={[]}
+          selectable={false}
           onVisibleChange={setVisibleCollectionIds}
           onCandidateState={onCandidateState}
           onMode={setCollectionMode}
-          onToggle={batchSelection.toggle}
+          onToggle={() => {}}
           onOpen={(id) => {
             setCollectionMode('single');
             void selectAsset(id, collectionAssets.find((item) => item.id === id));
@@ -842,28 +752,8 @@ function ScopedProjectAssets({
               status: `主图：${item.media_id ? '已设置' : '未设置'}${batchProgress.asset_image[item.id] ? ` · ${batchProgress.asset_image[item.id]}` : ''}`,
             };
           })}
-          toolbar={<>
-            <BatchLauncher
-              compactScene="asset_image"
-              presentation="standard-creation"
-              scope={{ library: 'project', project_id: scope.projectId, asset_kind: kind === 'all' ? undefined : kind, search: query.trim() || undefined }}
-              selection={{ ...batchSelection, ids: selectedCollectionIds }}
-              loadedIds={collectionIds}
-              disabled={readOnly || collectionLoading || !!collectionError}
-              beforePreflight={() => flushStandardProjectSessions(scope.projectId)}
-            />
-            {batchSelection.enabled && <Tooltip title="全选当前筛选结果，用于批量生成">
-              <Checkbox aria-label="全选筛选结果"
-                checked={collectionIds.length > 0 && selectedCollectionIds.length === collectionIds.length}
-                indeterminate={selectedCollectionIds.length > 0 && selectedCollectionIds.length < collectionIds.length}
-                disabled={collectionLoading || !!collectionError || !collectionIds.length}
-                onChange={(event) => batchSelection.setIds(event.target.checked
-                  ? [...new Set([...batchSelection.ids, ...collectionIds])]
-                  : batchSelection.ids.filter((id) => !collectionIds.includes(id)))}
-              >全选</Checkbox>
-            </Tooltip>}
-            {collectionError && <span role="alert">{collectionError}</span>}
-          </>}
+          toolbar={collectionError && <StudioFeedback type="error" title="资产工作区"
+            noticeKey="asset-collection" message={collectionError} actions={<Button onClick={refresh}>重新加载素材</Button>} />}
         >{editor}</ResourceCollection>
       </CreationEditorSlot>
     </section>

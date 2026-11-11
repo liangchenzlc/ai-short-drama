@@ -42,11 +42,13 @@ def list_shots(
     service: Storyboard,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    episode_number: Annotated[int, Query(ge=1, le=1000)] = 1,
 ):
     return service.list(
         project_id,
         offset=offset,
         limit=limit,
+        episode_number=episode_number,
     )
 
 

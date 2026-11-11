@@ -26,8 +26,8 @@ class ScriptShotRecord(Base):
         nullable=False,
         comment="应用雪花算法生成；稳定且不可变的记录标识",
     )
-    script_id: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True), nullable=False, comment="作为生成来源的剧本"
+    script_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True), nullable=True, comment="来源剧本；本机正文快照来源为空"
     )
     shot_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="生成得到的分镜"
