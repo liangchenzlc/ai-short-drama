@@ -166,6 +166,12 @@ def test_settings_save_is_independent_and_no_change_keeps_token(documents_http):
         path + "/settings", json=settings_body(old.json(), source_text="不应写入", genre="旧写入")
     )
     assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "entity_version_conflict"
+    unchanged_stale = client.put(
+        path + "/settings", json=settings_body(changed_origin.json(), row_version="1")
+    )
+    assert unchanged_stale.status_code == 409, unchanged_stale.text
+    assert unchanged_stale.json()["error"]["code"] == "entity_version_conflict"
     assert client.get(path + "/settings").json() == changed_origin.json()
 
 
@@ -185,6 +191,12 @@ def test_story_patch_preserves_unmentioned_fields_and_rejects_stale_version(docu
         path + "/story", json={"row_version": "1", "synopsis": "覆盖", "world_background": "覆盖"}
     )
     assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "entity_version_conflict"
+    unchanged_stale = client.patch(
+        path + "/story", json={"row_version": "1", "global_outline": "大纲"}
+    )
+    assert unchanged_stale.status_code == 409, unchanged_stale.text
+    assert unchanged_stale.json()["error"]["code"] == "entity_version_conflict"
     assert client.get(path + "/story").json() == outline.json()
     assert client.patch(path + "/story", json={"row_version": "3"}).json() == outline.json()
     assert (

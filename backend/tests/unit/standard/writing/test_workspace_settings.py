@@ -103,6 +103,15 @@ def test_story_patch_only_changes_present_fields_and_no_change_keeps_audit():
                 project.id, project.active_workspace_id, {"row_version": 2, "logline": "旧稿"}
             )
         assert conflict.value.status_code == 409
+        assert conflict.value.code == "entity_version_conflict"
+        with pytest.raises(WorkflowError) as unchanged_conflict:
+            service.patch(
+                project.id,
+                project.active_workspace_id,
+                {"row_version": 2, "global_outline": "终稿"},
+            )
+        assert unchanged_conflict.value.status_code == 409
+        assert unchanged_conflict.value.code == "entity_version_conflict"
         assert service.get(project.id, project.active_workspace_id) == second
 
 
@@ -119,6 +128,7 @@ def test_settings_stale_version_rejects_even_when_content_is_unchanged():
                 project.id, project.active_workspace_id, settings_payload(current, row_version=1)
             )
         assert conflict.value.status_code == 409
+        assert conflict.value.code == "entity_version_conflict"
         assert service.get(project.id, project.active_workspace_id) == current
 
 

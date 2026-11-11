@@ -1,6 +1,6 @@
 # 剧本创作工作台接口
 
-适用于 standard 项目，项目仅所有者访问。路径均在 /api/v1 下，E 表示 /projects/{project_id}，W 表示 E/workspaces/{workspace_id}。ID 与并发版本均为十进制字符串，时间为 UTC ISO 8601。写请求沿用 Cookie、同源 Origin 和 CSRF 校验。
+适用于 standard 项目，项目仅所有者访问。路径均在 /api/v1 下，E 表示 /projects/{project_id}，W 表示 E/workspaces/{workspace_id}。HTTP 响应中的 ID 与并发版本均无损输出为十进制字符串，前端请求须发送字符串，不得转为 Number。入口沿用现有 Identifier，接受正整数或十进制字符串，并按相同的正 uint64 规则解析；领域与 DTO 内部使用 int。时间为 UTC ISO 8601，写请求沿用 Cookie、同源 Origin 和 CSRF 校验。
 
 > 2026-10-28：小说／大纲保存及 novel_script、story_outline、script_generate 场景已退役，不保留兼容 API。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)。
 
@@ -34,7 +34,7 @@ source_text 保留所有空白、换行与空字符串。切换 origin 不清空
 
 故事包含 logline（最多 2000 字符）、synopsis、world_background、global_outline（后面三项各最多 1 MiB UTF-8），默认均为空字符串。PATCH 只修改出现的字段；省略表示保留，空字符串表示清空，null 无效。保存全局大纲无需传回梗概等旧内容。
 
-设置与故事分别使用自己的 row_version，初始为 "1"；内容实际变化才推进版本与更新审计，无变化保存或仅带版本的故事 PATCH 保留版本。旧版本分别返回 409 settings_version_conflict / story_version_conflict，即使提交内容相同也须核对版本。未知字段与不合法输入返回 422；422、409 均不部分写入。
+设置与故事分别使用自己的 row_version，初始为 "1"；内容实际变化才推进版本与更新审计，无变化保存或仅带版本的故事 PATCH 保留版本。两者的旧版本均返回 409 entity_version_conflict，即使提交内容相同也须核对版本。未知字段与不合法输入返回 422；422、409 均不部分写入。
 
 ## 当前文档
 

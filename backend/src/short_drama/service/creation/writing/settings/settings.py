@@ -28,7 +28,7 @@ class WorkspaceSettingsService(BaseService):
         with self._transaction(lock_request_project=False):
             settings = self._settings(project_id, workspace_id, writable=True)
             if settings.row_version != version:
-                raise WorkflowError("settings_version_conflict", "作品设置已更改，请重新核对", 409)
+                raise WorkflowError("entity_version_conflict", "作品设置已更改，请重新核对", 409)
             changes = {
                 key: value for key, value in values.items() if getattr(settings, key) != value
             }
