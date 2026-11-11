@@ -6,11 +6,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from short_drama.core.exceptions import BusinessError, Conflict
+from short_drama.core.exceptions import BusinessError, Conflict, WorkflowError
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
 )
-from short_drama.domain import Asset, Project, ShotImage, ShotVideo
+from short_drama.domain import Asset, Project, ShotImage
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.domain.creation.sound.voices.voices import CharacterVoice
@@ -27,7 +27,6 @@ from short_drama.service.creation.assets.management.assets import AssetService
 from short_drama.service.creation.assets.management.version import AssetVersionService
 from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.management.media import recycle_snapshot
-from short_drama.service.creation.storyboard.videos.video import ShotVideoService
 from short_drama.service.media.image_groups.groups import ImageGroupService
 
 
@@ -75,8 +74,7 @@ def preview_media_change(
             for group in current["image_groups"].values()
         )
     elif role == "video" and kind == "shot":
-        current = _video_state(session, row)
-        exhausted = row.row_version == UINT64_MAX
+        return "旧视频撤销回执已停用，请从镜头视频历史重新选用", None, set()
     else:
         return "旧媒体回执缺少可证明的采用差异", None, set()
     if current != advance_snapshot(change, receipts, operation.id):
@@ -89,11 +87,11 @@ def preview_media_change(
 def _restore_shot_media(
     session: Session, project: Project, row: Any, before: dict, role: str
 ) -> None:
-    model, native = (
-        (ShotImage, ShotImageService(session))
-        if role == "image"
-        else (ShotVideo, ShotVideoService(session))
-    )
+    if role == "video":
+        raise WorkflowError(
+            "video_undo_deferred", "旧视频撤销回执已停用，请从视频历史重新选用", 409
+        )
+    model, native = ShotImage, ShotImageService(session)
     existing = session.scalar(select(model).where(model.shot_id == row.id).with_for_update())
     binding = before["image" if role == "image" else "video"]
     if binding is None:
@@ -142,6 +140,10 @@ def restore_media_locked(
     selected: set[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     session, owner = service.session, service._actor().user_id
+    if any(changes[key].get("media_role") == "video" for key in selected):
+        raise WorkflowError(
+            "video_undo_deferred", "旧视频撤销回执已停用，请从视频历史重新选用", 409
+        )
     inverse, refs = [], []
     for key in sorted(selected):
         change, role = changes[key], changes[key].get("media_role")

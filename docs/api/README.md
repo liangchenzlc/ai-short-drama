@@ -293,9 +293,9 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 > 2026-10-28：主页资产库已改为纯预览，打开时重新 GET 详情获取签名地址；不再展示重命名、采用或任务跳转。PATCH 和视频 apply 保留。独立任务管理页面已退役，后台生成及批次接口保留。
 
-视频采用字段：`target:{type:"shot_video",id}`、`expected_media_id`、`parameters`。
+视频采用字段：`target:{type:"shot_video",id}`、`expected_media_id`、`expected_row_version`、`expected_context_hash`。
 
-- shot_video：明确采用视频候选须带 expected_row_version 和 expected_context_hash（来自分镜的 video_context_hash），并比较 expected_media_id。分镜视频候选必须属于该镜头；来源内容或所选素材主图已变化时须明确传 `acknowledge_stale_source:true`，该确认不能绕过当前版本冲突。生成参数不得与冻结记录冲突；同一已采用且来源未变的视频允许重复采用请求返回当前状态。
+- shot_video：明确采用视频候选须带 expected_row_version 和 expected_context_hash（来自分镜的 video_context_hash），并比较 expected_media_id。分镜视频候选必须属于该镜头及其稳定工作台/分集；来源内容或所选素材主图已变化时须明确传 `acknowledge_stale_source:true`，该确认不能绕过当前版本冲突。采用不再接收 parameters，请求参数只从生成记录读取。无 record 的手工视频沿相同历史/选择能力采用。
 
 生成输出不会因未采用而自动删除；图片替换／撤下只保留图片组与图位历史，不双写回收站。HTTP 当前未提供物理媒体删除或自动清理接口。签名URL过期后应重新读取详情。
 
@@ -317,7 +317,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 ## 分镜视频生成
 
-旧库还需执行 [分镜视频迁移](../database/migrations/2026-09-28-shot-video/README.md)。分镜视频文本统一编辑 `script`；新任务忽略旧 `video_prompt` 与私人视频 `input_text`，正文只进入提示词一次。`video_settings:{resolution}` 支持480p/720p/1080p。GET 保留 `video_default_prompt`、`video_system_prompt`、`video_context_hash` 及 `video`（播放 URL、时长、清晰度和 is_stale）。图片按保存的生成 context_hash 与当前上下文比较；无生成 hash 的手动图片不标过期。视频优先比对真实生成快照与当前正文、参考、设置；来源变化时 is_stale=true，历史快照和媒体保留。历史 `first_frame_media_id` 字段保留；全能参考任务不填该字段，参考信息保存在生成记录中。
+手工上传、历史及当前槽见[镜头视频历史](shot-videos.md)。shot_videos 已改为历史行，旧请求参数列已删除；完整目标 SQL 仅供隔离验证，现行应用库留待工作台最终同版切换，不再执行旧单行视频迁移。GET 保留 `video_default_prompt`、`video_system_prompt`、`video_context_hash` 及当前 `video`（历史 id、播放 URL、真实时长、可空清晰度和 is_stale）。真实播放时长来自 MediaFile，镜头预期时长不因选用视频改变；生成参数和首帧来源只读请求快照。无生成来源的手工视频不标过期，生成视频按真实冻结来源判断。
 
 `POST /ai/generations/video` 支持以下业务来源，保留通用 `input` 请求；业务来源与客户端 `input` 互斥：
 

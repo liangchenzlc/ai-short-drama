@@ -172,7 +172,10 @@ class PreflightOperations(GenerationBatchServiceBase):
                 )
         else:
             model = ShotImage if request.scene == "shot_image" else ShotVideo
-            adopted = self.session.scalar(select(model.id).where(model.shot_id == row.id).limit(1))
+            current = select(model.id).where(model.shot_id == row.id)
+            if model is ShotVideo:
+                current = current.where(ShotVideo.active_slot == 1)
+            adopted = self.session.scalar(current.limit(1))
             candidate = self.session.scalar(
                 select(MediaAsset.id).join(AIGenerationRecord).where(*conditions).limit(1)
             )

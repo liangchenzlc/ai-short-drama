@@ -84,7 +84,10 @@ def adopt_native_locked(session, creation, artifact, values, *, settings=None, s
         slot_model = ShotVideo if artifact.kind == "video_candidate" else ShotImage
         slot = session.scalar(
             select(slot_model)
-            .where(slot_model.shot_id == artifact.target_shot_id)
+            .where(
+                slot_model.shot_id == artifact.target_shot_id,
+                slot_model.active_slot == 1 if slot_model is ShotVideo else True,
+            )
             .with_for_update()
         )
         expected_media = slot.media_id if slot else None

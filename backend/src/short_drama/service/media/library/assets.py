@@ -9,7 +9,9 @@ from short_drama.domain import (
     AsyncTask,
     MediaAsset,
     MediaFile,
+    Project,
     ShotImage,
+    ShotScript,
     ShotVideo,
 )
 from short_drama.schemas.media.library.assets import MediaAssetApply, MediaAssetRename
@@ -96,8 +98,20 @@ class MediaAssetService(BaseService):
             return self._dto(asset)
 
     def apply(self, identifier, payload):
+        parsed = MediaAssetApply.model_validate(payload)
+        # Resolve only immutable ownership, then start the mutation with Project locked.
+        # The second transaction rechecks the actual target and all mutable source state.
+        with self._transaction(read_only=True):
+            target = (
+                self._require(ShotScript, parsed.target.id, for_update=False)
+                if parsed.target.type == "shot_video"
+                else None
+            )
+            project_id = target.project_id if target else None
         with self._transaction():
-            return self.apply_locked(identifier, payload)
+            if project_id is not None:
+                self._require(Project, project_id)
+            return self.apply_locked(identifier, parsed)
 
     def apply_locked(self, identifier, payload):
         """Caller owns the project lock and transaction; adoption and receipt are atomic."""
@@ -110,8 +124,12 @@ class MediaAssetService(BaseService):
             raise WorkflowError(
                 "image_group_adoption_required", "请通过图片组和图位的版本统一采用图片", 422
             )
-        asset = self._require(MediaAsset, identifier, for_update=False)
-        record = self._require(AIGenerationRecord, asset.record_id, for_update=False)
+        asset = self._require(MediaAsset, identifier)
+        record = (
+            self._require(AIGenerationRecord, asset.record_id)
+            if asset.record_id is not None
+            else None
+        )
         kind = "video" if parsed.target.type == "shot_video" else "image"
         if asset.media_type != kind:
             raise BusinessError("Asset type does not match the target")
@@ -146,6 +164,10 @@ class MediaAssetService(BaseService):
         ):
             return None
         try:
+            # Preserve a valid target's result even if freshness subsequently prevents
+            # automatic selection. Archived/discarded/deleted owners receive no write.
+            with self.session.begin_nested():
+                self._register_generated_video(task, record)
             with self.session.begin_nested():
                 result = self._confirm_generated_shot_video(task, record)
             receipt = {
@@ -160,6 +182,31 @@ class MediaAssetService(BaseService):
         record.updated_at = utcnow()
         self.session.flush()
         return receipt
+
+    def _register_generated_video(self, task, record):
+        from short_drama.service.generations.runtime.access import may_submit
+
+        if not may_submit(self.session, task, required_capability="workbench_write"):
+            raise WorkflowError("generation_access_revoked", "生成者已无权更新此分镜")
+        source = record.request_data.get("source") or {}
+        if record.task_id != task.id or str(task.project_id) != str(source.get("project_id")):
+            raise WorkflowError("source_mismatch", "视频结果与任务不属于同一项目", 422)
+        if not all(
+            source.get(key) is not None for key in ("workspace_id", "episode_id", "shot_id")
+        ):
+            raise WorkflowError("source_mismatch", "视频来源缺少稳定工作台或分集身份", 422)
+        videos = ShotVideoService(self.session, self.settings, self.storage)
+        _project, shot = videos.scoped_target(
+            task.project_id,
+            source["workspace_id"],
+            source["episode_id"],
+            source["shot_id"],
+            writable=True,
+        )
+        asset = self.dao.for_record_output(record.id, 1)
+        if asset is None or asset.media_type != "video":
+            raise WorkflowError("video_not_ready", "生成视频尚未完整保存")
+        return videos.record_result_locked(shot, asset.media_id)
 
     def _confirm_generated_shot_video(
         self, task: AsyncTask, record: AIGenerationRecord
@@ -187,7 +234,9 @@ class MediaAssetService(BaseService):
             select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
         )
         current = self.session.scalar(
-            select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
+            select(ShotVideo)
+            .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+            .with_for_update()
         )
         digest = video_context_hash(
             shot_hash,
@@ -271,7 +320,8 @@ class MediaAssetService(BaseService):
         from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
         from short_drama.service.generations.admission.context import GenerationContextService
 
-        native = (record.request_data.get("source_snapshot") or {}).get("native_speech")
+        request = record.request_data if record else {}
+        native = (request.get("source_snapshot") or {}).get("native_speech")
         if native is not None:
             media = self._require(MediaFile, asset.media_id, for_update=False)
             if not (media.video_metadata or {}).get("native_quality", {}).get("technical_pass"):
@@ -279,6 +329,11 @@ class MediaAssetService(BaseService):
                     "native_audio_invalid", "原生视频缺少有效对白音轨，不能采用；请核对候选", 422
                 )
 
+        target = self._require(ShotScript, parsed.target.id)
+        videos = ShotVideoService(self.session, self.settings, self.storage)
+        videos.scoped_target(
+            target.project_id, target.workspace_id, target.episode_id, target.id, writable=True
+        )
         creation, shot, _assets, _snapshot, shot_hash = GenerationContextService(
             self.session
         ).locked_shot_context(parsed.target.id)
@@ -286,7 +341,9 @@ class MediaAssetService(BaseService):
             select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
         )
         current = self.session.scalar(
-            select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
+            select(ShotVideo)
+            .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+            .with_for_update()
         )
         digest = video_context_hash(
             shot_hash,
@@ -304,8 +361,6 @@ class MediaAssetService(BaseService):
                 "context_hash": digest,
             }
 
-        if current and current.media_id == asset.media_id and current.context_hash == digest:
-            return response()
         # Legacy generic adoption also uses this path; context tokens are now required
         # at all entry points, rather than silently bypassing source/version checks.
         if (
@@ -317,47 +372,25 @@ class MediaAssetService(BaseService):
             )
         if (current.media_id if current else None) != parsed.expected_media_id:
             raise WorkflowError("shot_version_conflict", "当前视频已变化，请重新选择")
-        request = record.request_data
         source, captured = request.get("source") or {}, request.get("source_snapshot") or {}
         if source.get("scene") == "shot_video":
-            if str(source.get("shot_id")) != str(shot.id):
+            if any(
+                str(source.get(key)) != str(value)
+                for key, value in (
+                    ("shot_id", shot.id),
+                    ("workspace_id", shot.workspace_id),
+                    ("episode_id", shot.episode_id),
+                    ("project_id", shot.project_id),
+                )
+            ):
                 raise WorkflowError("source_mismatch", "视频候选不属于当前分镜", 422)
             if not parsed.acknowledge_stale_source and video_source_changed(
                 self.session, captured, shot_hash, shot, image, creation.id
             ):
                 raise WorkflowError("shot_video_source_changed", "视频来源已变化，请核对后再采用")
-        original = request.get("parameters", {})
-        provided = parsed.parameters.model_dump(exclude_none=True)
-        for name, key in (
-            (("resolution", "resolution"), ("duration", "duration_ms"))
-            if source.get("scene") == "shot_video"
-            else ()
-        ):
-            if original.get(key) and provided.get(name) and original[key] != provided[name]:
-                raise WorkflowError(
-                    "generation_parameters_conflict", "采用参数必须与生成记录一致", 422
-                )
         media = self._require(MediaFile, asset.media_id, for_update=False)
-        resolution = provided.get("resolution") or original.get("resolution")
-        duration = provided.get("duration") or media.duration_ms or original.get("duration_ms")
-        if not resolution or not duration:
-            raise WorkflowError("missing_adoption_parameters", "请补全视频清晰度和实际时长", 422)
-        values = ShotVideoService.create_schema.model_validate(
-            {
-                "project_id": shot.project_id,
-                "shot_id": shot.id,
-                "media_id": asset.media_id,
-                "model_id": record.config_id,
-                "prompt": request.get("input", {}).get("prompt", ""),
-                "resolution": resolution,
-                "duration": duration,
-                "context_hash": digest,
-                "first_frame_media_id": request.get("input", {}).get("first_frame_media_id"),
-            }
-        ).model_dump()
-        ShotVideoService(self.session)._write_confirmed(
-            values, shot, existing=current, historical=True
-        )
+        video = videos.record_result_locked(shot, asset.media_id)
+        videos.select_current_locked(shot, video.id, row_version=parsed.expected_row_version)
         if captured.get("native_speech") is not None:
             media.video_metadata = {
                 **(media.video_metadata or {}),

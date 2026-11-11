@@ -6,6 +6,13 @@ from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile, Projec
 
 
 class MediaAssetDAO(BaseDAO):
+    def for_record_output(self, record_id, output_index):
+        return self.session.scalar(
+            select(MediaAsset).where(
+                MediaAsset.record_id == record_id, MediaAsset.output_index == output_index
+            )
+        )
+
     def __init__(self, session):
         super().__init__(session, MediaAsset)
 

@@ -60,11 +60,6 @@ class ShotMediaService(BaseService):
                     update={
                         "model_id": None,
                         "prompt": "",
-                        **(
-                            {"first_frame_media_id": None}
-                            if hasattr(entity, "first_frame_media_id")
-                            else {}
-                        ),
                     }
                 )
         return result
@@ -93,41 +88,6 @@ class ShotMediaService(BaseService):
             else:
                 self._validate_model(model_id, self.media_kind)
         return media
-
-    def _remove_recycle(self, shot_id, media_id):
-        entry = self.session.scalar(
-            select(MediaRecycleBin)
-            .where(
-                MediaRecycleBin.shot_id == shot_id,
-                MediaRecycleBin.media_id == media_id,
-            )
-            .with_for_update()
-        )
-        if entry is not None:
-            BaseDAO(self.session, MediaRecycleBin).delete(entry)
-
-    def _write_confirmed(self, values, shot, existing=None, historical=False):
-        if shot.deleted_at is not None:
-            from short_drama.core.exceptions import WorkflowError
-
-            raise WorkflowError("shot_archived", "Archived shots cannot adopt media")
-        self._check_values(values, shot, historical=historical, previous=existing)
-        changed = existing is None or any(
-            getattr(existing, name) != value for name, value in values.items()
-        )
-        if not changed:
-            return existing
-        if existing is not None and existing.media_id != values["media_id"]:
-            recycle_snapshot(self.session, existing, "replaced")
-        self._remove_recycle(shot.id, values["media_id"])
-        if existing is None:
-            result = self.dao.create(self._creation_audit(values))
-        else:
-            result = self._apply_update(existing, values)
-        shot.updated_at, shot.updated_by = utcnow(), None
-        advance_shot_version(shot)
-        self.session.flush()
-        return result
 
     def create(self, payload):
         values = self.create_schema.model_validate(

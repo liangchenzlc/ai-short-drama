@@ -238,7 +238,7 @@ class ProjectStoryboardDAO(BaseDAO):
                     .join(MediaFile, MediaFile.id == ShotVideo.media_id)
                     .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
                     .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
-                    .where(ShotVideo.shot_id.in_(shot_ids))
+                    .where(ShotVideo.shot_id.in_(shot_ids), ShotVideo.active_slot == 1)
                 )
             }
             if shot_ids

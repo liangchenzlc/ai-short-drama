@@ -21,9 +21,9 @@ from short_drama.schemas.creation.storyboard.references.asset import (
     ShotAssetsReplace,
 )
 from short_drama.schemas.creation.storyboard.videos.video import (
-    ShotVideoCreate,
+    CurrentVideoSet,
+    ShotVideoPage,
     ShotVideoRead,
-    ShotVideoUpdate,
 )
 from short_drama.schemas.creation.subjects.subject import (
     CharacterProfile,
@@ -106,8 +106,8 @@ __all__ = [
     "ShotImageCreate",
     "ShotImageUpdate",
     "ShotImageRead",
-    "ShotVideoCreate",
-    "ShotVideoUpdate",
+    "CurrentVideoSet",
+    "ShotVideoPage",
     "ShotVideoRead",
     "ScriptShotRecordCreate",
     "ScriptShotRecordRead",

@@ -410,7 +410,9 @@ class GenerationContextService:
             episode_id=str(shot.episode_id),
         )
         current_video = self.session.scalar(
-            select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
+            select(ShotVideo)
+            .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+            .with_for_update()
         )
         request["source_snapshot"] = {
             **snapshot,

@@ -248,9 +248,13 @@ class ProjectStoryboardService(BaseService):
                     for_update=False,
                 )
             else:
-                stale = current.context_hash is not None and current.context_hash != video_hash
+                stale = (
+                    captured.get("context_hash") is not None
+                    and captured["context_hash"] != video_hash
+                )
             actor = self.session.info.get("actor")
             video = {
+                "id": str(current.id),
                 "media_id": str(media.id),
                 "media_asset_id": str(asset_id) if asset_id else None,
                 "url": StorageService(self.storage, self.settings).download_url(
@@ -258,9 +262,11 @@ class ProjectStoryboardService(BaseService):
                 )
                 if self.storage is not None and self.settings is not None
                 else None,
-                "resolution": current.resolution,
-                "duration_ms": media.duration_ms or current.duration,
-                "first_frame_media_id": current.first_frame_media_id
+                "resolution": ((request or {}).get("parameters") or {}).get("resolution"),
+                "duration_ms": media.duration_ms,
+                "first_frame_media_id": ((request or {}).get("input") or {}).get(
+                    "first_frame_media_id"
+                )
                 if actor is None or media.created_by == actor.user_id
                 else None,
                 "is_stale": stale,

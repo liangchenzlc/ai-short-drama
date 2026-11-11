@@ -386,7 +386,10 @@ class AssistantStandardService(BaseService):
                     {"id": str(item.id), "media_id": str(item.media_id)}
                     for item in storyboard.session.scalars(
                         select(model)
-                        .where(model.shot_id == row.id)
+                        .where(
+                            model.shot_id == row.id,
+                            model.active_slot == 1 if model is ShotVideo else True,
+                        )
                         .order_by(model.id)
                         .with_for_update()
                     )

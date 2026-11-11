@@ -3255,7 +3255,12 @@
         "backend/src/short_drama/service/creation/storyboard/videos/video_context.py",
         "frontend/src/features/creation/storyboard/videos/**",
         "frontend/src/features/creation/storyboard/videos/ShotVideoCandidates.tsx",
-        "frontend/src/features/creation/storyboard/videos/shot-video-workflow.ts"
+        "frontend/src/features/creation/storyboard/videos/shot-video-workflow.ts",
+        "backend/src/short_drama/api/v1/creation/storyboard/videos/**",
+        "backend/src/short_drama/dao/creation/storyboard/videos/video.py",
+        "backend/src/short_drama/service/creation/storyboard/videos/uploads.py",
+        "backend/src/short_drama/service/creation/storyboard/videos/native_media.py",
+        "backend/src/short_drama/service/creation/storyboard/videos/video_admission.py"
       ],
       "depends_on": [
         "shared.core",
@@ -15033,6 +15038,49 @@
         "backend/tests/support/integration/identity.py",
         "backend/tests/unit/standard/assets/test_manual_images.py"
       ]
+    },
+    {
+      "path": "backend/tests/unit/standard/shot_video/test_manual_videos.py",
+      "features": [
+        "standard.shot_video",
+        "standard.storyboard",
+        "shared.media"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assets/test_manual_images.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/shot_video/test_manual_videos.py",
+      "features": [
+        "standard.shot_video",
+        "standard.storyboard",
+        "shared.media"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [
+        "TEST_DATABASE_URL"
+      ],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assets/test_manual_images.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/unit/standard/shot_video/test_manual_videos.py"
+      ]
     }
   ],
   "auxiliary": [
@@ -16816,7 +16864,8 @@
       "features": [
         "standard.projects",
         "standard.writing",
-        "standard.assets"
+        "standard.assets",
+        "standard.shot_video"
       ],
       "kind": "fixture",
       "status": "active"

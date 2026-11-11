@@ -148,11 +148,12 @@ class ShotImageRead(ReadModel):
 
 
 class ShotVideoRead(ReadModel):
+    id: Identifier
     media_id: Identifier
     media_asset_id: Identifier | None = None
     url: str | None = None
-    resolution: str
-    duration_ms: int
+    resolution: str | None
+    duration_ms: int | None
     is_stale: bool
     first_frame_media_id: Identifier | None = None
 

@@ -25,19 +25,17 @@ from short_drama.service.media.image_tools.adoption import _target_state
 
 def _video_state(session: Session, shot: ShotScript) -> dict[str, Any]:
     state = _target_state(session, shot, "shot")
-    video = session.scalar(select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update())
+    video = session.scalar(
+        select(ShotVideo)
+        .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+        .with_for_update()
+    )
     state["video"] = (
         {
             key: str(value) if (key == "id" or key.endswith("_id")) and value is not None else value
             for key in (
                 "id",
                 "media_id",
-                "model_id",
-                "prompt",
-                "resolution",
-                "duration",
-                "context_hash",
-                "first_frame_media_id",
             )
             for value in (getattr(video, key),)
         }
