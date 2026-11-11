@@ -29,6 +29,9 @@ class ShotAsset(Base):
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="必须等于镜头所属项目"
     )
+    workspace_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="镜头与资产共同所属工作台"
+    )
     asset_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="镜头引用的素材"
     )
@@ -64,9 +67,16 @@ class ShotAsset(Base):
         Index("idx_shot_assets_asset_id", "asset_id"),
         Index("idx_shot_assets_shot_id_project_id", "shot_id", "project_id"),
         ForeignKeyConstraint(
-            ["asset_id"],
-            ["assets.id"],
-            name="fk_shot_assets_asset_id",
+            ["asset_id", "workspace_id"],
+            ["assets.id", "assets.workspace_id"],
+            name="fk_shot_assets_asset_workspace",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["shot_id", "workspace_id"],
+            ["shot_scripts.id", "shot_scripts.workspace_id"],
+            name="fk_shot_assets_shot_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),

@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import (
+    Episode,
     ProjectAssembly,
     ProjectAssemblyClip,
     ShotScript,
@@ -53,8 +54,14 @@ class AssemblyServiceBase(BaseService):
         shots = list(
             self.session.scalars(
                 select(ShotScript)
-                .where(ShotScript.project_id == creation.id)
-                .order_by(ShotScript.position, ShotScript.id)
+                .join(Episode, Episode.id == ShotScript.episode_id)
+                .where(
+                    ShotScript.project_id == creation.id,
+                    ShotScript.workspace_id == creation.active_workspace_id,
+                    ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
+                )
+                .order_by(Episode.position, ShotScript.position, ShotScript.id)
             )
         )
         ids = [s.id for s in shots]

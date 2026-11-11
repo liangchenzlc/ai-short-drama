@@ -1,32 +1,32 @@
-"""Versioned CRUD for the creation storyboard aggregate."""
+"""Workspace- and episode-owned storyboard CRUD."""
 
 import hashlib
 import json
 from collections.abc import Iterable, Mapping
-from typing import Any
 
 from pydantic import TypeAdapter
 
 from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
-from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.storyboard.management.storyboard import (
     ProjectStoryboardDAO,
     advance_shot_version,
-    advance_storyboard_version,
+    advance_shots_version,
     require_shot_version,
-    require_storyboard_version,
+    require_shots_version,
 )
-from short_drama.domain.creation.storyboard.management.script import ShotScript
-from short_drama.domain.projects.management.project import Project
+from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
+from short_drama.db.access.identity import scoped_key
+from short_drama.domain import ShotScript
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.storyboard.management.storyboard import (
     ShotImageSettings,
-    ShotVideoSettings,
+    ShotMutationRead,
+    ShotOrderRead,
+    ShotPage,
+    ShotRead,
     StoryboardCreate,
-    StoryboardDelete,
     StoryboardGeneratedShot,
     StoryboardOrder,
-    StoryboardShotRead,
     StoryboardUpdate,
 )
 from short_drama.service.base import BaseService, utcnow
@@ -39,6 +39,7 @@ from short_drama.service.creation.storyboard.videos.video_context import (
     video_context_hash,
     video_source_changed,
 )
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.creation.writing.script.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
 
@@ -48,29 +49,20 @@ _UNSET = object()
 
 
 def normalize_creation_key(value: str) -> str:
-    if not isinstance(value, str):
-        raise BusinessError("Idempotency-Key must be text")
-    value = value.strip()
-    if not value or len(value) > 128:
+    key = value.strip() if isinstance(value, str) else ""
+    if not 1 <= len(key) <= 128:
         raise BusinessError("Idempotency-Key must contain 1 to 128 characters")
-    return value
+    return key
 
 
-def storyboard_creation_hash(project_id: int, payload: dict) -> str:
+def storyboard_creation_hash(project_id, workspace_id, episode_id, payload):
     intent = {
-        "project_id": str(project_id),
-        "episode_number": payload["episode_number"],
-        "script": payload["script"],
-        "duration_ms": payload["duration_ms"],
-        "asset_ids": sorted(str(item) for item in payload["asset_ids"]),
-        "image_settings": payload["image_settings"],
+        "kind": "shot",
+        "project_id": project_id,
+        "workspace_id": workspace_id,
+        "episode_id": episode_id,
+        "payload": payload,
     }
-    if payload.get("title"):
-        intent["title"] = payload["title"]
-    if payload.get("shot_size") is not None:
-        intent["shot_size"] = payload["shot_size"]
-    if payload.get("details"):
-        intent["details"] = payload["details"]
     encoded = json.dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -81,79 +73,100 @@ class ProjectStoryboardService(BaseService):
     def __init__(self, session, settings=None, storage=None):
         super().__init__(session)
         self.dao = ProjectStoryboardDAO(session)
-        self.settings = settings
-        self.storage = storage
+        self.settings, self.storage = settings, storage
 
-    def lock_project(self, project_id, expected_storyboard_version=None, *, for_update=True):
+    def lock_project(self, project_id, *, for_update=True):
         creation = self.dao.scoped_project(parse_identifier(project_id), for_update=for_update)
-        if expected_storyboard_version is not None:
-            require_storyboard_version(creation, parse_identifier(expected_storyboard_version))
         return creation
 
-    def list_active_for_update(self, project_id, episode_number):
-        return self.dao.list_active_for_update(parse_identifier(project_id), episode_number)
+    def list_active_for_update(self, project_id, episode_id):
+        return self.dao.list_active_for_update(project_id, episode_id)
 
-    @staticmethod
-    def advance_storyboard_version(creation):
-        return advance_storyboard_version(creation)
+    def _scope(self, project_id, workspace_id, episode_id, *, for_update=False):
+        project_id, workspace_id, episode_id = map(
+            parse_identifier, (project_id, workspace_id, episode_id)
+        )
+        # Project is the first read in every mutation, including non-HTTP callers.
+        creation = self.lock_project(project_id, for_update=for_update)
+        require_workspace(self.session, project_id, workspace_id)
+        episode = EpisodeDAO(self.session).for_workspace(
+            workspace_id, episode_id, for_update=for_update, with_text=False
+        )
+        if episode is None:
+            raise NotFound("分集不存在或已删除")
+        return creation, episode
 
-    def archive_active_locked(self, rows: Iterable[ShotScript]):
+    def _writable(self, creation, episode):
+        require_workspace(self.session, creation.id, episode.workspace_id, writable=True)
+
+    def _scoped_shot(self, creation, episode, shot_id, *, for_update=False):
+        return self.dao.scoped_shot(
+            creation.id,
+            episode.workspace_id,
+            episode.id,
+            parse_identifier(shot_id),
+            for_update=for_update,
+        )
+
+    def archive_active_locked(self, rows):
         now = utcnow()
-        rows = list(rows)
         for row in rows:
-            if row.deleted_at is None:
-                row.deleted_at = now
-                row.updated_at = now
-                advance_shot_version(row)
+            row.deleted_at, row.updated_at = now, now
+            advance_shot_version(row)
+            self.dao.replace_assets(row, [], now)
         self.session.flush()
-        return rows
 
-    def create_generated_locked(
-        self, creation: Project, shots: Iterable[Mapping], *, append=True, episode_number=1
-    ) -> list[ShotScript]:
+    def create_generated_locked(self, creation, workspace_id, episode_id, shots: Iterable[Mapping]):
+        """Caller holds the Project lock; generation must freeze both stable identities."""
+        creation, episode = self._scope(creation.id, workspace_id, episode_id, for_update=True)
+        self._writable(creation, episode)
         parsed = TypeAdapter(list[StoryboardGeneratedShot]).validate_python(list(shots))
         if len(parsed) > 100:
             raise WorkflowError("shot_limit_exceeded", "单次最多生成100个分镜", 422)
-        active = self.dao.list_active_for_update(creation.id, episode_number)
+        active = self.dao.list_active_for_update(creation.id, episode.id)
         if len(active) + len(parsed) > MAX_ACTIVE_SHOTS:
-            raise WorkflowError("shot_limit_exceeded", "活动分镜最多500个", 422)
-        position = max((row.position for row in active), default=0) + 1 if append else 1
-        now = utcnow()
-        rows = []
-        for item in parsed:
-            values = item.model_dump()
-            asset_ids = values.pop("asset_ids")
-            self.dao.require_project_assets(creation.id, asset_ids)
-            row = BaseDAO(self.session, ShotScript).create(
-                {
+            raise WorkflowError("shot_limit_exceeded", "本集活动分镜最多500个", 422)
+        self.dao.require_workspace_assets(
+            episode.workspace_id, list({asset_id for item in parsed for asset_id in item.asset_ids})
+        )
+        rows = [
+            self._create_row(creation, episode, len(active) + index, item.model_dump())
+            for index, item in enumerate(parsed, 1)
+        ]
+        if rows:
+            advance_shots_version(episode)
+            self.session.flush()
+        return rows
+
+    def _create_row(self, creation, episode, position, values, *, key=None, digest=None):
+        data = {name: values[name] for name in ("script", "title", "shot_size", "duration_ms")}
+        row = self.dao.create(
+            self._creation_audit(
+                data
+                | {
                     "project_id": creation.id,
-                    "episode_number": episode_number,
+                    "workspace_id": episode.workspace_id,
+                    "episode_id": episode.id,
                     "position": position,
-                    "script": values["script"],
-                    "title": values["title"],
-                    "shot_size": values["shot_size"],
-                    "duration_ms": values["duration_ms"],
-                    "source_excerpt": values["source_excerpt"],
+                    "details": values.get("details", {}),
+                    "source_excerpt": values.get("source_excerpt", ""),
                     "row_version": 1,
-                    "image_settings": None,
-                    "deleted_at": None,
-                    "creation_key": None,
-                    "creation_hash": None,
-                    "created_at": now,
-                    "updated_at": now,
-                    "created_by": None,
-                    "updated_by": None,
+                    "image_settings": values.get("image_settings"),
+                    "creation_key": key,
+                    "creation_hash": digest,
                 }
             )
-            self.dao.replace_assets(row, asset_ids, now)
-            rows.append(row)
-            position += 1
-        return rows
+        )
+        self.dao.replace_assets(row, values["asset_ids"], utcnow())
+        self.session.flush()
+        return row
 
     def _context(self, creation, shot, assets=None):
         assets = self.dao.assets(shot.id) if assets is None else assets
         values = {
             "shot_id": shot.id,
+            "workspace_id": shot.workspace_id,
+            "episode_id": shot.episode_id,
             "reference_media_ids": getattr(shot, "reference_media_ids", None) or [],
             "script": shot.script,
             "title": shot.title,
@@ -166,8 +179,8 @@ class ProjectStoryboardService(BaseService):
 
     def get_shot_context(self, project_id, shot_id):
         with self._transaction(read_only=True):
-            creation = self.lock_project(project_id, for_update=False)
-            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id), for_update=False)
+            shot = self._require(ShotScript, shot_id, for_update=False)
+            creation, _episode = self._scope(project_id, shot.workspace_id, shot.episode_id)
             context, digest = self._context(creation, shot)
             return {"context": context, "context_hash": digest}
 
@@ -262,9 +275,11 @@ class ProjectStoryboardService(BaseService):
                 else None,
                 "is_stale": stale,
             }
-        return StoryboardShotRead(
+        return ShotRead(
             id=shot.id,
-            episode_number=shot.episode_number,
+            project_id=shot.project_id,
+            workspace_id=shot.workspace_id,
+            episode_id=shot.episode_id,
             position=shot.position,
             title=getattr(shot, "title", "") or "",
             shot_size=getattr(shot, "shot_size", None),
@@ -277,6 +292,8 @@ class ProjectStoryboardService(BaseService):
             image_settings=ShotImageSettings.model_validate(settings),
             context_hash=digest,
             image=image,
+            has_image=image is not None,
+            has_video=video is not None,
             video_prompt=prompt,
             video_default_prompt=video_default_prompt(_context),
             video_system_prompt=shot_video_system_prompt(),
@@ -285,270 +302,161 @@ class ProjectStoryboardService(BaseService):
             native_speech=public_voice_context(native_speech),
             video=video,
             deleted_at=shot.deleted_at,
-        ).model_dump(mode="json")
+        )
 
-    def list(self, project_id, offset=0, limit=100, episode_number=1):
+    def list(self, project_id, workspace_id, episode_id, offset=0, limit=100):
         with self._transaction(read_only=True):
-            return self.list_locked(project_id, offset, limit, episode_number)
+            return self.list_locked(project_id, workspace_id, episode_id, offset, limit)
 
-    def list_locked(
-        self, project_id: int | str, offset: int = 0, limit: int = 100, episode_number: int = 1
-    ) -> dict[str, Any]:
+    def list_locked(self, project_id, workspace_id, episode_id, offset=0, limit=100):
         self.dao.validate_pagination(offset, limit)
-        creation = self.lock_project(project_id, for_update=False)
-        rows, total = self.dao.list_rows(creation.id, offset, limit, episode_number)
+        creation, episode = self._scope(project_id, workspace_id, episode_id)
+        rows, total = self.dao.list_rows(episode.id, offset, limit)
         assets_by_shot, images_by_shot = self.dao.list_details([row.id for row in rows])
         videos_by_shot = self.dao.video_rows([row.id for row in rows])
         from short_drama.service.creation.sound.voices.context import native_contexts
 
-        speech_by_shot = native_contexts(self.session, creation, rows, settings=self.settings)
-        return {
-            "project_id": str(creation.id),
-            "storyboard_version": str(creation.storyboard_version),
-            "items": [
+        speech = native_contexts(self.session, creation, rows, settings=self.settings)
+        return ShotPage(
+            project_id=creation.id,
+            workspace_id=episode.workspace_id,
+            episode_id=episode.id,
+            shots_version=episode.shots_version,
+            items=[
                 self._shot(
                     creation,
                     row,
                     assets=assets_by_shot[row.id],
                     image_row=images_by_shot.get(row.id),
                     video_row=videos_by_shot.get(row.id),
-                    native_speech=speech_by_shot[row.id],
+                    native_speech=speech[row.id],
                 )
                 for row in rows
             ],
-            "total": total,
-            "offset": offset,
-            "limit": limit,
-        }
+            total=total,
+            offset=offset,
+            limit=limit,
+        )
 
-    def get(self, project_id, shot_id):
+    def get(self, project_id, workspace_id, episode_id, shot_id):
         with self._transaction(read_only=True):
-            creation = self.lock_project(project_id, for_update=False)
-            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id), for_update=False)
-            return {
-                "shot": self._shot(creation, shot),
-                "storyboard_version": str(creation.storyboard_version),
-            }
+            creation, episode = self._scope(project_id, workspace_id, episode_id)
+            shot = self._scoped_shot(creation, episode, shot_id)
+            return self._shot(creation, shot)
 
-    def create(self, project_id, payload, idempotency_key):
-        # Creation defaults are part of the immutable idempotency intent.
-        raw = payload.model_dump() if isinstance(payload, StoryboardCreate) else payload
-        data = StoryboardCreate.model_validate(raw).model_dump()
-        from short_drama.db.access.identity import scoped_key
-
+    def create(self, project_id, workspace_id, episode_id, payload, *, idempotency_key):
+        data = StoryboardCreate.model_validate(payload).model_dump()
+        project_id, workspace_id, episode_id = map(
+            parse_identifier, (project_id, workspace_id, episode_id)
+        )
         key = scoped_key(self.session, normalize_creation_key(idempotency_key))
-        project_id = parse_identifier(project_id)
-        data["image_settings"] = ShotImageSettings.model_validate(
-            data["image_settings"]
-        ).model_dump()
-        digest = storyboard_creation_hash(project_id, data)
-        with self._transaction():
-            creation = self.lock_project(project_id)
-            replay = self.dao.by_creation_key(key)
-            if replay is not None:
-                if replay.project_id != creation.id or replay.creation_hash != digest:
-                    raise WorkflowError("idempotency_conflict", "该幂等键已用于不同的新建请求")
-                return {
-                    "shot": self._shot(creation, replay),
-                    "storyboard_version": str(creation.storyboard_version),
-                    "created": False,
-                }
-            require_storyboard_version(creation, data["storyboard_version"])
-            episode_number = data["episode_number"]
-            active = self.dao.list_active_for_update(creation.id, episode_number)
-            if len(active) >= MAX_ACTIVE_SHOTS:
-                raise WorkflowError("shot_limit_exceeded", "活动分镜最多500个", 422)
-            self.dao.require_project_assets(creation.id, data["asset_ids"])
-            now = utcnow()
-            shot = BaseDAO(self.session, ShotScript).create(
-                {
-                    "project_id": creation.id,
-                    "episode_number": episode_number,
-                    "position": max((row.position for row in active), default=0) + 1,
-                    "script": data["script"],
-                    "details": data["details"],
-                    "title": data["title"],
-                    "shot_size": data["shot_size"],
-                    "duration_ms": data["duration_ms"],
-                    "source_excerpt": "",
-                    "row_version": 1,
-                    "image_settings": data["image_settings"],
-                    "deleted_at": None,
-                    "creation_key": key,
-                    "creation_hash": digest,
-                    "created_at": now,
-                    "updated_at": now,
-                    "created_by": None,
-                    "updated_by": None,
-                }
-            )
-            self.dao.replace_assets(shot, data["asset_ids"], now)
-            advance_storyboard_version(creation)
-            self.session.flush()
-            return {
-                "shot": self._shot(creation, shot),
-                "storyboard_version": str(creation.storyboard_version),
-                "created": True,
-            }
-
-    def update(self, project_id, shot_id, payload):
-        data = self._payload(StoryboardUpdate, payload)
-        with self._transaction():
-            creation = self.lock_project(project_id)
-            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id))
-            if shot.deleted_at is not None:
-                raise WorkflowError("shot_archived", "归档分镜不能再编辑")
-            require_shot_version(shot, data.pop("row_version"))
-            now = utcnow()
-            changed = False
-            for field in ("title", "shot_size", "details"):
-                if field in data and getattr(shot, field) != data[field]:
-                    setattr(shot, field, data[field])
-                    changed = True
-            if "video_prompt" in data and shot.video_prompt != data["video_prompt"]:
-                shot.video_prompt = data["video_prompt"]
-                changed = True
-            if "video_settings" in data:
-                settings = ShotVideoSettings.model_validate(data["video_settings"]).model_dump(
-                    exclude_none=True
+        digest = storyboard_creation_hash(project_id, workspace_id, episode_id, data)
+        try:
+            with self._transaction():
+                creation, episode = self._scope(
+                    project_id, workspace_id, episode_id, for_update=True
                 )
-                if (shot.video_settings or DEFAULT_VIDEO_SETTINGS) != settings:
-                    shot.video_settings = settings
-                    changed = True
-            if "script" in data and shot.script != data["script"]:
-                shot.script = data["script"]
-                changed = True
-            if "duration_ms" in data and shot.duration_ms != data["duration_ms"]:
-                shot.duration_ms = data["duration_ms"]
-                changed = True
-            if "image_settings" in data:
-                settings = ShotImageSettings.model_validate(data["image_settings"]).model_dump()
-                if (shot.image_settings or DEFAULT_IMAGE_SETTINGS) != settings:
-                    shot.image_settings = settings
-                    changed = True
-            if "asset_ids" in data:
-                current = self.dao.asset_ids(shot.id)
-                requested = sorted(data["asset_ids"])
-                if current != requested:
-                    self.dao.require_project_assets(creation.id, requested)
-                    self.dao.replace_assets(shot, requested, now)
-                    changed = True
-            shot.updated_at, shot.updated_by = now, None
-            advance_shot_version(shot)
-            if changed:
-                advance_storyboard_version(creation)
-            self.session.flush()
-            return {
-                "shot": self._shot(creation, shot),
-                "storyboard_version": str(creation.storyboard_version),
-            }
+                self._writable(creation, episode)
+                replay = self.dao.by_creation_key(key)
+                if replay is not None:
+                    return self._replay(creation, episode, replay, digest), False
+                require_shots_version(episode, data["shots_version"])
+                active = self.dao.list_active_for_update(creation.id, episode.id)
+                if len(active) >= MAX_ACTIVE_SHOTS:
+                    raise WorkflowError("shot_limit_exceeded", "本集活动分镜最多500个", 422)
+                self.dao.require_workspace_assets(episode.workspace_id, data["asset_ids"])
+                shot = self._create_row(
+                    creation, episode, len(active) + 1, data, key=key, digest=digest
+                )
+                advance_shots_version(episode)
+                self.session.flush()
+                return ShotMutationRead(
+                    shot=self._shot(creation, shot), shots_version=episode.shots_version
+                ), True
+        except Conflict:
+            with self._transaction():
+                creation, episode = self._scope(
+                    project_id, workspace_id, episode_id, for_update=True
+                )
+                self._writable(creation, episode)
+                replay = self.dao.by_creation_key(key)
+                if replay is None:
+                    raise
+                return self._replay(creation, episode, replay, digest), False
 
-    def reorder(self, project_id, payload):
-        data = StoryboardOrder.model_validate(payload).model_dump()
+    def _replay(self, creation, episode, replay, digest):
+        if (replay["workspace_id"], replay["episode_id"], replay["creation_hash"]) != (
+            episode.workspace_id,
+            episode.id,
+            digest,
+        ):
+            raise WorkflowError("idempotency_conflict", "该幂等键已用于不同的新建请求")
+        if replay["deleted_at"] is not None:
+            raise WorkflowError("shot_creation_removed", "此分镜已删除，请使用新的幂等键")
+        shot = self._scoped_shot(creation, episode, replay["id"])
+        return ShotMutationRead(
+            shot=self._shot(creation, shot), shots_version=episode.shots_version
+        )
+
+    def update(self, project_id, workspace_id, episode_id, shot_id, payload):
+        data = self._payload(StoryboardUpdate, payload)
+        version = data.pop("row_version")
         with self._transaction():
-            creation = self.lock_project(project_id, data["storyboard_version"])
-            rows = self.dao.list_active_for_update(creation.id, data["episode_number"])
-            identifiers = data["shot_ids"]
+            creation, episode = self._scope(project_id, workspace_id, episode_id, for_update=True)
+            shot = self._scoped_shot(creation, episode, shot_id, for_update=True)
+            self._writable(creation, episode)
+            require_shot_version(shot, version)
+            changed = {name: value for name, value in data.items() if getattr(shot, name) != value}
+            if changed:
+                advance_shot_version(shot)
+                self._apply_update(shot, changed)
+            return self._shot(creation, shot)
+
+    def reorder(self, project_id, workspace_id, episode_id, payload):
+        data = StoryboardOrder.model_validate(payload)
+        with self._transaction():
+            creation, episode = self._scope(project_id, workspace_id, episode_id, for_update=True)
+            self._writable(creation, episode)
+            require_shots_version(episode, data.shots_version)
+            rows = self.dao.list_active_for_update(creation.id, episode.id)
+            identifiers = data.shot_ids
             by_id = {row.id: row for row in rows}
-            if set(identifiers) != set(by_id) or len(identifiers) != len(rows):
-                raise BusinessError("排序必须完整且仅包含当前活动分镜")
-            changed = {
-                identifier
-                for position, identifier in enumerate(identifiers, 1)
-                if by_id[identifier].position != position
-            }
-            if changed:
-                maximum = max(row.position for row in rows)
-                if maximum + len(rows) > 2**32 - 1:
-                    raise Conflict("Insufficient temporary ordering space")
-                now = utcnow()
-                for position, identifier in enumerate(identifiers, maximum + 1):
-                    by_id[identifier].position = position
+            if any(identifier not in by_id for identifier in identifiers):
+                raise NotFound("排序包含不属于本集的分镜")
+            if len(identifiers) != len(rows):
+                raise WorkflowError("validation_error", "排序必须完整且仅包含本集分镜", 422)
+            if identifiers != [row.id for row in rows]:
+                self._positions(rows, identifiers)
+                advance_shots_version(episode)
                 self.session.flush()
-                for position, identifier in enumerate(identifiers, 1):
-                    row = by_id[identifier]
-                    row.position = position
-                    if identifier in changed:
-                        row.updated_at, row.updated_by = now, None
-                        advance_shot_version(row)
-                advance_storyboard_version(creation)
-                self.session.flush()
-            return {
-                "storyboard_version": str(creation.storyboard_version),
-                "ordered_ids": [str(item) for item in identifiers],
-            }
+            return ShotOrderRead(shots_version=episode.shots_version, ordered_ids=identifiers)
 
-    def delete(
-        self,
-        project_id: int | str,
-        shot_id: int | str,
-        payload: StoryboardDelete | dict[str, object],
-    ) -> dict[str, str]:
-        data = self._payload(StoryboardDelete, payload)
+    def _positions(self, rows, identifiers):
+        by_id = {row.id: row for row in rows}
+        maximum = max((row.position for row in rows), default=0)
+        if maximum + len(rows) > 2**32 - 1:
+            raise Conflict("Insufficient temporary ordering space")
+        for position, identifier in enumerate(identifiers, maximum + 1):
+            by_id[identifier].position = position
+        self.session.flush()
+        for position, identifier in enumerate(identifiers, 1):
+            by_id[identifier].position = position
+        self.session.flush()
+
+    def delete(self, project_id, workspace_id, episode_id, shot_id, *, row_version, shots_version):
+        row_version, shots_version = map(parse_identifier, (row_version, shots_version))
         with self._transaction():
-            creation = self.lock_project(project_id, data["storyboard_version"])
-            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id))
-            if shot.deleted_at is not None:
-                raise NotFound("分镜不存在或已删除")
-            require_shot_version(shot, data["row_version"])
-            rows = self.dao.list_active_for_update(creation.id, shot.episode_number)
-            remaining = [row for row in rows if row.id != shot.id]
-            changed = [
-                (row, position)
-                for position, row in enumerate(remaining, 1)
-                if row.position != position
-            ]
-            maximum = max(row.position for row in rows)
-            if changed and maximum + len(changed) > 2**32 - 1:
-                raise Conflict("Insufficient temporary ordering space")
-            now = utcnow()
-            shot.deleted_at, shot.updated_at = now, now
-            advance_shot_version(shot)
-            advance_storyboard_version(creation)
-            self.dao.replace_assets(shot, [], now)
-            self.session.flush()
-            if changed:
-                # MySQL checks active-position uniqueness for each changed row.
-                for temporary, (row, _position) in enumerate(changed, maximum + 1):
-                    row.position = temporary
-                self.session.flush()
-                for row, position in changed:
-                    row.position = position
-                    row.updated_at, row.updated_by = now, None
-                    advance_shot_version(row)
-                self.session.flush()
-            return {
-                "deleted_id": str(shot.id),
-                "storyboard_version": str(creation.storyboard_version),
-            }
+            creation, episode = self._scope(project_id, workspace_id, episode_id, for_update=True)
+            shot = self._scoped_shot(creation, episode, shot_id, for_update=True)
+            self._writable(creation, episode)
+            require_shots_version(episode, shots_version)
+            require_shot_version(shot, row_version)
+            self.delete_locked(creation, episode, shot)
 
-    def move(self, project_id, shot_id, payload):
-        from short_drama.schemas.creation.storyboard.management.storyboard import StoryboardMove
-
-        data = StoryboardMove.model_validate(payload)
-        with self._transaction():
-            creation = self.lock_project(project_id, data.storyboard_version)
-            shot = self.dao.scoped_shot(creation.id, parse_identifier(shot_id))
-            rows = self.dao.list_active_for_update(creation.id, shot.episode_number)
-            index = next(
-                (i for i, row in enumerate(rows) if row.id == parse_identifier(shot_id)), None
-            )
-            if index is None:
-                raise NotFound("分镜不存在")
-            neighbor = index + data.direction
-            if 0 <= neighbor < len(rows):
-                first, second = rows[index], rows[neighbor]
-                old_first, old_second = first.position, second.position
-                if max(row.position for row in rows) >= 2**32 - 1:
-                    raise Conflict("Insufficient temporary ordering space")
-                first.position = max(row.position for row in rows) + 1
-                self.session.flush()
-                second.position = old_first
-                self.session.flush()
-                first.position = old_second
-                for row in (first, second):
-                    row.updated_at = utcnow()
-                    advance_shot_version(row)
-                advance_storyboard_version(creation)
-                self.session.flush()
-            return {"storyboard_version": str(creation.storyboard_version)}
+    def delete_locked(self, creation, episode, shot):
+        rows = self.dao.list_active_for_update(creation.id, episode.id)
+        remaining = [row for row in rows if row.id != shot.id]
+        self.archive_active_locked([shot])
+        self._positions(remaining, [row.id for row in remaining])
+        advance_shots_version(episode)
+        self.session.flush()

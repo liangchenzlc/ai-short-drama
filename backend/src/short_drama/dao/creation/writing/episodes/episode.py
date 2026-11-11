@@ -20,7 +20,9 @@ class EpisodeDAO(BaseDAO):
             .execution_options(populate_existing=True)
         )
         if not with_text:
-            statement = statement.options(load_only(Episode.id, Episode.workspace_id))
+            statement = statement.options(
+                load_only(Episode.id, Episode.workspace_id, Episode.shots_version)
+            )
         if for_update:
             statement = statement.with_for_update()
         return self.session.scalar(statement)

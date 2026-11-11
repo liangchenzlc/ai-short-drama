@@ -1,6 +1,6 @@
 from sqlalchemy import func, select
 
-from short_drama.domain import Asset, MediaFile, Project, ShotAsset, ShotScript
+from short_drama.domain import Asset, Episode, MediaFile, Project, ShotAsset, ShotScript
 
 
 class AssetLibraryDAO:
@@ -73,7 +73,12 @@ class AssetLibraryDAO:
             for asset_id, count in self.session.execute(
                 select(ShotAsset.asset_id, func.count())
                 .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
-                .where(ShotAsset.asset_id.in_(counts), ShotScript.deleted_at.is_(None))
+                .join(Episode, Episode.id == ShotScript.episode_id)
+                .where(
+                    ShotAsset.asset_id.in_(counts),
+                    ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
+                )
                 .group_by(ShotAsset.asset_id)
             ):
                 counts[asset_id] = count
@@ -84,14 +89,34 @@ class AssetLibraryDAO:
             self.session.scalars(
                 select(ShotAsset.shot_id)
                 .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
+                .join(Episode, Episode.id == ShotScript.episode_id)
                 .where(
                     ShotScript.project_id == project_id,
                     ShotAsset.asset_id == asset_id,
                     ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
                 )
                 .order_by(ShotAsset.shot_id)
             )
         )
+
+    def active_shot_links(self, asset):
+        return self.session.execute(
+            select(ShotAsset, ShotScript)
+            .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
+            .join(Episode, Episode.id == ShotScript.episode_id)
+            .where(
+                ShotAsset.asset_id == asset.id,
+                ShotAsset.workspace_id == asset.workspace_id,
+                ShotScript.workspace_id == asset.workspace_id,
+                ShotScript.project_id == asset.project_id,
+                ShotScript.deleted_at.is_(None),
+                Episode.deleted_at.is_(None),
+            )
+            .order_by(ShotScript.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
 
     def creation(self, key, *, for_update=False):
         statement = select(Asset).where(Asset.creation_key == key)

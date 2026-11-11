@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from short_drama.core.exceptions import BusinessError, Conflict
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
-    advance_storyboard_version,
 )
 from short_drama.domain import Asset, Project, ShotImage, ShotVideo
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
@@ -103,7 +102,6 @@ def _restore_shot_media(
             session.delete(existing)
         row.updated_at, row.updated_by = utcnow(), None
         advance_shot_version(row)
-        advance_storyboard_version(project)
         session.flush()
         return
     values = {
@@ -116,7 +114,6 @@ def _restore_shot_media(
     native._write_confirmed(values, row, existing=existing, historical=True)
     if row.row_version == prior_version:
         advance_shot_version(row)
-        advance_storyboard_version(project)
     session.flush()
 
 

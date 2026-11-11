@@ -143,6 +143,12 @@ class GenerationActions(GenerationServiceBase):
             if not can_retry(task, records[-1]):
                 raise Conflict("This task cannot safely be regenerated")
             record = records[0]
+            if (record.request_data.get("source") or {}).get("scene") == "script_shots":
+                raise WorkflowError(
+                    "storyboard_source_unavailable",
+                    "Storyboard generation is awaiting stable episode ownership",
+                    409,
+                )
             if record.config_snapshot.get("agent_managed"):
                 raise WorkflowError("agent_retry_requires_plan", "请在创作对话中重新授权生成", 409)
             if (record.request_data.get("source") or {}).get("scene") in {

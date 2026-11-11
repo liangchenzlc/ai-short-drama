@@ -17,15 +17,8 @@ from short_drama.schemas.creation.storyboard.management.records import (
     ScriptShotRecordCreate,
     ScriptShotRecordRead,
 )
-from short_drama.schemas.creation.storyboard.management.script import (
-    ShotScriptCreate,
-    ShotScriptRead,
-    ShotScriptUpdate,
-)
 from short_drama.schemas.creation.storyboard.references.asset import (
-    ShotAssetCreate,
-    ShotAssetRead,
-    ShotAssetUpdate,
+    ShotAssetsReplace,
 )
 from short_drama.schemas.creation.storyboard.videos.video import (
     ShotVideoCreate,
@@ -109,12 +102,7 @@ __all__ = [
     "AssetCreate",
     "AssetUpdate",
     "AssetRead",
-    "ShotScriptCreate",
-    "ShotScriptUpdate",
-    "ShotScriptRead",
-    "ShotAssetCreate",
-    "ShotAssetUpdate",
-    "ShotAssetRead",
+    "ShotAssetsReplace",
     "ShotImageCreate",
     "ShotImageUpdate",
     "ShotImageRead",

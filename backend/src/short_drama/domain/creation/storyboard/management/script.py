@@ -35,11 +35,14 @@ class ShotScript(Base):
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="所属项目"
     )
-    episode_number: Mapped[int] = mapped_column(
-        INTEGER(unsigned=True), nullable=False, server_default=text("1"), comment="所属集号"
+    workspace_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="所属工作台"
+    )
+    episode_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="所属实际分集"
     )
     position: Mapped[int] = mapped_column(
-        INTEGER(unsigned=True), nullable=False, comment="项目内镜头顺序"
+        INTEGER(unsigned=True), nullable=False, comment="本集镜头顺序"
     )
     script: Mapped[str] = mapped_column(
         MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="分镜脚本正文"
@@ -130,30 +133,33 @@ class ShotScript(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "project_id",
-            "episode_number",
+            "episode_id",
             "active_position",
             name="uk_shots_creation_active_position",
         ),
         UniqueConstraint("creation_key", name="uk_shots_creation_key"),
         UniqueConstraint("id", "project_id", name="uk_shots_id_creation"),
+        UniqueConstraint("id", "workspace_id", name="uk_shots_id_workspace"),
         Index(
-            "idx_shots_creation_deleted_position",
-            "project_id",
-            "episode_number",
+            "idx_shots_episode_deleted_position",
+            "episode_id",
             "deleted_at",
             "position",
             "id",
         ),
         ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name="fk_shot_scripts_project_id",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_shot_scripts_workspace_project",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
-        CheckConstraint(
-            "`episode_number` BETWEEN 1 AND 1000", name="ck_shot_scripts_episode_number"
+        ForeignKeyConstraint(
+            ["episode_id", "workspace_id"],
+            ["episodes.id", "episodes.workspace_id"],
+            name="fk_shot_scripts_episode_workspace",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
         ),
         CheckConstraint("`position` > 0", name="ck_shot_scripts_position"),
         CheckConstraint(

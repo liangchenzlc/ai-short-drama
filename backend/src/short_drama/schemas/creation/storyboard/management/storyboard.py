@@ -38,8 +38,8 @@ class ShotVideoSettings(InputModel):
 
 
 def shot_script_text(value: str) -> str:
-    if len(value.encode("utf-8")) > 32 * 1024:
-        raise ValueError("shot script exceeds 32 KiB UTF-8")
+    if len(value.encode("utf-8")) > 1024 * 1024:
+        raise ValueError("shot script exceeds 1 MiB UTF-8")
     return value
 
 
@@ -55,8 +55,7 @@ def _require_complete_image_settings(data):
 
 
 class StoryboardCreate(InputModel):
-    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
-    storyboard_version: Identifier
+    shots_version: Identifier
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
     script: ShotScriptText = ""
@@ -84,7 +83,7 @@ class StoryboardUpdate(InputModel):
     script: ShotScriptText = Field(
         default=None, description="分镜镜头/分场正文；不是 ProjectScript 整篇剧本。"
     )
-    details: ShotDetails = Field(default=None, description="机位、运镜、对白设想和声音设想。")
+    details: ShotDetails = Field(default=None, description="机位与运镜。")
     duration_ms: int = Field(
         default=None,
         strict=True,
@@ -92,11 +91,6 @@ class StoryboardUpdate(InputModel):
         le=3600000,
         multiple_of=1000,
         description="镜头建议时长，单位毫秒。",
-    )
-    asset_ids: list[Identifier] = Field(
-        default=None,
-        max_length=100,
-        description="替换完整素材关联集合；助手结构化写入须改用单独 set_shot_assets 动作。",
     )
     image_settings: ShotImageSettings = Field(
         default=None, description="替换下一次图片生成设置，提供时须含完整设置对象。"
@@ -108,17 +102,24 @@ class StoryboardUpdate(InputModel):
 
     _complete_settings = model_validator(mode="before")(_require_complete_image_settings)
 
-    @field_validator("asset_ids")
+    @field_validator(
+        "title",
+        "script",
+        "details",
+        "duration_ms",
+        "image_settings",
+        "video_prompt",
+        "video_settings",
+    )
     @classmethod
-    def unique_assets(cls, value):
-        if value is not None and len(value) != len(set(value)):
-            raise ValueError("asset_ids must not contain duplicates")
+    def require_value(cls, value):
+        if value is None:
+            raise ValueError("field cannot be null")
         return value
 
 
 class StoryboardOrder(InputModel):
-    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
-    storyboard_version: Identifier
+    shots_version: Identifier
     shot_ids: list[Identifier] = Field(max_length=500)
 
     @field_validator("shot_ids")
@@ -127,16 +128,6 @@ class StoryboardOrder(InputModel):
         if len(value) != len(set(value)):
             raise ValueError("shot_ids must not contain duplicates")
         return value
-
-
-class StoryboardDelete(InputModel):
-    row_version: Identifier
-    storyboard_version: Identifier
-
-
-class StoryboardDeleteResult(ReadModel):
-    deleted_id: Identifier
-    storyboard_version: Identifier
 
 
 class StoryboardGeneratedShot(InputModel):
@@ -215,9 +206,11 @@ class ShotVideoRead(ReadModel):
     first_frame_media_id: Identifier | None = None
 
 
-class StoryboardShotRead(ReadModel):
-    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
+class ShotRead(ReadModel):
     id: Identifier
+    project_id: Identifier
+    workspace_id: Identifier
+    episode_id: Identifier
     position: int
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
@@ -230,6 +223,8 @@ class StoryboardShotRead(ReadModel):
     image_settings: ShotImageSettings
     context_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     image: ShotImageRead | None
+    has_image: bool
+    has_video: bool
     video_prompt: str = ""
     video_default_prompt: str = ""
     video_system_prompt: str = ""
@@ -240,25 +235,22 @@ class StoryboardShotRead(ReadModel):
     deleted_at: datetime | None
 
 
-class StoryboardMutation(ReadModel):
-    shot: StoryboardShotRead
-    storyboard_version: Identifier
+class ShotMutationRead(ReadModel):
+    shot: ShotRead
+    shots_version: Identifier
 
 
-class StoryboardList(ReadModel):
+class ShotPage(ReadModel):
     project_id: Identifier
-    storyboard_version: Identifier
-    items: list[StoryboardShotRead]
+    workspace_id: Identifier
+    episode_id: Identifier
+    shots_version: Identifier
+    items: list[ShotRead]
     total: int
     offset: int
     limit: int
 
 
-class StoryboardOrderResult(ReadModel):
-    storyboard_version: Identifier
+class ShotOrderRead(ReadModel):
+    shots_version: Identifier
     ordered_ids: list[Identifier]
-
-
-class StoryboardMove(InputModel):
-    storyboard_version: Identifier
-    direction: Literal[-1, 1]

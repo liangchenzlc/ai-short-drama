@@ -319,11 +319,9 @@ class NativeVoiceService(BaseService):
         row.row_version += 1
         from short_drama.dao.creation.storyboard.management.storyboard import (
             advance_shot_version,
-            advance_storyboard_version,
         )
 
         advance_shot_version(shot)
         shot.updated_at = utcnow()
-        advance_storyboard_version(self.session.get(Project, shot.project_id))
         self.session.flush()
         return row

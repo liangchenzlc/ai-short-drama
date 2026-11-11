@@ -12,12 +12,16 @@ from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.domain import Asset, AssetImageCandidate, MediaFile, Project, Subject
 from short_drama.service.creation.assets.images.image import AssetImageService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.creation.storyboard.management.script import ShotScriptService
-from short_drama.service.creation.storyboard.references.asset import ShotAssetService
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.integration.identity import actor as fixture_actor
-from tests.support.workbench_fixtures import new_asset, new_subject, new_workbench
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_subject,
+    new_workbench,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -57,16 +61,17 @@ def test_library_idempotency_sharing_boundaries_and_in_use_removal(db_session):
     assert error.value.code == "idempotency_conflict"
     assert libraries.list(other_project.id, other_project.active_workspace_id)["total"] == 0
 
-    shot = ShotScriptService(db_session).create({"project_id": first_project.id, "position": 1})
-    ShotAssetService(db_session).create(
-        {"shot_id": shot.id, "project_id": first_project.id, "asset_id": item.id}
+    episode = new_episode(db_session, first_project)
+    shot = new_shot(db_session, first_project, episode, asset_ids=[item.id])
+    libraries.delete(first_project.id, first_project.active_workspace_id, item.id, item.row_version)
+    from short_drama.service.creation.storyboard.management.storyboard import (
+        ProjectStoryboardService,
     )
-    with pytest.raises(WorkflowError) as error:
-        libraries.delete(
-            first_project.id, first_project.active_workspace_id, item.id, item.row_version
-        )
-    assert error.value.code == "asset_in_use"
-    assert error.value.details == {"references": [str(shot.id)]}
+
+    after = ProjectStoryboardService(db_session).get(
+        first_project.id, first_project.active_workspace_id, episode.id, shot.id
+    )
+    assert after.asset_ids == [] and after.row_version == shot.row_version + 1
 
 
 def test_deleted_asset_creation_key_remains_reserved_for_the_owner(db_session):

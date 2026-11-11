@@ -240,6 +240,8 @@ class GenerationContextService:
         )
         values = {
             "shot_id": shot.id,
+            "workspace_id": shot.workspace_id,
+            "episode_id": shot.episode_id,
             "reference_media_ids": getattr(shot, "reference_media_ids", None) or [],
             "script": shot.script,
             "title": shot.title,
@@ -302,7 +304,10 @@ class GenerationContextService:
             raise WorkflowError("reference_limit_exceeded", "参考图片不能超过16张", 422)
         supplement = request["input"].get("prompt", "")
         source.update(
-            project_id=str(creation.id), source_id=str(shot.id), episode_number=shot.episode_number
+            project_id=str(creation.id),
+            source_id=str(shot.id),
+            workspace_id=str(shot.workspace_id),
+            episode_id=str(shot.episode_id),
         )
         request["source_snapshot"] = {
             **snapshot,
@@ -437,7 +442,10 @@ class GenerationContextService:
             {**prompt_snapshot, "output": {"aspect": effective_aspect}}, prompt
         )
         source.update(
-            project_id=str(creation.id), source_id=str(shot.id), episode_number=shot.episode_number
+            project_id=str(creation.id),
+            source_id=str(shot.id),
+            workspace_id=str(shot.workspace_id),
+            episode_id=str(shot.episode_id),
         )
         current_video = self.session.scalar(
             select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()

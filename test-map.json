@@ -9915,7 +9915,11 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/unit/standard/storyboard/test_episode_storyboard.py"
       ]
     },
     {
@@ -11890,6 +11894,60 @@
       "previous_path": "backend/tests/unit/test_sound_production.py"
     },
     {
+      "path": "backend/tests/unit/standard/storyboard/test_workspace_shots.py",
+      "features": [
+        "standard.storyboard",
+        "standard.assets"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/storyboard/test_workspace_shots.py",
+      "features": [
+        "standard.storyboard",
+        "standard.assets"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/unit/standard/storyboard/test_workspace_shots.py"
+      ]
+    },
+    {
+      "path": "backend/tests/api/standard/storyboard/test_workspace_shots_api.py",
+      "features": [
+        "standard.storyboard"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/api/standard/writing/test_workspace_documents_api.py",
+        "backend/tests/api/standard/writing/test_episodes_api.py"
+      ]
+    },
+    {
       "path": "backend/tests/unit/standard/storyboard/test_episode_storyboard.py",
       "features": [
         "standard.storyboard"
@@ -11901,7 +11959,8 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ]
     },
     {

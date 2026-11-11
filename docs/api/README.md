@@ -212,7 +212,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 ### 分镜生成
 
-业务请求禁止同时提交 `input.messages`；后端读取保存内容构建提示词，instructions 最长4000字符。分镜生成使用 `source.scene=script_shots`，带 `project_id/content_version` 与 `episode_number`（默认 1，范围 1–1000）。可传 `script_text` 冻结本机当前集正文（非空、最多 1048576 字符）；此时无需 `script_id`，不创建服务端剧本记录，不要求服务端确认状态。省略 `script_text` 时须带 `script_id`，使用当前已保存的非空编辑剧本，内部旧 Agent 调用仍按其原确认合同校验。快照保存正文、hash、集号与来源策略。可传 `storyboard:{average_shot_duration_ms:3000}`，范围1000–10000毫秒。
+旧source.scene=script_shots缺少稳定工作台和分集身份，当前受理返回409 storyboard_source_unavailable，不创建任务或调用供应商；稳定来源受理与采用由Task13接入。现有原始生成记录和结果预览保持可读，不能根据显示集号或当前指针猜测新目标。
 
 分镜模型结果每次1–100镜，包含 `title/shot_size/source_excerpt/story_beat/script/duration_ms/asset_ids`；AI 建议时长为 1000–10000 毫秒且必须整秒。`shot_size` 可缺省或 null，非空须是下文固定枚举。原文依据须能在输入剧本中按序定位，引用素材须在输入快照内；单镜正文≤32 KiB，最多50个不重复素材引用。不合法/截断输出保留原文并失败，不部分写入镜头。
 
@@ -241,7 +241,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 公开 PATCH 支持 `kind/name/subject_id/prompt`，携带 `row_version`；每次受理保存均推进行版本。无变化保存不追加角色制作历史。角色已有不可变作品历史、声音绑定或对白引用时，类型变更返回 422 `asset_kind_incompatible`，不删除这些依赖。内容写入仅允许当前工作台；归档工作台可读，写入返回 409。
 
-角色制作快照仅在资产自身内容、生成参考或采用图片变化时追加，并冻结当时的主体资料。主体资料修改会立即反映到绑定资产的读取和新生成来源，不修改资产行版本、制作名称、私人输入、媒体或既有快照。生成来源 hash 使用实时主体事实，制作快照 hash 使用完整不可变快照，两者独立，原始生成请求不重算。当前删除仍对旧分镜引用返回 409 `asset_in_use`；新镜头关联的批量解绑与镜头行版本更新随镜头模型接入。
+角色制作快照仅在资产自身内容、生成参考或采用图片变化时追加，并冻结当时的主体资料。主体资料修改会立即反映到绑定资产的读取和新生成来源，不修改资产行版本、制作名称、私人输入、媒体或既有快照。生成来源 hash 使用实时主体事实，制作快照 hash 使用完整不可变快照，两者独立，原始生成请求不重算。删除资产会在同一事务解除同工作台在用镜头的关联，每个受影响镜头 row_version 递增一次；保留主体、镜头、当前图视频、文件和制作历史，各集 shots_version 不变。
 
 上传支持实际 PNG/JPEG/WebP，最大20 MiB、4000万像素。服务端检查文件内容并计算 SHA-256；不只信任文件扩展名或声明 MIME。上传只创建候选，不自动采用。
 
@@ -251,25 +251,19 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / POST | `E/shots` | 列表默认100，query episode_number 默认1；新建 body 同名字段；需 Idempotency-Key，201/重放200 |
-| GET / PATCH | `E/shots/{shot_id}` | 单镜详情/编辑；修改需行版本 |
-| DELETE | `E/shots/{shot_id}` | `{row_version,storyboard_version}` → `{deleted_id,storyboard_version}`；软删除并移出活动列表 |
-| PUT | `E/shots/order` | `{storyboard_version,episode_number,shot_ids}`，必须完整包含该集活动镜头 |
-| POST | `E/storyboard-results/{generation_id}/apply` | 将候选追加或替换到本项目 |
+| GET / POST | `W/episodes/{episode_id}/shots` | 本集列表默认100；新建带 shots_version、Idempotency-Key，首次201/重放200 |
+| GET / PATCH | `W/episodes/{episode_id}/shots/{shot_id}` | 返回单镜；修改带 row_version |
+| DELETE | `W/episodes/{episode_id}/shots/{shot_id}` | query row_version、shots_version；204无body，之后重读集合令牌 |
+| PUT | `W/episodes/{episode_id}/shots/order` | `{shots_version,shot_ids}`，完整本集在用ID排列 |
+| PUT | `W/episodes/{episode_id}/shots/{shot_id}/assets` | `{row_version,asset_ids}`，整体替换同工作台资产集合 |
 
-列表包含 `project_id/storyboard_version/items/total/offset/limit`。单镜读取/新建/编辑返回 `{shot,storyboard_version}`。shot 含 id、episode_number、position、title、shot_size、script、details、duration_ms、source_excerpt、row_version、asset_ids、image_settings、context_hash、image、deleted_at，以及下文的视频字段。
+列表包含 `project_id/workspace_id/episode_id/shots_version/items/total/offset/limit`。新建返回 `{shot,shots_version}`，GET、PATCH和替换资产集合直接返回ShotRead。镜头包含稳定的 id、project_id、workspace_id、episode_id、position、title、shot_size、script、details、duration_ms、source_excerpt、row_version、asset_ids、image、video、has_image、has_video及现有媒体上下文字段；不提供 episode_number。显示集号读取对应分集的position。
 
-新建需 storyboard_version；编辑需 row_version。可编辑 title（≤255 字符，默认空）、shot_size、script、details、duration_ms（1000–3600000 整数毫秒且必须整秒，默认3000）、asset_ids 和 image_settings。`details` 完整替换，仅含 `camera_angle/camera_movement/dialogue_note/sound` 字符串，每项最多 4000 字符；对白设想不改变已审核的原生对白。shot_size 可空，非空值固定为 `full_shot/medium_shot/close_up/extreme_close_up/wide_shot/two_shot`。名称、景别和资料纳入生成上下文及内容 hash。素材关联为完整集合替换；image_settings 若提供必须包含全部字段：`resolution=1K|2K|4K`、`aspect=null|16:9|9:16|1:1|4:3|3:4`、`layout=single|four|five|nine`。source_excerpt 为生成来源，不通过普通编辑伪造。
+手工镜头不要求分集正文、模型、图片或生成记录。title最多255字符；script最多1 MiB UTF-8；details完整替换，仅含camera_angle、camera_movement字符串，每项最多4000字符；duration_ms为1000–3600000毫秒整秒值，默认3000。shot_size可空，枚举为full_shot、medium_shot、close_up、extreme_close_up、wide_shot、two_shot。source_excerpt只保留真实生成来源，手工新建为空，普通编辑不能写入。资产关联使用独立PUT，可关联无图资产，跨工作台、已删除及嵌套错误返回404，重复ID或错误排列返回422。下一次制作输入字段仅暂留至紧接的私人草稿接入任务，不增加第二份输入存储。
 
-每次受理镜头编辑均推进行版本，包括内容未变化的保存；仅有效修改推进集合版本，无变化保存保留内容 hash。每集活动分镜最多500个；集号只在创建时指定，镜头编辑不跨集移动。排序、上下移动和删除压紧均只作用于镜头所属集；集合版本仍是作品级共享。助手的同一 `reorder_shots` 动作只能包含同集镜头，混集返回 422 `assistant_cross_episode_reorder`；删除和撤销按镜头实际所属集处理。删除同时核验行版本和集合版本，冲突分别返回 409 `shot_version_conflict/storyboard_version_conflict`；删除后提升两个版本并解绑素材，将剩余活动镜头压紧为连续序号，序号变化的镜头递增 `row_version`，集合版本只提升一次。序号不进入图片或视频内容 hash，已有采用媒体保持有效。删除保留历史媒体与已入轨剪辑，成片按既有规则显示来源已归档，需要明确处理同步变化；不会自动移除剪辑或取消已发出的生成任务，也不再允许编辑、生成或采用到已删除镜头。重复删除返回 404。
+资料、关联及媒体变化只推进目标row_version；无变化保存不推进。新建、删除、有效排序只推进所属分集shots_version；排序与删除补位不推进其余镜头row_version。每集在用镜头最多500个。删除镜头解除资产关联并紧缩本集位置；删除分集逻辑删除其在用镜头并解绑，工作台主体和资产保留。镜头媒体槽、文件及历史物理保留，普通读取、历史、采用、当前封面和预览排除已删镜头及分集。行版本冲突409 shot_version_conflict，集合冲突409 collection_version_conflict；重复删除404。归档可读、写入409 workspace_archived；丢弃及嵌套错误404。
 
-分镜候选采用请求：
-
-```json
-{"mode":"append","content_version":"4","storyboard_version":"1","confirm_replace":false}
-```
-
-replace需confirm_replace=true；只归档任务冻结的 episode_number 内旧镜头，新镜头整批写入同集，append 同样只追加到任务所属集。服务端剧本来源需符合任务保存的来源策略且内容 hash 一致；本机正文来源使用冻结快照，不比对服务端整篇正文。生成记录列表支持 episode_number 查询过滤，历史未带集号的任务归第 1 集。重复同模式采用返回原shot_ids及already_applied=true，不重复写入；换模式冲突。
+阶段性边界：旧script_shots受理、重试、整体剧本结果写入和候选采用返回409 storyboard_source_unavailable，任务创建前即拒绝；原始成功记录与结果预览仍可读，不改投当前工作台。Task13将接通稳定来源后移除此门禁。旧助手create_shot、reorder_shots、delete_shot在执行任何动作前拒绝整个批次；目标行版本可校验的update_shot、set_shot_assets和资产删除保留。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
 
 已保存分镜生图使用 `/ai/generations/image`：
 

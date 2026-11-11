@@ -12,9 +12,9 @@ from short_drama.dao.assistant.undo.undo import AgentUndoDAO
 from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
-    advance_storyboard_version,
+    advance_shots_version,
 )
-from short_drama.domain import Asset, AsyncTask, Project, ShotDialogue, ShotScript
+from short_drama.domain import Asset, AsyncTask, Episode, Project, ShotDialogue, ShotScript
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.domain.creation.assembly.document.assembly import ProjectAssemblyClip
@@ -348,10 +348,10 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
     # Move changed rows out of the active ordering range before restoring positions.
     by_episode = {}
     for key in shot_keys:
-        by_episode.setdefault(rows[key].episode_number, []).append(key)
+        by_episode.setdefault(rows[key].episode_id, []).append(key)
     temporary_positions = {}
-    for episode_number, keys in by_episode.items():
-        active = storyboard.list_active_for_update(project.id, episode_number)
+    for episode_id, keys in by_episode.items():
+        active = storyboard.list_active_for_update(project.id, episode_id)
         maximum = max((row.position for row in active), default=0)
         if maximum + len(keys) > 2**32 - 1:
             raise Conflict("没有足够的临时分镜排序空间")
@@ -459,8 +459,14 @@ def restore_standard_locked(service, project, rows, changes, selected, receipt_i
                 "status": "deleted" if row.deleted_at else "updated",
             }
         )
-    if shot_keys:
-        advance_storyboard_version(project)
+    for episode_id, keys in by_episode.items():
+        if any(
+            changes[key]["before"] is None
+            or changes[key]["before"]["deleted"] != snapshots[key]["deleted"]
+            or changes[key]["before"]["position"] != snapshots[key]["position"]
+            for key in keys
+        ):
+            advance_shots_version(session.get(Episode, episode_id))
     session.flush()
     return inverse, result
 

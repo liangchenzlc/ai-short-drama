@@ -254,16 +254,21 @@ class AssetLibraryService(BaseService):
             asset = self._asset(project_id, workspace_id, asset_id, for_update=True)
             self._workspace(project_id, workspace_id, writable=True)
             self._check_version(asset, row_version)
-            shot_ids = self.library.active_shot_ids(asset.project_id, asset.id)
-            if shot_ids:
-                raise WorkflowError(
-                    "asset_in_use",
-                    "Asset is unavailable",
-                    details={"references": [str(value) for value in shot_ids]},
-                )
-            self._apply_update(
-                asset, {"deleted_at": utcnow(), "row_version": asset.row_version + 1}
-            )
+            self.delete_locked(asset, self.library.active_shot_links(asset))
+
+    def delete_locked(self, asset, affected):
+        """Caller holds the asset's Project lock and has checked Workspace and row version."""
+        from short_drama.dao.creation.storyboard.management.storyboard import advance_shot_version
+
+        now = utcnow()
+        for link, shot in affected:
+            self.session.delete(link)
+            advance_shot_version(shot)
+            shot.updated_at = now
+        # References are removed while their asset is still visible to the entity guard.
+        self.session.flush()
+        self._apply_update(asset, {"deleted_at": now, "row_version": asset.row_version + 1})
+        return [shot for _link, shot in affected]
 
     def get(self, project_id, workspace_id, asset_id):
         with self._transaction(read_only=True):

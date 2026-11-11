@@ -5,16 +5,13 @@ from copy import deepcopy
 from sqlalchemy import select
 
 from short_drama.core.exceptions import WorkflowError
-from short_drama.dao.base import BaseDAO
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
     AsyncTask,
-    ProjectScript,
-    ScriptShotRecord,
+    Project,
 )
 from short_drama.schemas.base import parse_identifier
-from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
 from short_drama.schemas.creation.storyboard.management.results import parse_storyboard_result
 from short_drama.schemas.creation.storyboard.management.storyboard import StoryboardResultPage
 from short_drama.service.base import BaseService, utcnow
@@ -150,14 +147,10 @@ class GenerationBusinessService(BaseService):
 
         if not self.session.in_transaction():
             raise BusinessError("Native adoption requires an active transaction")
-        from short_drama.service.creation.storyboard.management.storyboard import (
-            ProjectStoryboardService,
-        )
-        from short_drama.service.generations.admission.context import script_source_is_current
-
-        parsed = StoryboardApply.model_validate(payload)
+        # Task13 reconnects admission and adoption using frozen Workspace/Episode identities.
+        # A historic display number cannot identify a new stable target.
         project_id, generation_id = map(parse_identifier, (project_id, generation_id))
-        task = self._require(AsyncTask, generation_id)
+        self._require(AsyncTask, generation_id)
         record = self.session.scalar(
             select(AIGenerationRecord)
             .where(AIGenerationRecord.task_id == generation_id)
@@ -168,83 +161,10 @@ class GenerationBusinessService(BaseService):
         if source.get("scene") != "script_shots" or str(source.get("project_id")) != str(
             project_id
         ):
-            raise WorkflowError("not_found", "此生成结果不属于当前作品", 404)
-        storyboard = ProjectStoryboardService(self.session)
-        creation = storyboard.lock_project(project_id)
-        data = deepcopy(record.response_data or {})
-        result = data.get("business_result") or {}
-        if task.status != "succeeded" or result.get("kind") != "script_shots":
-            raise WorkflowError("result_not_ready", "分镜结果尚不可采用")
-        applied = result.get("applied")
-        if applied:
-            if applied["mode"] != parsed.mode:
-                raise WorkflowError("result_already_applied", "该结果已经采用，不能换模式重复应用")
-            return {
-                "generation_id": str(generation_id),
-                "mode": applied["mode"],
-                "shot_ids": applied["shot_ids"],
-                "storyboard_version": str(creation.storyboard_version),
-                "already_applied": True,
-            }
-        if creation.content_version != parsed.content_version:
-            raise WorkflowError("writing_version_conflict", "剧本版本已变化，请重新核对")
-        storyboard.lock_project(project_id, parsed.storyboard_version)
-        explicit_text = (
-            record.request_data["source_snapshot"].get("script_source_policy")
-            == "input_snapshot_v1"
+            raise WorkflowError("not_found", "This result does not belong to the project", 404)
+        self._require(Project, project_id)
+        raise WorkflowError(
+            "storyboard_source_unavailable",
+            "Storyboard generation is awaiting stable episode ownership",
+            409,
         )
-        script = (
-            None
-            if explicit_text
-            else self.session.scalar(
-                select(ProjectScript)
-                .where(
-                    ProjectScript.id == int(source["script_id"]),
-                    ProjectScript.project_id == project_id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        )
-        if not explicit_text and not script_source_is_current(
-            self.session, creation, script, record.request_data["source_snapshot"]
-        ):
-            raise WorkflowError("source_changed", "来源剧本已变化，请基于当前剧本重新生成")
-        episode_number = source.get("episode_number", 1)
-        if parsed.mode == "replace":
-            storyboard.archive_active_locked(
-                storyboard.list_active_for_update(creation.id, episode_number)
-            )
-        rows = storyboard.create_generated_locked(
-            creation, result["shots"], episode_number=episode_number
-        )
-        records = BaseDAO(self.session, ScriptShotRecord)
-        now = utcnow()
-        for row in rows:
-            records.create(
-                {
-                    "script_id": script.id if script is not None else None,
-                    "shot_id": row.id,
-                    "batch_id": task.id,
-                    "model_id": record.config_id,
-                    "created_at": now,
-                    "created_by": task.initiated_by,
-                }
-            )
-        storyboard.advance_storyboard_version(creation)
-        result["applied"] = {
-            "mode": parsed.mode,
-            "shot_ids": [str(row.id) for row in rows],
-            "applied_at": now.isoformat() + "Z",
-            "storyboard_version": str(creation.storyboard_version),
-        }
-        data["business_result"] = result
-        record.response_data = data
-        self.session.flush()
-        return {
-            "generation_id": str(generation_id),
-            "mode": parsed.mode,
-            "shot_ids": result["applied"]["shot_ids"],
-            "storyboard_version": str(creation.storyboard_version),
-            "already_applied": False,
-        }

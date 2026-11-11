@@ -8,7 +8,7 @@
 
 006已追加离线切换：审计归档后删除退役要求表、ToolCall审核列及Operation监督列，当前完整结构为 **121 张表**；引擎 `assistant-runtime.1` 的新Run不恢复旧checkpoint。先停入口与Agent Worker、备份，再运行 `agent_runtime_migration.py --precheck/--apply`；有效租约、队列消费者、未知结构或未关闭Agent开关均拒绝执行。专用随机测试库已从冻结119表完整演练001→006，应用库未执行，详见上方迁移说明。
 
-完整建库 SQL 现为 **123 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。它包含创作工作台骨架，仅供隔离测试库；实际开发库仍为 121 表旧结构，未执行切换。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
+完整建库 SQL 现为 **126 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。它包含创作工作台骨架，仅供隔离测试库；实际开发库仍为 121 表旧结构，未执行切换。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
 
 2026-10-28 已在当前配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
 
@@ -34,8 +34,9 @@
 
 ## 归属、版本与事务
 
-- projects 由所有者独占，直接拥有剧本、故事设定、素材、分镜与成片，不存在独立分集管理表、成员邀请及跨库素材关联。镜头通过 episode_number（1–1000，默认1）隔离每集顺序与生成采用，storyboard_version 继续作品级共享。ORM 查询与写入守卫从可信 Actor 推导权限，HTTP 不接受客户端指定拥有者。
-- projects.content_version 保护正文与有效编辑稿操作，storyboard_version 保护镜头集合；镜头、素材、草稿与声音分别使用自身行版本。ID 与版本对外均为十进制字符串。
+- projects由所有者独占，当前创作归属由active_workspace_id确定。shot_scripts持稳定workspace_id、episode_id，分别以复合外键约束Workspace/Project和Episode/Workspace；不持久化episode_number。shot_assets同时通过Shot/Workspace、Asset/Workspace两条复合外键防止跨工作台关联，并保留Shot/Project外键。
+- workspaces.episodes_version保护实际分集集合，episodes.shots_version保护本集镜头增删和排序；资料、关联及媒体使用镜头自身row_version，排序与补位不推进其余镜头行版本。ID及版本对外均为十进制字符串。旧项目级写作／镜头令牌仍随旧消费者阶段性保留，不能用于新分集接口或映射为分集令牌。
+- 镜头活动顺序唯一键为(episode_id,active_position)，查询索引为(episode_id,deleted_at,position,id)。删除镜头／分集紧缩所属集合并解除镜头资产关联；删除资产一次查询同工作台受影响关联和镜头，经实体守卫统一flush，每个镜头行版本推进一次。媒体、文件及历史保留，普通查询和封面／预览排除已删镜头和分集。新增归属仅在随机MySQL库验证；实际升级DDL由工作台迁移任务统一交付。
 - 普通项目创建时，同事务建立首个 project_workspaces、workspace_settings 与 story_documents，并回填 projects.active_workspace_id；画布项目不建立这些记录。当前指针的复合外键保证工作台属于本项目。设置与故事文档各有独立 row_version；旧 project_story_settings 及其项目级 API 已退役。
 - subjects 通过 workspace_id 继承项目访问权与当前工作台写入守卫，资料按主体独立 row_version 保存。name_key 使用 utf8mb4_0900_bin，并按 `(workspace_id,kind,name_key)` 唯一；主体归档仍占名，可编辑及恢复。summary 为 TEXT（入口最多 65,535 UTF-8 字节），description 为 MEDIUMTEXT（入口最多 1 MiB UTF-8），profile 只保存类型专属字段。完整 SQL 为目标结构，仅在随机隔离 MySQL 验证；当前应用库保持旧结构，工作台迁移最终同版切换。
 - 私有 Agent 候选同时校验作者及项目访问权，只有明确采用才改变业务内容。脚本保存、选择及确认不能绕过采用回执。

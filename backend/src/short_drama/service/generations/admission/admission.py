@@ -424,6 +424,12 @@ class GenerationAdmission(GenerationServiceBase):
         if kind not in GENERATION_SCHEMAS:
             raise BusinessError("Unsupported generation type")
         parsed = GENERATION_SCHEMAS[kind].model_validate(payload)
+        if getattr(parsed.source, "scene", None) == "script_shots":
+            raise WorkflowError(
+                "storyboard_source_unavailable",
+                "分镜生成正在接入稳定分集归属，请先手工编辑分镜",
+                409,
+            )
         key = self._key(idempotency_key)
         digest = self._hash(kind, parsed.model_dump(mode="json", exclude_unset=True), "create")
         try:
@@ -460,6 +466,12 @@ class GenerationAdmission(GenerationServiceBase):
         if isinstance(payload, GENERATION_SCHEMAS[kind]):
             payload = payload.model_dump(mode="json", exclude_unset=True)
         parsed = GENERATION_SCHEMAS[kind].model_validate(payload)
+        if getattr(parsed.source, "scene", None) == "script_shots":
+            raise WorkflowError(
+                "storyboard_source_unavailable",
+                "分镜生成正在接入稳定分集归属，请先手工编辑分镜",
+                409,
+            )
         key = self._key(idempotency_key)
         request_hash = request_hash or self._hash(
             kind, parsed.model_dump(mode="json", exclude_unset=True), "create"

@@ -41,3 +41,19 @@ def new_asset(session, project, **values):
         idempotency_key=f"asset-{uuid4().hex}",
     )
     return result
+
+
+def new_shot(session, project, episode, **values):
+    from short_drama.service.creation.storyboard.management.storyboard import (
+        ProjectStoryboardService,
+    )
+
+    current = EpisodeService(session).get(project.id, project.active_workspace_id, episode.id)
+    result, _created = ProjectStoryboardService(session).create(
+        project.id,
+        project.active_workspace_id,
+        episode.id,
+        {"shots_version": current.shots_version} | values,
+        idempotency_key=f"shot-{uuid4().hex}",
+    )
+    return result.shot

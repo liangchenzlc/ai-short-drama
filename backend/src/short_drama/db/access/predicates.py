@@ -46,6 +46,18 @@ def workspace_ids(user_id):
 
 def condition(table, user_id):
     ordinary = _condition(table, user_id)
+    name = table.original.name if hasattr(table, "original") else table.name
+    if name == "shot_scripts":
+        ordinary = and_(ordinary, table.c.episode_id.in_(allowed_ids("episodes", user_id)))
+    if name in {"shot_images", "shot_videos", "media_recycle_bin"}:
+        ordinary = and_(ordinary, table.c.shot_id.in_(allowed_ids("shot_scripts", user_id)))
+    if name == "image_groups":
+        ordinary = and_(
+            ordinary,
+            or_(
+                table.c.shot_id.is_(None), table.c.shot_id.in_(allowed_ids("shot_scripts", user_id))
+            ),
+        )
     if "workspace_id" in table.c:
         return and_(
             ordinary,

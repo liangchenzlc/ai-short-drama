@@ -6,9 +6,8 @@ from short_drama.core.exceptions import BusinessError, Conflict
 from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
-    advance_storyboard_version,
 )
-from short_drama.domain import AIModelConfig, MediaFile, MediaRecycleBin, Project, ShotScript
+from short_drama.domain import AIModelConfig, MediaFile, MediaRecycleBin, ShotScript
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.creation.writing.script.publication import publish
 
@@ -125,10 +124,8 @@ class ShotMediaService(BaseService):
             result = self.dao.create(self._creation_audit(values))
         else:
             result = self._apply_update(existing, values)
-        creation = self._require(Project, shot.project_id)
         shot.updated_at, shot.updated_by = utcnow(), None
         advance_shot_version(shot)
-        advance_storyboard_version(creation)
         self.session.flush()
         return result
 
@@ -162,8 +159,6 @@ class ShotMediaService(BaseService):
             shot = self._require(ShotScript, entity.shot_id)
             recycle_snapshot(self.session, entity, "discarded")
             self.dao.delete(entity)
-            creation = self._require(Project, shot.project_id)
             shot.updated_at, shot.updated_by = utcnow(), None
             advance_shot_version(shot)
-            advance_storyboard_version(creation)
             self.session.flush()

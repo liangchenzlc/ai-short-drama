@@ -12,10 +12,8 @@ from sqlalchemy.orm import Session
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
-from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
-    advance_storyboard_version,
     require_shot_version,
 )
 from short_drama.domain import Asset, Project, ShotDialogue, ShotScript
@@ -23,8 +21,7 @@ from short_drama.domain.creation.sound.voices.voices import CharacterVoice
 from short_drama.domain.creation.storyboard.images.image import ShotImage
 from short_drama.domain.creation.storyboard.videos.video import ShotVideo
 from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch, StandardPatch
-from short_drama.schemas.base import UINT64_MAX, parse_identifier
-from short_drama.schemas.creation.storyboard.management.storyboard import StoryboardGeneratedShot
+from short_drama.schemas.base import parse_identifier
 from short_drama.service.assistant.operations.dialogue import (
     SOUND_ACTIONS,
     apply_sound_lines_locked,
@@ -139,6 +136,15 @@ class AssistantStandardService(BaseService):
         if not self.session.in_transaction():
             raise BusinessError("Standard patch requires the caller's transaction")
         batch = StandardPatch.model_validate(self._payload(StandardPatch, payload))
+        if any(
+            action.action in {"create_shot", "reorder_shots", "delete_shot"}
+            for action in batch.actions
+        ):
+            raise WorkflowError(
+                "storyboard_source_unavailable",
+                "New assistant shot tools await stable episode scope",
+                409,
+            )
         project_id, owner_user_id = parse_identifier(project_id), parse_identifier(owner_user_id)
         operation_id = parse_identifier(operation_id)
         creation = self.session.scalar(
@@ -155,7 +161,6 @@ class AssistantStandardService(BaseService):
         if creation is None:
             raise NotFound("标准写入目标不存在或无权访问")
         storyboard = ProjectStoryboardService(self.session)
-        storyboard.lock_project(creation.id, batch.storyboard_version)
         allowed = {
             "asset": {parse_identifier(value) for value in allowed_asset_ids},
             "shot": {parse_identifier(value) for value in allowed_shot_ids},
@@ -184,6 +189,7 @@ class AssistantStandardService(BaseService):
                 .where(
                     model.id == identifier,
                     model.project_id == creation.id,
+                    model.workspace_id == creation.active_workspace_id,
                     model.deleted_at.is_(None),
                 )
                 .with_for_update()
@@ -191,6 +197,11 @@ class AssistantStandardService(BaseService):
             )
             if row is None:
                 raise NotFound("批次目标已移除或不属于写入作品")
+            if isinstance(row, ShotScript):
+                scoped_project, episode = storyboard._scope(
+                    creation.id, row.workspace_id, row.episode_id, for_update=True
+                )
+                storyboard._writable(scoped_project, episode)
             return row
 
         def remember(row: Asset | ShotScript, kind: str, before: dict | None) -> None:
@@ -200,6 +211,7 @@ class AssistantStandardService(BaseService):
             changes[key]["after"] = self._snapshot(row, kind, storyboard)
             if kind == "shot" and row.deleted_at is not None and before is not None:
                 changes[key]["after"]["dialogue"] = deepcopy(before["dialogue"])
+                changes[key]["after"]["media_state"] = deepcopy(before["media_state"])
 
         for index, action in enumerate(batch.actions):
             if action.action in SOUND_ACTIONS:
@@ -223,30 +235,6 @@ class AssistantStandardService(BaseService):
                     action.patch.row_version,
                 )
                 remember(row, "asset", before)
-            elif action.action == "create_shot":
-                asset_ids = [resolve(ref, "asset").id for ref in action.assets]
-                values = action.values
-                row = storyboard.create_generated_locked(
-                    creation,
-                    [
-                        StoryboardGeneratedShot(
-                            title=values.title,
-                            shot_size=values.shot_size,
-                            script=values.script,
-                            duration_ms=values.duration_ms,
-                            asset_ids=asset_ids,
-                        ).model_dump()
-                    ],
-                )[0]
-                row.image_settings = values.image_settings.model_dump()
-                row.video_prompt = values.video_prompt
-                row.video_settings = values.video_settings.model_dump(exclude_none=True)
-                row.creation_key = f"assistant:{operation_id}:{index}"
-                row.creation_hash = patch_hash(action.model_dump(mode="json"))
-                advance_storyboard_version(creation)
-                temporary[action.key] = row
-                self.session.flush()
-                remember(row, "shot", None)
             elif action.action == "update_shot":
                 row = resolve(action.shot, "shot")
                 before = self._snapshot(row, "shot", storyboard)
@@ -278,51 +266,12 @@ class AssistantStandardService(BaseService):
                             "替换关联会移除未获准素材，请先明确关联范围",
                             409,
                         )
-                    storyboard.dao.require_project_assets(creation.id, identifiers)
+                    storyboard.dao.require_workspace_assets(row.workspace_id, identifiers)
                     storyboard.dao.replace_assets(row, identifiers, utcnow())
                     row.updated_at, row.updated_by = utcnow(), owner_user_id
                     advance_shot_version(row)
-                    advance_storyboard_version(creation)
                     self.session.flush()
                 remember(row, "shot", before)
-            elif action.action == "reorder_shots":
-                rows = [resolve(ref, "shot") for ref in action.shots]
-                episode_number = rows[0].episode_number
-                if any(row.episode_number != episode_number for row in rows):
-                    raise WorkflowError(
-                        "assistant_cross_episode_reorder", "一次排序只能包含同一集的分镜", 422
-                    )
-                for ref, row in zip(action.shots, rows, strict=True):
-                    require_shot_version(row, action.versions[ref])
-                positions = sorted(row.position for row in rows)
-                changed = [
-                    (row, position)
-                    for row, position in zip(rows, positions, strict=True)
-                    if row.position != position
-                ]
-                before = {
-                    row.id: self._snapshot(row, "shot", storyboard) for row, _position in changed
-                }
-                maximum = max(
-                    (
-                        row.position
-                        for row in storyboard.list_active_for_update(creation.id, episode_number)
-                    ),
-                    default=0,
-                )
-                if maximum + len(changed) > 2**32 - 1:
-                    raise Conflict("Insufficient temporary ordering space")
-                for temporary_position, (row, _position) in enumerate(changed, maximum + 1):
-                    row.position = temporary_position
-                self.session.flush()
-                for row, position in changed:
-                    row.position = position
-                    row.updated_at, row.updated_by = utcnow(), owner_user_id
-                    advance_shot_version(row)
-                    remember(row, "shot", before[row.id])
-                if changed:
-                    advance_storyboard_version(creation)
-                    self.session.flush()
             elif action.action == "edit_dialogue":
                 row = resolve(action.shot, "shot")
                 require_shot_version(row, action.row_version)
@@ -343,54 +292,17 @@ class AssistantStandardService(BaseService):
                 remember(row, "shot", before)
             elif action.action == "delete_asset":
                 row = resolve(action.asset, "asset")
-                if row.row_version != action.row_version:
-                    raise WorkflowError("asset_version_conflict", "素材已变化，请刷新后删除", 409)
-                references = AssetLibraryDAO(self.session).active_shot_ids(creation.id, row.id)
-                if references:
-                    raise WorkflowError(
-                        "assistant_delete_impact",
-                        "素材仍被分镜引用，请先明确解除关联或删除范围",
-                        409,
-                        details={"shot_ids": [str(value) for value in references]},
-                    )
-                if row.row_version >= UINT64_MAX:
-                    raise Conflict("Asset version exhausted")
+                library = AssetLibraryService(self.session)
+                library._check_version(row, action.row_version)
                 before = self._snapshot(row, "asset", storyboard)
-                AssetService(self.session)._apply_update(
-                    row, {"deleted_at": utcnow(), "row_version": row.row_version + 1}
-                )
-                remember(row, "asset", before)
-            else:
-                row = resolve(action.shot, "shot")
-                require_shot_version(row, action.row_version)
-                active = storyboard.list_active_for_update(creation.id, row.episode_number)
-                remaining = [item for item in active if item.id != row.id]
-                compacted = [
-                    (item, position)
-                    for position, item in enumerate(remaining, 1)
-                    if item.position != position
-                ]
-                maximum = max(item.position for item in active)
-                if maximum + len(compacted) > 2**32 - 1:
-                    raise Conflict("Insufficient temporary ordering space")
-                before = self._snapshot(row, "shot", storyboard)
-                storyboard.archive_active_locked([row])
-                storyboard.dao.replace_assets(row, [], utcnow())
-                remember(row, "shot", before)
-                original = {
-                    item.id: self._snapshot(item, "shot", storyboard)
-                    for item, _position in compacted
+                affected = library.library.active_shot_links(row)
+                before_shots = {
+                    shot.id: self._snapshot(shot, "shot", storyboard) for _link, shot in affected
                 }
-                for temporary_position, (item, _position) in enumerate(compacted, maximum + 1):
-                    item.position = temporary_position
-                self.session.flush()
-                for item, position in compacted:
-                    item.position = position
-                    item.updated_at, item.updated_by = utcnow(), owner_user_id
-                    advance_shot_version(item)
-                    remember(item, "shot", original[item.id])
-                advance_storyboard_version(creation)
-                self.session.flush()
+                library.delete_locked(row, affected)
+                for _link, shot in affected:
+                    remember(shot, "shot", before_shots[shot.id])
+                remember(row, "asset", before)
         self.session.flush()
         sound_result = (
             apply_sound_lines_locked(
@@ -407,7 +319,6 @@ class AssistantStandardService(BaseService):
         )
         return {
             "project_id": str(creation.id),
-            "storyboard_version": str(creation.storyboard_version),
             "temporary_ids": {
                 **{key: str(row.id) for key, row in temporary.items()},
                 **sound_result["temporary_ids"],

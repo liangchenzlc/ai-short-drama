@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from short_drama.dao.base import BaseDAO
-from short_drama.domain import MediaFile, Project, ProjectCanvas, ShotImage, ShotScript
+from short_drama.domain import Episode, MediaFile, Project, ProjectCanvas, ShotImage, ShotScript
 
 
 class ProjectDAO(BaseDAO):
@@ -25,27 +25,36 @@ class ProjectDAO(BaseDAO):
         """批量读取每个作品第一张有效分镜当前采用的图片。"""
         if not project_ids:
             return {}
-        first_shots = (
-            select(ShotScript.project_id, func.min(ShotScript.position).label("position"))
-            .where(ShotScript.project_id.in_(project_ids), ShotScript.deleted_at.is_(None))
-            .group_by(ShotScript.project_id)
-            .subquery()
-        )
-        rows = self.session.execute(
-            select(ShotScript.project_id, MediaFile)
-            .join(
-                first_shots,
-                (ShotScript.project_id == first_shots.c.project_id)
-                & (ShotScript.position == first_shots.c.position),
+        ranked = (
+            select(
+                ShotScript.project_id,
+                ShotImage.media_id,
+                func.row_number()
+                .over(
+                    partition_by=ShotScript.project_id,
+                    order_by=(Episode.position, ShotScript.position, ShotScript.id),
+                )
+                .label("rank"),
             )
+            .join(Project, Project.id == ShotScript.project_id)
+            .join(Episode, Episode.id == ShotScript.episode_id)
             .join(ShotImage, ShotImage.shot_id == ShotScript.id)
             .join(MediaFile, MediaFile.id == ShotImage.media_id)
             .where(
+                ShotScript.project_id.in_(project_ids),
+                ShotScript.workspace_id == Project.active_workspace_id,
                 ShotScript.deleted_at.is_(None),
-                ShotImage.project_id == ShotScript.project_id,
+                Episode.deleted_at.is_(None),
                 ShotImage.state == "confirmed",
+                ShotImage.project_id == ShotScript.project_id,
                 MediaFile.project_id == ShotScript.project_id,
             )
+            .subquery()
+        )
+        rows = self.session.execute(
+            select(ranked.c.project_id, MediaFile)
+            .join(MediaFile, MediaFile.id == ranked.c.media_id)
+            .where(ranked.c.rank == 1)
         )
         return {project_id: media for project_id, media in rows}
 

@@ -26,6 +26,8 @@ def _subject(asset):
 def normalize_shot_context(
     *,
     shot_id: int,
+    workspace_id: int,
+    episode_id: int,
     script: str,
     duration_ms: int,
     assets: Iterable[Mapping[str, Any] | object],
@@ -34,7 +36,7 @@ def normalize_shot_context(
     title: str = "",
     shot_size: str | None = None,
 ) -> dict[str, Any]:
-    """Return the versioned, URL-free representation described by shot-context-v1."""
+    """Return the canonical, URL-free context of this stable shot and its assets."""
 
     normalized_assets = []
     for asset in assets:
@@ -58,6 +60,8 @@ def normalize_shot_context(
     return {
         "version": SHOT_CONTEXT_VERSION,
         "shot_id": str(parse_identifier(shot_id)),
+        "workspace_id": str(workspace_id),
+        "episode_id": str(episode_id),
         "shot": {
             "script": script,
             "duration_ms": duration_ms,

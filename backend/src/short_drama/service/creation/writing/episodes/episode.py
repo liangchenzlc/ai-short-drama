@@ -4,7 +4,7 @@ import json
 from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
 from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.db.access.identity import scoped_key
-from short_drama.domain import Episode
+from short_drama.domain import Episode, Project
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.writing.episodes.episode import (
     EpisodeCreate,
@@ -44,7 +44,8 @@ class EpisodeService(BaseService):
         project_id, workspace_id = parse_identifier(project_id), parse_identifier(workspace_id)
         key, digest = self._creation_intent(project_id, workspace_id, values, idempotency_key)
         try:
-            with self._transaction(lock_request_project=False):
+            with self._transaction():
+                self._require(Project, project_id)
                 workspace = self._workspace(project_id, workspace_id, writable=True)
                 existing = self.dao.creation(key)
                 if existing is not None:
@@ -70,7 +71,8 @@ class EpisodeService(BaseService):
                 ), True
         except Conflict:
             # A globally unique scoped key can race across different project locks.
-            with self._transaction(lock_request_project=False):
+            with self._transaction():
+                self._require(Project, project_id)
                 workspace = self._workspace(project_id, workspace_id, writable=True)
                 existing = self.dao.creation(key)
                 if existing is None:
@@ -81,7 +83,8 @@ class EpisodeService(BaseService):
         values = self._payload(EpisodePatch, payload)
         version = values.pop("row_version")
         source = values.pop("change_source", "edit")
-        with self._transaction(lock_request_project=False):
+        with self._transaction():
+            self._require(Project, project_id)
             workspace = self._workspace(project_id, workspace_id, writable=True)
             episode = self._episode(workspace.id, episode_id, for_update=True)
             return self.patch_locked(
@@ -114,12 +117,19 @@ class EpisodeService(BaseService):
             parse_identifier(row_version),
             parse_identifier(episodes_version),
         )
-        with self._transaction(lock_request_project=False):
+        with self._transaction():
+            self._require(Project, project_id)
             workspace = self._workspace(project_id, workspace_id, writable=True)
             self._require_collection(workspace, episodes_version)
             episode = self._episode(workspace.id, episode_id, for_update=True)
             self._require_entity(episode, row_version)
             removed_position = episode.position
+            from short_drama.dao.creation.storyboard.management.storyboard import (
+                ProjectStoryboardDAO,
+            )
+
+            ProjectStoryboardDAO(self.session).delete_episode_shots(episode.id, utcnow())
+            self.session.flush()
             self._apply_update(
                 episode, {"deleted_at": utcnow(), "row_version": episode.row_version + 1}
             )
@@ -130,7 +140,8 @@ class EpisodeService(BaseService):
 
     def reorder(self, project_id, workspace_id, payload):
         values = self._payload(EpisodeReorder, payload)
-        with self._transaction(lock_request_project=False):
+        with self._transaction():
+            self._require(Project, project_id)
             workspace = self._workspace(project_id, workspace_id, writable=True)
             self._require_collection(workspace, values["episodes_version"])
             rows = self.dao.ordered_for_update(workspace.id)
