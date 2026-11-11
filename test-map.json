@@ -3179,6 +3179,7 @@
     "standard.projects": {
       "description": "项目、分集与工作模式",
       "sources": [
+        "backend/scripts/workbench_migration.py",
         "backend/src/short_drama/api/dependencies/projects.py",
         "backend/src/short_drama/api/v1/projects/**",
         "backend/src/short_drama/api/v1/projects/management/router.py",
@@ -9830,6 +9831,21 @@
       "previous_path": "backend/tests/integration/test_project_crud_api.py"
     },
     {
+      "path": "backend/tests/integration/standard/projects/test_workbench_migration.py",
+      "features": [
+        "standard.projects"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/fixtures/workbench_legacy/schema.mysql8.sql"
+      ]
+    },
+    {
       "path": "backend/tests/integration/standard/shot_video/test_shot_video_workflow.py",
       "features": [
         "standard.shot_video"
@@ -14904,6 +14920,14 @@
       "features": [
         "standard.agent",
         "standard.assistant"
+      ],
+      "kind": "sample",
+      "status": "active"
+    },
+    {
+      "path": "backend/tests/fixtures/workbench_legacy/schema.mysql8.sql",
+      "features": [
+        "standard.projects"
       ],
       "kind": "sample",
       "status": "active"
