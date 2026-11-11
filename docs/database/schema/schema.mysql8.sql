@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 123 tables.
+-- Canonical MySQL 8 schema: 125 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -1391,6 +1391,35 @@ CREATE TABLE `canvas_write_receipts` (
   UNIQUE KEY `uk_canvas_write_receipt` (actor_user_id, idempotency_key)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
+CREATE TABLE `episodes` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `position` INT UNSIGNED NOT NULL,
+  `title` VARCHAR(255) NOT NULL DEFAULT '',
+  `outline` MEDIUMTEXT NOT NULL,
+  `script` MEDIUMTEXT NOT NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `shots_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `deleted_at` DATETIME(6) NULL,
+  `active_position` INT UNSIGNED GENERATED ALWAYS AS (CASE WHEN `deleted_at` IS NULL THEN `position` ELSE NULL END) STORED NULL,
+  `creation_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `creation_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_episodes_audit_time CHECK (updated_at >= created_at),
+  CONSTRAINT ck_episodes_creation_pair CHECK ((creation_key IS NULL AND creation_hash IS NULL) OR (creation_key IS NOT NULL AND CHAR_LENGTH(TRIM(creation_key)) > 0 AND creation_hash IS NOT NULL AND CHAR_LENGTH(creation_hash) = 64)),
+  CONSTRAINT ck_episodes_position CHECK (position > 0),
+  CONSTRAINT ck_episodes_versions CHECK (row_version > 0 AND shots_version > 0),
+  CONSTRAINT fk_episodes_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT,
+  UNIQUE KEY `uk_episodes_active_position` (workspace_id, active_position),
+  UNIQUE KEY `uk_episodes_id_workspace` (id, workspace_id),
+  KEY `idx_episodes_workspace_deleted_position` (`workspace_id`, `deleted_at`, `position`, `id`),
+  UNIQUE KEY `uk_episodes_creation_key` (`creation_key`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
 CREATE TABLE `generation_batch_items` (
   `id` BIGINT UNSIGNED NOT NULL,
   `batch_id` BIGINT UNSIGNED NOT NULL,
@@ -2264,6 +2293,22 @@ CREATE TABLE `character_voices` (
   CONSTRAINT fk_charactervoice_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_charactervoice_record_id FOREIGN KEY (record_id) REFERENCES ai_generation_records (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `episode_script_revisions` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `episode_id` BIGINT UNSIGNED NOT NULL,
+  `before_version` BIGINT UNSIGNED NOT NULL,
+  `after_version` BIGINT UNSIGNED NOT NULL,
+  `source` VARCHAR(24) NOT NULL,
+  `before_content` MEDIUMTEXT NOT NULL,
+  `after_content` MEDIUMTEXT NOT NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_episode_revisions_version CHECK (after_version > before_version),
+  CONSTRAINT fk_episode_revisions_episode FOREIGN KEY (episode_id) REFERENCES episodes (id) ON DELETE RESTRICT,
+  UNIQUE KEY `uk_episode_revisions_version` (episode_id, after_version)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `image_groups` (
   `id` BIGINT UNSIGNED NOT NULL,

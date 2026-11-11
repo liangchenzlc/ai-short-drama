@@ -10,7 +10,7 @@ from sqlalchemy import func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from short_drama.core.exceptions import Conflict, WorkflowError
-from short_drama.domain import ProjectScript
+from short_drama.domain import ProjectScript, ProjectScriptRevision
 from short_drama.service.creation.writing.script.documents import ProjectWritingService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.integration.identity import actor as fixture_actor
@@ -51,8 +51,12 @@ def test_plain_script_migration_preserves_text_and_revisions(migration_mysql_eng
                 "change_source": "import",
             },
         )
-        revision_id = writing.script_revisions(project_id)["items"][0]["id"]
-        before = writing.script_revisions(project_id, revision_id=revision_id)
+        with session.begin():
+            revision = session.scalar(select(ProjectScriptRevision))
+            before = {
+                column.name: getattr(revision, column.name)
+                for column in ProjectScriptRevision.__table__.columns
+            }
 
     path = (
         Path(__file__).resolve().parents[5]
@@ -96,7 +100,12 @@ def test_plain_script_migration_preserves_text_and_revisions(migration_mysql_eng
         current = writing.get(project_id)
         assert current["editing_script"] == final["script"]
         assert current["content_version"] == final["content_version"]
-        assert writing.script_revisions(project_id, revision_id=before["id"]) == before
+        with session.begin():
+            revision = session.get(ProjectScriptRevision, before["id"])
+            assert {
+                column.name: getattr(revision, column.name)
+                for column in ProjectScriptRevision.__table__.columns
+            } == before
 
 
 def seed(session):

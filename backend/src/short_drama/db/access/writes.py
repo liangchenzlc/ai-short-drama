@@ -162,13 +162,18 @@ def guard_writes(session, _context, _instances):
                     "publication_immutable", "Published works cannot be unpublished", 403
                 )
         entity_scope = scope_of(session, entity)
-        if "workspace_id" in table.c:
+        if "workspace_id" in table.c or name == "episode_script_revisions":
             from short_drama.service.creation.workspaces.access import require_workspace
 
+            workspace_id = (
+                entity.workspace_id
+                if "workspace_id" in table.c
+                else _agent_parent(session, "episodes", entity.episode_id).workspace_id
+            )
             require_workspace(
                 session,
                 getattr(entity, "project_id", entity_scope[1]),
-                entity.workspace_id,
+                workspace_id,
                 writable=True,
             )
         if entity_scope[1] and not (new and name == "projects"):
@@ -196,6 +201,7 @@ def guard_writes(session, _context, _instances):
             "scope_user_id",
             "project_id",
             "workspace_id",
+            "episode_id",
             "initiated_by",
             "created_by",
         ):

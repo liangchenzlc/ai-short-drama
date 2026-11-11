@@ -62,21 +62,3 @@ class ScriptSaved(ReadModel):
     content_version: Identifier
     script: WritingScript
     confirmed_script_id: Identifier | None
-
-
-class ScriptRevisionRead(ReadModel):
-    id: Identifier
-    script_id: Identifier
-    before_version: Identifier
-    after_version: Identifier
-    source: str
-    created_at: datetime
-
-    @field_serializer("created_at", when_used="json")
-    def utc_time(self, value: datetime):
-        return value.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")
-
-
-class ScriptRevisionDetail(ScriptRevisionRead):
-    before_content: str
-    after_content: str

@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select
 
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
-from short_drama.domain import ProjectScript
+from short_drama.domain import ProjectScript, ProjectScriptRevision
 from short_drama.service.creation.writing.script.documents import ProjectWritingService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.generation_fixtures import generation_session
@@ -24,13 +24,13 @@ def test_import_retains_durable_before_after_and_fences_later_edits():
                 "change_source": "import",
             },
         )
-        history = service.script_revisions(project_id)["items"]
-        assert len(history) == 1 and history[0]["source"] == "import"
-        assert history[0]["created_at"].endswith("Z")
-        # A fresh service reads persistent snapshots, independently of editor undo.
+        with session.begin():
+            history = session.scalars(select(ProjectScriptRevision)).all()
+            assert len(history) == 1 and history[0].source == "import"
+            detail = (history[0].before_content, history[0].after_content)
+        # The remaining legacy writing chain still persists its own snapshots.
         reloaded = ProjectWritingService(session)
-        detail = reloaded.script_revisions(project_id, revision_id=history[0]["id"])
-        assert (detail["before_content"], detail["after_content"]) == (
+        assert detail == (
             "整篇导入前的完整原稿",
             "新导入正文",
         )
@@ -52,7 +52,9 @@ def test_import_retains_durable_before_after_and_fences_later_edits():
             },
         )
         assert saved["script"]["content"] == "整篇导入前的完整原稿"
-        assert reloaded.script_revisions(project_id, revision_id=history[0]["id"]) == detail
+        with session.begin():
+            revision = session.scalar(select(ProjectScriptRevision))
+            assert (revision.before_content, revision.after_content) == detail
 
 
 def setup(session):

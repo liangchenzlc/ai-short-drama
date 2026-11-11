@@ -33,6 +33,19 @@ from short_drama.schemas.creation.storyboard.videos.video import (
     ShotVideoUpdate,
 )
 from short_drama.schemas.creation.workspaces.lifecycle import WorkspaceRead
+from short_drama.schemas.creation.writing.episodes.episode import (
+    EpisodeCreate,
+    EpisodeMutationRead,
+    EpisodePage,
+    EpisodePatch,
+    EpisodeRead,
+    EpisodeReorder,
+    EpisodeSummary,
+)
+from short_drama.schemas.creation.writing.episodes.revisions import (
+    EpisodeRevisionDetail,
+    EpisodeRevisionRead,
+)
 from short_drama.schemas.creation.writing.settings.settings import (
     WorkspaceSettingsRead,
     WorkspaceSettingsSave,
@@ -51,6 +64,15 @@ from short_drama.schemas.projects.management.project import (
 )
 
 __all__ = [
+    "EpisodeCreate",
+    "EpisodeMutationRead",
+    "EpisodePage",
+    "EpisodePatch",
+    "EpisodeRead",
+    "EpisodeReorder",
+    "EpisodeSummary",
+    "EpisodeRevisionDetail",
+    "EpisodeRevisionRead",
     "WorkspaceSettingsValues",
     "WorkspaceSettingsSave",
     "WorkspaceSettingsRead",

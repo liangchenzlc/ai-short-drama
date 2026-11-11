@@ -126,6 +126,7 @@ def scope_of(session, entity):
     if "project_id" in table.c and entity.project_id:
         return (None, entity.project_id)
     for field, parent in [
+        ("episode_id", "episodes"),
         ("shot_id", "shot_scripts"),
         ("assembly_id", "project_assemblies"),
         ("asset_id", "assets"),

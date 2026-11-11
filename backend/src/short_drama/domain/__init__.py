@@ -104,6 +104,8 @@ from short_drama.domain.creation.storyboard.management.script import ShotScript
 from short_drama.domain.creation.storyboard.references.asset import ShotAsset
 from short_drama.domain.creation.storyboard.videos.video import ShotVideo
 from short_drama.domain.creation.workspaces.workspace import ProjectWorkspace
+from short_drama.domain.creation.writing.episodes.episode import Episode
+from short_drama.domain.creation.writing.episodes.revisions import EpisodeScriptRevision
 from short_drama.domain.creation.writing.script.script import ProjectScript
 from short_drama.domain.creation.writing.settings.settings import WorkspaceSettings
 from short_drama.domain.creation.writing.story.document import StoryDocument
@@ -187,6 +189,8 @@ __all__ = [
     "ProjectAssemblyClip",
     "ProjectRenderJob",
     "ProjectWorkspace",
+    "Episode",
+    "EpisodeScriptRevision",
     "WorkspaceSettings",
     "StoryDocument",
     "ProjectScript",

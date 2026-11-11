@@ -11,6 +11,7 @@ from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskInput
+from short_drama.domain.creation.writing.script.revisions import ProjectScriptRevision
 from short_drama.service.creation.writing.script.documents import ProjectWritingService
 from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
@@ -165,11 +166,13 @@ def test_proposal_requires_adoption_then_is_idempotent_and_recoverable(task_work
         )
         current = writing.get(project_id)
         assert current["editing_script"]["content"] == ("新稿" if empty else "前😀新稿后")
-        history = writing.script_revisions(project_id)["items"]
-        assert len(history) == 1 and history[0]["source"] == "assistant"
-        snapshot = writing.script_revisions(project_id, revision_id=history[0]["id"])
-        assert snapshot["before_content"] == ("" if empty else "前😀原文后")
-        assert snapshot["after_content"] == current["editing_script"]["content"]
+        with session.begin():
+            history = session.scalars(
+                select(ProjectScriptRevision).where(ProjectScriptRevision.project_id == project_id)
+            ).all()
+            assert len(history) == 1 and history[0].source == "assistant"
+            assert history[0].before_content == ("" if empty else "前😀原文后")
+            assert history[0].after_content == current["editing_script"]["content"]
     with factory() as session:
         with pytest.raises(NotFound):
             task_service(session, settings, owner=2).script_proposal(operation_id)

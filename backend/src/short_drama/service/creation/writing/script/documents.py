@@ -15,8 +15,6 @@ from short_drama.domain import (
 )
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.creation.writing.script.documents import (
-    ScriptRevisionDetail,
-    ScriptRevisionRead,
     ScriptSave,
     ScriptSaved,
     WritingRead,
@@ -179,16 +177,3 @@ class ProjectWritingService(BaseService):
                 script=script,
                 confirmed_script_id=script.id if script.state == "confirmed" else None,
             ).model_dump(mode="json")
-
-    def script_revisions(self, project_id, offset=0, limit=20, revision_id=None):
-        with self._transaction(read_only=True):
-            creation = self._scope(project_id, for_update=False)
-            if revision_id is not None:
-                row = self.dao.revision(creation.id, parse_identifier(revision_id))
-                return ScriptRevisionDetail.model_validate(row).model_dump(mode="json")
-            return {
-                "items": [
-                    ScriptRevisionRead.model_validate(row).model_dump(mode="json")
-                    for row in self.dao.revisions(creation.id, offset, limit)
-                ]
-            }

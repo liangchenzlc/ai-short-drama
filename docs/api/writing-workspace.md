@@ -36,7 +36,34 @@ source_text 保留所有空白、换行与空字符串。切换 origin 不清空
 
 设置与故事分别使用自己的 row_version，初始为 "1"；内容实际变化才推进版本与更新审计，无变化保存或仅带版本的故事 PATCH 保留版本。两者的旧版本均返回 409 entity_version_conflict，即使提交内容相同也须核对版本。未知字段与不合法输入返回 422；422、409 均不部分写入。
 
-## 当前文档
+## 实际分集
+
+| 方法 | 路径 | 请求／响应 |
+| --- | --- | --- |
+| GET | `W/episodes` | `{items,total,offset,limit,episodes_version}`；offset 默认 0，limit 默认 20、最大 100 |
+| POST | `W/episodes` | Idempotency-Key + `{episodes_version,title?,outline?,script?}`；返回 `{episode,episodes_version}`，首次 201、同请求重放 200 |
+| GET | `W/episodes/{episode_id}` | 分集详情 |
+| PATCH | `W/episodes/{episode_id}` | `{row_version,title?,outline?,script?,change_source?}`；只更新出现的字段并返回详情 |
+| DELETE | `W/episodes/{episode_id}?row_version=…&episodes_version=…` | 204，无响应 body；重读列表获取集合版本 |
+| PUT | `W/episodes/order` | `{episodes_version,episode_ids}`；完整 ID 排列，返回全部摘要和新集合版本 |
+
+新作品的实际分集为 0；只按 POST 内容逐条新增，不按计划集数补建。实际分集数量可以超过计划值，single／series 不改变已存在的分集。分集 ID 是大纲、正文和后续镜头的稳定身份，position 只表示从 1 开始的显示顺序，不用集号关联对象。
+
+列表 items 只含 `id / position / title / outline_excerpt / has_outline / has_script / row_version / shots_version`。摘要最多 120 个字符，布尔值按文本是否为空串计算，均在数据库投影中生成；列表不载入大纲／正文全文。完整详情含 `id / workspace_id / position / title / outline / script / row_version / shots_version / created_at / updated_at / created_by / updated_by`。
+
+title 最多 255 字符，title／outline／script 默认空字符串；outline、script 各最多 1 MiB UTF-8。文本保留所有空白和换行，允许只写大纲或空白正文；PATCH 省略表示保留，空字符串表示清空，null 和未知字段返回 422。HTTP 的 ID 和版本仍沿用文首 Identifier 规则，DTO 内部为 int。
+
+标题、大纲、正文实际变化才推进本集 row_version（初始 "1"）；无变化保存保留版本与审计。PATCH 只核验本集 row_version，旧令牌返回 409 entity_version_conflict，不推进集合令牌。增删和实际重排推进工作台 episodes_version 一次，过期令牌返回 409 collection_version_conflict；DELETE 先核验集合版本，再核验本集行版本。增删和重排不要求其他分集的行版本，不改变其他分集的正文、大纲和 row_version。重排必须包含全部在用 ID 且每个只出现一次；原顺序重排保留集合版本。删除中间集在同一事务中逻辑删除并紧缩后续 position，普通详情和修订读取均返回 404。
+
+同键同请求重放返回原创建分集的当前详情与当前集合版本，不重复推进集合令牌；同键异参或跨工作台复用键返回 409 idempotency_conflict。已删除创建身份的同请求重放返回 409 episode_creation_removed，不能复活分集。归档工作台可读，全部内容写入返回 409 workspace_archived；无权项目、已丢弃工作台、跨项目／工作台嵌套和已删除分集返回 404。
+
+## 分集正文修订
+
+`GET W/episodes/{episode_id}/script-revisions` 返回 `{items}`，支持 offset／limit（默认 0／20，limit 最大 100），按新到旧读取。摘要含 `id / episode_id / before_version / after_version / source / created_at`，不含正文；`GET W/episodes/{episode_id}/script-revisions/{revision_id}` 返回同一分集修订详情，增加 before_content、after_content。普通按键保存不逐次建修订；PATCH 的 change_source 默认 edit，显式 import 且正文变化时保存同事务前后快照。内部采用、改名调用同一分集写入接口保存破坏性编辑快照，不新增修订恢复端点。
+
+旧 `GET E/script-revisions` 及其详情入口已退役，不提供兼容路径。
+
+## 现存项目正文链（后续生成接入时退役）
 
 | 方法 | 路径 | 请求／响应 |
 | --- | --- | --- |
@@ -66,8 +93,4 @@ POST /ai/generations/text 携带 Idempotency-Key，首次 202，同键同请求�
 | writing_result_too_large | 422，结果超过正文上限 |
 | writing_retry_requires_source | 409，需捕获当前来源后创建新请求 |
 
-## 变更快照
-
-GET E/script-revisions 提供无正文摘要分页，GET E/script-revisions/{id} 提供前后正文。普通按键编辑不逐次建快照。当前页面无历史恢复入口，助手待审写入链继续维护快照。
-
-源码入口：api/v1/creation/writing/script、service/creation/writing/script、dao/creation/writing/script；前端 pages/creation/script、features/creation/writing、api/creation/writing、types/creation/writing。
+分集源码入口：api/v1/creation/writing/episodes、service/creation/writing/episodes、dao/creation/writing/episodes。旧项目正文写入和生成内部链仍由现存 script 模块维护，后续消费者迁移完成后删除，不与 episodes 双写。

@@ -1,7 +1,6 @@
 """Project-scoped reads and versioned internal document writes."""
 
 from sqlalchemy import select
-from sqlalchemy.orm import load_only
 
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.base import BaseDAO
@@ -10,7 +9,6 @@ from short_drama.domain import (
     AsyncTask,
     Project,
     ProjectScript,
-    ProjectScriptRevision,
 )
 from short_drama.schemas.base import UINT64_MAX
 
@@ -117,33 +115,3 @@ class ProjectWritingDAO(BaseDAO):
         if maximum == 2**32 - 1:
             raise Conflict("Script ordering space exhausted")
         return maximum + 1
-
-    def revisions(self, project_id, offset=0, limit=20):
-        return self.session.scalars(
-            select(ProjectScriptRevision)
-            .options(
-                load_only(
-                    ProjectScriptRevision.id,
-                    ProjectScriptRevision.script_id,
-                    ProjectScriptRevision.before_version,
-                    ProjectScriptRevision.after_version,
-                    ProjectScriptRevision.source,
-                    ProjectScriptRevision.created_at,
-                )
-            )
-            .where(ProjectScriptRevision.project_id == project_id)
-            .order_by(ProjectScriptRevision.id.desc())
-            .offset(offset)
-            .limit(limit)
-        ).all()
-
-    def revision(self, project_id, identifier):
-        row = self.session.scalar(
-            select(ProjectScriptRevision).where(
-                ProjectScriptRevision.project_id == project_id,
-                ProjectScriptRevision.id == identifier,
-            )
-        )
-        if row is None:
-            raise NotFound("剧本变更记录不存在")
-        return row

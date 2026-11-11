@@ -265,6 +265,7 @@ def _condition(table, user_id):
     if "workspace_id" in c:
         return True
     for field, parent in [
+        ("episode_id", "episodes"),
         ("shot_id", "shot_scripts"),
         ("assembly_id", "project_assemblies"),
         ("asset_id", "assets"),
@@ -375,6 +376,7 @@ def invocation_condition(table, projects: frozenset[int]):
             select(workspaces.c.id).where(workspaces.c.project_id.in_(projects))
         )
     for field, parent in (
+        ("episode_id", "episodes"),
         ("group_id", "image_groups"),
         ("shot_id", "shot_scripts"),
         ("asset_id", "assets"),
@@ -411,6 +413,7 @@ def invocation_scope_options(
             and any(
                 field in mapper.local_table.c
                 for field in (
+                    "episode_id",
                     "group_id",
                     "shot_id",
                     "asset_id",

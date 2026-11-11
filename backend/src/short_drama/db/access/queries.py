@@ -32,7 +32,8 @@ def restrict_queries(state):
             "unscoped_query_forbidden", "Use scoped ORM queries for account data", 403
         )
     if (state.is_update or state.is_delete) and any(
-        mapper.local_table.name == "project_workspaces" or "workspace_id" in mapper.local_table.c
+        mapper.local_table.name in {"project_workspaces", "episode_script_revisions"}
+        or "workspace_id" in mapper.local_table.c
         for mapper in state.all_mappers
     ):
         raise WorkflowError(
