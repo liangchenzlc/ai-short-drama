@@ -1,6 +1,5 @@
-from sqlalchemy import LargeBinary, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import load_only
-from sqlalchemy.orm.attributes import set_committed_value
 
 from short_drama.dao.base import BaseDAO
 from short_drama.domain import Episode, Project, ProjectWorkspace
@@ -9,12 +8,6 @@ from short_drama.domain import Episode, Project, ProjectWorkspace
 class EpisodeDAO(BaseDAO):
     def __init__(self, session):
         super().__init__(session, Episode)
-
-    def replace_script(self, episode, changes, *, old_name, new_name):
-        script = changes["script"]
-        self.update(episode, changes | {"script": script_replacement(old_name, new_name)})
-        # The caller validated this exact result while holding the project lock.
-        set_committed_value(episode, "script", script)
 
     def for_workspace(self, workspace_id, episode_id, *, for_update=False, with_text=True):
         statement = (
@@ -103,11 +96,3 @@ class EpisodeDAO(BaseDAO):
             .mappings()
             .one_or_none()
         )
-
-
-def script_replacement(old_name, new_name):
-    return func.replace(
-        cast(Episode.script, LargeBinary),
-        cast(old_name.encode("utf-8"), LargeBinary),
-        cast(new_name.encode("utf-8"), LargeBinary),
-    )

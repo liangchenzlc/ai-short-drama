@@ -243,7 +243,11 @@ def test_subject_usage_rename_and_workspace_access_rules(documents_http):
     }
     saved = client.patch(detail_path, json={"row_version": "1", "name": "林晓"})
     assert saved.status_code == 200, saved.text
+    assert saved.json()["name"] == "林晓" and saved.json()["row_version"] == "2"
     assert client.get(root + "/episodes/" + episode["id"]).json() == episode
+    assert client.get(root + "/episodes/" + episode["id"] + "/script-revisions").json() == {
+        "items": []
+    }
     assert client.get(detail_path + "/usage").json() == {
         "bound_asset_count": 0,
         "script_match_episode_count": 0,
@@ -266,7 +270,8 @@ def test_subject_usage_rename_and_workspace_access_rules(documents_http):
     assert client.get(path).status_code == 401
 
 
-def test_explicit_subject_rename_replaces_script_and_exposes_atomic_revisions(documents_http):
+@pytest.mark.parametrize("rename_mode", ["keep_text", "replace_script_mentions"])
+def test_retired_subject_rename_modes_are_rejected_without_writes(documents_http, rename_mode):
     client, project, _factory = documents_http
     root = workspace_path(project)
     created = client.post(
@@ -281,17 +286,15 @@ def test_explicit_subject_rename_replaces_script_and_exposes_atomic_revisions(do
         headers={"Idempotency-Key": "rename-subject"},
         json={"kind": "character", "name": "林晚"},
     ).json()
-    renamed = client.patch(
-        root + "/subjects/" + subject["id"],
-        json={"row_version": "1", "name": "林晓", "rename_mode": "replace_script_mentions"},
+    detail_path = root + "/subjects/" + subject["id"]
+    rejected = client.patch(
+        detail_path,
+        json={"row_version": "1", "name": "林晓", "rename_mode": rename_mode},
     )
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["row_version"] == "2"
-    after = client.get(root + "/episodes/" + episode["id"]).json()
-    assert after["script"] == "林晓到来，林晓回头。" and after["outline"] == "林晚的大纲"
-    assert after["row_version"] == "2"
+    assert rejected.status_code == 422, rejected.text
+    assert client.get(detail_path).json() == subject
+    assert client.get(root + "/episodes/" + episode["id"]).json() == episode
     revisions = client.get(root + "/episodes/" + episode["id"] + "/script-revisions").json()[
         "items"
     ]
-    assert len(revisions) == 1 and revisions[0]["source"] == "rename"
-    assert revisions[0]["before_version"] == "1" and revisions[0]["after_version"] == "2"
+    assert revisions == []

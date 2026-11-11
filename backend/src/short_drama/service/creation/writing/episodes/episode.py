@@ -109,23 +109,6 @@ class EpisodeService(BaseService):
                 )
         return self._read(episode)
 
-    def replace_script_mentions_locked(self, episode, script, *, row_version, old_name, new_name):
-        """Caller holds the project lock and has validated the transformed script's UTF-8 size."""
-        self._require_entity(episode, row_version)
-        self.revision_service.append_rename_locked(episode, old_name=old_name, new_name=new_name)
-        self.dao.replace_script(
-            episode,
-            {
-                "script": script,
-                "row_version": episode.row_version + 1,
-                "updated_at": max(utcnow(), episode.created_at),
-                "updated_by": getattr(self.session.info.get("actor"), "user_id", None),
-            },
-            old_name=old_name,
-            new_name=new_name,
-        )
-        return self._read(episode)
-
     def delete(self, project_id, workspace_id, episode_id, *, row_version, episodes_version):
         row_version, episodes_version = (
             parse_identifier(row_version),

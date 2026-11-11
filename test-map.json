@@ -14892,8 +14892,7 @@
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
         "backend/tests/support/integration/identity.py",
-        "backend/tests/support/workbench_fixtures.py",
-        "backend/tests/unit/standard/writing/test_workspace_settings.py"
+        "backend/tests/support/workbench_fixtures.py"
       ]
     },
     {
@@ -17575,6 +17574,11 @@
   ],
   "source_migrations_file": "docs/data/2026-10-28-源码迁移映射.json",
   "removed_sources": [
+    {
+      "path": "backend/src/short_drama/service/creation/subjects/rename.py",
+      "features": ["standard.writing"],
+      "reason": "本轮主体改名保留正文，批量替换延期；专用替换 Service 已移除。"
+    },
     {
       "path": "backend/src/short_drama/ai/prompts/assistant/verification.md",
       "features": [

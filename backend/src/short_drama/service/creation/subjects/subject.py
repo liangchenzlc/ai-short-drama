@@ -19,7 +19,6 @@ from short_drama.schemas.creation.subjects.subject import (
     name_key,
 )
 from short_drama.service.base import BaseService, utcnow
-from short_drama.service.creation.subjects.rename import SubjectRenameService
 from short_drama.service.creation.workspaces.access import require_workspace
 
 
@@ -93,7 +92,6 @@ class SubjectService(BaseService):
     def patch(self, project_id, workspace_id, subject_id, payload):
         values = self._payload(SubjectPatch, payload)
         version = values.pop("row_version")
-        rename_mode = values.pop("rename_mode", "keep_text")
         with self._transaction():
             self._require(Project, project_id)
             workspace = self._workspace(project_id, workspace_id)
@@ -114,10 +112,6 @@ class SubjectService(BaseService):
             changes = {
                 name: value for name, value in values.items() if getattr(subject, name) != value
             }
-            if "name" in changes and rename_mode == "replace_script_mentions":
-                SubjectRenameService(self.session).replace_locked(
-                    workspace.id, subject.name, changes["name"]
-                )
             if changes:
                 self._apply_update(subject, changes | {"row_version": subject.row_version + 1})
             return self._read(subject)

@@ -64,7 +64,7 @@ title 最多 255 字符，title／outline／script 默认空字符串；outline�
 | GET | `W/subjects` | `{items,total,offset,limit}`；可选 kind；archived 默认 false，true 仅列出归档主体；offset 默认 0，limit 默认 20、最大 100 |
 | POST | `W/subjects` | 必带 Idempotency-Key；`{kind,name,summary?,description?,profile?}`；首次 201，同请求重放 200 |
 | GET | `W/subjects/{subject_id}` | 当前资料与独立 row_version |
-| PATCH | `W/subjects/{subject_id}` | `{row_version,name?,summary?,description?,profile?,archived?,rename_mode?}`；只更新出现的字段 |
+| PATCH | `W/subjects/{subject_id}` | `{row_version,name?,summary?,description?,profile?,archived?}`；只更新出现的字段 |
 | GET | `W/subjects/{subject_id}/usage` | 仅 `{bound_asset_count,script_match_episode_count}` |
 
 主体详情与列表项含 `id / workspace_id / kind / name / summary / description / profile / archived / row_version / created_at / updated_at / created_by / updated_by`。ID 与版本为十进制字符串，审计时间为 UTC；名称规范键与创建幂等数据不对外暴露。kind 为 character、scene、prop，创建后不可修改。新增主体不自动建立资产。
@@ -81,13 +81,13 @@ summary 默认空串，最多 **65,535 UTF-8 字节**，与 TEXT 物理容量一
 
 archived true／false 由服务端映射归档时间，客户端不能提交时间。归档无需先读取 usage，同一当前工作台中的归档主体仍可修改资料、改名和恢复；没有 DELETE 或永久删除接口。整个工作台归档后可读，内容写入返回 409 workspace_archived；嵌套主体不属于该工作台、无权项目或已丢弃工作台返回 404。
 
-主体 row_version 从 "1" 开始，仅实际变化时递增并更新审计，无变化保存保持版本，旧令牌返回 409 entity_version_conflict。rename_mode 只能与 name 一起提交，支持 keep_text（默认）和 replace_script_mentions。默认改名保留正文；显式替换仅对当前工作台未删除分集的 script 按旧名称作大小写、重音敏感的字面替换，每个命中集推进 row_version 并保存 source=rename 的正文前后修订。大纲、故事、载入原文和其他工作台不变；同名无变化不产生修订。主体资料、所有命中正文与修订在一个项目锁事务中提交，重名、过期版本、任一替换后正文超过 1 MiB UTF-8（422 validation_error）或任一写入失败均整次回滚。同键同请求重放返回创建主体的当前资料，同键异参或跨工作台复用键返回 409 idempotency_conflict。
+主体 row_version 从 "1" 开始，仅实际变化时递增并更新审计，无变化保存保持版本，旧令牌返回 409 entity_version_conflict。改名提交 name 及 row_version，只更新主体资料，不修改分集正文、大纲或新增正文修订；rename_mode 已退役，提交该字段返回 422。重名或过期版本失败时资料与正文均保持原样。批量替换正文延期。同键同请求重放返回创建主体的当前资料，同键异参或跨工作台复用键返回 409 idempotency_conflict。
 
-usage 按当前名称对同工作台未删除分集正文做大小写、重音敏感的字面子串匹配；`%`、`_`、反斜杠无通配含义，同集重复出现只计 1 集。名称规范化只用于唯一性，不影响匹配；列表不扫描分集正文，统计不把正文全文载入应用层。bound_asset_count 暂为 0，后续资产绑定接入后统计实际未删除绑定资产，不按旧资产名称猜测关联。
+usage 按当前名称对同工作台未删除分集正文做大小写、重音敏感的字面子串匹配；`%`、`_`、反斜杠无通配含义，同集重复出现只计 1 集。名称规范化只用于唯一性，不影响匹配；列表不扫描分集正文，统计不把正文全文载入应用层。bound_asset_count 统计同工作台未删除且绑定该主体的实际资产，不按旧资产名称猜测关联。
 
 ## 分集正文修订
 
-`GET W/episodes/{episode_id}/script-revisions` 返回 `{items}`，支持 offset／limit（默认 0／20，limit 最大 100），按新到旧读取。摘要含 `id / episode_id / before_version / after_version / source / created_at`，不含正文；`GET W/episodes/{episode_id}/script-revisions/{revision_id}` 返回同一分集修订详情，增加 before_content、after_content。普通按键保存不逐次建修订；PATCH 的 change_source 默认 edit，显式 import 且正文变化时保存同事务前后快照。内部采用、改名调用同一分集写入接口保存破坏性编辑快照，不新增修订恢复端点。
+`GET W/episodes/{episode_id}/script-revisions` 返回 `{items}`，支持 offset／limit（默认 0／20，limit 最大 100），按新到旧读取。摘要含 `id / episode_id / before_version / after_version / source / created_at`，不含正文；`GET W/episodes/{episode_id}/script-revisions/{revision_id}` 返回同一分集修订详情，增加 before_content、after_content。普通按键保存不逐次建修订；PATCH 的 change_source 默认 edit，显式 import 且正文变化时保存同事务前后快照。内部采用调用同一分集写入接口保存破坏性编辑快照，不新增修订恢复端点。
 
 旧 `GET E/script-revisions` 及其详情入口已退役，不提供兼容路径。
 

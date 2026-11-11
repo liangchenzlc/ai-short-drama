@@ -3,7 +3,7 @@ import unicodedata
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, field_serializer, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_serializer, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
 from short_drama.schemas.creation.writing.script.documents import WritingText
@@ -81,7 +81,6 @@ class SubjectPatch(InputModel):
     description: WritingText | None = None
     profile: SubjectProfile | None = None
     archived: bool | None = None
-    rename_mode: Literal["keep_text", "replace_script_mentions"] = "keep_text"
 
     @field_validator("name", "summary", "description", "profile", "archived")
     @classmethod
@@ -89,12 +88,6 @@ class SubjectPatch(InputModel):
         if value is None:
             raise ValueError("字段不能为 null；清空文本请使用空字符串，清空资料请使用空对象")
         return value
-
-    @model_validator(mode="after")
-    def rename_requires_name(self):
-        if "rename_mode" in self.model_fields_set and "name" not in self.model_fields_set:
-            raise ValueError("rename_mode 只能与 name 一起提交")
-        return self
 
 
 class SubjectRead(ReadModel):
