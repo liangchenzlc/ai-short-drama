@@ -1,7 +1,5 @@
 """Explicit inverse batches use current locks and differences, never a whole-project restore."""
 
-from copy import deepcopy
-
 from sqlalchemy import select
 
 from short_drama.agent.core.events import ACTIVE
@@ -9,23 +7,16 @@ from short_drama.agent.task.state import task_event
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.dao.assistant.undo.undo import AgentUndoDAO
-from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
-from short_drama.dao.creation.storyboard.management.storyboard import (
-    advance_shot_version,
-    advance_shots_version,
-)
-from short_drama.domain import Asset, AsyncTask, Episode, Project, ShotDialogue, ShotScript
+from short_drama.domain import AsyncTask, Project
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation
-from short_drama.domain.creation.assembly.document.assembly import ProjectAssemblyClip
 from short_drama.schemas.assistant.undo.undo import (
     BatchUndoPreview,
     BatchUndoRead,
     BatchUndoRequest,
 )
-from short_drama.schemas.base import UINT64_MAX, parse_identifier
+from short_drama.schemas.base import parse_identifier
 from short_drama.service.assistant.context.attachment import attachment_key
-from short_drama.service.assistant.operations.standard import AssistantStandardService
 from short_drama.service.assistant.undo.canvas_undo import (
     canvas_undo_context,
     preview_canvas_change,
@@ -39,16 +30,8 @@ from short_drama.service.assistant.undo.sound_undo import (
     preview_sound_change,
     restore_sound_locked,
 )
-from short_drama.service.assistant.undo.undo_chain import (
-    advance_document,
-    advance_snapshot,
-    record_restorations,
-)
+from short_drama.service.assistant.undo.undo_chain import record_restorations
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.management.assets import AssetService
-from short_drama.service.creation.assets.management.version import AssetVersionService
-from short_drama.service.creation.sound.voices.voices import NativeVoiceService
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
 
@@ -149,7 +132,6 @@ def preview_locked(service, conversation, task, operation):
         )
         is not None
     )
-    storyboard = ProjectStoryboardService(session)
     items, states, rows = [], [], {}
     changes = operation.changes or []
     grouped_image = any(change.get("media_role") == "image" for change in changes)
@@ -165,10 +147,8 @@ def preview_locked(service, conversation, task, operation):
         else None
     )
     rows["canvas_context"] = canvas_context
-    shot_keys = {key for key, change in by_key.items() if change["kind"] == "shot"}
     for key, change in by_key.items():
         kind, identifier = change["kind"], change["id"]
-        after, before = advance_snapshot(change, history, operation.id), change.get("before")
         reason, current, requires = None, None, set()
         if key in undone:
             reason = "这项内容已经撤销"
@@ -181,6 +161,8 @@ def preview_locked(service, conversation, task, operation):
             reason = "请等待当前工具完整结束并停止任务后再撤销"
         elif project is None:
             reason = "写入目标已不可用"
+        elif operation.tool_name == "workbench__apply_standard_patch":
+            reason = "创作助手结构化修改及其撤销本轮延期"
         elif kind in {"canvas_node", "canvas_edge"} and operation.tool_name in {
             "workbench__apply_canvas_patch",
             "workbench__submit_generation_batch",
@@ -207,79 +189,8 @@ def preview_locked(service, conversation, task, operation):
             reason, current, requires = preview_media_change(
                 service, project, operation, change, history
             )
-        elif operation.tool_name != "workbench__apply_standard_patch" or kind not in {
-            "asset",
-            "shot",
-        }:
-            reason = "这类成果的逆向操作尚未接入"
-        elif project.workspace_mode != "standard":
-            reason = "原批次不属于标准创作目标"
         else:
-            model = Asset if kind == "asset" else ShotScript
-            row = session.scalar(
-                select(model)
-                .where(model.id == int(identifier), model.project_id == project.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-                .execution_options(
-                    **(
-                        {"assistant_undo_operation_id": operation.id}
-                        if kind == "asset" and after and after.get("deleted")
-                        else {}
-                    )
-                )
-            )
-            if row is None:
-                reason = "原对象已不可用"
-            else:
-                rows[key] = row
-                current = AssistantStandardService._snapshot(row, kind, storyboard)
-                if not isinstance(after, dict) or "media_state" not in after:
-                    reason = "旧回执缺少媒体版本，不能证明可以安全撤销"
-                elif current != after:
-                    reason = "对象、关联、媒体或版本已有后续变化"
-                elif row.row_version == UINT64_MAX:
-                    reason = "对象版本已达到上限"
-                elif kind == "shot":
-                    requires.update(shot_keys - {key})
-                    expected_storyboard = advance_document(
-                        {"row_version": str((operation.result or {}).get("storyboard_version"))},
-                        "storyboard_document",
-                        str(project.id),
-                        history,
-                        operation.id,
-                    )
-                    if str(project.storyboard_version) != expected_storyboard["row_version"]:
-                        reason = "分镜列表已有后续变化，请保留当前顺序"
-                    elif project.storyboard_version == UINT64_MAX:
-                        reason = "分镜列表版本已达到上限"
-                    elif (
-                        before is None
-                        and session.scalar(
-                            select(ProjectAssemblyClip.id)
-                            .where(ProjectAssemblyClip.shot_id == row.id)
-                            .limit(1)
-                        )
-                        is not None
-                    ):
-                        reason = "新建分镜已被成片引用"
-                    else:
-                        for asset_id in (before or {}).get("asset_ids", []):
-                            asset = session.get(Asset, int(asset_id), with_for_update=True)
-                            dependency = f"asset:{asset_id}"
-                            if asset is None or asset.deleted_at is not None:
-                                restore = by_key.get(dependency, {}).get("before")
-                                if restore and not restore["deleted"]:
-                                    requires.add(dependency)
-                                else:
-                                    reason = "原关联素材已不可用"
-                elif before is None:
-                    for shot_id in AssetLibraryDAO(session).active_shot_ids(project.id, row.id):
-                        dependency = f"shot:{shot_id}"
-                        if dependency in by_key and by_key[dependency].get("before") is None:
-                            requires.add(dependency)
-                        else:
-                            reason = "新建素材仍被后续分镜引用"
+            reason = "这类成果的逆向操作尚未接入"
         ref = next(
             (ref for ref in operation.result_refs or [] if str(ref.get("id")) == str(identifier)),
             {},
@@ -339,134 +250,6 @@ def preview(service, identifier):
         return result
 
 
-def restore_standard_locked(service, project, rows, changes, selected, receipt_id):
-    session, now = service.session, utcnow()
-    storyboard = ProjectStoryboardService(session)
-    owner = service._actor().user_id
-    result, inverse = [], []
-    shot_keys = [key for key in selected if changes[key]["kind"] == "shot"]
-    # Move changed rows out of the active ordering range before restoring positions.
-    by_episode = {}
-    for key in shot_keys:
-        by_episode.setdefault(rows[key].episode_id, []).append(key)
-    temporary_positions = {}
-    for episode_id, keys in by_episode.items():
-        active = storyboard.list_active_for_update(project.id, episode_id)
-        maximum = max((row.position for row in active), default=0)
-        if maximum + len(keys) > 2**32 - 1:
-            raise Conflict("没有足够的临时分镜排序空间")
-        temporary_positions.update(
-            (key, position) for position, key in enumerate(keys, maximum + 1)
-        )
-    snapshots = {
-        key: AssistantStandardService._snapshot(rows[key], changes[key]["kind"], storyboard)
-        for key in selected
-    }
-    for key, position in temporary_positions.items():
-        rows[key].position = position
-    session.flush()
-    # Restored assets precede their links; removed new assets follow removed links.
-    ordered = sorted(
-        selected,
-        key=lambda key: (
-            0
-            if changes[key]["kind"] == "asset" and changes[key]["before"] is not None
-            else 2
-            if changes[key]["kind"] == "asset"
-            else 1,
-            key,
-        ),
-    )
-    for key in ordered:
-        change, row = changes[key], rows[key]
-        kind, before = change["kind"], change["before"]
-        if kind == "asset":
-            fields = (
-                {
-                    field: deepcopy(before[field])
-                    for field in (
-                        "name",
-                        "kind",
-                    )
-                }
-                if before
-                else {}
-            )
-            if before:
-                fields["subject_id"] = (
-                    parse_identifier(before["subject_id"])
-                    if before["subject_id"] is not None
-                    else None
-                )
-            assets = AssetService(session)
-            assets._validate_update(row, fields)
-            fields.update(
-                deleted_at=now if before is None or before["deleted"] else None,
-                row_version=row.row_version + 1,
-            )
-            assets._apply_update(row, fields)
-            if "subject_id" in fields:
-                session.expire(row, ["subject"])
-            if before is not None:
-                AssetVersionService(session).append_locked(row)
-        else:
-            row.deleted_at = now if before is None or before["deleted"] else None
-            if before:
-                for field in (
-                    "title",
-                    "script",
-                    "duration_ms",
-                    "shot_size",
-                    "position",
-                ):
-                    setattr(row, field, deepcopy(before[field]))
-                row.details = deepcopy(before.get("details", {}))
-            row.updated_at, row.updated_by = now, owner
-            advance_shot_version(row)
-            storyboard.dao.replace_assets(
-                row, [int(value) for value in before["asset_ids"]] if before else [], now
-            )
-            if before and not before["deleted"]:
-                dialogue = session.get(ShotDialogue, row.id, with_for_update=True)
-                document = before["dialogue"]["document"]
-                if document != (
-                    dialogue.document if dialogue else {"lines": [], "reviewed": False}
-                ):
-                    NativeVoiceService(session, service.settings).save_dialogue_locked(
-                        project.id,
-                        row.id,
-                        {
-                            "row_version": dialogue.row_version if dialogue else 0,
-                            "request_id": f"assistant-undo:{receipt_id}:{row.id}",
-                            "document": document,
-                        },
-                        skip_unchanged=True,
-                    )
-        session.flush()
-        after = AssistantStandardService._snapshot(row, kind, storyboard)
-        inverse.append({"kind": kind, "id": str(row.id), "before": snapshots[key], "after": after})
-        result.append(
-            {
-                "kind": kind,
-                "id": str(row.id),
-                "project_id": str(project.id),
-                "name": row.name if kind == "asset" else row.title,
-                "row_version": str(row.row_version),
-                "status": "deleted" if row.deleted_at else "updated",
-            }
-        )
-    for episode_id, keys in by_episode.items():
-        if any(
-            changes[key]["before"] is None
-            or changes[key]["before"]["deleted"] != snapshots[key]["deleted"]
-            or changes[key]["before"]["position"] != snapshots[key]["position"]
-            for key in keys
-        ):
-            advance_shots_version(session.get(Episode, episode_id))
-    session.flush()
-    return inverse, result
-
-
 def apply(service, identifier, payload, idempotency_key):
     values = BatchUndoRequest.model_validate(service._payload(BatchUndoRequest, payload))
     key = attachment_key(idempotency_key)
@@ -511,19 +294,9 @@ def apply(service, identifier, payload, idempotency_key):
                 inverse.extend(sound_inverse)
                 refs.extend(sound_refs)
         else:
-            standard = {key for key in selected if changes[key]["kind"] in {"asset", "shot"}}
-            sound = selected - standard
-            inverse, refs = (
-                restore_standard_locked(service, project, rows, changes, standard, receipt_id)
-                if standard
-                else ([], [])
+            raise WorkflowError(
+                "assistant_creation_tools_deferred", "创作助手结构化修改及其撤销本轮延期", 409
             )
-            if sound:
-                sound_inverse, sound_refs = restore_sound_locked(
-                    service, project, changes, sound, receipt_id
-                )
-                inverse.extend(sound_inverse)
-                refs.extend(sound_refs)
         if str(project.storyboard_version) != storyboard_before:
             inverse.append(
                 {

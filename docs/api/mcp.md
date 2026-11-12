@@ -15,7 +15,7 @@
 
 记录返回 `{id,name,token_hint,create_key,tool_names,expires_at,allowed_ips,created_at,deleted_at}`；首次创建额外返回服务端生成的 `sdmcp_` 密钥。服务端只保存摘要，密钥只能在首次创建成功响应中取得，不放 URL、localStorage、审计、运行检查点或日志。同账号同 key 的规范化请求意图相同则返回原记录，不重新计算默认有效期；不同意图返回409，撤销后重放也不发放新密钥。响应丢失后用 `create_key` 核对，不能按名称认领或自动撤销。
 
-令牌动态作用于账号当前有权访问的全部项目，包括后来新建的项目，无项目时也可创建。工具名单在创建时固定保存：默认8项只读；工作台开关增加3项修改工具；媒体开关再增加1项生成工具。后来增加工具不会扩大旧授权，修改授权须撤销并新建令牌。接入地址基于部署的 `public_origin` 生成 `/mcp/`，不使用浏览器开发端口。
+令牌动态作用于账号当前有权访问的全部项目，包括后来新建的项目，无项目时也可创建。工具名单在创建时固定保存：默认6项只读；工作台开关增加2项修改工具；媒体开关再增加1项生成工具。后来增加工具不会扩大旧授权，修改授权须撤销并新建令牌。接入地址基于部署的 `public_origin` 生成 `/mcp/`，不使用浏览器开发端口。
 
 ## 协议与业务工具
 
@@ -23,16 +23,13 @@
 
 工具发现仅返回当前令牌授权的业务工具。调用再次核对令牌、工具及账号当前项目所有权；项目归档或失去权限后不能继续访问。令牌权限独立于内置助手的工作台与媒体开关。工具业务错误按 MCP 返回 HTTP200及 `isError=true`，文本含安全的 `{code,message,status_code}`，例如范围403、参数422、版本或幂等冲突409。工具范围未知或猜测内部名称也被拒绝。
 
-目录的唯一来源为 `ToolSpec`，以下12项声明 `source=business` 与 `expose_mcp=true`。四项目录读取标记 `expose_assistant=false`，内部助手工具池仍为41项。协议 inputSchema 直接来自同一 Pydantic 模型的十进制字符串输出模式，实际入口沿该模型校验；写入只增加外层 `{request_id,arguments}`，request_id 为1–64字符，arguments 是原工具输入。
+目录的唯一来源为 `ToolSpec`，以下9项声明 `source=business` 与 `expose_mcp=true`，内部助手工具池为38项。旧标准结构修改、项目级分镜读取和剧本引用工具已移出目录，旧令牌名单不会使它们重新可调用。协议 inputSchema 直接来自同一 Pydantic 模型的十进制字符串输出模式，实际入口沿该模型校验；写入只增加外层 `{request_id,arguments}`，request_id 为1–64字符，arguments 是原工具输入。
 
 | 工具 | 业务实现 | 作用 |
 | --- | --- | --- |
 | `workbench__list_projects` | `ProjectService.list_projects_locked` | 账号当前可访问作品分页及准确总数 |
-| `workbench__read_project` | `ProjectService` | 作品信息、剧本与分镜版本 |
+| `workbench__read_project` | `ProjectService` | 作品身份、行版本与当前工作台指针 |
 | `workbench__read_assets` | `AssetLibraryService.list_locked` | 标准作品素材及版本 |
-| `workbench__read_storyboard` | `ProjectStoryboardService.list_locked` | 标准作品分镜及版本 |
-| `workbench__read_current_script` | `read_current_script_locked` | 按明确剧本版本及范围读取正文 |
-| `workbench__apply_standard_patch` | `apply_standard_patch_locked` | 标准作品素材、分镜、台词增量 |
 | `workbench__apply_canvas_patch` | `apply_canvas_patch_locked` | 画布修订及节点增量 |
 | `workbench__read_image_group` | `read_image_group_business_locked` | 图组、图位和历史媒体目录 |
 | `workbench__read_image_content` | `read_business_image_bytes` | 授权的真实 MCP ImageContent |

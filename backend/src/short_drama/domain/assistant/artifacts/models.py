@@ -19,6 +19,8 @@ class AgentArtifact(Base):
 
     id: Mapped[int] = _id()
     project_id: Mapped[int] = _number()
+    workspace_id: Mapped[int | None] = _number(nullable=True)
+    episode_id: Mapped[int | None] = _number(nullable=True)
     tool_call_id: Mapped[int] = _number()
     result_index: Mapped[int] = mapped_column(INTEGER(unsigned=True))
     kind: Mapped[str] = mapped_column(VARCHAR(32, collation="utf8mb4_0900_bin"))
@@ -30,8 +32,6 @@ class AgentArtifact(Base):
     source_content: Mapped[str | None] = mapped_column(MEDIUMTEXT(), nullable=True)
     metadata_json: Mapped[dict] = _json()
     proposed_patch: Mapped[dict | None] = _json(nullable=True)
-    script_id: Mapped[int | None] = _number(nullable=True)
-    parent_script_id: Mapped[int | None] = _number(nullable=True)
     generation_task_id: Mapped[int | None] = _number(nullable=True)
     media_asset_id: Mapped[int | None] = _number(nullable=True)
     media_id: Mapped[int | None] = _number(nullable=True)
@@ -46,9 +46,31 @@ class AgentArtifact(Base):
 
     __table_args__ = (
         _fk(["project_id"], "projects", name="fk_agent_artifacts_project"),
+        _fk(
+            ["workspace_id", "project_id"],
+            "project_workspaces",
+            ["id", "project_id"],
+            name="fk_agent_artifacts_workspace",
+        ),
+        _fk(
+            ["episode_id", "workspace_id"],
+            "episodes",
+            ["id", "workspace_id"],
+            name="fk_agent_artifacts_episode",
+        ),
+        _fk(
+            ["target_asset_id", "workspace_id"],
+            "assets",
+            ["id", "workspace_id"],
+            name="fk_agent_artifacts_asset_workspace",
+        ),
+        _fk(
+            ["target_shot_id", "workspace_id"],
+            "shot_scripts",
+            ["id", "workspace_id"],
+            name="fk_agent_artifacts_shot_workspace",
+        ),
         _fk(["tool_call_id"], "agent_tool_calls", name="fk_agent_artifacts_tool"),
-        _fk(["script_id"], "project_scripts", name="fk_agent_artifacts_script"),
-        _fk(["parent_script_id"], "project_scripts", name="fk_agent_artifacts_parent_script"),
         _fk(["generation_task_id"], "async_tasks", name="fk_agent_artifacts_generation"),
         _fk(["media_asset_id"], "media_assets", name="fk_agent_artifacts_media_asset"),
         _fk(["media_id"], "media_files", name="fk_agent_artifacts_media"),
@@ -57,9 +79,22 @@ class AgentArtifact(Base):
         _fk(["created_by"], "users", name="fk_agent_artifacts_creator"),
         _fk(["applied_by"], "users", name="fk_agent_artifacts_adopter"),
         UniqueConstraint("tool_call_id", "result_index", name="uk_agent_artifacts_result"),
-        UniqueConstraint("script_id", name="uk_agent_artifacts_script"),
         Index("idx_agent_artifacts_creation", "project_id", "kind", "status", "created_at", "id"),
         Index("idx_agent_artifacts_generation", "generation_task_id", "id"),
+        Index("idx_agent_artifacts_workspace", "workspace_id", "episode_id", "id"),
+        CheckConstraint(
+            "episode_id IS NULL OR workspace_id IS NOT NULL",
+            name="ck_agent_artifacts_episode_workspace",
+        ),
+        CheckConstraint(
+            "(kind NOT IN ('script_candidate','storyboard_candidate','shot_patch') "
+            "AND target_shot_id IS NULL) OR episode_id IS NOT NULL",
+            name="ck_agent_artifacts_episode_kind",
+        ),
+        CheckConstraint(
+            "target_asset_id IS NULL OR episode_id IS NULL",
+            name="ck_agent_artifacts_asset_scope",
+        ),
         CheckConstraint(
             "kind IN ('novel_proposal','text_proposal','script_candidate','asset_patch',"
             "'shot_patch','extraction_candidate','storyboard_candidate','image_candidate',"
@@ -86,7 +121,8 @@ class AgentArtifact(Base):
             name="ck_agent_artifacts_text_proposal",
         ),
         CheckConstraint(
-            "kind <> 'script_candidate' OR script_id IS NOT NULL",
+            "kind <> 'script_candidate' OR (source_content IS NOT NULL "
+            "AND CHAR_LENGTH(TRIM(source_content)) > 0)",
             name="ck_agent_artifacts_script_candidate",
         ),
         CheckConstraint(

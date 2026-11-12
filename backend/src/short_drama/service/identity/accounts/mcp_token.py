@@ -28,14 +28,11 @@ MCP_READ_TOOLS = (
     "workbench__list_projects",
     "workbench__read_project",
     "workbench__read_assets",
-    "workbench__read_storyboard",
-    "workbench__read_current_script",
     "workbench__read_image_group",
     "workbench__read_image_content",
     "workbench__get_generation_status",
 )
 MCP_WORKBENCH_TOOLS = (
-    "workbench__apply_standard_patch",
     "workbench__apply_canvas_patch",
     "workbench__set_image_group_primary",
 )

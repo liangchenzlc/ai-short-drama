@@ -71,17 +71,7 @@ from short_drama.agent.tools.skill.load_skill import SPEC as RUNTIME__LOAD_SKILL
 from short_drama.agent.tools.skill.read_skill_resource import SPEC as RUNTIME__READ_SKILL_RESOURCE
 from short_drama.agent.tools.skill.release_skill import SPEC as RUNTIME__RELEASE_SKILL
 from short_drama.agent.tools.skill.search_skills import SPEC as RUNTIME__SEARCH_SKILLS
-from short_drama.agent.tools.standard.apply_standard_patch import (
-    SPEC as WORKBENCH__APPLY_STANDARD_PATCH,
-)
-from short_drama.agent.tools.standard.propose_script_patch import (
-    SPEC as RUNTIME__PROPOSE_SCRIPT_PATCH,
-)
 from short_drama.agent.tools.standard.read_assets import SPEC as WORKBENCH__READ_ASSETS
-from short_drama.agent.tools.standard.read_current_script import (
-    SPEC as WORKBENCH__READ_CURRENT_SCRIPT,
-)
-from short_drama.agent.tools.standard.read_storyboard import SPEC as WORKBENCH__READ_STORYBOARD
 from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 
 
@@ -99,19 +89,15 @@ TOOL_SPECS = (
     WORKBENCH__LIST_PROJECTS,
     WORKBENCH__READ_PROJECT,
     WORKBENCH__READ_ASSETS,
-    WORKBENCH__READ_STORYBOARD,
     TASK,
     RUNTIME__ASK_USER,
     RUNTIME__WAIT_GENERATION,
-    WORKBENCH__READ_CURRENT_SCRIPT,
-    WORKBENCH__APPLY_STANDARD_PATCH,
     WORKBENCH__APPLY_CANVAS_PATCH,
     WORKBENCH__SUBMIT_GENERATION_BATCH,
     WORKBENCH__GET_GENERATION_STATUS,
     WORKBENCH__READ_IMAGE_GROUP,
     WORKBENCH__READ_IMAGE_CONTENT,
     WORKBENCH__SET_IMAGE_GROUP_PRIMARY,
-    RUNTIME__PROPOSE_SCRIPT_PATCH,
     RUNTIME__GET_GENERATION_POLICY,
     RUNTIME__DESCRIBE_CREATION_TARGET,
     RUNTIME__READ_SELECTED_SUBJECTS,

@@ -101,7 +101,9 @@ def scope_of(session, entity):
         )
     if name == "projects":
         return (None, entity.id)
-    if "workspace_id" in table.c:
+    if "workspace_id" in table.c and not (
+        name == "agent_artifacts" and entity.workspace_id is None
+    ):
         from short_drama.domain import ProjectWorkspace
 
         parent = next(

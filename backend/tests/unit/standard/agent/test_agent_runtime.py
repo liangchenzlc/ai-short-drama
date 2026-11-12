@@ -196,6 +196,18 @@ def test_native_collector_selects_finished_tasks_past_active_prefix(
         Column("status", String),
         Column("result", JSON),
     )
+    conversations = Table(
+        "agent_conversations",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("project_id", Integer),
+    )
+    runs = Table(
+        "agent_runs",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("conversation_id", Integer),
+    )
     metadata.create_all(engine)
     factory = sessionmaker(bind=engine)
     selected_runs = []
@@ -208,6 +220,11 @@ def test_native_collector_selects_finished_tasks_past_active_prefix(
     monkeypatch.setattr(native_tasks, "lock_run", skip_locked_run)
     try:
         with engine.begin() as connection:
+            connection.execute(conversations.insert(), [{"id": 1, "project_id": None}])
+            connection.execute(
+                runs.insert(),
+                [{"id": identifier, "conversation_id": 1} for identifier in range(1, 102)],
+            )
             connection.execute(
                 tasks.insert(),
                 [

@@ -345,18 +345,20 @@ def _guard_agent_write(session, entity, actor, new):
             conversation = _agent_conversation(session, tool)
             if conversation.project_id != entity.project_id:
                 raise NotFound("Artifact origin does not belong to this creation")
+            if (creation.workspace_mode == "standard") != (entity.workspace_id is not None):
+                raise WorkflowError("assistant_artifact_scope", "候选缺少正确的工作台归属", 409)
             _guard_artifact_references(session, entity)
         else:
             immutable = {
                 "project_id",
+                "workspace_id",
+                "episode_id",
                 "tool_call_id",
                 "result_index",
                 "kind",
                 "source_snapshot",
                 "source_content",
                 "proposed_patch",
-                "script_id",
-                "parent_script_id",
                 "generation_task_id",
                 "media_asset_id",
                 "media_id",
@@ -371,15 +373,27 @@ def _guard_agent_write(session, entity, actor, new):
 
 
 def _guard_artifact_references(session, artifact):
-    for field, table in (
-        ("script_id", "project_scripts"),
-        ("parent_script_id", "project_scripts"),
-        ("target_shot_id", "shot_scripts"),
-    ):
+    if artifact.workspace_id is not None:
+        from short_drama.service.creation.workspaces.access import require_workspace
+
+        require_workspace(session, artifact.project_id, artifact.workspace_id, writable=True)
+        if artifact.episode_id is not None:
+            episode = _agent_parent(session, "episodes", artifact.episode_id)
+            if episode.workspace_id != artifact.workspace_id:
+                raise NotFound("Candidate episode is outside this workspace")
+        if artifact.target_asset_id is not None:
+            asset = _agent_parent(session, "assets", artifact.target_asset_id)
+            if asset.workspace_id != artifact.workspace_id:
+                raise NotFound("Candidate asset is outside this workspace")
+    for field, table in (("target_shot_id", "shot_scripts"),):
         identifier = getattr(artifact, field)
         if identifier:
             parent = _agent_parent(session, table, identifier)
-            if parent.project_id != artifact.project_id:
+            if (parent.project_id, parent.workspace_id, parent.episode_id) != (
+                artifact.project_id,
+                artifact.workspace_id,
+                artifact.episode_id,
+            ):
                 raise NotFound("Artifact reference is outside this creation")
     for field, table in (
         ("target_asset_id", "assets"),

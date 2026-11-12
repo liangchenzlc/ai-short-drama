@@ -49,10 +49,8 @@ def _describe(session, conversation, task, operation, values):
     result = {
         "target": target,
         "name": project.name,
-        "content_version": str(project.content_version),
     }
     if target["mode"] == "standard":
-        result["storyboard_version"] = str(project.storyboard_version)
         models = session.scalars(
             select(AIModelConfig)
             .where(

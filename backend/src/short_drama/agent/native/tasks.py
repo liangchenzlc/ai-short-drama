@@ -15,9 +15,11 @@ from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
     MediaAsset,
+    Project,
 )
 from short_drama.domain.assistant.artifacts.models import AgentArtifact
-from short_drama.domain.assistant.execution.models import AgentToolCall
+from short_drama.domain.assistant.conversations.models import AgentConversation
+from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.service.base import utcnow
 from short_drama.utils.snowflake import next_id
 
@@ -27,9 +29,11 @@ NATIVE_KINDS = {"extract", "storyboard", "image", "video"}
 def collect_native_results(factory, settings, limit=100):
     """Waiting costs no worker slot. Accepted results may archive after cancellation."""
     with factory() as session:
-        ids = session.scalars(
-            select(AgentToolCall.id)
+        candidates = session.execute(
+            select(AgentToolCall.id, AgentToolCall.run_id, AgentConversation.project_id)
             .join(AsyncTask, AsyncTask.id == AgentToolCall.generation_task_id)
+            .join(AgentRun, AgentRun.id == AgentToolCall.run_id)
+            .join(AgentConversation, AgentConversation.id == AgentRun.conversation_id)
             .where(
                 AsyncTask.status.in_(TERMINAL),
                 AgentToolCall.status.in_(("waiting_generation", "cancelled")),
@@ -39,11 +43,18 @@ def collect_native_results(factory, settings, limit=100):
             .limit(limit)
         ).all()
     collected = 0
-    for identifier in ids:
+    for identifier, run_id, project_id in candidates:
         with factory.begin() as session:
-            run_id = session.scalar(
-                select(AgentToolCall.run_id).where(AgentToolCall.id == identifier)
-            )
+            if (
+                project_id is not None
+                and session.scalar(
+                    select(Project.id)
+                    .where(Project.id == project_id)
+                    .with_for_update(skip_locked=True)
+                )
+                is None
+            ):
+                continue
             rows = lock_run(session, run_id, skip_locked=True)
             if rows is None:
                 continue
@@ -87,6 +98,10 @@ def collect_native_results(factory, settings, limit=100):
                 "storyboard",
             }
             entries = media if media else [None] if native_text_ready else []
+            if project is not None and project.workspace_mode == "standard":
+                # Retired creation steps only settle their original raw result.
+                # A page/workspace switch never gives that step a new destination.
+                entries = []
             for index, item in enumerate(entries, 1):
                 existing = session.scalar(
                     select(AgentArtifact)

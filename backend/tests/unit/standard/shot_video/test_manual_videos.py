@@ -674,7 +674,6 @@ def test_video_adoption_rejects_obsolete_request_parameter_overrides(manual):
 
 
 def test_current_state_uses_selected_result_only_and_native_quality_blocks_adoption(manual):
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
     from short_drama.service.creation.storyboard.videos.video_admission import _video_state
     from short_drama.service.generations.admission.context import GenerationContextService
 
@@ -703,10 +702,7 @@ def test_current_state_uses_selected_result_only_and_native_quality_blocks_adopt
             "id": str(one.id),
             "media_id": str(one.media_id),
         }
-        state = AssistantStandardService._snapshot(row, "shot", videos.storyboard)
-        assert state["media_state"]["videos"] == [
-            {"id": str(one.id), "media_id": str(one.media_id)}
-        ]
+        assert current.video.id == one.id and current.video.media_id == one.media_id
         prepared = GenerationContextService(manual.session, manual.settings).prepare_shot_video(
             {
                 "source": {

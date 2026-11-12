@@ -1418,7 +1418,6 @@
         "backend/src/short_drama/agent/memory/sources.py",
         "backend/src/short_drama/agent/native/__init__.py",
         "backend/src/short_drama/agent/native/adoption.py",
-        "backend/src/short_drama/agent/native/patches.py",
         "backend/src/short_drama/agent/native/sources.py",
         "backend/src/short_drama/agent/native/tasks.py",
         "backend/src/short_drama/agent/resources/__init__.py",
@@ -2753,7 +2752,6 @@
         "backend/src/short_drama/agent/memory/sources.py",
         "backend/src/short_drama/agent/native/__init__.py",
         "backend/src/short_drama/agent/native/adoption.py",
-        "backend/src/short_drama/agent/native/patches.py",
         "backend/src/short_drama/agent/native/sources.py",
         "backend/src/short_drama/agent/native/tasks.py",
         "backend/src/short_drama/agent/resources/__init__.py",
@@ -3486,6 +3484,44 @@
     }
   },
   "tests": [
+    {
+      "path": "backend/tests/integration/standard/assistant/test_creation_history_scope.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant",
+        "shared.core"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/unit/standard/assistant/test_creation_history_scope.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/assistant/test_creation_history_scope.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant",
+        "shared.core"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
     {
       "path": "frontend/e2e/creation/workbenchPreview.spec.ts",
       "features": [
@@ -18635,6 +18671,86 @@
         "shared.core"
       ],
       "reason": "Episode storyboard adoption now writes immutable provenance through record_locked; the generic provenance writer has no production consumers."
+    },
+    {
+      "path": "backend/src/short_drama/agent/native/patches.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/apply_standard_patch.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/apply_standard_patch_description.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/propose_script_patch.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/propose_script_patch_description.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/read_current_script.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/read_current_script_description.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/read_storyboard.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/standard/read_storyboard_description.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/service/assistant/operations/script_proposal.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
     }
   ]
 }

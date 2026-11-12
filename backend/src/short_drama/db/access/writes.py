@@ -162,7 +162,10 @@ def guard_writes(session, _context, _instances):
                     "publication_immutable", "Published works cannot be unpublished", 403
                 )
         entity_scope = scope_of(session, entity)
-        if "workspace_id" in table.c or name == "episode_script_revisions":
+        if (
+            "workspace_id" in table.c
+            and not (name == "agent_artifacts" and entity.workspace_id is None)
+        ) or name == "episode_script_revisions":
             from short_drama.service.creation.workspaces.access import require_workspace
 
             workspace_id = (

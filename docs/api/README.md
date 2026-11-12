@@ -44,7 +44,7 @@
 
 项目 PATCH 仅接受 `{name,row_version}`。手动项目归档和分镜归档接口已删除。任务与媒体历史保留 `resource_scope=all|personal|project`，筛选按真实归属执行。项目内媒体复制仅支持当前用户有权使用的媒体，不支持素材跨库共享。API 不接受 owner、scope_user_id、initiated_by 或操作人字段。
 
-`/mcp` 是 API 前缀外的 Streamable HTTP 入口，每次请求只使用 Bearer 认证。令牌项目和工具必须各至少一项，新增项目不会自动授权；完整令牌契约、12 项业务工具及错误语义见 [MCP API](mcp.md)。
+`/mcp` 是 API 前缀外的 Streamable HTTP 入口，每次请求只使用 Bearer 认证。令牌项目和工具必须各至少一项，新增项目不会自动授权；完整令牌契约、9 项业务工具及错误语义见 [MCP API](mcp.md)。
 
 ## 项目 AI 创作助手与私有候选
 
@@ -52,17 +52,17 @@
 
 发送／控制／重试的受理不明必须核对原请求与原幂等键，不能根据当前页面重建载荷。任务成果仍属于受理时冻结的项目及画布，切换页面不改变目标。候选只有明确采用后才写入作品。
 
-本人候选以 [Agent artifact 路由](../../backend/src/short_drama/api/v1/assistant/operations/artifacts.py) 与 [artifact schema](../../backend/src/short_drama/schemas/assistant/operations/artifacts.py) 为准，同时校验作者及项目访问权，独立于私有会话 API。九表 schema 就绪时，即使执行开关关闭，作者仍可读取和采用本人已有候选；schema 不可用时返回 `agent_schema_unavailable`。候选与项目均仅对所有者开放，明确采用后才改变业务内容。
+本人候选以 [Agent artifact 路由](../../backend/src/short_drama/api/v1/assistant/operations/artifacts.py) 与 [artifact schema](../../backend/src/short_drama/schemas/assistant/operations/artifacts.py) 为准，同时校验作者及项目访问权，独立于私有会话 API。作者仍可读取本人未丢弃工作台的历史候选；普通创作助手的新工具与旧候选采用本轮延期，不根据当前页面推断目标。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `E/agent-artifacts` | 按 kind/status 筛选、分页本人候选 |
 | GET | `E/agent-artifacts/{artifact_id}` | 本人候选正文/patch/差异与来源快照 |
-| POST | `E/agent-artifacts/{artifact_id}/adopt` | 按候选与当前作品版本明确采用，返回稳定采用回执 |
+| POST | `E/agent-artifacts/{artifact_id}/adopt` | 旧普通创作采用入口明确不可用，历史读取保留 |
 
-采用携带十进制字符串 `row_version/content_version` 以及适用的 `storyboard_version/target_row_version`，继续运行同样使用字符串 `artifact_row_version`。分镜候选通过 `native_review` 提交追加/替换审核；媒体省略该对象，由后端从冻结成果推导并校验原生采用契约。已退役的素材提取候选保留历史读取，采用返回 409 `agent_artifact_retired`。来源过期或版本冲突不能被确认选项绕过。作品 DTO 不包含他人的候选、任务或生成记录关联；采用不会自动唤醒任何人的付费运行。
+候选返回稳定的 `workspace_id/episode_id`，画布候选两者为 null。归档工作台的历史候选可读、采用返回 409 `workspace_archived`；丢弃后列表和详情不可读，原始任务、调用、消息与账号记忆保留。当前工作台旧候选采用返回 409 `assistant_creation_tools_deferred`；素材提取与分镜候选分别沿用 `agent_artifact_retired/storyboard_source_unavailable`。普通生成结果和图片组采用继续使用各自现行接口。
 
-候选详情的 `content` 来自冻结的原稿快照；后续采用和编辑不会改变该快照。没有正文快照的候选返回 null，不以当前剧本代替。停止时已生成但尚未展示的候选在取消事务内补消息引用，已受理媒体的延迟结果归档后也在原会话追加候选消息；相同候选不重复展示。运行保持停止终态，不能自动继续或采用。
+候选详情的 `content` 来自冻结的原稿快照；后续编辑不会改变该快照。没有正文快照的候选返回 null，不以当前正文代替。退役的普通创作步骤迟到成功只结算原始成功结果，不创建新候选、不改投当前工作台；原始供应商结果不因工作台归档、丢弃或项目删除改判失败。画布与私人媒体继续沿原范围结算。
 
 素材提取、分镜、图像、视频、音频、批量生成、生成任务 API、媒体资产库及成片历史中的私人任务、候选和未发布资产，仍按发起人或作者校验列表总数、详情、下载、恢复/重试与采用。创作模式素材图和分镜图的完整图片组及原图历史仅所有者可读，任务、提示词、模型配置与操作记录仅本人可读，见[图片组合同](image-groups.md)。已采用音色通过 `current_voice` 读取（含 `media_id/url/duration_ms/row_version`），已采用成片通过 `assembly.current_work` 及 `/assembly/current/download` 读取；已发布标记不能绕过所有者权限。
 

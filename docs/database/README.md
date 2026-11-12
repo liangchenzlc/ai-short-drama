@@ -12,6 +12,8 @@
 
 制作输入统一存放 `user_creation_drafts`：`workspace_id` 非空，Workspace/Project 复合外键保证归属，唯一键为 `(user_id, workspace_id, object_id, purpose)`。资产移除 `prompt/model_id/reference_media_ids`，镜头移除 `reference_media_ids/image_settings/video_prompt/video_settings`；已有任务原始请求和不可变制作快照的历史输入保持原样。当前工作台可写、归档本人只读、丢弃不可读；此次只更新 ORM、规范 SQL 与随机隔离 MySQL 验证，应用库 DDL 等待最终离线切换。
 
+助手候选 `agent_artifacts` 使用可空 `workspace_id/episode_id`：普通创作候选必须带真实工作台归属，分集及资产／镜头引用由复合外键约束在同一工作台，镜头引用另由入口核对真实分集；画布历史保留两者为 null。旧 `script_id/parent_script_id` 外键已从现行模型移除。归档候选可读、不可写，丢弃候选不再提供业务访问；原始任务、调用、消息、回执和账号记忆不随工作台切换删除。此结构同样仅更新规范 SQL 与隔离测试，实际迁移归入最终离线重置。
+
 2026-10-28 已在当前配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
 
 同日已在当前库执行[剧本纯文本结构迁移](migrations/2026-10-28-plain-script/README.md)：移除当前剧本及历史快照中旧 Quill 格式列，正文和版本仍是权威数据。

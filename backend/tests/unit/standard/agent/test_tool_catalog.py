@@ -36,11 +36,9 @@ def test_catalog_has_one_spec_per_retained_capability_and_explicit_mcp_boundary(
         "The single SPEC catalog has not replaced duplicate tables"
     )
     specs = registry.TOOL_SPECS
-    assert len(specs) == 45
+    assert len(specs) == 41
     assert len({spec.name for spec in specs}) == len(specs)
     assert {spec.name for spec in specs if spec.expose_mcp} == {
-        "workbench__read_current_script",
-        "workbench__apply_standard_patch",
         "workbench__apply_canvas_patch",
         "workbench__submit_generation_batch",
         "workbench__get_generation_status",
@@ -50,7 +48,6 @@ def test_catalog_has_one_spec_per_retained_capability_and_explicit_mcp_boundary(
         "workbench__list_projects",
         "workbench__read_project",
         "workbench__read_assets",
-        "workbench__read_storyboard",
     }
     forbidden = {"run_id", "scope_id", "user_id", "request_message_id", "request_hash", "runtime"}
     for spec in specs:
@@ -111,7 +108,7 @@ def test_framework_tool_schema_hides_runtime_injection():
     registry = import_module("short_drama.agent.tools.registry")
     assert hasattr(registry, "get_spec"), "A ToolSpec lookup is required"
     adapter = import_module("short_drama.agent.tools.langchain")
-    spec = registry.get_spec("workbench__apply_standard_patch")
+    spec = registry.get_spec("workbench__apply_canvas_patch")
     tool = adapter.create_langchain_tool(spec)
     assert tool.name == spec.name
     assert tool.description == spec.description
@@ -120,7 +117,7 @@ def test_framework_tool_schema_hides_runtime_injection():
     assert tool.args_schema["additionalProperties"] is False
 
 
-@pytest.mark.parametrize("name", ["workbench__apply_standard_patch", "runtime__ask_user"])
+@pytest.mark.parametrize("name", ["workbench__apply_canvas_patch", "runtime__ask_user"])
 def test_frozen_description_does_not_change_the_catalog_tool(name):
     from langchain_core.tools import BaseTool
 
@@ -157,7 +154,7 @@ def test_actual_tool_node_injects_context_and_call_id(monkeypatch):
         return {"saved": True}
 
     monkeypatch.setattr(adapter, "_invoke_business_tool", invoke)
-    spec = get_spec("workbench__apply_standard_patch")
+    spec = get_spec("workbench__apply_canvas_patch")
     tool = adapter.create_langchain_tool(spec)
     builder = StateGraph(MessagesState, context_schema=Context)
     builder.add_node("tools", ToolNode([tool], handle_tool_errors=False))
@@ -166,14 +163,16 @@ def test_actual_tool_node_injects_context_and_call_id(monkeypatch):
     graph = builder.compile()
     arguments = {
         "project_id": "4",
+        "canvas_id": "canvas-key",
         "patch": {
+            "expected_revision": "1",
             "actions": [
                 {
-                    "action": "create_asset",
+                    "action": "create_node",
                     "key": "hero",
-                    "values": {"name": "主角", "kind": "character"},
+                    "values": {"title": "主角", "type": "text"},
                 }
-            ]
+            ],
         },
     }
     result = asyncio.run(
@@ -210,7 +209,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
     )
 
     runtime = [spec for spec in TOOL_SPECS if spec.source == "runtime"]
-    assert len(runtime) == 33
+    assert len(runtime) == 32
     from short_drama.agent.sandbox.native import FILESYSTEM
 
     native = {tool.name: tool for tool in FILESYSTEM.tools}
@@ -241,10 +240,10 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
             assert callable(spec.handler.locked_handler)
             assert spec.args_schema is spec.handler.input_model
         assert "runtime" not in schema.get("properties", {})
-    assert not platform_tool_issues(["workbench__apply_standard_patch"], get_spec)
+    assert not platform_tool_issues(["workbench__apply_canvas_patch"], get_spec)
     assert platform_tool_issues(["confirm_requirements"], get_spec)
     assert platform_tool_issues(["task"], lambda _name: None)
-    assert mode_tool_issues(["workbench__apply_standard_patch"], ["infinite_canvas"], get_spec)
+    assert mode_tool_issues(["workbench__apply_canvas_patch"], ["standard"], get_spec)
 
 
 @pytest.mark.parametrize("source", ["business", "runtime"])
@@ -330,7 +329,10 @@ def test_readonly_workbench_keeps_analysis_and_account_memory():
             task, media_enabled=True, workbench_enabled=False, memory_enabled=True
         )
     }
-    assert "workbench__read_current_script" in names
+    assert "runtime__describe_creation_target" in names
+    assert "runtime__read_conversation_history" in names
+    assert "runtime__read_selected_subjects" in names
+    assert "workbench__read_current_script" not in names
     assert "runtime__remember_memory" in names
     assert "workbench__apply_standard_patch" not in names
     assert "runtime__propose_script_patch" not in names

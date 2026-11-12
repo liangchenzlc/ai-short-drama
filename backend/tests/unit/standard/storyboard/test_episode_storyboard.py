@@ -209,6 +209,6 @@ def test_legacy_assistant_structure_is_rejected_before_any_batch_changes(operati
                 operation_id=99001,
                 allowed_shot_ids=[first.id, second.id],
             )
-        assert denied.value.code == "storyboard_source_unavailable"
+        assert denied.value.code == "assistant_creation_tools_deferred"
         assert board.list(p.id, p.active_workspace_id, episode.id) == before
         assert AssetLibraryService(session).list(p.id, p.active_workspace_id)["total"] == 0

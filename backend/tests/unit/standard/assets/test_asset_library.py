@@ -221,15 +221,10 @@ def test_shared_subject_is_live_without_changing_production_facts_or_history():
         AssetService(session).update(a.id, {"row_version": a.row_version, "media_id": media.id})
         a = library.get(p.id, p.active_workspace_id, a.id)
         with session.begin():
-            from short_drama.service.assistant.operations.standard import AssistantStandardService
-            from short_drama.service.creation.storyboard.management.storyboard import (
-                ProjectStoryboardService,
-            )
+            from short_drama.service.creation.assets.management.version import AssetVersionService
 
-            saved = AssistantStandardService._snapshot(
-                session.get(Asset, a.id), "asset", ProjectStoryboardService(session)
-            )
-            assert saved["subject_id"] == str(subject.id)
+            saved = AssetVersionService(session).current_snapshot_locked(session.get(Asset, a.id))
+            assert saved["asset"]["subject_id"] == str(subject.id)
             history = list(session.scalars(select(AssetVersion).order_by(AssetVersion.id)))
             frozen = [(v.id, v.snapshot_json.copy(), v.content_hash) for v in history]
             asset = session.get(Asset, a.id)

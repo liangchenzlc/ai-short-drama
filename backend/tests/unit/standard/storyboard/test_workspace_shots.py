@@ -288,7 +288,10 @@ def test_episode_deletion_removes_its_shots_links_cover_and_preview_only():
         exercise_episode_deletion(session)
 
 
-def test_assistant_asset_deletion_uses_the_same_unlinking_rule():
+def test_retired_assistant_asset_deletion_keeps_the_asset_and_links():
+    import pytest
+
+    from short_drama.core.exceptions import WorkflowError
     from short_drama.service.assistant.operations.standard import AssistantStandardService
 
     with generation_session() as session:
@@ -296,8 +299,8 @@ def test_assistant_asset_deletion_uses_the_same_unlinking_rule():
         episode = new_episode(session, p)
         asset = new_asset(session, p, kind="prop", name="umbrella")
         shot = new_shot(session, p, episode, asset_ids=[asset.id])
-        with session.begin():
-            result = AssistantStandardService(session).apply_locked(
+        with pytest.raises(WorkflowError) as denied, session.begin():
+            AssistantStandardService(session).apply_locked(
                 p.id,
                 {
                     "actions": [
@@ -308,14 +311,13 @@ def test_assistant_asset_deletion_uses_the_same_unlinking_rule():
                 operation_id=99001,
                 allowed_asset_ids=[asset.id],
             )
-        changed = ProjectStoryboardService(session).get(
+        assert denied.value.code == "assistant_creation_tools_deferred"
+        unchanged = ProjectStoryboardService(session).get(
             p.id, p.active_workspace_id, episode.id, shot.id
         )
-        assert changed.asset_ids == [] and changed.row_version == 2
-        assert {(item["kind"], item["id"]) for item in result["changes"]} == {
-            ("asset", str(asset.id)),
-            ("shot", str(shot.id)),
-        }
+        assert unchanged.asset_ids == [asset.id] and unchanged.row_version == shot.row_version
+        retained = AssetLibraryService(session).get(p.id, p.active_workspace_id, asset.id)
+        assert (retained.name, retained.row_version) == (asset.name, asset.row_version)
 
 
 def switch_workspace(session, project):
@@ -584,7 +586,7 @@ def test_legacy_successful_result_stays_readable_and_cannot_be_adopted():
         assert business.storyboard_result_page(p.id, task_id) == result
 
 
-def test_retained_assistant_updates_and_links_use_target_version_without_global_alias():
+def test_retired_assistant_cannot_update_shot_or_replace_links():
     import pytest
 
     from short_drama.core.exceptions import WorkflowError
@@ -595,65 +597,29 @@ def test_retained_assistant_updates_and_links_use_target_version_without_global_
         episode = new_episode(session, p)
         shot = new_shot(session, p, episode)
         asset = new_asset(session, p, kind="prop", name="umbrella")
-        with session.begin():
-            AssistantStandardService(session).apply_locked(
-                p.id,
-                {
-                    "storyboard_version": "999",
-                    "actions": [
-                        {
-                            "action": "update_shot",
-                            "shot": str(shot.id),
-                            "patch": {"row_version": "1", "title": "updated"},
-                        },
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=99001,
-                allowed_shot_ids=[shot.id],
-            )
-        with session.begin():
-            AssistantStandardService(session).apply_locked(
-                p.id,
-                {
-                    "storyboard_version": "999",
-                    "actions": [
-                        {
-                            "action": "set_shot_assets",
-                            "shot": str(shot.id),
-                            "row_version": "2",
-                            "assets": [str(asset.id)],
-                        },
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=99002,
-                allowed_shot_ids=[shot.id],
-                allowed_asset_ids=[asset.id],
-            )
         board = ProjectStoryboardService(session)
-        changed = board.get(p.id, p.active_workspace_id, episode.id, shot.id)
-        assert (
-            changed.title == "updated"
-            and changed.asset_ids == [asset.id]
-            and changed.row_version == 3
-        )
-        assert board.list(p.id, p.active_workspace_id, episode.id).shots_version == 2
-        with pytest.raises(WorkflowError) as stale, session.begin():
-            AssistantStandardService(session).apply_locked(
-                p.id,
-                {
-                    "storyboard_version": "999",
-                    "actions": [
-                        {
-                            "action": "update_shot",
-                            "shot": str(shot.id),
-                            "patch": {"row_version": "2", "title": "stale"},
-                        },
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=99003,
-                allowed_shot_ids=[shot.id],
-            )
-        assert stale.value.code == "shot_version_conflict"
+        before = board.list(p.id, p.active_workspace_id, episode.id)
+        for action in (
+            {
+                "action": "update_shot",
+                "shot": str(shot.id),
+                "patch": {"row_version": "1", "title": "updated"},
+            },
+            {
+                "action": "set_shot_assets",
+                "shot": str(shot.id),
+                "row_version": "1",
+                "assets": [str(asset.id)],
+            },
+        ):
+            with pytest.raises(WorkflowError) as denied, session.begin():
+                AssistantStandardService(session).apply_locked(
+                    p.id,
+                    {"storyboard_version": "999", "actions": [action]},
+                    owner_user_id=1,
+                    operation_id=99001,
+                    allowed_shot_ids=[shot.id],
+                    allowed_asset_ids=[asset.id],
+                )
+            assert denied.value.code == "assistant_creation_tools_deferred"
+            assert board.list(p.id, p.active_workspace_id, episode.id) == before

@@ -60,9 +60,22 @@ def condition(table, user_id):
             ),
         )
     if "workspace_id" in table.c:
+        workspace_scope = table.c.workspace_id.in_(workspace_ids(user_id))
+        if name == "agent_artifacts":
+            projects = Base.metadata.tables["projects"]
+            workspace_scope = or_(
+                workspace_scope,
+                and_(
+                    table.c.workspace_id.is_(None),
+                    table.c.episode_id.is_(None),
+                    table.c.project_id.in_(
+                        select(projects.c.id).where(projects.c.workspace_mode == "infinite_canvas")
+                    ),
+                ),
+            )
         return and_(
             ordinary,
-            table.c.workspace_id.in_(workspace_ids(user_id)),
+            workspace_scope,
             table.c.deleted_at.is_(None) if "deleted_at" in table.c else True,
         )
     return ordinary

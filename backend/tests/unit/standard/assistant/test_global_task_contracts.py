@@ -26,7 +26,7 @@ def test_every_registered_tool_has_a_sibling_description_and_described_wire_sche
 
     root = Path(__file__).resolve().parents[4]
     description_files = list((root / "src/short_drama/agent/tools").rglob("*_description.py"))
-    assert len(TOOL_SPECS) == 45
+    assert len(TOOL_SPECS) == 41
     assert len(description_files) == len(TOOL_SPECS)
     assert len({spec.name for spec in TOOL_SPECS}) == len(TOOL_SPECS)
 
