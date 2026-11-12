@@ -43,15 +43,23 @@ def test_native_speech_contract_and_frozen_parameters(base):
         "format": "wav",
         "sample_rate": 24000,
     }
-    assert (
-        select_adapter(
-            {**snapshot, "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"}
+    for endpoint in (
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "https://speech.example/v1",
+    ):
+        with pytest.raises(GenerationError) as unsupported:
+            select_adapter({**snapshot, "base_url": endpoint})
+        assert unsupported.value.code == "unsupported_protocol"
+        assert (
+            select_adapter(
+                {
+                    **snapshot,
+                    "base_url": endpoint,
+                    "runtime_profile": {"protocol": "openai-audio"},
+                }
+            )
+            == "openai_speech.v1"
         )
-        == "openai_speech.v1"
-    )
-    assert (
-        select_adapter({**snapshot, "base_url": "https://speech.example/v1"}) == "openai_speech.v1"
-    )
 
 
 def test_native_json_audio_result_usage_and_credential_redaction():

@@ -39,7 +39,15 @@ class WorkspaceService(BaseService):
         self.session.flush()
         dao.create_settings(workspace.id, audit)
         dao.create_story_document(workspace.id, audit)
+        self._initialize_sound_mode(workspace)
         return workspace
+
+    def _initialize_sound_mode(self, workspace):
+        from short_drama.core.config import Settings
+
+        settings = Settings()
+        if settings.native_video_enabled and settings.audio_production_enabled:
+            self.dao.create_sound_mode(workspace)
 
     def list_archives(self, project_id, offset=0, limit=20):
         self.dao.validate_pagination(offset, limit)
@@ -105,6 +113,7 @@ class WorkspaceService(BaseService):
                 }
                 self.dao.create_settings(workspace.id, audit, copied)
                 self.dao.create_story_document(workspace.id, audit)
+                self._initialize_sound_mode(workspace)
                 return self._result(project, workspace), True
         except Conflict:
             # The scoped key is shared across project locks.

@@ -4,7 +4,6 @@ from sqlalchemy import select
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
-from short_drama.dao.assistant.context.context import AssistantContextDAO
 from short_drama.domain import Asset, ShotScript
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.domain.identity.accounts.user import User
@@ -130,12 +129,7 @@ class BusinessInvocationDAO:
                 )
             ),
         }
-        scope = AssistantContextDAO(self.session).sound_scope(project_id, lock=True)
-        result["sound_line"] = (
-            frozenset(line["id"] for line in scope[1].document.get("dialogue", []))
-            if scope
-            else frozenset()
-        )
+        result["sound_line"] = frozenset()
         return result
 
     def canvas_versions(

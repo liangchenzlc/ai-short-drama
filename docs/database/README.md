@@ -14,6 +14,8 @@
 
 助手候选 `agent_artifacts` 使用可空 `workspace_id/episode_id`：普通创作候选必须带真实工作台归属，分集及资产／镜头引用由复合外键约束在同一工作台，镜头引用另由入口核对真实分集；画布历史保留两者为 null。旧 `script_id/parent_script_id` 外键已从现行模型移除。归档候选可读、不可写，丢弃候选不再提供业务访问；原始任务、调用、消息、回执和账号记忆不随工作台切换删除。此结构同样仅更新规范 SQL 与隔离测试，实际迁移归入最终离线重置。
 
+声音与隐藏成片以 Workspace 归属：`project_sound_modes`、`project_voice_defaults` 的主键为 `workspace_id`，通过 `(workspace_id,project_id)` 外键约束同一 Project；`project_assemblies.workspace_id` 唯一。`project_assembly_clips` 同时使用 `(assembly_id,workspace_id)` 与 `(shot_id,workspace_id)` 真实复合外键，独立上传片段允许 `shot_id=NULL`，共享媒体仍按 Project 校验。`project_sounds`、`sound_media_references`、`project_render_jobs` 沿 Assembly，`character_voices` 沿 Asset，`shot_dialogues` 沿 Shot 解析归属，不重复添加 Workspace 列。初始及后续工作台沿原声音功能开关建立模式，不复制旧配置；任务冻结原 Project／Workspace／Assembly。以上已更新完整 SQL，并仅在随机隔离 MySQL 验证，实际业务库仍待最终离线切换。
+
 2026-10-28 已在当前配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
 
 同日已在当前库执行[剧本纯文本结构迁移](migrations/2026-10-28-plain-script/README.md)：移除当前剧本及历史快照中旧 Quill 格式列，正文和版本仍是权威数据。

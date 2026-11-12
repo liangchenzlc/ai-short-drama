@@ -9,13 +9,28 @@ from uuid import uuid4
 
 from sqlalchemy import case, select
 
-from short_drama.domain import MediaFile, ProjectAssembly, ProjectRenderJob
+from short_drama.domain import MediaFile, Project, ProjectAssembly, ProjectRenderJob
 from short_drama.service.base import utcnow
 from short_drama.service.creation.assembly.rendering.renderer import RenderCancelled, VideoRenderer
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.processing.render_tools import checksum
 from short_drama.tasks.celery_app import make_celery, render_queue
 from short_drama.utils.snowflake import next_id
+
+
+def frozen_render_target(job, assembly):
+    return (
+        assembly is not None
+        and job.assembly_id == assembly.id
+        and all(
+            job.snapshot.get(key) == str(value)
+            for key, value in (
+                ("project_id", assembly.project_id),
+                ("workspace_id", assembly.workspace_id),
+                ("assembly_id", assembly.id),
+            )
+        )
+    )
 
 
 def restore_completed_render(renderer, root, directory, candidates, snapshot):
@@ -114,12 +129,11 @@ class RenderExecutor:
         with self.factory.begin() as session:
             from types import SimpleNamespace
 
-            from short_drama.db.scope.resource_scope import scope_of
-            from short_drama.domain import Project
             from short_drama.service.generations.runtime.access import may_submit
 
             preview = session.get(ProjectRenderJob, int(job_id))
-            project_id = scope_of(session, preview)[1] if preview else None
+            assembly = session.get(ProjectAssembly, preview.assembly_id) if preview else None
+            project_id = assembly.project_id if assembly else None
             if project_id:
                 session.scalar(select(Project).where(Project.id == project_id).with_for_update())
             job = session.scalar(
@@ -129,6 +143,10 @@ class RenderExecutor:
                 .execution_options(populate_existing=True)
             )
             if not job or job.status != "queued" or job.message_version != int(version):
+                return
+            if not frozen_render_target(job, assembly):
+                job.status, job.stage, job.finished_at = "failed", "failed", utcnow()
+                job.error = {"message": "原始合成任务缺少有效的工作台来源证明"}
                 return
             if self.settings.auth_enabled and not may_submit(
                 session,
@@ -236,6 +254,9 @@ class RenderExecutor:
                             info["preview_version"] = 2
                         heartbeat("preparing", int((index + 1) / len(entries) * 90), True)
                         with self.factory.begin() as session:
+                            project = session.scalar(
+                                select(Project).where(Project.id == project_id).with_for_update()
+                            )
                             current = session.scalar(
                                 select(ProjectRenderJob)
                                 .where(ProjectRenderJob.id == int(job_id))
@@ -252,15 +273,26 @@ class RenderExecutor:
                             assembly = session.get(
                                 ProjectAssembly, current.assembly_id, with_for_update=True
                             )
-                            before = editor._video_snapshot(assembly, editor._clips(assembly))
+                            if not frozen_render_target(current, assembly):
+                                raise RuntimeError("原始探测任务的工作台来源已不匹配")
+                            writable = (
+                                project.archived_at is None
+                                and project.active_workspace_id == assembly.workspace_id
+                            )
+                            before = (
+                                editor._video_snapshot(assembly, editor._clips(assembly))
+                                if writable
+                                else None
+                            )
                             quality = (media.video_metadata or {}).get("native_quality")
                             media.video_metadata = {
                                 **info,
                                 **({"native_quality": quality} if quality is not None else {}),
                             }
-                            after = editor._video_snapshot(assembly, editor._clips(assembly))
-                            if editor._sync_sound_associations(assembly, before, after):
-                                editor._touch(assembly)
+                            if writable:
+                                after = editor._video_snapshot(assembly, editor._clips(assembly))
+                                if editor._sync_sound_associations(assembly, before, after):
+                                    editor._touch(assembly)
                         pending_derivatives.clear()
                         path.unlink()
                 if kind in ("export", "preview"):
@@ -323,12 +355,11 @@ class RenderExecutor:
                 if job.lease_token != token or job.cancel_requested:
                     raise RenderCancelled()
                 if stored:
-                    from short_drama.db.scope.resource_scope import scope_of
-
-                    scope = scope_of(session, job)
+                    assembly = session.get(ProjectAssembly, job.assembly_id)
+                    if not frozen_render_target(job, assembly):
+                        raise RuntimeError("原始合成任务的工作台来源已不匹配")
                     media = MediaFile(
-                        scope_user_id=scope[0],
-                        project_id=scope[1],
+                        project_id=assembly.project_id,
                         created_by=job.initiated_by,
                         updated_by=job.initiated_by,
                         id=next_id(),

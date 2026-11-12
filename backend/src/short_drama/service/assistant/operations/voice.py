@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
+from short_drama.dao.base import BaseDAO
 from short_drama.domain import (
     AIGenerationRecord,
     AIModelConfig,
@@ -21,12 +22,27 @@ from short_drama.domain.creation.sound.voices.voices import CharacterVoice
 from short_drama.schemas.assistant.operations.media import AssistantCharacterVoiceRequest
 from short_drama.schemas.base import UINT64_MAX
 from short_drama.service.creation.sound.voices.voices import NativeVoiceService
+from short_drama.service.creation.workspaces.access import require_workspace
+from short_drama.service.generations.admission.project_scope import lock_media_project
 from short_drama.service.identity.authentication.actor import business_actor_locked
 
 
 def voice_binding_state(
     session: Session, project_id: int | str, asset_id: int | str, *, lock: bool = False
 ) -> dict[str, Any]:
+    if lock:
+        BaseDAO(session, Project).get(int(project_id), for_update=True)
+    asset = session.scalar(
+        select(Asset).where(
+            Asset.id == int(asset_id),
+            Asset.project_id == int(project_id),
+            Asset.kind == "character",
+            Asset.deleted_at.is_(None),
+        )
+    )
+    if asset is None:
+        raise NotFound("音色目标角色已删除或不再可访问")
+    require_workspace(session, int(project_id), asset.workspace_id, writable=lock)
     statement = select(CharacterVoice).where(
         CharacterVoice.project_id == int(project_id), CharacterVoice.asset_id == int(asset_id)
     )
@@ -34,6 +50,8 @@ def voice_binding_state(
         statement = statement.with_for_update().execution_options(populate_existing=True)
     row = session.scalar(statement)
     return {
+        "workspace_id": str(asset.workspace_id),
+        "asset_id": str(asset.id),
         "row_version": str(row.row_version) if row else "0",
         "record_id": str(row.record_id) if row and row.record_id is not None else None,
         "media_id": str(row.media_id) if row and row.media_id is not None else None,
@@ -56,19 +74,7 @@ def _current(
             and getattr(settings, "audio_production_enabled", False)
         ):
             raise WorkflowError("assistant_voice_disabled", "角色声音功能尚未启用", 409)
-    project = session.scalar(
-        select(Project)
-        .where(
-            Project.id == int(project_id),
-            Project.owner_user_id == owner,
-            Project.workspace_mode == "standard",
-            Project.archived_at.is_(None),
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if project is None:
-        raise NotFound("音色目标作品不存在或不再可访问")
+    project = lock_media_project(session, project_id, owner)
     asset = session.scalar(
         select(Asset)
         .where(
@@ -122,12 +128,15 @@ def prepare_voice_design_locked(
         "source": {
             "scene": "character_voice_design",
             "project_id": str(project_id),
+            "workspace_id": str(asset.workspace_id),
+            "row_version": str(asset.row_version),
             "asset_id": str(asset.id),
             "voice_prompt": values.prompt,
             "preview_text": values.preview_text,
         },
     }, {
         "project_id": str(project_id),
+        "workspace_id": str(asset.workspace_id),
         "kind": "asset",
         "id": str(asset.id),
         "name": f"{asset.name} · 角色音色",
@@ -163,7 +172,11 @@ def voice_target_matches(session, owner, target, *, settings=None, check_flags=T
         )
     except BusinessError:
         return False
-    return str(asset.row_version) == target["row_version"] and binding == target["voice_binding"]
+    return (
+        target.get("workspace_id") == str(asset.workspace_id)
+        and str(asset.row_version) == target["row_version"]
+        and binding == target["voice_binding"]
+    )
 
 
 def settle_voice_design_locked(
@@ -177,8 +190,10 @@ def settle_voice_design_locked(
 ) -> tuple[dict[str, Any], str, dict[str, str] | None]:
     target = intent.frozen_target
     try:
-        _current(session, owner, target["project_id"], target["id"], check_flags=False)
-        available = True
+        asset, _binding = _current(
+            session, owner, target["project_id"], target["id"], check_flags=False
+        )
+        available = target.get("workspace_id") == str(asset.workspace_id)
     except BusinessError:
         available = False
     result = {
@@ -228,6 +243,7 @@ def settle_voice_design_locked(
             with session.begin_nested():
                 adopted = NativeVoiceService(session, settings).adopt_locked(
                     target["project_id"],
+                    target["workspace_id"],
                     target["id"],
                     {"row_version": int(result["voice_version"]), "record_id": str(record.id)},
                 )

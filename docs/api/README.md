@@ -357,6 +357,8 @@ ID、版本及 hash 必须替换为实际读取值。`reference_media_id` 可省
 
 [成片合成与导出 API](episode-assembly.md)：草稿、同步、检测、导出、取消、重试、下载与当前成片。
 
+声音与成片的已有隐藏接口统一使用 `W/sound`、`W/assembly`、`W/sound-mode`、`W/characters/{asset_id}/voice` 和 `W/shots/{shot_id}/dialogue`；Project 级旧路径不保留。声音生成必须显式提交原 Workspace 与目标行版本，角色声线、制作模式和原生对白的版本输出为十进制字符串。归档只读、丢弃不可读，迟到媒体结果保留在原任务且不改投新工作台，详见同一接口文档。
+
 ## 无限画布项目
 
 创建项目增加默认 standard 的 workspace_mode，无限画布使用独立前端与画布资源合同。[无限画布接口](canvases.md)记录当前已接通的持久化、历史、账号保护和模型偏好能力。

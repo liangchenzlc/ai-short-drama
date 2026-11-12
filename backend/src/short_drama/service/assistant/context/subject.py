@@ -57,12 +57,11 @@ def _slot_fields(row):
     }
 
 
-def _current(dao, owner, reference):
+def _current(dao, owner, reference, *, sound_binding=None):
     """Read only the selected object; layout and unrelated objects are not content versions."""
     project = _project(dao, owner, reference.project_id, reference.source_kind)
     project_id = project.id
     content_revision, media_ids, write_versions, voice_binding = None, [], None, None
-    sound_binding = None
     location = {
         "project_id": str(project_id),
         "kind": reference.kind,
@@ -102,9 +101,14 @@ def _current(dao, owner, reference):
         }
         name = fields["title"] or row.node_key
     elif reference.kind == "sound_line":
-        fields, sound_binding = sound_line_state(dao.session, project.id, reference.id, lock=True)
+        fields, sound_binding = sound_line_state(
+            dao.session, project.id, (sound_binding or {}).get("assembly_id"), reference.id
+        )
         revision = int(sound_binding["row_version"])
         name = f"{fields['character']} · {reference.id}"
+        location.update(
+            workspace_id=sound_binding["workspace_id"], assembly_id=sound_binding["assembly_id"]
+        )
     elif reference.kind in {"asset", "shot"}:
         row = (dao.asset if reference.kind == "asset" else dao.shot)(project_id, int(reference.id))
         if row is None:
@@ -337,7 +341,9 @@ def selection_metadata(session, owner, snapshot):
                     for key in ("project_id", "source_kind", "source_id", "kind", "id", "revision")
                 }
             )
-            _project_row, _node, current, _media_ids = _current(dao, owner, reference)
+            _project_row, _node, current, _media_ids = _current(
+                dao, owner, reference, sound_binding=subject.get("sound_binding")
+            )
             item.update(
                 availability="current" if current["checksum"] == subject["checksum"] else "changed",
                 current_revision=current["revision"],

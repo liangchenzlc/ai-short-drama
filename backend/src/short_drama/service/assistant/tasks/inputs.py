@@ -134,12 +134,6 @@ class TaskInputOperations(TaskServiceBase):
             if reference:
                 bound_document(self.session, target, reference, for_update=False)
             payload["script_reference"] = reference
-        if target and target.get("mode") == "standard":
-            from short_drama.service.assistant.operations.dialogue import sound_document_binding
-
-            payload["sound_write_binding"] = sound_document_binding(
-                self.session, target["project_id"], lock=True
-            )
         if task.status in {"stopped", "paused_error", "paused_budget"}:
             from short_drama.service.assistant.execution.results import carry_results_locked
 

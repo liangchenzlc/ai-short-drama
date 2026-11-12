@@ -243,6 +243,8 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 保留的普通创作图视频回执使用原 `workspace_id / episode_id / shot_id` 和镜头真实行版本；工作台资产使用 `workspace_id / asset_id` 和资产行版本。镜头采用记录 `assistant_shot_transition` 的 `before_row_version / after_row_version`，不生成项目级分镜差异，也不推进分集集合版本。归档、丢弃、删除分集或目标后，成功原始媒体仍保存，但拒绝采用和撤销，不改投当前页面或新工作台。
 
+保留的声音历史、采用与撤销沿原 `sound_binding.assembly_id` 解析真实 Project／Workspace，并冻结 `workspace_id`；`line_id` 仅在该声音文档内唯一。A／B 即使台词 ID 相同，也不互相替代。旧回执缺少归属证明时不可采用或撤销；历史仍保留原始内容，不从当前工作台补猜目标。
+
 图片只经原图片组／图位采用，视频只经原视频历史选择或撤下。保留的助手图片生成先建历史组，成功采用时才同步切换当前组和主图。后续图位保存仅在采用证明仍匹配时延续证明；人工改动保持冲突。撤销切回原选择或撤下当前槽，保留新组的主图选择、图位和文件，不用历史快照覆盖组内选择或无条件递增其版本。
 
 操作快照、分页与详情增加独立 `undo_receipts`；`operation.undo.completed` 携带 `receipt` 和真实逆向结果引用。客户端按回执身份去重，并在旧分页／终态事件重放时保留较新的撤销状态。原成果卡标示已撤销，已删除对象不再提供旧定位链接。模型上下文与 `read_operation_receipt` 同样附真实撤销回执，不能把历史创建结果当成仍存在的成果。
@@ -386,6 +388,8 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 `workbench__read_current_script`、`workbench__read_storyboard`、`runtime__propose_script_patch` 同时移出助手工具目录；不再用项目正文或项目分镜令牌猜测当前工作台和分集。`read_assets`、消息历史、长期记忆、画布及已保留媒体能力继续使用其独立权限。旧结构回执仍可查看，撤销预览明确不可用，不恢复旧写入口。
 
 待办：按稳定 Workspace/Episode 身份接入正文读取、修改提案、明确采用及完整撤销；明确跨集结构化动作与 `episode_versions` 集合令牌契约，并设计新媒体工具和撤销接入。本轮不新增工具 schema、动作语言、工具示例或批量能力。
+
+声音主体选择同样延期：现有 `TaskSubjectReference` 的 Project 来源没有 Assembly 身份，新 `sound_line` 选择不可用，目录为空，项目级 invocation 不授予含糊的台词集合。保留历史仅使用既有冻结 `sound_binding.assembly_id`；后续新工具须明确工作台及声音文档身份，不能复用项目级台词 ID 推断。
 
 ## 画布增量工具
 

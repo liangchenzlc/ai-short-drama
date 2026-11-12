@@ -72,7 +72,9 @@ def read_standard_results_locked(
     for index, identifier in enumerate(requested):
         change = changes[identifier]
         if change["kind"] == "sound_line":
-            _fields, binding = sound_line_state(session, project, identifier)
+            _fields, binding = sound_line_state(
+                session, project, (change.get("after") or {}).get("assembly_id"), identifier
+            )
             current_revision = binding["row_version"]
         else:
             model = Asset if change["kind"] == "asset" else ShotScript

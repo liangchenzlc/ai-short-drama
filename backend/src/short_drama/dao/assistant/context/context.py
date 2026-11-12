@@ -95,14 +95,14 @@ class AssistantContextDAO:
             .execution_options(populate_existing=True)
         )
 
-    def sound_scope(self, project_id, *, lock=False):
+    def sound_scope(self, project_id, assembly_id, *, lock=False):
         from short_drama.domain.creation.assembly.document.assembly import ProjectAssembly
         from short_drama.domain.creation.sound.tracks.sound import ProjectSound
 
         statement = (
             select(ProjectAssembly, ProjectSound)
             .join(ProjectSound, ProjectSound.assembly_id == ProjectAssembly.id)
-            .where(ProjectAssembly.project_id == project_id)
+            .where(ProjectAssembly.project_id == project_id, ProjectAssembly.id == assembly_id)
         )
         if lock:
             statement = statement.with_for_update().execution_options(populate_existing=True)
@@ -113,17 +113,8 @@ class AssistantContextDAO:
         from short_drama.domain.canvas.document.canvas import CanvasNode
 
         if kind == "sound_line":
-            scope = self.sound_scope(project_id)
-            rows = [
-                {
-                    "id": line["id"],
-                    "name": f"{line['character']} · {line['id']}",
-                    "revision": scope[1].row_version,
-                }
-                for line in (scope[1].document.get("dialogue", []) if scope else [])
-                if not query or query.casefold() in f"{line['character']} {line['id']}".casefold()
-            ]
-            return rows[offset : offset + limit], len(rows)
+            # Project-only selection cannot identify a Workspace-owned line unambiguously.
+            return [], 0
         if kind in {"asset", "shot"}:
             model = Asset if kind == "asset" else ShotScript
             name = model.name if kind == "asset" else model.title

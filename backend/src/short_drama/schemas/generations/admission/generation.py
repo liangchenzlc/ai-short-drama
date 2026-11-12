@@ -93,9 +93,8 @@ class TextParameters(InputModel):
     max_output_tokens: int | None = Field(default=None, strict=True, ge=1, le=1000000)
 
 
-class DialogueExtractSource(InputModel):
+class DialogueExtractSource(WorkspaceSource):
     scene: Literal["dialogue_extract"]
-    project_id: Identifier
 
 
 class TextGenerationCreate(InputModel):
@@ -218,10 +217,8 @@ class AudioParameters(InputModel):
     voice: Annotated[str, Field(min_length=1, max_length=128), AfterValidator(nonblank)]
 
 
-class DialogueAudioSource(InputModel):
+class DialogueAudioSource(WorkspaceSource):
     scene: Literal["dialogue_audio"]
-    project_id: Identifier
-    row_version: Identifier
     line_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
 
 

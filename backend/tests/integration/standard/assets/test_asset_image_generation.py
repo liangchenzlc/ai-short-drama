@@ -108,7 +108,7 @@ def flow(mysql_engine, db_session):
             "base_url": "https://ark.cn-beijing.volces.com/api/v3",
         }
     )
-    project = ProjectService(db_session).create({"name": "asset flow"})
+    project = ProjectService(db_session).create_project({"name": "asset flow"})
     return SimpleNamespace(
         settings=settings,
         factory=factory,
@@ -127,16 +127,13 @@ def flow(mysql_engine, db_session):
 
 def create_asset(flow, kind="prop"):
     asset, _ = flow.library.create(
-        "project",
         flow.project.id,
-        flow.project.id,
+        flow.project.active_workspace_id,
         {
             "kind": kind,
             "name": f"test {kind}",
-            "prompt": "blue linen",
-            "description": "saved content",
         },
-        str(uuid4()),
+        idempotency_key=str(uuid4()),
     )
     return asset
 

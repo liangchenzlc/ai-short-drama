@@ -101,6 +101,10 @@ def admit_media_locked(session, owner, intent, settings):
                 raise Conflict("已保存台词或音色与冻结来源不一致，未受理配音")
             request["source_snapshot"] = {
                 "line_hash": snapshot["line_hash"],
+                **{
+                    key: snapshot[key]
+                    for key in ("project_id", "workspace_id", "assembly_id", "source_row_version")
+                },
             }
             request.pop("business_intent", None)
             return request
@@ -155,7 +159,6 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
     from short_drama.service.assistant.operations.canvas_media import prepare_canvas_media_locked
     from short_drama.service.assistant.operations.dialogue import (
         prepare_dialogue_audio_locked,
-        sound_line_state,
     )
     from short_drama.service.assistant.operations.invocation import require_invocation_subject
     from short_drama.service.assistant.operations.media_reference import business_image_references
@@ -239,11 +242,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                     "settings": settings,
                 }
             elif item.target_kind == "dialogue_audio":
-                sound = (
-                    source.get("sound_binding")
-                    if source
-                    else sound_line_state(session, values.project_id, item.target_id, lock=True)[1]
-                )
+                sound = source.get("sound_binding") if source else None
                 if sound is None:
                     raise Conflict("台词缺少可信声音快照，请主动刷新引用")
                 kwargs = {"trusted_sound": sound, "settings": settings}

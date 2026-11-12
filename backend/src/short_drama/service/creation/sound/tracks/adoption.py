@@ -35,18 +35,20 @@ from short_drama.utils.snowflake import next_id
 
 
 class AdoptionOperations(ProjectSoundServiceBase):
-    def adopt(self, project_id, payload):
+    def adopt(self, project_id, workspace_id, payload):
         with self._transaction():
-            self.adopt_locked(project_id, payload)
-            return self._read(*self._scope(project_id))
+            self.adopt_locked(project_id, workspace_id, payload)
+            return self._read(*self._scope(project_id, workspace_id))
 
-    def adopt_locked(self, project_id, payload, *, assembly_version=None, timeline_hash=None):
+    def adopt_locked(
+        self, project_id, workspace_id, payload, *, assembly_version=None, timeline_hash=None
+    ):
         """Reuse native adoption inside an existing transaction without serializing media URLs."""
         from short_drama.service.creation.sound.voices.context import project_mode
 
         data = SoundAdopt.model_validate(payload)
-        creation, assembly, sound, video = self._scope(project_id)
-        if project_mode(self.session, project_id, self.settings) == "native":
+        creation, assembly, sound, video = self._scope(project_id, workspace_id)
+        if project_mode(self.session, assembly.workspace_id, self.settings) == "native":
             raise Conflict("原生视频模式不采用独立配音，请在角色库确认音色")
         if sound is None:
             raise Conflict("台词已变化，请刷新")
@@ -63,6 +65,9 @@ class AdoptionOperations(ProjectSoundServiceBase):
             not line
             or source.get("scene") != "dialogue_audio"
             or source.get("project_id") != str(project_id)
+            or source.get("workspace_id") != str(assembly.workspace_id)
+            or (record.request_data.get("source_snapshot") or {}).get("assembly_id")
+            != str(assembly.id)
             or source.get("line_id") != data.line_id
             or record.request_data["source_snapshot"]["line_hash"] != line_hash(line)
         ):
@@ -139,10 +144,10 @@ class AdoptionOperations(ProjectSoundServiceBase):
         self.session.flush()
         return {"row_version": str(sound.row_version)}
 
-    def upload(self, project_id, stream, filename):
+    def upload(self, project_id, workspace_id, stream, filename):
         # Authorize scope before expensive decoding/storage, then recheck on commit.
         with self._transaction():
-            self._scope(project_id)
+            self._scope(project_id, workspace_id)
         storage = StorageService(self.storage, self.settings)
         written = []
         try:
@@ -186,7 +191,7 @@ class AdoptionOperations(ProjectSoundServiceBase):
                         )
                     )
                 with self._transaction():
-                    _, assembly, _, _ = self._scope(project_id)
+                    _, assembly, _, _ = self._scope(project_id, workspace_id)
                     self.session.add_all(files)
                     self.session.flush()
                     self._retain(assembly, files[0].id).proxy_media_id = files[1].id

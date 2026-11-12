@@ -1780,7 +1780,9 @@
     "backend/src/short_drama/service/creation/writing/script/documents.py"
   ],
   "backend/src/short_drama/service/project_service.py": [
-    "backend/src/short_drama/service/projects/management/project.py"
+    "backend/src/short_drama/service/projects/management/project.py",
+    "backend/src/short_drama/service/creation/workspaces/lifecycle.py",
+    "backend/src/short_drama/dao/creation/workspaces/lifecycle.py"
   ],
   "backend/src/short_drama/service/project_sound_service.py": [
     "backend/src/short_drama/service/creation/sound/tracks/adoption.py",

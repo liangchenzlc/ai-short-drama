@@ -14,10 +14,10 @@ from short_drama.domain.creation.sound.voices.voices import (
 )
 
 
-def project_mode(session, project_id, settings=None):
+def project_mode(session, workspace_id, settings=None):
     if not getattr(settings or Settings(), "native_video_enabled", False):
         return "legacy"
-    row = session.get(ProjectSoundMode, int(project_id))
+    row = session.get(ProjectSoundMode, int(workspace_id))
     return row.mode if row else "legacy"
 
 
@@ -28,7 +28,9 @@ def native_context(session, shot, *, strict=False, settings=None, _lookups=None)
         _lookups["creation"] if _lookups is not None else session.get(Project, shot.project_id)
     )
     mode = (
-        _lookups["mode"] if _lookups is not None else project_mode(session, creation.id, settings)
+        _lookups["mode"]
+        if _lookups is not None
+        else project_mode(session, shot.workspace_id, settings)
     )
     if mode != "native":
         return None
@@ -73,6 +75,7 @@ def native_context(session, shot, *, strict=False, settings=None, _lookups=None)
             asset is None
             or asset.deleted_at is not None
             or asset.project_id != creation.id
+            or asset.workspace_id != shot.workspace_id
             or asset.kind != "character"
             or not linked
         ):
@@ -118,7 +121,7 @@ def native_contexts(session, creation, shots, *, settings=None):
     settings = settings or Settings()
     if not getattr(settings, "native_video_enabled", False):
         return contexts
-    mode = project_mode(session, creation.id, settings)
+    mode = project_mode(session, shots[0].workspace_id, settings)
     if mode != "native":
         return contexts
     shot_ids = [shot.id for shot in shots]
@@ -137,6 +140,7 @@ def native_contexts(session, creation, shots, *, settings=None):
                 select(Asset).where(
                     Asset.id.in_(character_ids),
                     Asset.project_id == creation.id,
+                    Asset.workspace_id == shots[0].workspace_id,
                     Asset.deleted_at.is_(None),
                 )
             )

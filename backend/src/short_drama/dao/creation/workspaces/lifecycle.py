@@ -5,6 +5,7 @@ from short_drama.domain import (
     Asset,
     Episode,
     Project,
+    ProjectSoundMode,
     ProjectWorkspace,
     ShotScript,
     StoryDocument,
@@ -51,6 +52,17 @@ class WorkspaceDAO(BaseDAO):
 
     def create_story_document(self, workspace_id, audit):
         self.session.add(StoryDocument(workspace_id=workspace_id, **audit))
+        self.session.flush()
+
+    def create_sound_mode(self, workspace):
+        self.session.add(
+            ProjectSoundMode(
+                workspace_id=workspace.id,
+                project_id=workspace.project_id,
+                mode="native",
+                row_version=1,
+            )
+        )
         self.session.flush()
 
     def creation(self, key):

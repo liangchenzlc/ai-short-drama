@@ -26,9 +26,9 @@ from short_drama.utils.json_digest import digest
 
 
 class AssemblyMediaService(AssemblyEditorService):
-    def media_jobs(self, project_id):
+    def media_jobs(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            _, assembly = self._scope(project_id, for_update=False)
+            _, assembly = self._scope(project_id, workspace_id, for_update=False)
             actor = self.session.info.get("actor")
             query = select(ProjectRenderJob).where(
                 ProjectRenderJob.assembly_id == assembly.id,
@@ -62,9 +62,9 @@ class AssemblyMediaService(AssemblyEditorService):
             }
         ).model_dump(mode="json")
 
-    def transcription_models(self, project_id):
+    def transcription_models(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            self._scope(project_id, required=False, for_update=False)
+            self._scope(project_id, workspace_id, required=False, for_update=False)
             configs = self.session.scalars(
                 select(AIModelConfig).where(
                     AIModelConfig.service_type == "audio",
@@ -81,13 +81,13 @@ class AssemblyMediaService(AssemblyEditorService):
                 ],
             }
 
-    def create_media_job(self, project_id, payload, key, kind):
+    def create_media_job(self, project_id, workspace_id, payload, key, kind):
         model = TranscriptionCreate if kind == "transcription" else AudioAnalysisCreate
         data = model.model_validate(payload)
         key = scoped_key(self.session, key)
         request_hash = digest(data.model_dump(mode="json"))
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             previous = self.session.scalar(
                 select(ProjectRenderJob).where(
                     ProjectRenderJob.assembly_id == assembly.id,
@@ -174,6 +174,9 @@ class AssemblyMediaService(AssemblyEditorService):
                 if not duration or not end or not data.trim_in_ms < end <= duration:
                     raise WorkflowError("audio_analysis_range", "声音分析范围无效", 422)
                 snapshot = {
+                    "project_id": str(assembly.project_id),
+                    "workspace_id": str(assembly.workspace_id),
+                    "assembly_id": str(assembly.id),
                     "media": [
                         {
                             "id": str(media.id),
@@ -204,9 +207,9 @@ class AssemblyMediaService(AssemblyEditorService):
             job = self._new_job(assembly, kind, snapshot, key, request_hash)
             return self._task_read(job)
 
-    def media_job(self, project_id, job_id, action="get"):
+    def media_job(self, project_id, workspace_id, job_id, action="get"):
         with self._transaction(read_only=action == "get"):
-            _, assembly = self._scope(project_id, for_update=action != "get")
+            _, assembly = self._scope(project_id, workspace_id, for_update=action != "get")
             job = self.session.get(ProjectRenderJob, int(job_id), with_for_update=action != "get")
             if (
                 not job

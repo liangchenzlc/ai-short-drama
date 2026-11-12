@@ -2,18 +2,18 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, ReadModel
+from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, ReadModel
 
 
 class AdoptedVoiceRead(ReadModel):
     media_id: Identifier
     url: str | None = None
     duration_ms: int | None = None
-    row_version: int
+    row_version: NonnegativeVersion
 
 
 class NativeVoiceRead(ReadModel):
-    row_version: int
+    row_version: NonnegativeVersion
     record_id: Identifier | None = None
     current_voice: AdoptedVoiceRead | None = None
     candidates: list[dict]
@@ -22,18 +22,25 @@ class NativeVoiceRead(ReadModel):
 class VoiceDesignSource(InputModel):
     scene: Literal["character_voice_design"]
     project_id: Identifier
+    workspace_id: Identifier
+    row_version: Identifier
     asset_id: Identifier
     voice_prompt: str = Field(min_length=1, max_length=500)
     preview_text: str = Field(min_length=15, max_length=200)
 
 
 class VoiceAdopt(InputModel):
-    row_version: int = Field(strict=True, ge=0)
+    row_version: NonnegativeVersion
     record_id: Identifier
 
 
 class SoundModeEdit(InputModel):
-    row_version: int = Field(strict=True, ge=0)
+    row_version: NonnegativeVersion
+    mode: Literal["legacy", "native"]
+
+
+class SoundModeRead(ReadModel):
+    row_version: NonnegativeVersion
     mode: Literal["legacy", "native"]
 
 
@@ -71,6 +78,14 @@ class NativeDialogueDocument(InputModel):
 
 
 class NativeDialogueEdit(InputModel):
-    row_version: int = Field(strict=True, ge=0)
+    row_version: NonnegativeVersion
     request_id: str = Field(min_length=1, max_length=128)
     document: NativeDialogueDocument
+
+
+class NativeDialogueRead(ReadModel):
+    mode: Literal["legacy", "native"]
+    row_version: NonnegativeVersion
+    document: NativeDialogueDocument
+    characters: list[dict]
+    voices: list[dict]

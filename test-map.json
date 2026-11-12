@@ -3485,6 +3485,26 @@
   },
   "tests": [
     {
+      "path": "backend/tests/integration/standard/assembly/test_workspace_scope.py",
+      "features": [
+        "standard.assembly",
+        "standard.sound",
+        "standard.projects"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/sound/test_project_sound.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/standard/assistant/test_retained_media_scope.py",
       "features": [
         "standard.assistant",
@@ -3555,6 +3575,26 @@
         "standard.agent",
         "standard.assistant",
         "shared.core"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/sound/test_workspace_scope.py",
+      "features": [
+        "standard.sound",
+        "standard.assembly",
+        "standard.assistant",
+        "standard.projects",
+        "shared.generation"
       ],
       "runner": "pytest",
       "level": "fast",
@@ -9785,7 +9825,8 @@
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/integration/standard/assets/test_asset_image_generation.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_episode_assembly_workflow.py"
     },
@@ -9998,7 +10039,8 @@
         "backend/tests/integration/conftest.py",
         "backend/tests/integration/standard/assets/test_asset_image_generation.py",
         "backend/tests/integration/standard/sound/test_project_sound.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_native_voice_flow.py"
     },
@@ -10015,7 +10057,8 @@
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/integration/standard/assets/test_asset_image_generation.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_episode_sound.py"
     },
@@ -11755,6 +11798,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
         "backend/tests/unit/standard/assembly/test_project_assembly.py",
         "backend/tests/unit/standard/shot_video/test_shot_video_generation.py",
         "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
@@ -11799,6 +11843,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
         "backend/tests/unit/standard/assembly/test_project_assembly.py",
         "backend/tests/unit/standard/shot_video/test_shot_video_generation.py",
         "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
@@ -11817,6 +11862,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
         "backend/tests/unit/standard/shot_video/test_shot_video_generation.py",
         "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
       ],

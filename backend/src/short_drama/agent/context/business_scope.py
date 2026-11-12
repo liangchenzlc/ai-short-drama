@@ -88,6 +88,8 @@ def selected_scope_subjects(subjects, project_id, prior):
             continue
         for change in saved.changes:
             kind = "canvas_node" if change["kind"] == "node" else change["kind"]
+            if kind == "sound_line" and not change["after"].get("workspace_id"):
+                continue
             if kind in allowed and change["before"] is None:
                 allowed[kind].add(change["id"])
             key = f"{kind}:{change['id']}"
@@ -124,6 +126,7 @@ def selected_scope_subjects(subjects, project_id, prior):
                         snapshot["sound_binding"] = {
                             field: after[field]
                             for field in (
+                                "workspace_id",
                                 "assembly_id",
                                 "assembly_version",
                                 "row_version",

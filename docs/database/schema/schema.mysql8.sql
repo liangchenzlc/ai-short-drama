@@ -743,26 +743,6 @@ CREATE TABLE `project_scripts` (
   UNIQUE KEY `uk_scripts_creation_position` (project_id, position)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='剧情（剧本）' COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `project_sound_modes` (
-  `project_id` BIGINT UNSIGNED NOT NULL,
-  `row_version` BIGINT UNSIGNED NOT NULL,
-  `mode` VARCHAR(16) NOT NULL,
-  PRIMARY KEY (`project_id`),
-  CONSTRAINT ck_project_sound_mode CHECK (mode IN ('legacy','native')),
-  CONSTRAINT ck_project_sound_mode_version CHECK (row_version > 0),
-  CONSTRAINT fk_projectsoundmode_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `project_voice_defaults` (
-  `project_id` BIGINT UNSIGNED NOT NULL,
-  `row_version` BIGINT UNSIGNED NOT NULL,
-  `voices` JSON NOT NULL,
-  PRIMARY KEY (`project_id`),
-  CONSTRAINT ck_voice_defaults_version CHECK (row_version > 0),
-  CONSTRAINT ck_voice_defaults_voices CHECK (JSON_TYPE(voices) = 'OBJECT'),
-  CONSTRAINT fk_voice_defaults_project FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `project_workspaces` (
   `id` BIGINT UNSIGNED NOT NULL,
   `project_id` BIGINT UNSIGNED NOT NULL,
@@ -1319,6 +1299,7 @@ CREATE TABLE `generation_batch_items` (
 CREATE TABLE `project_assemblies` (
   `id` BIGINT UNSIGNED NOT NULL,
   `project_id` BIGINT UNSIGNED NOT NULL,
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
   `aspect` VARCHAR(8) NOT NULL,
   `resolution` VARCHAR(16) NOT NULL DEFAULT '720p',
   `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
@@ -1330,9 +1311,10 @@ CREATE TABLE `project_assemblies` (
   CONSTRAINT ck_assemblies_aspect CHECK (aspect IN ('auto','16:9','9:16')),
   CONSTRAINT ck_assemblies_resolution CHECK (resolution IN ('720p','1080p')),
   CONSTRAINT ck_assemblies_version CHECK (row_version > 0),
-  CONSTRAINT fk_assemblies_creation FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_assemblies_media FOREIGN KEY (current_media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_assemblies_creation` (project_id)
+  CONSTRAINT fk_assemblies_workspace_project FOREIGN KEY (workspace_id, project_id) REFERENCES project_workspaces (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_assemblies_id_workspace` (id, workspace_id),
+  UNIQUE KEY `uk_assemblies_workspace` (workspace_id)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='项目成片草稿与当前采用成片' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `project_canvas_settings` (
@@ -1372,6 +1354,28 @@ CREATE TABLE `project_script_revisions` (
   CONSTRAINT fk_script_revisions_script FOREIGN KEY (script_id) REFERENCES project_scripts (id) ON DELETE RESTRICT,
   UNIQUE KEY `uk_script_revisions_version` (project_id, after_version)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `project_sound_modes` (
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `project_id` BIGINT UNSIGNED NOT NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL,
+  `mode` VARCHAR(16) NOT NULL,
+  PRIMARY KEY (`workspace_id`),
+  CONSTRAINT ck_project_sound_mode CHECK (mode IN ('legacy','native')),
+  CONSTRAINT ck_project_sound_mode_version CHECK (row_version > 0),
+  CONSTRAINT fk_projectsoundmode_workspace_project FOREIGN KEY (workspace_id, project_id) REFERENCES project_workspaces (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `project_voice_defaults` (
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `project_id` BIGINT UNSIGNED NOT NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL,
+  `voices` JSON NOT NULL,
+  PRIMARY KEY (`workspace_id`),
+  CONSTRAINT ck_voice_defaults_version CHECK (row_version > 0),
+  CONSTRAINT ck_voice_defaults_voices CHECK (JSON_TYPE(voices) = 'OBJECT'),
+  CONSTRAINT fk_voice_defaults_workspace_project FOREIGN KEY (workspace_id, project_id) REFERENCES project_workspaces (id, project_id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `story_documents` (
   `workspace_id` BIGINT UNSIGNED NOT NULL,
@@ -2539,6 +2543,7 @@ CREATE TABLE `media_recycle_bin` (
 CREATE TABLE `project_assembly_clips` (
   `id` BIGINT UNSIGNED NOT NULL,
   `assembly_id` BIGINT UNSIGNED NOT NULL,
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
   `shot_id` BIGINT UNSIGNED NULL,
   `source_type` VARCHAR(8) NOT NULL DEFAULT 'shot',
   `display_duration_ms` BIGINT UNSIGNED NULL,
@@ -2559,9 +2564,9 @@ CREATE TABLE `project_assembly_clips` (
   CONSTRAINT ck_assembly_clips_source CHECK (source_type IN ('shot','video','image')),
   CONSTRAINT ck_assembly_clips_transform CHECK (transform IS NULL OR JSON_TYPE(transform) = 'OBJECT'),
   CONSTRAINT ck_assembly_clips_trim CHECK (trim_out_ms IS NULL OR trim_out_ms > trim_in_ms),
-  CONSTRAINT fk_assembly_clips_assembly FOREIGN KEY (assembly_id) REFERENCES project_assemblies (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_assembly_clips_assembly_workspace FOREIGN KEY (assembly_id, workspace_id) REFERENCES project_assemblies (id, workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_assembly_clips_media FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_assembly_clips_shot FOREIGN KEY (shot_id) REFERENCES shot_scripts (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_assembly_clips_shot_workspace FOREIGN KEY (shot_id, workspace_id) REFERENCES shot_scripts (id, workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   UNIQUE KEY `uk_assembly_clips_client` (assembly_id, client_key),
   UNIQUE KEY `uk_assembly_clips_position` (assembly_id, position),
   KEY `idx_assembly_clips_shot` (`assembly_id`, `shot_id`)

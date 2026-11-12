@@ -2,7 +2,11 @@
 
 > 2026-10-28：旧单画面 PATCH 已退役，保存统一使用 `PUT /editor`；组合响应不再包含固定的 `editor_version` 字段。
 
-路径前缀：`/api/v1/projects/{project_id}/assembly`。项目、媒体和任务 ID 使用十进制字符串；片段 ID 兼容原有十进制字符串和新增片段的稳定 UUID。服务端校验项目及来源归属。
+路径前缀：`/api/v1/projects/{project_id}/workspaces/{workspace_id}/assembly`。项目、工作台、媒体、任务 ID 与并发版本使用十进制字符串；片段 ID 使用十进制字符串或稳定 UUID。服务端校验指定 Project／Workspace 的真实归属。
+
+每个工作台拥有独立的声音、默认声线与成片草稿；新建工作台不复制旧声音或成片。归档可读、写入返回 409 `workspace_archived`；丢弃的读取、历史与恢复返回 404。分镜来源只包含同工作台的有效分集与镜头。独立上传片段允许 `shot_id=null`，同项目媒体仍可共享；片段及声音 JSON 中的 `anchor_clip_id` 必须属于本成片，`dialogue_id` 必须属于本声音文档。
+
+所有探测、预览、导出、识别和分析任务冻结 `project_id/workspace_id/assembly_id`。切换后迟到结果保留在原任务，不写新工作台或自动采用；丢弃不因结果完成而恢复。探测可更新共享文件的真实元数据，只有原工作台仍可写时才同步声音关联和草稿版本。没有原始归属证明的旧任务拒绝执行或采用，不猜测当前工作台。
 
 编辑保存支持 `aspect: auto | 16:9 | 9:16`，默认 `auto`。自动模式按时间轴选择首个有效分镜视频，其次导入视频，使用服务端探测的显示宽高；无视频使用 16:9。720p／1080p 按短边缩放，预览短边为 360。探测未完成或失败不能猜测比例。同步、重排和探测不会覆盖手动选择。草稿返回 `output_width/output_height/output_source/output_status`，任务冻结前三项，Worker 按快照执行。
 
@@ -29,11 +33,30 @@
 | GET /exports/{id} | 任务状态及播放地址 |
 | POST /exports/{id}/cancel | 取消排队或运行中的任务 |
 | POST /exports/{id}/retry | 根据原快照创建新任务，返回 202 |
-| POST /exports/{id}/apply | 设为本项目当前成片 |
+| POST /exports/{id}/apply | 设为指定工作台当前成片 |
 | GET /exports/{id}/download | 以附件方式流式下载 MP4 |
-| GET /current/download | 流式下载本项目明确采用的当前成片，无需访问作者私有任务 |
+| GET /current/download | 流式下载指定工作台明确采用的当前成片，无需访问作者私有任务 |
 
 GET 返回活动 `clips` 和按分镜去重的 `sources` 素材列表。删除轨道片段不会删除素材；空轨道仍保留素材列表。任务返回只读 `timeline`（片段、来源、入出点、静音），用于准确标识旧成片对应的编辑版本。
+
+## 声音与原生声线
+
+以下路径以 `/api/v1/projects/{project_id}/workspaces/{workspace_id}` 为前缀。声音与成片维持现有隐藏入口。
+
+| 路径 | 用途 |
+| --- | --- |
+| `GET/PUT /sound` | 读取／保存本工作台声音文档 |
+| `PUT /sound/voices` | 保存本工作台角色默认声线映射 |
+| `POST /sound/music` | 上传配乐；不会自动修改时间轴 |
+| `GET /sound/candidates/{line_id}`、`POST /sound/adopt` | 本声音文档的台词候选与明确采用 |
+| `GET /sound/extractions/{task_id}` | 本工作台对白提取候选，不自动写入声音稿 |
+| `GET/PUT /sound-mode` | 本工作台 legacy／native 制作模式 |
+| `GET /characters/{asset_id}/voice`、`POST /characters/{asset_id}/voice/adopt` | 同工作台角色声线候选、当前声线与采用 |
+| `GET/PUT /shots/{shot_id}/dialogue` | 同工作台有效分集／镜头的原生对白 |
+
+`/native-voice/capabilities` 仍为全局能力查询。制作模式只在既有 `native_video_enabled && audio_production_enabled` 开关同时开启时初始化为 native；默认声线映射按需保存，不复制其他工作台配置。模式、声线、已采用声线和原生对白响应的 `row_version` 均为十进制字符串，未建立记录时为 `"0"`；相应版本请求也可传字符串。
+
+`POST /api/v1/ai/generations/{audio|text}` 的声音来源必须显式提供 `project_id/workspace_id/row_version`：`character_voice_design` 另带 `asset_id/voice_prompt/preview_text`，版本为角色资产行版本；`dialogue_audio` 另带 `line_id`，版本为声音文档版本；`dialogue_extract` 使用成片行版本。受理时冻结真实 Assembly 与原始来源，不因后续切换重算。台词 ID 仅在本声音文档内唯一。
 
 ## 多轨组合编辑
 

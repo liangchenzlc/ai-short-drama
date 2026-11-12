@@ -23,7 +23,7 @@ from tests.unit.standard.assembly.test_project_assembly import flow
 
 def setup(session):
     f, old = flow(session)
-    old.initialize(f.project)
+    old.initialize(f.project, f.workspace)
     media = session.get(MediaFile, 201)
     media.project_id = int(f.project)
     media.scope_user_id = None
@@ -41,7 +41,7 @@ def setup(session):
         presigned_get=lambda bucket, name, expiry: f"http://fixture/{bucket}/{name}"
     )
     svc = AssemblyEditorService(session, settings, storage)
-    return f, svc, svc.get_editor(f.project)
+    return f, svc, svc.get_editor(f.project, f.workspace)
 
 
 def payload(state):
@@ -76,9 +76,10 @@ def test_atomic_editor_persists_manual_output_choice_across_sync():
         f, svc, initial = setup(session)
         body = payload(initial)
         body["aspect"] = "16:9"
-        saved = svc.save_editor(f.project, body)
+        saved = svc.save_editor(f.project, f.workspace, body)
         synced = svc.sync(
             f.project,
+            f.workspace,
             {
                 "row_version": saved["assembly"]["row_version"],
                 "source_hash": saved["source_hash"],
@@ -96,20 +97,20 @@ def test_editor_saves_both_versions_atomically_and_replays_exact_request():
         body["sound"]["subtitles"] = [
             {"id": "caption", "start_ms": 0, "end_ms": 1000, "text": "你好"}
         ]
-        saved = svc.save_editor(f.project, body)
+        saved = svc.save_editor(f.project, f.workspace, body)
         assert saved["sound"]["row_version"] == "1"
         assert saved["clips"][0]["trim_in_ms"] == 200
-        assert svc.save_editor(f.project, body)["assembly"] == saved["assembly"]
+        assert svc.save_editor(f.project, f.workspace, body)["assembly"] == saved["assembly"]
         reused = deepcopy(body)
         reused["resolution"] = "1080p"
         with pytest.raises(Conflict):
-            svc.save_editor(f.project, reused)
+            svc.save_editor(f.project, f.workspace, reused)
         stale = payload(saved)
         stale["sound_row_version"] = "0"
         stale["clips"][0]["trim_in_ms"] = 500
         with pytest.raises(Conflict):
-            svc.save_editor(f.project, stale)
-        assert svc.get_editor(f.project)["clips"][0]["trim_in_ms"] == 200
+            svc.save_editor(f.project, f.workspace, stale)
+        assert svc.get_editor(f.project, f.workspace)["clips"][0]["trim_in_ms"] == 200
 
 
 def test_image_insertion_transform_and_invalid_source_roll_back():
@@ -127,7 +128,7 @@ def test_image_insertion_transform_and_invalid_source_roll_back():
         publish(image)
         session.add(image)
         session.commit()
-        state = svc.get_editor(f.project)
+        state = svc.get_editor(f.project, f.workspace)
         assert any(m["media_id"] == "202" for m in state["materials"])
         body = payload(state)
         body["clips"].append(
@@ -143,7 +144,7 @@ def test_image_insertion_transform_and_invalid_source_roll_back():
                 "transform": {"fit": "cover", "scale": 1.5, "x": 0.3, "y": 0.7},
             }
         )
-        saved = svc.save_editor(f.project, body)
+        saved = svc.save_editor(f.project, f.workspace, body)
         assert saved["clips"][-1]["shot_id"] is None
         assert saved["clips"][-1]["duration_ms"] == 3000
         assert saved["clips"][-1]["transform"]["scale"] == 1.5
@@ -151,34 +152,38 @@ def test_image_insertion_transform_and_invalid_source_roll_back():
         invalid["clips"][-1]["source_type"] = "video"
         invalid["clips"][-1]["display_duration_ms"] = None
         with pytest.raises(WorkflowError, match="展示时长"):
-            svc.save_editor(f.project, invalid)
-        assert len(svc.get_editor(f.project)["clips"]) == 2
+            svc.save_editor(f.project, f.workspace, invalid)
+        assert len(svc.get_editor(f.project, f.workspace)["clips"]) == 2
 
 
 def test_recognition_freezes_source_and_does_not_silently_choose_cloud():
     with generation_session() as session:
         f, svc, state = setup(session)
-        state = svc.save_editor(f.project, payload(state))
+        state = svc.save_editor(f.project, f.workspace, payload(state))
         service = AssemblyMediaService(
             session, Settings(auth_enabled=False, canvas_whisper_base_url=""), svc.storage
         )
         request = {"row_version": state["assembly"]["row_version"], "language": "zh"}
         with pytest.raises(WorkflowError, match="Whisper"):
-            service.create_media_job(f.project, request, "missing", "transcription")
+            service.create_media_job(f.project, f.workspace, request, "missing", "transcription")
         service.settings = service.settings.model_copy(
             update={"canvas_whisper_base_url": "http://127.0.0.1:8765"}
         )
-        job = service.create_media_job(f.project, request, "recognition-key", "transcription")
+        job = service.create_media_job(
+            f.project, f.workspace, request, "recognition-key", "transcription"
+        )
         row = session.get(ProjectRenderJob, int(job["id"]))
         frozen = deepcopy(row.snapshot)
         assert frozen["transcription"]["voice_context_hash"] == state["voice_context_hash"]
         session.commit()
         update = payload(state)
         update["clips"][0]["trim_in_ms"] = 1000
-        latest = svc.save_editor(f.project, update)
+        latest = svc.save_editor(f.project, f.workspace, update)
         assert latest["voice_context_hash"] != state["voice_context_hash"]
         assert (
-            service.create_media_job(f.project, request, "recognition-key", "transcription")["id"]
+            service.create_media_job(
+                f.project, f.workspace, request, "recognition-key", "transcription"
+            )["id"]
             == job["id"]
         )
         assert session.get(ProjectRenderJob, int(job["id"])).snapshot == frozen
@@ -205,8 +210,8 @@ def test_editor_rolls_back_picture_when_sound_media_is_invalid():
             }
         ]
         with pytest.raises(NotFound):
-            svc.save_editor(f.project, body)
-        after = svc.get_editor(f.project)
+            svc.save_editor(f.project, f.workspace, body)
+        after = svc.get_editor(f.project, f.workspace)
         assert after["assembly"] == initial["assembly"]
         assert after["sound"]["row_version"] == initial["sound"]["row_version"]
         assert after["clips"][0]["trim_in_ms"] == 0
@@ -217,7 +222,7 @@ def test_recovery_material_identifiers_reject_invalid_ranges_before_query(ids):
     with generation_session() as session:
         f, svc, _ = setup(session)
         with pytest.raises(WorkflowError, match="素材标识"):
-            svc.get_editor(f.project, material_ids=ids)
+            svc.get_editor(f.project, f.workspace, material_ids=ids)
 
 
 def test_recognition_context_ignores_names_and_track_lock_but_tracks_loop_phase():
@@ -242,7 +247,7 @@ def test_recognition_context_ignores_names_and_track_lock_but_tracks_loop_phase(
 def test_cloud_submission_requires_reconciliation_and_analysis_cache_is_private():
     with generation_session() as session:
         f, svc, state = setup(session)
-        state = svc.save_editor(f.project, payload(state))
+        state = svc.save_editor(f.project, f.workspace, payload(state))
         model = config(session, "audio", 77)
         model.runtime_profile = {
             "protocol": "openai-audio",
@@ -252,26 +257,36 @@ def test_cloud_submission_requires_reconciliation_and_analysis_cache_is_private(
         session.commit()
         service = AssemblyMediaService(session, svc.settings, svc.storage)
         request = {"row_version": state["assembly"]["row_version"], "model_config_id": "77"}
-        job = service.create_media_job(f.project, request, "cloud-original", "transcription")
+        job = service.create_media_job(
+            f.project, f.workspace, request, "cloud-original", "transcription"
+        )
         row = session.get(ProjectRenderJob, int(job["id"]))
         row.status, row.manifest = "failed", {"submitted": True}
         session.commit()
         with pytest.raises(WorkflowError, match="待核实"):
-            service.create_media_job(f.project, request, "cloud-new-key", "transcription")
-        assert not service.media_job(f.project, job["id"])["can_retry"]
-        acknowledged = service.media_job(f.project, job["id"], "acknowledge")
+            service.create_media_job(
+                f.project, f.workspace, request, "cloud-new-key", "transcription"
+            )
+        assert not service.media_job(f.project, f.workspace, job["id"])["can_retry"]
+        acknowledged = service.media_job(f.project, f.workspace, job["id"], "acknowledge")
         assert acknowledged["result"]["submitted"] and acknowledged["result"]["reconciled"]
         assert (
-            service.create_media_job(f.project, request, "cloud-after-check", "transcription")["id"]
+            service.create_media_job(
+                f.project, f.workspace, request, "cloud-after-check", "transcription"
+            )["id"]
             != job["id"]
         )
         analysis = {"media_id": "201"}
-        first = service.create_media_job(f.project, analysis, "analysis-1", "audio_analysis")
+        first = service.create_media_job(
+            f.project, f.workspace, analysis, "analysis-1", "audio_analysis"
+        )
         row = session.get(ProjectRenderJob, int(first["id"]))
         row.status, row.manifest = "succeeded", {"waveform": [0.1]}
         session.commit()
         assert (
-            service.create_media_job(f.project, analysis, "analysis-2", "audio_analysis")["id"]
+            service.create_media_job(
+                f.project, f.workspace, analysis, "analysis-2", "audio_analysis"
+            )["id"]
             == first["id"]
         )
         row = session.get(ProjectRenderJob, int(first["id"]))
@@ -280,7 +295,9 @@ def test_cloud_submission_requires_reconciliation_and_analysis_cache_is_private(
         session.commit()
         session.info["actor"] = actor
         assert (
-            service.create_media_job(f.project, analysis, "analysis-3", "audio_analysis")["id"]
+            service.create_media_job(
+                f.project, f.workspace, analysis, "analysis-3", "audio_analysis"
+            )["id"]
             != first["id"]
         )
 
@@ -346,8 +363,10 @@ def test_recovery_material_hydration_is_limited_to_published_current_project():
             publish(media)
             session.add(media)
         session.commit()
-        assert not any(m["media_id"] == "1000" for m in svc.get_editor(f.project)["materials"])
-        hydrated = svc.get_editor(f.project, material_ids=["1000", "999999"])
+        assert not any(
+            m["media_id"] == "1000" for m in svc.get_editor(f.project, f.workspace)["materials"]
+        )
+        hydrated = svc.get_editor(f.project, f.workspace, material_ids=["1000", "999999"])
         assert any(m["media_id"] == "1000" for m in hydrated["materials"])
         assert not any(m["media_id"] == "999999" for m in hydrated["materials"])
 
@@ -453,10 +472,12 @@ def test_upload_compensation_checks_durable_references_and_exact_versions(
             error = DatabaseUnavailable if outcome == "committed" else RuntimeError
             with pytest.raises(error):
                 if kind == "material":
-                    editor.upload_material(f.project, BytesIO(b"image"), "test.png", "image/png")
+                    editor.upload_material(
+                        f.project, f.workspace, BytesIO(b"image"), "test.png", "image/png"
+                    )
                 else:
                     service = ProjectSoundService(session, editor.settings, editor.storage)
-                    service.upload(f.project, BytesIO(b"audio"), "test.wav")
+                    service.upload(f.project, f.workspace, BytesIO(b"audio"), "test.wav")
         finally:
             event.remove(session, "after_commit", lose_acknowledgement)
             event.remove(engine, "before_cursor_execute", fail_verification)

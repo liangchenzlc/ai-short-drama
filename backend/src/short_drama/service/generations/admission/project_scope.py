@@ -7,11 +7,20 @@ from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
 from short_drama.dao.creation.storyboard.management.storyboard import ProjectStoryboardDAO
 from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
-from short_drama.domain import Project
+from short_drama.domain import Project, ProjectAssembly, ProjectSound
 from short_drama.service.creation.workspaces.access import require_workspace
 
 WORKSPACE_SCENES = frozenset(
-    {"script_shots", "script_rewrite", "asset_image", "shot_image", "shot_video"}
+    {
+        "script_shots",
+        "script_rewrite",
+        "asset_image",
+        "shot_image",
+        "shot_video",
+        "character_voice_design",
+        "dialogue_audio",
+        "dialogue_extract",
+    }
 )
 
 
@@ -21,9 +30,9 @@ def require_generation_source(session, source, *, writable=True):
     if scene not in WORKSPACE_SCENES:
         return None
     keys = ["project_id", "workspace_id", "row_version"]
-    if scene != "asset_image":
+    if scene in {"script_shots", "script_rewrite", "shot_image", "shot_video"}:
         keys.append("episode_id")
-    if scene == "asset_image":
+    if scene in {"asset_image", "character_voice_design"}:
         keys.append("asset_id")
     elif scene in {"shot_image", "shot_video"}:
         keys.append("shot_id")
@@ -34,10 +43,25 @@ def require_generation_source(session, source, *, writable=True):
     if project is None or project.archived_at or project.workspace_mode != "standard":
         raise NotFound("生成目标作品不存在")
     require_workspace(session, project_id, workspace_id)
-    if scene == "asset_image":
+    if scene in {"asset_image", "character_voice_design"}:
         target = AssetLibraryDAO(session).link(
             project_id, workspace_id, int(source["asset_id"]), for_update=True
         )
+    elif scene in {"dialogue_audio", "dialogue_extract"}:
+        assembly = session.scalar(
+            select(ProjectAssembly)
+            .where(
+                ProjectAssembly.project_id == project_id,
+                ProjectAssembly.workspace_id == workspace_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        target = assembly
+        if assembly is not None and scene == "dialogue_audio":
+            target = session.get(
+                ProjectSound, assembly.id, with_for_update=True, populate_existing=True
+            )
     else:
         episode_id = int(source["episode_id"])
         target = EpisodeDAO(session).for_workspace(workspace_id, episode_id, for_update=True)

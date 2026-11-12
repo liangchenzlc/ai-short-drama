@@ -51,7 +51,7 @@ def preview_media_change(
     except BusinessError:
         return "原媒体目标已不可用", None, set()
     role = change.get("media_role")
-    if role in {"image", "video"}:
+    if role in {"image", "video"} or change["kind"] == "character_voice":
         identity = media_target_identity(row, kind)
         if any(
             any((change.get(side) or {}).get(key) != value for key, value in identity.items())

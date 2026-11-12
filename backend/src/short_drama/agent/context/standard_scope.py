@@ -84,7 +84,12 @@ def standard_result_keys(session: Session, owner: int, task: AgentTask) -> set[s
             if change["kind"] != "sound_line" or change["before"] is not None:
                 continue
             try:
-                sound_line_state(session, project_id, change["id"])
+                sound_line_state(
+                    session,
+                    project_id,
+                    (change.get("after") or {}).get("assembly_id"),
+                    change["id"],
+                )
             except NotFound:
                 continue
             result.add(f"{project_id}:{project_id}:sound_line:{change['id']}")

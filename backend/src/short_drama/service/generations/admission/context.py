@@ -65,6 +65,27 @@ class GenerationContextService:
             ] != snapshot.get("assets")
         elif scene == "asset_image":
             changed = asset_image_stale_reason(target, request) is not None
+        elif scene in {"dialogue_audio", "dialogue_extract"}:
+            from short_drama.domain import ProjectAssembly
+
+            assembly = (
+                target
+                if scene == "dialogue_extract"
+                else self.session.get(ProjectAssembly, target.assembly_id)
+            )
+            changed = snapshot.get("assembly_id") != str(assembly.id)
+            if scene == "dialogue_audio":
+                from short_drama.service.creation.sound.tracks.snapshot import line_hash
+
+                line = next(
+                    (
+                        line
+                        for line in target.document["dialogue"]
+                        if line["id"] == source["line_id"]
+                    ),
+                    None,
+                )
+                changed = changed or line is None or line_hash(line) != snapshot.get("line_hash")
         elif scene in {"shot_image", "shot_video"}:
             _project, shot, _assets, _current, digest = self.locked_shot_context(target.id)
             if scene == "shot_image" and snapshot.get("context_hash"):

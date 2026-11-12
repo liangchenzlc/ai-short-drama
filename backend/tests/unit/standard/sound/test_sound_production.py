@@ -27,6 +27,7 @@ def test_speech_adapter_endpoint_binary_output_and_unknown_acceptance():
         "service_type": "audio",
         "model_key": "manual-voice-model",
         "base_url": "https://speech.example/v1/audio/speech",
+        "runtime_profile": {"protocol": "openai-audio"},
     }
     request = {"input": {"text": "你好，世界。"}, "parameters": {"voice": "speaker-1"}}
     adapter = select_adapter(snapshot)
