@@ -18,6 +18,7 @@ export function useWritingGeneration(scope: { projectId: string; workspaceId: st
     try {
       const stored = readRecovery(storage, (value): value is WritingAttempt => isWritingAttempt(value, scope));
       setAttempt(stored);
+      setError(stored && !stored.generationId ? '请核对原任务后继续。' : '');
     } catch { setBlocked(true); setError('本机改写请求记录无法读取，请下载并核对原记录。'); }
     return () => { active.current = false; };
   }, [storage]);
