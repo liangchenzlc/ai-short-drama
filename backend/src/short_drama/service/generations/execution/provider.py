@@ -32,6 +32,11 @@ from short_drama.service.generations.references.references import (
     StoredAudioReferences,
     StoredImageReferences,
 )
+from short_drama.service.generations.runtime.access import (
+    lock_resource_project,
+    may_submit,
+    submission_error,
+)
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 from short_drama.service.media.files.storage import StorageService
 from short_drama.tasks.runtime.state import recovery_action
@@ -176,6 +181,7 @@ class ProviderExecution(ExecutionServiceBase):
             and elapsed >= budget
         ):
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 call = session.get(AIGenerationRecord, record.id)
                 call.error = {
@@ -188,6 +194,7 @@ class ProviderExecution(ExecutionServiceBase):
         if task.next_action == "submit":
             if record.status != "prepared":
                 with self.factory.begin() as session:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                     current = owned_task(session, task.id, version, token)
                     action = recovery_action(record)
                     if action and action != "submit":
@@ -201,6 +208,7 @@ class ProviderExecution(ExecutionServiceBase):
                 return
             if elapsed >= budget:
                 with self.factory.begin() as session:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                     finish(
                         owned_task(session, task.id, version, token),
                         "failed",
@@ -209,6 +217,7 @@ class ProviderExecution(ExecutionServiceBase):
                 return
         elif elapsed >= budget + 86400:
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 finish(
                     owned_task(session, task.id, version, token),
                     "failed",
@@ -225,13 +234,7 @@ class ProviderExecution(ExecutionServiceBase):
         )
         with self.factory.begin() as session:
             if task.next_action == "submit":
-                from short_drama.service.generations.runtime.access import (
-                    lock_resource_project,
-                    may_submit,
-                    submission_error,
-                )
-
-                lock_resource_project(session, AsyncTask, task.id)
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             if task.next_action == "submit":

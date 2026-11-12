@@ -12,9 +12,10 @@ from short_drama.ai.adapters.runninghub.adapters import (
 )
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.dao.generations.runtime.lifecycle import owned_task
-from short_drama.domain import AIGenerationRecord, AIModelConfig
+from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask
 from short_drama.service.base import utcnow
 from short_drama.service.generations.execution.base import ExecutionServiceBase
+from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 
 
@@ -44,6 +45,7 @@ class ResultArchiving(ExecutionServiceBase):
         if result.status == "succeeded" and task.service_type != "text":
             manifest = self.archive.prepare(task, record, result.outputs)
         with self.factory.begin() as session:
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             now = utcnow()

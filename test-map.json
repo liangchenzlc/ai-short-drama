@@ -9458,7 +9458,8 @@
     {
       "path": "backend/tests/integration/shared/generation/test_workspace_adoption.py",
       "features": [
-        "shared.generation"
+        "shared.generation",
+        "shared.media"
       ],
       "runner": "mysql",
       "level": "mysql",

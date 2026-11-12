@@ -275,7 +275,7 @@ class GenerationArchive:
         if entry.get("ignored"):
             return False
         with self.factory.begin() as session:
-            lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             ownership_check(session, task.id, version, token)
             current_record = session.get(AIGenerationRecord, record.id)
             existing = session.scalar(
@@ -386,7 +386,7 @@ class GenerationArchive:
             raise ValueError("Stored media size changed")
         with self.factory.begin() as session:
             # 新媒体的项目外键也会加锁；先锁项目，再锁任务，与任务读取事务一致。
-            lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             ownership_check(session, task.id, version, token)
             current_record = session.get(AIGenerationRecord, record.id)
             asset = session.scalar(

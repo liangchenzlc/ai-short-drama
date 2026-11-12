@@ -1,10 +1,11 @@
 """Real MySQL Project locks and lifecycle services; provider/storage remain explicit doubles."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from threading import Event, get_ident
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from short_drama.core.exceptions import BusinessError
 from short_drama.domain import ImageGroupItem, ScriptShotRecord, ShotScript
@@ -322,3 +323,244 @@ def test_mysql_retry_reads_subject_after_waiting_for_project_lock(db_session, mo
         release.set()
         changing.result(timeout=20)
         assert retried.result(timeout=20) == "generation_source_changed"
+
+
+@pytest.fixture
+def accepted_image_worker(db_session):
+    import base64
+
+    from short_drama.ai.types import GenerationResult
+    from short_drama.core.config import Settings
+    from short_drama.domain import AsyncTask
+    from short_drama.service.generations.execution.execution import GenerationExecutionService
+    from tests.support.workbench_fixtures import new_subject
+    from tests.unit.standard.assets.test_image_groups import Storage, pixels
+
+    config(db_session)
+    project = new_workbench(db_session)
+    subject = new_subject(db_session, project, kind="prop", name="信纸", summary="旧文字")
+    asset = new_asset(db_session, project, kind="prop", name="信纸", subject_id=subject.id)
+    summary, _ = AIGenerationService(db_session, settings).create(
+        "image",
+        {
+            "source": {
+                "scene": "asset_image",
+                "project_id": project.id,
+                "workspace_id": project.active_workspace_id,
+                "asset_id": asset.id,
+                "row_version": asset.row_version,
+            },
+            "input": {"prompt": "暖光"},
+        },
+        "mysql-accepted-image",
+    )
+    factory = session_factory(db_session.get_bind())
+    storage = Storage()
+    worker = GenerationExecutionService(factory, Settings(_env_file=None), object(), storage)
+    task_id = int(summary["generation_id"])
+    task, record, token = worker.store.claim_execution(task_id, 1)
+    worker._store_result(
+        task,
+        record,
+        1,
+        token,
+        GenerationResult(
+            status="succeeded",
+            adapter="ark_images.v1",
+            outputs=[{"base64": base64.b64encode(pixels()).decode()}],
+        ),
+    )
+    with factory() as reading:
+        version = reading.get(AsyncTask, task_id).message_version
+    task, record, token = worker.store.claim_execution(task_id, version)
+    return SimpleNamespace(
+        project=project,
+        subject=subject,
+        asset=asset,
+        worker=worker,
+        factory=factory,
+        storage=storage,
+        task=task,
+        record=record,
+        version=version,
+        token=token,
+    )
+
+
+def test_mysql_worker_archive_waits_for_subject_commit_without_adopting_stale_image(
+    db_session, monkeypatch, accepted_image_worker
+):
+    from short_drama.domain import Asset, AsyncTask, ImageGroup, MediaAsset
+    from short_drama.service.creation.subjects.subject import SubjectService
+
+    flow = accepted_image_worker
+    stored, continue_archive, changed, release_subject, waiting = (Event() for _ in range(5))
+    original_stat = flow.storage.stat
+    original_update = SubjectService._apply_update
+    worker_thread = []
+
+    def hold_stored_output(*args, **kwargs):
+        result = original_stat(*args, **kwargs)
+        stored.set()
+        assert continue_archive.wait(15)
+        return result
+
+    def hold_subject_update(service, *args, **kwargs):
+        result = original_update(service, *args, **kwargs)
+        changed.set()
+        assert release_subject.wait(15)
+        return result
+
+    def signal_project_wait(connection, cursor, statement, parameters, context, executemany):
+        if (
+            worker_thread == [get_ident()]
+            and changed.is_set()
+            and statement.lstrip().startswith("SELECT projects.")
+            and "FOR UPDATE" in statement
+        ):
+            waiting.set()
+
+    monkeypatch.setattr(flow.storage, "stat", hold_stored_output)
+    monkeypatch.setattr(SubjectService, "_apply_update", hold_subject_update)
+
+    def save():
+        worker_thread.append(get_ident())
+        flow.worker._save(flow.task, flow.record, flow.version, flow.token)
+
+    def change_subject():
+        with flow.factory() as session:
+            return SubjectService(session).patch(
+                flow.project.id,
+                flow.project.active_workspace_id,
+                flow.subject.id,
+                {"row_version": flow.subject.row_version, "summary": "新文字"},
+            )
+
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", signal_project_wait)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saving = pool.submit(save)
+            assert stored.wait(15)
+            changing = pool.submit(change_subject)
+            assert changed.wait(15)
+            continue_archive.set()
+            assert waiting.wait(15)
+            release_subject.set()
+            changing.result(timeout=20)
+            saving.result(timeout=20)
+    finally:
+        continue_archive.set()
+        release_subject.set()
+        event.remove(engine, "before_cursor_execute", signal_project_wait)
+    with flow.factory() as reading:
+        assert reading.get(AsyncTask, flow.task.id).status == "succeeded"
+        assert reading.scalar(select(func.count()).select_from(MediaAsset)) == 1
+        assert reading.scalar(select(ImageGroupItem.media_id)) is not None
+        assert reading.scalar(select(ImageGroup.primary_index)) is None
+        assert reading.get(Asset, flow.asset.id).media_id is None
+    assert len(flow.storage.objects) == 1
+
+
+def test_mysql_image_completion_and_cancel_keep_output_without_deadlock(
+    db_session, monkeypatch, accepted_image_worker
+):
+    from short_drama.dao.base import BaseDAO
+    from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset, Project
+
+    flow = accepted_image_worker
+    flow.worker.archive.save_one(
+        flow.task,
+        flow.record,
+        flow.record.response_data["media_manifest"][0],
+        flow.version,
+        flow.token,
+    )
+    with flow.factory() as reading:
+        record = reading.get(AIGenerationRecord, flow.record.id)
+    assert record.response_data["media_manifest"][0]["image_group_saved"]
+    finishing, cancelling = Event(), Event()
+    worker_thread = []
+    original_get = BaseDAO.get
+
+    def hold_completion_project(connection, cursor, statement, parameters, context, executemany):
+        if (
+            worker_thread == [get_ident()]
+            and statement.lstrip().startswith("SELECT projects.")
+            and "FOR UPDATE" in statement
+        ):
+            finishing.set()
+            assert cancelling.wait(15)
+
+    def signal_cancel_project(dao, *args, **kwargs):
+        row = original_get(dao, *args, **kwargs)
+        if dao.model is Project and dao.session.info.get("cancelling") and kwargs.get("for_update"):
+            cancelling.set()
+        return row
+
+    monkeypatch.setattr(BaseDAO, "get", signal_cancel_project)
+
+    def complete():
+        worker_thread.append(get_ident())
+        flow.worker._save(flow.task, record, flow.version, flow.token)
+
+    def cancel():
+        with flow.factory() as session:
+            session.info["cancelling"] = True
+            return AIGenerationService(session, settings).cancel(flow.task.id)
+
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", hold_completion_project)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            completion = pool.submit(complete)
+            assert finishing.wait(15)
+            cancellation = pool.submit(cancel)
+            assert cancellation.result(timeout=20)["status"] == "running"
+            completion.result(timeout=20)
+    finally:
+        cancelling.set()
+        event.remove(engine, "before_cursor_execute", hold_completion_project)
+    with flow.factory() as reading:
+        task = reading.get(AsyncTask, flow.task.id)
+        assert task.status == "succeeded" and task.cancel_requested == 1
+        assert reading.scalar(select(func.count()).select_from(MediaAsset)) == 1
+        assert reading.scalar(select(ImageGroupItem.media_id)) is not None
+    assert len(flow.storage.objects) == 1
+
+
+def test_mysql_resource_import_worker_keeps_captured_project_ownership(
+    db_session, monkeypatch, accepted_image_worker
+):
+    from io import BytesIO
+
+    from short_drama.domain import MediaFile, ResourceImport
+    from short_drama.service.media.imports.resources import ResourceImportService, process_import
+
+    flow = accepted_image_worker
+    flow.worker.archive.save_one(
+        flow.task,
+        flow.record,
+        flow.record.response_data["media_manifest"][0],
+        flow.version,
+        flow.token,
+    )
+    with flow.factory() as reading:
+        source = reading.scalar(select(MediaFile))
+    target = new_workbench(db_session)
+    receipt = ResourceImportService(db_session).create(target.id, "media", source.id, "copy-result")
+
+    def copy_object(bucket, key, target_name):
+        data, mime = flow.storage.objects[bucket, key]
+        return flow.storage.put(bucket, target_name, BytesIO(data), len(data), mime)
+
+    monkeypatch.setattr(flow.storage, "copy", copy_object, raising=False)
+    assert process_import(flow.factory, flow.storage, flow.worker.settings)
+    with flow.factory() as reading:
+        job = reading.get(ResourceImport, int(receipt["id"]))
+        assert job.status == "succeeded" and job.project_id == target.id
+        copied = reading.get(MediaFile, job.result_id)
+        assert copied.id != source.id and copied.project_id == target.id
+        assert copied.checksum_sha256 == source.checksum_sha256
+        assert reading.get(MediaFile, source.id).project_id == flow.project.id
+    assert len(flow.storage.objects) == 2

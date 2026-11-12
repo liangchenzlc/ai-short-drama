@@ -15,6 +15,7 @@ from short_drama.dao.generations.runtime.lifecycle import LeaseLost, latest_reco
 from short_drama.domain import AIGenerationRecord, AsyncTask
 from short_drama.service.base import utcnow
 from short_drama.service.generations.execution.base import ExecutionServiceBase
+from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 from short_drama.tasks.runtime.state import archive_due
 from short_drama.utils.snowflake import next_id
@@ -23,6 +24,7 @@ from short_drama.utils.snowflake import next_id
 class ExecutionSettlement(ExecutionServiceBase):
     def _call_error(self, task, record, version, token, error):
         with self.factory.begin() as session:
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             now = utcnow()
@@ -179,12 +181,7 @@ class ExecutionSettlement(ExecutionServiceBase):
                     call.response_data = response
                     call.updated_at = utcnow()
         with self.factory.begin() as session:
-            if request_source == "shot_video" or record.config_snapshot.get(
-                "business_invocation_id"
-            ):
-                from short_drama.service.generations.runtime.access import lock_resource_project
-
-                lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = latest_record(session, task.id)
             data = call.response_data or {}
@@ -300,6 +297,8 @@ class ExecutionSettlement(ExecutionServiceBase):
             with self.factory.begin() as session:
                 if (record.request_data.get("source") or {}).get("scene") in WRITING_SCENES:
                     WritingGenerationService(session).lock_project(record.request_data)
+                else:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 if current.cancel_requested:
                     finish(current, "cancelled")
@@ -308,11 +307,13 @@ class ExecutionSettlement(ExecutionServiceBase):
                 finish(current, "succeeded")
         except BusinessError as error:
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 finish(current, "failed", {"code": error.code, "message": error.message})
         except SQLAlchemyError:
             # Raw response was committed before entering this local-only transaction.
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 call = session.get(AIGenerationRecord, record.id)
                 data = deepcopy(call.response_data or {})

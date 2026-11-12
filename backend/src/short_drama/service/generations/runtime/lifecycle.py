@@ -3,7 +3,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import object_session
 
 from short_drama.core.time import utcnow
@@ -70,6 +70,10 @@ class TaskRuntimeService:
         self.factory = factory
         self.settings = settings
 
+    def _project_id(self, task_id):
+        with self.factory() as reading:
+            return reading.scalar(select(AsyncTask.project_id).where(AsyncTask.id == task_id))
+
     def claim_publish(self):
         now = utcnow()
         with self.factory.begin() as session:
@@ -91,7 +95,9 @@ class TaskRuntimeService:
             }
 
     def publish_result(self, task_id, version, token, kind=None, *, success):
+        project_id = self._project_id(task_id)
         with self.factory.begin() as session:
+            lock_resource_project(session, AsyncTask, task_id, project_id=project_id)
             task = TaskRuntimeDAO(session).task(task_id)
             if (
                 task is None
@@ -110,8 +116,9 @@ class TaskRuntimeService:
 
     def claim_execution(self, task_id, version):
         now = utcnow()
+        project_id = self._project_id(task_id)
         with self.factory.begin() as session:
-            lock_resource_project(session, AsyncTask, task_id)
+            lock_resource_project(session, AsyncTask, task_id, project_id=project_id)
             task = TaskRuntimeDAO(session).task(task_id)
             if task is None or task.message_version != version or task.status in TERMINAL:
                 return None

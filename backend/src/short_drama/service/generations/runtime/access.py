@@ -11,9 +11,8 @@ from short_drama.service.assistant.operations.authorization import (
 )
 
 
-def lock_resource_project(session, model, identifier):
-    """Project precedes task/job locks, matching revocation and API transactions."""
-    project_id = session.scalar(select(model.project_id).where(model.id == identifier))
+def lock_resource_project(session, model, identifier, *, project_id):
+    """Lock known immutable ownership before ordinary reads and task/job locks."""
     if project_id:
         session.scalar(select(Project).where(Project.id == project_id).with_for_update())
     if model.__tablename__ == "async_tasks":
