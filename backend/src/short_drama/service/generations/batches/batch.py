@@ -39,10 +39,8 @@ def dispatch_batches(factory, settings):
             .distinct()
         ).all()
     for config_id in configs:
-        with factory.begin() as session:
-            from short_drama.domain import Project
-
-            # API transactions and revocation start with the project lock.
+        # Resolve immutable ownership outside the mutation's repeatable-read view.
+        with factory() as session:
             project_ids = session.scalars(
                 select(GenerationBatchJob.project_id)
                 .where(
@@ -51,6 +49,10 @@ def dispatch_batches(factory, settings):
                 )
                 .distinct()
             ).all()
+        with factory.begin() as session:
+            from short_drama.domain import Project
+
+            # API transactions and revocation start with the project lock.
             for project_id in sorted(project_ids):
                 session.scalar(select(Project).where(Project.id == project_id).with_for_update())
             config = session.scalar(
@@ -105,6 +107,18 @@ def dispatch_batches(factory, settings):
                     source = session.get(
                         Asset if batch.scene == "asset_image" else ShotScript, item.source_id
                     )
+                    from short_drama.core.exceptions import BusinessError
+                    from short_drama.service.generations.admission.context import (
+                        GenerationContextService,
+                    )
+
+                    source_changed = False
+                    try:
+                        GenerationContextService(session, settings).validate_dependencies(
+                            record.request_data
+                        )
+                    except BusinessError:
+                        source_changed = True
                     native_changed = False
                     if source is not None and batch.scene == "shot_video":
                         from short_drama.service.creation.sound.voices.context import native_context
@@ -121,6 +135,7 @@ def dispatch_batches(factory, settings):
                         or config.row_version != batch.config_version
                         or not available
                         or native_changed
+                        or source_changed
                         or source is None
                         or getattr(source, "deleted_at", None)
                         or str(source.row_version)

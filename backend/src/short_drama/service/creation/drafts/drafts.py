@@ -238,6 +238,7 @@ class UserCreationDraftService(BaseService):
             or str(object_id) != str(row.object_id)
             or source.get("project_id")
             and str(source["project_id"]) != str(row.project_id)
+            or str(source.get("workspace_id")) != str(row.workspace_id)
         ):
             raise WorkflowError(
                 "creation_draft_scope_mismatch", "私人草稿不属于此对象和生成用途", 422

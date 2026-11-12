@@ -45,6 +45,7 @@
 - 私有 Agent 候选同时校验作者及项目访问权，只有明确采用才改变业务内容。脚本保存、选择及确认不能绕过采用回执。
 - project_script_revisions 保存破坏性正文变更的前后内容与版本；恢复产生新版本及恢复前快照，不回退并发令牌，普通按键编辑不逐次记录。
 - async_tasks 的幂等请求、生成来源快照、原始输出和业务归档共同支撑恢复；恢复保存复用已收到输出，不重复请求供应商。DAO 不提交事务，组合 Service 共享 Session。
+- 普通创作生成冻结 project_id/workspace_id/episode_id 和 source_row_version；HTTP source 的 row_version 仍表示目标实体并发令牌。私人草稿后改不重算旧请求。script_shot_records 删除旧 project_scripts FK，改为非空 workspace_id、episode_id、source_row_version，分别用 Episode/Workspace 与 Shot/Workspace 复合外键约束归属；批次/镜头唯一键及可空模型引用保留。来源记录只由普通生成采用的锁内入口写入，无通用 CRUD 创建入口。完整 SQL 仅在随机隔离库验证，应用库不执行本次 DDL；离线迁移由工作台最终迁移统一承接。
 - 媒体保存稳定 MinIO 定位与元数据，签名 URL 不作持久身份。声音与成片上传失败时，独立核对数据库是否已引用，再按准确对象版本补偿清理。
 - 手工作品图片沿用 image_groups/image_group_items：upload 组为 completed、task_id 为空，MediaAsset.record_id 可空。MediaAsset 权限从 MediaFile 继承。shot_images 仅作当前图片投影，layout/resolution/prompt 可空且没有 state；撤下删除该投影、解除组 active_slot，保留图位与文件。上述完整 SQL 仍是重构目标结构，只在随机 MySQL 验证，当前应用库留待工作台迁移最终同版升级。
 - shot_videos 保存上传与生成的视频历史，唯一键为 (shot_id,media_id) 与 (shot_id,active_slot)，active_slot 只允许 1 或 NULL；切换/撤下保留旧行。结果行删除 duration/resolution/prompt/model_id/first_frame_media_id/context_hash/state，生成参数从 MediaAsset 可空 record 的冻结 request_data 读取，播放时长只用 MediaFile.duration_ms。视频历史通过 Shot 的稳定 Workspace/Episode 核对归属，不为文件增加工作台身份；删除所有者保留历史与最后槽，普通入口拒绝已删目标。完整 SQL 仍仅为隔离目标结构，应用库未执行此次 DDL。

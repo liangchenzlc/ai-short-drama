@@ -6,7 +6,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, nonblank
 from short_drama.schemas.creation.sound.voices.voices import VoiceDesignSource
-from short_drama.schemas.creation.writing.script.documents import WritingText, WritingVersion
+from short_drama.schemas.creation.writing.script.documents import WritingText
 from short_drama.schemas.media.image_groups.groups import ImageOperationSource
 
 Prompt = Annotated[str, Field(min_length=1, max_length=1048576), AfterValidator(nonblank)]
@@ -24,12 +24,21 @@ class CreationDraftSource(InputModel):
         return self
 
 
-class ShotImageSource(CreationDraftSource):
+class WorkspaceSource(InputModel):
+    project_id: Identifier
+    workspace_id: Identifier
+    row_version: Identifier
+
+
+class EpisodeSource(WorkspaceSource):
+    episode_id: Identifier
+
+
+class ShotImageSource(CreationDraftSource, EpisodeSource):
     scene: Literal["shot_image"]
     shot_id: Identifier
     layout: Literal["single", "four", "five", "nine"]
     context_mode: Literal["saved"] | None = None
-    row_version: Identifier | None = None
     context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
 
     @model_validator(mode="after")
@@ -39,28 +48,18 @@ class ShotImageSource(CreationDraftSource):
         if self.context_mode == "saved":
             if self.row_version is None or self.context_hash is None:
                 raise ValueError("Saved context requires version and hash")
-        elif self.row_version is not None or self.context_hash is not None:
+        elif self.context_hash is not None:
             raise ValueError("Context tokens require saved mode")
         return self
 
 
-class AssetImageSource(CreationDraftSource):
+class AssetImageSource(CreationDraftSource, WorkspaceSource):
     scene: Literal["asset_image"]
     asset_id: Identifier
-    row_version: Identifier
-    project_id: Identifier | None = None
-
-    @model_validator(mode="after")
-    def scoped_draft(self):
-        if self.draft_id is not None and self.project_id is None:
-            raise ValueError("私人素材草稿生成须指定项目")
-        return self
 
 
-class ScriptRewriteSource(WritingVersion):
+class ScriptRewriteSource(EpisodeSource):
     scene: Literal["script_rewrite"]
-    project_id: Identifier
-    script_id: Identifier
     start: int = Field(strict=True, ge=0)
     end: int = Field(strict=True, gt=0)
     selected_text: WritingText
@@ -72,19 +71,8 @@ class ScriptRewriteSource(WritingVersion):
         return self
 
 
-class ScriptShotsSource(InputModel):
+class ScriptShotsSource(EpisodeSource):
     scene: Literal["script_shots"]
-    project_id: Identifier
-    script_id: Identifier | None = None
-    content_version: Identifier
-    episode_number: int = Field(default=1, strict=True, ge=1, le=1000)
-    script_text: Prompt | None = None
-
-    @model_validator(mode="after")
-    def script_source(self):
-        if self.script_id is None and self.script_text is None:
-            raise ValueError("Provide script_id or script_text")
-        return self
 
 
 class StoryboardOptions(InputModel):
@@ -189,10 +177,9 @@ class VideoInput(InputModel):
     last_frame_media_id: Identifier | None = None
 
 
-class ShotVideoSource(CreationDraftSource):
+class ShotVideoSource(CreationDraftSource, EpisodeSource):
     scene: Literal["shot_video"]
     shot_id: Identifier
-    row_version: Identifier
     context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     reference_media_id: Identifier | None = None
 

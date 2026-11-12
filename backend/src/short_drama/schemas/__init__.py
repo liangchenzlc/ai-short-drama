@@ -14,7 +14,6 @@ from short_drama.schemas.creation.storyboard.images.image import (
     ShotImageUpdate,
 )
 from short_drama.schemas.creation.storyboard.management.records import (
-    ScriptShotRecordCreate,
     ScriptShotRecordRead,
 )
 from short_drama.schemas.creation.storyboard.references.asset import (
@@ -121,7 +120,6 @@ __all__ = [
     "CurrentVideoSet",
     "ShotVideoPage",
     "ShotVideoRead",
-    "ScriptShotRecordCreate",
     "ScriptShotRecordRead",
     "MediaRecycleBinCreate",
     "MediaRecycleBinRead",

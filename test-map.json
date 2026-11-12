@@ -2266,7 +2266,6 @@
         "backend/src/short_drama/service/generations/results/archive.py",
         "backend/src/short_drama/service/generations/results/generation.py",
         "backend/src/short_drama/service/generations/results/presentation.py",
-        "backend/src/short_drama/service/generations/results/records.py",
         "backend/src/short_drama/service/generations/runtime/__init__.py",
         "backend/src/short_drama/service/generations/runtime/access.py",
         "backend/src/short_drama/service/generations/runtime/lifecycle.py",
@@ -3771,7 +3770,13 @@
       "requires": [],
       "support": [
         "backend/tests/__init__.py",
-        "backend/tests/conftest.py"
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/shared/generation/test_workspace_sources.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/api/standard/writing/test_workspace_documents_api.py"
       ],
       "previous_path": "backend/tests/api/test_storyboard_result_preview_api.py"
     },
@@ -9451,6 +9456,25 @@
       "previous_path": "backend/tests/integration/test_generation_batches.py"
     },
     {
+      "path": "backend/tests/integration/shared/generation/test_workspace_adoption.py",
+      "features": [
+        "shared.generation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/unit/shared/generation/test_workspace_sources.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/shared/generation/test_generation_broker.py",
       "features": [
         "shared.generation",
@@ -11252,9 +11276,32 @@
       "requires": [],
       "support": [
         "backend/tests/__init__.py",
-        "backend/tests/conftest.py"
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/shared/generation/test_workspace_sources.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/shot_video/test_shot_video_generation.py"
       ],
       "previous_path": "backend/tests/unit/test_generation_batch.py"
+    },
+    {
+      "path": "backend/tests/unit/shared/generation/test_workspace_sources.py",
+      "features": [
+        "shared.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py"
+      ]
     },
     {
       "path": "backend/tests/unit/shared/generation/test_generation_business.py",
@@ -11859,7 +11906,8 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/storyboard/test_project_storyboard.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_shot_video_generation.py"
     },
@@ -16893,7 +16941,10 @@
         "standard.projects",
         "standard.writing",
         "standard.assets",
-        "standard.shot_video"
+        "standard.shot_video",
+        "shared.generation",
+        "standard.storyboard",
+        "standard.shot_images"
       ],
       "kind": "fixture",
       "status": "active"
@@ -18576,6 +18627,13 @@
         "shared.generation"
       ],
       "reason": "Entity reference-input writes retired; personal upload plus workspace draft is the sole input store."
+    },
+    {
+      "path": "backend/src/short_drama/service/generations/results/records.py",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "Episode storyboard adoption now writes immutable provenance through record_locked; the generic provenance writer has no production consumers."
     }
   ]
 }

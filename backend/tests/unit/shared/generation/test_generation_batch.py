@@ -20,10 +20,12 @@ def test_batch_scope_and_limits_are_server_validated():
     base = {
         "scene": "shot_image",
         "config_id": "1",
-        "scope": {"library": "project", "project_id": "3"},
+        "scope": {"library": "project", "project_id": "3", "workspace_id": "4", "episode_id": "5"},
     }
     assert BatchPreflight.model_validate(base).count == 1
     for patch in [
+        {"scope": {"project_id": "3"}},
+        {"scope": {"project_id": "3", "workspace_id": "4"}},
         {"source_ids": ["4", "4"]},
         {"source_ids": list(map(str, range(1, 102)))},
         {"scope": {"library": "global"}},
@@ -41,10 +43,9 @@ def image_batch_flow():
     from pydantic import SecretStr
 
     from short_drama.core.crypto import KeyCipher
-    from short_drama.service.creation.assets.management.assets import AssetService
     from short_drama.service.generations.batches.batch import GenerationBatchService
-    from short_drama.service.projects.management.project import ProjectService
     from tests.support.generation_fixtures import config, generation_session, settings
+    from tests.support.workbench_fixtures import new_asset, new_workbench
 
     session = generation_session()
     key = base64.b64encode(b"batch-test-key!!" * 2).decode()
@@ -53,11 +54,8 @@ def image_batch_flow():
     model.model_key = "gpt-image-2.5-flare"
     model.apikey = KeyCipher(key).encrypt("fixture-only")
     session.commit()
-    project = ProjectService(session).create({"name": "Batch"})
-    asset = AssetService(session).create(
-        {"kind": "prop", "name": "Lantern", "description": "red lantern"},
-        project_id=project.id,
-    )
+    project = new_workbench(session)
+    asset = new_asset(session, project, kind="prop", name="Lantern")
     batch_settings = SimpleNamespace(
         **vars(settings),
         encryption_key=SecretStr(key),
@@ -68,7 +66,7 @@ def image_batch_flow():
     body = {
         "scene": "asset_image",
         "config_id": str(model.id),
-        "scope": {"project_id": str(project.id)},
+        "scope": {"project_id": str(project.id), "workspace_id": str(project.active_workspace_id)},
         "source_ids": [str(asset.id)],
     }
     try:
@@ -226,6 +224,70 @@ def test_batch_setting_is_enabled_by_default_and_explicit_false_disables(monkeyp
     )["enabled"]
 
 
+@pytest.mark.parametrize("change", ["archive", "discard", "delete", "subject"])
+def test_batch_pauses_when_original_workspace_or_real_dependency_is_invalid(
+    image_batch_flow, change
+):
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+
+    from short_drama.domain import AsyncTask, GenerationBatchItem, GenerationBatchJob
+    from short_drama.service.generations.batches.batch import dispatch_batches
+    from tests.unit.shared.generation.test_workspace_sources import switch_workspace
+
+    flow = image_batch_flow
+    flow.model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
+    flow.session.commit()
+    preview = flow.service.preflight(flow.body)
+    batch, _ = flow.service.create(
+        {
+            **flow.body,
+            "preflight_hash": preview["preflight_hash"],
+            "accepted_ids": flow.body["source_ids"],
+        },
+        "pause-original-scope",
+    )
+    project_id = int(flow.body["scope"]["project_id"])
+    workspace_id = int(flow.body["scope"]["workspace_id"])
+    if change in {"archive", "discard"}:
+        from short_drama.service.projects.management.project import ProjectService
+
+        switch_workspace(
+            flow.session, ProjectService(flow.session).get(project_id), archive=change == "archive"
+        )
+    elif change == "delete":
+        from short_drama.service.creation.assets.management.library import AssetLibraryService
+
+        AssetLibraryService(flow.session).delete(
+            project_id, workspace_id, flow.body["source_ids"][0], row_version=1
+        )
+    else:
+        from short_drama.service.creation.assets.management.library import AssetLibraryService
+        from short_drama.service.creation.subjects.subject import SubjectService
+
+        subject, _ = SubjectService(flow.session).create(
+            project_id,
+            workspace_id,
+            {"kind": "prop", "name": "灯"},
+            idempotency_key="batch-new-subject",
+        )
+        AssetLibraryService(flow.session).patch(
+            project_id,
+            workspace_id,
+            flow.body["source_ids"][0],
+            {"row_version": 1, "subject_id": subject.id},
+        )
+    factory = sessionmaker(bind=flow.session.get_bind(), expire_on_commit=False)
+    assert dispatch_batches(factory, flow.settings) == 0
+    with factory() as raw:
+        assert raw.get(GenerationBatchJob, int(batch["id"])).status == "paused"
+        assert raw.scalar(select(GenerationBatchItem)).status == "blocked"
+        assert raw.scalar(select(AsyncTask)).message_status == "idle"
+    historical = flow.service.detail(batch["id"])
+    assert historical["items"][0]["name"] == "Lantern"
+    assert historical["items"][0]["source_id"] == flow.body["source_ids"][0]
+
+
 def test_video_batch_uses_each_shots_script_and_saved_references():
     from sqlalchemy import select
 
@@ -237,11 +299,12 @@ def test_video_batch_uses_each_shots_script_and_saved_references():
 
     with generation_session() as session:
         flow = setup_video(session)
-        UserCreationDraftService(session).create_for_scope(
+        UserCreationDraftService(session).save_for_scope(
             flow.project,
+            flow.workspace,
+            "storyboard_video",
+            flow.shot_id,
             {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
                 "model_config_id": "1",
                 "input_text": "镜头缓慢推进",
                 "video_references": [{"type": "shot_image", "media_id": "101"}],
@@ -254,7 +317,11 @@ def test_video_batch_uses_each_shots_script_and_saved_references():
         body = {
             "scene": "shot_video",
             "config_id": "1",
-            "scope": {"project_id": str(flow.project)},
+            "scope": {
+                "project_id": str(flow.project),
+                "workspace_id": str(flow.workspace),
+                "episode_id": str(flow.episode),
+            },
             "source_ids": [flow.shot_id],
         }
         preview = service.preflight(body)
@@ -265,7 +332,7 @@ def test_video_batch_uses_each_shots_script_and_saved_references():
         )
         record = session.scalar(select(AIGenerationRecord))
         assert record.request_data["input"]["reference_media_ids"] == ["101"]
-        assert "镜头缓慢推进" not in record.request_data["input"]["prompt"]
+        assert "镜头缓慢推进" in record.request_data["input"]["prompt"]
         assert record.request_data["input"]["prompt"].count("林晚先抬眼") == 1
 
 
@@ -273,7 +340,8 @@ def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
     from sqlalchemy import select
 
     from short_drama.domain import AIGenerationRecord, MediaFile
-    from short_drama.service.creation.assets.management.assets import AssetService
+    from short_drama.service.creation.assets.management.library import AssetLibraryService
+    from short_drama.service.creation.storyboard.references.asset import ShotAssetService
     from short_drama.service.generations.batches.batch import GenerationBatchService
     from tests.support.generation_fixtures import generation_session, settings
     from tests.unit.standard.shot_video.test_shot_video_generation import current, setup_video
@@ -290,13 +358,21 @@ def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
             )
         )
         session.commit()
-        asset = AssetService(session).create(
-            {"kind": "character", "name": "Lin", "media_id": "501"},
-            project_id=flow.project,
-        )
-        shot = current(flow)
-        flow.storyboard.update(
+        asset, _ = AssetLibraryService(session).create(
             flow.project,
+            flow.workspace,
+            {"kind": "character", "name": "Lin"},
+            idempotency_key="batch-character",
+        )
+        from short_drama.domain import Asset
+
+        session.get(Asset, asset.id).media_id = 501
+        session.commit()
+        shot = current(flow)
+        ShotAssetService(session).replace(
+            flow.project,
+            flow.workspace,
+            flow.episode,
             flow.shot_id,
             {"row_version": shot["row_version"], "asset_ids": [str(asset.id)]},
         )
@@ -307,7 +383,11 @@ def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
         body = {
             "scene": "shot_video",
             "config_id": "1",
-            "scope": {"project_id": str(flow.project)},
+            "scope": {
+                "project_id": str(flow.project),
+                "workspace_id": str(flow.workspace),
+                "episode_id": str(flow.episode),
+            },
             "source_ids": [flow.shot_id],
         }
         preview = service.preflight(body)
@@ -318,3 +398,92 @@ def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
         )
         record = session.scalar(select(AIGenerationRecord))
         assert record.request_data["input"]["reference_media_ids"] == ["501"]
+
+
+def test_batch_keeps_frozen_private_draft_when_later_edits_are_saved(image_batch_flow):
+    from copy import deepcopy
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+
+    from short_drama.domain import AIGenerationRecord
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+    from short_drama.service.generations.batches.batch import dispatch_batches
+
+    flow = image_batch_flow
+    flow.model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
+    flow.session.commit()
+    project_id, workspace_id = (
+        int(flow.body["scope"][key]) for key in ("project_id", "workspace_id")
+    )
+    asset_id = int(flow.body["source_ids"][0])
+    drafts = UserCreationDraftService(flow.session)
+    draft = drafts.save_for_scope(
+        project_id,
+        workspace_id,
+        "asset_image",
+        asset_id,
+        {"model_config_id": 1, "input_text": "暖色灯笼"},
+    )
+    preview = flow.service.preflight(flow.body)
+    flow.service.create(
+        {
+            **flow.body,
+            "preflight_hash": preview["preflight_hash"],
+            "accepted_ids": flow.body["source_ids"],
+        },
+        "batch-frozen-private-draft",
+    )
+    frozen = deepcopy(flow.session.scalar(select(AIGenerationRecord)).request_data)
+    flow.session.commit()
+    drafts.save_for_scope(
+        project_id,
+        workspace_id,
+        "asset_image",
+        asset_id,
+        {"row_version": draft.row_version, "input_text": "后来保存的冷光"},
+    )
+    factory = sessionmaker(bind=flow.session.get_bind(), expire_on_commit=False)
+    assert dispatch_batches(factory, flow.settings) == 1
+    assert flow.session.scalar(select(AIGenerationRecord)).request_data == frozen
+    assert "暖色灯笼" in frozen["input"]["prompt"]
+
+
+def test_legacy_batch_history_remains_readable_and_retry_refuses_missing_scope(image_batch_flow):
+    from sqlalchemy import select
+
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.domain import AIGenerationRecord, AsyncTask, GenerationBatchItem
+    from short_drama.service.generations.runtime.lifecycle import finish
+
+    flow = image_batch_flow
+    flow.model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
+    flow.session.commit()
+    preview = flow.service.preflight(flow.body)
+    batch, _ = flow.service.create(
+        {
+            **flow.body,
+            "preflight_hash": preview["preflight_hash"],
+            "accepted_ids": flow.body["source_ids"],
+        },
+        "legacy-batch-source",
+    )
+    record = flow.session.scalar(select(AIGenerationRecord))
+    original_source = dict(record.request_data["source"])
+    source = {key: value for key, value in original_source.items() if key != "workspace_id"}
+    record.request_data = {**record.request_data, "source": source}
+    record.status = "failed"
+    task = flow.session.scalar(select(AsyncTask))
+    finish(task, "failed", {"code": "timeout"})
+    task_id = task.id
+    item_id = flow.session.scalar(select(GenerationBatchItem.id))
+    flow.session.commit()
+    history = flow.service.detail(batch["id"])
+    assert history["items"][0]["name"] == "Lantern"
+    assert history["items"][0]["source_id"] == original_source["asset_id"]
+    with pytest.raises(WorkflowError) as mismatch:
+        flow.service.retry_failed(batch["id"], {"item_ids": [str(item_id)]}, "legacy-batch-retry")
+    assert mismatch.value.code == "source_mismatch"
+    with pytest.raises(WorkflowError) as single_mismatch:
+        flow.service.generations.retry(task_id, {}, "legacy-task-retry")
+    assert single_mismatch.value.code == "source_mismatch"

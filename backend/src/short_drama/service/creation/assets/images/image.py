@@ -140,7 +140,7 @@ class AssetImageService(BaseService):
             generation_id=generated.task_id,
             record_id=generated.id,
             source_asset_id=source["asset_id"],
-            source_row_version=snapshot.get("asset_row_version"),
+            source_row_version=snapshot.get("source_row_version"),
             source_content_hash=snapshot.get("asset_content_hash"),
             is_stale=reason is not None,
             stale_reason=reason,

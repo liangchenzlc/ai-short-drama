@@ -1,6 +1,5 @@
 """Shared native candidates use the original review and optimistic adoption rules."""
 
-from pydantic import ValidationError
 from sqlalchemy import select
 
 from short_drama.core.config import Settings
@@ -13,19 +12,8 @@ from short_drama.domain import (
     ShotScript,
     ShotVideo,
 )
-from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
 from short_drama.schemas.media.library.assets import MediaAssetApply
-from short_drama.service.generations.admission.business import GenerationBusinessService
 from short_drama.service.media.library.assets import MediaAssetService
-
-
-def _review(schema, values):
-    try:
-        return schema.model_validate(values)
-    except ValidationError:
-        raise WorkflowError(
-            "invalid_agent_native_review", "审核参数不完整或不受支持", 422
-        ) from None
 
 
 def adopt_native_locked(session, creation, artifact, values, *, settings=None, storage=None):
@@ -34,19 +22,9 @@ def adopt_native_locked(session, creation, artifact, values, *, settings=None, s
             "agent_artifact_retired", "Asset extraction candidates can no longer be adopted", 409
         )
     if artifact.kind == "storyboard_candidate":
-        if values.get("native_review") is None:
-            raise WorkflowError("agent_native_review_required", "请选择分镜追加或替换方式", 409)
-        review = _review(StoryboardApply, values["native_review"])
-        if review.content_version != values[
-            "content_version"
-        ] or review.storyboard_version != values.get("storyboard_version"):
-            raise WorkflowError("agent_source_changed", "审核的正文或分镜版本不一致", 409)
-        receipt = GenerationBusinessService(session).apply_storyboard_locked(
-            creation.id,
-            artifact.generation_task_id,
-            review.model_dump(mode="json"),
+        raise WorkflowError(
+            "storyboard_source_unavailable", "助手分镜采用能力本轮延期，请使用普通生成结果采用", 409
         )
-        return {**receipt, "action": "apply_storyboard", "changed": not receipt["already_applied"]}
     if values.get("native_review") is not None:
         raise WorkflowError("invalid_agent_native_review", "媒体候选不接受文本审核参数", 422)
     source = artifact.source_snapshot

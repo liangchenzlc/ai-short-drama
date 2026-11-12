@@ -90,10 +90,16 @@ class GenerationAdmission(GenerationServiceBase):
         return snapshot
 
     def _lock_payload_scope(self, payload):
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        source = payload.get("source") or {}
+        require_generation_source(self.session, source)
         actor = self.session.info.get("actor")
         from short_drama.db.access.identity import set_scope
         from short_drama.db.scope.resource_scope import require_project, scope_of
-        from short_drama.domain import Asset, ProjectScript
+        from short_drama.domain import Asset
 
         source = payload.get("source") or {}
         if source.get("scene") == "image_operation":
@@ -110,7 +116,6 @@ class GenerationAdmission(GenerationServiceBase):
         for field, model in [
             ("asset_id", Asset),
             ("shot_id", ShotScript),
-            ("script_id", ProjectScript),
         ]:
             if source.get(field):
                 actual = scope_of(
@@ -126,9 +131,12 @@ class GenerationAdmission(GenerationServiceBase):
             require_project(self.session, scope[1])
         set_scope(self.session, scope)
 
-    def _prepare(
-        self, kind, payload, *, use_current_saved_script=False, include_saved_references=True
-    ):
+    def _prepare(self, kind, payload, *, include_saved_references=True):
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        require_generation_source(self.session, payload.get("source") or {})
         explicit_references = copy.deepcopy(
             (payload.get("input") or {}).get("reference_media_ids", [])
         )
@@ -153,9 +161,7 @@ class GenerationAdmission(GenerationServiceBase):
         elif source and kind == "text":
             from short_drama.service.generations.admission.context import GenerationContextService
 
-            payload = GenerationContextService(self.session, self.settings).prepare_text(
-                payload, use_current_saved_script=use_current_saved_script
-            )
+            payload = GenerationContextService(self.session, self.settings).prepare_text(payload)
         elif source and kind == "video" and source["scene"] == "shot_video":
             from short_drama.service.generations.admission.context import GenerationContextService
 
@@ -183,7 +189,16 @@ class GenerationAdmission(GenerationServiceBase):
                 shot = self._require(ShotScript, source["shot_id"])
                 creation = self._require(Project, shot.project_id)
                 source.update(project_id=str(creation.id))
-                payload["source_snapshot"] = {"script": shot.script, "position": shot.position}
+                if shot.row_version != int(source["row_version"]):
+                    raise WorkflowError("shot_version_conflict", "分镜已变化，请刷新后生成", 409)
+                payload["source_snapshot"] = {
+                    "project_id": str(shot.project_id),
+                    "workspace_id": str(shot.workspace_id),
+                    "episode_id": str(shot.episode_id),
+                    "source_row_version": str(shot.row_version),
+                    "script": shot.script,
+                    "position": shot.position,
+                }
         if kind == "image" and not include_saved_references:
             payload["input"]["reference_media_ids"] = explicit_references
         from short_drama.service.generations.results.presentation import generation_display_context
@@ -424,19 +439,11 @@ class GenerationAdmission(GenerationServiceBase):
         if kind not in GENERATION_SCHEMAS:
             raise BusinessError("Unsupported generation type")
         parsed = GENERATION_SCHEMAS[kind].model_validate(payload)
-        if getattr(parsed.source, "scene", None) == "script_shots":
-            raise WorkflowError(
-                "storyboard_source_unavailable",
-                "分镜生成正在接入稳定分集归属，请先手工编辑分镜",
-                409,
-            )
         key = self._key(idempotency_key)
         digest = self._hash(kind, parsed.model_dump(mode="json", exclude_unset=True), "create")
         try:
             with self._transaction():
-                return self.create_locked(
-                    kind, parsed, key, request_hash=digest, use_current_saved_script=True
-                )
+                return self.create_locked(kind, parsed, key, request_hash=digest)
         except Conflict:
             with self._transaction():
                 existing = self._existing(key, digest)
@@ -452,7 +459,6 @@ class GenerationAdmission(GenerationServiceBase):
         *,
         request_hash=None,
         prepare_transform=None,
-        use_current_saved_script=False,
         agent_managed=False,
         assistant_managed=False,
     ):
@@ -466,16 +472,16 @@ class GenerationAdmission(GenerationServiceBase):
         if isinstance(payload, GENERATION_SCHEMAS[kind]):
             payload = payload.model_dump(mode="json", exclude_unset=True)
         parsed = GENERATION_SCHEMAS[kind].model_validate(payload)
-        if getattr(parsed.source, "scene", None) == "script_shots":
-            raise WorkflowError(
-                "storyboard_source_unavailable",
-                "分镜生成正在接入稳定分集归属，请先手工编辑分镜",
-                409,
-            )
         key = self._key(idempotency_key)
         request_hash = request_hash or self._hash(
             kind, parsed.model_dump(mode="json", exclude_unset=True), "create"
         )
+        from short_drama.domain import Project
+
+        source = parsed.model_dump(mode="json", exclude_none=True).get("source") or {}
+        project_id = source.get("project_id") or parsed.project_id
+        if project_id:
+            self._require(Project, project_id)
         existing = self._existing(key, request_hash)
         if existing:
             return existing
@@ -489,7 +495,6 @@ class GenerationAdmission(GenerationServiceBase):
         request = self._prepare(
             kind,
             request,
-            use_current_saved_script=use_current_saved_script,
             include_saved_references=not assistant_managed,
         )
         if prepare_transform is not None:

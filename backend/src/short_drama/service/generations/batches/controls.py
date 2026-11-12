@@ -16,6 +16,7 @@ from short_drama.domain import (
     AsyncTask,
     GenerationBatchItem,
     GenerationBatchJob,
+    Project,
 )
 from short_drama.schemas.generations.batches.batch import BatchRetry
 from short_drama.service.base import utcnow
@@ -29,9 +30,16 @@ from short_drama.utils.snowflake import next_id
 
 
 class ControlsOperations(GenerationBatchServiceBase):
+    def _batch_project(self, identifier):
+        with self._transaction(read_only=True):
+            return self._require(GenerationBatchJob, identifier, for_update=False).project_id
+
     def control(self, identifier, action):
         self._enabled()
+        project_id = self._batch_project(identifier)
         with self._transaction():
+            if project_id is not None:
+                self._require(Project, project_id)
             config_id = self.session.scalar(
                 select(GenerationBatchJob.config_id).where(GenerationBatchJob.id == int(identifier))
             )
@@ -107,7 +115,10 @@ class ControlsOperations(GenerationBatchServiceBase):
 
         key = scoped_key(self.session, self.generations._key(key))
         fingerprint = digest({"retry_of": str(identifier), "item_ids": sorted(request.item_ids)})
+        project_id = self._batch_project(identifier)
         with self._transaction():
+            if project_id is not None:
+                self._require(Project, project_id)
             config_id = self.session.scalar(
                 select(GenerationBatchJob.config_id).where(GenerationBatchJob.id == int(identifier))
             )
@@ -146,6 +157,13 @@ class ControlsOperations(GenerationBatchServiceBase):
             for item in selected:
                 task = self._require(AsyncTask, item.task_id)
                 record = latest_record(self.session, task.id)
+                from short_drama.service.generations.admission.context import (
+                    GenerationContextService,
+                )
+
+                GenerationContextService(self.session, self.settings).validate_dependencies(
+                    record.request_data
+                )
                 if not can_retry(task, record) or resume_action(task, record):
                     raise Conflict("所选任务不可重新生成，或应先安全恢复保存")
                 active = self.session.scalar(

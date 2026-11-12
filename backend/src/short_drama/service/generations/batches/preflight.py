@@ -9,6 +9,7 @@ from short_drama.core.exceptions import (
     GenerationRequestError,
     WorkflowError,
 )
+from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.dao.generations.runtime.tasks import source_conditions
 from short_drama.domain import (
     AIGenerationRecord,
@@ -25,6 +26,7 @@ from short_drama.schemas.generations.batches.batch import BatchPreflight
 from short_drama.service.creation.storyboard.videos.video_context import (
     video_context_hash,
 )
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.batches.base import GenerationBatchServiceBase, digest
 
@@ -34,9 +36,21 @@ class PreflightOperations(GenerationBatchServiceBase):
         scope = request.scope
         if scope.project_id:
             self._require(Project, scope.project_id)
+        require_workspace(self.session, scope.project_id, scope.workspace_id)
+        if (
+            request.scene != "asset_image"
+            and EpisodeDAO(self.session).for_workspace(
+                scope.workspace_id, scope.episode_id, for_update=True, with_text=False
+            )
+            is None
+        ):
+            raise WorkflowError("not_found", "批次分集不存在", 404)
+        require_workspace(self.session, scope.project_id, scope.workspace_id, writable=True)
         if request.scene == "asset_image":
             query = select(Asset).where(
-                Asset.project_id == int(scope.project_id), Asset.deleted_at.is_(None)
+                Asset.project_id == int(scope.project_id),
+                Asset.workspace_id == scope.workspace_id,
+                Asset.deleted_at.is_(None),
             )
             if scope.asset_kind:
                 query = query.where(Asset.kind == scope.asset_kind)
@@ -46,7 +60,10 @@ class PreflightOperations(GenerationBatchServiceBase):
         else:
             model = ShotScript
             query = select(model).where(
-                model.project_id == int(scope.project_id), model.deleted_at.is_(None)
+                model.project_id == int(scope.project_id),
+                model.workspace_id == scope.workspace_id,
+                model.episode_id == scope.episode_id,
+                model.deleted_at.is_(None),
             )
             if scope.search:
                 query = query.where(model.script.contains(scope.search, autoescape=True))
@@ -78,6 +95,7 @@ class PreflightOperations(GenerationBatchServiceBase):
                     "scene": request.scene,
                     "asset_id": str(row.id),
                     "row_version": str(row.row_version),
+                    "workspace_id": str(row.workspace_id),
                     **{
                         k: v
                         for k, v in request.scope.model_dump().items()
@@ -92,6 +110,9 @@ class PreflightOperations(GenerationBatchServiceBase):
             "scene": request.scene,
             "shot_id": str(row.id),
             "row_version": str(row.row_version),
+            "project_id": str(row.project_id),
+            "workspace_id": str(row.workspace_id),
+            "episode_id": str(row.episode_id),
         }
         if request.scene == "shot_video":
             image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
@@ -186,6 +207,7 @@ class PreflightOperations(GenerationBatchServiceBase):
         return "ready", "", None
 
     def _preflight(self, request):
+        self._require(Project, request.scope.project_id)
         if self.session.info.get("actor") and request.scope.project_id:
             from short_drama.db.access.identity import set_scope
             from short_drama.db.scope.resource_scope import require_project

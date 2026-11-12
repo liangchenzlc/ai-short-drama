@@ -173,7 +173,7 @@ class MediaAssetService(BaseService):
             receipt = {
                 "status": "applied",
                 **result,
-                "source_row_version": request["source_snapshot"]["row_version"],
+                "source_row_version": request["source_snapshot"]["source_row_version"],
             }
         except BusinessError as error:
             # 业务来源失效不丢弃已付费产物；数据库异常继续由任务恢复处理。
@@ -248,7 +248,7 @@ class MediaAssetService(BaseService):
             self.session, captured, shot_hash, shot, image, creation.id
         ):
             raise WorkflowError("shot_version_conflict", "分镜、参考图或声音已变化，保留原确定视频")
-        if source.get("row_version") != captured.get("row_version"):
+        if source.get("row_version") != captured.get("source_row_version"):
             raise WorkflowError("shot_version_conflict", "分镜版本已变化，保留原确定视频")
         previous_record = (
             self.session.scalar(

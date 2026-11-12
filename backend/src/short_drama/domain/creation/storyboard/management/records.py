@@ -26,8 +26,10 @@ class ScriptShotRecord(Base):
         nullable=False,
         comment="应用雪花算法生成；稳定且不可变的记录标识",
     )
-    script_id: Mapped[int | None] = mapped_column(
-        BIGINT(unsigned=True), nullable=True, comment="来源剧本；本机正文快照来源为空"
+    workspace_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    episode_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    source_row_version: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="受理时的分集正文版本"
     )
     shot_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="生成得到的分镜"
@@ -56,20 +58,20 @@ class ScriptShotRecord(Base):
 
     __table_args__ = (
         UniqueConstraint("batch_id", "shot_id", name="uk_script_shot_batch_shot"),
-        Index("idx_script_shot_source", "script_id", "batch_id"),
+        Index("idx_script_shot_source", "episode_id", "batch_id"),
         Index("idx_script_shot_records_shot_id", "shot_id"),
         Index("idx_script_shot_records_model_id", "model_id"),
         ForeignKeyConstraint(
-            ["script_id"],
-            ["project_scripts.id"],
-            name="fk_script_shot_records_script_id",
+            ["episode_id", "workspace_id"],
+            ["episodes.id", "episodes.workspace_id"],
+            name="fk_script_shot_records_episode_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["shot_id"],
-            ["shot_scripts.id"],
-            name="fk_script_shot_records_shot_id",
+            ["shot_id", "workspace_id"],
+            ["shot_scripts.id", "shot_scripts.workspace_id"],
+            name="fk_script_shot_records_shot_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -81,6 +83,7 @@ class ScriptShotRecord(Base):
             onupdate="RESTRICT",
         ),
         CheckConstraint("`batch_id` > 0", name="ck_script_shot_records_batch"),
+        CheckConstraint("source_row_version > 0", name="ck_script_shot_records_source_version"),
         {
             "mysql_engine": "InnoDB",
             "mysql_row_format": "DYNAMIC",

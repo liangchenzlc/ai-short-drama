@@ -2569,7 +2569,9 @@ CREATE TABLE `project_assembly_clips` (
 
 CREATE TABLE `script_shot_records` (
   `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
-  `script_id` BIGINT UNSIGNED NULL COMMENT '来源剧本；本机正文快照来源为空',
+  `workspace_id` BIGINT UNSIGNED NOT NULL,
+  `episode_id` BIGINT UNSIGNED NOT NULL,
+  `source_row_version` BIGINT UNSIGNED NOT NULL COMMENT '受理时的分集正文版本',
   `shot_id` BIGINT UNSIGNED NOT NULL COMMENT '生成得到的分镜',
   `batch_id` BIGINT UNSIGNED NOT NULL COMMENT '一次生成的批次标识；不是外键',
   `model_id` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '本次使用的文本模型配置；演示数据可空',
@@ -2577,13 +2579,14 @@ CREATE TABLE `script_shot_records` (
   `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
   PRIMARY KEY (`id`),
   CONSTRAINT ck_script_shot_records_batch CHECK (`batch_id` > 0),
+  CONSTRAINT ck_script_shot_records_source_version CHECK (source_row_version > 0),
+  CONSTRAINT fk_script_shot_records_episode_workspace FOREIGN KEY (episode_id, workspace_id) REFERENCES episodes (id, workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_script_shot_records_model_id FOREIGN KEY (model_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_script_shot_records_script_id FOREIGN KEY (script_id) REFERENCES project_scripts (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_script_shot_records_shot_id FOREIGN KEY (shot_id) REFERENCES shot_scripts (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_script_shot_records_shot_workspace FOREIGN KEY (shot_id, workspace_id) REFERENCES shot_scripts (id, workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   UNIQUE KEY `uk_script_shot_batch_shot` (batch_id, shot_id),
   KEY `idx_script_shot_records_model_id` (`model_id`),
   KEY `idx_script_shot_records_shot_id` (`shot_id`),
-  KEY `idx_script_shot_source` (`script_id`, `batch_id`)
+  KEY `idx_script_shot_source` (`episode_id`, `batch_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='剧本生成分镜脚本记录' COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `shot_assets` (

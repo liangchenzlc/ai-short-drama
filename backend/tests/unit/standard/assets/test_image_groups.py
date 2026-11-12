@@ -133,6 +133,7 @@ def group(flow, count=1):
             "source": {
                 "scene": "asset_image",
                 "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
                 "asset_id": str(asset.id),
                 "row_version": str(asset.row_version),
             },
@@ -221,7 +222,11 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         body = {
             "scene": f"{kind}_image",
             "config_id": str(flow.config.id),
-            "scope": {"project_id": str(flow.project.id)},
+            "scope": {
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+                **({"episode_id": str(episode.id)} if episode is not None else {}),
+            },
             "source_ids": [str(target_id)],
             "mode": "regenerate",
         }
@@ -243,6 +248,9 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
                 "parameters": {"count": 1, "resolution": "2K", "aspect": None},
                 "source": {
                     "scene": "shot_image",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                    "episode_id": str(episode.id),
                     "shot_id": target_id,
                     "row_version": shot["row_version"],
                     "context_mode": "saved",
@@ -378,7 +386,10 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     body = {
         "scene": "asset_image",
         "config_id": str(flow.config.id),
-        "scope": {"project_id": str(flow.project.id)},
+        "scope": {
+            "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
+        },
         "source_ids": [str(flow.asset.id)],
         "count": 2,
         "asset_parameters": {"aspect": "16:9", "resolution": "2K"},
@@ -403,7 +414,7 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     assert "红色灯笼" in record.request_data["input"]["prompt"]
 
 
-def test_changed_image_source_still_becomes_the_primary(flow):
+def test_changed_image_source_retains_result_without_selecting_the_primary(flow):
     from short_drama.domain import AIGenerationRecord, AsyncTask
 
     current = group(flow)
@@ -425,12 +436,12 @@ def test_changed_image_source_still_becomes_the_primary(flow):
         flow.groups.finalize(task.id)
     current = flow.groups.current("asset", asset.id)
     assert current["items"][0]["status"] == "ready"
-    assert current["primary_index"] == 1
+    assert current["primary_index"] is None
     assert (
-        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
-        == current["items"][0]["media_id"]
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id
+        is None
     )
-    assert current["notice"] is None
+    assert "来源内容已变化" in current["notice"]
 
 
 def test_assistant_image_completion_adopts_without_conflict(flow):

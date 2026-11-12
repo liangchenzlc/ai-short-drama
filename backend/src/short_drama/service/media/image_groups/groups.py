@@ -240,6 +240,9 @@ class ImageGroupService(BaseService):
         if manual and (group.primary_version == UINT64_MAX or row.row_version == UINT64_MAX):
             raise Conflict("图片或作品版本已达到上限")
         current_hash = self.context(kind, row)
+        if not manual and group.source_context.get("hash") != current_hash:
+            group.notice = "来源内容已变化，生成图片已保存，未更新主图。"
+            return False
         if group.active_slot != 1:
             for previous in self.groups.for_target(kind, row.id, current=True, lock=True):
                 previous.active_slot = None
@@ -376,6 +379,8 @@ class ImageGroupService(BaseService):
         identifier = record.request_data.get("image_group_id")
         if not identifier:
             return
+        if not self._accepted_target_available(task, record):
+            return
         initial = self._require(ImageGroup, identifier, for_update=False)
         self.target(
             "asset" if initial.asset_id else "shot",
@@ -415,6 +420,10 @@ class ImageGroupService(BaseService):
             self.finalize(task.id)
 
     def finalize(self, task_id):
+        record = latest_record(self.session, task_id)
+        task = self.session.get(AsyncTask, task_id)
+        if record is not None and not self._accepted_target_available(task, record):
+            return
         group = self.session.scalar(select(ImageGroup).where(ImageGroup.task_id == task_id))
         if group is None:
             from short_drama.domain import ImageOperation
@@ -449,6 +458,24 @@ class ImageGroupService(BaseService):
         group.status = "completed" if len(ready) == len(items) else "partial" if ready else "failed"
         if ready and group.primary_mode == "pending":
             self.write_primary(group, ready[0])
+
+    def _accepted_target_available(self, task, record):
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        source = record.request_data.get("source") or {}
+        if source.get("scene") not in {"asset_image", "shot_image"}:
+            return True
+        try:
+            project, _target = require_generation_source(self.session, source)
+            return (
+                project.id == task.project_id
+                and record.task_id == task.id
+                and (task.initiated_by is None or project.owner_user_id == task.initiated_by)
+            )
+        except BusinessError:
+            return False
 
     def _target_version(self, group):
         if not group.asset_id:
@@ -673,6 +700,16 @@ class ImageGroupService(BaseService):
             raise NotFound("图片不属于该组")
         kind = "asset" if group.asset_id else "shot"
         row, _scope = self.target(kind, group.asset_id or group.shot_id)
+        if group.task_id is not None:
+            task = self._require(AsyncTask, group.task_id, for_update=False)
+            record = latest_record(self.session, task.id)
+            source = record.request_data.get("source") or {}
+            if not self._accepted_target_available(task, record) or str(
+                source.get(f"{kind}_id")
+            ) != str(row.id):
+                raise WorkflowError(
+                    "source_mismatch", "生成来源已不可采用，请基于当前目标重新生成", 409
+                )
         group = self._require(ImageGroup, identifier)
         if (
             group.primary_version != parsed.expected_primary_version

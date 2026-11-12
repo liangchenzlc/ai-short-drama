@@ -578,9 +578,9 @@ def test_legacy_successful_result_stays_readable_and_cannot_be_adopted():
         assert generations.detail(task_id)["status"] == "succeeded"
         with pytest.raises(WorkflowError) as unavailable:
             business.apply_storyboard(
-                p.id, task_id, {"mode": "append", "content_version": "1", "storyboard_version": "1"}
+                p.id, task_id, {"mode": "append", "row_version": "1", "shots_version": "1"}
             )
-        assert unavailable.value.code == "storyboard_source_unavailable"
+        assert unavailable.value.code == "source_mismatch"
         assert business.storyboard_result_page(p.id, task_id) == result
 
 

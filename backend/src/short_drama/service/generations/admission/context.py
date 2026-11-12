@@ -4,37 +4,15 @@ import hashlib
 import json
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from short_drama.ai.business_prompts import text_messages
 from short_drama.ai.prompts.registry import PROMPT_VERSIONS
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import Asset, MediaAsset, Project, ProjectScript, ShotAsset, ShotScript
-from short_drama.service.creation.writing.script.documents import ProjectWritingService
-
-CURRENT_SAVED_SCRIPT_SOURCE_POLICY = "current_saved_v1"
+from short_drama.domain import Asset, MediaAsset, Project, ShotAsset, ShotScript
 
 
 def content_hash(content):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
-
-
-def script_source_is_current(
-    session: Session,
-    creation: Project,
-    script: ProjectScript | None,
-    snapshot: dict[str, object],
-) -> bool:
-    """新标准任务按正文判断来源；无策略标记的历史任务保留确认合同。"""
-    if (
-        script is None
-        or script.id != creation.editing_script_id
-        or content_hash(script.content) != snapshot.get("content_hash")
-    ):
-        return False
-    if snapshot.get("script_source_policy") == CURRENT_SAVED_SCRIPT_SOURCE_POLICY:
-        return not ProjectWritingService(session)._requires_agent_adoption(script.id)
-    return script.state == "confirmed"
 
 
 def asset_snapshot(asset):
@@ -52,91 +30,93 @@ class GenerationContextService:
         self.session = session
         self.settings = settings
 
-    def prepare_text(self, request, *, use_current_saved_script=False):
+    def validate_dependencies(self, request):
+        """Validate frozen domain dependencies; later private Draft edits are irrelevant."""
+        from short_drama.domain import ShotImage
+        from short_drama.service.creation.assets.images.image_context import (
+            asset_image_stale_reason,
+        )
+        from short_drama.service.creation.storyboard.videos.video_context import (
+            video_source_changed,
+        )
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        resolved = require_generation_source(self.session, request.get("source") or {})
+        if resolved is None:
+            return
+        project, target = resolved
+        source, snapshot = request["source"], request.get("source_snapshot") or {}
+        if str(target.row_version) != str(snapshot.get("source_row_version")):
+            raise WorkflowError("generation_source_changed", "生成来源已变化，请重新预检", 409)
+        scene = source["scene"]
+        changed = False
+        if scene == "script_shots":
+            assets = self.session.scalars(
+                select(Asset)
+                .where(Asset.workspace_id == target.workspace_id, Asset.deleted_at.is_(None))
+                .order_by(Asset.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            changed = content_hash(target.script) != snapshot.get("content_hash") or [
+                asset_snapshot(asset) for asset in assets
+            ] != snapshot.get("assets")
+        elif scene == "asset_image":
+            changed = asset_image_stale_reason(target, request) is not None
+        elif scene in {"shot_image", "shot_video"}:
+            _project, shot, _assets, _current, digest = self.locked_shot_context(target.id)
+            if scene == "shot_image" and snapshot.get("context_hash"):
+                changed = digest != snapshot["context_hash"]
+            elif scene == "shot_video":
+                image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == shot.id))
+                changed = video_source_changed(
+                    self.session, snapshot, digest, shot, image, project.id
+                )
+        if changed:
+            raise WorkflowError("generation_source_changed", "生成依赖已变化，请重新预检", 409)
+
+    def prepare_text(self, request):
         from short_drama.service.creation.writing.rewrite.generation import (
             WRITING_SCENES,
             WritingGenerationService,
         )
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
 
-        if request["source"]["scene"] in WRITING_SCENES:
-            return WritingGenerationService(self.session).prepare(request)
         source = request["source"]
-        creation = self.session.scalar(
-            select(Project)
-            .where(
-                Project.id == int(source["project_id"]),
-            )
+        if source["scene"] in WRITING_SCENES:
+            return WritingGenerationService(self.session).prepare(request)
+        creation, episode = require_generation_source(self.session, source)
+        if episode.row_version != int(source["row_version"]):
+            raise WorkflowError("writing_version_conflict", "正文已变化，请刷新后生成", 409)
+        if not episode.script.strip():
+            raise WorkflowError("script_empty", "请先保存分集剧本正文", 422)
+        assets = self.session.scalars(
+            select(Asset)
+            .where(Asset.workspace_id == episode.workspace_id, Asset.deleted_at.is_(None))
+            .order_by(Asset.id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if creation is None:
-            raise NotFound("作品不存在")
-        if creation.content_version != int(source["content_version"]):
-            raise WorkflowError("writing_version_conflict", "正文已变化，请刷新后生成")
-        scene = source["scene"]
-        explicit_text = source.get("script_text") if scene == "script_shots" else None
-        document = None
-        if explicit_text is not None:
-            content = source.pop("script_text")
-        elif scene == "script_shots":
-            ProjectWritingService(self.session).dao.require_idle(creation.id, "script")
-            document = self.session.scalar(
-                select(ProjectScript)
-                .where(
-                    ProjectScript.id == int(source["script_id"]),
-                    ProjectScript.project_id == creation.id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if document is None:
-                raise NotFound("剧本不存在于当前作品")
-            if use_current_saved_script:
-                if document.id != creation.editing_script_id:
-                    raise WorkflowError("script_not_current", "请基于当前编辑剧本生成")
-                if ProjectWritingService(self.session)._requires_agent_adoption(document.id):
-                    raise WorkflowError(
-                        "agent_artifact_adoption_required",
-                        "此剧本是尚未采用的 Agent 候选，请在原会话的创作候选中核对并采用。",
-                        422,
-                    )
-            elif document.id != creation.editing_script_id or document.state != "confirmed":
-                raise WorkflowError("script_not_confirmed", "请先确认当前剧本")
-            if not document.content.strip():
-                message = "请先保存剧本正文" if use_current_saved_script else "请先填写并确认剧本"
-                raise WorkflowError("script_empty", message, 422)
-        else:
-            raise WorkflowError("invalid_source", "不支持的文本业务场景", 422)
-        if document is not None:
-            content = document.content
         snapshot = {
-            "content": content,
-            "content_hash": content_hash(content),
-            "content_version": str(creation.content_version),
+            "project_id": str(creation.id),
+            "workspace_id": str(episode.workspace_id),
+            "episode_id": str(episode.id),
+            "source_row_version": str(episode.row_version),
+            "content": episode.script,
+            "content_hash": content_hash(episode.script),
+            "assets": [asset_snapshot(asset) for asset in assets],
+            "storyboard": request["storyboard"],
         }
-        if explicit_text is not None:
-            snapshot["script_source_policy"] = "input_snapshot_v1"
-        elif use_current_saved_script and scene == "script_shots":
-            snapshot["script_source_policy"] = CURRENT_SAVED_SCRIPT_SOURCE_POLICY
-        if scene == "script_shots":
-            snapshot["episode_number"] = source.get("episode_number", 1)
-            assets = self.session.scalars(
-                select(Asset)
-                .where(Asset.project_id == creation.id, Asset.deleted_at.is_(None))
-                .order_by(Asset.id)
-                .with_for_update()
-            )
-            snapshot["assets"] = [asset_snapshot(asset) for asset in assets]
-            snapshot["storyboard"] = request["storyboard"]
-        source["source_id"] = str(document.id) if document is not None else str(creation.id)
-        source["script_id"] = str(document.id) if document is not None else None
+        source["source_id"] = str(episode.id)
         instructions = request.pop("instructions", "")
         request["source_snapshot"] = snapshot
-        if request.get("creation_draft_snapshot"):
-            snapshot["creation_draft"] = request["creation_draft_snapshot"]
         request["business_intent"] = {"instructions": instructions}
-        request["template_version"] = PROMPT_VERSIONS[scene]
-        request["input"] = {"messages": text_messages(scene, snapshot, instructions)}
+        request["template_version"] = PROMPT_VERSIONS[source["scene"]]
+        request["input"] = {"messages": text_messages(source["scene"], snapshot, instructions)}
         return request
 
     def prepare_asset_image(self, request):
@@ -170,7 +150,9 @@ class GenerationContextService:
         supplement = request["input"].get("prompt", "")
         request["source_snapshot"] = {
             "asset": content,
-            "asset_row_version": str(asset.row_version),
+            "project_id": str(asset.project_id),
+            "workspace_id": str(asset.workspace_id),
+            "source_row_version": str(asset.row_version),
             "asset_content_hash": asset_image_content_hash(content),
             "template_version": PROMPT_VERSIONS["asset_image"],
             "instructions": supplement,
@@ -283,7 +265,10 @@ class GenerationContextService:
         request["source_snapshot"] = {
             **snapshot,
             "context_hash": digest,
-            "row_version": str(shot.row_version),
+            "project_id": str(shot.project_id),
+            "workspace_id": str(shot.workspace_id),
+            "episode_id": str(shot.episode_id),
+            "source_row_version": str(shot.row_version),
         }
         if private_draft:
             request["source_snapshot"]["creation_draft"] = private_draft
@@ -356,6 +341,9 @@ class GenerationContextService:
             raise WorkflowError("shot_version_conflict", "分镜、提示词或参考图已变化，请刷新后生成")
         personal = (private_draft.get("video_settings") or {}) if private_draft else {}
         duration = personal.get("duration_ms") or shot.duration_ms
+        requested_duration = request["parameters"].get("duration_ms")
+        if requested_duration is not None and requested_duration != duration:
+            raise WorkflowError("generation_settings_changed", "请保存视频时长后重新生成", 409)
         expected = {
             "duration_ms": duration,
             "resolution": personal.get("resolution")
@@ -433,7 +421,10 @@ class GenerationContextService:
                 image.layout if image and str(image.media_id) == str(reference_id) else None
             ),
             "input_mode": prompt_snapshot["input_mode"],
-            "row_version": str(shot.row_version),
+            "project_id": str(shot.project_id),
+            "workspace_id": str(shot.workspace_id),
+            "episode_id": str(shot.episode_id),
+            "source_row_version": str(shot.row_version),
             "video_prompt": prompt,
             "video_settings": expected,
             "system_prompt": parts["system"],

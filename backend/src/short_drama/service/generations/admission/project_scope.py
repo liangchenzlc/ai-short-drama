@@ -2,9 +2,54 @@
 
 from sqlalchemy import select
 
-from short_drama.core.exceptions import Conflict, NotFound
+from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.dao.base import BaseDAO
+from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
+from short_drama.dao.creation.storyboard.management.storyboard import ProjectStoryboardDAO
+from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.domain import Project
-from short_drama.schemas.base import UINT64_MAX
+from short_drama.service.creation.workspaces.access import require_workspace
+
+WORKSPACE_SCENES = frozenset(
+    {"script_shots", "script_rewrite", "asset_image", "shot_image", "shot_video"}
+)
+
+
+def require_generation_source(session, source, *, writable=True):
+    """Resolve only the frozen stable identity, with Project locked before ordinary reads."""
+    scene = source.get("scene")
+    if scene not in WORKSPACE_SCENES:
+        return None
+    keys = ["project_id", "workspace_id", "row_version"]
+    if scene != "asset_image":
+        keys.append("episode_id")
+    if scene == "asset_image":
+        keys.append("asset_id")
+    elif scene in {"shot_image", "shot_video"}:
+        keys.append("shot_id")
+    if any(source.get(key) is None for key in keys):
+        raise WorkflowError("source_mismatch", "生成来源缺少稳定工作台或分集身份", 409)
+    project_id, workspace_id = int(source["project_id"]), int(source["workspace_id"])
+    project = BaseDAO(session, Project).get(project_id, for_update=True)
+    if project is None or project.archived_at or project.workspace_mode != "standard":
+        raise NotFound("生成目标作品不存在")
+    require_workspace(session, project_id, workspace_id)
+    if scene == "asset_image":
+        target = AssetLibraryDAO(session).link(
+            project_id, workspace_id, int(source["asset_id"]), for_update=True
+        )
+    else:
+        episode_id = int(source["episode_id"])
+        target = EpisodeDAO(session).for_workspace(workspace_id, episode_id, for_update=True)
+        if target is not None and scene in {"shot_image", "shot_video"}:
+            target = ProjectStoryboardDAO(session).scoped_shot(
+                project_id, workspace_id, episode_id, int(source["shot_id"]), for_update=True
+            )
+    if target is None:
+        raise NotFound("生成来源不存在或已删除")
+    if writable:
+        require_workspace(session, project_id, workspace_id, writable=True)
+    return project, target
 
 
 def lock_media_project(session, project_id, owner):
@@ -19,6 +64,4 @@ def lock_media_project(session, project_id, owner):
     )
     if project is None or project.archived_at or project.workspace_mode != "standard":
         raise NotFound("媒体生成目标作品不存在或不再可访问")
-    if project.storyboard_version == UINT64_MAX:
-        raise Conflict("作品版本已达到上限，无法回填媒体")
     return project

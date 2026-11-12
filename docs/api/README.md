@@ -117,7 +117,7 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 `POST /generation-references/uploads` 继续上传本人参考图片并返回稳定媒体ID；它不修改资产、镜头、采用媒体或角色制作快照。旧 `GET/POST /generation-references/{kind}/{owner_id}` 与其 `DELETE /{media_id}` 已退役。上传后通过上述 PUT 绑定私人草稿。保存草稿本身不产生任务、候选、AI record 或制作快照。
 
-`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version/content_version/context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`，`asset_image` 须带当前项目 ID。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
+`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version`，镜头图片／视频再带对应 `context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`。普通创作来源必须带真实项目、工作台和分集归属。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
 引用私人图片草稿时，本次补充提示词、模型和可见图像参数使用冻结稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，分镜 `layout` 必须匹配草稿布局。私人视频 `input_text` 用作当次补充提示词；设置 `video_settings.duration_ms` 时用于当次生成时长，未设置则沿用镜头 `duration_ms`，不覆盖镜头保存的预期时长。草稿中的输入和时长设置不参与共享事实摘要，后来保存草稿不会改写已冻结任务或让其来源失效。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。素材图与分镜图引用私人草稿时均只使用草稿的显式 `reference_media_ids`（包括空数组），不自动补入关联素材图片；参考按永久 ID 去重，并校验 16 张及模型上限。图片和视频的参考分别保存。
 
@@ -160,11 +160,15 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 对外状态为 `queued/running/succeeded/failed/cancelled`。调用记录中的未知受理结果不是自动重发依据。取消不保证远端取消或免费；retry 可能再次计费，复用原输入快照；resume 不是再次付费生成的快捷方式。客户端依据 `can_*` 显示操作，不自行猜测。
 
-写作文本来源仅支持 `script_rewrite`（精确选区）。成功直接保存当前文档，详情 `result.business` 返回 `kind/schema_version/document_id/content_version`。这些场景不提供旧快照 retry，结果保存恢复仍复用原输出；请求示例、锁与错误码见[写作契约](writing-workspace.md)。
+普通创作来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
+
+`script_rewrite` 只改写已保存分集正文的精确选区。成功保存原分集并建立正文修订，详情 `result.business` 返回 `kind/schema_version/workspace_id/episode_id/before_row_version/after_row_version/status`。迟到结果遇到正文或来源变化时保留原始输出，回执为 `status:skipped`，不覆盖新正文。这类请求不提供旧快照 retry；请求示例与错误码见[写作契约](writing-workspace.md)。
 
 受理回执查询不提交任务、不更新模型或草稿，也不读取他人同键任务。查询的 null 只表示本次未找到可访问任务；未知请求继续保留原请求和原键，显式重试仍复用它们，不能自动换键付费提交。
 
-任务摘要及详情提供 `display_context:{project,subject,scope}`，新任务冻结可读名称，旧任务按现存来源解析。素材来源须携带 project_id，后端核对素材直接归属。前端输入区只呈现提示词，协议仍保留采用所需参数。
+任务摘要及详情提供 `display_context:{project,subject,scope}`，新任务冻结可读名称，旧任务保留原名称与原 ID。受理冻结已保存的私人草稿及真实正文、主体、资产和参考媒体；后来保存私人草稿不修改旧请求，也不单独使其失效。重试重新核对原来源和真实依赖，缺少稳定归属的旧任务返回 `409 source_mismatch`，不能改投新目标。
+
+归档、丢弃、删除分集或删除目标后，已经返回的供应商成功输出仍保存到原始调用记录、本人媒体和既有产物；任务保持实际成功，不再登记该目标的图片／视频业务历史或自动采用。现有历史按权限保留可读，采用只面向原来源。
 
 任务详情的 `parameters` 返回冻结的业务参数（例如 `aspect/resolution/count`），用于候选预览与采用；`resolved_parameters` 单独返回最新调用的模型接口参数（例如 OpenAI 的 `size/n`）。两者字段和单位可能不同，不能相互替代。历史任务同样从其已保存的原始请求读取业务参数。
 
@@ -191,11 +195,11 @@ OpenAI Images 接入的 `gpt-image-*` 模型（包括网关别名）支持参考
   "config_id": "201",
   "input": {"prompt": "自然光，突出布料质感", "reference_media_ids": []},
   "parameters": {"count": 1},
-  "source": {"scene": "asset_image", "project_id": "1", "asset_id": "101", "row_version": "7"}
+  "source": {"scene": "asset_image", "project_id": "1", "workspace_id": "11", "asset_id": "101", "row_version": "7"}
 }
 ```
 
-ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 是本次提示词（≤4000字符）；服务端同时读取资产名称和实时主体资料，冻结到来源快照并加入模型输入。reference_media_ids 可传额外输入参考图，并与素材已保存参考图合并去重（合计最多 16 张）。版本冲突返回 `asset_version_conflict`，名称为空返回 `asset_content_required`。参数省略时沿用模型默认；不隐式继承入口项目风格。
+ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 是本次提示词（≤4000字符）；服务端同时读取资产名称和实时主体资料，冻结到来源快照并加入模型输入。引用私人草稿时只使用该稿已保存的参考图；未引用时使用本次明确的 reference_media_ids，最多16张。版本冲突返回 `asset_version_conflict`，名称为空返回 `asset_content_required`。参数省略时沿用模型默认；不隐式继承入口项目风格。
 
 任务和媒体库列表都支持 `source_scene=asset_image&source_id=<素材ID>`。本人按项目内素材身份读取历史，新素材 ID 不继承其他素材任务。任务详情提供 source_snapshot 与 effective_prompt；幂等重放先返回既有任务，不因素材后来编辑而重新生成。
 
@@ -203,7 +207,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 图片采用统一使用图片组 primary API 或嵌套 current-image，校验目标、图位和主图版本；未通过的并发写入不自动覆盖。旧素材 confirm 已退役，媒体库 apply 的图片请求返回 422 image_group_adoption_required。
 
-图片组通过外键保留来源及媒体。分镜被提取替换为历史记录后，已受理生成仍可保存结果，但不更新该镜头主图。部分输出失败沿用 `partial_result`，成功图保留原序号；恢复保存修复原任务，不重新调用模型。retry 使用旧快照，使用最新内容需新建任务。旧的非图片组任务仍保留其来源缺失警告兼容。
+图片组通过外键保留来源及媒体。目标仍有效但正文、主体或参考内容变化时，成功图保留在历史中，不自动选为主图；目标归档、丢弃或删除时仅保留原始／本人输出，不再回填原组。部分输出失败沿用 `partial_result`，成功图保留原序号；恢复保存修复原任务，不重新调用模型。retry 先核对原来源依赖，再复用冻结请求；使用最新内容需新建任务。旧生成来源缺少稳定身份时，历史可读，显式采用与重试明确拒绝。
 
 创作模式使用 OpenAI Images 或 Ark Images 同步协议时，`count=2..4` 与画布一样拆为对应数量的并行单图请求，每次只请求一张，按请求序号回填固定图位，不依赖供应商一次返回多张。执行后的 `resolved_parameters` 记录单次请求参数及总请求数 `request_count`。某个请求失败不丢弃其他成功图片，也不自动重发失败请求；异步图片协议仍沿用供应商任务查询流程。
 
@@ -211,7 +215,11 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 ### 分镜生成
 
-旧source.scene=script_shots缺少稳定工作台和分集身份，当前受理返回409 storyboard_source_unavailable，不创建任务或调用供应商；稳定来源受理与采用由Task13接入。现有原始生成记录和结果预览保持可读，不能根据显示集号或当前指针猜测新目标。
+`POST /ai/generations/text` 使用 `source:{scene:"script_shots",project_id,workspace_id,episode_id,row_version}`，读取已保存且非空的分集正文，无需旧 confirmed script。可传 `instructions` 和 `storyboard.average_shot_duration_ms`；正文、主体和工作台资产清单在受理时冻结。旧来源缺少稳定身份时拒绝重试／采用，原始记录和结果预览仍可读。
+
+采用使用既有 `POST E/storyboard-results/{generation_id}/apply`，请求为 `{mode:"append"|"replace",row_version,shots_version,confirm_replace?}`。replace 必须明确 `confirm_replace:true`。目标从该生成的不可变来源解析，不接收可改投的工作台／分集 ID。检查原工作台可写、原分集归属、正文和真实依赖、分集行版本及镜头集合令牌后，整批原子写入镜头和来源记录。
+
+响应为 `{generation_id,mode,workspace_id,episode_id,before_shots_version,after_shots_version,shot_ids,already_applied}`，ID／版本均为十进制字符串。同模式重放返回原回执；其他模式返回409。客户端刷新响应中的原始范围。创作助手的旧 storyboard_candidate 采用入口返回 `409 storyboard_source_unavailable`，新助手工具仍延期。
 
 分镜模型结果每次1–100镜，包含 `title/shot_size/source_excerpt/story_beat/script/duration_ms/asset_ids`；AI 建议时长为 1000–10000 毫秒且必须整秒。`shot_size` 可缺省或 null，非空须是下文固定枚举。原文依据须能在输入剧本中按序定位，引用素材须在输入快照内；单镜正文≤32 KiB，最多50个不重复素材引用。不合法/截断输出保留原文并失败，不部分写入镜头。
 
@@ -259,18 +267,19 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 列表包含 `project_id/workspace_id/episode_id/shots_version/items/total/offset/limit`。新建返回 `{shot,shots_version}`，GET、PATCH和替换资产集合直接返回ShotRead。镜头包含稳定的 id、project_id、workspace_id、episode_id、position、title、shot_size、script、details、duration_ms、source_excerpt、row_version、asset_ids、image、video、has_image、has_video及现有媒体上下文字段；不提供 episode_number。显示集号读取对应分集的position。
 
-手工镜头不要求分集正文、模型、图片或生成记录。title最多255字符；script最多1 MiB UTF-8；details完整替换，仅含camera_angle、camera_movement字符串，每项最多4000字符；duration_ms为1000–3600000毫秒整秒值，默认3000。shot_size可空，枚举为full_shot、medium_shot、close_up、extreme_close_up、wide_shot、two_shot。source_excerpt只保留真实生成来源，手工新建为空，普通编辑不能写入。资产关联使用独立PUT，可关联无图资产，跨工作台、已删除及嵌套错误返回404，重复ID或错误排列返回422。下一次制作输入字段仅暂留至紧接的私人草稿接入任务，不增加第二份输入存储。
+手工镜头不要求分集正文、模型、图片或生成记录。title最多255字符；script最多1 MiB UTF-8；details完整替换，仅含camera_angle、camera_movement字符串，每项最多4000字符；duration_ms为1000–3600000毫秒整秒值，默认3000。shot_size可空，枚举为full_shot、medium_shot、close_up、extreme_close_up、wide_shot、two_shot。source_excerpt只保留真实生成来源，手工新建为空，普通编辑不能写入。资产关联使用独立PUT，可关联无图资产，跨工作台、已删除及嵌套错误返回404，重复ID或错误排列返回422。下一次制作输入仅由私人草稿保存。
 
 资料、关联及媒体变化只推进目标row_version；无变化保存不推进。新建、删除、有效排序只推进所属分集shots_version；排序与删除补位不推进其余镜头row_version。每集在用镜头最多500个。删除镜头解除资产关联并紧缩本集位置；删除分集逻辑删除其在用镜头并解绑，工作台主体和资产保留。镜头媒体槽、文件及历史物理保留，普通读取、历史、采用、当前封面和预览排除已删镜头及分集。行版本冲突409 shot_version_conflict，集合冲突409 collection_version_conflict；重复删除404。归档可读、写入409 workspace_archived；丢弃及嵌套错误404。
 
-阶段性边界：旧script_shots受理、重试、整体剧本结果写入和候选采用返回409 storyboard_source_unavailable，任务创建前即拒绝；原始成功记录与结果预览仍可读，不改投当前工作台。Task13将接通稳定来源后移除此门禁。旧助手create_shot、reorder_shots、delete_shot在执行任何动作前拒绝整个批次；旧项目级读取分镜工具缺少稳定分集范围，通过项目权限检查后同样返回409。目标行版本可校验的update_shot、set_shot_assets和资产删除保留。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
+普通 script_shots 已接通上述稳定来源及原分集采用。旧整体剧本结果写入入口与旧助手 storyboard_candidate 仍返回409 storyboard_source_unavailable。旧助手create_shot、reorder_shots、delete_shot在执行任何动作前拒绝整个批次；旧项目级读取分镜工具缺少稳定分集范围，通过项目权限检查后同样返回409。目标行版本可校验的update_shot、set_shot_assets和资产删除保留。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
 
 已保存分镜生图使用 `/ai/generations/image`：
 
 ```json
 {
   "source": {
-    "scene": "shot_image", "shot_id": "360000000000000003",
+    "scene": "shot_image", "project_id": "1", "workspace_id": "11", "episode_id": "21",
+    "shot_id": "360000000000000003",
     "layout": "single", "context_mode": "saved", "row_version": "2",
     "context_hash": "0000000000000000000000000000000000000000000000000000000000000000"
   },
@@ -306,16 +315,9 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 `GET /test` 返回服务可达；`GET /test/db` 检查数据库；`GET /test/minio` 检查配置的两个bucket。它们不执行生成。部署和测试命令用 `scripts/test.mjs` 与 `backend/scripts/start_generation.ps1`。
 
 
-## 生成参考图与分页分镜
+## 分镜结果预览
 
-- `GET /generation-references/{kind}/{owner_id}`：kind 为 asset 或 shot，返回 `{row_version,items:[{media_id,name,url,width,height}]}`。
-- `POST` 同路径：multipart `file` 上传，`If-Match` 为所属素材/分镜当前 row_version。支持 PNG/JPEG/WebP、20 MiB、4000 万像素，最多 16 张；重复内容去重，不创建候选或自动采用。
-- `DELETE /generation-references/{kind}/{owner_id}/{media_id}`：同样需要 `If-Match`；仅解除关联，保留历史生成所需文件。
-- 参考图变化推进所属行版本，分镜同时推进集合版本及上下文摘要；旧版本返回 409 `reference_version_conflict`。无私人草稿时，保存图会与关联素材的当前图片合并用于生成，不支持参考图的模型明确报错。
-- `GET E/storyboard-results/{generation_id}/shots?offset=0&limit=20`：分页返回 `{generation_id,items,total,total_duration_ms,offset,limit,applied}`，只读取本人、本项目成功分镜任务。每项包含 `{position,title,shot_size,script,duration_ms,asset_ids,assets,source_excerpt,story_beat}`；`assets` 为 `{id,kind,name,available,snapshot_missing}`，名称和类别来自生成时冻结的素材快照，`available` 表示当前仍属于本项目，旧快照缺失时明确标记而不冒充当前名称。`total_duration_ms` 为整批计划时长，与分页无关。`applied` 为 `null` 或 `{mode,shot_ids,applied_at,storyboard_version}`，数据库 ID/版本均为十进制字符串。采用仍是整批操作，不限当前加载的页；预览不执行采用或自动生成。
-- `POST E/shots/{shot_id}/move`：`{storyboard_version,direction}`，direction 为 -1 或 1。服务端交换相邻活动镜头，返回新集合版本，客户端无需加载整集排序 ID。
-
-旧数据库须先执行 [参考图增量迁移](../database/migrations/2026-09-24-generation-references/README.md)。
+- `GET E/storyboard-results/{generation_id}/shots?offset=0&limit=20`：分页返回 `{generation_id,items,total,total_duration_ms,offset,limit,applied}`，只读取本人、本项目成功分镜任务。每项包含 `{position,title,shot_size,script,duration_ms,asset_ids,assets,source_excerpt,story_beat}`；`assets` 为 `{id,kind,name,available,snapshot_missing}`，名称和类别来自生成时冻结的素材快照，`available` 表示当前仍属于本项目，旧快照缺失时明确标记而不冒充当前名称。`total_duration_ms` 为整批计划时长，与分页无关。`applied` 为 `null` 或 `{mode,shot_ids,applied_at,workspace_id,episode_id,before_shots_version,after_shots_version}`；旧历史未记录的4个范围／令牌字段返回 null，不读取或转换旧项目令牌，原始记录不变。新采用命令响应的这4项始终必填。采用仍是整批操作，不限当前加载的页；预览不执行采用或自动生成。
 
 ## 分镜视频生成
 
@@ -327,7 +329,8 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 {
   "config_id": "123",
   "source": {
-    "scene": "shot_video", "shot_id": "456", "row_version": "3",
+    "scene": "shot_video", "project_id": "1", "workspace_id": "11", "episode_id": "21",
+    "shot_id": "456", "row_version": "3",
     "context_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "reference_media_id": "789"
   }
@@ -338,7 +341,13 @@ ID、版本及 hash 必须替换为实际读取值。`reference_media_id` 可省
 
 模型能力返回可选 `video_input:{first_frame,reference_images,duration_seconds,resolutions}`。有图片参考时需要模型支持参考图片；无参考使用文本路径。通用视频仍保留原首尾帧输入，另支持 reference_media_ids（最多 9 张），两种方式不可混用。数组为 NULL 表示尚无该模型的完整本地约束，不等于已验证全部参数；整数秒等协议规则仍由服务端校验。
 
-视频时长统一读取 `shot.duration_ms`，生成参数与提示词使用同一时长。旧共享／私人 `video_settings.duration_ms` 可以保留在历史存储和快照中，新任务忽略该字段。实际生成仍校验模型能力，当前 ModelHub Mini 支持 4–15 秒；超出模型范围的镜头须先调整镜头时长或选择支持的模型。
+镜头 `duration_ms` 是保存的预期时长；私人草稿保存 `video_settings.duration_ms` 时用于本次生成，缺省沿用镜头预期值。参数与提示词冻结同一生成时长，不回写镜头；请求中显式时长若不匹配已保存来源，返回409 generation_settings_changed。后改草稿不使已受理任务失效。采用后实际播放时长始终读取 MediaFile。实际生成仍校验模型能力，当前 ModelHub Mini 支持 4–15 秒。
+
+## 批量生成
+
+`POST /ai/generation-batches/preflight` 与创建批次使用 `scene/config_id/scope/source_ids?`；scope 必含 `project_id/workspace_id`，镜头图片／视频再必填 `episode_id`，单批最多100项。创建再提交预检返回的 `preflight_hash` 和明确接受的 `accepted_ids`，携带 Idempotency-Key。每项冻结稳定身份、已保存的本人草稿、真实依赖和模型版本。
+
+调度前重新核对原工作台、目标及真实依赖；归档、丢弃、删除或主体变化使该项 blocked、批次 paused。后来编辑私人草稿不单独阻断已受理任务。`GET /ai/generation-batches/{batch_id}` 继续以冻结名称、任务和原 ID 返回历史；`POST /{batch_id}/retry-failed` 提交 `{item_ids}`，缺少稳定身份的旧来源返回409 source_mismatch，不能按当前工作台重建。
 
 标准 `source.scene=shot_video` 任务成功归档后自动写入镜头视频槽，替换原视频并保留历史；晚到的旧任务不覆盖更新的结果。成片继续读取当前视频；已有成片草稿仍须显式同步来源。原生音轨必须通过技术检查才能写入。
 

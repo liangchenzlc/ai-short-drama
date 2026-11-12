@@ -126,6 +126,9 @@ def prepare_shot_video_locked(
         "config_id": str(model.id),
         "source": {
             "scene": "shot_video",
+            "project_id": str(project.id),
+            "workspace_id": str(shot.workspace_id),
+            "episode_id": str(shot.episode_id),
             "shot_id": str(shot.id),
             "row_version": str(shot.row_version),
             "context_hash": context,

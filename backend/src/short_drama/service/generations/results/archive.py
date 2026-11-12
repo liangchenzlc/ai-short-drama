@@ -19,7 +19,7 @@ from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import NotFound
 from short_drama.dao.creation.assets.images.image_candidate import AssetImageCandidateDAO
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost, owned_task
-from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset, MediaFile
+from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset, MediaFile
 from short_drama.service.base import utcnow
 from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.storage.models import ObjectLocation
@@ -252,8 +252,14 @@ class GenerationArchive:
             return None
         if source.get("scene") != "asset_image":
             return None
-        asset = session.get(Asset, int(source["asset_id"]), with_for_update=True)
-        if asset is None:
+        from short_drama.core.exceptions import BusinessError
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        try:
+            _project, asset = require_generation_source(session, source)
+        except BusinessError:
             return "source_missing"
         candidates = AssetImageCandidateDAO(session)
         candidate = candidates.get_for_asset(

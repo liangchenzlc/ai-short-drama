@@ -211,7 +211,9 @@ def _condition(table, user_id):
         )
     if name in {"script_shot_records"}:
         return and_(
-            c.created_by == user_id, c.script_id.in_(allowed_ids("project_scripts", user_id))
+            c.created_by == user_id,
+            c.episode_id.in_(allowed_ids("episodes", user_id)),
+            c.shot_id.in_(allowed_ids("shot_scripts", user_id)),
         )
     if name == "asset_image_candidates":
         return and_(c.created_by == user_id, c.asset_id.in_(allowed_ids("assets", user_id)))

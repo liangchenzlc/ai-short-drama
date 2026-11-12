@@ -122,7 +122,10 @@ class StoryboardResultAdoption(ReadModel):
     mode: Literal["append", "replace"]
     shot_ids: list[Identifier] = Field(default_factory=list)
     applied_at: datetime | None = None
-    storyboard_version: Identifier | None = None
+    workspace_id: Identifier | None = None
+    episode_id: Identifier | None = None
+    before_shots_version: Identifier | None = None
+    after_shots_version: Identifier | None = None
 
 
 class StoryboardResultPage(ReadModel):

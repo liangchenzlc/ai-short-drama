@@ -106,11 +106,11 @@ usage 按当前名称对同工作台未删除分集正文做大小写、重音�
 
 ## 选区改写
 
-POST /ai/generations/text 携带 Idempotency-Key，首次 202，同键同请求重放 200。source.scene 为 script_rewrite，必填 project_id、content_version、script_id、start、end、selected_text，instructions 必须非空。模型配置与参数沿用文本生成约定。
+POST /ai/generations/text 携带 Idempotency-Key，首次 202，同键同请求重放 200。source.scene 为 script_rewrite，必填 project_id、workspace_id、episode_id、row_version、start、end、selected_text，instructions 必须非空。来源只能是已保存的原分集正文；不接受旧 script_id、content_version 或客户端整篇正文。模型配置与参数沿用文本生成约定。
 
 偏移是 Unicode 码点半开区间，浏览器必须将 UTF-16 偏移转换，禁止截断 surrogate pair。服务端验证所选区间逐字相等，只冻结选文与前后各最多 2000 码点；模型只返回替换文本，服务端拼接前后文。新请求不读取隐藏小说／大纲。
 
-活动改写锁定整篇剧本，刷新 writing 可恢复任务投影，离页不取消任务。任务先持久化原始输出，再将正文、发布状态、并发版本、业务回执和任务成功同事务提交。空输出、截断、超限、取消、版本／目标变化均不覆盖正文。受理不明只核对或重放原体原键；恢复保存复用原输出，不重新调用模型。
+受理冻结原工作台、分集、source_row_version 和正文指纹，离页不取消任务。任务先持久化原始输出，再在项目短事务内校验原目标并保存改写、修订及回执。成功回执包含 workspace_id、episode_id、before_row_version、after_row_version 和 status:applied；归档、丢弃、删除或正文变化时，原始成功输出保留，status:skipped，不覆盖后来保存的正文。空输出、截断、超限和取消也不覆盖正文。受理不明只核对或重放原体原键；恢复保存复用原输出，不重新调用模型。
 
 | 错误码 | 处理 |
 | --- | --- |
@@ -121,4 +121,4 @@ POST /ai/generations/text 携带 Idempotency-Key，首次 202，同键同请求�
 | writing_result_too_large | 422，结果超过正文上限 |
 | writing_retry_requires_source | 409，需捕获当前来源后创建新请求 |
 
-分集源码入口：api/v1/creation/writing/episodes、service/creation/writing/episodes、dao/creation/writing/episodes。旧项目正文写入和生成内部链仍由现存 script 模块维护，后续消费者迁移完成后删除，不与 episodes 双写。
+分集源码入口：api/v1/creation/writing/episodes、service/creation/writing/episodes、dao/creation/writing/episodes。普通生成已使用稳定 Episode；旧项目正文写入链仍供待退役消费者使用，后续统一删除，不与 episodes 双写。
