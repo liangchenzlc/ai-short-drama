@@ -15,4 +15,10 @@ export type StoryboardShotActionsProps = {
   triggerRef: RefObject<HTMLButtonElement | null>;
   onOpenChange: (open: boolean) => void;
   onAction: (action: 'up' | 'down') => void;
+  mediaLabel: string;
+  hasMedia: boolean;
+  mediaDisabled: boolean;
+  onUpload: () => void;
+  onWithdraw: () => void;
+  onAssets: () => void;
 };

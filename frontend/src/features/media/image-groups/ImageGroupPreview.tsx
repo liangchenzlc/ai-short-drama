@@ -81,7 +81,8 @@ export function ImageGroupPreview({
     await perform(item, async () => {
       if (!(await onBeforeChange())) return;
       const latest = await imageGroups.detail(group.id);
-      await imageGroups.primary({ ...group, target_version: latest.target_version }, item);
+      const latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      await imageGroups.primary(latest, latestItem);
       if (alive.current) {
         setMessage({
           type: 'success',
@@ -111,9 +112,18 @@ export function ImageGroupPreview({
   async function restore(item: ImageGroupItem, media: ImageMedia) {
     await perform(item, async () => {
       if (!(await onBeforeChange())) return;
+      if (!group) return;
+      let latest = await imageGroups.detail(group.id);
+      let latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      if (!latest.is_current) {
+        await imageGroups.primary(latest, latestItem);
+        changed();
+        latest = await imageGroups.detail(group.id);
+        latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      }
       const body = {
-        item_id: item.id,
-        expected_item_version: item.item_version,
+        item_id: latestItem.id,
+        expected_item_version: latestItem.item_version,
         operation_type: 'replace' as const,
         parameters: {},
         restore_media_id: media.media_id,
@@ -271,9 +281,9 @@ export function ImageGroupPreview({
         {showCurrent && currentImage ? (
           <article className="image-subject is-primary" aria-label="当前主图">
             <div className="image-subject-label"><span className="image-primary-badge"><Check size={12} />主图</span></div>
-            <img src={currentImage.url} alt="当前主图" />
+            <img src={currentImage.url ?? undefined} alt="当前主图" />
             <button type="button" className="image-subject-open" aria-label="放大当前主图"
-              onClick={() => setPreview({ src: currentImage.url, alt: '当前主图' })} />
+              onClick={() => setPreview({ src: currentImage.url!, alt: '当前主图' })} />
           </article>
         ) : group
           ? displayedItems?.map((item) => (
@@ -414,7 +424,7 @@ export function ImageGroupPreview({
             {separatePrimary && currentImage && (
               <button type="button" aria-label="查看当前主图" className={showCurrent ? 'isSelected' : undefined}
                 onClick={() => setSelectedItemId('current')}>
-                <img src={currentImage.url} alt="" /><i>主图</i>
+                <img src={currentImage.url ?? undefined} alt="" /><i>主图</i>
               </button>
             )}
           </div>
@@ -505,11 +515,9 @@ export function ImageGroupPreview({
                 <span>
                   {media.width} × {media.height}
                 </span>
-                {!historical && (
-                  <Button disabled={disabled || !!busyItem} onClick={() => void restore(history, media)}>
-                    恢复到此位置
-                  </Button>
-                )}
+                <Button disabled={disabled || !!busyItem} onClick={() => void restore(history, media)}>
+                  恢复到此位置
+                </Button>
               </article>
             ))}
           </div>

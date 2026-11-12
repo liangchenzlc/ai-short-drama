@@ -3,7 +3,7 @@ import type { ImageGenerationRequest } from '@host/types/generations/api';
 
 export interface AssetImageOptions {
   configId?: string;
-  scope?: AssetScope;
+  scope: AssetScope;
   supplement: string;
   count: number;
   aspect?: ImageGenerationRequest['parameters']['aspect'];

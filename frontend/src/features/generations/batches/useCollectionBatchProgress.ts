@@ -2,7 +2,7 @@ import { generationBatches } from '@host/api/generations/batches/requests';
 import { imageGroups } from '@host/api/media/image-groups';
 import { batchSubmissionChanged, readProjectBatchSubmissions } from '@host/features/generations/batches/batchSubmission';
 import type { SavedBatchSubmission } from '@host/features/generations/batches/batchSubmission';
-import type { BatchDetail, BatchScene } from '@host/types/generations/batches/requests';
+import type { BatchDetail, BatchScene, BatchScope } from '@host/types/generations/batches/requests';
 import { useEffect, useRef, useState } from 'react';
 
 type CollectionStatuses = Record<BatchScene, Record<string, string>>;
@@ -77,9 +77,10 @@ function collectionStatuses(
 }
 
 export function useCollectionBatchProgress(
-  projectId: string | undefined, account: string, scene: ImageScene, visibleIds: string[],
+  scope: BatchScope, account: string, scene: ImageScene, visibleIds: string[],
 ) {
-  const [result, setResult] = useState(() => ({ projectId, account, projection: emptyProjection() }));
+  const scopeKey = `${scope.project_id}:${scope.workspace_id}:${scope.episode_id ?? 'assets'}`;
+  const [result, setResult] = useState(() => ({ scopeKey, account, projection: emptyProjection() }));
   useEffect(() => {
     const controller = new AbortController();
     const cache = new Map<string, BatchDetail>();
@@ -94,7 +95,7 @@ export function useCollectionBatchProgress(
         dirty = false;
         const reloadAll = force;
         force = false;
-        const submissions = readProjectBatchSubmissions(projectId);
+        const submissions = readProjectBatchSubmissions(scope);
         const ids = [...new Set(submissions.flatMap(({ submission }) => [
           ...submission.parts.flatMap((part) => part.id ? [part.id] : []), ...submission.retryIds,
         ]))];
@@ -114,8 +115,8 @@ export function useCollectionBatchProgress(
         if (dirty) continue;
 
         const next = collectionStatuses(submissions, cache, unavailable);
-        setResult((previous) => previous.projectId === projectId && previous.account === account && JSON.stringify(previous.projection) === JSON.stringify(next)
-          ? previous : { projectId, account, projection: next });
+        setResult((previous) => previous.scopeKey === scopeKey && previous.account === account && JSON.stringify(previous.projection) === JSON.stringify(next)
+          ? previous : { scopeKey, account, projection: next });
         if (unavailable.size || [...cache.values()].some(needsPolling)) timer = setTimeout(() => void refresh(), 4000);
       } while (dirty && !controller.signal.aborted);
       running = false;
@@ -136,14 +137,14 @@ export function useCollectionBatchProgress(
       window.removeEventListener(batchSubmissionChanged, changed);
       window.removeEventListener('focus', changed);
     };
-  }, [projectId, account]);
-  const projection = result.projectId === projectId && result.account === account ? result.projection : emptyProjection();
-  const { candidates, onCandidateState } = useVisibleBatchCandidates(projectId, account, scene, projection.groups[scene], visibleIds);
+  }, [scopeKey, account]);
+  const projection = result.scopeKey === scopeKey && result.account === account ? result.projection : emptyProjection();
+  const { candidates, onCandidateState } = useVisibleBatchCandidates(scopeKey, account, scene, projection.groups[scene], visibleIds);
   return { statuses: projection.statuses, candidates, onCandidateState };
 }
 
 function useVisibleBatchCandidates(
-  projectId: string | undefined, account: string, scene: ImageScene, groups: Record<string, string>, visibleIds: string[],
+  scopeKey: string, account: string, scene: ImageScene, groups: Record<string, string>, visibleIds: string[],
 ) {
   const cache = useRef(new Map<string, CandidateImage | null>());
   const schedule = useRef<() => void>(() => {});
@@ -203,7 +204,7 @@ function useVisibleBatchCandidates(
       reportImage.current = () => {};
       cache.current.clear();
     };
-  }, [projectId, account, scene]);
+  }, [scopeKey, account, scene]);
   useEffect(() => { schedule.current(); }, [visibleKey, groupsKey]);
 
   const candidates: Record<string, CandidateImage> = {};

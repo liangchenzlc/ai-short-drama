@@ -56,7 +56,7 @@ export function ProjectAssetWorkspace({
   const actor = auth.user?.id ?? (auth.enabled ? 'signed-out' : 'anonymous');
   return (
     <ScopedProjectAssets
-      key={`${actor}:${scope.projectId}`}
+      key={`${actor}:${scope.projectId}:${scope.workspaceId}`}
       {...{
         scope,
         title,
@@ -92,7 +92,7 @@ function ScopedProjectAssets({
   const [query, setQuery] = useState('');
   const [collectionMode, setCollectionMode] = useState<ResourceView>('single');
   const [visibleCollectionIds, setVisibleCollectionIds] = useState<string[]>([]);
-  const { statuses: batchProgress, candidates: batchCandidates, onCandidateState } = useCollectionBatchProgress(scope.projectId, actor, 'asset_image', visibleCollectionIds);
+  const { statuses: batchProgress, candidates: batchCandidates, onCandidateState } = useCollectionBatchProgress({ library: 'project', project_id: scope.projectId, workspace_id: scope.workspaceId }, actor, 'asset_image', visibleCollectionIds);
   const [collectionAssets, setCollectionAssets] = useState<LibraryAssetRead[]>([]);
   const [collectionError, setCollectionError] = useState('');
   const [offset, setOffset] = useState(0);
@@ -128,9 +128,9 @@ function ScopedProjectAssets({
     }
     void loadCollection();
     return () => controller.abort();
-  }, [scope.kind, scope.projectId, query, collectionRevision]);
-  const recoveryKey = localAssetDraftKey(actor, scope.projectId);
-  const localResource = `asset-new:${scope.projectId}`;
+  }, [scope.kind, scope.projectId, scope.workspaceId, query, collectionRevision]);
+  const recoveryKey = localAssetDraftKey(actor, scope.projectId, scope.workspaceId);
+  const localResource = `asset-new:${scope.projectId}:${scope.workspaceId}`;
   const localSession = useMemo(
     () =>
       retainStandardSession(
@@ -143,11 +143,11 @@ function ScopedProjectAssets({
               create: (body, key) => projectAssetsApi.create(scope, body, key),
               preserveCreated: (saved, current) => {
                 if (current.generation)
-                  saveRecovery(creationScope(`generation-draft:${scope.projectId}:${saved.id}:asset_image`, actor), {
+                  saveRecovery(creationScope(`generation-draft:${scope.projectId}:${scope.workspaceId}:${saved.id}:asset_image`, actor), {
                     row_version: null,
                     value: current.generation,
                   });
-                const storage = assetRecoveryStorage(assetRecoveryKey(actor, scope.projectId, saved.id));
+                const storage = assetRecoveryStorage(assetRecoveryKey(actor, scope.projectId, scope.workspaceId, saved.id));
                 if (
                   JSON.stringify(assetFields(saved)) !==
                   JSON.stringify(
@@ -164,15 +164,16 @@ function ScopedProjectAssets({
                       kind: current.kind ?? saved.kind,
                     }),
                   });
-                  const resource = `asset:${saved.id}`;
+                  const resource = `asset:${scope.projectId}:${scope.workspaceId}:${saved.id}`;
                   retainStandardSession(
                     actor,
                     resource,
                     () =>
-                      new AssetEditingSession(saved, projectAssetsApi.update, storage, 1000, projectAssetsApi.detail),
+                      new AssetEditingSession(saved, (id, body) => projectAssetsApi.update(scope, id, body), storage, 1000, (id) => projectAssetsApi.detail(scope, id)),
                     {
                       label: `素材 · ${current.name}`,
                       projectId: scope.projectId,
+                      workspaceId: scope.workspaceId,
                     },
                   );
                   releaseStandardSession(actor, resource);
@@ -181,9 +182,9 @@ function ScopedProjectAssets({
             },
             readOnly,
           ),
-        { label: '新素材', projectId: scope.projectId },
+        { label: '新素材', projectId: scope.projectId, workspaceId: scope.workspaceId },
       ),
-    [actor, localResource, recoveryKey, readOnly, scope.projectId],
+    [actor, localResource, recoveryKey, readOnly, scope.projectId, scope.workspaceId],
   );
   const localState = useSyncExternalStore(localSession.subscribe, localSession.getSnapshot);
   const { drafts, recoveryError } = localState;
@@ -240,7 +241,7 @@ function ScopedProjectAssets({
       hasMemoryOnlyChanges: () =>
         localSession.hasMemoryOnlyChanges() || !!editorBarrier.current?.hasMemoryOnlyChanges?.(),
       flush: async () => {
-        void editorBarrier.current?.flush();
+        if (editorBarrier.current?.hasUnsettled() && !(await editorBarrier.current.flush())) return false;
         return localSession.flush();
       },
     });
@@ -258,7 +259,7 @@ function ScopedProjectAssets({
   const known = items.filter((item) => !removedIds.current.has(item.id)).map((item) => overrides[item.id] ?? item);
   const visibleDrafts = drafts.filter(
     (item) =>
-      (!query.trim() || `${item.name}${item.description}`.includes(query.trim())),
+      (!query.trim() || item.name.includes(query.trim())),
   );
 
   const receiveArtwork = useCallback(
@@ -282,7 +283,7 @@ function ScopedProjectAssets({
     if (switching.current || removing.current || id === selection.current) return;
     switching.current = true;
     try {
-      if (editorBarrier.current?.hasUnsettled()) void editorBarrier.current.flush();
+      if (editorBarrier.current?.hasUnsettled() && !(await editorBarrier.current.flush())) return;
       requests.current.detail?.abort();
       selection.current = id;
       setSelectedId(id);
@@ -314,9 +315,9 @@ function ScopedProjectAssets({
     setDetailLoading(true);
     setDetailError('');
     try {
-      const remote = await projectAssetsApi.detail(id, controller.signal);
+      const remote = await projectAssetsApi.detail(scope, id, controller.signal);
       if (controller.signal.aborted || selection.current !== id || !alive.current) return;
-      const asset = { link_id: null, position: null, ...seed, ...remote };
+      const asset = { ...seed, ...remote };
       setDetail(asset);
       receiveArtwork(asset);
     } catch (cause) {
@@ -366,7 +367,7 @@ function ScopedProjectAssets({
   async function addDraft() {
     if (readOnly || recoveryError || switching.current || removing.current) return;
     setCollectionMode('single');
-    if (editorBarrier.current?.hasUnsettled()) void editorBarrier.current.flush();
+    if (editorBarrier.current?.hasUnsettled() && !(await editorBarrier.current.flush())) return;
     const draft = blankAssetDraft('all');
     keepDrafts([...draftsRef.current, draft]);
     setQuery('');
@@ -407,7 +408,7 @@ function ScopedProjectAssets({
     try {
       if (
         !(await confirmAction(
-          `删除素材“${asset.name}”？素材将从当前项目中移除，无法恢复；已被分镜引用的素材需先解除关联。`,
+          `删除素材“${asset.name}”？素材将从当前工作台移除，无法恢复；镜头关联会自动解除，镜头图视频会保留。`,
           {
             title: '删除素材',
             confirmText: '删除素材',
@@ -431,7 +432,7 @@ function ScopedProjectAssets({
         return;
       }
       const generationSave = getStandardSaveSnapshot().find(
-        (entry) => entry.key === `generation-draft:${scope.projectId}:${asset.id}:asset_image`,
+        (entry) => entry.key === `generation-draft:${scope.projectId}:${scope.workspaceId}:${asset.id}:asset_image`,
       );
       if (generationSave && !['saved', 'idle'].includes(generationSave.status) && !(await generationSave.flush?.())) {
         setNotice({
@@ -444,19 +445,18 @@ function ScopedProjectAssets({
       const current = overrides[asset.id] ?? asset;
       session = retainStandardSession(
         actor,
-        `asset:${asset.id}`,
+        `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`,
         () =>
           new AssetEditingSession(
             current,
-            projectAssetsApi.update,
+            (id, body) => projectAssetsApi.update(scope, id, body),
             assetRecoveryStorage(
-              assetRecoveryKey(actor, scope.projectId, asset.id),
-              `short-drama:asset-editor:v1:${actor}:${scope.projectId}:${asset.id}`,
+              assetRecoveryKey(actor, scope.projectId, scope.workspaceId, asset.id),
             ),
             1000,
-            projectAssetsApi.detail,
+            (id) => projectAssetsApi.detail(scope, id),
           ),
-        { label: `素材 · ${current.name}`, projectId: scope.projectId },
+        { label: `素材 · ${current.name}`, projectId: scope.projectId, workspaceId: scope.workspaceId },
       );
       const saved = await session.flush();
       if (!saved) {
@@ -489,7 +489,7 @@ function ScopedProjectAssets({
           message: `删除素材失败：${errorMessage(cause)}。素材与当前输入已保留。`,
         });
     } finally {
-      if (session) releaseStandardSession(actor, `asset:${asset.id}`);
+      if (session) releaseStandardSession(actor, `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`);
       removing.current = null;
       if (alive.current) setRemovingId(null);
     }
@@ -746,7 +746,7 @@ function ScopedProjectAssets({
               id: item.id,
               label: item.name,
               selectionLabel: `选择资产：${item.name}`,
-              description: item.description,
+              description: item.subject?.summary ?? '',
               image: showCandidate ? candidate.url : item.image?.url ?? null,
               imageCandidate: showCandidate,
               status: `主图：${item.media_id ? '已设置' : '未设置'}${batchProgress.asset_image[item.id] ? ` · ${batchProgress.asset_image[item.id]}` : ''}`,

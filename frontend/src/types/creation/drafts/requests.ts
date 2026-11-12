@@ -10,6 +10,7 @@ export interface CreationDraftValue {
     aspect?: string | null;
     resolution?: string | null;
     count: number;
+    layout?: 'single' | 'four' | 'five' | 'nine';
   } | null;
   video_settings: {
     aspect?: string | null;
@@ -23,11 +24,15 @@ export interface CreationDraftValue {
 export interface UserCreationDraft extends CreationDraftValue {
   id: string;
   project_id: string;
+  workspace_id: string;
+  user_id: string;
   object_id: string;
   purpose: CreationPurpose;
   row_version: string;
   draft_version: string;
   source_version: string | null;
+  created_at: string | null;
+  updated_at: string | null;
   reference_images?: {
     media_id: string;
     url: string | null;

@@ -162,6 +162,8 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 普通创作来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
 
+`GET /ai/generations` 可按 `project_id/workspace_id/episode_id` 的真实冻结来源筛选，三个参数均为可选 Identifier；过滤后再分页并计算 total。`source_scene=script_shots|script_rewrite` 的 `source_id` 指稳定 Episode ID，资产／镜头来源仍指各自实体 ID。旧 `episode_number` 查询已退役。无筛选读取保留原始历史，缺少稳定范围的旧记录不猜测归属，不在前端拉取项目分页后再次筛集。
+
 `script_rewrite` 只改写已保存分集正文的精确选区。成功保存原分集并建立正文修订，详情 `result.business` 返回 `kind/schema_version/workspace_id/episode_id/before_row_version/after_row_version/status`。迟到结果遇到正文或来源变化时保留原始输出，回执为 `status:skipped`，不覆盖新正文。这类请求不提供旧快照 retry；请求示例与错误码见[写作契约](writing-workspace.md)。
 
 受理回执查询不提交任务、不更新模型或草稿，也不读取他人同键任务。查询的 null 只表示本次未找到可访问任务；未知请求继续保留原请求和原键，显式重试仍复用它们，不能自动换键付费提交。

@@ -2,8 +2,8 @@ import type { AgentSubject } from '@host/types/assistant/references/agent-scope'
 import type { RefObject } from 'react';
 export interface StoryboardCollectionOptions {
   projectId: string;
-  episodeNumber: number;
-  onResolveEpisode: (episode: number) => Promise<void>;
+  workspaceId: string;
+  episodeId: string;
   account: string;
   refreshToken: number;
   subject: AgentSubject | null;

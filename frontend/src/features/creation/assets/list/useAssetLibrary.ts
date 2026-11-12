@@ -37,6 +37,6 @@ export function useAssetLibrary(scope: AssetScope, kind: AssetKind | 'all', quer
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [scope.kind, scope.projectId, kind, query, offset, revision]);
+  }, [scope.kind, scope.projectId, scope.workspaceId, kind, query, offset, revision]);
   return { items, total, loading, error, refresh };
 }

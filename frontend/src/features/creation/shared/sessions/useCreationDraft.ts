@@ -48,6 +48,7 @@ function isRecovery(value: unknown): value is DraftRecovery {
 }
 export function useCreationDraft({
   projectId,
+  workspaceId,
   objectId,
   purpose,
   initialValue,
@@ -55,6 +56,7 @@ export function useCreationDraft({
   registerBarrier,
 }: {
   projectId: string;
+  workspaceId: string;
   objectId: string;
   purpose: CreationPurpose;
   sourceVersion?: string;
@@ -64,7 +66,7 @@ export function useCreationDraft({
 }) {
   const { user, enabled } = useAuth();
   const actor = user?.id ?? (enabled ? 'signed-out' : 'anonymous');
-  const resourceKey = `generation-draft:${projectId}:${objectId}:${purpose}`;
+  const resourceKey = `generation-draft:${projectId}:${workspaceId}:${objectId}:${purpose}`;
   const seed = useRef(initialValue);
   seed.current = initialValue;
   const session = useMemo(() => {
@@ -74,7 +76,7 @@ export function useCreationDraft({
       resourceKey,
       () =>
         new CreationDraftSession(
-          creationDraftsApi(projectId, objectId, purpose),
+          creationDraftsApi(projectId, workspaceId, objectId, purpose),
           {
             read: () => readRecovery(scope, isRecovery),
             save: (value) => saveRecovery(scope, value),
@@ -87,9 +89,9 @@ export function useCreationDraft({
           },
           { ...initial, ...seed.current },
         ),
-      { label: '生成设置', projectId },
+      { label: '生成设置', projectId, workspaceId },
     );
-  }, [projectId, objectId, purpose, actor, resourceKey]);
+  }, [projectId, workspaceId, objectId, purpose, actor, resourceKey]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   useEffect(() => {
     void session.load();
@@ -105,22 +107,22 @@ export function useCreationDraft({
     return () => registerBarrier(null);
   }, [session, registerBarrier]);
   useEffect(() => {
-    const key = `${projectId}:${objectId}:${purpose}`;
+    const key = `${projectId}:${workspaceId}:${objectId}:${purpose}`;
     window.dispatchEvent(
       new CustomEvent('creation-save-state', {
         detail: { key, status: state.status, message: state.message },
       }),
     );
-  }, [projectId, objectId, purpose, state.status, state.message]);
+  }, [projectId, workspaceId, objectId, purpose, state.status, state.message]);
   useEffect(
     () => () => {
       window.dispatchEvent(
         new CustomEvent('creation-save-state', {
-          detail: { key: `${projectId}:${objectId}:${purpose}`, status: null },
+          detail: { key: `${projectId}:${workspaceId}:${objectId}:${purpose}`, status: null },
         }),
       );
     },
-    [projectId, objectId, purpose],
+    [projectId, workspaceId, objectId, purpose],
   );
   return {
     ...state,

@@ -12,6 +12,7 @@ def source_conditions(record, filters, *, scoped=False):
         "shot_image",
         "shot_video",
         "script_shots",
+        "script_rewrite",
         "script_assets",
         "asset_image",
         "character_voice_design",
@@ -24,16 +25,12 @@ def source_conditions(record, filters, *, scoped=False):
     conditions = []
     if scene:
         conditions.append(record.request_data["source"]["scene"].as_string() == scene)
-    if filters.get("episode_number") is not None:
-        conditions.append(
-            func.coalesce(record.request_data["source"]["episode_number"].as_integer(), 1)
-            == filters["episode_number"]
-        )
     if identifier:
         field = {
             "shot_image": "shot_id",
             "shot_video": "shot_id",
-            "script_shots": "script_id",
+            "script_shots": "episode_id",
+            "script_rewrite": "episode_id",
             "script_assets": "script_id",
             "asset_image": "asset_id",
             "character_voice_design": "asset_id",
@@ -41,7 +38,7 @@ def source_conditions(record, filters, *, scoped=False):
             "dialogue_extract": "shot_id",
         }[scene]
         conditions.append(record.request_data["source"][field].as_string() == str(identifier))
-    for field in ("project_id", "project_id"):
+    for field in ("project_id", "workspace_id", "episode_id"):
         if scoped and field == "project_id":
             continue
         if filters.get(field) is not None:

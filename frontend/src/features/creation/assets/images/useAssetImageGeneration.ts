@@ -41,7 +41,7 @@ export function useAssetImageGeneration(
   onSavePrivateDraft?: () => Promise<UserCreationDraft | null>,
 ) {
   const auth = useAuth();
-  const recoveryScope = creationScope(`asset-generation-submission:${asset.id}`);
+  const recoveryScope = creationScope(`asset-generation-submission:${asset.project_id}:${asset.workspace_id}:${asset.id}`);
   const [tasks, setTasks] = useState<GenerationSummary[]>([]);
   const [details, setDetails] = useState<Record<string, GenerationDetail>>({});
   const [historyTotal, setHistoryTotal] = useState(0);
@@ -297,7 +297,7 @@ export function useAssetImageGeneration(
           ? {
               ...options,
               configId: privateDraft.model_config_id ?? undefined,
-              supplement: asset.prompt,
+              supplement: '',
               count: privateDraft.image_settings?.count ?? 1,
               aspect: privateDraft.image_settings?.aspect ?? undefined,
               resolution: privateDraft.image_settings?.resolution ?? undefined,

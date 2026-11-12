@@ -2,6 +2,8 @@ import { nativeVoiceApi } from '@host/api/creation/sound/voices';
 import { errorMessage } from '@host/api/http';
 import { AssistantScriptProposal } from '@host/features/assistant/operations/AssistantScriptProposal';
 import { Dialog } from '@host/shared/ui/Dialog';
+import { creationSourcePath } from '@host/shared/navigation/paths';
+import { isServerId } from '@host/features/shared/async/request-receipt';
 import type { AssistantOperation } from '@host/types/assistant/api';
 import type { VoiceCandidate } from '@host/types/creation/sound/voices';
 import { Button, Skeleton } from 'antd';
@@ -40,17 +42,22 @@ export const resultLabel = (ref: Record<string, unknown>) =>
 export function resultHref(ref: Record<string, unknown>) {
   if (ref.status === 'deleted' || ref.status === 'source_unavailable') return null;
   if (typeof ref.project_id !== 'string' || !/^\d+$/.test(ref.project_id)) return null;
-  if (ref.kind === 'sound_line' && typeof ref.id === 'string')
-    return `/projects/${encodeURIComponent(ref.project_id)}/assembly?source_line=${encodeURIComponent(ref.id)}`;
-  if ((ref.kind === 'asset' || ref.kind === 'shot') && typeof ref.id === 'string') {
-    const query = new URLSearchParams({ [ref.kind]: ref.id });
-    if (typeof ref.image_group_id === 'string') query.set('source_image_group', ref.image_group_id);
-    if (typeof ref.image_slot_id === 'string') query.set('source_image_slot', ref.image_slot_id);
-    if (ref.kind === 'shot' && ref.media_kind === 'video') query.set('source_media', 'video');
-    return `/projects/${encodeURIComponent(ref.project_id)}/${ref.kind === 'asset' ? 'assets' : 'storyboard'}?${query}`;
-  }
   if (ref.kind === 'canvas_node' && typeof ref.canvas_id === 'string' && typeof ref.id === 'string')
     return `/canvas-app/canvas/${encodeURIComponent(ref.canvas_id)}?node=${encodeURIComponent(ref.id)}`;
+  if (typeof ref.workspace_id !== 'string' || !isServerId(ref.workspace_id)) return null;
+  if (ref.kind === 'sound_line' && typeof ref.id === 'string')
+    return creationSourcePath(ref.project_id, ref.workspace_id, 'assembly', { source_line: ref.id });
+  if ((ref.kind === 'asset' || ref.kind === 'shot') && typeof ref.id === 'string') {
+    const selection: Record<string, string> = { [ref.kind]: ref.id };
+    if (ref.kind === 'shot') {
+      if (typeof ref.episode_id !== 'string' || !isServerId(ref.episode_id)) return null;
+      selection.episode = ref.episode_id;
+    }
+    if (typeof ref.image_group_id === 'string') selection.source_image_group = ref.image_group_id;
+    if (typeof ref.image_slot_id === 'string') selection.source_image_slot = ref.image_slot_id;
+    if (ref.kind === 'shot' && ref.media_kind === 'video') selection.source_media = 'video';
+    return creationSourcePath(ref.project_id, ref.workspace_id, ref.kind === 'asset' ? 'assets' : 'storyboard', selection);
+  }
   return null;
 }
 
@@ -64,8 +71,13 @@ function VoicePreview({ result, onClose }: { result: Record<string, unknown>; on
     setLoading(true);
     setError('');
     setSample(null);
+    if (typeof result.project_id !== 'string' || typeof result.workspace_id !== 'string' || typeof result.id !== 'string') {
+      setError('原任务缺少工作台归属，无法读取这段样音。请核对原任务。');
+      setLoading(false);
+      return;
+    }
     void nativeVoiceApi
-      .voices(String(result.project_id), String(result.id), controller.signal)
+      .voices(result.project_id, result.workspace_id, result.id, controller.signal)
       .then((state) => {
         if (controller.signal.aborted) return;
         const saved = state.candidates.find(

@@ -10,8 +10,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 /** 列表、离页详情与本机草稿共享版本下限，旧响应不得重新带回已删除镜头。 */
 export function useStoryboardCollection({
   projectId,
-  episodeNumber,
-  onResolveEpisode,
+  workspaceId,
+  episodeId,
   account,
   refreshToken,
   subject,
@@ -20,17 +20,18 @@ export function useStoryboardCollection({
   context: { epoch: contextEpoch, isCurrent: isCurrentContext },
   setMessage,
 }: StoryboardCollectionOptions) {
-  const api = storyboardApi(projectId, episodeNumber);
-  const contextKey = `${projectId}:${episodeNumber}`;
+  const api = storyboardApi(projectId, workspaceId, episodeId);
+  const contextKey = `${projectId}:${workspaceId}:${episodeId}`;
   const editingKey = `storyboard-edits:${contextKey}`;
 
   const editing = useMemo(
     () =>
-      retainStandardSession(account, editingKey, () => new StoryboardEditingSession(projectId, account), {
+      retainStandardSession(account, editingKey, () => new StoryboardEditingSession(projectId, workspaceId, episodeId, account), {
         label: '分镜',
         projectId,
+        workspaceId,
       }),
-    [account, editingKey, projectId],
+    [account, editingKey, projectId, workspaceId, episodeId],
   );
 
   const editingSnapshot = useSyncExternalStore(editing.subscribe, editing.getSnapshot);
@@ -104,22 +105,22 @@ export function useStoryboardCollection({
   function setShot(shot: ShotRead, storyboardVersion?: string) {
     if (removedShotIds.current.has(shot.id)) return;
     if (storyboardVersion && BigInt(storyboardVersion) < BigInt(storyboardVersionFloor.current)) return;
-    editing.accept(shot, storyboardVersion);
+    editing.accept(shot);
     const current = pageRef.current;
     const version =
-      storyboardVersion && (!current || BigInt(storyboardVersion) > BigInt(current.storyboard_version))
+      storyboardVersion && (!current || BigInt(storyboardVersion) > BigInt(current.shots_version))
         ? storyboardVersion
-        : current?.storyboard_version;
+        : current?.shots_version;
     if (current?.items.some((item) => item.id === shot.id)) {
       setPage({
         ...current,
-        storyboard_version: version ?? current.storyboard_version,
+        shots_version: version ?? current.shots_version,
         items: current.items.map((item) => (item.id === shot.id ? shot : item)),
       });
     } else {
       extraShots.current.set(shot.id, shot);
       setDetailRevision((revision) => revision + 1);
-      if (current && version) setPage({ ...current, storyboard_version: version });
+      if (current && version) setPage({ ...current, shots_version: version });
     }
   }
 
@@ -128,7 +129,7 @@ export function useStoryboardCollection({
     const listPending = !pageRef.current;
     for (const id of editing.ids()) {
       const resource = editing.get(id);
-      if (resource) setShot(resource.shot, resource.storyboard_version);
+      if (resource) setShot(resource.shot);
     }
     if (listPending) setStoryboardRevision((revision) => revision + 1);
     window.dispatchEvent(new Event('creation-workflow-updated'));
@@ -146,8 +147,8 @@ export function useStoryboardCollection({
   }
 
   function mergeLoadedPage(remote: StoryboardPage) {
-    if (BigInt(remote.storyboard_version) < BigInt(storyboardVersionFloor.current)) return pageRef.current;
-    if (pageRef.current && BigInt(remote.storyboard_version) < BigInt(pageRef.current.storyboard_version))
+    if (BigInt(remote.shots_version) < BigInt(storyboardVersionFloor.current)) return pageRef.current;
+    if (pageRef.current && BigInt(remote.shots_version) < BigInt(pageRef.current.shots_version))
       return pageRef.current;
     const unsettled = unsettledIds();
     const items = remote.items
@@ -159,13 +160,13 @@ export function useStoryboardCollection({
           ? extra
           : unsettled.has(item.id)
             ? item
-            : restoreShotDraft(item, remote.storyboard_version);
+            : restoreShotDraft(item, remote.shots_version);
       });
     return mergeStoryboardReload({ ...remote, items }, pageRef.current, unsettled);
   }
 
-  function restoreShotDraft(remote: ShotRead, storyboardVersion = pageRef.current?.storyboard_version): ShotRead {
-    return editing.restore(remote, storyboardVersion);
+  function restoreShotDraft(remote: ShotRead, _shotsVersion?: string): ShotRead {
+    return editing.restore(remote);
   }
 
   function unavailableShot(id: string, archived?: ShotRead) {
@@ -192,6 +193,8 @@ export function useStoryboardCollection({
           JSON.stringify(
             {
               project_id: projectId,
+              workspace_id: workspaceId,
+              episode_id: episodeId,
               id: shot.id,
               row_version: shot.row_version,
               ...shotDraftValue(shot),
@@ -246,7 +249,7 @@ export function useStoryboardCollection({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [projectId, storyboardRevision, refreshToken]);
+  }, [contextKey, storyboardRevision, refreshToken]);
 
   async function loadMoreShots() {
     const current = pageRef.current;
@@ -259,7 +262,7 @@ export function useStoryboardCollection({
       const next = await api.shots(undefined, false, current.items.length);
       if (!isCurrentContext(epoch)) return;
       const latest = pageRef.current!;
-      if (next.storyboard_version !== latest.storyboard_version)
+      if (next.shots_version !== latest.shots_version)
         throw new Error('分镜列表已变化，请重新加载分镜列表后继续。');
       setPage(
         mergeLoadedPage({
@@ -295,16 +298,8 @@ export function useStoryboardCollection({
       .shot(id, controller.signal)
       .then(async (result) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;
-        if (result.shot.episode_number !== episodeNumber) {
-          await onResolveEpisode(result.shot.episode_number);
-          return;
-        }
-        if (BigInt(result.storyboard_version) < BigInt(storyboardVersionFloor.current)) return;
-        if (result.shot.deleted_at) {
-          unavailableShot(id, result.shot);
-          return;
-        }
-        setShot(restoreShotDraft(result.shot, result.storyboard_version), result.storyboard_version);
+        if (result.deleted_at) { unavailableShot(id, result); return; }
+        setShot(restoreShotDraft(result));
       })
       .catch((cause) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;

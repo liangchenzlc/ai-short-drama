@@ -12,6 +12,8 @@ export function StoryboardShotActions({
   triggerRef,
   onOpenChange,
   onAction,
+  mediaLabel, hasMedia, mediaDisabled, onUpload, onWithdraw,
+  onAssets,
 }: StoryboardShotActionsProps) {
   return !readOnly && selectedShot ? (
     <Dropdown
@@ -21,6 +23,10 @@ export function StoryboardShotActions({
       onOpenChange={onOpenChange}
       menu={{
         items: [
+          { key: 'upload', label: `上传作品${mediaLabel}`, disabled: mediaDisabled },
+          { key: 'withdraw', label: `撤下当前${mediaLabel}`, disabled: mediaDisabled || !hasMedia },
+          { type: 'divider' },
+          { key: 'assets', label: '关联资产', disabled: mediaDisabled },
           ...(selectedShot
             ? [
               {
@@ -36,7 +42,13 @@ export function StoryboardShotActions({
             ]
             : []),
         ],
-        onClick: ({ key }) => onAction(key as 'up' | 'down'),
+        onClick: ({ key }) => {
+          onOpenChange(false);
+          if (key === 'upload') onUpload();
+          else if (key === 'withdraw') onWithdraw();
+          else if (key === 'assets') onAssets();
+          else onAction(key as 'up' | 'down');
+        },
         onKeyDown: (event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();

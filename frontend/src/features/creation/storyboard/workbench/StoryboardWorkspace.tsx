@@ -5,6 +5,8 @@ import { ResourceCollection } from '@host/features/creation/shared/resource-view
 import { ResourceViewToggle, useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
 import { createShotMutations } from '@host/features/creation/storyboard/editor/shot-mutations';
 import { ShotInformation } from '@host/features/creation/storyboard/editor/ShotInformation';
+import { StoryboardGenerateDialog } from '@host/features/creation/storyboard/history/storyboardGenerateDialog';
+import { useStoryboardGeneration } from '@host/features/creation/storyboard/history/useStoryboardGeneration';
 import { StoryboardHistory } from '@host/features/creation/storyboard/history/StoryboardHistory';
 import { useStoryboardTasks } from '@host/features/creation/storyboard/history/useStoryboardTasks';
 import { prepareShotOperation } from '@host/features/creation/storyboard/images/shot-image-workflow';
@@ -25,16 +27,18 @@ import { useAuth } from '@host/features/identity/session/AuthSession';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { confirmAction } from '@host/shared/ui/confirm';
 import { Icon } from '@host/shared/ui/Icon';
+import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback as Alert, feedbackType } from '@host/shared/ui/StudioFeedback';
 import type { ShotDeleteNotice } from '@host/types/creation/storyboard/editor/mutations';
 import type { PreparedShot } from '@host/types/creation/storyboard/images/shot-image-workflow';
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
+import type { AssetRead } from '@host/types/creation/assets/management';
 import type { DraftVideoReference } from '@host/types/creation/drafts/requests';
 import type { ResourceView } from '@host/types/creation/shared/resource-view/ResourceViewToggle';
 import type { StoryboardWorkspaceProps } from '@host/types/creation/storyboard/workbench';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { GenerationSummary } from '@host/types/generations/api';
-import { Button, Input, Tooltip } from 'antd';
+import { Button, Checkbox, Input, Skeleton, Tooltip } from 'antd';
 import { Clapperboard, History, MonitorPlay, Plus, WandSparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ShotInfoPanel } from '../editor/shotInfoPanel';
@@ -42,21 +46,26 @@ import './storyboardView.css';
 import './storyboardResult.css';
 
 /** 保存、切镜头、采用与离页共享版本围栏和锁；子视图只接收事件，不另建编辑状态。 */
-export function StoryboardWorkspace({
+export function StoryboardWorkspace(props: StoryboardWorkspaceProps) {
+  if (!props.episodeId || !props.writingSession) return <div className="storyboard-workspace"><div className="storyboardEmpty"><Clapperboard size={36} strokeWidth={1.3} /><span>请先添加分集</span></div></div>;
+  return <EpisodeStoryboard {...props} episodeId={props.episodeId} writingSession={props.writingSession} />;
+}
+
+function EpisodeStoryboard({
   value,
   readOnly,
   onChange,
   projectId,
-  episodeNumber = 1,
+  episodePosition,
   currentScript = '',
-  onResolveEpisode,
   workspaceId,
   episodeId,
+  writingSession,
   registerBarrier,
   refreshToken = 0,
   sourceMedia
-}: StoryboardWorkspaceProps) {
-  const api = storyboardApi(projectId, episodeNumber);
+}: StoryboardWorkspaceProps & { episodeId: string; writingSession: NonNullable<StoryboardWorkspaceProps['writingSession']> }) {
+  const api = storyboardApi(projectId, workspaceId, episodeId);
   const {
     assets,
     setAssets,
@@ -66,7 +75,7 @@ export function StoryboardWorkspace({
     setAssetsError,
     setAssetsRevision
   } =
-    useStoryboardAssets(projectId, refreshToken);
+    useStoryboardAssets(projectId, workspaceId, refreshToken);
   const {
     tasks,
     setTasks,
@@ -79,7 +88,7 @@ export function StoryboardWorkspace({
     tasksError,
     setTasksError,
     setTaskRevision
-  } = useStoryboardTasks(projectId, workspaceId, episodeId, episodeNumber);
+  } = useStoryboardTasks(projectId, workspaceId, episodeId);
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous';
   const [view, setView] = useResourceView('storyboard');
@@ -98,6 +107,7 @@ export function StoryboardWorkspace({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [actionsOrigin, setActionsOrigin] = useState<'main' | 'history' | null>(null);
+  const [assetsShot, setAssetsShot] = useState<ShotRead | null>(null);
   const actionsTrigger = useRef<HTMLButtonElement | null>(null);
   const [mediaHistoryOpen, setMediaHistoryOpen] = useState<'image' | 'video' | null>(null);
   const [mediaTab, setMediaTab] = useState<'image' | 'video'>(sourceMedia ?? 'video');
@@ -105,6 +115,22 @@ export function StoryboardWorkspace({
   const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
 
   const privateBarriers = useRef(new Map<string, NavigationBarrier>());
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const registerGeneration = useCallback((barrier: NavigationBarrier | null) => {
+    if (barrier) privateBarriers.current.set('storyboard', barrier);
+    else privateBarriers.current.delete('storyboard');
+  }, []);
+  const submitted = useCallback(() => { setTaskRevision((revision) => revision + 1); setGenerateOpen(false); }, []);
+  const generation = useStoryboardGeneration({ projectId, workspaceId, episodeId, account }, submitted, registerGeneration);
+  const mediaActions = useRef(new Map<'image' | 'video', { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> }>());
+  const registerImageActions = useCallback((actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => {
+    if (actions) mediaActions.current.set('image', actions); else mediaActions.current.delete('image');
+  }, []);
+  const registerVideoActions = useCallback((actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => {
+    if (actions) mediaActions.current.set('video', actions); else mediaActions.current.delete('video');
+  }, []);
+  const artworkInput = useRef<HTMLInputElement>(null);
+  const pendingUpload = useRef<((file: File) => Promise<void>) | undefined>(undefined);
   const registerImageDraft = useCallback((barrier: NavigationBarrier | null) => {
     if (barrier) privateBarriers.current.set('image', barrier);
     else privateBarriers.current.delete('image');
@@ -124,7 +150,7 @@ export function StoryboardWorkspace({
   const contextEpoch = useRef(0);
   const preparationEpoch = useRef(0);
   const adoptionEpoch = useRef(0);
-  const contextKey = `${projectId}:${episodeNumber}`;
+  const contextKey = `${projectId}:${workspaceId}:${episodeId}`;
   const currentContext = useRef(contextKey);
 
   const {
@@ -161,9 +187,9 @@ export function StoryboardWorkspace({
     downloadShotRecovery,
   } = useStoryboardCollection({
     projectId,
-    episodeNumber,
-    onResolveEpisode,
-    account,
+    workspaceId,
+    episodeId,
+      account,
     refreshToken,
     subject,
     selectSubject,
@@ -185,10 +211,10 @@ export function StoryboardWorkspace({
         let total = 0;
         let loadedVersion = '0';
         do {
-          const result = await storyboardApi(projectId, episodeNumber).shots(controller.signal, false, items.length, 100);
+          const result = await storyboardApi(projectId, workspaceId, episodeId).shots(controller.signal, false, items.length, 100);
           items.push(...result.items);
           total = result.total;
-          loadedVersion = result.storyboard_version;
+          loadedVersion = result.shots_version;
           if (!result.items.length) break;
         } while (items.length < total);
         if (!controller.signal.aborted && BigInt(loadedVersion) >= BigInt(storyboardVersionFloor.current)) {
@@ -206,7 +232,7 @@ export function StoryboardWorkspace({
     }
     void loadCollection();
     return () => controller.abort();
-  }, [projectId, episodeNumber, storyboardRevision, refreshToken, page?.storyboard_version]);
+  }, [contextKey, storyboardRevision, refreshToken, page?.shots_version]);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -260,7 +286,7 @@ export function StoryboardWorkspace({
     patch: Partial<
       Pick<
         ShotRead,
-        'title' | 'shot_size' | 'script' | 'details' | 'duration_ms' | 'asset_ids' | 'image_settings' | 'video_prompt' | 'video_settings'
+        'title' | 'shot_size' | 'script' | 'details' | 'duration_ms'
       >
     >,
   ) {
@@ -275,7 +301,7 @@ export function StoryboardWorkspace({
     )
       return;
     const next = { ...shot, ...patch };
-    editing.ensure(shot, pageRef.current?.storyboard_version);
+    editing.ensure(shot);
     editing.edit(next);
     setShot(next);
   }
@@ -284,7 +310,7 @@ export function StoryboardWorkspace({
     if (currentAccess.current.readOnly) return false;
     const saved = await editing.flushShot(id);
     const resource = editing.get(id);
-    if (saved && resource && mounted.current) setShot(resource.shot, resource.storyboard_version);
+    if (saved && resource && mounted.current) setShot(resource.shot);
     return saved;
   }
 
@@ -298,7 +324,7 @@ export function StoryboardWorkspace({
       const resource = await editing.reload(id, keepLocal);
       const local = editing.get(id);
       if (resource && local && isCurrentContext(epoch)) {
-        setShot(local.shot, local.storyboard_version);
+        setShot(local.shot);
         setMessage('');
       }
     } catch (cause) {
@@ -339,16 +365,11 @@ export function StoryboardWorkspace({
       shotLocks.current.delete(id);
       if (isCurrentContext(epoch)) setLockedShots(new Set(shotLocks.current.keys()));
     };
-    let storyboardVersion: string | undefined;
     try {
       return await prepareShotOperation({
         save: () => saveShot(id),
         local: () => getShot(id),
-        read: async () => {
-          const result = await api.shot(id);
-          storyboardVersion = result.storyboard_version;
-          return result.shot;
-        },
+        read: () => api.shot(id),
         valid: () => {
           if (!isCurrentContext(epoch)) return false;
           const current = getShot(id);
@@ -362,7 +383,7 @@ export function StoryboardWorkspace({
           return valid;
         },
         accept: (remote) => {
-          setShot(remote, storyboardVersion);
+          setShot(remote);
         },
         changed: () => setMessage('分镜上下文、图片或设置已变化，已刷新当前分镜，请核对后重新操作。'),
         release,
@@ -378,7 +399,7 @@ export function StoryboardWorkspace({
     if (mounted.current)
       for (const id of editing.ids()) {
         const resource = editing.get(id);
-        if (resource) setShot(resource.shot, resource.storyboard_version);
+        if (resource) setShot(resource.shot);
       }
     for (const barrier of privateBarriers.current.values())
       if (barrier.hasUnsettled() && !(await barrier.flush())) return false;
@@ -407,14 +428,14 @@ export function StoryboardWorkspace({
     if (!current || readOnly || busy || shotLocks.current.size || !(await flushAll()) || shotLocks.current.size) return;
     setBusy(true);
     setMessage('');
-    const scope = `new-shot:${projectId}:${episodeNumber}`;
+    const scope = `new-shot:${projectId}:${workspaceId}:${episodeId}`;
     try {
-      const body = { storyboard_version: pageRef.current!.storyboard_version };
+      const body = { shots_version: pageRef.current!.shots_version };
       const idempotencyKey = await requestAttempt(scope, body, attemptStorage());
-      const result = await api.create(body.storyboard_version, idempotencyKey);
+      const result = await api.create(body.shots_version, idempotencyKey);
       clearAttempt(scope, attemptStorage());
       if (!isCurrentContext(epoch)) return;
-      setShot(result.shot, result.storyboard_version);
+      setShot(result.shot, result.shots_version);
       if (selectionEpoch.current === selection) {
         selectShotId(result.shot.id);
         selectSubject?.({
@@ -444,7 +465,8 @@ export function StoryboardWorkspace({
         service_type: 'text',
         project_id: projectId,
         source_scene: 'script_shots',
-        episode_number: episodeNumber,
+        workspace_id: workspaceId,
+        episode_id: episodeId,
         offset: tasks.length,
         limit: 20,
       });
@@ -462,8 +484,27 @@ export function StoryboardWorkspace({
     }
   }
 
-  async function applyResult(_mode: 'append' | 'replace') {
-    setMessage('分镜结果采用暂未接通，请保留原任务。');
+  async function applyResult(mode: 'append' | 'replace') {
+    if (!candidate || busy || readOnly || shotLocks.current.size) return;
+    const source = candidate.source;
+    if (source?.scene !== 'script_shots' || source.project_id !== projectId || source.workspace_id !== workspaceId || source.episode_id !== episodeId) {
+      setMessage('该结果的原始工作台或分集无法核实，未采用。'); return;
+    }
+    if (mode === 'replace' && !(await confirmAction('替换本集分镜？现有镜头将移出当前分镜表，媒体与生成历史保留。', { className: 'standard-creation-dialog' }))) return;
+    setBusy(true); setMessage('');
+    try {
+      if (!(await writingSession.flush()) || !(await flushAll())) return;
+      const episode = writingSession.getSnapshot().value;
+      const current = await api.shots();
+      if (!episode) return;
+      const result = await api.apply(candidate.generation_id, { mode, row_version: episode.row_version, shots_version: current.shots_version, confirm_replace: mode === 'replace' });
+      storyboardVersionFloor.current = result.after_shots_version;
+      for (const id of editing.ids()) editing.forget(id);
+      extraShots.current.clear(); setPage(null); selectShotId(null); selectSubject?.(null);
+      await writingSession.load(true);
+      setStoryboardRevision((revision) => revision + 1); setTaskRevision((revision) => revision + 1); setCandidate(null);
+    } catch (cause) { setMessage(errorMessage(cause)); }
+    finally { setBusy(false); }
   }
 
   const selectedShot = selectedShotId ? getShot(selectedShotId) : undefined;
@@ -484,8 +525,7 @@ export function StoryboardWorkspace({
     if (loaded && !getShot(id)) setShot(loaded);
     const epoch = contextEpoch.current;
     const selection = selectionEpoch.current;
-    if (editing.hasUnsettled()) void editing.flush();
-    for (const barrier of privateBarriers.current.values()) if (barrier.hasUnsettled()) void barrier.flush();
+    if (!(await flushAll())) return;
     if (!isCurrentContext(epoch) || selectionEpoch.current !== selection) return;
     selectShotId(id);
     const shot = getShot(id);
@@ -523,9 +563,28 @@ export function StoryboardWorkspace({
     flushAll,
   });
 
+  async function refreshShot(id: string) {
+    const epoch = contextEpoch.current;
+    try { const shot = await api.shot(id); if (isCurrentContext(epoch)) setShot(shot); }
+    catch (cause) { if (isCurrentContext(epoch)) setMessage(errorMessage(cause)); }
+  }
+  async function generateStoryboard(options: { modelId: string; durationMs: number; instructions: string }) {
+    if (!(await writingSession.flush()) || !(await flushAll())) return;
+    const episode = writingSession.getSnapshot().value;
+    if (!episode?.script.trim()) { setMessage('请先完成本集正文。'); return; }
+    await generation.submit({ config_id: options.modelId,
+      source: { scene: 'script_shots', project_id: projectId, workspace_id: workspaceId, episode_id: episodeId, row_version: episode.row_version },
+      storyboard: { average_shot_duration_ms: options.durationMs }, instructions: options.instructions, parameters: {} });
+  }
   const renderShotActions = (origin: 'main' | 'history') => (
     <StoryboardShotActions readOnly={readOnly} selectedShot={selectedShot}
       total={page?.total ?? null} open={actionsOrigin === origin} selectionDisabled={selectionDisabled}
+      mediaLabel={mediaTab === 'image' ? '图片' : '视频'} hasMedia={!!(mediaTab === 'image' ? selectedShot?.image : selectedShot?.video)}
+      mediaDisabled={selectedDisabled} onUpload={() => {
+        pendingUpload.current = mediaActions.current.get(mediaTab)?.upload;
+        if (artworkInput.current) { artworkInput.current.accept = mediaTab === 'image' ? 'image/png,image/jpeg,image/webp' : 'video/*'; artworkInput.current.click(); }
+      }} onWithdraw={() => void mediaActions.current.get(mediaTab)?.withdraw()}
+      onAssets={() => { if (selectedShot) setAssetsShot(selectedShot); }}
       triggerRef={actionsTrigger} onOpenChange={(open) => setActionsOrigin(open ? origin : null)}
       onAction={(action) => { setActionsOrigin(null); if (selectedShot) void mutateShot(selectedShot.id, action); }} />
   );
@@ -542,6 +601,7 @@ export function StoryboardWorkspace({
   const availableReferences = useMemo(() => assets.filter((asset) => asset.media_id && asset.image?.url)
     .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image!.url })), [assets]);
   const shotInformation = selectedShot ? <ShotInformation shot={selectedShot} reloading={lockedShots.has(selectedShot.id)}
+    disabled={readOnly || busy || lockedShots.has(selectedShot.id)} onChange={(patch) => updateLocal(selectedShot.id, patch)}
     hasPrevious={editing.hasPrevious(selectedShot.id)} status={editing.status(selectedShot.id)}
     onDownloadRecovery={() => downloadShotRecovery(selectedShot.id)}
     onRetry={() => editing.retry()} onReload={(keep) => reloadShot(selectedShot.id, keep)} /> : null;
@@ -563,7 +623,7 @@ export function StoryboardWorkspace({
     if (from < 0 || to < 0 || from === to || !pageRef.current) return;
     ids.splice(to, 0, ...ids.splice(from, 1));
     setBusy(true);
-    try { await api.order(pageRef.current.storyboard_version, ids); setStoryboardRevision((revision) => revision + 1); }
+    try { await api.order(pageRef.current.shots_version, ids); setStoryboardRevision((revision) => revision + 1); }
     catch (cause) { setMessage(errorMessage(cause)); }
     finally { setBusy(false); }
   }
@@ -574,7 +634,28 @@ export function StoryboardWorkspace({
     setPreviewOpen(true);
   };
   const selectedDisabled = readOnly || busy || !!selectedShot && (lockedShots.has(selectedShot.id) || ['error', 'conflict'].includes(editing.status(selectedShot.id) ?? ''));
+  async function saveAssets(assetIds: string[]) {
+    if (!assetsShot) return false;
+    const prepared = await prepareShot(assetsShot.id, 'adoption');
+    if (!prepared?.isCurrent()) { prepared?.release(); return false; }
+    try {
+      const saved = await api.assets(assetsShot.id, prepared.shot.row_version, assetIds);
+      if (!prepared.isCurrent()) return false;
+      editing.accept(saved);
+      setShot(saved);
+      setStoryboardRevision((revision) => revision + 1);
+      return true;
+    } finally { prepared.release(); }
+  }
   return <div className="storyboard-workspace">
+    <input ref={artworkInput} type="file" hidden onChange={(event) => {
+      const file = event.target.files?.[0]; event.target.value = ''; if (file) void pendingUpload.current?.(file);
+    }} />
+    {generation.error && <Alert type="warning" message={generation.error} action={<>
+      {generation.uncertain && <><Button loading={generation.busy} onClick={() => void generation.resolve()}>核对原拆分请求</Button><Button disabled={generation.busy} onClick={() => void generation.resolve(true)}>按原请求重试</Button></>}
+      <Button onClick={generation.download}>下载原请求记录</Button>
+      {generation.blocked && <><Button onClick={generation.reread}>重新读取记录</Button><Button onClick={() => void generation.clearBlocked()}>清理损坏记录</Button></>}
+    </>} />}
     {deleteNotice && <Alert type={deleteNotice.type} title="分镜删除" noticeKey={`shot:${deleteNotice.id}:delete`}
       message={deleteNotice.message} description={deleteNotice.description} action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载列表</Button>} />}
     {message && <Alert type={feedbackType(message)} message={message} action={unavailableDraftId ? <Button onClick={downloadShotDraft}>下载分镜草稿</Button> : undefined} />}
@@ -587,7 +668,7 @@ export function StoryboardWorkspace({
         items={visibleShots.map((shot) => ({ id: shot.id, label: shot.title || `分镜 ${shot.position}`,
           selectionLabel: `选择分镜 ${shot.position}`, description: shot.script, image: shot.image?.url ?? null,
           status: [`分镜图：${shot.image ? shot.image.is_stale ? '待更新' : '已生成' : '未生成'}`, `视频：${shot.video ? shot.video.is_stale ? '待更新' : '已生成' : '未生成'}`] }))}
-        toolbar={<span className="storyboardScope">第 {String(episodeNumber).padStart(2, '0')} 集<span>{allShots.length} 个镜头</span></span>}>
+        toolbar={<span className="storyboardScope">第 {String(episodePosition).padStart(2, '0')} 集<span>{allShots.length} 个镜头</span></span>}>
         <div className="standard-storyboard-panel storyboardView storyboardProduction">
           <StoryboardEditorHeader selectedShot={selectedShot}>
             <div className="storyboardMediaTabs" role="tablist" aria-label="镜头制作视图">
@@ -607,31 +688,31 @@ export function StoryboardWorkspace({
           {selectedShot ? <div className="storyboardResultBody">
             <div className="storyboardResultMain">
               <div role="tabpanel" id="shot-video-panel" aria-labelledby="shot-video-tab" hidden={mediaTab !== 'video'}>
-                <ShotVideoCandidates key={selectedShot.id} projectId={projectId} assets={assets} assetsReady={!assetsLoading && !assetsError} referenceRequest={videoReferenceRequest}
+                <ShotVideoCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerVideoActions} assets={assets} assetsReady={!assetsLoading && !assetsError} referenceRequest={videoReferenceRequest}
                   handledReference={handledVideoReference} active={mediaTab === 'video'}
                   historyOpen={mediaHistoryOpen === 'video'} onHistoryOpenChange={(open) => setMediaHistoryOpen(open ? 'video' : null)}
                   registerBarrier={registerVideoDraft} shot={selectedShot} disabled={selectedDisabled}
                   onTextChange={(script) => updateLocal(selectedShot.id, { script })}
                   onDurationChange={(duration_ms) => updateLocal(selectedShot.id, { duration_ms })}
                   model={value.models.video} onModelChange={(id) => onChange({ ...value, models: { ...value.models, video: id } })}
-                  prepareShot={() => prepareShot(selectedShot.id, 'adoption')} onChanged={() => setStoryboardRevision((revision) => revision + 1)} />
+                  prepareShot={() => prepareShot(selectedShot.id, 'adoption')} onChanged={() => void refreshShot(selectedShot.id)} />
               </div>
               <div role="tabpanel" id="shot-image-panel" aria-labelledby="shot-image-tab" hidden={mediaTab !== 'image'}>
-                <ShotImageCandidates key={selectedShot.id} projectId={projectId} assets={assets} assetsReady={!assetsLoading && !assetsError}
+                <ShotImageCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerImageActions} assets={assets} assetsReady={!assetsLoading && !assetsError}
                   active={mediaTab === 'image'}
                   historyOpen={mediaHistoryOpen === 'image'} onHistoryOpenChange={(open) => setMediaHistoryOpen(open ? 'image' : null)}
                   availableReferences={availableReferences} registerBarrier={registerImageDraft}
                   modelSelection={value.models.storyboardImage} onModelChange={(id) => onChange({ ...value, models: { ...value.models, storyboardImage: id } })}
                   onResolvedModel={onResolvedImageModel} shot={selectedShot} disabled={selectedDisabled} modelId={imageModelId}
                   capabilities={imageCapabilities} onRefreshCapabilities={refreshCapabilities}
-                  prepareShot={(purpose) => prepareShot(selectedShot.id, purpose)} onChanged={() => setStoryboardRevision((revision) => revision + 1)}
+                  prepareShot={(purpose) => prepareShot(selectedShot.id, purpose)} onChanged={() => void refreshShot(selectedShot.id)}
                   onUseForVideo={(mediaId) => { setVideoReferenceRequest((current) => ({ shotId: selectedShot.id,
                     reference: { type: 'shot_image', media_id: mediaId }, sequence: (current?.sequence ?? 0) + 1 })); changeMedia('video'); }} />
               </div>
             </div>
             <ShotInfoPanel shot={selectedShot} information={shotInformation} onImage={() => changeMedia('image')} />
           </div> : <div className="storyboardEmpty"><Clapperboard size={36} strokeWidth={1.3} /><span>{detailLoading || loading ? '正在载入镜头…' : '开始制作这一集'}</span>
-            {!loading && <div><Button disabled={readOnly || busy} onClick={() => void add()}>新增镜头</Button><Button type="primary" title="正文生成分镜暂未接通" disabled>从正文生成分镜</Button></div>}</div>}
+            {!loading && <div><Button disabled={readOnly || busy} onClick={() => void add()}>新增镜头</Button><Button type="primary" disabled={readOnly || busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成分镜</Button></div>}</div>}
         </div>
       </ResourceCollection>
     </CreationEditorSlot>
@@ -651,9 +732,14 @@ export function StoryboardWorkspace({
       <div className="storyboardCreateActions"><Button type="text" icon={<Plus size={15} />} disabled={readOnly || busy || loading || !!loadError}
         onClick={() => { clearFilter(); setCollectionMode('single'); void add(); }}>新增镜头</Button>
         <Tooltip title={!currentScript.trim() ? '请先完成本集正文' : undefined}><span><Button type="text" icon={<WandSparkles size={15} />}
-          title="正文生成分镜暂未接通" disabled>从正文生成</Button></span></Tooltip></div>
+          disabled={readOnly || busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成</Button></span></Tooltip></div>
     </section>
-    {previewOpen && <StoryboardPreviewDialog projectId={projectId} episodeNumber={episodeNumber} initialShots={allShots} onClose={() => setPreviewOpen(false)} />}
+    {generateOpen && <StoryboardGenerateDialog episodePosition={episodePosition} script={currentScript} existingCount={page?.total ?? 0}
+      model={value.models.storyboardText} onModel={(id) => onChange({ ...value, models: { ...value.models, storyboardText: id } })}
+      onClose={() => setGenerateOpen(false)} onGenerate={generateStoryboard} error={generation.error} blocked={generation.uncertain || generation.blocked} />}
+    {previewOpen && <StoryboardPreviewDialog projectId={projectId} workspaceId={workspaceId} episodeId={episodeId} episodePosition={episodePosition} initialShots={allShots} onClose={() => setPreviewOpen(false)} />}
+    {assetsShot && <ShotAssetsDialog shot={assetsShot} assets={assets} loading={assetsLoading} error={assetsError}
+      onRetry={() => setAssetsRevision((revision) => revision + 1)} onSave={saveAssets} onClose={() => setAssetsShot(null)} />}
     {historyOpen && <StoryboardHistory projectId={projectId} busy={busy} candidate={candidate} setCandidate={setCandidate} readOnly={readOnly}
       loading={loading} loadError={loadError} hasPage={!!page} message={message} setMessage={setMessage} applyResult={applyResult}
       tasksLoading={tasksLoading} tasks={tasks} tasksError={tasksError} setTaskRevision={setTaskRevision} tasksLoaded={tasksLoaded}
@@ -662,4 +748,37 @@ export function StoryboardWorkspace({
     {taskDetailId && <TaskDetail presentation="standard-creation" id={taskDetailId} onClose={() => setTaskDetailId(null)}
       onChanged={() => setTaskRevision((revision) => revision + 1)} onCreated={(task) => { setTaskDetailId(task.generation_id); setTaskRevision((revision) => revision + 1); }} />}
   </div>;
+}
+
+function ShotAssetsDialog({ shot, assets, loading, error, onRetry, onSave, onClose }: {
+  shot: ShotRead;
+  assets: AssetRead[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  onSave: (ids: string[]) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [ids, setIds] = useState(shot.asset_ids);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function save() {
+    setBusy(true); setMessage('');
+    try {
+      if (await onSave(ids)) onClose();
+      else setMessage('镜头尚未保存，请核对后重试。');
+    } catch (cause) { setMessage(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <Dialog title="关联资产" className="standard-creation-dialog shotAssetsDialog" canClose={!busy} onClose={onClose}>
+    <div className="production-dialog-section">
+      {error ? <Alert type="error" message={error} action={<Button onClick={onRetry}>重试</Button>} /> :
+        loading ? <Skeleton active paragraph={{ rows: 3 }} /> : assets.length ?
+          <Checkbox.Group className="shotAssetsOptions" aria-label="镜头关联资产" value={ids} disabled={busy}
+            options={assets.map((asset) => ({ value: asset.id, label: asset.name }))} onChange={setIds} /> : <p>暂无资产</p>}
+      {message && <Alert type="error" message={message} />}
+    </div>
+    <div className="production-dialog-footer"><Button disabled={busy} onClick={onClose}>取消</Button>
+      <Button type="primary" loading={busy} disabled={loading || !!error} onClick={() => void save()}>保存关联</Button></div>
+  </Dialog>;
 }

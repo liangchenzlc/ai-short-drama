@@ -62,7 +62,14 @@ export async function preloadCreationStage(stage?: string): Promise<void> {
 
 export function CreationPage(props: ComponentProps<typeof CreationPageBody>) {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const workspace = new URLSearchParams(location.search).get('workspace');
   if (!user || !props.project.activeWorkspaceId) return <div className="studio-empty" role="status">正在读取工作台…</div>;
+  if (workspace !== null && workspace !== props.project.activeWorkspaceId)
+    return <div className="studio-empty" role="status"><p>来源工作台当前不可用。</p>
+      <Button onClick={() => navigate(projectPath(props.session.projectId))}>打开当前工作台</Button>
+      <Button onClick={() => navigate('/projects')}>返回项目列表</Button></div>;
   return (
     <CreationPageBody
       key={`${user?.id ?? 'anonymous'}:${props.session.projectId}:${props.project.projectId}:${props.project.activeWorkspaceId}`}
@@ -140,7 +147,8 @@ function CreationPageBody({
   );
   const parameters = assistantView(location.search);
   const step = stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
-  const currentEpisode = writing.episodes.find((item) => item.id === parameters.get('episode')) ?? (step === 'storyboard' ? writing.episodes[0] : undefined);
+  const requestedEpisode = parameters.get('episode');
+  const currentEpisode = requestedEpisode !== null ? writing.episodes.find((item) => item.id === requestedEpisode) : (step === 'storyboard' ? writing.episodes[0] : undefined);
   const episodeSession = currentEpisode ? writing.episodeSession(currentEpisode.id) : null;
   const episode = currentEpisode?.position ?? 1;
   useEffect(() => { if (step === 'storyboard' && episodeSession) void episodeSession.load(); }, [step, episodeSession]);
@@ -150,10 +158,6 @@ function CreationPageBody({
     if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) || epoch !== selectEpoch.current) return;
     updateParameters((previous) => { previous.set('episode', id); previous.delete('shot'); return previous; });
   }, [updateParameters, getStoryboardBarrier]);
-  const resolveEpisode = useCallback(async (position: number) => {
-    const selected = writingRef.current.episodes.find((item) => item.position === position);
-    if (selected) await setEpisode(selected.id);
-  }, [setEpisode]);
   const [visitedStages, setVisitedStages] = useState(() => new Set([step]));
   useEffect(() => {
     setVisitedStages((previous) => (previous.has(step) ? previous : new Set([...previous, step])));
@@ -235,6 +239,10 @@ function CreationPageBody({
     latest.current = next;
     setValue(next);
   }
+  if (writing.loaded && requestedEpisode !== null && !currentEpisode)
+    return <div className="studio-empty" role="status"><p>来源分集当前不可用。</p>
+      <Button onClick={() => navigate(projectPath(session.projectId))}>返回工作台</Button>
+      <Button onClick={() => void returnToProjects()}>返回项目列表</Button></div>;
   return (
     <div className="creation-page web-episode">
       <TopStepNav currentStage={step} onStageChange={goToStep} />
@@ -377,6 +385,7 @@ function CreationPageBody({
                 aria-label="素材准备"
               >
                 <AssetsStage
+                  workspaceId={writing.workspaceId}
                   refreshToken={assistantRevision}
                   readOnly={readOnly}
                   projectId={session.projectId}
@@ -400,8 +409,7 @@ function CreationPageBody({
                   readOnly={writingReadOnly}
                   onChange={update}
                   projectId={session.projectId}
-                  episodeNumber={episode}
-                  onResolveEpisode={resolveEpisode}
+                  episodePosition={episode}
                   workspaceId={writing.workspaceId}
                   episodeId={currentEpisode?.id ?? null}
                   currentScript={episodeSession?.getSnapshot().value?.script ?? ''}
@@ -416,6 +424,7 @@ function CreationPageBody({
             {step === 'assembly' && (
               <section id="creation-stage-assembly" className="creation-stage">
                 <AssemblyStage
+                  workspaceId={writing.workspaceId}
                   projectId={session.projectId}
                   readOnly={readOnly}
                   registerBarrier={(barrier) => {

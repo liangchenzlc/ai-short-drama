@@ -1,5 +1,5 @@
 import './assetView.css';
-import { projectAssetsApi } from '@host/api/creation/assets/management';
+import { assetImagesApi, projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssetInfoPanel } from '@host/features/creation/assets/editor/assetInfoPanel';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
@@ -16,7 +16,6 @@ import {
   assetRecoveryStorage,
 } from '@host/features/creation/assets/sessions/asset-editing-session';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
-import { assetConfirmRequest } from '@host/features/creation/shared/model/workflow-contract';
 import { releaseStandardSession, retainStandardSession } from '@host/features/creation/shared/sessions/registry';
 import { useCreationDraft } from '@host/features/creation/shared/sessions/useCreationDraft';
 import { useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
@@ -33,6 +32,7 @@ import type { AssetPromptReference } from '@host/types/creation/assets/images/as
 import type { AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
 import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
+import type { MediaAsset } from '@host/types/generations/api';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import { Button, Input, Popover, Select, Skeleton, Upload } from 'antd';
 import { Check, History, ImageUp, MoreHorizontal, Trash2 } from 'lucide-react';
@@ -94,7 +94,7 @@ export function LocalAssetEditor({
         <Select className="assetDraftKind" aria-label="素材类型" placeholder="选择类型"
           value={draft.kind ?? undefined} disabled={readOnly || draft.status === 'saving'}
           options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-          onChange={(kind: LocalAssetDraft['kind']) => onChange({ kind, scene_time: '' })} />
+          onChange={(kind: LocalAssetDraft['kind']) => onChange({ kind })} />
       </header>
       <div className="assetResultBody">
         <div className="assetResultMain">
@@ -129,6 +129,7 @@ export function LocalAssetEditor({
                   presentation="composer"
                   assetId={draft.id}
                   projectId=""
+                  workspaceId=""
                   privateIds={value.reference_media_ids}
                   saved={null}
                   disabled={readOnly || draft.status === 'saving'}
@@ -208,7 +209,7 @@ export function ProjectAssetEditor({
   onArtwork: (asset: LibraryAssetRead) => void;
   onRemove: () => void;
 }) {
-  const resourceKey = `asset:${asset.id}`;
+  const resourceKey = `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`;
   const session = useMemo(
     () =>
       retainStandardSession(
@@ -217,17 +218,16 @@ export function ProjectAssetEditor({
         () =>
           new AssetEditingSession(
             asset,
-            projectAssetsApi.update,
+            (id, body) => projectAssetsApi.update(scope, id, body),
             assetRecoveryStorage(
-              assetRecoveryKey(actor, scope.projectId, asset.id),
-              `short-drama:asset-editor:v1:${actor}:${scope.projectId}:${asset.id}`,
+              assetRecoveryKey(actor, scope.projectId, scope.workspaceId, asset.id),
             ),
             1000,
-            projectAssetsApi.detail,
+            (id) => projectAssetsApi.detail(scope, id),
           ),
-        { label: `素材 · ${asset.name}`, projectId: scope.projectId },
+        { label: `素材 · ${asset.name}`, projectId: scope.projectId, workspaceId: scope.workspaceId },
       ),
-    [asset.id, actor, scope.projectId, resourceKey],
+    [asset.id, actor, scope.projectId, scope.workspaceId, resourceKey],
   );
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   useEffect(() => () => releaseStandardSession(actor, resourceKey), [session, actor, resourceKey]);
@@ -242,6 +242,7 @@ export function ProjectAssetEditor({
   }, []);
   const draft = useCreationDraft({
     projectId: scope.projectId,
+                      workspaceId: scope.workspaceId,
     objectId: asset.id,
     purpose: 'asset_image',
     sourceVersion: state.saved.row_version,
@@ -316,7 +317,7 @@ export function ProjectAssetEditor({
     onArtwork(state.asset);
   }, [state.asset, onArtwork]);
   useEffect(() => {
-    const key = `asset:${scope.projectId}:${asset.id}`;
+    const key = `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`;
     window.dispatchEvent(
       new CustomEvent('creation-save-state', {
         detail: {
@@ -337,7 +338,7 @@ export function ProjectAssetEditor({
   const blocked = ['conflict', 'error'].includes(state.status);
   const artworkChanged = useCallback(() => {
     void projectAssetsApi
-      .detail(asset.id)
+      .detail(scope, asset.id)
       .then((next) => {
         if (!alive.current) return;
         const current = session.getSnapshot();
@@ -348,7 +349,7 @@ export function ProjectAssetEditor({
       .catch((cause) => {
         if (alive.current) setArtworkError(errorMessage(cause));
       });
-  }, [asset.id, session]);
+  }, [asset.id, scope.projectId, scope.workspaceId, session]);
   const images = useImageGroup('asset', asset.id, artworkChanged);
   useEffect(() => {
     void images.refresh();
@@ -385,8 +386,7 @@ export function ProjectAssetEditor({
     if (state.recoveryBlocked) {
       try {
         content =
-          localStorage.getItem(assetRecoveryKey(actor, scope.projectId, asset.id)) ??
-          localStorage.getItem(`short-drama:asset-editor:v1:${actor}:${scope.projectId}:${asset.id}`) ??
+          localStorage.getItem(assetRecoveryKey(actor, scope.projectId, scope.workspaceId, asset.id)) ??
           content;
       } catch {
         setArtworkError('浏览器无法读取原恢复记录，下载中仅包含当前可读取的素材。');
@@ -408,7 +408,7 @@ export function ProjectAssetEditor({
     setReviewError('');
     setLatest(null);
     try {
-      const remote = await projectAssetsApi.detail(asset.id, controller.signal);
+      const remote = await projectAssetsApi.detail(scope, asset.id, controller.signal);
       if (!controller.signal.aborted) setLatest(remote);
     } catch (cause) {
       if (!controller.signal.aborted) setReviewError(errorMessage(cause));
@@ -416,64 +416,67 @@ export function ProjectAssetEditor({
       if (!controller.signal.aborted) setReviewLoading(false);
     }
   }
-  async function replaceArtwork(mediaId: string) {
-    const saved = await session.flush();
-    if (!saved) return false;
-    const next = await projectAssetsApi.confirm(asset.id, {
-      ...assetConfirmRequest(saved, mediaId),
-      acknowledge_stale_source: true,
-    });
-    if (alive.current) {
-      session.accept(next);
+  async function uploadArtwork(input: File | MediaAsset) {
+    if (operation.current || readOnly || blocked || generationBusy || toolBusy) return false;
+    operation.current = true;
+    setBusy(true);
+    setArtworkError('');
+    try {
+      const saved = await session.flush();
+      if (!saved) return false;
+      let file: File;
+      if (input instanceof File) file = input;
+      else {
+        if (!input.url) throw new Error('图片下载地址暂不可用，请刷新资产库。');
+        const response = await fetch(input.url, { credentials: 'omit' });
+        if (!response.ok) throw new Error('图片下载失败，请刷新资产库后重试。');
+        const blob = await response.blob();
+        file = new File([blob], input.name || 'artwork', { type: blob.type });
+      }
+      if (file.size > 20 * 1024 * 1024) throw new Error('图片不能超过 20 MiB。');
+      const group = await assetImagesApi.upload(scope, asset.id, [file]);
+      const item = group.items[0];
+      await assetImagesApi.select(scope, asset.id, {
+        group_id: group.id, item_id: item.id,
+        expected_target_version: saved.row_version,
+        expected_primary_version: group.primary_version,
+        expected_item_version: item.item_version,
+      });
+      session.accept(await projectAssetsApi.detail(scope, asset.id));
       await images.refresh();
-    }
-    return true;
-  }
-  async function upload(file: File) {
-    if (operation.current || readOnly || blocked || generationBusy || toolBusy) return false;
-    if (file.size > 20 * 1024 * 1024) {
-      setArtworkError('图片不能超过 20 MiB。');
-      return false;
-    }
-    operation.current = true;
-    setBusy(true);
-    setArtworkError('');
-    try {
-      const saved = await session.flush();
-      if (!saved) return false;
-      const result = await projectAssetsApi.upload(asset.id, file);
-      await replaceArtwork(result.media_id);
+      return true;
     } catch (cause) {
-      if (alive.current) {
-        versionConflict(cause);
-        setArtworkError(errorMessage(cause));
-      }
-    } finally {
-      operation.current = false;
-      if (alive.current) setBusy(false);
-    }
-    return false;
-  }
-  async function addMedia(mediaId: string) {
-    if (operation.current || readOnly || blocked || generationBusy || toolBusy) return false;
-    operation.current = true;
-    setBusy(true);
-    setArtworkError('');
-    try {
-      const saved = await session.flush();
-      if (!saved) return false;
-      await projectAssetsApi.addCandidate(asset.id, mediaId);
-      return await replaceArtwork(mediaId);
-    } catch (cause) {
-      if (alive.current) {
-        versionConflict(cause);
-        setArtworkError(errorMessage(cause));
-      }
+      if (alive.current) { versionConflict(cause); setArtworkError(errorMessage(cause)); }
+      await images.refresh();
       return false;
     } finally {
       operation.current = false;
       if (alive.current) setBusy(false);
     }
+  }
+  function upload(file: File) { void uploadArtwork(file); return false; }
+  async function withdrawArtwork() {
+    if (operation.current || readOnly || blocked || generationBusy || toolBusy) return;
+    if (!(await confirmAction('撤下当前作品图片？图片仍保留在历史中，可以重新采用。', { className: 'standard-creation-dialog' }))) return;
+    operation.current = true; setBusy(true); setArtworkError('');
+    try {
+      const saved = await session.flush();
+      if (!saved) return;
+      await assetImagesApi.withdraw(scope, asset.id, saved.row_version);
+      session.accept(await projectAssetsApi.detail(scope, asset.id));
+      await images.refresh();
+    } catch (cause) { versionConflict(cause); if (alive.current) setArtworkError(errorMessage(cause)); }
+    finally { operation.current = false; if (alive.current) setBusy(false); }
+  }
+  async function bindSubject(subjectId: string | null) {
+    if (operation.current || readOnly || blocked) return;
+    operation.current = true; setBusy(true); setArtworkError('');
+    try {
+      const saved = await session.flush();
+      if (!saved) return;
+      session.reconcile(await projectAssetsApi.update(scope, asset.id, { row_version: saved.row_version, subject_id: subjectId }), false);
+    } catch (cause) { versionConflict(cause); if (alive.current) setArtworkError(errorMessage(cause)); }
+    finally { operation.current = false; if (alive.current) setBusy(false); }
   }
   const beforeImageChange = useCallback(async () => !!(await session.flush()), [session]);
   const addReference = useCallback(
@@ -496,7 +499,6 @@ export function ProjectAssetEditor({
         label={state.asset.name || '素材'}
         currentImage={state.saved.image}
         emptyCount={draft.value.image_settings?.count}
-        primaryStale={state.saved.state === 'unconfirmed'}
         disabled={readOnly || generationBusy || busy || blocked}
         imageModelId={draft.value.model_config_id ?? undefined}
         onRefresh={() => void images.refresh()}
@@ -509,15 +511,6 @@ export function ProjectAssetEditor({
           <Button type="text" icon={<ImageUp size={15} />} disabled={busy || generationBusy || blocked}>上传图片</Button>
         </Upload>}
       />
-      {state.saved.state === 'unconfirmed' && state.saved.media_id && (
-        <StudioFeedback
-          type="warning"
-          quiet
-          title={`素材图片 · ${state.asset.name}`}
-          noticeKey={`asset-stale:${asset.id}`}
-          message="素材设定已变化，请重新生成，或将核对后的图片设为主图。"
-        />
-      )}
       {artworkError && (
         <StudioFeedback
           type="error"
@@ -604,6 +597,8 @@ export function ProjectAssetEditor({
             >
               从资产库选择
             </Button>
+            <Button type="text" disabled={busy || generationBusy || blocked || !state.saved.media_id}
+              onClick={() => { closeHistory(); void withdrawArtwork(); }}>撤下当前作品图片</Button>
             <div className="standard-action-divider" role="separator" />
             <Button
               type="text"
@@ -725,15 +720,8 @@ export function ProjectAssetEditor({
               />
             </div>
           </div>
-          <AssetInfoPanel
-            asset={{
-              ...state.asset,
-              profile: {
-                ...state.asset.profile,
-                ...(state.asset.kind === 'scene' ? { time: state.asset.scene_time } : {}),
-              },
-            }}
-          />
+          <AssetInfoPanel asset={state.saved} scope={scope} disabled={readOnly || busy || blocked}
+            onBind={(subjectId) => void bindSubject(subjectId)} />
         </div>
       </section>
       {showImages && (
@@ -743,7 +731,7 @@ export function ProjectAssetEditor({
           busy={busy}
           projectId={scope.projectId}
           onClose={() => setShowImages(false)}
-          onSelect={addMedia}
+          onSelect={async (_mediaId, media) => uploadArtwork(media)}
         />
       )}
       {reviewOpen && (
@@ -773,12 +761,12 @@ export function ProjectAssetEditor({
                   <p>
                     {state.asset.name} · {labels[state.asset.kind]}
                   </p>
-                  <p>{state.asset.description}</p>
+                  <p>{state.asset.subject?.summary}</p>
                   <h4>服务端最新版本</h4>
                   <p>
                     {latest.name} · {labels[latest.kind]}
                   </p>
-                  <p>{latest.description}</p>
+                  <p>{latest.subject?.summary}</p>
                   {latest.image?.url && (
                     <PreviewImage presentation="standard-creation" src={latest.image.url} alt="服务端当前图片" />
                   )}

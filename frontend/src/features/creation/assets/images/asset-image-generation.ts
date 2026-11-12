@@ -11,7 +11,8 @@ export function buildAssetImageRequest(
       scene: 'asset_image',
       asset_id: asset.id,
       row_version: asset.row_version,
-      ...(options.scope ? { project_id: options.scope.projectId } : {}),
+      project_id: options.scope.projectId,
+      workspace_id: options.scope.workspaceId,
       ...(options.draft
         ? {
             draft_id: options.draft.id,
@@ -71,7 +72,7 @@ export function missingActiveTaskIds(
     .map((task) => task.generation_id);
 }
 export function assetImageGenerationBlockReason(
-  asset: Pick<LibraryAssetRead, 'name' | 'description' | 'prompt'>,
+  asset: Pick<LibraryAssetRead, 'name'>,
   configId?: string,
 ): string | null {
   if (!configId) return '请选择可用的生图模型。';
@@ -92,13 +93,6 @@ export function assetPrivateInputBlockReason(
   return null;
 }
 
-export function buildAssetImagePrompt(asset: Pick<LibraryAssetRead, 'kind' | 'name' | 'profile' | 'description' | 'prompt'>): string {
-  if (asset.prompt.trim()) return asset.prompt.trim().slice(0, 4000);
-  const fields = asset.kind === 'character'
-    ? [asset.profile.identity, asset.profile.appearance, asset.profile.personality]
-    : asset.kind === 'scene'
-      ? [asset.profile.location, asset.profile.environment, asset.profile.atmosphere]
-      : [asset.profile.appearance, asset.profile.material, asset.profile.color];
-  const details = fields.filter(Boolean).join('，') || (asset.kind === 'prop' ? '' : asset.description);
-  return [asset.name, details].filter(Boolean).join('，').slice(0, 4000);
+export function buildAssetImagePrompt(asset: Pick<LibraryAssetRead, 'name' | 'subject'>): string {
+  return [asset.name, asset.subject?.summary, asset.subject?.description].filter(Boolean).join('，').slice(0, 4000);
 }

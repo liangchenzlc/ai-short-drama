@@ -11,18 +11,8 @@ import type { StoredDraft } from '@host/types/creation/shared/recovery/creation-
 import type { Resource, ShotDraftValue } from '@host/types/creation/storyboard/sessions/editing-session';
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 export function shotDraftValue(shot: ShotRead): ShotDraftValue {
-  const { title, shot_size, script, details, duration_ms, asset_ids, image_settings, video_prompt, video_settings } = shot;
-  return {
-    title,
-    shot_size: shot_size ?? null,
-    script,
-    details: details ?? {},
-    duration_ms,
-    asset_ids,
-    image_settings,
-    video_prompt,
-    video_settings,
-  };
+  const { title, shot_size, script, details, duration_ms } = shot;
+  return { title, shot_size, script, details, duration_ms };
 }
 function isShotDraft(value: unknown): value is StoredDraft<ShotDraftValue> {
   if (!value || typeof value !== 'object') return false;
@@ -35,10 +25,7 @@ function isShotDraft(value: unknown): value is StoredDraft<ShotDraftValue> {
     !!doc &&
     typeof doc.script === 'string' &&
     (doc.title === undefined || typeof doc.title === 'string') &&
-    Number.isInteger(doc.duration_ms) &&
-    Array.isArray(doc.asset_ids) &&
-    doc.asset_ids.every((id) => typeof id === 'string' && /^\d+$/.test(id)) &&
-    !!doc.image_settings
+    Number.isInteger(doc.duration_ms) && !!doc.details
   );
 }
 export class StoryboardEditingSession {
@@ -56,6 +43,8 @@ export class StoryboardEditingSession {
   private active = true;
   constructor(
     private projectId: string,
+    private workspaceId: string,
+    private episodeId: string,
     private account = 'anonymous',
   ) {}
   getSnapshot = () => this.state;
@@ -81,14 +70,14 @@ export class StoryboardEditingSession {
     };
     this.listeners.forEach((listener) => listener());
   };
-  ensure(shot: ShotRead, storyboardVersion = '0') {
+  ensure(shot: ShotRead) {
     let session = this.sessions.get(shot.id);
     if (!session) {
-      const api = storyboardApi(this.projectId),
+      const api = storyboardApi(this.projectId, this.workspaceId, this.episodeId),
         id = shot.id;
-      const scope = creationScope(`shot-edit:${this.projectId}:${id}`, this.account);
+      const scope = creationScope(`shot-edit:${this.projectId}:${this.workspaceId}:${this.episodeId}:${id}`, this.account);
       session = new ResourceEditingSession<Resource, ShotDraftValue>({
-        read: () => api.shot(id),
+        read: async () => ({ shot: await api.shot(id) }),
         save: async (base, document, assertActive) => {
           const saved = await api.update(id, {
             row_version: base.shot.row_version,
@@ -96,7 +85,7 @@ export class StoryboardEditingSession {
           });
           assertActive();
           this.savedRevision++;
-          return saved;
+          return { shot: saved };
         },
         version: (value) => value.shot.row_version,
         document: (value) => shotDraftValue(value.shot),
@@ -116,23 +105,19 @@ export class StoryboardEditingSession {
       this.sessions.set(id, session);
       session.subscribe(this.publish);
       if (!this.active) session.suspend();
-      session.initialize({ shot, storyboard_version: storyboardVersion });
+      session.initialize({ shot });
     }
     return session;
   }
-  restore = (shot: ShotRead, version?: string) => {
-    const session = this.ensure(shot, version);
-    session.initialize({ shot, storyboard_version: version ?? '0' });
+  restore = (shot: ShotRead) => {
+    const session = this.ensure(shot);
+    session.initialize({ shot });
     return session.getSnapshot().value!.shot;
   };
   get = (id: string) => this.sessions.get(id)?.getSnapshot().value;
   status = (id: string) => this.sessions.get(id)?.getSnapshot().status;
   edit = (shot: ShotRead) => this.ensure(shot).edit(shotDraftValue(shot));
-  accept = (shot: ShotRead, version?: string) =>
-    this.sessions.get(shot.id)?.accept({
-      shot,
-      storyboard_version: version ?? this.get(shot.id)?.storyboard_version ?? '0',
-    });
+  accept = (shot: ShotRead) => this.sessions.get(shot.id)?.accept({ shot });
   ids = () => [...this.sessions.keys()];
   unsettledIds = () => new Set([...this.sessions].filter(([, session]) => session.hasUnsettled()).map(([id]) => id));
   hasUnsettled = () => [...this.sessions.values()].some((session) => session.hasUnsettled());

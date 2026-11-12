@@ -1,3 +1,4 @@
+import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { nativeVoiceApi as api } from '@host/api/creation/sound/voices';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage } from '@host/api/http';
@@ -43,10 +44,12 @@ function useNativeEnabled() {
 
 export function NativeSoundMode({
   projectId,
+  workspaceId,
   disabled,
   onChanged,
 }: {
   projectId: string;
+  workspaceId: string;
   disabled: boolean;
   onChanged: () => void;
 }) {
@@ -59,7 +62,7 @@ export function NativeSoundMode({
     let gone = false;
     if (enabled)
       void api
-        .mode(projectId)
+        .mode(projectId, workspaceId)
         .then((v) => {
           if (!gone) setMode(v);
         })
@@ -69,7 +72,7 @@ export function NativeSoundMode({
     return () => {
       gone = true;
     };
-  }, [projectId, enabled]);
+  }, [projectId, workspaceId, enabled]);
   if (!enabled) return null;
   return (
     <div className="native-mode">
@@ -94,7 +97,7 @@ export function NativeSoundMode({
           setBusy(true);
           setError('');
           void api
-            .setMode(projectId, {
+            .setMode(projectId, workspaceId, {
               ...mode,
               mode: mode.mode === 'native' ? 'legacy' : 'native',
             })
@@ -111,22 +114,24 @@ export function NativeSoundMode({
       >
         切换制作模式
       </Button>
-      {error && <StudioFeedback type="error" noticeKey={`sound-mode:${projectId}`} message={error} />}
+      {error && <StudioFeedback type="error" noticeKey={`sound-mode:${projectId}:${workspaceId}`} message={error} />}
     </div>
   );
 }
 
 export function CharacterVoicePanel({
   projectId,
+  workspaceId,
   characterId,
   disabled,
 }: {
   projectId: string;
+  workspaceId: string;
   characterId: string;
   disabled: boolean;
 }) {
   const enabled = useNativeEnabled(),
-    scope = `character-voice:${projectId}:${characterId}`;
+    scope = `character-voice:${projectId}:${workspaceId}:${characterId}`;
   const [state, setState] = useState<CharacterVoice | null>(null),
     [description, setDescription] = useState('');
   const [preview, setPreview] = useState('清晨的风吹过窗前，今天又是新的开始，我们一起出发吧。');
@@ -138,11 +143,11 @@ export function CharacterVoicePanel({
   const [reload, setReload] = useState(0);
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
-      const result = await api.voices(projectId, characterId, signal);
+      const result = await api.voices(projectId, workspaceId, characterId, signal);
       if (!signal?.aborted && alive.current) setState(result);
       return result;
     },
-    [projectId, characterId],
+    [projectId, workspaceId, characterId],
   );
   const pending = !!state?.candidates.some((c) => ['queued', 'running'].includes(c.status));
   useEffect(() => {
@@ -278,9 +283,10 @@ export function CharacterVoicePanel({
           onClick={() =>
             void action(async () => {
               if (!config) return;
-              const body = { config, description, preview };
+              const asset = await projectAssetsApi.detail({ kind: 'project', projectId, workspaceId }, characterId);
+              const body = { config, description, preview, row_version: asset.row_version };
               const key = await requestAttempt(scope, body, attemptStorage());
-              await api.design(projectId, characterId, config, description, preview, key);
+              await api.design(projectId, workspaceId, characterId, asset.row_version, config, description, preview, key);
               clearAttempt(scope, attemptStorage());
               await refresh();
             })
@@ -331,7 +337,7 @@ export function CharacterVoicePanel({
                     disabled={disabled || busy || state.record_id === c.record_id}
                     onClick={() =>
                       void action(async () =>
-                        setState(await api.adopt(projectId, characterId, state.row_version, c.record_id)),
+                        setState(await api.adopt(projectId, workspaceId, characterId, state.row_version, c.record_id)),
                       )
                     }
                   >
@@ -375,6 +381,7 @@ export function CharacterVoicePanel({
 
 export function NativeDialoguePanel({
   projectId,
+  workspaceId,
   shotId,
   disabled,
   prepare,
@@ -383,6 +390,7 @@ export function NativeDialoguePanel({
   registerBarrier,
 }: {
   projectId: string;
+  workspaceId: string;
   shotId: string;
   disabled: boolean;
   prepare: () => Promise<unknown>;
@@ -393,7 +401,7 @@ export function NativeDialoguePanel({
   const enabled = useNativeEnabled();
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous',
-    scope = `native-dialogue:${projectId}:${shotId}`;
+    scope = `native-dialogue:${projectId}:${workspaceId}:${shotId}`;
   const session = useMemo(
     () =>
       retainStandardSession(
@@ -402,12 +410,12 @@ export function NativeDialoguePanel({
         () => {
           const recoveryScope = creationScope(scope, account);
           return new ResourceEditingSession<NativeDialogue, NativeDialogue['document']>({
-            read: () => api.dialogue(projectId, shotId),
+            read: () => api.dialogue(projectId, workspaceId, shotId),
             save: async (base, document, assertActive) => {
               const body = { row_version: base.row_version, document };
               const request_id = await requestAttempt(scope, body, attemptStorage());
               assertActive();
-              const saved = await api.saveDialogue(projectId, shotId, {
+              const saved = await api.saveDialogue(projectId, workspaceId, shotId, {
                 ...body,
                 request_id,
               });
@@ -437,9 +445,9 @@ export function NativeDialoguePanel({
             },
           });
         },
-        { label: '分镜对白', projectId },
+        { label: '分镜对白', projectId, workspaceId },
       ),
-    [account, scope, projectId, shotId],
+    [account, scope, projectId, workspaceId, shotId],
   );
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const state = snapshot.value,

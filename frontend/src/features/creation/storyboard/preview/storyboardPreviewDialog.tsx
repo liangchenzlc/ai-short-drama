@@ -13,12 +13,14 @@ import './storyboardPreview.css';
 
 type StoryboardPreviewDialogProps = {
   projectId: string;
-  episodeNumber: number;
+  workspaceId: string;
+  episodeId: string;
+  episodePosition: number;
   initialShots: ShotRead[];
   onClose: () => void;
 };
 
-export function StoryboardPreviewDialog({ projectId, episodeNumber, initialShots, onClose }: StoryboardPreviewDialogProps) {
+export function StoryboardPreviewDialog({ projectId, workspaceId, episodeId, episodePosition, initialShots, onClose }: StoryboardPreviewDialogProps) {
   const [shots, setShots] = useState(initialShots);
   const [frame, setFrame] = useState(0);
   const player = useRef<AssemblyPlayerHandle>(null);
@@ -52,11 +54,11 @@ export function StoryboardPreviewDialog({ projectId, episodeNumber, initialShots
   async function refreshVideos() {
     const controller = new AbortController();
     refreshRequest.current = controller;
-    const page = await loadLoadedShots(storyboardApi(projectId, episodeNumber), controller.signal, Number.POSITIVE_INFINITY);
+    const page = await loadLoadedShots(storyboardApi(projectId, workspaceId, episodeId), controller.signal, Number.POSITIVE_INFINITY);
     setShots(page.items);
   }
 
-  return <Dialog title={`第 ${String(episodeNumber).padStart(2, '0')} 集 · 分镜预览`} className="storyboardPreviewDialog" onClose={onClose}>
+  return <Dialog title={`第 ${String(episodePosition).padStart(2, '0')} 集 · 分镜预览`} className="storyboardPreviewDialog" onClose={onClose}>
     <div className="storyboardPreviewBody" tabIndex={-1} data-dialog-autofocus onKeyDown={(event) => {
       if (event.code !== 'Space' || event.target instanceof Element && event.target.closest('button, input, [role="slider"]')) return;
       event.preventDefault();

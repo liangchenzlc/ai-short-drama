@@ -1,5 +1,5 @@
 import { aiModelConfigs } from '@host/api/ai-config/management';
-import { generationReferences } from '@host/api/generations/references/requests';
+import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { generations } from '@host/api/generations/tasks/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AI_CONFIGS_CHANGED } from '@host/features/ai-config/catalog/config-events';
@@ -11,7 +11,6 @@ import {
 } from '@host/features/creation/assets/images/asset-prompt-references';
 import { CreationDraftFeedback } from '@host/features/creation/shared/feedback/CreationDraftFeedback';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
-import { shotImageRequest } from '@host/features/creation/shared/model/workflow-contract';
 import {
   clearRecovery,
   creationScope,
@@ -33,6 +32,7 @@ import { ImageGroupHistory } from '@host/features/media/image-groups/ImageGroupH
 import { ImageGroupPreview } from '@host/features/media/image-groups/ImageGroupPreview';
 import { useImageGroup } from '@host/features/media/image-groups/useImageGroup';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
+import { confirmAction } from '@host/shared/ui/confirm';
 import { StudioFeedback as Alert, feedbackType } from '@host/shared/ui/StudioFeedback';
 import type { AiModelCapabilitiesDto } from '@host/types/ai-config/api';
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
@@ -64,8 +64,10 @@ export function ShotImageCandidates({
   historyOpen,
   onHistoryOpenChange,
   availableReferences,
+  onMediaActions,
 }: {
   projectId: string;
+  onMediaActions: (actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => void;
   modelSelection: string;
   onModelChange: (id: string) => void;
   onResolvedModel: (id: string | undefined) => void;
@@ -88,24 +90,19 @@ export function ShotImageCandidates({
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
   const draft = useCreationDraft({
     projectId,
+    workspaceId: shot.workspace_id,
     objectId: shot.id,
     purpose: 'storyboard_image',
     readOnly: disabled,
-    registerBarrier,
     initialValue: {
       model_config_id: modelId ?? null,
       image_settings: {
-        aspect: shot.image_settings.aspect,
-        resolution: shot.image_settings.resolution,
+        layout: 'single',
         count: 1,
       },
     },
   });
-  const [uploaded, setUploaded] = useState<ReferenceImage[] | null>(null);
-  const [referencesLoading, setReferencesLoading] = useState(true);
-  const [referencesError, setReferencesError] = useState('');
-  const [referencesRevision, setReferencesRevision] = useState(0);
-  const referencesReady = assetsReady && !referencesLoading && !referencesError && uploaded !== null;
+  const referencesReady = assetsReady;
   const [selectedModelId, setSelectedModelId] = useState<string>();
   const actualModelId = selectedModelId;
   const resolved = useRef({ onResolvedModel, draft });
@@ -159,7 +156,7 @@ export function ShotImageCandidates({
   const [toolBusy, setToolBusy] = useState(false);
   const images = useImageGroup('shot', shot.id, onChanged);
   const [message, setMessage] = useState('');
-  const attemptScope = creationScope(`shot-image-submission:${projectId}:${shot.id}`);
+  const attemptScope = creationScope(`shot-image-submission:${projectId}:${shot.workspace_id}:${shot.episode_id}:${shot.id}`);
   const currentScope = useRef(attemptScope);
   currentScope.current = attemptScope;
   const [uncertain, setUncertain] = useState<PendingShotGeneration | null>(null);
@@ -186,20 +183,9 @@ export function ShotImageCandidates({
       setMessage(errorMessage(cause));
     }
   }, [attemptScope, shot.id]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setReferencesLoading(true);
-    setReferencesError('');
-    generationReferences('shot', shot.id).list(controller.signal)
-      .then((manual) => { if (!controller.signal.aborted) setUploaded(manual.items); })
-      .catch((cause) => { if (!controller.signal.aborted) setReferencesError(errorMessage(cause)); })
-      .finally(() => { if (!controller.signal.aborted) setReferencesLoading(false); });
-    return () => controller.abort();
-  }, [shot.id, referencesRevision]);
   const defaultReferences = useMemo(() => [...assets
     .filter((asset) => shot.asset_ids.includes(asset.id) && asset.media_id)
-    .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image?.url ?? null })),
-    ...(uploaded ?? [])], [assets, shot.asset_ids, uploaded]);
+    .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image?.url ?? null }))], [assets, shot.asset_ids]);
   const referenceMetadata = useMemo(() => [...availableReferences, ...defaultReferences], [availableReferences, defaultReferences]);
   const initialized = useRef<typeof draft.session | null>(null);
   useEffect(() => {
@@ -218,7 +204,7 @@ export function ShotImageCandidates({
   const blockReason = privateCapsError || imageGenerationBlockReason(actualModelId, privateCapabilities ?? capabilities,
     draft.value.reference_media_ids.length, privateCapsLoading) || (!draft.loaded ? '正在载入生成设置…' :
       draft.status === 'error' || draft.status === 'conflict' ? '请先处理生成设置保存提示。' : '') ||
-    (!referencesReady ? referencesError || '正在读取参考图片…' : '');
+    (!referencesReady ? '正在读取参考图片…' : '');
   const sendReason = uncertain
     ? '上次图片请求仍待核对，已保留原请求。'
     : recoveryBlocked
@@ -249,23 +235,21 @@ export function ShotImageCandidates({
       setPrivateCapabilities(latestCaps);
       const reason = imageGenerationBlockReason(actualModelId, latestCaps, savedDraft.reference_media_ids.length, false);
       if (reason) { setMessage(reason); return; }
-      const request = shotImageRequest(current, '', [], savedDraft.image_settings?.count ?? 1);
       const body = {
-        ...request,
         config_id: savedDraft.model_config_id ?? actualModelId,
         source: {
-          ...request.source,
-          draft_id: savedDraft.id,
-          draft_version: savedDraft.draft_version,
+          scene: 'shot_image' as const,
+          project_id: current.project_id, workspace_id: current.workspace_id, episode_id: current.episode_id,
+          shot_id: current.id, row_version: current.row_version, context_hash: current.context_hash,
+          context_mode: 'saved' as const, layout: savedDraft.image_settings?.layout ?? 'single',
+          draft_id: savedDraft.id, draft_version: savedDraft.draft_version,
         },
-        parameters: {
-          ...request.parameters,
-          ...(savedDraft.image_settings ?? {}),
+        input: { prompt: '', reference_media_ids: [] },
+        parameters: { count: savedDraft.image_settings?.count ?? 1,
           aspect: savedDraft.image_settings?.aspect ?? undefined,
-          resolution: savedDraft.image_settings?.resolution ?? undefined,
-        },
+          resolution: savedDraft.image_settings?.resolution ?? undefined },
       };
-      const scope = `shot-image:${shot.id}`;
+      const scope = `shot-image:${projectId}:${shot.workspace_id}:${shot.episode_id}:${shot.id}`;
       const key = await requestAttempt(scope, body, attemptStorage());
       if (!alive.current || !prepared.isCurrent()) return;
       const pending: PendingShotGeneration = { format: 1, key, body };
@@ -314,7 +298,7 @@ export function ShotImageCandidates({
         return;
       }
       clearRecovery(attemptScope);
-      clearAttempt(`shot-image:${shot.id}`, attemptStorage());
+      clearAttempt(`shot-image:${projectId}:${shot.workspace_id}:${shot.episode_id}:${shot.id}`, attemptStorage());
       setUncertain(null);
       setMessage(`已找到原图片任务 ${receipt.generation_id}。`);
       await refreshGeneration();
@@ -327,14 +311,56 @@ export function ShotImageCandidates({
     }
   }
 
+  const imagePreparation = useRef<PreparedShot | null>(null);
+  const imageBusy = useCallback((next: boolean) => {
+    setToolBusy(next);
+    if (!next) { imagePreparation.current?.release(); imagePreparation.current = null; }
+  }, []);
   const beforeImageChange = useCallback(async () => {
     const prepared = await prepareShot('adoption');
-    try {
-      return !!prepared?.isCurrent();
-    } finally {
-      prepared?.release();
-    }
+    if (!prepared?.isCurrent()) { prepared?.release(); return false; }
+    imagePreparation.current = prepared;
+    return true;
   }, [prepareShot]);
+  const api = storyboardApi(projectId, shot.workspace_id, shot.episode_id);
+  async function uploadArtwork(file: File) {
+    if (disabled || mutation.current) return;
+    mutation.current = true; setBusy(true); setMessage('');
+    let prepared: PreparedShot | null = null;
+    try {
+      prepared = await prepareShot('adoption');
+      if (!prepared?.isCurrent()) return;
+      const group = await api.uploadImages(shot.id, [file]);
+      const item = group.items[0];
+      await api.selectImage(shot.id, { group_id: group.id, item_id: item.id,
+        expected_target_version: prepared.shot.row_version,
+        expected_primary_version: group.primary_version, expected_item_version: item.item_version });
+      onChanged(); await images.refresh();
+    } catch (cause) { if (alive.current) setMessage(errorMessage(cause)); await images.refresh(); }
+    finally { prepared?.release(); mutation.current = false; if (alive.current) setBusy(false); }
+  }
+  async function withdrawArtwork() {
+    if (disabled || mutation.current || !shot.image) return;
+    if (!(await confirmAction('撤下当前分镜图？图片仍保留在历史中，可以重新采用。', { className: 'standard-creation-dialog' }))) return;
+    mutation.current = true; setBusy(true); setMessage('');
+    let prepared: PreparedShot | null = null;
+    try {
+      prepared = await prepareShot('adoption');
+      if (!prepared?.isCurrent()) return;
+      await api.withdrawImage(shot.id, prepared.shot.row_version);
+      onChanged(); await images.refresh();
+    } catch (cause) { if (alive.current) setMessage(errorMessage(cause)); }
+    finally { prepared?.release(); mutation.current = false; if (alive.current) setBusy(false); }
+  }
+  useEffect(() => { onMediaActions({ upload: uploadArtwork, withdraw: withdrawArtwork }); return () => onMediaActions(null); });
+  const pending = useRef(false);
+  pending.current = busy || toolBusy || referenceBusy || taskBusy || !!uncertain || recoveryBlocked;
+  useEffect(() => {
+    registerBarrier({ hasUnsettled: () => draft.session.hasUnsettled() || pending.current,
+      hasMemoryOnlyChanges: () => draft.session.hasMemoryOnlyChanges(),
+      flush: async () => !pending.current && !!(await draft.flush()) });
+    return () => registerBarrier(null);
+  }, [registerBarrier, draft.session, draft.flush]);
   const addReference = useCallback(
     async (mediaId: string) => {
       if (!draft.loaded) throw new Error('个人生成设置仍在载入');
@@ -361,9 +387,9 @@ export function ShotImageCandidates({
     <section className="shot-image-candidates standard-shot-media">
       <div className="standard-object-preview" aria-label="分镜图片预览">
         <ImageGroupPreview presentation="asset-creation" group={images.group} loading={images.loading} error={images.error}
-          label="分镜图" currentImage={shot.image} primaryStale={shot.image?.is_stale} disabled={disabled || busy || running}
+          label="分镜图" currentImage={shot.image} primaryStale={shot.image?.is_stale} disabled={disabled || busy}
           imageModelId={actualModelId} onRefresh={() => void images.refresh()} onBeforeChange={beforeImageChange}
-          onChanged={onChanged} onAddReference={addReference} onUseForVideo={onUseForVideo} onBusyChange={setToolBusy} />
+          onChanged={onChanged} onAddReference={addReference} onUseForVideo={onUseForVideo} onBusyChange={imageBusy} />
       </div>
       <ShotGenerationSettings id="storyboard-image-settings" active={active}>
         <ShotGenerationProgress task={activeTask ?? history.tasks[0]} onRefresh={refreshGeneration} onBusy={setTaskBusy} quiet={!active} />
@@ -381,8 +407,8 @@ export function ShotImageCandidates({
             }} />} parameters={<AssetGenerationParameters countPlacement="options" value={draft.value}
               disabled={inputDisabled || privateCapsLoading} onChange={draft.edit} capabilities={privateCapabilities} />} />
         <CreationDraftFeedback draft={draft} />
-        {(privateCapsError || referencesError) && <Alert quiet={!active} type="error" message={privateCapsError || referencesError}
-          action={<Button onClick={() => { setReferencesRevision((revision) => revision + 1); setPrivateCapsRevision((value) => value + 1); onRefreshCapabilities(); }}>重新读取</Button>} />}
+        {privateCapsError && <Alert quiet={!active} type="error" message={privateCapsError}
+          action={<Button onClick={() => { setPrivateCapsRevision((value) => value + 1); onRefreshCapabilities(); }}>重新读取</Button>} />}
         {uncertain && !busy && <Alert quiet={!active} type="warning" message="上次图片请求仍待核对，已保留原请求。"
           action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原图片请求</Button>} />}
         {message && <Alert quiet={!active} type={feedbackType(message)} message={message} />}
@@ -392,7 +418,7 @@ export function ShotImageCandidates({
         onMoreTasks={history.loadMoreTasks} onTask={(id) => { setHistoryOpen(false); setTaskId(id); }}
         onRefresh={() => void refreshGeneration()} onClose={() => setHistoryOpen(false)} renderMedia={(revision) =>
           <ImageGroupHistory key={revision} presentation="asset-creation" kind="shot" targetId={shot.id}
-            disabled={disabled || busy || toolBusy || running} onBeforeChange={beforeImageChange}
+            disabled={disabled || busy || toolBusy} onBeforeChange={beforeImageChange} onBusyChange={imageBusy}
             onChanged={() => { onChanged(); void images.refresh(); }} />} />}
       {taskId && <TaskDetail presentation="standard-creation" id={taskId} onClose={() => setTaskId(null)}
         onChanged={() => void refreshGeneration()} onCreated={(task) => { setTaskId(task.generation_id); void refreshGeneration(); }} />}

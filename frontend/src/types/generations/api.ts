@@ -17,19 +17,25 @@ export type GenerationSource = (
   | {
       scene: 'character_voice_design';
       project_id: string;
+      workspace_id: string;
+      row_version: string;
       asset_id: string;
       voice_prompt: string;
       preview_text: string;
     }
-  | { scene: 'dialogue_extract'; project_id: string }
+  | { scene: 'dialogue_extract'; project_id: string; workspace_id: string; row_version: string }
   | {
       scene: 'dialogue_audio';
       project_id: string;
+      workspace_id: string;
       row_version: string;
       line_id: string;
     }
   | {
       scene: 'shot_video';
+      project_id: string;
+      workspace_id: string;
+      episode_id: string;
       shot_id: string;
       row_version: string;
       context_hash: string;
@@ -37,17 +43,21 @@ export type GenerationSource = (
     }
   | {
       scene: 'shot_image';
+      project_id: string;
+      workspace_id: string;
+      episode_id: string;
       shot_id: string;
       layout: ImageLayout;
       context_mode?: 'saved';
-      row_version?: string;
+      row_version: string;
       context_hash?: string;
     }
   | {
       scene: 'asset_image';
       asset_id: string;
       row_version: string;
-      project_id?: string;
+      project_id: string;
+      workspace_id: string;
     }
   | {
       scene: 'script_rewrite';
@@ -62,10 +72,9 @@ export type GenerationSource = (
   | {
       scene: 'script_shots';
       project_id: string;
-      script_id?: string;
-      script_text?: string;
-      episode_number?: number;
-      content_version: string;
+      workspace_id: string;
+      episode_id: string;
+      row_version: string;
     }
 ) &
   DraftSourceReference;
@@ -240,7 +249,8 @@ export interface GenerationRecord {
   finish_reason?: string | null;
 }
 export interface GenerationFilters {
-  episode_number?: number;
+  workspace_id?: string;
+  episode_id?: string;
   service_type: GenerationKind;
   status?: string;
   config_id?: string;

@@ -7,6 +7,7 @@ export function videoBlockReason(
   capabilities: AiModelCapabilitiesDto | null,
   loading: boolean,
   referenceCount: number,
+  resolution?: string | null,
 ): string {
   const duration = shot.duration_ms;
   if (!modelId) return '请选择已启用的视频模型。';
@@ -30,7 +31,7 @@ export function videoBlockReason(
   }
   if (options?.duration_seconds && !options.duration_seconds.includes(duration / 1000))
     return `当前模型支持 ${options.duration_seconds.join('、')} 秒，请调整视频时长或更换模型。`;
-  if (options?.resolutions && !options.resolutions.includes(shot.video_settings.resolution))
+  if (resolution && options?.resolutions && !options.resolutions.includes(resolution))
     return `当前模型支持 ${options.resolutions.join('、')}，请调整视频清晰度。`;
   return '';
 }
@@ -39,12 +40,14 @@ export function shotVideoRequest(shot: ShotRead, modelId: string): VideoGenerati
     config_id: modelId,
     source: {
       scene: 'shot_video',
+      project_id: shot.project_id,
+      workspace_id: shot.workspace_id,
+      episode_id: shot.episode_id,
       shot_id: shot.id,
       row_version: shot.row_version,
       context_hash: shot.video_context_hash,
     },
     parameters: {
-      resolution: shot.video_settings.resolution,
       duration_ms: shot.duration_ms,
     },
   };

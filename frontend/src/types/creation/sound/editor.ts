@@ -10,6 +10,8 @@ export interface SoundEdit {
 
 export interface SoundPanelProps {
   projectId: string;
+  workspaceId: string;
+  assemblyRowVersion: () => Promise<string | null>;
   disabled: boolean;
   readOnly?: boolean;
   flushVideo: () => Promise<boolean>;

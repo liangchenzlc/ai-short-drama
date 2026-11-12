@@ -1,5 +1,13 @@
 export type ImageTargetKind = 'asset' | 'shot';
 
+export interface CurrentImageSelection {
+  group_id: string;
+  item_id: string;
+  expected_target_version: string;
+  expected_primary_version: string;
+  expected_item_version: string;
+}
+
 export interface ImageMedia {
   media_id: string;
   url: string | null;

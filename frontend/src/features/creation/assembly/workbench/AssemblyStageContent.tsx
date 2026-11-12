@@ -14,7 +14,7 @@ import type { AssemblyStageProps } from '@host/types/creation/assembly/workbench
 import { Button, Dropdown, Progress, Spin, Tooltip } from 'antd';
 import { Download, Ellipsis, History, Maximize2, Minimize2, RefreshCw, Upload, Video } from 'lucide-react';
 
-export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onStoryboard }: AssemblyStageProps) {
+export function AssemblyStageContent({ projectId, workspaceId, readOnly, registerBarrier, onStoryboard }: AssemblyStageProps) {
   const {
     applying,
     history,
@@ -76,15 +76,15 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
     moreHistory,
     setHistory,
     setMoreHistory
-  } = useAssemblyStage({ projectId, readOnly, registerBarrier, onStoryboard });
+  } = useAssemblyStage({ projectId, workspaceId, readOnly, registerBarrier, onStoryboard });
   const feedbackTarget = applying ? 'apply' : history ? 'history' : exportOpen ? 'export' : syncOpen ? 'sync' : 'main';
   const workspaceFeedback = (
     <>
-      {notice && <StudioFeedback type="error" noticeKey={`assembly:${projectId}:action`} message={notice} />}
+      {notice && <StudioFeedback type="error" noticeKey={`assembly:${projectId}:${workspaceId}:action`} message={notice} />}
       {preparationError && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:preparation-error`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:preparation-error`}
           quiet
           message={preparationError}
           actions={
@@ -107,7 +107,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {renderRecoveryError && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:render-recovery`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:render-recovery`}
           message="合成请求恢复记录无法读取"
           description={
             <>
@@ -135,7 +135,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {pendingRender && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:pending-render`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:pending-render`}
           message="上次合成请求尚未核对"
           description="将使用原参数和原请求编号核对受理结果，避免重复制作。当前编辑仍保留。"
           actions={
@@ -148,7 +148,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {editor.connectionError && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:connection`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:connection`}
           message="成片进度暂时无法同步"
           description={`${editor.connectionError} 当前显示上次同步的进度，编辑草稿仍保留。${editor.lastSyncedAt ? `最近同步：${new Date(editor.lastSyncedAt).toLocaleTimeString('zh-CN')}` : ''}`}
           actions={
@@ -169,7 +169,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {editor.recoveryError && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:draft-recovery`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:draft-recovery`}
           message={editor.recoveryError}
           actions={
             <div className="assembly-inline-actions">
@@ -195,7 +195,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {editor.recoveredDraft && (
         <StudioFeedback
           type="warning"
-          noticeKey={`assembly:${projectId}:draft-conflict`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:draft-conflict`}
           message="剪辑存在不同版本，本机输入已保留"
           description={`恢复稿基准版本 ${editor.recoveredDraft.base_version}，当前服务端版本 ${value?.assembly?.row_version}。恢复将重新读取最新版本，并核对片段媒体；无效来源仍需处理。`}
           actions={
@@ -227,7 +227,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
       {editor.error && !editor.recoveryError && !editor.recoveredDraft && (
         <StudioFeedback
           type="error"
-          noticeKey={`assembly:${projectId}:editor-error`}
+          noticeKey={`assembly:${projectId}:${workspaceId}:editor-error`}
           message={editor.error}
           description={
             value ? '当前输入已保留，可继续切换；版本不同请核对后选择。' : '成片工作台未能载入，请检查连接后重新加载。'
@@ -312,8 +312,10 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
         {value?.assembly && (
           <div className="assembly-heading-actions" role="group" aria-label="成片设置与同步">
             <SoundPanel
-              key={`${projectId}`}
+              key={`${projectId}:${workspaceId}`}
               projectId={projectId}
+              workspaceId={workspaceId}
+              assemblyRowVersion={async () => { if (!(await editor.flush())) return null; return (await editor.load())?.assembly?.row_version ?? null; }}
               disabled={disabled}
               readOnly={readOnly}
               flushVideo={editor.flush}
@@ -454,7 +456,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {preparation && (needsThumbnails || clips.some((c) => c.issue === 'preparing')) && (
             <StudioFeedback
               type="warning"
-              noticeKey={`assembly:${projectId}:preparation`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:preparation`}
               quiet
               message="视频预览素材准备未完成，可重试；已就绪的视频仍可剪辑。"
               actions={
@@ -484,7 +486,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {previewJob && (
             <StudioFeedback
               type={previewError ? 'warning' : 'info'}
-              noticeKey={`assembly:${projectId}:preview:${previewJob}`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:preview:${previewJob}`}
               quiet
               persistent
               message={previewStatus?.cancel_requested ? '正在取消预览…' : '正在后台合成预览'}
@@ -510,7 +512,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {current && (
             <StudioFeedback
               type="info"
-              noticeKey={`assembly:${projectId}:current`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:current`}
               quiet
               persistent
               message={`当前成片${current.is_stale ? ' · 草稿已有新修改' : ''}`}
@@ -527,7 +529,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {activeExports.map((job) => (
             <StudioFeedback
               type="info"
-              noticeKey={`assembly:${projectId}:export:${job.id}`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:export:${job.id}`}
               quiet
               persistent
               key={job.id}
@@ -553,7 +555,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {latestExport && ['failed', 'cancelled'].includes(latestExport.status) && (
             <StudioFeedback
               type={latestExport.status === 'failed' ? 'error' : 'info'}
-              noticeKey={`assembly:${projectId}:latest-export:${latestExport.id}`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:latest-export:${latestExport.id}`}
               persistent
               message={latestExport.status === 'failed' ? '最近一次导出失败' : '最近一次导出已取消'}
               description={latestExport.error?.message ?? '编辑草稿已保留，可以重试这次导出，或调整后重新导出。'}
@@ -575,7 +577,7 @@ export function AssemblyStageContent({ projectId, readOnly, registerBarrier, onS
           {latestExport?.status === 'succeeded' && latestExport.media_id !== current?.media_id && (
             <StudioFeedback
               type="success"
-              noticeKey={`assembly:${projectId}:latest-export:${latestExport.id}`}
+              noticeKey={`assembly:${projectId}:${workspaceId}:latest-export:${latestExport.id}`}
               quiet
               persistent
               message={`最近一次导出已完成${latestExport.is_stale ? ' · 草稿已有修改' : ''}`}

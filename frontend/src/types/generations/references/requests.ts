@@ -5,8 +5,3 @@ export interface ReferenceImage {
   width?: number;
   height?: number;
 }
-
-export interface ReferenceImages {
-  row_version: string;
-  items: ReferenceImage[];
-}

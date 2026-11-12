@@ -547,7 +547,6 @@ export const AgentContextComposer = forwardRef<
       )}
       {showAssets && (
         <AgentAssetPicker
-          projectId={conversation.project_id}
           layout={layout}
           dialogClassName={dialogClassName}
           disabled={contextDisabled}

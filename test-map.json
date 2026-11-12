@@ -2349,7 +2349,6 @@
         "frontend/src/features/creation/shared/**",
         "frontend/src/features/creation/shared/feedback/CreationDraftFeedback.tsx",
         "frontend/src/features/creation/shared/feedback/StandardSaveStatus.tsx",
-        "frontend/src/features/creation/shared/model/workflow-contract.ts",
         "frontend/src/features/creation/shared/recovery/creation-recovery.ts",
         "frontend/src/features/creation/shared/sessions/creation-draft-session.ts",
         "frontend/src/features/creation/shared/sessions/registry.ts",
@@ -3439,6 +3438,36 @@
     }
   },
   "tests": [
+    {
+      "path": "backend/tests/api/shared/generation/test_workspace_history_api.py",
+      "features": [
+        "shared.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/api/shared/model_config/test_ai_validation.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/shared/generation/test_workspace_history.py",
+      "features": [
+        "shared.generation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
     {
       "path": "backend/tests/integration/standard/assembly/test_workspace_scope.py",
       "features": [
@@ -13520,20 +13549,6 @@
       "previous_path": "frontend/tests/creation-recovery.test.mjs"
     },
     {
-      "path": "frontend/tests/creation/production-workflow.test.mjs",
-      "features": [
-        "shared.creation",
-        "standard.assets",
-        "standard.shot_images",
-        "standard.storyboard"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/production-workflow.test.mjs"
-    },
-    {
       "path": "frontend/tests/creation/project-creation.test.mjs",
       "features": [
         "shared.creation",
@@ -13588,17 +13603,6 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/tests/generation-attempt.test.mjs"
-    },
-    {
-      "path": "frontend/tests/generation/task-source.test.mjs",
-      "features": [
-        "shared.generation"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/task-source.test.mjs"
     },
     {
       "path": "frontend/tests/generation/workflow-task-presentation.test.mjs",
@@ -13665,17 +13669,6 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/tests/shot-image-history.test.mjs"
-    },
-    {
-      "path": "frontend/tests/shot_images/shot-image-stage.test.mjs",
-      "features": [
-        "standard.shot_images"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/shot-image-stage.test.mjs"
     },
     {
       "path": "frontend/tests/shot_images/shot-image-workflow.test.mjs",
@@ -16989,9 +16982,48 @@
       "status": "retired",
       "reason": "冻结文件整体构造已退役ProjectScript transport/版本/恢复格式，保留原字节为历史契约。逐项有效队列、409、未知回执、恢复、迟到响应和持久化属性映射到未改resource-editing-session/retained-session/writing-navigation测试及真实ego断连/409/快速切集/刷新重登/备份下载证据；旧导入标记与active_writing_tasks模型退役，未声称已实测供应商执行。通用runner不再执行该旧transport文件。",
       "previous_path": "frontend/tests/writing-session.test.mjs"
+    },
+    {
+      "path": "frontend/tests/creation/production-workflow.test.mjs",
+      "features": ["shared.creation", "standard.assets", "standard.shot_images", "standard.storyboard"],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结套件编译的workflow-contract已无生产消费者；旧ProjectScript、实体私人参数、confirm和媒体库图片apply合同退役。10项逐case映射见Task20交接报告：手工保存/时长/媒体历史有真实UI证据，scope/Draft/去重/保存屏障有当前helper断言，模型选择/生成结果分页/完整排序等仅静态并留待21；不宣称原套件或完整AI场景通过。",
+      "previous_path": "frontend/tests/production-workflow.test.mjs"
+    },
+    {
+      "path": "frontend/tests/shot_images/shot-image-stage.test.mjs",
+      "features": ["standard.shot_images"],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结聚合harness编译已退役workflow-contract并挂载旧ProjectScript/Project版本/包装Shot响应。29项逐case映射见Task20交接报告：真实手建/编辑/媒体/分集行为、当前helper分页/保存屏障/失效与目标锁、通用队列分别有证据；离页时序/能力迟到/完整菜单及AI采用组合场景仅静态并留待21。helper或通用会话通过不代表完整React stage通过。",
+      "previous_path": "frontend/tests/shot-image-stage.test.mjs"
+    },
+    {
+      "path": "frontend/tests/generation/task-source.test.mjs",
+      "features": ["shared.generation"],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结前两项要求project-only及旧personal-asset目标，违背真实Workspace/Episode来源证明。逐项保留精确字符串ID和不猜身份属性：Task20当前helper验证八类冻结source及缺W/缺E/旧personal/raw/retired拒绝，真实浏览器验证准确来源URL、旧Workspace拒绝及无效Episode拒绝；不宣称原三项通过。",
+      "previous_path": "frontend/tests/task-source.test.mjs"
     }
   ],
   "removed_tests": [
+    {
+      "path": "frontend/tests/creation/production-workflow.test.mjs",
+      "features": ["shared.creation", "standard.assets", "standard.shot_images", "standard.storyboard"],
+      "reason": "退出执行而物理保留：生产消费者已替换为scoped Draft和真实组/图位三令牌采用；10项属性的实测/helper/静态及待21边界见Task20交接报告。"
+    },
+    {
+      "path": "frontend/tests/shot_images/shot-image-stage.test.mjs",
+      "features": ["standard.shot_images"],
+      "reason": "退出执行而物理保留：旧ProjectScript/Project版本/包装Shot响应及workflow-contract聚合harness已退役；29项有效属性已逐项映射实测/helper/静态与待21边界，不以通用会话代替完整页面证明。"
+    },
+    {
+      "path": "frontend/tests/generation/task-source.test.mjs",
+      "features": ["shared.generation"],
+      "reason": "退出执行而物理保留：旧project-only/个人asset来源目标被真实Workspace/Episode证明替换；当前helper精确核验保留不猜身份属性。"
+    },
     {
       "path": "frontend/e2e/identity/collaboration.spec.ts",
       "features": [

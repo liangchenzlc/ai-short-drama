@@ -1,8 +1,8 @@
 import { http } from '@host/api/http';
 import type { SoundApi, SoundSaveRequest } from '@host/types/creation/sound/api';
 import type { AudioCandidate, Extraction, SoundState, Subtitle } from '@host/types/creation/sound/tracks';
-export function soundApi(project: string): SoundApi {
-  const path = `/projects/${project}/sound`;
+export function soundApi(project: string, workspaceId: string): SoundApi {
+  const path = `/projects/${encodeURIComponent(project)}/workspaces/${encodeURIComponent(workspaceId)}/sound`;
   return {
     enabled: async () => (await http.get<{ enabled: boolean }>(`${path}/capabilities`)).data.enabled,
     get: async () => (await http.get<SoundState>(path)).data,

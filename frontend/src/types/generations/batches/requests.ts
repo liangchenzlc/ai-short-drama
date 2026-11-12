@@ -4,7 +4,9 @@ export type BatchScene = 'asset_image' | 'shot_image' | 'shot_video';
 
 export interface BatchScope {
   library: 'project';
-  project_id?: string;
+  project_id: string;
+  workspace_id: string;
+  episode_id?: string;
   asset_kind?: 'character' | 'scene' | 'prop';
   search?: string;
 }

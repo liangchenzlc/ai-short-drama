@@ -18,11 +18,11 @@ import type { SoundApi } from '@host/types/creation/sound/api';
 import type { SoundEdit } from '@host/types/creation/sound/editor';
 
 // 所有声音编辑共用同一个资源会话；切换面板不会丢失未保存输入或重建保存队列。
-export function useSoundSession(projectId: string, api: SoundApi) {
+export function useSoundSession(projectId: string, workspaceId: string, api: SoundApi) {
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous',
-    sessionKey = `sound:${projectId}`;
-  const recoveryScope = useMemo(() => creationScope(`sound:${projectId}:draft`, account), [account, projectId]);
+    sessionKey = `sound:${projectId}:${workspaceId}`;
+  const recoveryScope = useMemo(() => creationScope(`sound:${projectId}:${workspaceId}:draft`, account), [account, projectId, workspaceId]);
   const session = useMemo(
     () =>
       retainStandardSession(
@@ -89,9 +89,9 @@ export function useSoundSession(projectId: string, api: SoundApi) {
               backup: (raw) => localStorage.setItem(`${recoveryScope}:previous`, raw),
             },
           }),
-        { label: '声音与字幕', projectId },
+        { label: '声音与字幕', projectId, workspaceId },
       ),
-    [account, sessionKey, api, recoveryScope, projectId],
+    [account, sessionKey, api, recoveryScope, projectId, workspaceId],
   );
 
   useEffect(() => () => releaseStandardSession(account, sessionKey), [account, sessionKey]);

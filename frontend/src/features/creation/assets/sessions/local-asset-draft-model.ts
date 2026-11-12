@@ -6,42 +6,21 @@ export function blankAssetDraft(kind: AssetKind | 'all'): LocalAssetDraft {
     id: `draft:${crypto.randomUUID()}`,
     kind: kind === 'all' ? null : kind,
     name: '',
-    label: '',
-    description: '',
-    profile: {},
-    prompt: '',
-    tags: [],
-    scene_time: '',
     status: 'local',
     message: '',
     attempt: null,
   };
 }
 export function assetDraftHasInput(draft: LocalAssetDraft) {
-  return !!(
-    draft.name ||
-    draft.description ||
-    Object.values(draft.profile ?? {}).some(Boolean) ||
-    draft.prompt ||
-    draft.label ||
-    draft.tags.length ||
-    draft.scene_time ||
-    draft.generation?.input_text ||
-    draft.generation?.model_config_id ||
-    draft.generation?.reference_media_ids.length
-  );
+  return !!(draft.name || draft.subject_id || draft.generation?.input_text ||
+    draft.generation?.model_config_id || draft.generation?.reference_media_ids.length);
 }
 export function assetDraftBody(draft: LocalAssetDraft): AssetDraft | null {
   if (!draft.name.trim() || !draft.kind) return null;
   return {
     kind: draft.kind,
     name: draft.name.trim(),
-    label: draft.label,
-    description: draft.description,
-    profile: draft.profile ?? {},
-    prompt: draft.prompt,
-    tags: draft.tags,
-    scene_time: draft.scene_time,
+    subject_id: draft.subject_id ?? null,
   };
 }
 export function assetCreationAttempt(draft: LocalAssetDraft) {
@@ -66,16 +45,11 @@ export function mergeCreatedAsset(created: LibraryAssetRead, draft: LocalAssetDr
     ...created,
     ...(draft.kind ? { kind: draft.kind } : {}),
     name: draft.name,
-    label: draft.label,
-    description: draft.description,
-    profile: draft.profile ?? {},
-    prompt: draft.prompt,
-    tags: draft.tags,
-    scene_time: draft.scene_time,
+    subject_id: draft.subject_id ?? null,
   };
 }
-export function localAssetDraftKey(actorId: string, projectId: string) {
-  return `short-drama:asset-drafts:v1:${actorId}:${projectId}`;
+export function localAssetDraftKey(actorId: string, projectId: string, workspaceId: string) {
+  return `short-drama:asset-drafts:${actorId}:${projectId}:${workspaceId}`;
 }
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -123,11 +97,9 @@ export function readLocalAssetDrafts(key: string): LocalAssetDraft[] {
         typeof value !== 'object' ||
         typeof value.id !== 'string' ||
         !value.id.startsWith('draft:') ||
-        !['name', 'label', 'description', 'prompt', 'scene_time', 'message'].every(
+        !['name', 'message'].every(
           (key) => typeof value[key] === 'string',
         ) ||
-        !Array.isArray(value.tags) ||
-        !value.tags.every((tag: unknown) => typeof tag === 'string') ||
         !['local', 'saving', 'error', 'unknown'].includes(value.status) ||
         !['character', 'scene', 'prop', null].includes(value.kind) ||
         (value.generation !== undefined && !validGeneration(value.generation)) ||

@@ -7,7 +7,7 @@ import type {
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 export function summarizeShotReferences(
   assetIds: readonly string[],
-  assets: readonly Pick<AssetRead, 'id' | 'state' | 'media_id'>[],
+  assets: readonly Pick<AssetRead, 'id' | 'media_id'>[],
 ): ShotReferenceSummary {
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   const referenceMediaIds = new Set<string>();
@@ -16,7 +16,7 @@ export function summarizeShotReferences(
   for (const id of new Set(assetIds)) {
     const asset = byId.get(id);
     if (!asset) missingAssetIds.push(id);
-    else if (asset.state === 'confirmed' && asset.media_id) referenceMediaIds.add(asset.media_id);
+    else if (asset.media_id) referenceMediaIds.add(asset.media_id);
     else unreadyAssetIds.push(id);
   }
   return {
@@ -43,10 +43,7 @@ export function shotPreparationChanged(local: ShotRead, remote: ShotRead): boole
     !!remote.deleted_at ||
     (local.image?.media_id ?? null) !== (remote.image?.media_id ?? null) ||
     local.video_context_hash !== remote.video_context_hash ||
-    (local.video?.media_id ?? null) !== (remote.video?.media_id ?? null) ||
-    local.image_settings.layout !== remote.image_settings.layout ||
-    local.image_settings.aspect !== remote.image_settings.aspect ||
-    local.image_settings.resolution !== remote.image_settings.resolution
+    (local.video?.media_id ?? null) !== (remote.video?.media_id ?? null)
   );
 }
 

@@ -102,3 +102,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .storyboardMediaTabs button, .shotInfoHeader .ant-btn, .shotImageEntry { transition: color 160ms, background-color 160ms; }
 }
+.shotAssetsDialog .shotAssetsOptions { display: grid; gap: 12px; }
+.storyboard-shot-information .storyboardFieldRow .ant-select,
+.storyboard-shot-information .storyboardFieldRow .ant-input-number { width: 100%; }

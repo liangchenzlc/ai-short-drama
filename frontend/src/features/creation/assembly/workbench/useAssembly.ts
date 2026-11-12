@@ -25,11 +25,11 @@ import type { AssemblyClip, AssemblyMaterial, AssemblyState } from '@host/types/
 import type { AssemblyDraftDocument } from '@host/types/creation/assembly/sessions/assembly-recovery';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-export function useAssembly(projectId: string, registerBarrier: (barrier: NavigationBarrier | null) => void) {
+export function useAssembly(projectId: string, workspaceId: string, registerBarrier: (barrier: NavigationBarrier | null) => void) {
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous';
-  const key = `assembly:${projectId}`;
-  const api = useMemo(() => assemblyApi(projectId), [projectId]);
+  const key = `assembly:${projectId}:${workspaceId}`;
+  const api = useMemo(() => assemblyApi(projectId, workspaceId), [projectId, workspaceId]);
   const session = useMemo(
     () =>
       retainStandardSession(
@@ -93,9 +93,9 @@ export function useAssembly(projectId: string, registerBarrier: (barrier: Naviga
             pauseMs: 650,
           });
         },
-        { label: '成片剪辑', projectId },
+        { label: '成片剪辑', projectId, workspaceId },
       ),
-    [account, key, api, projectId],
+    [account, key, api, projectId, workspaceId],
   );
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const value = snapshot.value;

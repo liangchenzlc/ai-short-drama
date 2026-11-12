@@ -1,124 +1,70 @@
 import { http } from '@host/api/http';
-import type {
-  ScriptCandidate,
-  ScriptDetail,
-  ShotMutation,
-  ShotRead,
-  ShotSize,
-  StoryboardApi,
-  StoryboardApplyResult,
-  StoryboardPage,
-  StoryboardResultPage,
-} from '@host/types/creation/storyboard/shots';
+import type { ShotMutation, ShotRead, ShotVideoHistory, StoryboardApi, StoryboardApplyResult, StoryboardPage, StoryboardResultPage } from '@host/types/creation/storyboard/shots';
+import type { ImageGroup } from '@host/types/media/image-groups';
 import type { Page } from '@host/types/generations/api';
-export function storyboardApi(projectId: string, episodeNumber = 1): StoryboardApi {
-  const root = `/projects/${encodeURIComponent(projectId)}`;
+
+export function storyboardResultsApi(projectId: string) {
+  const root = `/projects/${encodeURIComponent(projectId)}/storyboard-results`;
   return {
-    async scripts(signal?: AbortSignal, offset = 0) {
-      return (
-        await http.get<Page<ScriptCandidate>>(`${root}/scripts`, {
-          params: { offset, limit: 100 },
-          signal,
-        })
-      ).data;
-    },
-    async script(id: string, signal?: AbortSignal) {
-      return (await http.get<ScriptDetail>(`${root}/scripts/${encodeURIComponent(id)}`, { signal })).data;
-    },
-    async shots(signal?: AbortSignal, includeArchived = false, offset = 0, limit = 20) {
-      return (
-        await http.get<StoryboardPage>(`${root}/shots`, {
-          params: { offset, limit, include_archived: includeArchived, episode_number: episodeNumber },
-          signal,
-        })
-      ).data;
-    },
-    async shot(id: string, signal?: AbortSignal) {
-      return (await http.get<ShotMutation>(`${root}/shots/${encodeURIComponent(id)}`, { signal })).data;
-    },
-    async create(storyboardVersion: string, key: string) {
-      return (
-        await http.post<ShotMutation>(
-          `${root}/shots`,
-          {
-            storyboard_version: storyboardVersion,
-            episode_number: episodeNumber,
-            script: '',
-            asset_ids: [],
-            image_settings: {
-              resolution: '2K',
-              aspect: null,
-              layout: 'single',
-            },
-          },
-          { headers: { 'Idempotency-Key': key } },
-        )
-      ).data;
-    },
-    async update(
-      id: string,
-      body: {
-        row_version: string;
-        title?: string;
-        shot_size?: ShotSize | null;
-        script?: string;
-        duration_ms?: number;
-        asset_ids?: string[];
-        image_settings?: ShotRead['image_settings'];
-        video_prompt?: string;
-        video_settings?: ShotRead['video_settings'];
-      },
-    ) {
-      return (await http.patch<ShotMutation>(`${root}/shots/${encodeURIComponent(id)}`, body)).data;
-    },
-    async remove(id: string, body: { row_version: string; storyboard_version: string }) {
-      return (
-        await http.delete<{ storyboard_version: string; deleted_id: string }>(
-          `${root}/shots/${encodeURIComponent(id)}`,
-          { data: body },
-        )
-      ).data;
-    },
-    async move(id: string, storyboardVersion: string, direction: -1 | 1) {
-      return (
-        await http.post(`${root}/shots/${encodeURIComponent(id)}/move`, {
-          storyboard_version: storyboardVersion,
-          direction,
-        })
-      ).data;
-    },
-    async order(storyboardVersion: string, shotIds: string[]) {
-      return (
-        await http.put<{ storyboard_version: string; ordered_ids: string[] }>(`${root}/shots/order`, {
-          storyboard_version: storyboardVersion,
-          episode_number: episodeNumber,
-          shot_ids: shotIds,
-        })
-      ).data;
-    },
     async resultShots(id: string, offset = 0, signal?: AbortSignal) {
-      return (
-        await http.get<StoryboardResultPage>(`${root}/storyboard-results/${encodeURIComponent(id)}/shots`, {
-          params: { offset, limit: 20 },
-          signal,
-        })
-      ).data;
+      return (await http.get<StoryboardResultPage>(`${root}/${encodeURIComponent(id)}/shots`, { params: { offset, limit: 20 }, signal })).data;
     },
-    async apply(
-      generationId: string,
-      body: {
-        mode: 'append' | 'replace';
-        content_version: string;
-        storyboard_version: string;
-        confirm_replace: boolean;
-      },
-    ) {
-      return (
-        await http.post<StoryboardApplyResult>(
-          `${root}/storyboard-results/${encodeURIComponent(generationId)}/apply`,
-          body,
-        )
-      ).data;
+    async apply(id: string, body: Parameters<StoryboardApi['apply']>[1]) {
+      return (await http.post<StoryboardApplyResult>(`${root}/${encodeURIComponent(id)}/apply`, body)).data;
+    },
+  };
+}
+
+export function storyboardApi(projectId: string, workspaceId: string, episodeId: string): StoryboardApi {
+  const root = `/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/episodes/${encodeURIComponent(episodeId)}/shots`;
+  const target = (id: string) => `${root}/${encodeURIComponent(id)}`;
+  return {
+    ...storyboardResultsApi(projectId),
+    async shots(signal, includeArchived = false, offset = 0, limit = 20) {
+      return (await http.get<StoryboardPage>(root, { params: { offset, limit, include_archived: includeArchived }, signal })).data;
+    },
+    async shot(id, signal) {
+      return (await http.get<ShotRead>(target(id), { signal })).data;
+    },
+    async create(shotsVersion, key) {
+      return (await http.post<ShotMutation>(root, { shots_version: shotsVersion }, { headers: { 'Idempotency-Key': key } })).data;
+    },
+    async update(id, body) {
+      return (await http.patch<ShotRead>(target(id), body)).data;
+    },
+    async assets(id, rowVersion, assetIds) {
+      return (await http.put<ShotRead>(`${target(id)}/assets`, { row_version: rowVersion, asset_ids: assetIds })).data;
+    },
+    async remove(id, body) {
+      await http.delete(target(id), { params: body });
+    },
+    async order(shotsVersion, shotIds) {
+      return (await http.put<{ shots_version: string; ordered_ids: string[] }>(`${root}/order`, { shots_version: shotsVersion, shot_ids: shotIds })).data;
+    },
+    async uploadImages(id, files) {
+      const body = new FormData();
+      files.forEach((file) => body.append('files', file));
+      return (await http.post<ImageGroup>(`${target(id)}/images`, body, { timeout: 120000 })).data;
+    },
+    async selectImage(id, body) {
+      return (await http.put<ImageGroup>(`${target(id)}/current-image`, body)).data;
+    },
+    async withdrawImage(id, rowVersion) {
+      await http.delete(`${target(id)}/current-image`, { params: { row_version: rowVersion } });
+    },
+    async videos(id, offset = 0, signal) {
+      return (await http.get<Page<ShotVideoHistory>>(`${target(id)}/videos`, { params: { offset, limit: 20 }, signal })).data;
+    },
+    async uploadVideo(id, file) {
+      const body = new FormData();
+      body.append('file', file);
+      return (await http.post<ShotVideoHistory>(`${target(id)}/videos`, body, { timeout: 120000 })).data;
+    },
+    async selectVideo(id, rowVersion, videoId) {
+      return (await http.put<ShotRead>(`${target(id)}/current-video`, { row_version: rowVersion, video_id: videoId })).data;
+    },
+    async withdrawVideo(id, rowVersion) {
+      await http.delete(`${target(id)}/current-video`, { params: { row_version: rowVersion } });
     },
   };
 }

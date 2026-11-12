@@ -7,9 +7,8 @@ import {
   taskLabel,
 } from '@host/features/generations/presentation/presentation';
 import { taskOrigin, taskPrompts } from '@host/features/generations/presentation/task-content';
-import { taskSourceTarget } from '@host/features/generations/presentation/task-source';
+import { taskSourceHref } from '@host/features/generations/presentation/task-source';
 import { attemptStorage, clearAttempt, isServerId, requestAttempt } from '@host/features/shared/async/request-receipt';
-import { projectPath } from '@host/shared/navigation/paths';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
 import { StudioFeedback, StudioFeedbackIndicator, StudioMessageProvider } from '@host/shared/ui/StudioFeedback';
 import type { GenerationDetail, GenerationReceipt, GenerationRecord } from '@host/types/generations/api';
@@ -20,7 +19,7 @@ import { Link } from 'react-router-dom';
 function BusinessResult({ detail }: { detail: GenerationDetail }) {
   const business = detail.result.business;
   if (!business && !detail.source_snapshot && !detail.effective_prompt) return null;
-  const target = taskSourceTarget(detail);
+  const sourceHref = taskSourceHref(detail);
   return (
     <div className="generation-business-result">
       {business?.kind === 'script_rewrite' && <p>生成结果已保存到当前剧本正文，可在作品中继续修改。</p>}
@@ -36,7 +35,7 @@ function BusinessResult({ detail }: { detail: GenerationDetail }) {
           {business.items.filter((item) => item.applied).length} 项。请在素材准备中核对名称、描述与图片生成提示词。
         </p>
       )}
-      {target?.kind === 'project' && <Link to={projectPath(target.project_id, target.stage)}>打开来源作品页面</Link>}
+      {sourceHref && <Link to={sourceHref}>打开来源作品页面</Link>}
     </div>
   );
 }
@@ -262,8 +261,8 @@ export function TaskDetail({
                 />
               )}
               <div className="generation-action-row">
-                {(detail.source?.scene === 'dialogue_audio' || detail.source?.scene === 'dialogue_extract') && (
-                  <Link to={projectPath(detail.source.project_id, 'assembly')}>打开当前作品声音面板</Link>
+                {(detail.source?.scene === 'dialogue_audio' || detail.source?.scene === 'dialogue_extract') && taskSourceHref(detail) && (
+                  <Link to={taskSourceHref(detail)!}>打开来源作品声音面板</Link>
                 )}
                 {detail.can_cancel && (
                   <Button

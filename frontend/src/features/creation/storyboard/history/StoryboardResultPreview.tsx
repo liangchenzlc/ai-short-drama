@@ -1,4 +1,4 @@
-import { storyboardApi } from '@host/api/creation/storyboard/shots';
+import { storyboardResultsApi } from '@host/api/creation/storyboard/shots';
 import { errorMessage } from '@host/api/http';
 import { LazyLoadMore } from '@host/shared/ui/LazyLoadMore';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -37,7 +37,7 @@ export function StoryboardResultPreview({
     setLoading(true);
     setFailure('');
     try {
-      const next = await storyboardApi(projectId).resultShots(generationId, append ? page?.items.length : 0);
+      const next = await storyboardResultsApi(projectId).resultShots(generationId, append ? page?.items.length : 0);
       if (alive.current)
         setPage((previous) => ({
           ...next,

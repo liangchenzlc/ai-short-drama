@@ -1,5 +1,4 @@
 import { Sender, Suggestion } from '@ant-design/x';
-import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
 import { ComposerAttachmentsContext } from '@host/features/assistant/attachments/agent-composer-context';
@@ -11,7 +10,6 @@ import { Button, Popover, type GetRef } from 'antd';
 import { ArrowUp, Square } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 export function AssistantMentionTextarea({
-  projectId,
   value,
   disabled,
   references = [],
@@ -61,7 +59,6 @@ export function AssistantMentionTextarea({
     end: number;
     query: string;
   } | null>(null);
-  const [assets, setAssets] = useState<MentionReference[]>([]);
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -77,7 +74,6 @@ export function AssistantMentionTextarea({
   const query = mention?.query.toLowerCase() ?? '';
   const subjects: MentionReference[] = [
     ...references.filter((item) => item.name.toLowerCase().includes(query)),
-    ...assets,
   ].filter(
     (item, index, all) =>
       all.findIndex((candidate) => candidate.kind === item.kind && candidate.id === item.id) === index,
@@ -123,39 +119,17 @@ export function AssistantMentionTextarea({
           })),
         ];
   useEffect(() => {
-    if (!mention) return;
+    setLoading(false);
+    setError('');
+    setSkills([]);
+    if (mention?.kind !== 'skill') return;
     const controller = new AbortController();
     setLoading(true);
-    setError('');
-    setAssets([]);
-    setSkills([]);
     const timer = setTimeout(() => {
-      if (mention.kind === 'skill') {
-        skillsApi
+      skillsApi
           .skills(0, controller.signal, { query: mention.query || undefined })
           .then((page) => {
             if (!controller.signal.aborted) setSkills(page.items);
-          })
-          .catch((cause) => {
-            if (!controller.signal.aborted) setError(errorMessage(cause));
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLoading(false);
-          });
-      } else
-        projectAssetsApi
-          .list({ kind: 'project', projectId }, { q: mention.query, offset: 0, limit: 20 }, controller.signal)
-          .then((page) => {
-            if (!controller.signal.aborted)
-              setAssets(
-                page.items.map((item) => ({
-                  kind: 'asset',
-                  id: item.id,
-                  name: item.name,
-                  revision: item.row_version,
-                  thumbnail: item.image?.url ?? null,
-                })),
-              );
           })
           .catch((cause) => {
             if (!controller.signal.aborted) setError(errorMessage(cause));
@@ -168,7 +142,7 @@ export function AssistantMentionTextarea({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [projectId, mention?.kind, mention?.query, !!mention]);
+  }, [mention?.kind, mention?.query, !!mention]);
   useEffect(() => {
     if (!adding && restoreFocus.current) {
       restoreFocus.current = false;

@@ -372,6 +372,7 @@ export function StandardAssetGeneration({
                 presentation="composer"
                 assetId={asset.id}
                 projectId={scope.projectId}
+                workspaceId={scope.workspaceId}
                 privateIds={draft.value.reference_media_ids}
                 saved={draft.saved}
                 disabled={blocked}

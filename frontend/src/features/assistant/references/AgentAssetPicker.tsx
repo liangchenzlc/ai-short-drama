@@ -1,34 +1,30 @@
-import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { errorMessage } from '@host/api/http';
 import { mediaLibrary } from '@host/api/media/library';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
 import type { Kind } from '@host/types/assistant/references/AgentAssetPicker';
-import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { MediaAsset } from '@host/types/generations/api';
 import { Alert, Button, Input, Segmented, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
 export function AgentAssetPicker({
-  projectId,
   disabled,
   onSelect,
   onClose,
   dialogClassName,
   layout,
 }: {
-  projectId: string;
   disabled: boolean;
   dialogClassName?: string;
   layout?: 'standard';
-  onSelect: (type: 'media' | 'asset', id: string) => Promise<void>;
+  onSelect: (type: 'media', id: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<Kind>('asset');
+  const [kind, setKind] = useState<Kind>('image');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
-  const [items, setItems] = useState<(MediaAsset | LibraryAssetRead)[]>([]);
+  const [items, setItems] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -36,11 +32,7 @@ export function AgentAssetPicker({
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    const request =
-      kind === 'asset'
-        ? projectAssetsApi.list({ kind: 'project', projectId }, { q: search, offset, limit: 20 }, controller.signal)
-        : mediaLibrary.list({ media_type: kind, name: search || undefined, offset, limit: 20 }, controller.signal);
-    request
+    mediaLibrary.list({ media_type: kind, name: search || undefined, offset, limit: 20 }, controller.signal)
       .then((page) => {
         if (!controller.signal.aborted) {
           setItems(page.items);
@@ -54,7 +46,7 @@ export function AgentAssetPicker({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [projectId, kind, search, offset, revision]);
+  }, [kind, search, offset, revision]);
   return (
     <Dialog
       title="添加资产上下文"
@@ -68,7 +60,6 @@ export function AgentAssetPicker({
           value={kind}
           disabled={disabled}
           options={[
-            { value: 'asset', label: '项目素材' },
             { value: 'image', label: '图片' },
             { value: 'video', label: '视频' },
             { value: 'audio', label: '音频' },
@@ -117,29 +108,26 @@ export function AgentAssetPicker({
         ) : items.length ? (
           <div className="agent-asset-options">
             {items.map((item) => {
-              const asset = 'id' in item ? item : null;
-              const media = 'asset_id' in item ? item : null;
-              const url = asset?.image?.url ?? media?.url;
+              const url = item.url;
               return (
-                <article key={asset?.id ?? media?.asset_id}>
-                  {url && (asset || media?.media_type === 'image') ? (
+                <article key={item.asset_id}>
+                  {url && item.media_type === 'image' ? (
                     <PreviewImage
                       src={url}
                       alt={item.name}
                       presentation={layout === 'standard' ? 'standard-creation' : undefined}
                     />
-                  ) : url && media?.media_type === 'video' ? (
+                  ) : url && item.media_type === 'video' ? (
                     <video src={url} controls preload="metadata" aria-label={`${item.name}预览`} />
-                  ) : url && media?.media_type === 'audio' ? (
+                  ) : url && item.media_type === 'audio' ? (
                     <audio src={url} controls preload="metadata" aria-label={`${item.name}试听`} />
                   ) : null}
                   <div>
                     <strong>{item.name}</strong>
-                    {asset && <p>{asset.description || '暂无描述'}</p>}
                   </div>
                   <Button
                     disabled={disabled}
-                    onClick={() => void onSelect(asset ? 'asset' : 'media', asset?.id ?? media!.media_id)}
+                    onClick={() => void onSelect('media', item.media_id)}
                   >
                     添加
                   </Button>

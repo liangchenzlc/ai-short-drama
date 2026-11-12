@@ -13,6 +13,7 @@ export function ImageGroupHistory({
   onBeforeChange,
   onChanged,
   presentation,
+  onBusyChange,
 }: {
   kind: ImageTargetKind;
   targetId: string;
@@ -20,6 +21,7 @@ export function ImageGroupHistory({
   onBeforeChange: () => Promise<boolean>;
   onChanged: () => void;
   presentation?: 'asset-creation';
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [groups, setGroups] = useState<ImageGroup[]>([]);
   const [total, setTotal] = useState(0);
@@ -119,8 +121,9 @@ export function ImageGroupHistory({
               hideRefresh={!!presentation}
               disabled={disabled}
               onBeforeChange={onBeforeChange}
+              onBusyChange={onBusyChange}
               onRefresh={refresh}
-              onChanged={onChanged}
+              onChanged={() => { onChanged(); refresh(); }}
             />
           </section>
         ))

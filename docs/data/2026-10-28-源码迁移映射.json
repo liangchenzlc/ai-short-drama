@@ -1208,7 +1208,11 @@
     "frontend/src/features/creation/storyboard/images/useShotImageGeneration.ts"
   ],
   "frontend/src/features/projects/workflow-contract.ts": [
-    "frontend/src/features/creation/shared/model/workflow-contract.ts",
+    "frontend/src/api/creation/storyboard/shots.ts",
+    "frontend/src/features/creation/storyboard/history/useStoryboardGeneration.ts",
+    "frontend/src/features/creation/storyboard/images/ShotImageCandidates.tsx",
+    "frontend/src/features/creation/storyboard/videos/ShotVideoCandidates.tsx",
+    "frontend/src/features/creation/assets/sessions/asset-editing-session.ts",
     "frontend/src/types/creation/storyboard/shots.ts"
   ],
   "frontend/src/features/projects/workflow-refinement.css": [

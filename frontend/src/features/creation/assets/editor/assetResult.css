@@ -186,8 +186,9 @@
   }
   .assetInfoHeader h3 { margin: 0; color: var(--sub); font-size: 12px; font-weight: 400; }
   .assetInfoHeader .ant-btn { flex-shrink: 0; color: var(--sub); }
-  .assetInfoContent { display: flex; flex: 1; min-height: 0; }
+  .assetInfoContent { display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .assetInfoContent[hidden] { display: none; }
+  .assetSubjectSelect { flex-shrink: 0; margin: 16px 24px 0; }
   .assetInfoEmpty {
     display: flex;
     flex: 1;

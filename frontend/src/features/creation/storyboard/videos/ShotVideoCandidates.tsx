@@ -1,7 +1,7 @@
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { generations } from '@host/api/generations/tasks/requests';
 import { ApiError, errorMessage } from '@host/api/http';
-import { mediaLibrary } from '@host/api/media/library';
+import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { AI_CONFIGS_CHANGED } from '@host/features/ai-config/catalog/config-events';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
 import { CreationDraftFeedback } from '@host/features/creation/shared/feedback/CreationDraftFeedback';
@@ -28,9 +28,8 @@ import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { CreationDraftValue, DraftVideoReference } from '@host/types/creation/drafts/requests';
 import type { PendingShotGeneration } from '@host/types/creation/storyboard/editor/shot-generation-submission';
 import type { PreparedShot } from '@host/types/creation/storyboard/images/shot-image-workflow';
-import type { ShotRead } from '@host/types/creation/storyboard/shots';
+import type { ShotRead, ShotVideoHistory } from '@host/types/creation/storyboard/shots';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import type { MediaAsset } from '@host/types/generations/api';
 import { Button, InputNumber, Popover, Spin } from 'antd';
 import { Film, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
@@ -239,8 +238,10 @@ export function ShotVideoCandidates({
   assetsReady,
   referenceRequest,
   handledReference,
+  onMediaActions,
 }: {
   projectId: string;
+  onMediaActions: (actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => void;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   active: boolean;
   historyOpen: boolean;
@@ -261,22 +262,22 @@ export function ShotVideoCandidates({
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
   const draft = useCreationDraft({
     projectId,
+    workspaceId: shot.workspace_id,
     objectId: shot.id,
     purpose: 'storyboard_video',
     readOnly: disabled,
-    registerBarrier,
     initialValue: {
       model_config_id: model || null,
       input_text: '',
       video_settings: {
         aspect: null,
-        resolution: shot.video_settings.resolution,
+        resolution: null,
       },
     },
   });
   const selectedSettings = {
     aspect: draft.value.video_settings?.aspect ?? null,
-    resolution: draft.value.video_settings?.resolution ?? shot.video_settings.resolution,
+    resolution: draft.value.video_settings?.resolution ?? null,
   };
   const defaults: DraftVideoReference[] = assets
     .filter((asset) => shot.asset_ids.includes(asset.id) && asset.media_id)
@@ -319,8 +320,8 @@ export function ShotVideoCandidates({
   const setHistoryOpen = onHistoryOpenChange;
   const [taskId, setTaskId] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const scope = `shot-video:${shot.id}`;
-  const attemptScope = creationScope(`shot-video-submission:${projectId}:${shot.id}`);
+  const scope = `shot-video:${projectId}:${shot.workspace_id}:${shot.episode_id}:${shot.id}`;
+  const attemptScope = creationScope(`shot-video-submission:${projectId}:${shot.workspace_id}:${shot.episode_id}:${shot.id}`);
   const currentScope = useRef(attemptScope);
   currentScope.current = attemptScope;
   const [uncertain, setUncertain] = useState<PendingShotGeneration | null>(null);
@@ -407,14 +408,6 @@ export function ShotVideoCandidates({
     return () => controller.abort();
   }, [modelId, revision]);
 
-  const effectiveShot = {
-    ...shot,
-    video_settings: {
-      ...shot.video_settings,
-      resolution:
-        (selectedSettings.resolution as ShotRead['video_settings']['resolution']) ?? shot.video_settings.resolution,
-    },
-  };
   const reason =
     capError ||
     (!draft.loaded
@@ -422,7 +415,7 @@ export function ShotVideoCandidates({
       : draft.status === 'error' || draft.status === 'conflict'
         ? '请先处理个人生成设置保存提示。'
         : missingReference ? '视频参考素材尚无图片，请移除或先生成图片。'
-          : videoBlockReason(effectiveShot, modelId, capabilities, capLoading, referenceCount));
+          : videoBlockReason(shot, modelId, capabilities, capLoading, referenceCount, selectedSettings.resolution));
   const sendReason = uncertain
     ? '上次视频请求仍待核对，已保留原请求。'
     : recoveryBlocked
@@ -445,22 +438,10 @@ export function ShotVideoCandidates({
       const latestCaps = await aiModelConfigs.capabilities(modelId);
       if (!alive.current || !prepared.isCurrent() || currentModel.current !== modelId) return;
       setCapabilities(latestCaps);
-      const block = videoBlockReason(
-        {
-          ...prepared.shot,
-          video_settings: {
-            ...prepared.shot.video_settings,
-            ...savedDraft.video_settings,
-            resolution: (savedDraft.video_settings?.resolution ??
-              prepared.shot.video_settings.resolution) as ShotRead['video_settings']['resolution'],
-          },
-        },
-        modelId,
-        latestCaps,
-        false,
+      const block = videoBlockReason(prepared.shot, modelId, latestCaps, false,
         new Set((savedDraft.video_references ?? []).flatMap((item) => item.type === 'shot_image' ? [item.media_id] :
           [assets.find((asset) => asset.id === item.asset_id)?.media_id].filter((id): id is string => !!id))).size,
-      );
+        savedDraft.video_settings?.resolution);
       if (block) {
         setMessage(block);
         return;
@@ -533,43 +514,57 @@ export function ShotVideoCandidates({
     }
   }
 
-  async function adoptVideo(asset: MediaAsset) {
+  const api = storyboardApi(projectId, shot.workspace_id, shot.episode_id);
+  const [videos, setVideos] = useState<ShotVideoHistory[]>([]);
+  const [videoTotal, setVideoTotal] = useState(0);
+  const [videoLoading, setVideoLoading] = useState(false);
+  const [videoError, setVideoError] = useState('');
+  const videoRequest = useRef(0);
+  async function refreshVideos(append = false) {
+    const ticket = ++videoRequest.current;
+    setVideoLoading(true); setVideoError('');
+    try {
+      const page = await api.videos(shot.id, append ? videos.length : 0);
+      if (!alive.current || ticket !== videoRequest.current) return;
+      setVideos((current) => append ? [...current, ...page.items.filter((item) => !current.some((prior) => prior.id === item.id))] : page.items);
+      setVideoTotal(page.total);
+    } catch (cause) { if (alive.current && ticket === videoRequest.current) setVideoError(errorMessage(cause)); }
+    finally { if (alive.current && ticket === videoRequest.current) setVideoLoading(false); }
+  }
+  useEffect(() => { if (historyOpen) void refreshVideos(); }, [historyOpen, shot.video?.id]);
+  async function changeVideo(action: (prepared: PreparedShot) => Promise<void>) {
     if (mutation.current || disabled) return;
-    mutation.current = true;
-    setBusy(true);
-    setMessage('');
+    mutation.current = true; setBusy(true); setMessage('');
     let prepared: PreparedShot | null = null;
     try {
       prepared = await prepareShot();
-      if (!prepared || !prepared.isCurrent() || !alive.current) return;
-      const body = {
-        target: { type: 'shot_video', id: prepared.shot.id },
-        expected_media_id: prepared.shot.video?.media_id ?? null,
-        expected_row_version: prepared.shot.row_version,
-        expected_context_hash: prepared.shot.video_context_hash,
-      } as const;
-      try {
-        await mediaLibrary.apply(asset.asset_id, body);
-      } catch (cause) {
-        if (!(cause instanceof ApiError) || cause.code !== 'shot_video_source_changed') throw cause;
-        if (!(await confirmAction('此视频基于此前的分镜内容或参考生成。确认将它设为当前视频？', {
-          title: '视频来源已变化', confirmText: '设为当前',
-        }))) return;
-        if (!alive.current || !prepared.isCurrent()) return;
-        await mediaLibrary.apply(asset.asset_id, { ...body, acknowledge_stale_source: true });
-      }
-      if (!alive.current || !prepared.isCurrent()) return;
-      setMessage('已设为当前视频。');
-      onChanged();
-      await history.refresh();
-    } catch (cause) {
-      if (alive.current) setMessage(errorMessage(cause));
-    } finally {
-      prepared?.release();
-      mutation.current = false;
-      if (alive.current) setBusy(false);
-    }
+      if (!prepared?.isCurrent()) return;
+      await action(prepared); onChanged(); await refreshVideos();
+    } catch (cause) { if (alive.current) setMessage(errorMessage(cause)); await refreshVideos(); }
+    finally { prepared?.release(); mutation.current = false; if (alive.current) setBusy(false); }
   }
+  async function uploadArtwork(file: File) {
+    await changeVideo(async (prepared) => {
+      const video = await api.uploadVideo(shot.id, file);
+      await api.selectVideo(shot.id, prepared.shot.row_version, video.id);
+    });
+  }
+  async function withdrawArtwork() {
+    if (!shot.video || !(await confirmAction('撤下当前视频？视频仍保留在历史中，可以重新采用。', { className: 'standard-creation-dialog' }))) return;
+    await changeVideo((prepared) => api.withdrawVideo(shot.id, prepared.shot.row_version));
+  }
+  const adoptVideo = (video: ShotVideoHistory) => changeVideo(async (prepared) => {
+    await api.selectVideo(shot.id, prepared.shot.row_version, video.id);
+  });
+  useEffect(() => { onMediaActions({ upload: uploadArtwork, withdraw: withdrawArtwork }); return () => onMediaActions(null); });
+  const pending = useRef(false);
+  pending.current = busy || taskBusy || !!uncertain || recoveryBlocked;
+  useEffect(() => {
+    registerBarrier({ hasUnsettled: () => draft.session.hasUnsettled() || pending.current,
+      hasMemoryOnlyChanges: () => draft.session.hasMemoryOnlyChanges(),
+      flush: async () => !pending.current && !!(await draft.flush()) });
+    return () => registerBarrier(null);
+  }, [registerBarrier, draft.session, draft.flush]);
 
   return (
     <section className="shot-video-workspace standard-shot-media">
@@ -633,36 +628,37 @@ export function ShotVideoCandidates({
         error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks} onMoreTasks={history.loadMoreTasks}
         onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => void history.refresh()}
         onClose={() => setHistoryOpen(false)} renderMedia={() => <>
-          {history.loading && !history.candidates.length ? <Spin /> : !history.candidates.length ?
+          {videoError && <Alert type="error" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
+          {videoLoading && !videos.length ? <Spin /> : !videos.length ?
             <div className="storyboardHistoryEmpty"><Film size={30} strokeWidth={1.3} /><span>暂无历史视频</span></div> :
-            <div className="shotVideoHistoryGrid">{history.candidates.map((asset) => <article key={asset.asset_id}>
-              <HistoryVideo asset={asset} onRefresh={() => void history.refresh()} />
-              <div className="shotVideoHistoryMeta"><div><strong>{asset.name}</strong><span>{asset.duration_ms ? `${asset.duration_ms / 1000} 秒` : ''}
-                {asset.native_quality && <small title={asset.native_quality.technical_pass ? '音轨检查通过' : '未检测到有效对白音轨'}>
-                  {asset.native_quality.technical_pass ? '含音轨' : '音轨待核对'}</small>}</span></div>
-                <Button size="small" aria-label={`设为当前视频：${asset.name}`} loading={busy}
-                  disabled={disabled || running || asset.media_id === shot.video?.media_id} onClick={() => void adoptVideo(asset)}>
-                  {asset.media_id === shot.video?.media_id ? '当前视频' : '设为当前'}</Button></div>
+            <div className="shotVideoHistoryGrid">{videos.map((video) => <article key={video.id}>
+              <HistoryVideo video={video} onRefresh={() => void refreshVideos()} />
+              <div className="shotVideoHistoryMeta"><div><strong>{video.record_id ? '生成视频' : '上传视频'}</strong>
+                <span>{video.media.duration_ms == null ? '' : `${video.media.duration_ms / 1000} 秒`}</span></div>
+                <Button size="small" aria-label={`设为当前视频：${video.id}`} loading={busy}
+                  disabled={disabled || video.id === shot.video?.id} onClick={() => void adoptVideo(video)}>
+                  {video.id === shot.video?.id ? '当前视频' : '设为当前'}</Button></div>
             </article>)}</div>}
-          {history.hasMoreCandidates && <Button className="storyboardHistoryMore" onClick={() => void history.loadMoreCandidates()}>加载更多</Button>}
+          {videos.length < videoTotal && <Button className="storyboardHistoryMore" loading={videoLoading} onClick={() => void refreshVideos(true)}>加载更多</Button>}
         </>} />}
+
       {taskId && <TaskDetail presentation="standard-creation" id={taskId} onClose={() => setTaskId(null)}
         onChanged={() => void history.refresh()} onCreated={(task) => { setTaskId(task.generation_id); void history.refresh(); }} />}
     </section>
   );
 }
 
-function HistoryVideo({ asset, onRefresh }: { asset: MediaAsset; onRefresh: () => void }) {
+function HistoryVideo({ video, onRefresh }: { video: ShotVideoHistory; onRefresh: () => void }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [asset.url]);
-  return asset.url && !failed ? (
+  useEffect(() => setFailed(false), [video.url]);
+  return video.url && !failed ? (
     <video
       className="creation-video-preview"
-      src={asset.url}
+      src={video.url}
       controls
       playsInline
       preload="metadata"
-      aria-label={`历史视频 ${asset.name}`}
+      aria-label={`历史视频 ${video.id}`}
       onError={() => setFailed(true)}
     />
   ) : (
