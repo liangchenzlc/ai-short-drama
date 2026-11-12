@@ -2922,6 +2922,248 @@ def test_batch_undo_canvas_reverse_batches_waits_for_complete_shared_document_re
         )
 
 
+@pytest.mark.parametrize("guard", ["none", "later_version", "legacy_receipt"])
+def test_batch_undo_canvas_reverse_batches_uses_proven_restore_chain(
+    task_workspace, guard, monkeypatch
+):
+    import short_drama.service.assistant.undo.undo as assistant_undo_service
+    from short_drama.domain.canvas.document.canvas import CanvasNode
+    from short_drama.service.canvas.document.canvas import CanvasService
+
+    factory, settings, _model = task_workspace
+    pid, canvas_id, saved = canvas_patch_workspace(task_workspace)
+    _conversation, accepted, _claim, operations = canvas_tool_run(
+        task_workspace,
+        pid,
+        saved["source_key"],
+        "修改已选节点的正文：先写雨夜，再改成清晨",
+        [
+            {
+                "expected_revision": str(index + 1),
+                "actions": [
+                    {
+                        "action": "update_node",
+                        "node": "original-a",
+                        "row_version": str(index),
+                        "private_revision": "1",
+                        "patch": {"content": content},
+                    }
+                ],
+            }
+            for index, content in enumerate(("雨夜", "清晨"), 1)
+        ],
+        references=[
+            {
+                "project_id": str(pid),
+                "source_kind": "canvas",
+                "source_id": saved["source_key"],
+                "kind": "node",
+                "id": "original-a",
+                "revision": "1",
+                "content_revision": "1",
+            }
+        ],
+    )
+    assert len(operations) == 2, [(row.status, row.error) for row in operations]
+    assert all(row.status == "succeeded" for row in operations), [row.error for row in operations]
+    first, second = operations
+    with factory() as session:
+        service = task_service(session, settings)
+        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-reverse-chain")
+        blocked = service.undo_preview(first.id)
+        assert blocked.items and not any(item.allowed for item in blocked.items)
+        latest = service.undo_preview(second.id)
+        assert latest.items and all(item.allowed for item in latest.items)
+        if guard == "legacy_receipt":
+            record = assistant_undo_service.record_restorations
+
+            def without_proofs(*args):
+                record(*args)
+                for inverse in args[-1]:
+                    inverse.pop("restored_from", None)
+
+            monkeypatch.setattr(assistant_undo_service, "record_restorations", without_proofs)
+        service.undo_batch(
+            second.id,
+            {"preview_hash": latest.preview_hash, "selected_keys": [i.key for i in latest.items]},
+            "reverse-second-batch",
+        )
+        if guard == "later_version":
+            # A same-content save still advances the real optimistic version.
+            with factory.begin() as later:
+                task_service(later, settings)
+                row = later.scalar(
+                    select(CanvasNode).where(
+                        CanvasNode.project_id == pid, CanvasNode.node_key == "original-a"
+                    )
+                )
+                row.row_version += 1
+        earlier = service.undo_preview(first.id)
+        assert earlier.items
+        if guard != "none":
+            assert not any(item.allowed for item in earlier.items)
+            with pytest.raises(WorkflowError) as protected:
+                service.undo_batch(
+                    first.id,
+                    {
+                        "preview_hash": earlier.preview_hash,
+                        "selected_keys": [i.key for i in earlier.items],
+                    },
+                    "protected-first-batch",
+                )
+            assert protected.value.code == "assistant_undo_conflict"
+            return
+        assert all(item.allowed for item in earlier.items), [item.reason for item in earlier.items]
+        receipt = service.undo_batch(
+            first.id,
+            {"preview_hash": earlier.preview_hash, "selected_keys": [i.key for i in earlier.items]},
+            "reverse-first-batch",
+        )
+        assert receipt.operation_id == first.id
+    with factory() as session:
+        task_service(session, settings)
+        original = first.changes[0]["before"]
+        current = CanvasService(session).read(pid, canvas_id, private=True)
+        node = next(n for n in current["source_document"]["nodes"] if n["id"] == "original-a")
+        assert node["metadata"]["content"] == original["document"]["metadata"]["content"]
+        assert current["row_version"] == "6"
+
+
+def test_batch_undo_canvas_reverse_three_batches_preserves_native_media_bindings(
+    task_workspace, tmp_path
+):
+    from copy import deepcopy
+
+    from short_drama.agent.coordinator.media_runtime import collect_media_results
+    from short_drama.domain.canvas.document.canvas import CanvasNode
+
+    flow = settled_media_undo_flow(task_workspace, tmp_path, "canvas")
+    ref, canvas_revision = media_adoption_snapshot(flow)
+    middle = continue_undo_flow_tool(
+        flow,
+        "修改已选节点的提示词：中间正文",
+        "workbench__apply_canvas_patch",
+        {
+            "patch": {
+                "expected_revision": canvas_revision,
+                "actions": [
+                    {
+                        "action": "update_node",
+                        "node": ref["id"],
+                        "row_version": ref["row_version"],
+                        "private_revision": ref["private_revision"],
+                        "patch": {"prompt": "中间正文"},
+                    }
+                ],
+            }
+        },
+        key="middle",
+    )
+    with flow.factory() as session:
+        task_service(session, flow.settings)
+        references = deepcopy(flow.references)
+        references[0]["revision"] = str(
+            session.scalar(
+                select(CanvasNode.row_version).where(
+                    CanvasNode.project_id == int(ref["project_id"]),
+                    CanvasNode.node_key == ref["id"],
+                )
+            )
+        )
+    latest = continue_undo_flow_tool(
+        flow,
+        "为已选图片节点生成一个结果：新画面",
+        "workbench__submit_generation_batch",
+        lambda message: fresh_media_arguments(flow, message),
+        key="latest-media",
+        references=references,
+    )
+    _provider, worker = media_worker(flow, None)
+    drain_assistant_media(SimpleNamespace(**{**vars(flow), "operation_id": latest}), worker)
+    assert collect_media_results(flow.factory, flow.settings) == 0
+    with flow.factory() as session:
+        service = task_service(session, flow.settings)
+        assert service.operation_detail(latest).outcome == "succeeded"
+        for operation_id in (latest, middle, flow.operation_id):
+            preview = service.undo_preview(operation_id)
+            assert preview.items and all(item.allowed for item in preview.items), [
+                item.reason for item in preview.items
+            ]
+            service.undo_batch(
+                operation_id,
+                {
+                    "preview_hash": preview.preview_hash,
+                    "selected_keys": [item.key for item in preview.items],
+                },
+                f"reverse-{operation_id}",
+            )
+
+
+@pytest.mark.parametrize("later_edit", [False, True])
+def test_batch_undo_canvas_reverse_batches_restores_media_after_a_later_structural_batch(
+    task_workspace, tmp_path, later_edit
+):
+    from short_drama.domain.canvas.document.canvas import CanvasNode
+
+    flow = settled_media_undo_flow(task_workspace, tmp_path, "canvas")
+    ref, canvas_revision = media_adoption_snapshot(flow)
+    later_id = continue_undo_flow_tool(
+        flow,
+        "修改已选节点的提示词：后来改写",
+        "workbench__apply_canvas_patch",
+        {
+            "patch": {
+                "expected_revision": canvas_revision,
+                "actions": [
+                    {
+                        "action": "update_node",
+                        "node": ref["id"],
+                        "row_version": ref["row_version"],
+                        "private_revision": ref["private_revision"],
+                        "patch": {"prompt": "后来改写"},
+                    }
+                ],
+            }
+        },
+        key="later-structure",
+    )
+    with flow.factory() as session:
+        service = task_service(session, flow.settings)
+        preview = service.undo_preview(later_id)
+        assert preview.items and all(item.allowed for item in preview.items)
+        service.undo_batch(
+            later_id,
+            {"preview_hash": preview.preview_hash, "selected_keys": [i.key for i in preview.items]},
+            "undo-later-structure",
+        )
+        if later_edit:
+            with flow.factory.begin() as current:
+                task_service(current, flow.settings)
+                row = current.scalar(
+                    select(CanvasNode).where(
+                        CanvasNode.project_id == int(ref["project_id"]),
+                        CanvasNode.node_key == ref["id"],
+                    )
+                )
+                row.row_version += 1
+        original = service.undo_preview(flow.operation_id)
+        assert original.items
+        if later_edit:
+            assert not any(item.allowed for item in original.items)
+            return
+        assert all(item.allowed for item in original.items), [
+            item.reason for item in original.items
+        ]
+        service.undo_batch(
+            flow.operation_id,
+            {
+                "preview_hash": original.preview_hash,
+                "selected_keys": [i.key for i in original.items],
+            },
+            "undo-earlier-media",
+        )
+
+
 def test_batch_undo_receipt_survives_new_run_and_is_scrubbed_with_deleted_conversation(
     task_workspace,
 ):

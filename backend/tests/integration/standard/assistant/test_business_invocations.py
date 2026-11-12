@@ -672,6 +672,230 @@ def scope_operation(factory, accepted, scope_id, name, arguments=None, *, input_
         return operation.id
 
 
+def test_generated_images_follow_scope_lineage_without_sibling_or_later_media_access(flow):
+    import json
+
+    from short_drama.agent.context.business_scope import assistant_invocation_locked
+    from short_drama.agent.task.state import apply_inputs_locked
+    from short_drama.core.time import utcnow
+    from short_drama.domain import AgentToolCall, ImageGroupItem
+    from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
+    from short_drama.schemas.assistant.operations.image import ReadImageContent, ReadImageGroup
+    from short_drama.schemas.assistant.operations.media import (
+        GetGenerationStatus,
+        SubmitGenerationBatch,
+    )
+    from short_drama.service.assistant.execution.scope import AgentExecutionScopeService
+    from short_drama.service.assistant.operations.image import (
+        read_image_content_business_locked,
+        read_image_group_business_locked,
+    )
+    from short_drama.service.assistant.operations.media import (
+        get_generation_status_locked,
+        submit_generation_batch_locked,
+    )
+    from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
+    from tests.integration.standard.assistant.test_global_assistant_tasks import (
+        _workspace,
+        task_service,
+    )
+    from tests.integration.standard.assistant.test_graph_checkpointer import bound
+
+    api = invocation_api()
+    asset = create_asset(flow)
+    workspace = _workspace(flow.session)
+    factory, settings, model = workspace
+    with factory() as session:
+        service = task_service(session, settings)
+        conversation = service.create_global_conversation({}, uuid4().hex)
+        accepted = service.send_task_message(
+            conversation.id,
+            {
+                "content": "为已选素材生成图片并核对成果",
+                "model_config_id": model,
+                "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                "subject_selection": {
+                    "expected_input_revision": "0",
+                    "subjects": [
+                        {
+                            "project_id": str(flow.project.id),
+                            "source_kind": "project",
+                            "source_id": str(flow.project.id),
+                            "kind": "asset",
+                            "id": str(asset.id),
+                            "revision": str(asset.row_version),
+                        }
+                    ],
+                },
+            },
+            uuid4().hex,
+        )
+    with factory.begin() as session:
+        apply_inputs_locked(
+            session,
+            session.get(AgentConversation, conversation.id),
+            session.get(AgentTask, accepted.task.id),
+            session.get(AgentRun, accepted.run.id),
+        )
+    graph = bound(workspace, accepted)
+    scopes = AgentExecutionScopeService(graph)
+    root = scopes.root()
+
+    def identity(session, operation_id):
+        return assistant_invocation_locked(
+            session,
+            session.get(AgentConversation, conversation.id),
+            session.get(AgentTask, accepted.task.id),
+            session.get(AgentRun, accepted.run.id),
+            session.get(AgentOperation, operation_id),
+        )
+
+    def generate(scope):
+        operation_id = scope_operation(
+            factory, accepted, scope.id, "workbench__submit_generation_batch"
+        )
+        with factory.begin() as session:
+            invocation = identity(session, operation_id)
+            values = SubmitGenerationBatch(
+                project_id=flow.project.id,
+                requests=[
+                    {
+                        "target_kind": "asset",
+                        "target_id": str(asset.id),
+                        "row_version": invocation.scope.subject_snapshots[f"asset:{asset.id}"][
+                            "revision"
+                        ],
+                        "model_config_id": str(flow.config.id),
+                        "model_version": str(flow.config.row_version),
+                        "prompt": "明确的模型提示词",
+                        "count": 1,
+                    }
+                ],
+            )
+            result = api.BusinessInvocationService(session, flow.settings).execute_locked(
+                invocation,
+                "workbench__submit_generation_batch",
+                values,
+                submit_generation_batch_locked,
+                mutating=True,
+            )
+            assert "invocation_scope" not in session.info
+            operation = session.get(AgentOperation, operation_id)
+            operation.result, operation.status = result, "succeeded"
+            operation.business_invocation_id = int(result["business_invocation_id"])
+            receipt = session.get(BusinessToolInvocation, operation.business_invocation_id)
+            operation.changes, operation.result_refs = receipt.changes, receipt.result_refs
+            operation.finished_at = utcnow()
+        generation_id = int(result["items"][0]["generation_id"])
+        assert drain(flow, generation_id) == "succeeded"
+        return generation_id
+
+    root_generation = generate(root)
+
+    def delegated_scope(name):
+        handoff = {
+            "subjects": [f"asset:{asset.id}"],
+            "generation_ids": [str(root_generation)],
+        }
+        delegated = scope_operation(
+            factory,
+            accepted,
+            root.id,
+            "task",
+            {
+                "parsed": {
+                    "description": name + "\n```workbench-inputs\n" + json.dumps(handoff) + "\n```",
+                    "subagent_type": "workbench-task",
+                }
+            },
+        )
+        with factory() as session:
+            operation = session.get(AgentOperation, delegated)
+            provider_id = session.get(AgentToolCall, operation.tool_call_id).provider_call_id
+        return scopes.get(
+            scopes.for_delegation(
+                accepted.run.id, root.id, provider_id, fence=graph.fence, memory_epoch=0
+            )
+        )
+
+    left, right = delegated_scope("left"), delegated_scope("right")
+    left_generation = generate(left)
+    target = {
+        "project_id": str(flow.project.id),
+        "target_kind": "asset",
+        "target_id": str(asset.id),
+    }
+    for scope, expected in (
+        (root, [root_generation]),
+        (left, [root_generation, left_generation]),
+        (right, [root_generation]),
+    ):
+        operation_id = scope_operation(factory, accepted, scope.id, "workbench__read_image_group")
+        with factory.begin() as session:
+            invocation = identity(session, operation_id)
+            assert invocation.scope.generation_ids == frozenset(expected)
+            result = api.BusinessInvocationService(session).execute_locked(
+                invocation,
+                "workbench__read_image_group",
+                ReadImageGroup(**target, view="history"),
+                read_image_group_business_locked,
+                mutating=False,
+            )
+        groups = json.loads(result["content"])["groups"]
+        assert len(groups) == len(expected)
+        if scope.id == left.id:
+            produced = groups
+    status_reader = scope_operation(factory, accepted, right.id, "workbench__get_generation_status")
+    with factory.begin() as session, pytest.raises(BusinessError):
+        api.BusinessInvocationService(session).execute_locked(
+            identity(session, status_reader),
+            "workbench__get_generation_status",
+            GetGenerationStatus(project_id=flow.project.id, generation_ids=[left_generation]),
+            get_generation_status_locked,
+            mutating=False,
+        )
+    first, second = sorted(produced, key=lambda item: int(item["id"]))
+    first_item, second_item = first["items"][0], second["items"][0]
+    with factory.begin() as session:
+        row = session.get(ImageGroupItem, int(first_item["id"]))
+        row.media_id, row.origin = (
+            int(second_item["media_id"]),
+            {"history": [first_item["media_id"]]},
+        )
+        row.item_version += 1
+    reader = scope_operation(factory, accepted, right.id, "workbench__read_image_content")
+    with factory.begin() as session:
+        invocation = identity(session, reader)
+        result = api.BusinessInvocationService(session).execute_locked(
+            invocation,
+            "workbench__read_image_content",
+            ReadImageContent(
+                **target,
+                group_id=first["id"],
+                item_id=first_item["id"],
+                media_id=first_item["media_id"],
+                purpose="读取本范围原生成图片",
+            ),
+            read_image_content_business_locked,
+            mutating=False,
+        )
+        assert result["media_id"] == first_item["media_id"]
+        with pytest.raises(BusinessError):
+            api.BusinessInvocationService(session).execute_locked(
+                invocation,
+                "workbench__read_image_content",
+                ReadImageContent(
+                    **target,
+                    group_id=first["id"],
+                    item_id=first_item["id"],
+                    media_id=second_item["media_id"],
+                    purpose="不能读取后来换入的 sibling 图片",
+                ),
+                read_image_content_business_locked,
+                mutating=False,
+            )
+
+
 def test_canvas_images_use_real_node_media_and_frozen_versions_without_canvas_wide_access(
     db_session,
 ):
