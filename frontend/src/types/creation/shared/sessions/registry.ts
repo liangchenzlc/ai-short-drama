@@ -21,6 +21,7 @@ export interface StandardSessionController {
 export interface StandardSessionDetails {
   label?: string;
   projectId?: string;
+  workspaceId?: string;
 }
 
 export interface StandardSaveEntry extends StandardSessionDetails {

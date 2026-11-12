@@ -1,4 +1,4 @@
-import type { DemoSubject } from '@host/types/creation/writing/writingDemo';
+import type { SubjectRead } from '@host/types/creation/subjects/subjects';
 import { SubjectInfo } from '@host/features/creation/shared/subjects/subjectInfo';
 import { Button, Dropdown } from 'antd';
 import { GripHorizontal, MoreHorizontal, Pencil, X } from 'lucide-react';
@@ -6,12 +6,12 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { subjectFieldValue, subjectSchema } from './subjectModel';
 
 export function SubjectDetails({ subject, canvas, mentions, onClose, onEdit, onRemove }: {
-  subject: DemoSubject;
+  subject: SubjectRead;
   canvas: RefObject<HTMLDivElement | null>;
   mentions: number;
   onClose: () => void;
   onEdit: () => void;
-  onRemove: (archive: boolean) => void;
+  onRemove: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | null>(null);
@@ -67,10 +67,9 @@ export function SubjectDetails({ subject, canvas, mentions, onClose, onEdit, onR
       <Dropdown trigger={['click']} menu={{ items: [
         { key: 'left', label: '向左移动' }, { key: 'right', label: '向右移动' },
         { key: 'up', label: '向上移动' }, { key: 'down', label: '向下移动' }, { key: 'dock', label: '复位到右上角' },
-        { type: 'divider' }, { key: 'archive', label: '归档主体' },
-        { key: 'delete', label: mentions ? '正文已引用，只能归档' : '删除主体', danger: true, disabled: mentions > 0 },
+        { type: 'divider' }, { key: 'archive', label: subject.archived ? '恢复主体' : '归档主体' },
       ], onClick: ({ key }) => {
-        if (key === 'archive' || key === 'delete') { onRemove(key === 'archive'); return; }
+        if (key === 'archive') { onRemove(); return; }
         if (key === 'dock') { dock(); return; }
         const offsets: Record<string, [number, number]> = { left: [-80, 0], right: [80, 0], up: [0, -80], down: [0, 80] };
         const [x, y] = offsets[key];
@@ -79,10 +78,10 @@ export function SubjectDetails({ subject, canvas, mentions, onClose, onEdit, onR
       <button type="button" className="writingSubjectIconButton" aria-label="关闭主体详情" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
     <SubjectInfo name={subject.name}
-      metadata={schema.fields.map((field) => ({ label: field.label, value: subjectFieldValue(field.key, subject.fields[field.key]) || '未填写' }))}
+      metadata={schema.fields.map((field) => ({ label: field.label, value: subjectFieldValue(field.key, subject.profile[field.key]) || '未填写' }))}
       sections={[
-        { label: '一句话设定', value: subject.fields.summary || '尚未填写一句话设定' },
-        { label: '描述', value: subject.fields.description || '尚未填写描述' },
+        { label: '一句话设定', value: subject.summary || '尚未填写一句话设定' },
+        { label: '描述', value: subject.description || '尚未填写描述' },
       ]} />
     <footer className="writingSubjectDetailFooter"><span>{mentions > 0 ? `被 ${mentions} 集提及` : ''}</span>
       <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={onEdit}>编辑主体</Button></footer>

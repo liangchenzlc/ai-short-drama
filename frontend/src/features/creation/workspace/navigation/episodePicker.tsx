@@ -1,4 +1,4 @@
-import type { DemoEpisode } from '@host/types/creation/writing/writingDemo';
+import type { EpisodeSummary } from '@host/types/creation/writing/episodes';
 import { Dropdown } from 'antd';
 import { ChevronDown } from 'lucide-react';
 
@@ -8,15 +8,15 @@ export function EpisodePicker({
   current,
   onChange,
 }: {
-  episodes: DemoEpisode[];
-  current: number;
-  onChange: (episode: number) => void;
+  episodes: EpisodeSummary[];
+  current?: string;
+  onChange: (episode: string) => void;
 }) {
-  const items = episodes.map((episode, index) => {
+  const items = episodes.map((episode) => {
     const title = episode.title.trim();
     return {
-      key: String(index + 1),
-      label: `第 ${String(index + 1).padStart(2, '0')} 集${title ? ` · ${title}` : ''}`,
+      key: episode.id,
+      label: `第 ${String(episode.position).padStart(2, '0')} 集${title ? ` · ${title}` : ''}`,
     };
   });
   return (
@@ -24,13 +24,13 @@ export function EpisodePicker({
       trigger={['click']}
       menu={{
         items,
-        selectedKeys: [String(current)],
+        selectedKeys: current ? [current] : [],
         style: { maxHeight: 320, overflowY: 'auto' },
-        onClick: ({ key }) => onChange(Number(key)),
+        onClick: ({ key }) => onChange(key),
       }}
     >
       <button type="button" className="creation-episode-picker" aria-label="切换当前集">
-        <span>第 {String(current).padStart(2, '0')} 集</span>
+        <span>{episodes.find((item) => item.id === current) ? `第 ${String(episodes.find((item) => item.id === current)!.position).padStart(2, '0')} 集` : '选择剧集'}</span>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
     </Dropdown>

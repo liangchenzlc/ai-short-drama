@@ -12,6 +12,7 @@ const project = (dto: ProjectDto): RemoteProject => ({
   name: dto.name,
   workspaceMode: dto.workspace_mode,
   primaryCanvasId: dto.primary_canvas_id ?? null,
+  activeWorkspaceId: dto.active_workspace_id,
   canvasCount: dto.canvas_count ?? 0,
   rowVersion: dto.row_version,
   ownerUserId: dto.owner_user_id,

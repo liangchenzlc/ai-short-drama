@@ -38,7 +38,6 @@ import { Button, Input, Tooltip } from 'antd';
 import { Clapperboard, History, MonitorPlay, Plus, WandSparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ShotInfoPanel } from '../editor/shotInfoPanel';
-import { StoryboardGenerateDialog } from '../history/storyboardGenerateDialog';
 import './storyboardView.css';
 import './storyboardResult.css';
 
@@ -51,8 +50,8 @@ export function StoryboardWorkspace({
   episodeNumber = 1,
   currentScript = '',
   onResolveEpisode,
-  scriptId,
-  writingSession,
+  workspaceId,
+  episodeId,
   registerBarrier,
   refreshToken = 0,
   sourceMedia
@@ -80,7 +79,7 @@ export function StoryboardWorkspace({
     tasksError,
     setTasksError,
     setTaskRevision
-  } = useStoryboardTasks(projectId, scriptId, episodeNumber);
+  } = useStoryboardTasks(projectId, workspaceId, episodeId, episodeNumber);
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous';
   const [view, setView] = useResourceView('storyboard');
@@ -104,7 +103,7 @@ export function StoryboardWorkspace({
   const [mediaTab, setMediaTab] = useState<'image' | 'video'>(sourceMedia ?? 'video');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
-  const [generateOpen, setGenerateOpen] = useState(false);
+
   const privateBarriers = useRef(new Map<string, NavigationBarrier>());
   const registerImageDraft = useCallback((barrier: NavigationBarrier | null) => {
     if (barrier) privateBarriers.current.set('image', barrier);
@@ -463,54 +462,8 @@ export function StoryboardWorkspace({
     }
   }
 
-  async function applyResult(mode: 'append' | 'replace') {
-    const epoch = contextEpoch.current;
-    const selection = selectionEpoch.current;
-    if (readOnly || loading || loadError || !pageRef.current) {
-      setMessage('分镜列表尚未就绪，请先重新加载分镜列表后再采用。');
-      return;
-    }
-    if (!candidate || busy || shotLocks.current.size || !(await flushAll()) || shotLocks.current.size) return;
-    const current = pageRef.current;
-    if (!current) return;
-    if (
-      mode === 'replace' &&
-      !(await confirmAction(`替换会移出当前 ${current.total} 个分镜，旧媒体与历史会保留。确定继续？`, {
-        className: 'standard-creation-dialog',
-      }))
-    )
-      return;
-    setBusy(true);
-    setMessage('');
-    try {
-      const generation = await generations.detail(candidate.generation_id);
-      const source = generation.source_snapshot?.content;
-      if (typeof source === 'string' && source.trim() !== currentScript.trim() &&
-        !(await confirmAction('本集正文已修改，这份分镜基于此前的正文生成。仍要采用？', {
-          title: '正文已变化', confirmText: '采用这份分镜', className: 'standard-creation-dialog',
-        }))) return;
-      if (!isCurrentContext(epoch)) return;
-      const result = await api.apply(candidate.generation_id, {
-        mode,
-        content_version: writingSession.getSnapshot().contentVersion,
-        storyboard_version: current.storyboard_version,
-        confirm_replace: mode === 'replace',
-      });
-      if (!isCurrentContext(epoch)) return;
-      setCandidate(null);
-      setHistoryOpen(false);
-      if (mode === 'replace' && selectionEpoch.current === selection) {
-        const firstId = result.shot_ids[0] ?? null;
-        selectShotId(firstId);
-        selectSubject?.(firstId ? { type: 'shot', id: firstId, label: '分镜 01' } : null);
-      }
-      setStoryboardRevision((revision) => revision + 1);
-      setTaskRevision((revision) => revision + 1);
-    } catch (cause) {
-      if (isCurrentContext(epoch)) setMessage(errorMessage(cause));
-    } finally {
-      if (isCurrentContext(epoch)) setBusy(false);
-    }
+  async function applyResult(_mode: 'append' | 'replace') {
+    setMessage('分镜结果采用暂未接通，请保留原任务。');
   }
 
   const selectedShot = selectedShotId ? getShot(selectedShotId) : undefined;
@@ -678,7 +631,7 @@ export function StoryboardWorkspace({
             </div>
             <ShotInfoPanel shot={selectedShot} information={shotInformation} onImage={() => changeMedia('image')} />
           </div> : <div className="storyboardEmpty"><Clapperboard size={36} strokeWidth={1.3} /><span>{detailLoading || loading ? '正在载入镜头…' : '开始制作这一集'}</span>
-            {!loading && <div><Button disabled={readOnly || busy} onClick={() => void add()}>新增镜头</Button><Button type="primary" disabled={readOnly || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成分镜</Button></div>}</div>}
+            {!loading && <div><Button disabled={readOnly || busy} onClick={() => void add()}>新增镜头</Button><Button type="primary" title="正文生成分镜暂未接通" disabled>从正文生成分镜</Button></div>}</div>}
         </div>
       </ResourceCollection>
     </CreationEditorSlot>
@@ -698,13 +651,9 @@ export function StoryboardWorkspace({
       <div className="storyboardCreateActions"><Button type="text" icon={<Plus size={15} />} disabled={readOnly || busy || loading || !!loadError}
         onClick={() => { clearFilter(); setCollectionMode('single'); void add(); }}>新增镜头</Button>
         <Tooltip title={!currentScript.trim() ? '请先完成本集正文' : undefined}><span><Button type="text" icon={<WandSparkles size={15} />}
-          disabled={readOnly || busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成</Button></span></Tooltip></div>
+          title="正文生成分镜暂未接通" disabled>从正文生成</Button></span></Tooltip></div>
     </section>
     {previewOpen && <StoryboardPreviewDialog projectId={projectId} episodeNumber={episodeNumber} initialShots={allShots} onClose={() => setPreviewOpen(false)} />}
-    {generateOpen && <StoryboardGenerateDialog projectId={projectId} episodeNumber={episodeNumber} script={currentScript}
-      contentVersion={writingSession.getSnapshot().contentVersion} existingCount={allShots.length} model={value.models.storyboardText}
-      onModel={(id) => onChange({ ...value, models: { ...value.models, storyboardText: id } })} onClose={() => setGenerateOpen(false)}
-      beforeGenerate={flushAll} onSubmitted={() => { setGenerateOpen(false); openHistory(); }} />}
     {historyOpen && <StoryboardHistory projectId={projectId} busy={busy} candidate={candidate} setCandidate={setCandidate} readOnly={readOnly}
       loading={loading} loadError={loadError} hasPage={!!page} message={message} setMessage={setMessage} applyResult={applyResult}
       tasksLoading={tasksLoading} tasks={tasks} tasksError={tasksError} setTaskRevision={setTaskRevision} tasksLoaded={tasksLoaded}

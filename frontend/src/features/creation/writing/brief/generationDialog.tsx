@@ -1,22 +1,23 @@
 import { Dialog } from '@host/shared/ui/Dialog';
-import type { DemoGenerationTarget, DemoOrigin } from '@host/types/creation/writing/writingDemo';
+import type { WorkspaceSettingsValues } from '@host/types/creation/writing/settings';
+export type GenerationTarget = 'synopsis' | 'outline' | 'subjects' | 'script';
 import { Button, Checkbox, Select } from 'antd';
 import { useState } from 'react';
 import './brief.css';
 
 export function GenerationDialog({ series, origin, onSubmit, onClose }: {
   series: boolean;
-  origin: DemoOrigin | null;
-  onSubmit: (targets: DemoGenerationTarget[]) => void;
+  origin: WorkspaceSettingsValues['origin'] | null;
+  onSubmit: (targets: GenerationTarget[]) => void;
   onClose: () => void;
 }) {
-  const options: { id: DemoGenerationTarget; label: string; disabled?: boolean }[] = [
+  const options: { id: GenerationTarget; label: string; disabled?: boolean }[] = [
     { id: 'synopsis', label: '故事梗概' },
     { id: 'outline', label: series ? '剧本大纲' : '故事大纲', disabled: origin === 'outline' },
     { id: 'subjects', label: '主体设定' },
     { id: 'script', label: '剧本正文', disabled: origin === 'script' },
   ];
-  const [targets, setTargets] = useState<DemoGenerationTarget[]>(options.filter((item) => !item.disabled && item.id !== 'script').map((item) => item.id));
+  const [targets, setTargets] = useState<GenerationTarget[]>(options.filter((item) => !item.disabled && item.id !== 'script').map((item) => item.id));
   const generating = targets.length > 0;
 
   return <Dialog title="生成剧本创作" className="wbGenerationDialog writingSetupGeneration" onClose={onClose}>
@@ -30,11 +31,11 @@ export function GenerationDialog({ series, origin, onSubmit, onClose }: {
         </div>
       </div>
       <div className="wbModelRow"><span className="wbModelLabel">文本模型</span>
-        <Select aria-label="文本模型" disabled={!generating} value="demo" options={[{ value: 'demo', label: '演示文本模型' }]} />
+        <Select aria-label="文本模型" disabled={!generating} value="unavailable" options={[{ value: 'unavailable', label: '暂未接通' }]} />
       </div>
     </div>
     <footer className="wbDialogFoot"><Button onClick={onClose}>取消</Button>
-      <Button type="primary" onClick={() => onSubmit(targets)}>{generating ? '开始生成' : '开始写'}</Button>
+      <Button type="primary" disabled title="整套 AI 创作暂未接通" onClick={() => onSubmit(targets)}>{generating ? '开始生成' : '开始写'}</Button>
     </footer>
   </Dialog>;
 }

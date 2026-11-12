@@ -1,19 +1,17 @@
 import { WritingWorkbench } from '@host/features/creation/writing/workbench/writingWorkbench';
+import type { WritingWorkspace } from '@host/features/creation/writing/workbench/useWritingWorkspace';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import './index.css';
 export function SourceStage({
-  projectId,
-  accountId,
+  workspace,
   registerBarrier,
 }: {
-  projectId: string;
-  accountId?: string;
+  workspace: WritingWorkspace;
   registerBarrier?: (barrier: NavigationBarrier | null) => void;
 }) {
   return (
     <WritingWorkbench
-      projectId={projectId}
-      accountId={accountId}
+      workspace={workspace}
       registerBarrier={registerBarrier}
     />
   );

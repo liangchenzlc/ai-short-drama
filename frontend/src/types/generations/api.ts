@@ -52,8 +52,9 @@ export type GenerationSource = (
   | {
       scene: 'script_rewrite';
       project_id: string;
-      content_version: string;
-      script_id: string;
+      workspace_id: string;
+      episode_id: string;
+      row_version: string;
       start: number;
       end: number;
       selected_text: string;
@@ -187,8 +188,12 @@ export interface GenerationDetail extends GenerationSummary {
       | {
           kind: 'script_rewrite';
           schema_version: 1;
-          document_id: string;
-          content_version: string;
+          workspace_id?: string;
+          episode_id?: string;
+          before_row_version?: string;
+          after_row_version?: string;
+          status: 'applied' | 'skipped';
+          code?: string;
         }
       | {
           kind: 'script_shots';

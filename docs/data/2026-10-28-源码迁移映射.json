@@ -21,7 +21,8 @@
     "frontend/src/pages/creation/script/index.tsx",
     "frontend/src/types/creation/workspace/model.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/pages/projects/episode/AssetsStage.tsx": [
     "frontend/src/pages/creation/assets/index.tsx",
@@ -94,8 +95,12 @@
     "frontend/src/types/projects/management.ts"
   ],
   "frontend/src/api/modules/episode-writing.ts": [
-    "frontend/src/api/creation/writing/documents.ts",
-    "frontend/src/types/creation/writing/documents.ts"
+    "frontend/src/api/creation/writing/settings.ts",
+    "frontend/src/api/creation/writing/story.ts",
+    "frontend/src/api/creation/writing/episodes.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts"
   ],
   "frontend/src/api/modules/assets.ts": [
     "frontend/src/api/creation/assets/management.ts",
@@ -1008,10 +1013,12 @@
   "frontend/src/features/projects/novel-generation-attempt.ts": [],
   "frontend/src/features/projects/novel-import.ts": [],
   "frontend/src/features/projects/NovelScriptGeneration.tsx": [
-    "frontend/src/features/creation/writing/editor/ScriptWorkspace.tsx",
+    "frontend/src/features/creation/writing/workbench/writingWorkbench.tsx",
+    "frontend/src/features/creation/writing/workbench/scriptEditor.tsx",
     "frontend/src/types/creation/writing/rewrite/writing-requests.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/features/projects/PrivateReferenceImages.tsx": [
     "frontend/src/features/creation/shared/references/PrivateReferenceImages.tsx",
@@ -1058,7 +1065,9 @@
   ],
   "frontend/src/features/projects/script-document.ts": [
     "frontend/src/features/creation/writing/editor/script-document.ts",
-    "frontend/src/types/creation/writing/documents.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
     "frontend/src/types/creation/writing/editor/script-document.ts"
   ],
   "frontend/src/features/projects/ScriptAssetExtraction.tsx": [
@@ -1190,9 +1199,10 @@
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts"
   ],
   "frontend/src/features/projects/useEpisodeWriting.ts": [
-    "frontend/src/features/creation/writing/sessions/useProjectWriting.ts",
+    "frontend/src/features/creation/writing/workbench/useWritingWorkspace.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/features/projects/useShotImageGeneration.ts": [
     "frontend/src/features/creation/storyboard/images/useShotImageGeneration.ts"
@@ -1207,12 +1217,16 @@
   "frontend/src/features/projects/writing-navigation.ts": [
     "frontend/src/features/creation/writing/sessions/writing-navigation.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/features/projects/writing-session.ts": [
-    "frontend/src/features/creation/writing/sessions/writing-session.ts",
-    "frontend/src/types/creation/writing/documents.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/features/creation/shared/sessions/resource-editing-session.ts",
+    "frontend/src/features/creation/writing/workbench/useWritingWorkspace.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/features/projects/writing-workflow.ts": [],
   "frontend/src/features/skills/skill-draft.ts": [
@@ -1276,13 +1290,15 @@
   ],
   "frontend/src/features/projects/script-desk/ScriptDesk.tsx": [
     "frontend/src/features/creation/writing/editor/ScriptDesk.tsx",
-    "frontend/src/types/creation/writing/documents.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
     "frontend/src/types/creation/writing/rewrite/writing-requests.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts"
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts"
   ],
   "frontend/src/features/projects/script-desk/ScriptRewriteDialog.tsx": [
-    "frontend/src/features/creation/writing/rewrite/ScriptRewriteDialog.tsx",
+    "frontend/src/features/creation/writing/workbench/scriptEditor.tsx",
     "frontend/src/types/creation/writing/rewrite/writing-requests.ts"
   ],
   "frontend/src/features/projects/script-desk/ScriptSceneEditor.tsx": [
@@ -1293,13 +1309,17 @@
   "frontend/src/features/projects/script-desk/StorySettingsEditor.tsx": [
     "frontend/src/features/creation/writing/story-settings/StorySettingsEditor.tsx",
     "frontend/src/types/creation/shared/sessions/resource-editing-session.ts",
-    "frontend/src/types/creation/writing/documents.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
     "frontend/src/types/creation/writing/story-settings/StorySettingsEditor.ts"
   ],
   "frontend/src/features/projects/script-desk/useWritingGeneration.ts": [
     "frontend/src/features/creation/writing/rewrite/useWritingGeneration.ts",
-    "frontend/src/types/creation/writing/documents.ts",
+    "frontend/src/types/creation/writing/settings.ts",
+    "frontend/src/types/creation/writing/story.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
     "frontend/src/types/creation/writing/rewrite/useWritingGeneration.ts",
     "frontend/src/types/creation/writing/rewrite/writing-requests.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
@@ -1308,7 +1328,8 @@
   "frontend/src/features/projects/script-desk/writing-requests.ts": [
     "frontend/src/features/creation/writing/rewrite/writing-requests.ts",
     "frontend/src/types/creation/writing/rewrite/writing-requests.ts",
-    "frontend/src/types/creation/writing/sessions/writing-session.ts",
+    "frontend/src/types/creation/writing/episodes.ts",
+    "frontend/src/types/creation/shared/sessions/resource-editing-session.ts",
     "frontend/src/types/generations/api.ts"
   ],
   "backend/src/short_drama/service/agent_artifact_service.py": [

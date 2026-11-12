@@ -1,78 +1,58 @@
 import { confirmAction } from '@host/shared/ui/confirm';
-import type { DemoChange, DemoRun, DemoSubject, DemoSubjectKind, WritingDemo } from '@host/types/creation/writing/writingDemo';
+import type { SubjectKind, SubjectRead, SubjectValues } from '@host/types/creation/subjects/subjects';
+import { subjectsApi } from '@host/api/creation/subjects/subjects';
+import type { WritingWorkspace } from './useWritingWorkspace';
 import { Button, Empty } from 'antd';
 import { ChevronRight, MapPin, Package, Plus, Sparkles } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SubjectDetails } from './subjectDetails';
 import { SubjectDialog } from './subjectDialog';
-import { createGeneratedSubjects, normalizeSubjectName, subjectFieldValue, subjectKinds, subjectSchema } from './subjectModel';
+import { subjectFieldValue, subjectKinds, subjectSchema } from './subjectModel';
 import './subjects.css';
 
-export function SubjectsPage({ demo, onChange, run, busy, onStop }: {
-  demo: WritingDemo;
-  onChange: DemoChange;
-  run: DemoRun;
-  busy: boolean;
-  onStop: () => void;
-}) {
-  const [kind, setKind] = useState<DemoSubjectKind>(() => subjectKinds.find((id) => demo.subjects.some((item) => item.kind === id && !item.archived)) ?? 'character');
+export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
+  const busy = workspace.busy;
+  const [showArchived, setShowArchived] = useState(false);
+  const [kind, setKind] = useState<SubjectKind>(() => subjectKinds.find((id) => workspace.subjects.some((item) => item.kind === id && !item.archived)) ?? 'character');
   const [selected, setSelected] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ subject: DemoSubject | null } | null>(null);
+  const [editor, setEditor] = useState<{ subject: SubjectRead | null } | null>(null);
   const [notice, setNotice] = useState('');
   const canvas = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const collection = demo.subjects.filter((subject) => subject.kind === kind && !subject.archived);
+  const collection = workspace.subjects.filter((subject) => subject.kind === kind && subject.archived === showArchived);
   const subject = collection.find((item) => item.id === selected);
-  const mentioned = subject ? demo.episodes.filter((episode) => !!subject.name && episode.script.includes(subject.name)).length : 0;
+  const [mentioned, setMentioned] = useState(0);
+  useEffect(() => { let active = true; setMentioned(0); if (subject) void subjectsApi.usage(workspace.projectId, workspace.workspaceId, subject.id).then((usage) => { if (active) setMentioned(usage.script_match_episode_count); }).catch((cause) => { if (active) setNotice(cause.message); }); return () => { active = false; }; }, [subject?.id, subject?.row_version, workspace.projectId, workspace.workspaceId]);
 
-  function selectKind(next: DemoSubjectKind) {
+  function selectKind(next: SubjectKind) {
     setKind(next);
     setSelected(null);
   }
 
-  function save(next: DemoSubject, replaceMentions: boolean) {
+  async function save(next: SubjectValues, key: string) {
     const original = editor?.subject;
-    onChange((previous) => ({ ...previous,
-      subjects: original ? previous.subjects.map((item) => item.id === next.id ? next : item) : [...previous.subjects, next],
-      episodes: replaceMentions && original ? previous.episodes.map((episode) => ({ ...episode,
-        script: episode.script.split(original.name).join(next.name) })) : previous.episodes,
-    }));
-    setEditor(null);
-    setSelected(next.id);
+    const created = original ? null : await workspace.createSubject({ kind, name: next.name, summary: next.summary, description: next.description, profile: next.profile }, key);
+    const accepted = original ? await workspace.saveSubject(original, next) : !!created;
+    if (!accepted) return false;
+    setEditor(null); setSelected(original?.id ?? created!.id); return true;
   }
-
-  function openDuplicate(existing: DemoSubject) {
-    if (existing.archived) onChange((previous) => ({ ...previous, subjects: previous.subjects.map((item) => item.id === existing.id ? { ...item, archived: false } : item) }));
-    setEditor(null);
-    setSelected(existing.id);
+  async function openDuplicate(existing: SubjectRead) {
+    if (existing.archived && !(await workspace.saveSubject(existing, { name: existing.name, summary: existing.summary, description: existing.description, profile: existing.profile, archived: false }))) return;
+    setShowArchived(false); setEditor(null); setSelected(existing.id);
   }
-
-  async function remove(archive: boolean) {
+  async function archive() {
     if (!subject) return;
-    const accepted = await confirmAction(archive ? `归档「${subject.name}」后，新生成中不可选择，历史内容保留。`
-      : `删除「${subject.name}」后无法恢复。`, { title: archive ? '归档主体' : '删除主体', confirmText: archive ? '归档' : '删除', danger: true });
-    if (!accepted) return;
-    onChange((previous) => ({ ...previous, subjects: archive
-      ? previous.subjects.map((item) => item.id === subject.id ? { ...item, archived: true } : item)
-      : previous.subjects.filter((item) => item.id !== subject.id) }));
-    setSelected(null);
-  }
-
-  function generate() {
-    const examples = createGeneratedSubjects();
-    const archived = demo.subjects.filter((item) => item.archived && examples.some((example) => example.kind === item.kind && normalizeSubjectName(example.name) === normalizeSubjectName(item.name)));
-    setNotice(archived.length ? `「${archived.map((item) => item.name).join('、')}」已归档，可新建同名主体时恢复原记录。` : '');
-    const pending = examples.filter((example) => !demo.subjects.some((item) => item.kind === example.kind && normalizeSubjectName(item.name) === normalizeSubjectName(example.name)));
-    run(pending.map((example) => (previous) => ({ ...previous, subjects: [...previous.subjects, example] })));
+    if (!subject.archived && !await confirmAction(`归档「${subject.name}」后，资料与历史内容保留，可随时恢复。`, { title: '归档主体', confirmText: '归档' })) return;
+    if (await workspace.saveSubject(subject, { name: subject.name, summary: subject.summary, description: subject.description, profile: subject.profile, archived: !subject.archived })) setSelected(null);
   }
 
   return <div className="writingDocument writingSubjects">
     <header className="writingPageHeader"><h1>主体设定</h1>
       <Button icon={<Plus size={15} aria-hidden="true" />} disabled={busy} onClick={() => setEditor({ subject: null })}>新建主体</Button>
-      {busy ? <Button onClick={onStop}>停止</Button> : <Button type="primary" icon={<Sparkles size={14} aria-hidden="true" />} onClick={generate}>AI 生成</Button>}
+      <Button type="primary" disabled title="主体 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>AI 生成</Button>
     </header>
     {notice && <div className="writingConfirm" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>关闭</button></div>}
-    <div className="writingSubjectToolbar"><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
+    <div className="writingSubjectToolbar"><Button type="text" onClick={() => { setShowArchived(!showArchived); setSelected(null); }}>{showArchived ? '返回主体' : '已归档'}</Button><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
       role="tab" aria-selected={kind === id} aria-controls="writingSubjectCards" id={`writingSubjectTab-${id}`} tabIndex={kind === id ? 0 : -1} className={kind === id ? 'isSelected' : ''}
       onClick={() => selectKind(id)} onKeyDown={(event) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -84,7 +64,7 @@ export function SubjectsPage({ demo, onChange, run, busy, onStop }: {
         selectKind(next);
         document.getElementById(`writingSubjectTab-${next}`)?.focus();
       }}>
-      {subjectSchema[id].label}<span>{demo.subjects.filter((item) => item.kind === id && !item.archived).length}</span></button>)}</div></div>
+      {subjectSchema[id].label}<span>{workspace.subjects.filter((item) => item.kind === id && !item.archived).length}</span></button>)}</div></div>
     <div ref={canvas} className="writingSubjectsBody">
       <div className="writingSubjectGridScroll" id="writingSubjectCards" role="tabpanel" aria-labelledby={`writingSubjectTab-${kind}`}>
         {collection.length ? <div className="writingSubjectGrid">{collection.map((item) => <button type="button" key={item.id} aria-label={item.name}
@@ -93,18 +73,18 @@ export function SubjectsPage({ demo, onChange, run, busy, onStop }: {
           <div className="writingSubjectCardTop"><div className="writingSubjectAvatar" aria-hidden="true">
             {kind === 'character' && <span>{item.name.trim().slice(0, 1)}</span>}
             {kind === 'scene' && <MapPin size={28} strokeWidth={1.4} />}{kind === 'prop' && <Package size={28} strokeWidth={1.4} />}
-          </div><div className="writingSubjectCardIdentity"><span className="writingSubjectRole">{item.fields.role || subjectSchema[kind].label}</span>
+          </div><div className="writingSubjectCardIdentity"><span className="writingSubjectRole">{item.profile.role || subjectSchema[kind].label}</span>
             <strong>{item.name}</strong><span className="writingSubjectCardMeta">{subjectSchema[kind].fields.filter((field) => field.key !== 'role')
-              .map((field) => subjectFieldValue(field.key, item.fields[field.key])).filter(Boolean).join(' · ')}</span>
+              .map((field) => subjectFieldValue(field.key, item.profile[field.key])).filter(Boolean).join(' · ')}</span>
           </div><ChevronRight size={15} aria-hidden="true" /></div>
-          <p>{item.fields.summary || '尚未填写一句话设定'}</p>
+          <p>{item.summary || '尚未填写一句话设定'}</p>
         </button>)}</div> : <div className="writingSubjectEmpty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`还没有${subjectSchema[kind].label}`} /></div>}
       </div>
       {subject && <SubjectDetails subject={subject} canvas={canvas} mentions={mentioned}
         onClose={() => { setSelected(null); opener.current?.focus({ preventScroll: true }); }}
-        onEdit={() => setEditor({ subject })} onRemove={(archive) => void remove(archive)} />}
+        onEdit={() => setEditor({ subject })} onRemove={() => void archive()} />}
     </div>
-    {editor && <SubjectDialog kind={kind} subject={editor.subject} subjects={demo.subjects} mentions={editor.subject ? mentioned : 0}
-      onSave={save} onClose={() => setEditor(null)} onDuplicate={openDuplicate} />}
+    {editor && <SubjectDialog kind={kind} subject={editor.subject} subjects={workspace.subjects} mentions={editor.subject ? mentioned : 0}
+      onSave={save} onClose={() => setEditor(null)} onDuplicate={(item) => void openDuplicate(item)} />}
   </div>;
 }

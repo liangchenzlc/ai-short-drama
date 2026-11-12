@@ -21,7 +21,7 @@ HTTP 公共契约见[接口说明](../../../docs/api/README.md)。
 
 正文、分镜、素材、声音和成片使用各自编辑会话串行保存。409 保留本机输入；旧响应不能覆盖新输入；请求结果未知时先确认原回执，不能把读到旧基准当成保存成功。会话按账号与稳定资源隔离，页面卸载只解除订阅。恢复稿保留服务端基准、最后输入与未知请求；存在冲突或损坏记录时保留原文供核对和下载。
 
-script 文档与故事设定分别由 api/creation/writing/documents 和 features/creation/writing 管理；正文共享项目 content_version，四项故事设定有独立 row_version。小说／大纲读写与改编草稿用途已删除。选区改写先 flush，冻结 Unicode 码点选区、载荷与幂等键，成功后精确替换并保留撤销边界，见[写作契约](../../../docs/api/writing-workspace.md)。
+写作资源由 api/creation/writing 的 settings、story、episodes 和 api/creation/subjects 管理，均显式归属 Project／Workspace，分集使用稳定 Episode ID。设置、故事、分集与主体各自携带 row_version，分集集合使用 episodes_version；设置时长使用整数秒，PATCH 仅发送脏字段。useWritingWorkspace 复用现有资源会话与恢复机制，实际导航先 await flush。选区改写冻结 Unicode 码点选区、Workspace／Episode 行版本、载荷与幂等键，核对原任务并按业务回执读取正文，见[写作契约](../../../docs/api/writing-workspace.md)。
 
 素材图、分镜图、分镜视频的私人生成草稿在 api/creation/drafts，下一次生成参数不修改作品描述或已采用媒体。生成前等待草稿保存并核对草稿版本、当前来源版本及对象归属。任务／候选采用继续执行版本与来源核对。
 

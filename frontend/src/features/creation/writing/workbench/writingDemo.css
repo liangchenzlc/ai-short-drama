@@ -68,7 +68,7 @@
 .writingWorkbench button:disabled, .writingSetup button:disabled, .writingEpisodeDrawer button:disabled { cursor: not-allowed; }
 .writingWorkbench .ant-input-affix-wrapper:focus-within { outline: 2px solid var(--writing-focus); outline-offset: 3px; box-shadow: none; }
 .writingWorkbench .ant-input-affix-wrapper .ant-input:focus-visible, .writingSetup .ant-input-number-input:focus-visible, .writingDialog .ant-input-number-input:focus-visible { outline: none; box-shadow: none; }
-.web-episode .creation-top #writingDemoHeader { display: inline-flex; min-width: 0; margin: 0; }
+.web-episode .creation-top #writingHeader { display: inline-flex; min-width: 0; margin: 0; }
 .writingHeaderControls { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .writingHeaderControls .writingSettingsButton { height: 32px; color: var(--sub); }
 .writingDemoTag { padding: 4px 8px; border: 1px solid var(--hair); border-radius: 6px; color: var(--sub); font-size: 12px; white-space: nowrap; }

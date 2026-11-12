@@ -1,6 +1,6 @@
 import type { CreationPreferences } from '@host/types/creation/workspace/model';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import type { WritingSnapshot } from '@host/types/creation/writing/sessions/writing-session';
+import type { EpisodeEditingSession } from '@host/features/creation/writing/workbench/useWritingWorkspace';
 
 export type StoryboardWorkspaceProps = {
   value: CreationPreferences;
@@ -11,10 +11,9 @@ export type StoryboardWorkspaceProps = {
   currentScript?: string;
   onResolveEpisode: (episode: number) => Promise<void>;
 
-  contentVersion: string;
-  scriptId: string | null;
-  confirmed: boolean;
-  writingSession: { getSnapshot(): Pick<WritingSnapshot, 'contentVersion'> };
+  workspaceId: string;
+  episodeId: string | null;
+  writingSession: EpisodeEditingSession | null;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   refreshToken?: number;
   sourceMedia?: 'image' | 'video';

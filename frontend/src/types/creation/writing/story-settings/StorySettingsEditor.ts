@@ -1,3 +1,7 @@
-import type { StorySettingsDocument } from '@host/types/creation/writing/documents';
-
-export type Field = keyof StorySettingsDocument;
+export interface StorySettingsFieldsValue {
+  logline: string;
+  synopsis: string;
+  genre: string;
+  character_bios: string;
+}
+export type Field = keyof StorySettingsFieldsValue;

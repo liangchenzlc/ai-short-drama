@@ -3167,7 +3167,9 @@
         "frontend/src/pages/projects/list/index.tsx",
         "frontend/src/pages/projects/workspace/index.tsx",
         "frontend/src/types/projects/**",
-        "frontend/src/types/projects/model.ts"
+        "frontend/src/types/projects/model.ts",
+        "frontend/src/api/creation/workspaces/**",
+        "frontend/src/types/creation/workspaces/**"
       ],
       "depends_on": [
         "shared.core",
@@ -3352,28 +3354,25 @@
         "backend/src/short_drama/service/creation/writing/rewrite/generation.py",
         "frontend/src/api/creation/writing.ts",
         "frontend/src/api/creation/writing/**",
-        "frontend/src/api/creation/writing/documents.ts",
         "frontend/src/features/creation/writing/**",
         "frontend/src/features/creation/writing/editor/ScriptDesk.tsx",
         "frontend/src/features/creation/writing/editor/ScriptSceneEditor.tsx",
-        "frontend/src/features/creation/writing/editor/ScriptWorkspace.tsx",
         "frontend/src/features/creation/writing/editor/editor-history.ts",
         "frontend/src/features/creation/writing/editor/novel-editor.css",
         "frontend/src/features/creation/writing/editor/script-desk.css",
         "frontend/src/features/creation/writing/editor/script-document.ts",
         "frontend/src/features/creation/writing/editor/script-selection.ts",
-        "frontend/src/features/creation/writing/rewrite/ScriptRewriteDialog.tsx",
         "frontend/src/features/creation/writing/rewrite/script-review.css",
         "frontend/src/features/creation/writing/rewrite/useWritingGeneration.ts",
         "frontend/src/features/creation/writing/rewrite/writing-requests.ts",
-        "frontend/src/features/creation/writing/sessions/useProjectWriting.ts",
         "frontend/src/features/creation/writing/sessions/writing-navigation.ts",
-        "frontend/src/features/creation/writing/sessions/writing-session.ts",
         "frontend/src/features/creation/writing/story-settings/StorySettingsEditor.tsx",
         "frontend/src/pages/creation/script/**",
         "frontend/src/pages/creation/script/index.tsx",
         "frontend/src/types/creation/writing.ts",
-        "frontend/src/types/creation/writing/**"
+        "frontend/src/types/creation/writing/**",
+        "frontend/src/api/creation/subjects/**",
+        "frontend/src/types/creation/subjects/**"
       ],
       "depends_on": [
         "shared.core",
@@ -13723,17 +13722,6 @@
       "previous_path": "frontend/tests/workspace-redesign.test.mjs"
     },
     {
-      "path": "frontend/tests/writing/script-document.test.mjs",
-      "features": [
-        "standard.writing"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/script-document.test.mjs"
-    },
-    {
       "path": "frontend/tests/writing/writing-navigation.test.mjs",
       "features": [
         "standard.writing"
@@ -13743,17 +13731,6 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/tests/writing-navigation.test.mjs"
-    },
-    {
-      "path": "frontend/tests/writing/writing-session.test.mjs",
-      "features": [
-        "standard.writing"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/writing-session.test.mjs"
     },
     {
       "path": "scripts/tests/test-runner.test.mjs",
@@ -13981,16 +13958,6 @@
         "backend/tests/support/generation_fixtures.py",
         "backend/tests/support/workbench_fixtures.py"
       ]
-    },
-    {
-      "path": "frontend/tests/writing/writing-requests.test.mjs",
-      "features": [
-        "standard.writing"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": []
     },
     {
       "path": "backend/tests/integration/standard/assistant/test_workspace_reliability.py",
@@ -16993,6 +16960,35 @@
       "status": "retired",
       "reason": "用户要求前端测试字节保持不变；该文件仅覆盖用户已退役的素材提取契约，保留物理文件作为历史测试，退出可执行 tests 集合。",
       "previous_path": "frontend/tests/asset-extraction.test.mjs"
+    },
+    {
+      "path": "frontend/tests/writing/script-document.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结文件混合了有效场景定位/Unicode字数和已退役WritingDemoModel断言，保留原字节为历史契约。有效scene locating子项已用精确test-name-pattern单独执行；空计划不预建Episode及手动创建通过真实ego/API验收。通用runner不再执行该混合文件。",
+      "previous_path": "frontend/tests/script-document.test.mjs"
+    },
+    {
+      "path": "frontend/tests/writing/writing-requests.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结文件的script_id/content_version请求断言属于已退役ProjectScript来源，保留原字节为历史契约。有效export names与typing coalesces子项已精确执行；Unicode半开区间/代理对拒绝/过期选区及新Workspace/Episode字符串来源另以当前纯函数内联核验，无供应商请求。通用runner不再执行该混合文件。"
+    },
+    {
+      "path": "frontend/tests/writing/writing-session.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "冻结文件整体构造已退役ProjectScript transport/版本/恢复格式，保留原字节为历史契约。逐项有效队列、409、未知回执、恢复、迟到响应和持久化属性映射到未改resource-editing-session/retained-session/writing-navigation测试及真实ego断连/409/快速切集/刷新重登/备份下载证据；旧导入标记与active_writing_tasks模型退役，未声称已实测供应商执行。通用runner不再执行该旧transport文件。",
+      "previous_path": "frontend/tests/writing-session.test.mjs"
     }
   ],
   "removed_tests": [
@@ -17838,6 +17834,27 @@
         "standard.assets"
       ],
       "reason": "用户要求前端测试字节保持不变；该文件仅覆盖用户已退役的素材提取契约，保留物理文件作为历史测试，退出可执行 tests 集合。"
+    },
+    {
+      "path": "frontend/tests/writing/script-document.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "冻结文件混合了有效场景定位/Unicode字数和已退役WritingDemoModel断言，保留原字节为历史契约。有效scene locating子项已用精确test-name-pattern单独执行；空计划不预建Episode及手动创建通过真实ego/API验收。通用runner不再执行该混合文件。"
+    },
+    {
+      "path": "frontend/tests/writing/writing-requests.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "冻结文件的script_id/content_version请求断言属于已退役ProjectScript来源，保留原字节为历史契约。有效export names与typing coalesces子项已精确执行；Unicode半开区间/代理对拒绝/过期选区及新Workspace/Episode字符串来源另以当前纯函数内联核验，无供应商请求。通用runner不再执行该混合文件。"
+    },
+    {
+      "path": "frontend/tests/writing/writing-session.test.mjs",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "冻结文件整体构造已退役ProjectScript transport/版本/恢复格式，保留原字节为历史契约。逐项有效队列、409、未知回执、恢复、迟到响应和持久化属性映射到未改resource-editing-session/retained-session/writing-navigation测试及真实ego断连/409/快速切集/刷新重登/备份下载证据；旧导入标记与active_writing_tasks模型退役，未声称已实测供应商执行。通用runner不再执行该旧transport文件。"
     }
   ],
   "removed_auxiliary": [
@@ -19308,6 +19325,83 @@
         "standard.writing"
       ],
       "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "frontend/src/api/creation/writing/documents.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/editor/ScriptWorkspace.tsx",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/modules/scriptPage.tsx",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/rewrite/ScriptRewriteDialog.tsx",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/sessions/useProjectWriting.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/sessions/writing-session.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/workbench/useWritingDemo.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/features/creation/writing/workbench/writingDemoModel.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/types/creation/writing/documents.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/types/creation/writing/sessions/writing-session.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "frontend/src/types/creation/writing/writingDemo.ts",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
     }
   ]
 }

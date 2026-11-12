@@ -1,10 +1,9 @@
 import { ScriptSceneEditor } from '@host/features/creation/writing/editor/ScriptSceneEditor';
-import type { WritingSession } from '@host/features/creation/writing/sessions/writing-session';
-import type { WritingTask } from '@host/types/creation/writing/documents';
 import type { ScriptSelection, WritingTarget } from '@host/types/creation/writing/rewrite/writing-requests';
-import type { WritingSnapshot } from '@host/types/creation/writing/sessions/writing-session';
 import { LoaderCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
+
+type ScriptDeskTask = { task_id: string; target: 'script'; operation: 'script_rewrite'; status: 'queued' | 'running' };
 
 export function ScriptDesk({
   writing,
@@ -22,15 +21,15 @@ export function ScriptDesk({
   panel,
   showScript = true,
 }: {
-  writing: Pick<WritingSnapshot, 'script' | 'loaded' | 'activeWritingTasks'>;
-  session: Pick<WritingSession, 'edit'>;
+  writing: { script: string; loaded: boolean; activeWritingTasks: ScriptDeskTask[] };
+  session: { edit(field: 'script', content: string): void };
   readOnly: boolean;
   onRewrite: (selection: ScriptSelection) => void;
   selection: ScriptSelection | null;
   pendingTarget?: WritingTarget;
   submitting: boolean;
   rewriteDisabled: boolean;
-  onStop: (task: WritingTask) => void;
+  onStop: (task: ScriptDeskTask) => void;
   stopping: string | null;
   feedback: ReactNode;
   views?: ReactNode;

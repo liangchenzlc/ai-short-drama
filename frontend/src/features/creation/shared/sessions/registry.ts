@@ -44,6 +44,7 @@ function publish() {
         entry.message === previous.message &&
         entry.label === previous.label &&
         entry.projectId === previous.projectId &&
+        entry.workspaceId === previous.workspaceId &&
         entry.hasUnpersisted === previous.hasUnpersisted
       );
     })
@@ -112,7 +113,7 @@ export function retainStandardSession<T extends StandardSessionController>(
     existing.references += 1;
     const nextDetails = { ...existing.details, ...details };
     const detailsChanged =
-      existing.details.label !== nextDetails.label || existing.details.projectId !== nextDetails.projectId;
+      existing.details.label !== nextDetails.label || existing.details.projectId !== nextDetails.projectId || existing.details.workspaceId !== nextDetails.workspaceId;
     existing.details = nextDetails;
     if (account === accountId) existing.controller.resume?.();
     if (detailsChanged) publish();
@@ -171,9 +172,9 @@ export function retryStandardSessions() {
       .map((entry) => entry.controller.retry?.() ?? entry.controller.flush?.()),
   );
 }
-export async function flushStandardProjectSessions(projectId: string): Promise<boolean> {
+export async function flushStandardProjectSessions(projectId: string, workspaceId?: string): Promise<boolean> {
   const selected = [...entries.values()].filter(
-    (entry) => entry.accountId === account && entry.details.projectId === projectId,
+    (entry) => entry.accountId === account && entry.details.projectId === projectId && (workspaceId === undefined || entry.details.workspaceId === workspaceId),
   );
   for (const entry of selected) {
     if (entry.controller.hasUnsettled?.()) await entry.controller.flush?.();
