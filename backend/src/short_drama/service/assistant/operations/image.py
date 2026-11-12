@@ -53,7 +53,7 @@ def image_target(session, owner, project_id, kind, identifier, *, lock=False, lo
         row.workspace_id,
         row.id,
         episode_id=row.episode_id if kind == "shot" else None,
-        writable=lock,
+        writable=lock and lock_project,
     )
     return project, row
 

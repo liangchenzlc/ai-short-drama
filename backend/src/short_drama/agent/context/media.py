@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 
 from short_drama.core.exceptions import WorkflowError
 from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer
-from short_drama.service.creation.assets.images.image import inspect_image_upload
+from short_drama.service.media.files.image_upload import inspect_image_upload
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.processing.audio import inspect_audio
 from short_drama.service.media.processing.render_tools import executable

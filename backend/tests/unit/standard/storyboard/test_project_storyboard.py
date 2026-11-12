@@ -584,19 +584,3 @@ def test_internal_asset_and_media_writes_advance_shot_and_storyboard_once():
         ShotAssetService(session).delete(link.id)
         assert ShotScriptService(session).get(shot.id).row_version == 4
         assert ProjectService(session).get(project_id).storyboard_version == 5
-
-
-def test_legacy_generated_shot_batch_advances_collection_once():
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
-    from short_drama.service.generations.results.generation import GenerationService
-
-    with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
-        script = ProjectWritingService(session).save_script(
-            project_id, {"script_id": None, "content": "source", "content_version": "1"}
-        )
-        result = GenerationService(session).generate_shots(
-            int(script["script"]["id"]), ["one", "two"], batch_id=123
-        )
-        assert len(result.outputs) == 2
-        assert ProjectService(session).get(project_id).storyboard_version == 2

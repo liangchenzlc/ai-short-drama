@@ -49,7 +49,7 @@ def condition(table, user_id):
     name = table.original.name if hasattr(table, "original") else table.name
     if name == "shot_scripts":
         ordinary = and_(ordinary, table.c.episode_id.in_(allowed_ids("episodes", user_id)))
-    if name in {"shot_images", "shot_videos", "media_recycle_bin"}:
+    if name in {"shot_images", "shot_videos"}:
         ordinary = and_(ordinary, table.c.shot_id.in_(allowed_ids("shot_scripts", user_id)))
     if name == "image_groups":
         ordinary = and_(
@@ -217,19 +217,12 @@ def _condition(table, user_id):
         )
     if name == "project_assembly_clips":
         return c.assembly_id.in_(allowed_ids("project_assemblies", user_id))
-    if name == "project_scripts":
-        return and_(
-            or_(c.created_by == user_id, c.published_at.is_not(None)),
-            c.project_id.in_(allowed_ids("projects", user_id)),
-        )
     if name in {"script_shot_records"}:
         return and_(
             c.created_by == user_id,
             c.episode_id.in_(allowed_ids("episodes", user_id)),
             c.shot_id.in_(allowed_ids("shot_scripts", user_id)),
         )
-    if name == "asset_image_candidates":
-        return and_(c.created_by == user_id, c.asset_id.in_(allowed_ids("assets", user_id)))
     if name in {"media_files", "canvas_binary_resources"}:
         return or_(
             c.scope_user_id == user_id,
@@ -301,7 +294,6 @@ def _condition(table, user_id):
         ("asset_id", "assets"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ]:
         if field in c:
@@ -359,7 +351,6 @@ def _scope_options(
     mappers: tuple[Mapper, ...],
     restore: CanvasRecycleScope | None = None,
     deletion_receipt_id: int | None = None,
-    undo_asset_ids: tuple[int, ...] = (),
 ) -> tuple[ORMOption, ...]:
     # Reuse immutable SQL expressions, never membership or query results. The
     # database still checks current ownership, membership and archive state.
@@ -379,14 +370,6 @@ def _scope_options(
                 ),
             )
             if deletion_receipt_id is not None and mapper.local_table.name == "agent_conversations"
-            else or_(
-                _recycle_condition(mapper.local_table, user_id, restore),
-                and_(
-                    mapper.local_table.c.id.in_(undo_asset_ids),
-                    mapper.local_table.c.project_id.in_(project_ids(user_id)),
-                ),
-            )
-            if undo_asset_ids and mapper.local_table.name == "assets"
             else _recycle_condition(mapper.local_table, user_id, restore),
             include_aliases=True,
         )
@@ -413,7 +396,6 @@ def invocation_condition(table, projects: frozenset[int]):
         ("assembly_id", "project_assemblies"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ):
         if field in table.c and not table.name.startswith("agent_"):

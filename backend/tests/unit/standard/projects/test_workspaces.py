@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import AIModelConfig, Project, ProjectScript, ShotScript
+from short_drama.domain import AIModelConfig, Episode, Project, ShotScript
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.generation_fixtures import generation_session
 from tests.support.integration.identity import actor
@@ -578,7 +578,7 @@ def test_standard_project_has_current_workspace_and_empty_documents():
             ) == ("", "", "", "")
             assert settings.created_by == settings.updated_by == 1
             assert story.created_by == story.updated_by == workspace.created_by == 1
-            for model in (AIModelConfig, ProjectScript, ShotScript):
+            for model in (AIModelConfig, Episode, ShotScript):
                 assert session.scalar(select(func.count()).select_from(model)) == 0
             assert session.scalar(select(func.count()).select_from(ProjectWorkspace)) == 1
         assert project.model_dump(mode="json")["active_workspace_id"] == str(workspace.id)

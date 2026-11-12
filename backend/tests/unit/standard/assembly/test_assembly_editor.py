@@ -16,7 +16,7 @@ from short_drama.service.creation.assembly.editing.editor import (
     voice_context,
 )
 from short_drama.service.creation.assembly.materials.media import AssemblyMediaService
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from tests.support.generation_fixtures import config, generation_session
 from tests.unit.standard.assembly.test_project_assembly import flow
 

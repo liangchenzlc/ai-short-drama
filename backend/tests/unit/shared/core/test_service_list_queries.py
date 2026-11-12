@@ -5,16 +5,14 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event, update
-from sqlalchemy.orm import Session
 
 import short_drama.db.access  # noqa: F401
 from short_drama.agent.tools.registry import get_spec
 from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
+    Episode,
     MediaFile,
-    Project,
-    ProjectScript,
     ShotAsset,
     ShotScript,
 )
@@ -42,6 +40,7 @@ from short_drama.service.generations.admission.generation import AIGenerationSer
 from short_drama.service.generations.results.presentation import generation_display_context
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.generation_fixtures import config, generation_session, settings
+from tests.support.workbench_fixtures import new_episode, new_workbench
 
 
 @contextmanager
@@ -61,8 +60,18 @@ def select_queries(session):
 
 
 def workspace(session):
-    project = ProjectService(session).create_project({"name": "P"})
-    return int(project.id)
+    return new_workbench(session)
+
+
+def storyboard_scope_query_count(statements):
+    counts = {
+        table: sum(
+            f" FROM {table} WHERE " in " ".join(statement.split()) for statement in statements
+        )
+        for table in ("projects", "project_workspaces", "episodes")
+    }
+    assert counts == {"projects": 2, "project_workspaces": 1, "episodes": 1}
+    return sum(counts.values())
 
 
 @pytest.mark.parametrize("size", [3, 20])
@@ -76,12 +85,14 @@ def test_sound_reads_and_snapshots_batch_media_and_preserve_actor_scope(size):
 
     cfg = Settings(_env_file=None, native_video_enabled=False)
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id, workspace_id = project.id, project.active_workspace_id
         session.info.pop("actor")
         session.add(
             ProjectAssembly(
                 id=500,
                 project_id=project_id,
+                workspace_id=workspace_id,
                 aspect="auto",
                 resolution="720p",
                 row_version=1,
@@ -152,7 +163,8 @@ def test_sound_reads_and_snapshots_batch_media_and_preserve_actor_scope(size):
             reviewed_timeline_hash="0" * 64,
             updated_at=utcnow(),
         )
-        creation, assembly = SimpleNamespace(id=project_id), SimpleNamespace(id=500)
+        creation = SimpleNamespace(id=project_id)
+        assembly = SimpleNamespace(id=500, project_id=project_id, workspace_id=workspace_id)
         with session.begin(), select_queries(session) as statements:
             result = service._read(creation, assembly, sound, {"clips": []}, for_update=False)
         assert len(result["media"]) == len(result["uploads"]) == size
@@ -160,9 +172,7 @@ def test_sound_reads_and_snapshots_batch_media_and_preserve_actor_scope(size):
         session.add(sound)
         session.commit()
         with session.begin(), select_queries(session) as statements:
-            snapshot = service.snapshot(
-                SimpleNamespace(id=500, project_id=project_id), {"clips": []}, for_update=False
-            )
+            snapshot = service.snapshot(assembly, {"clips": []}, for_update=False)
         assert len(snapshot["media"]) == size
         assert len(statements) <= 4
         sound = SimpleNamespace(
@@ -186,7 +196,9 @@ def test_native_prefetch_preserves_disabled_settings_without_database_reads():
 def test_native_voice_reads_are_unlocked_and_dialogue_save_keeps_scope_locks():
     cfg = SimpleNamespace(native_video_enabled=True, audio_production_enabled=True)
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id, workspace_id = project.id, project.active_workspace_id
+        episode = new_episode(session, project)
         character = AssetService(session).create(
             {"kind": "character", "name": "Actor"}, project_id=project_id
         )
@@ -195,6 +207,8 @@ def test_native_voice_reads_are_unlocked_and_dialogue_save_keeps_scope_locks():
             ShotScript(
                 id=100,
                 project_id=project_id,
+                workspace_id=workspace_id,
+                episode_id=episode.id,
                 position=1,
                 script="S",
                 duration_ms=5000,
@@ -215,12 +229,13 @@ def test_native_voice_reads_are_unlocked_and_dialogue_save_keeps_scope_locks():
         event.listen(session, "do_orm_execute", capture)
         try:
             service = NativeVoiceService(session, cfg)
-            assert service.mode(project_id)["mode"] == "legacy"
-            assert service.voices(project_id, character.id)["candidates"] == []
-            assert service.dialogue(project_id, 100)["row_version"] == 0
+            assert service.mode(project_id, workspace_id)["mode"] == "legacy"
+            assert service.voices(project_id, workspace_id, character.id)["candidates"] == []
+            assert service.dialogue(project_id, workspace_id, 100)["row_version"] == 0
             assert locked_tables == []
             service.save_dialogue(
                 project_id,
+                workspace_id,
                 100,
                 {
                     "row_version": 0,
@@ -235,17 +250,20 @@ def test_native_voice_reads_are_unlocked_and_dialogue_save_keeps_scope_locks():
 
 def test_unlocked_storyboard_read_refreshes_existing_episode_version():
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        episode = new_episode(session, project)
         with session.begin():
-            held_episode = session.get(Project, project_id)
-        with Session(session.get_bind()) as writer, writer.begin():
+            held_episode = session.get(Episode, episode.id)
+        with session.get_bind().begin() as writer:
             writer.execute(
-                update(Project).where(Project.id == project_id).values(storyboard_version=2)
+                update(Episode.__table__).where(Episode.id == episode.id).values(shots_version=2)
             )
-        assert held_episode.storyboard_version == 1
+        assert held_episode.shots_version == 1
         cfg = SimpleNamespace(native_video_enabled=False)
-        result = ProjectStoryboardService(session, cfg).list(project_id)
-        assert result["storyboard_version"] == "2"
+        result = ProjectStoryboardService(session, cfg).list(
+            project.id, project.active_workspace_id, episode.id
+        )
+        assert result.shots_version == 2
 
 
 @pytest.mark.parametrize("size", [3, 20])
@@ -268,13 +286,17 @@ def test_authenticated_project_list_reuses_opened_time(size):
 @pytest.mark.parametrize("size", [3, 20])
 def test_authenticated_task_list_batches_records_owners_and_legacy_origins(size):
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id, workspace_id = project.id, project.active_workspace_id
+        episode = new_episode(session, project)
         model = config(session)
         now = utcnow()
         session.add(
             ShotScript(
                 id=50,
                 project_id=project_id,
+                workspace_id=workspace_id,
+                episode_id=episode.id,
                 position=1,
                 script="S",
                 duration_ms=5000,
@@ -357,14 +379,22 @@ def test_authenticated_native_storyboard_batches_missing_dialogue(monkeypatch, s
     cfg = SimpleNamespace(native_video_enabled=True, audio_production_enabled=True)
     monkeypatch.setattr("short_drama.service.creation.sound.voices.context.Settings", lambda: cfg)
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id, workspace_id = project.id, project.active_workspace_id
+        episode = new_episode(session, project)
         now = utcnow()
-        session.add(ProjectSoundMode(project_id=project_id, mode="native", row_version=1))
+        session.add(
+            ProjectSoundMode(
+                project_id=project_id, workspace_id=workspace_id, mode="native", row_version=1
+            )
+        )
         for index in range(size):
             session.add(
                 ShotScript(
                     id=100 + index,
                     project_id=project_id,
+                    workspace_id=workspace_id,
+                    episode_id=episode.id,
                     position=index + 1,
                     script="S",
                     duration_ms=5000,
@@ -380,9 +410,15 @@ def test_authenticated_native_storyboard_batches_missing_dialogue(monkeypatch, s
         session.expunge_all()
         session.info["actor"] = SimpleNamespace(user_id=1)
         with select_queries(session) as statements:
-            page = ProjectStoryboardService(session, cfg).list(project_id)
+            page = (
+                ProjectStoryboardService(session, cfg)
+                .list(project_id, workspace_id, episode.id)
+                .model_dump(mode="json")
+            )
         assert len(page["items"]) == size
-        assert len(statements) <= 8
+        scope_count = storyboard_scope_query_count(statements)
+        assert len(statements) - scope_count <= 7
+        assert len(statements) <= 11
         with session.begin():
             for row in page["items"]:
                 shot = session.get(ShotScript, int(row["id"]))
@@ -390,8 +426,6 @@ def test_authenticated_native_storyboard_batches_missing_dialogue(monkeypatch, s
                 assert row["video_context_hash"] == video_context_hash(
                     row["context_hash"],
                     None,
-                    row["video_prompt"],
-                    row["video_settings"],
                     session=session,
                     shot=shot,
                 )
@@ -400,7 +434,8 @@ def test_authenticated_native_storyboard_batches_missing_dialogue(monkeypatch, s
 
 
 def agent_rows(session, size):
-    project_id = workspace(session)
+    project = workspace(session)
+    project_id = project.id
     session.info.pop("actor")
     now = utcnow()
     connection = session.connection().connection.driver_connection
@@ -439,30 +474,18 @@ def agent_rows(session, size):
                     )
                 )
         session.add(
-            ProjectScript(
-                id=400 + index,
-                project_id=project_id,
-                position=index + 1,
-                content=f"Script {index}",
-                created_by=1,
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        session.add(
             AgentArtifact(
                 id=500 + index,
                 project_id=project_id,
+                workspace_id=project.active_workspace_id,
                 tool_call_id=1000 + index,
                 result_index=1,
-                kind="script_candidate",
-                script_id=400 + index,
+                kind="text_proposal",
                 source_content=f"Original Script {index}",
                 created_by=1,
                 source_snapshot={
                     "project_id": str(project_id),
-                    "content_version": 1,
-                    "storyboard_version": 1,
+                    "workspace_id": str(project.active_workspace_id),
                     "project_row_version": 1,
                 },
                 metadata_json={},
@@ -547,7 +570,16 @@ def test_agent_runtime_batches_active_run_metadata(size):
             state = AgentRunService(session, SimpleNamespace(agent_enabled=True)).runtime_state(100)
         assert state.active_run.id == 200
         assert state.queued_runs == []
-        assert len(statements) <= 6
+        scope_queries = [
+            statement
+            for statement in statements
+            if statement.startswith(
+                "SELECT agent_conversations.project_id, agent_conversations.scope_version"
+            )
+        ]
+        assert len(scope_queries) == 1
+        assert len(statements) - len(scope_queries) <= 6
+        assert len(statements) <= 7
 
 
 def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_validation(monkeypatch):
@@ -556,7 +588,9 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
     cfg = SimpleNamespace(native_video_enabled=True, audio_production_enabled=True)
     monkeypatch.setattr("short_drama.service.creation.sound.voices.context.Settings", lambda: cfg)
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id, workspace_id = project.id, project.active_workspace_id
+        episode = new_episode(session, project)
         character = AssetService(session).create(
             {"kind": "character", "name": "Actor"}, project_id=project_id
         )
@@ -572,7 +606,11 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
                 checksum_sha256="1" * 64,
             )
         )
-        session.add(ProjectSoundMode(project_id=project_id, mode="native", row_version=1))
+        session.add(
+            ProjectSoundMode(
+                project_id=project_id, workspace_id=workspace_id, mode="native", row_version=1
+            )
+        )
         session.add(
             CharacterVoice(
                 project_id=project_id,
@@ -588,6 +626,8 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
                 ShotScript(
                     id=100 + index,
                     project_id=project_id,
+                    workspace_id=workspace_id,
+                    episode_id=episode.id,
                     position=index + 1,
                     script="S",
                     duration_ms=5000,
@@ -600,6 +640,7 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
                 ShotAsset(
                     id=200 + index,
                     project_id=project_id,
+                    workspace_id=workspace_id,
                     shot_id=100 + index,
                     asset_id=character.id,
                 )
@@ -618,12 +659,20 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
         session.expunge_all()
         session.info["actor"] = SimpleNamespace(user_id=1)
         with select_queries(session) as statements:
-            page = ProjectStoryboardService(session, cfg).list(project_id)
-        assert len(statements) <= 12
+            page = (
+                ProjectStoryboardService(session, cfg)
+                .list(project_id, workspace_id, episode.id)
+                .model_dump(mode="json")
+            )
+        scope_count = storyboard_scope_query_count(statements)
+        subject_queries = [statement for statement in statements if " JOIN subjects " in statement]
+        assert len(subject_queries) == 2
+        assert len(statements) - scope_count - len(subject_queries) <= 11
+        assert len(statements) <= 17
         with session.begin():
             for row in page["items"]:
                 shot = session.get(ShotScript, int(row["id"]))
-                from short_drama.service.creation.writing.script.publication import (
+                from short_drama.service.media.files.publication import (
                     public_voice_context,
                 )
 
@@ -634,8 +683,6 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
                 assert row["video_context_hash"] == video_context_hash(
                     row["context_hash"],
                     None,
-                    "",
-                    row["video_settings"],
                     session=session,
                     shot=shot,
                 )
@@ -650,7 +697,8 @@ def test_native_storyboard_reuses_shared_voice_sample_and_preserves_strict_valid
 
 def test_task_list_uses_latest_call_for_resume_and_retains_owner_permissions():
     with generation_session() as session:
-        project_id = workspace(session)
+        project = workspace(session)
+        project_id = project.id
         model = config(session)
         now = utcnow()
         for index in range(20):

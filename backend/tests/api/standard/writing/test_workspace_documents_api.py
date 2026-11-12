@@ -11,7 +11,7 @@ from short_drama.core.time import utcnow
 from short_drama.db.session import session_factory
 from short_drama.domain import (
     AIModelConfig,
-    ProjectScript,
+    Episode,
     ProjectWorkspace,
     ShotScript,
     StoryDocument,
@@ -159,7 +159,7 @@ def test_settings_save_is_independent_and_no_change_keeps_token(documents_http):
     story = client.get(path + "/story").json()
     assert story["row_version"] == "1" and story["global_outline"] == ""
     with factory() as session:
-        for model in (AIModelConfig, ProjectScript, ShotScript):
+        for model in (AIModelConfig, Episode, ShotScript):
             assert session.scalar(select(func.count()).select_from(model)) == 0
         assert session.get(ProjectWorkspace, project.active_workspace_id).episodes_version == 1
     stale = client.put(
@@ -376,3 +376,19 @@ def test_documents_keep_cookie_origin_csrf_and_nested_scope_rules(documents_http
     client.cookies.clear()
     assert client.get(path + "/settings").status_code == 401
     assert client.get(path + "/story").status_code == 401
+
+
+def test_retired_writing_and_candidate_routes_are_closed(documents_http):
+    client, project, _factory = documents_http
+    assert client.get(f"/api/v1/projects/{project.id}/writing").status_code == 404
+    assert (
+        client.put(
+            f"/api/v1/projects/{project.id}/script",
+            json={"script_id": None, "content_version": "1", "content": "legacy"},
+        ).status_code
+        == 404
+    )
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "/api/v1/assistant/operations/{operation_id}/apply-script" not in paths
+    assert "/api/v1/assets/{asset_id}/image-candidates" not in paths
+    assert "/api/v1/assets/{asset_id}/image-candidates/upload" not in paths

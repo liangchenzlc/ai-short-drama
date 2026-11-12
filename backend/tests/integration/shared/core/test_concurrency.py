@@ -2,7 +2,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.support.integration.identity import actor as fixture_actor
@@ -10,16 +9,14 @@ from tests.support.integration.identity import actor as fixture_actor
 pytestmark = pytest.mark.integration
 
 
-def test_concurrent_script_saves_keep_one_confirmed_current_version(db_session, mysql_engine):
-    from short_drama.core.exceptions import Conflict
-    from short_drama.domain import ProjectScript
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
-    from short_drama.service.projects.management.project import ProjectService
+def test_concurrent_episode_saves_keep_one_current_version(db_session, mysql_engine):
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.service.creation.writing.episodes.episode import EpisodeService
+    from tests.support.workbench_fixtures import new_episode, new_workbench
 
-    project = ProjectService(db_session).create_project({"name": "Concurrent"})
-    initial = ProjectWritingService(db_session).save_script(
-        project.id, {"script_id": None, "content": "Original", "content_version": "1"}
-    )
+    project = new_workbench(db_session)
+    episode = new_episode(db_session, project, script="Original")
+    scope = (project.id, project.active_workspace_id, episode.id)
     barrier = Barrier(2)
 
     def save(content):
@@ -28,51 +25,32 @@ def test_concurrent_script_saves_keep_one_confirmed_current_version(db_session, 
         ) as session:
             barrier.wait(timeout=10)
             try:
-                ProjectWritingService(session).save_script(
-                    project.id,
-                    {
-                        "script_id": initial["script"]["id"],
-                        "content": content,
-                        "content_version": initial["content_version"],
-                    },
-                )
+                EpisodeService(session).patch(*scope, {"script": content, "row_version": 1})
                 return "saved"
-            except Conflict:
+            except WorkflowError as error:
+                assert error.code == "entity_version_conflict"
                 return "conflict"
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(save, ["A", "B"]))
     assert sorted(results) == ["conflict", "saved"]
-    current = ProjectWritingService(db_session).get(project.id)
-    assert current["content_version"] == "3"
-    assert current["editing_script"]["content"] in {"A", "B"}
-    assert current["confirmed_script_id"] == initial["script"]["id"]
-    with db_session.begin():
-        assert (
-            db_session.scalar(
-                select(func.count())
-                .select_from(ProjectScript)
-                .where(
-                    ProjectScript.project_id == project.id,
-                    ProjectScript.state == "confirmed",
-                )
-            )
-            == 1
-        )
+    current = EpisodeService(db_session).get(*scope)
+    assert current.row_version == 2 and current.script in {"A", "B"}
+    assert EpisodeService(db_session).list(*scope[:2]).total == 1
 
 
 def test_concurrent_first_media_create_keeps_one_slot(db_session, mysql_engine):
     from short_drama.core.exceptions import Conflict
     from short_drama.service.creation.storyboard.images.image import ShotImageService
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
     from short_drama.service.media.files.files import MediaFileService
     from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode, new_shot
 
     project = ProjectService(db_session).create_project({"name": "Concurrent media"})
-    episode = project
-    shot = ShotScriptService(db_session).create({"project_id": episode.id, "position": 1})
+    episode = new_episode(db_session, project)
+    shot = new_shot(db_session, project, episode)
     media_service = MediaFileService(db_session)
-    db_session.info["resource_scope"] = (None, episode.id)
+    db_session.info["resource_scope"] = (None, project.id)
     media = [
         media_service.create({"format_code": "image/png", "storage_locator": f"race/{i}"})
         for i in range(2)
@@ -88,7 +66,7 @@ def test_concurrent_first_media_create_keeps_one_slot(db_session, mysql_engine):
             try:
                 ShotImageService(session).create(
                     {
-                        "project_id": episode.id,
+                        "project_id": project.id,
                         "shot_id": shot.id,
                         "media_id": identifier,
                         "aspect": "16:9",

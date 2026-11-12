@@ -308,18 +308,6 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
     assert error.value.code == "sound_review_required"
 
 
-def test_audio_migration_can_be_repeated(migration_mysql_engine):
-    from sqlalchemy import inspect
-
-    from scripts.sound_ddl import apply
-
-    apply(migration_mysql_engine)
-    apply(migration_mysql_engine)
-    assert {"project_sounds", "project_voice_defaults", "sound_media_references"} <= set(
-        inspect(migration_mysql_engine).get_table_names()
-    )
-
-
 def test_extracted_dialogue_remains_a_review_candidate(flow, tmp_path):
     import json
 

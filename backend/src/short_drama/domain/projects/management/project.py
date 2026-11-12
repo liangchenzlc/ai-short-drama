@@ -38,13 +38,6 @@ class Project(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6), nullable=True)
     active_workspace_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
     name: Mapped[str] = mapped_column(VARCHAR(120), nullable=False, comment="项目名称，允许重名")
-    editing_script_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
-    content_version: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True), nullable=False, server_default=text("1")
-    )
-    storyboard_version: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True), nullable=False, server_default=text("1")
-    )
     workspace_mode: Mapped[str] = mapped_column(
         VARCHAR(16), nullable=False, server_default=text("'standard'")
     )
@@ -91,8 +84,6 @@ class Project(Base):
             name="ck_projects_audit_time",
         ),
         CheckConstraint("CHAR_LENGTH(TRIM(`name`)) > 0", name="ck_projects_name"),
-        CheckConstraint("content_version > 0", name="ck_projects_content_version"),
-        CheckConstraint("storyboard_version > 0", name="ck_projects_storyboard_version"),
         CheckConstraint(
             "workspace_mode IN ('standard','infinite_canvas')", name="ck_projects_workspace_mode"
         ),

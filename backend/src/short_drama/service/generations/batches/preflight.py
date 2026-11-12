@@ -14,8 +14,9 @@ from short_drama.dao.generations.runtime.tasks import source_conditions
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
-    AssetImageCandidate,
     AsyncTask,
+    ImageGroup,
+    ImageGroupItem,
     MediaAsset,
     Project,
     ShotImage,
@@ -183,8 +184,9 @@ class PreflightOperations(GenerationBatchServiceBase):
         if request.scene == "asset_image":
             adopted = row.media_id
             candidate = self.session.scalar(
-                select(AssetImageCandidate.id)
-                .where(AssetImageCandidate.asset_id == row.id)
+                select(ImageGroupItem.id)
+                .join(ImageGroup, ImageGroup.id == ImageGroupItem.group_id)
+                .where(ImageGroup.asset_id == row.id, ImageGroupItem.media_id.is_not(None))
                 .limit(1)
             )
             if candidate is None:

@@ -183,7 +183,7 @@ class AssemblyRendering(AssemblyServiceBase):
                 if job.kind != "export" or job.status != "succeeded" or not job.output_media_id:
                     raise WorkflowError("assembly_job_state", "任务尚未成功完成", 409)
                 assembly.current_media_id = job.output_media_id
-                from short_drama.service.creation.writing.script.publication import publish
+                from short_drama.service.media.files.publication import publish
 
                 media = publish(self._require(MediaFile, job.output_media_id))
                 media.video_metadata = {

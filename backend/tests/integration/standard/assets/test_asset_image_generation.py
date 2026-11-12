@@ -21,12 +21,10 @@ from short_drama.domain import (
     AssetVersion,
     AsyncTask,
     MediaAsset,
-    MediaRecycleBin,
     ShotImage,
 )
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import AssetImageService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.storyboard.management.script import ShotScriptService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
@@ -117,7 +115,6 @@ def flow(mysql_engine, db_session):
         executor=GenerationExecutionService(factory, settings, provider, storage),
         generations=AIGenerationService(db_session, settings),
         library=AssetLibraryService(db_session, settings, storage),
-        images=AssetImageService(db_session, settings, storage),
         media=MediaAssetService(db_session, settings, storage),
         config=config,
         project=project,
@@ -146,6 +143,7 @@ def request(flow, asset, count=1):
         "source": {
             "scene": "asset_image",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
             "asset_id": str(asset.id),
             "row_version": str(asset.row_version),
         },
@@ -331,9 +329,8 @@ def test_generated_group_applies_first_image_and_supplies_shot_references(flow, 
     after = board.get(flow.project.id, shot.id)["shot"]
     assert after["image"]["media_id"] == shot_group["items"][1]["media_id"]
     assert after["image_settings"] == before["image_settings"]
-    with flow.factory() as session:
-        # 自动采用的首图被手动改选后进入回收站，其余产物仍在图片组中。
-        assert session.scalar(select(func.count()).select_from(MediaRecycleBin)) == 1
+    history = groups(flow).detail(shot_group["id"])
+    assert history["items"][0]["media_id"] == before["image"]["media_id"]
     assert len(flow.provider.calls) == 2
 
 

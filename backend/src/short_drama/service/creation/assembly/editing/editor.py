@@ -20,7 +20,7 @@ from short_drama.service.base import utcnow
 from short_drama.service.canvas.resources.resource_io import inspect_resource
 from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.utils.json_digest import digest

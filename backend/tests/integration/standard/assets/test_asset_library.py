@@ -1,20 +1,16 @@
 import threading
 from io import BytesIO
-from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from short_drama.core.exceptions import BusinessError, WorkflowError
-from short_drama.domain import Asset, AssetImageCandidate, MediaFile, Project, Subject
-from short_drama.service.creation.assets.images.image import AssetImageService
+from short_drama.domain import Asset, Project, Subject
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.projects.management.project import ProjectService
-from tests.support.integration.identity import actor as fixture_actor
 from tests.support.workbench_fixtures import (
     new_asset,
     new_episode,
@@ -97,77 +93,6 @@ def test_deleted_asset_creation_key_remains_reserved_for_the_owner(db_session):
         project.id, project.active_workspace_id, payload, idempotency_key="new-key"
     )
     assert created and replacement.id != asset.id
-
-
-def test_concurrent_identical_upload_keeps_one_candidate_and_compensates_loser(
-    mysql_engine, db_session
-):
-    project = ProjectService(db_session).create_project({"name": "upload"})
-    item, _ = AssetLibraryService(db_session).create(
-        project.id,
-        project.active_workspace_id,
-        {"kind": "prop", "name": "umbrella"},
-        idempotency_key="upload-key",
-    )
-    data = png_bytes()
-    barrier = threading.Barrier(2)
-    lock = threading.Lock()
-    state = {"next": 0, "deleted": []}
-
-    class Storage:
-        def upload(self, _stream, *, length, content_type):
-            with lock:
-                state["next"] += 1
-                number = state["next"]
-            barrier.wait(timeout=10)
-            return SimpleNamespace(
-                storage_locator=f"minio://image/concurrent-{number}.png",
-                size=length,
-                content_type=content_type,
-                version_id=f"v{number}",
-            )
-
-        def delete(self, locator, *, version_id=None):
-            with lock:
-                state["deleted"].append((locator, version_id))
-
-        def download_url(self, locator):
-            return f"https://signed.test/{locator.rsplit('/', 1)[-1]}"
-
-    results = []
-    errors = []
-
-    def upload():
-        try:
-            with Session(
-                mysql_engine,
-                expire_on_commit=False,
-                autoflush=False,
-                info={"actor": fixture_actor()},
-            ) as session:
-                result, created = AssetImageService(session, SimpleNamespace(), Storage()).upload(
-                    item.id, BytesIO(data), len(data), "same.png", "image/png"
-                )
-                with lock:
-                    results.append((result.id, created))
-        except Exception as error:
-            with lock:
-                errors.append(error)
-
-    threads = [threading.Thread(target=upload) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=15)
-
-    assert not errors
-    assert len(results) == 2
-    assert {created for _, created in results} == {False, True}
-    assert len({identifier for identifier, _ in results}) == 1
-    assert len(state["deleted"]) == 1
-    with Session(mysql_engine) as session:
-        assert session.scalar(select(func.count()).select_from(AssetImageCandidate)) == 1
-        assert session.scalar(select(func.count()).select_from(MediaFile)) == 1
 
 
 def test_mysql_composite_subject_and_workspace_foreign_keys(db_session):

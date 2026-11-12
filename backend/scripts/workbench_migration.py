@@ -1,8 +1,8 @@
-"""Read-only legacy workbench preview. Apply/verify only check prerequisites and refuse.
+"""Offline workbench migration: exact preview, preservation verification and explicit apply.
 
-Ownership is an allowlist from design §8.1, resolved through the database's actual
-foreign keys. The frozen schema is independent of the models being replaced.
-No SQL cleanup, DDL, task cancellation, or object-storage operation lives here.
+Only the approved ordinary creation graph is cleared. Raw execution history,
+project identities, account/configuration, personal/canvas resources and all
+shared media remain. MySQL DDL recovery requires the external SQL backup.
 """
 
 import argparse
@@ -14,11 +14,19 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from short_drama.core.config import Settings
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATION_SQL = (
+    ROOT / "docs/database/migrations/2026-11-11-workbench-domain/001-workbench-domain.sql"
+)
+STAGE_DIRECTORY = ROOT / ".runtime/workbench-migration"
 
 LEGACY_SCHEMA = (
     Path(__file__).resolve().parents[1] / "tests/fixtures/workbench_legacy/schema.mysql8.sql"
@@ -221,6 +229,9 @@ def inspect_legacy(connection):
     return {
         "database": connection.scalar(text("SELECT DATABASE()")),
         "schema_digest": fingerprint(snapshot.ddl),
+        "target_schema_digest": target_schema_digest(),
+        "migration_digest": hashlib.sha256(MIGRATION_SQL.read_bytes()).hexdigest(),
+        "preserved_fingerprints": preserved_fingerprints(snapshot),
         "project_ids": project_ids,
         "delete_rows": {
             name: row_manifest(snapshot, name, selected[name]) for name in sorted(selected)
@@ -582,18 +593,228 @@ def classify_reference(table, key, path, value, target, removed, historical, blo
             blockers.append({"code": "unreviewed_reference", "table": table, **entry})
 
 
+def target_schema_digest():
+    source = ROOT / "docs/database/schema/schema.mysql8.sql"
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def preserved_fingerprints(snapshot):
+    # Creation tables must be entirely authorized for cleanup. Projects retain
+    # identity/audit/version; only their retired fields/current pointer change.
+    result = {}
+    for table, rows in snapshot.rows.items():
+        if table in OWNERS or table in {
+            "project_workspaces",
+            "workspace_settings",
+            "story_documents",
+            "episodes",
+            "episode_script_revisions",
+            "subjects",
+        }:
+            continue
+        if table == "projects":
+            rows = [
+                {
+                    k: v
+                    for k, v in row.items()
+                    if k
+                    not in {
+                        "editing_script_id",
+                        "content_version",
+                        "storyboard_version",
+                        "active_workspace_id",
+                    }
+                }
+                for row in rows
+            ]
+        result[table] = fingerprint(rows)
+    return dict(sorted(result.items()))
+
+
+def legacy_retryable_sources(snapshot, manifest):
+    from short_drama.service.generations.admission.project_scope import WORKSPACE_SCENES
+
+    legacy_records = {
+        tuple(entry["primary_key"].values())
+        for entry in manifest["historical_sources"].get("ai_generation_records", [])
+    }
+    retryable = 0
+    for row in snapshot.rows.get("ai_generation_records", []):
+        if snapshot.key("ai_generation_records", row) not in legacy_records:
+            continue
+        source = (row["request_data"] or {}).get("source") or {}
+        scene = source.get("scene")
+        if scene not in WORKSPACE_SCENES:
+            continue
+        keys = ["project_id", "workspace_id", "row_version"]
+        if scene in {"script_shots", "script_rewrite", "shot_image", "shot_video"}:
+            keys.append("episode_id")
+        if any(source.get(key) is None for key in keys):
+            continue
+        table, key = (
+            ("assets", "asset_id")
+            if scene in {"asset_image", "character_voice_design"}
+            else ("shot_scripts", "shot_id")
+            if scene in {"shot_image", "shot_video"}
+            else ("episodes", "episode_id")
+            if scene in {"script_shots", "script_rewrite"}
+            else ("project_assemblies", "assembly_id")
+        )
+        retryable += any(
+            str(target.get("id")) == str(source.get(key))
+            and str(target.get("workspace_id")) == str(source["workspace_id"])
+            for target in snapshot.rows.get(table, [])
+        )
+    return retryable
+
+
+def verification(connection, manifest):
+    snapshot = read_snapshot(connection)
+    projects = sorted(
+        r["id"] for r in snapshot.rows["projects"] if r["workspace_mode"] == "standard"
+    )
+    workspaces = {r["id"]: r for r in snapshot.rows.get("project_workspaces", [])}
+    invalid = sum(
+        1
+        for row in snapshot.rows["projects"]
+        if row["workspace_mode"] == "standard"
+        and (
+            row.get("active_workspace_id") not in workspaces
+            or workspaces[row["active_workspace_id"]]["project_id"] != row["id"]
+            or workspaces[row["active_workspace_id"]]["archived_at"] is not None
+            or workspaces[row["active_workspace_id"]]["deleted_at"] is not None
+        )
+    )
+    preserved = preserved_fingerprints(snapshot)
+    if preserved != manifest["preserved_fingerprints"] or projects != manifest["project_ids"]:
+        raise ValueError("preserved_data_mismatch")
+    return {
+        "status": "verified",
+        "database": manifest["database"],
+        "preserved_fingerprints": preserved,
+        "standard_project_ids": projects,
+        "active_workspace_invariant_violations": invalid,
+        "legacy_retryable_sources": legacy_retryable_sources(snapshot, manifest),
+    }
+
+
 def execution_rejection(args, preview):
     if preview["database"] != args.expected_database:
         return "database_mismatch"
     if preview["blockers"]:
         return "migration_blocked"
-    if not args.backup_file.is_file() or args.backup_file.stat().st_size == 0:
+    if args.apply and (not args.backup_file.is_file() or args.backup_file.stat().st_size == 0):
         return "backup_missing_or_empty"
     if not args.manifest.is_file():
         return "manifest_missing"
     if json.loads(args.manifest.read_text(encoding="utf-8")) != preview:
         return "manifest_mismatch"
-    return "apply_not_implemented" if args.apply else "verify_not_implemented"
+    return None
+
+
+class MigrationFailed(RuntimeError):
+    def __init__(self, stage_file):
+        self.stage_file = stage_file
+        super().__init__("migration_failed_restore_backup")
+
+
+def check_backup(path, manifest):
+    if not path.is_file() or path.stat().st_size == 0:
+        raise ValueError("backup_missing_or_empty")
+    content = path.read_bytes()
+    source = content.decode("utf-8")
+    tables = set(re.findall(r"CREATE TABLE `([a-zA-Z0-9_]+)`", source))
+    if (
+        not source.startswith("-- MySQL dump")
+        or not re.search(
+            r"-- Host:.*?Database: " + re.escape(manifest["database"]) + r"(?:\r?\n|\s*$)", source
+        )
+        or "-- Dump completed on " not in source
+        or tables != set(manifest["preserved"])
+    ):
+        raise ValueError("backup_not_complete_for_preview_database")
+    return hashlib.sha256(content).hexdigest()
+
+
+def write_stage(path, stage, phase, **changes):
+    stage.update(phase=phase, **changes)
+    path.write_text(json.dumps(stage, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def clear_creation_rows(connection, manifest):
+    for project_id in manifest["project_ids"]:
+        connection.execute(
+            text("SELECT id FROM projects WHERE id=:id FOR UPDATE"), {"id": project_id}
+        )
+    if inspect_legacy(connection) != manifest:
+        raise ValueError("manifest_mismatch")
+    for entry in manifest["delete_rows"]["assets"]["primary_keys"]:
+        connection.execute(text("UPDATE assets SET current_version_id=NULL WHERE id=:id"), entry)
+    for project_id in manifest["project_ids"]:
+        connection.execute(
+            text("UPDATE projects SET editing_script_id=NULL WHERE id=:id"), {"id": project_id}
+        )
+    for table in reversed(OWNERS):
+        for key in manifest["delete_rows"][table]["primary_keys"]:
+            where = " AND ".join(f"{quote(column)}=:{column}" for column in key)
+            deleted = connection.execute(text(f"DELETE FROM {quote(table)} WHERE {where}"), key)
+            if deleted.rowcount != 1:
+                raise ValueError("delete_manifest_mismatch")
+    for table in OWNERS:
+        if connection.scalar(text(f"SELECT COUNT(*) FROM {quote(table)}")):
+            raise ValueError("creation_table_has_preserved_rows")
+
+
+def initialize_workspaces(connection, project_ids):
+    from short_drama.domain import Project
+    from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
+
+    with Session(bind=connection, expire_on_commit=False) as session, session.begin():
+        service = WorkspaceService(session)
+        for project_id in project_ids:
+            project = session.get(Project, project_id, with_for_update=True)
+            service.initialize_locked(project)
+
+
+def apply_migration(connection, manifest, backup_file, stage_file):
+    backup_sha256 = check_backup(backup_file, manifest)
+    stage_file.parent.mkdir(parents=True, exist_ok=True)
+    stage = {
+        "database": manifest["database"],
+        "schema_digest": manifest["schema_digest"],
+        "target_schema_digest": manifest["target_schema_digest"],
+        "migration_digest": manifest["migration_digest"],
+        "manifest_sha256": fingerprint(manifest),
+        "backup_file": str(backup_file.resolve()),
+        "backup_sha256": backup_sha256,
+        "recovery": (
+            "Stop writers; restore this complete SQL dump before retrying. "
+            "MySQL DDL is not transactionally rolled back."
+        ),
+    }
+    write_stage(stage_file, stage, "validated")
+    try:
+        clear_creation_rows(connection, manifest)
+        connection.commit()
+        write_stage(stage_file, stage, "creation_data_committed")
+        source = re.sub(r"(?m)^\s*--.*$", "", MIGRATION_SQL.read_text(encoding="utf-8"))
+        statements = [statement.strip() for statement in source.split(";") if statement.strip()]
+        for index, statement in enumerate(statements):
+            write_stage(stage_file, stage, "ddl", statement_index=index)
+            connection.exec_driver_sql(statement)
+            connection.commit()
+        write_stage(stage_file, stage, "ddl_complete")
+        initialize_workspaces(connection, manifest["project_ids"])
+        connection.commit()
+        result = verification(connection, manifest)
+        if result["active_workspace_invariant_violations"] or result["legacy_retryable_sources"]:
+            raise ValueError("post_migration_invariant_failed")
+        write_stage(stage_file, stage, "complete", verification=result)
+        return {**result, "status": "applied", "stage_file": str(stage_file)}
+    except Exception as error:
+        connection.rollback()  # Only the current DML transaction; prior DDL remains committed.
+        write_stage(stage_file, stage, "failed", failed_phase=stage["phase"])
+        raise MigrationFailed(stage_file) from error
 
 
 def main(argv=None):
@@ -602,47 +823,90 @@ def main(argv=None):
     modes.add_argument("--preview", action="store_true")
     modes.add_argument("--verify", action="store_true")
     modes.add_argument("--apply", action="store_true")
-    parser.add_argument(
-        "--output", type=Path, default=Path("../.runtime/workbench-migration/preview.json")
-    )
+    parser.add_argument("--output", type=Path, default=STAGE_DIRECTORY / "preview.json")
     parser.add_argument("--expected-database")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--backup-file", type=Path)
     args = parser.parse_args(argv)
     execution = args.verify or args.apply
-    if execution and not (args.expected_database and args.manifest and args.backup_file):
+    if (
+        execution
+        and not (args.expected_database and args.manifest)
+        or args.apply
+        and not args.backup_file
+    ):
         print(
-            json.dumps({"status": "refused", "code": "execution_requires_database_manifest_backup"})
+            json.dumps(
+                {
+                    "status": "refused",
+                    "code": "execution_requires_database_manifest_and_apply_backup",
+                }
+            )
         )
         return 2
     engine = create_engine(Settings().database_url, hide_parameters=True)
     try:
         with engine.connect() as connection:
+            database = connection.scalar(text("SELECT DATABASE()"))
+            if execution and database != args.expected_database:
+                print(json.dumps({"status": "refused", "code": "database_mismatch"}))
+                return 2
+            connection.rollback()
             connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             connection.exec_driver_sql("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
-            preview = inspect_legacy(connection)
+            if args.verify and "project_workspaces" in inspect(connection).get_table_names():
+                manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+                if (
+                    manifest["database"] != database
+                    or manifest["target_schema_digest"] != target_schema_digest()
+                ):
+                    raise ValueError("manifest_mismatch")
+                result = verification(connection, manifest)
+                if (
+                    result["active_workspace_invariant_violations"]
+                    or result["legacy_retryable_sources"]
+                ):
+                    raise ValueError("post_migration_invariant_failed")
+            else:
+                preview = inspect_legacy(connection)
+                if execution:
+                    rejection = execution_rejection(args, preview)
+                    if rejection:
+                        print(json.dumps({"status": "refused", "code": rejection}))
+                        return 2
+                    if args.apply:
+                        connection.rollback()
+                        stage_file = STAGE_DIRECTORY / f"{database}-{uuid4().hex}.json"
+                        result = apply_migration(connection, preview, args.backup_file, stage_file)
+                    else:
+                        result = verification(connection, preview)
+                else:
+                    args.output.parent.mkdir(parents=True, exist_ok=True)
+                    args.output.write_text(
+                        json.dumps(preview, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                    )
+                    result = {
+                        "status": "preview",
+                        "database": preview["database"],
+                        "projects": len(preview["project_ids"]),
+                        "delete_rows": sum(r["count"] for r in preview["delete_rows"].values()),
+                        "blockers": len(preview["blockers"]),
+                    }
+                    if preview["blockers"]:
+                        print(json.dumps(result))
+                        return 1
             connection.rollback()
-        if execution:
-            print(json.dumps({"status": "refused", "code": execution_rejection(args, preview)}))
-            return 2
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(preview, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        print(json.dumps(result))
+        return 0
+    except MigrationFailed as error:
         print(
             json.dumps(
-                {
-                    "status": "preview",
-                    "database": preview["database"],
-                    "projects": len(preview["project_ids"]),
-                    "delete_rows": sum(r["count"] for r in preview["delete_rows"].values()),
-                    "blockers": len(preview["blockers"]),
-                }
+                {"status": "failed", "code": str(error), "stage_file": str(error.stage_file)}
             )
         )
-        return 1 if preview["blockers"] else 0
+        return 2
     except (SQLAlchemyError, OSError, ValueError):
-        # Never expose SQL parameters, credentials, provider requests, or driver errors.
+        # Never print credentials, opaque request contents or raw driver errors.
         print(json.dumps({"status": "refused", "code": "inspection_or_manifest_failed"}))
         return 2
     finally:

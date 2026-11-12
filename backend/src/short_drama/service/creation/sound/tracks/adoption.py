@@ -26,7 +26,7 @@ from short_drama.service.creation.sound.tracks.snapshot import (
 from short_drama.service.creation.sound.tracks.snapshot import (
     validate_sound_snapshot as validate_sound_snapshot,
 )
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.service.media.processing.audio import MAX_AUDIO_BYTES, audio_proxy, inspect_audio

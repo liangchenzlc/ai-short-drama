@@ -10,7 +10,6 @@ from short_drama.domain import Asset, AssetVersion, MediaFile
 from short_drama.schemas.creation.assets.management.assets import AssetCreate, AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import AssetImageService
 from short_drama.service.creation.assets.images.image_context import (
     asset_image_content,
     asset_image_content_hash,
@@ -98,7 +97,7 @@ def test_project_creation_replay_does_not_restore_removed_asset():
             service.get(project.id, project.active_workspace_id, first.id)
 
 
-@pytest.mark.parametrize("operation", ["list", "candidate", "upload", "edit"])
+@pytest.mark.parametrize("operation", ["list", "upload", "edit"])
 def test_removed_asset_rejects_internal_image_and_edit_operations(operation):
     with generation_session() as session:
         project = ProjectService(session).create_project({"name": "Work"})
@@ -114,16 +113,21 @@ def test_removed_asset_rejects_internal_image_and_edit_operations(operation):
         def unexpected_upload(*_args, **_kwargs):
             pytest.fail("Removed assets must be rejected before storage I/O")
 
-        images = AssetImageService(
-            session, SimpleNamespace(), SimpleNamespace(upload=unexpected_upload)
-        )
+        from short_drama.service.media.image_groups.groups import ImageGroupService
+        from short_drama.service.media.image_groups.uploads import ImageUploadService
+
         with pytest.raises(NotFound):
             if operation == "list":
-                images.list(item.id)
-            elif operation == "candidate":
-                images.add_candidate(item.id, "999")
+                ImageGroupService(session).history("asset", item.id)
             elif operation == "upload":
-                images.upload(item.id, BytesIO(b""), 0, "image.png")
+                ImageUploadService(
+                    session, SimpleNamespace(), SimpleNamespace(upload=unexpected_upload)
+                ).upload_asset(
+                    project.id,
+                    project.active_workspace_id,
+                    item.id,
+                    [SimpleNamespace(file=BytesIO(b""), content_type="image/png")],
+                )
             else:
                 AssetService(session).update(
                     item.id, {"row_version": item.row_version, "name": "new"}

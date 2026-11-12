@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from short_drama.ai import GenerationResult
 from short_drama.core.config import Settings
+from short_drama.core.exceptions import WorkflowError
 from short_drama.domain import (
     AsyncTask,
     MediaAsset,
@@ -26,15 +27,15 @@ from short_drama.domain import (
 )
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
-from short_drama.service.creation.writing.script.documents import ProjectWritingService
+from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.generations.admission.business import GenerationBusinessService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from short_drama.service.media.image_groups.groups import ImageGroupService
-from short_drama.service.media.library.assets import MediaAssetService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.integration.identity import actor as fixture_actor
 from tests.support.integration.identity import session_factory
+from tests.support.workbench_fixtures import new_episode
 
 pytestmark = pytest.mark.integration
 
@@ -141,11 +142,9 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             )
         project = ProjectService(db_session).create_project({"name": namespace})
         p = project.id
-        writing = ProjectWritingService(db_session)
-        saved = writing.save_script(
-            p, {"content_version": "1", "script_id": None, "content": "A garden encounter."}
-        )
-        script_id = saved["script"]["id"]
+        workspace_id = project.active_workspace_id
+        writing = EpisodeService(db_session)
+        episode = new_episode(db_session, project, script="A garden encounter.")
         generations = AIGenerationService(db_session, settings)
         task, _ = generations.create(
             "text",
@@ -154,19 +153,21 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
                 "source": {
                     "scene": "script_rewrite",
                     "project_id": str(p),
-                    "content_version": "2",
-                    "script_id": script_id,
+                    "workspace_id": str(workspace_id),
+                    "episode_id": str(episode.id),
+                    "row_version": str(episode.row_version),
                     "start": 0,
                     "end": 19,
                     "selected_text": "A garden encounter.",
                 },
+                "instructions": "Stage the garden encounter",
             },
             "novel-smoke",
         )
         drain(task["generation_id"], "text")
-        confirmed = writing.get(p)
-        assert confirmed["editing_script"]["content"] == "EXT. GARDEN - DAY\nA character enters."
-        assert confirmed["content_version"] == "3"
+        confirmed = writing.get(p, workspace_id, episode.id)
+        assert confirmed.script == "EXT. GARDEN - DAY\nA character enters."
+        assert confirmed.id == episode.id and confirmed.row_version == 2
         task, _ = generations.create(
             "text",
             {
@@ -174,19 +175,20 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
                 "source": {
                     "scene": "script_shots",
                     "project_id": str(p),
-                    "script_id": script_id,
-                    "content_version": confirmed["content_version"],
+                    "workspace_id": str(workspace_id),
+                    "episode_id": str(episode.id),
+                    "row_version": str(confirmed.row_version),
                 },
             },
             "shots-smoke",
         )
         drain(task["generation_id"], "text")
         board = ProjectStoryboardService(db_session)
-        assert board.list(p)["total"] == 0
+        assert board.list(p, workspace_id, episode.id).total == 0
         payload = {
             "mode": "append",
-            "content_version": confirmed["content_version"],
-            "storyboard_version": "1",
+            "row_version": str(confirmed.row_version),
+            "shots_version": "1",
         }
         barrier = Barrier(2)
 
@@ -206,11 +208,11 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             applications = list(executor_pool.map(apply_storyboard, range(2)))
         assert sorted(result["already_applied"] for result in applications) == [False, True]
         assert applications[0]["shot_ids"] == applications[1]["shot_ids"]
-        assert {result["storyboard_version"] for result in applications} == {"2"}
+        assert {result["after_shots_version"] for result in applications} == {"2"}
         shot_id = applications[0]["shot_ids"][0]
         db_session.expire_all()
-        assert board.list(p)["total"] == 1
-        adopted = board.get(p, shot_id)["shot"]
+        assert board.list(p, workspace_id, episode.id).total == 1
+        adopted = board.get(p, workspace_id, episode.id, shot_id).model_dump(mode="json")
         assert adopted["title"] == "Garden entrance" and adopted["shot_size"] == "wide_shot"
         with db_session.begin():
             assert (
@@ -237,6 +239,9 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
                     "parameters": {"count": 1, "aspect": "16:9", "resolution": "2K"},
                     "source": {
                         "scene": "shot_image",
+                        "project_id": str(p),
+                        "workspace_id": str(workspace_id),
+                        "episode_id": str(episode.id),
                         "shot_id": shot_id,
                         "layout": "single",
                         "context_mode": "saved",
@@ -250,20 +255,20 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             group = ImageGroupService(db_session, settings, storage).current("shot", shot_id)
             assert group["id"] == task["image_group_id"]
             assert group["status"] == "completed" and group["primary_index"] == 1
-            saved = board.get(p, shot_id)["shot"]
+            saved = board.get(p, workspace_id, episode.id, shot_id).model_dump(mode="json")
             assert saved["image"]["media_id"] == group["items"][0]["media_id"]
             assert not saved["image"]["is_stale"] and saved["row_version"] == "2"
             with db_session.begin():
                 assert db_session.scalar(select(ShotImage)).media_id == int(
                     group["items"][0]["media_id"]
                 )
-                asset_id = db_session.scalar(select(MediaAsset.id))
-            # 旧媒体库的并发重放不应重复写主图或推进已自动保存的版本。
+                assert db_session.scalar(select(func.count()).select_from(MediaAsset)) == 1
+            # 同一个图位版本的并发采用只允许一次成功，保留自动保存的作品身份。
             body = {
-                "target": {"type": "shot_image", "id": shot_id},
-                "expected_media_id": saved["image"]["media_id"],
-                "expected_row_version": saved["row_version"],
-                "expected_context_hash": context["context_hash"],
+                "item_id": group["items"][0]["id"],
+                "expected_item_version": group["items"][0]["item_version"],
+                "expected_primary_version": group["primary_version"],
+                "expected_target_version": group["target_version"],
             }
             image_barrier = Barrier(2)
 
@@ -275,17 +280,20 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
                     info={"actor": fixture_actor()},
                 ) as session:
                     image_barrier.wait(timeout=10)
-                    return MediaAssetService(session, settings, storage).apply(asset_id, body)
+                    try:
+                        return ImageGroupService(session, settings, storage).primary(
+                            group["id"], body
+                        )["primary_index"]
+                    except WorkflowError as error:
+                        return error.code
 
             with ThreadPoolExecutor(max_workers=2) as executor_pool:
                 adoptions = list(executor_pool.map(adopt_image, range(2)))
-            assert adoptions[0] == adoptions[1]
-            assert adoptions[0]["row_version"] == "2"
-            assert adoptions[0]["storyboard_version"] == "3"
+            assert adoptions.count(1) == 1 and adoptions.count("image_version_conflict") == 1
             db_session.expire_all()
             with db_session.begin():
                 assert db_session.scalar(select(func.count()).select_from(ShotImage)) == 1
-            assert board.get(p, shot_id)["shot"]["image"] is not None
+            assert board.get(p, workspace_id, episode.id, shot_id).image is not None
             assert uploaded
         assert provider.calls == (
             ["script_rewrite", "script_shots", "shot_image"]

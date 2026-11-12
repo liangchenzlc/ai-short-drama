@@ -146,7 +146,6 @@ def scope_of(session, entity):
         ("asset_id", "assets"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ]:
         if field in table.c and getattr(entity, field, None):

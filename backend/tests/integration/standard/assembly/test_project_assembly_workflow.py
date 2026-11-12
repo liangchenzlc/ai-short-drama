@@ -13,7 +13,6 @@ from short_drama.api.dependencies.session import get_session
 from short_drama.domain import Base, MediaFile, ShotVideo
 from short_drama.main import create_app
 from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer, executable
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.tasks.rendering.render import RenderExecutor
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.identity.test_identity_collaboration import account
@@ -314,56 +313,6 @@ def test_http_probe_export_retry_download_apply_and_duplicate_worker(flow, tmp_p
             assert forbidden.status_code == 404
 
     asyncio.run(scenario())
-
-
-def test_timeline_migration_is_repeatable_and_preserves_existing_edits(flow):
-    import importlib.util
-    from pathlib import Path
-
-    from sqlalchemy import text
-
-    from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
-
-    storyboard = ProjectStoryboardService(flow.session)
-    storyboard.create(
-        flow.project.id,
-        {"storyboard_version": "1", "script": "Migration test", "duration_ms": 5000},
-        "migration-source",
-    )
-    svc = ProjectAssemblyService(flow.session)
-    state = svc.initialize(flow.project.id)
-    flow.session.commit()
-    engine = flow.session.get_bind()
-    with engine.begin() as connection:
-        # Reconstruct the immediately preceding schema in this disposable test database.
-        connection.exec_driver_sql(
-            "ALTER TABLE project_assembly_clips ADD UNIQUE KEY "
-            "uk_assembly_clips_shot (assembly_id, shot_id)"
-        )
-        connection.exec_driver_sql(
-            "ALTER TABLE project_assembly_clips DROP INDEX uk_assembly_clips_client, "
-            "DROP INDEX idx_assembly_clips_shot, DROP CHECK ck_assembly_clips_removed, "
-            "DROP COLUMN client_key, DROP COLUMN removed"
-        )
-        connection.exec_driver_sql("ALTER TABLE project_assemblies DROP COLUMN last_edit_receipt")
-        connection.exec_driver_sql(
-            "ALTER TABLE project_render_jobs DROP CHECK ck_render_jobs_kind, "
-            "ADD CONSTRAINT ck_render_jobs_kind CHECK (kind IN ('probe','export'))"
-        )
-        spec = importlib.util.spec_from_file_location(
-            "timeline_migration", Path("scripts/apply_timeline_migration.py")
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        module.migrate(connection)
-        module.migrate(connection)
-        assert (
-            connection.scalar(text("SELECT COUNT(*) FROM project_assembly_clips WHERE removed = 0"))
-            == 1
-        )
-    flow.session.expire_all()
-    restored = svc.get(flow.project.id)
-    assert restored["clips"][0]["id"] == state["clips"][0]["id"]
 
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])

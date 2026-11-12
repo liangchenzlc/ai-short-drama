@@ -31,9 +31,6 @@ class ProjectRead(ReadModel):
     capabilities: dict[str, bool] = Field(default_factory=dict)
     id: Identifier
     name: Annotated[str, Field(max_length=120), AfterValidator(nonblank)]
-    editing_script_id: Identifier | None = None
-    content_version: Identifier = 1
-    storyboard_version: Identifier = 1
     last_opened_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None

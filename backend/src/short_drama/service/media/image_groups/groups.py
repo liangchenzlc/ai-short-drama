@@ -40,7 +40,7 @@ from short_drama.service.creation.assets.images.image_context import (
     asset_image_content_hash,
 )
 from short_drama.service.creation.workspaces.access import require_workspace
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.image_tools.adoption import (
     image_adoption_state,

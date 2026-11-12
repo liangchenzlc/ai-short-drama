@@ -2,11 +2,10 @@
 
 from sqlalchemy import select
 
-from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.core.exceptions import NotFound
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.schemas.assistant.operations.script import ScriptProposalRead
 from short_drama.schemas.base import parse_identifier
-from short_drama.schemas.creation.writing.script.documents import WritingVersion
 
 
 def _load(service, operation_id):
@@ -46,14 +45,3 @@ def preview(service, operation_id):
                 "applied_version": (operation.result or {}).get("script_applied_version"),
             }
         ).model_dump(mode="json")
-
-
-def apply(service, operation_id, payload):
-    service._payload(WritingVersion, payload)
-    with service._transaction():
-        _load(service, operation_id)
-        raise WorkflowError(
-            "assistant_creation_tools_deferred",
-            "创作助手正文采用本轮延期，请使用分集正文保存",
-            409,
-        )

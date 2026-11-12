@@ -8,7 +8,6 @@ from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
-    AssetImageCandidate,
     AssetVersion,
     AsyncTask,
     MediaFile,
@@ -115,7 +114,7 @@ def test_model_free_save_survives_service_restart_without_work_or_generation_wri
                 AssetVersionService(session).current_snapshot_locked(session.get(Asset, asset.id))
                 == snapshot
             )
-            for model in (AsyncTask, AIGenerationRecord, AssetImageCandidate):
+            for model in (AsyncTask, AIGenerationRecord):
                 assert session.scalar(select(func.count()).select_from(model)) == 0
             assert session.scalar(select(func.count()).select_from(AssetVersion)) == 1
 

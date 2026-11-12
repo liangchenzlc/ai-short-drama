@@ -28,7 +28,14 @@ def require_generation_source(session, source, *, writable=True):
     """Resolve only the frozen stable identity, with Project locked before ordinary reads."""
     scene = source.get("scene")
     if scene not in WORKSPACE_SCENES:
-        return None
+        if not source or scene in {
+            "canvas_node",
+            "canvas_model_test",
+            "canvas_tool",
+            "image_operation",
+        }:
+            return None
+        raise WorkflowError("source_mismatch", "生成来源已不可用，请从当前工作台重新生成", 409)
     keys = ["project_id", "workspace_id", "row_version"]
     if scene in {"script_shots", "script_rewrite", "shot_image", "shot_video"}:
         keys.append("episode_id")

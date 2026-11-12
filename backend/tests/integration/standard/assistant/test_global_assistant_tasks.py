@@ -1127,8 +1127,8 @@ def test_task_reference_guard_rejects_an_input_from_another_task(task_workspace)
 
 
 def subject_assets(workspace):
-    from short_drama.service.creation.assets.management.assets import AssetService
     from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_asset, new_subject
 
     factory, settings, _model = workspace
     references = []
@@ -1136,10 +1136,10 @@ def subject_assets(workspace):
         with factory() as session:
             task_service(session, settings)
             project = ProjectService(session).create_project({"name": name})
-            asset = AssetService(session).create(
-                {"kind": "character", "name": name, "description": f"{name}的设定"},
-                project_id=project.id,
+            subject = new_subject(
+                session, project, kind="character", name=name, description=f"{name} setting"
             )
+            asset = new_asset(session, project, kind="character", name=name, subject_id=subject.id)
             references.append(
                 {
                     "project_id": str(project.id),
@@ -1156,9 +1156,10 @@ def subject_assets(workspace):
 def image_group_workspace(workspace, *, kind="asset"):
     from short_drama.core.config import Settings
     from short_drama.domain import MediaFile
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
     from short_drama.service.media.image_groups.groups import ImageGroupService
+    from short_drama.service.projects.management.project import ProjectService
     from short_drama.utils.snowflake import next_id
+    from tests.support.workbench_fixtures import new_episode, new_shot
 
     reference = subject_assets(workspace)[0]
     factory, settings, _model = workspace
@@ -1166,9 +1167,9 @@ def image_group_workspace(workspace, *, kind="asset"):
     with factory() as session:
         task_service(session, settings)
         if kind == "shot":
-            shot = ShotScriptService(session).create(
-                {"project_id": reference["project_id"], "position": 1, "script": "进入车站"}
-            )
+            project = ProjectService(session).get(reference["project_id"])
+            episode = new_episode(session, project)
+            shot = new_shot(session, project, episode, script="Enter the station")
             reference.update(kind="shot", id=str(shot.id), revision=str(shot.row_version))
         with session.begin():
             native = ImageGroupService(session)
@@ -1539,537 +1540,6 @@ def test_image_primary_rejects_trusted_version_ceiling_without_business_writes(
     assert operations[0].changes == [] and operations[0].result_refs == []
     with factory() as session:
         assert session.get(ImageGroup, int(groups[0]["id"])).primary_index == 1
-
-
-def test_image_primary_versions_feed_following_authorized_standard_edit(task_workspace):
-    from short_drama.domain import Asset, Project
-    from tests.support.assistant_tools import scope_graph
-
-    reference, groups = image_group_workspace(task_workspace)
-    conversation, accepted, context, operations = image_primary_run(
-        task_workspace, "把已选素材的第二张设为主图", [reference]
-    )
-    assert operations[0].status == "succeeded"
-    factory, settings, _model = task_workspace
-    expected = str(int(reference["revision"]) + 1)
-    with factory() as session:
-        task_service(session, settings).send_task_message(
-            conversation.id, {"content": "修改已选素材的提示词：改成雨中逆光"}, "after-primary-edit"
-        )
-        storyboard_version = str(
-            session.get(Project, int(reference["project_id"])).storyboard_version
-        )
-    _, _, saved = scope_graph(
-        task_workspace,
-        accepted,
-        [
-            (
-                "after-primary-edit",
-                "workbench__apply_standard_patch",
-                {
-                    "project_id": reference["project_id"],
-                    "patch": {
-                        "storyboard_version": storyboard_version,
-                        "actions": [
-                            {
-                                "action": "update_asset",
-                                "asset": reference["id"],
-                                "patch": {"row_version": expected, "prompt": "雨中逆光"},
-                            }
-                        ],
-                    },
-                },
-            )
-        ],
-        context=context,
-    )
-    assert saved[0].status == "succeeded", saved[0].error
-    with factory() as session:
-        asset = session.get(Asset, int(reference["id"]))
-        assert asset.prompt == "雨中逆光" and asset.row_version == int(expected) + 1
-        assert str(asset.media_id) == groups[0]["items"][1]["media_id"]
-
-
-def test_standard_patch_creates_real_assets_shots_and_local_associations_in_one_transaction(
-    task_workspace,
-):
-    from short_drama.domain import Asset, AssetVersion, Project, ShotAsset, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        project = session.get(Project, int(reference["project_id"]))
-        result = AssistantStandardService(session).apply_locked(
-            project.id,
-            {
-                "storyboard_version": str(project.storyboard_version),
-                "actions": [
-                    {
-                        "action": "create_asset",
-                        "key": "hero",
-                        "values": {"kind": "character", "name": "林晚", "prompt": "车站里的年轻人"},
-                    },
-                    {
-                        "action": "create_shot",
-                        "key": "opening",
-                        "values": {"script": "林晚走进车站", "video_prompt": "镜头跟随林晚"},
-                        "assets": [reference["id"], "$hero"],
-                    },
-                    {
-                        "action": "update_shot",
-                        "shot": "$opening",
-                        "patch": {"row_version": "1", "shot_size": "wide_shot"},
-                    },
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_asset_ids=[reference["id"]],
-        )
-        asset_id, shot_id = (int(result["temporary_ids"][key]) for key in ("hero", "opening"))
-        assert asset_id > 2**53 and shot_id > 2**53
-        asset, shot = session.get(Asset, asset_id), session.get(ShotScript, shot_id)
-        assert asset.state == "unconfirmed" and asset.media_id is None
-        assert asset.current_version_id is not None
-        assert session.get(AssetVersion, asset.current_version_id).asset_id == asset.id
-        assert shot.position == 1 and shot.row_version == 2 and shot.shot_size == "wide_shot"
-        assert shot.video_prompt == "镜头跟随林晚" and shot.duration_ms == 3000
-        assert set(
-            session.scalars(select(ShotAsset.asset_id).where(ShotAsset.shot_id == shot.id))
-        ) == {asset_id, int(reference["id"])}
-        assert len(result["changes"]) == 2 and all(
-            item["before"] is None for item in result["changes"]
-        )
-        assert result["changes"][1]["after"]["row_version"] == "2"
-        assert [item["status"] for item in result["result_refs"]] == ["created", "created"]
-        assert project.storyboard_version == 3
-
-
-def test_standard_patch_late_failure_rolls_back_every_new_object_and_version(task_workspace):
-    from short_drama.domain import Asset, AssetVersion, Project, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    refs = subject_assets(task_workspace)
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        project = session.get(Project, int(refs[0]["project_id"]))
-        version = project.storyboard_version
-        original_assets = session.scalar(select(func.count()).select_from(Asset))
-        original_versions = session.scalar(select(func.count()).select_from(AssetVersion))
-        with pytest.raises(WorkflowError) as raised, session.begin_nested():
-            AssistantStandardService(session).apply_locked(
-                project.id,
-                {
-                    "storyboard_version": str(version),
-                    "actions": [
-                        {
-                            "action": "create_asset",
-                            "key": "hero",
-                            "values": {"kind": "character", "name": "不能部分保存"},
-                        },
-                        {"action": "create_shot", "key": "shot", "values": {}, "assets": ["$hero"]},
-                        {
-                            "action": "update_asset",
-                            "asset": refs[1]["id"],
-                            "patch": {"row_version": "1", "name": "越界修改"},
-                        },
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[refs[0]["id"]],
-            )
-        assert raised.value.code == "assistant_write_scope"
-        assert session.scalar(select(func.count()).select_from(Asset)) == original_assets
-        assert session.scalar(select(func.count()).select_from(AssetVersion)) == original_versions
-        assert session.scalar(select(func.count()).select_from(ShotScript)) == 0
-        assert project.storyboard_version == version
-
-
-def test_standard_patch_versions_owner_and_removed_associations_cannot_expand_scope(task_workspace):
-    from short_drama.domain import Project, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    refs = subject_assets(task_workspace)
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        project = session.get(Project, int(refs[0]["project_id"]))
-        service = AssistantStandardService(session)
-        first = service.apply_locked(
-            project.id,
-            {
-                "storyboard_version": str(project.storyboard_version),
-                "actions": [
-                    {
-                        "action": "create_shot",
-                        "key": "opening",
-                        "values": {},
-                        "assets": [refs[0]["id"]],
-                    }
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_asset_ids=[refs[0]["id"]],
-        )
-        shot_id = first["temporary_ids"]["opening"]
-        shot = session.get(ShotScript, int(shot_id))
-        remove = {
-            "storyboard_version": str(project.storyboard_version),
-            "actions": [
-                {"action": "set_shot_assets", "shot": shot_id, "row_version": "1", "assets": []},
-            ],
-        }
-        with pytest.raises(WorkflowError) as raised, session.begin_nested():
-            service.apply_locked(
-                project.id,
-                remove,
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_shot_ids=[shot_id],
-            )
-        assert raised.value.code == "assistant_related_scope"
-        cleared = service.apply_locked(
-            project.id,
-            remove,
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_shot_ids=[shot_id],
-            allowed_asset_ids=[refs[0]["id"]],
-        )
-        assert cleared["changes"][0]["before"]["asset_ids"] == [refs[0]["id"]]
-        assert cleared["changes"][0]["after"]["asset_ids"] == [] and shot.row_version == 2
-        with pytest.raises(WorkflowError) as raised, session.begin_nested():
-            service.apply_locked(
-                project.id,
-                {**remove, "storyboard_version": str(project.storyboard_version)},
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_shot_ids=[shot_id],
-            )
-        assert raised.value.code == "shot_version_conflict"
-        with pytest.raises(NotFound), session.begin_nested():
-            service.apply_locked(
-                project.id,
-                {
-                    "actions": [
-                        {
-                            "action": "update_asset",
-                            "asset": refs[1]["id"],
-                            "patch": {"row_version": "1", "name": "跨作品"},
-                        }
-                    ]
-                },
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[refs[1]["id"]],
-            )
-        with pytest.raises(NotFound), session.begin_nested():
-            service.apply_locked(
-                project.id,
-                {
-                    "actions": [
-                        {
-                            "action": "create_asset",
-                            "key": "invalid",
-                            "values": {"kind": "prop", "name": "无权创建"},
-                        }
-                    ]
-                },
-                owner_user_id=2,
-                operation_id=next_id(),
-            )
-
-
-def test_standard_patch_reorders_only_authorized_positions_and_ignores_noop_changes(task_workspace):
-    from short_drama.domain import Project, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        project = session.get(Project, int(reference["project_id"]))
-        service = AssistantStandardService(session)
-        created = service.apply_locked(
-            project.id,
-            {
-                "storyboard_version": "1",
-                "actions": [
-                    {"action": "create_shot", "key": key, "values": {"title": key}}
-                    for key in ("first", "middle", "last")
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-        )
-        first, middle, last = (created["temporary_ids"][key] for key in ("first", "middle", "last"))
-        payload = {
-            "storyboard_version": str(project.storyboard_version),
-            "actions": [
-                {
-                    "action": "reorder_shots",
-                    "shots": [last, first],
-                    "versions": {last: "1", first: "1"},
-                },
-            ],
-        }
-        result = service.apply_locked(
-            project.id,
-            payload,
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_shot_ids=[first, last],
-        )
-        assert [
-            (
-                session.get(ShotScript, int(key)).position,
-                session.get(ShotScript, int(key)).row_version,
-            )
-            for key in (first, middle, last)
-        ] == [(3, 2), (2, 1), (1, 2)]
-        assert {item["id"] for item in result["changes"]} == {first, last}
-        assert project.storyboard_version == 5
-        payload["storyboard_version"] = "5"
-        payload["actions"][0]["versions"] = {last: "2", first: "2"}
-        unchanged = service.apply_locked(
-            project.id,
-            payload,
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_shot_ids=[first, last],
-        )
-        assert unchanged["changes"] == [] and project.storyboard_version == 5
-        with pytest.raises(WorkflowError) as raised, session.begin_nested():
-            service.apply_locked(
-                project.id,
-                payload,
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_shot_ids=[first],
-            )
-        assert raised.value.code == "assistant_write_scope"
-
-
-def test_standard_patch_delete_preserves_history_and_requires_related_objects_to_be_resolved(
-    task_workspace,
-):
-    from short_drama.domain import Asset, AssetVersion, Project, ShotAsset, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        project = session.get(Project, int(reference["project_id"]))
-        service = AssistantStandardService(session)
-        created = service.apply_locked(
-            project.id,
-            {
-                "storyboard_version": "1",
-                "actions": [
-                    {
-                        "action": "create_shot",
-                        "key": key,
-                        "values": {"title": key},
-                        "assets": [reference["id"]],
-                    }
-                    for key in ("first", "middle", "last")
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_asset_ids=[reference["id"]],
-        )
-        first, middle, last = (created["temporary_ids"][key] for key in ("first", "middle", "last"))
-        deletion = {
-            "actions": [{"action": "delete_asset", "asset": reference["id"], "row_version": "1"}]
-        }
-        with pytest.raises(WorkflowError) as raised, session.begin_nested():
-            service.apply_locked(
-                project.id,
-                deletion,
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[reference["id"]],
-            )
-        assert raised.value.code == "assistant_delete_impact"
-        assert set(raised.value.details["shot_ids"]) == {first, middle, last}
-        compacted = service.apply_locked(
-            project.id,
-            {
-                "storyboard_version": str(project.storyboard_version),
-                "actions": [
-                    {"action": "delete_shot", "shot": middle, "row_version": "1"},
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_shot_ids=[middle],
-        )
-        assert session.get(ShotScript, int(middle)).deleted_at is not None
-        assert session.get(ShotScript, int(last)).position == 2
-        assert {item["id"]: item["status"] for item in compacted["result_refs"]} == {
-            middle: "deleted",
-            last: "updated",
-        }
-        asset = session.get(Asset, int(reference["id"]))
-        immutable_version_id = asset.current_version_id
-        result = service.apply_locked(
-            project.id,
-            {
-                "storyboard_version": str(project.storyboard_version),
-                "actions": [
-                    {"action": "delete_shot", "shot": last, "row_version": "2"},
-                    {"action": "delete_shot", "shot": first, "row_version": "1"},
-                    deletion["actions"][0],
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_shot_ids=[last, first],
-            allowed_asset_ids=[reference["id"]],
-        )
-        assert asset.deleted_at is not None and asset.row_version == 2
-        assert session.get(AssetVersion, immutable_version_id) is None
-        assert session.scalar(select(func.count()).select_from(ShotAsset)) == 0
-        assert all(item["status"] == "deleted" for item in result["result_refs"])
-    # Internal maintenance reads can verify physical history after the business commit.
-    with factory() as internal_session:
-        assert internal_session.get(AssetVersion, immutable_version_id) is not None
-
-
-def test_standard_patch_asset_updates_preserve_character_history_and_business_validation(
-    task_workspace,
-):
-    from short_drama.domain import Asset, AssetVersion, MediaFile
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.service.creation.assets.images.image import AssetImageService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        asset = session.get(Asset, int(reference["id"]))
-        media = MediaFile(
-            id=next_id(),
-            project_id=asset.project_id,
-            format_code="image/png",
-            storage_locator=f"minio://test-standard/{next_id()}.png",
-            published_at=utcnow(),
-            created_at=utcnow(),
-            updated_at=utcnow(),
-        )
-        session.add(media)
-        session.flush()
-        AssetImageService(
-            session,
-            SimpleNamespace(
-                minio_image_bucket="test-images",
-                minio_video_bucket="test-videos",
-                minio_audio_bucket="test-audio",
-            ),
-            None,
-        ).confirm_locked(
-            asset.id,
-            {"row_version": "1", "media_id": str(media.id), "expected_media_id": None},
-            add_generated_candidate=True,
-        )
-        old_version = asset.current_version_id
-        service = AssistantStandardService(session)
-
-        def apply(patch):
-            return service.apply_locked(
-                asset.project_id,
-                {"actions": [{"action": "update_asset", "asset": str(asset.id), "patch": patch}]},
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[asset.id],
-            )
-
-        result = apply({"row_version": "2", "prompt": "雨中逆光", "tags": ["  主角  ", "主角"]})
-        assert asset.row_version == 3 and asset.state == "unconfirmed"
-        assert asset.media_id == media.id
-        assert asset.tags == ["主角"] and asset.prompt == "雨中逆光"
-        assert asset.current_version_id != old_version
-        assert (
-            session.get(AssetVersion, old_version).snapshot_json["asset"]["prompt"] != asset.prompt
-        )
-        assert (
-            session.get(AssetVersion, asset.current_version_id).snapshot_json["asset"]["prompt"]
-            == asset.prompt
-        )
-        assert result["changes"][0]["before"]["state"] == "confirmed"
-        assert result["changes"][0]["after"]["current_version_id"] == str(asset.current_version_id)
-        version = asset.current_version_id
-        assert apply({"row_version": "3", "prompt": "雨中逆光"})["changes"] == []
-        assert asset.row_version == 3 and asset.current_version_id == version
-        for patch, code in (
-            ({"row_version": "3", "kind": "scene"}, "asset_kind_incompatible"),
-            ({"row_version": "3", "scene_time": "黄昏"}, "invalid_asset"),
-            ({"row_version": "1", "name": "旧版本"}, "asset_version_conflict"),
-        ):
-            with pytest.raises(WorkflowError) as raised, session.begin_nested():
-                apply(patch)
-            assert raised.value.code == code
-        assert asset.row_version == 3 and asset.current_version_id == version
-
-
-def standard_tool_run(
-    workspace,
-    content,
-    patches,
-    *,
-    references=(),
-    before_execute=None,
-    authority=None,
-    project_id=None,
-):
-    from tests.support.assistant_tools import scope_graph
-
-    factory, settings, model = workspace
-    target_id = str(project_id or references[0]["project_id"])
-    with factory() as session:
-        service = task_service(session, settings)
-        conversation = service.create_global_conversation({}, "standard-conversation")
-        accepted = service.send_task_message(
-            conversation.id,
-            {
-                "content": content,
-                "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": target_id},
-                "subject_selection": {"expected_input_revision": "0", "subjects": list(references)},
-            },
-            "standard-message",
-        )
-    _context, transport, operations = scope_graph(
-        workspace,
-        accepted,
-        [
-            (
-                f"standard-{index}",
-                "workbench__apply_standard_patch",
-                {
-                    "project_id": target_id,
-                    **(authority or {}),
-                    "patch": patch,
-                },
-            )
-            for index, patch in enumerate(patches)
-        ],
-        before_tool=(lambda: before_execute(conversation, accepted)) if before_execute else None,
-    )
-    return conversation, accepted, transport, operations
 
 
 def canvas_patch_workspace(workspace):
@@ -2501,26 +1971,28 @@ def test_canvas_patch_rejects_overflow_in_every_affected_version(task_workspace,
 
 
 def undo_test_batch(workspace):
-    reference = subject_assets(workspace)[0]
-    patch = {
-        "storyboard_version": "1",
-        "actions": [
-            {"action": "create_asset", "key": key, "values": {"kind": "character", "name": key}}
-            for key in ("hero", "other")
-        ]
-        + [
+    project_id, _canvas_id, saved = canvas_patch_workspace(workspace)
+    conversation, accepted, _claim, operations = canvas_tool_run(
+        workspace,
+        project_id,
+        saved["source_key"],
+        "Create two text nodes and connect them",
+        [
             {
-                "action": "create_shot",
-                "key": "opening",
-                "values": {"title": "车站"},
-                "assets": ["$hero"],
+                "expected_revision": "2",
+                "actions": [
+                    {
+                        "action": "create_node",
+                        "key": key,
+                        "values": {"type": "text", "content": key},
+                    }
+                    for key in ("first", "second")
+                ]
+                + [{"action": "connect_nodes", "source": "$first", "target": "$second"}],
             }
         ],
-    }
-    conversation, accepted, _claim, operations = standard_tool_run(
-        workspace, "创建两个角色和一个分镜并关联：雨夜车站", [patch], references=[reference]
     )
-    assert operations[0].status == "succeeded"
+    assert operations[0].status == "succeeded", operations[0].error
     return conversation, accepted, operations[0]
 
 
@@ -2549,6 +2021,10 @@ def settled_media_undo_flow(workspace, tmp_path, kind, **kwargs):
     _provider, worker = media_worker(flow, provider)
     drain_assistant_media(flow, worker)
     assert collect_media_results(flow.factory, flow.settings) == 0
+    with flow.factory() as session:
+        operation = session.get(AgentOperation, flow.operation_id)
+        assert operation.status == "succeeded", (operation.error, operation.result)
+        assert operation.changes, (operation.error, operation.result)
     return flow
 
 
@@ -2646,392 +2122,6 @@ def continue_undo_flow_tool(flow, content, tool_name, arguments, *, key, referen
     return operations[0].id
 
 
-@pytest.mark.parametrize("kind", ["shot_image", "video"])
-@pytest.mark.parametrize(
-    "manual_change", [None, "waiting", "after_adoption", "group_after_latest", "group_after_middle"]
-)
-def test_batch_undo_reverse_media_after_structure_preserves_interleaved_storyboard_versions(
-    task_workspace, tmp_path, kind, manual_change
-):
-    from copy import deepcopy
-    from types import SimpleNamespace
-
-    from short_drama.agent.coordinator.media_runtime import collect_media_results
-    from short_drama.domain import Project, ShotScript
-
-    if kind == "shot_image":
-        reference, _groups = image_group_workspace(task_workspace, kind="shot")
-        flow = settled_media_undo_flow(task_workspace, tmp_path, "image", references=[reference])
-        provider = None
-    else:
-        flow = settled_media_undo_flow(task_workspace, tmp_path, "video")
-        provider = shot_video_provider(tmp_path)
-    original = flow.operation_id
-    with flow.factory() as session:
-        task_service(session, flow.settings)
-        shot = session.get(ShotScript, int(flow.reference["id"]))
-        project = session.get(Project, shot.project_id)
-        patch = {
-            "storyboard_version": str(project.storyboard_version),
-            "actions": [
-                {
-                    "action": "update_shot",
-                    "shot": str(shot.id),
-                    "patch": {"row_version": str(shot.row_version), "script": "中间批次正文"},
-                }
-            ],
-        }
-    structural = continue_undo_flow_tool(
-        flow,
-        "修改已选分镜的正文：中间批次正文",
-        "workbench__apply_standard_patch",
-        {"patch": patch},
-        key="middle",
-    )
-    with flow.factory() as session:
-        task_service(session, flow.settings)
-        shot = session.get(ShotScript, int(flow.reference["id"]))
-        references = deepcopy(flow.references)
-        for reference in references:
-            if reference["kind"] == "shot":
-                reference["revision"] = str(shot.row_version)
-
-    def arguments(message):
-        return fresh_media_arguments(flow, message)
-
-    latest = continue_undo_flow_tool(
-        flow,
-        "为已选分镜生成一张图片：新画面"
-        if kind == "shot_image"
-        else "为已选分镜生成一段视频：新画面",
-        "workbench__submit_generation_batch",
-        arguments,
-        key="latest-media",
-        references=references,
-    )
-
-    def advance_manual_version():
-        from short_drama.service.creation.storyboard.management.storyboard import (
-            ProjectStoryboardService,
-        )
-
-        with flow.factory() as session:
-            task_service(session, flow.settings)
-            revision = str(
-                session.get(Project, int(flow.reference["project_id"])).storyboard_version
-            )
-            session.rollback()
-            ProjectStoryboardService(session).create(
-                flow.reference["project_id"],
-                {"storyboard_version": revision, "title": "人工新增镜头", "script": "保留人工内容"},
-                "manual-other-shot",
-            )
-
-    def choose_current_primary():
-        from short_drama.service.media.image_groups.groups import ImageGroupService
-
-        with flow.factory() as current:
-            task_service(current, flow.settings)
-            native = ImageGroupService(current)
-            with current.begin():
-                row, _scope = native.target("shot", flow.reference["id"])
-                group = native.groups.for_target("shot", row.id, current=True, lock=True).first()
-                assert group is not None
-                item = next(
-                    item
-                    for item in native.groups.items(group.id, lock=True)
-                    if item.output_index == group.primary_index
-                )
-                native.primary_locked(
-                    group.id,
-                    {
-                        "item_id": str(item.id),
-                        "expected_primary_version": str(group.primary_version),
-                        "expected_item_version": str(item.item_version),
-                        "expected_target_version": str(row.row_version),
-                    },
-                )
-
-    if manual_change == "waiting":
-        advance_manual_version()
-    _provider, worker = media_worker(flow, provider)
-    drain_assistant_media(SimpleNamespace(**{**vars(flow), "operation_id": latest}), worker)
-    assert collect_media_results(flow.factory, flow.settings) == 0
-    if manual_change == "after_adoption":
-        advance_manual_version()
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        detail = service.operation_detail(latest)
-        assert detail.outcome == "succeeded", detail.error
-        preview = service.undo_preview(latest)
-        assert all(item.allowed for item in preview.items)
-        service.undo_batch(
-            latest,
-            {"preview_hash": preview.preview_hash, "selected_keys": [i.key for i in preview.items]},
-            "undo-latest-media",
-        )
-        if manual_change == "group_after_latest":
-            choose_current_primary()
-        middle = service.undo_preview(structural)
-        if manual_change in {"waiting", "after_adoption", "group_after_latest"}:
-            assert not any(item.allowed for item in middle.items)
-            return
-        assert all(item.allowed for item in middle.items), [item.reason for item in middle.items]
-        service.undo_batch(
-            structural,
-            {"preview_hash": middle.preview_hash, "selected_keys": [i.key for i in middle.items]},
-            "undo-middle-structure",
-        )
-        if manual_change == "group_after_middle":
-            choose_current_primary()
-        first = service.undo_preview(original)
-        if manual_change == "group_after_middle":
-            assert not any(item.allowed for item in first.items)
-            return
-        assert all(item.allowed for item in first.items), [item.reason for item in first.items]
-        service.undo_batch(
-            original,
-            {"preview_hash": first.preview_hash, "selected_keys": [i.key for i in first.items]},
-            "undo-first-media",
-        )
-
-
-@pytest.mark.parametrize("kind", ["image", "canvas", "sound", "voice"])
-def test_batch_undo_reverse_three_batches_preserves_native_media_bindings(
-    task_workspace, tmp_path, kind
-):
-    from copy import deepcopy
-    from types import SimpleNamespace
-
-    from short_drama.agent.coordinator.media_runtime import collect_media_results
-    from short_drama.domain import Asset
-    from short_drama.service.assistant.operations.dialogue import sound_document_binding
-
-    flow = settled_media_undo_flow(task_workspace, tmp_path, kind)
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        ref, canvas_revision = media_adoption_snapshot(flow)
-        session.rollback()
-        if kind == "canvas":
-            content, tool = "修改已选节点的提示词：中间正文", "workbench__apply_canvas_patch"
-            patch = {
-                "expected_revision": canvas_revision,
-                "actions": [
-                    {
-                        "action": "update_node",
-                        "node": ref["id"],
-                        "row_version": ref["row_version"],
-                        "private_revision": ref["private_revision"],
-                        "patch": {"prompt": "中间正文"},
-                    }
-                ],
-            }
-        elif kind == "sound":
-            content, tool = "修改已选台词的正文：中间正文", "workbench__apply_standard_patch"
-            patch = {
-                "sound_revision": sound_text_revision(task_workspace, ref["project_id"]),
-                "actions": [
-                    {
-                        "action": "update_sound_line",
-                        "line": ref["id"],
-                        "patch": {"text": "中间正文"},
-                    }
-                ],
-            }
-        else:
-            content, tool = "修改已选素材的提示词：中间正文", "workbench__apply_standard_patch"
-            patch = {
-                "actions": [
-                    {
-                        "action": "update_asset",
-                        "asset": ref["id"],
-                        "patch": {"row_version": ref["row_version"], "prompt": "中间正文"},
-                    }
-                ]
-            }
-    middle = continue_undo_flow_tool(flow, content, tool, {"patch": patch}, key="middle")
-    with flow.factory() as session:
-        task_service(session, flow.settings)
-        references = deepcopy(flow.references)
-        if kind in {"image", "voice"}:
-            references[0]["revision"] = str(session.get(Asset, int(ref["id"])).row_version)
-        elif kind == "sound":
-            references[0]["revision"] = sound_document_binding(session, ref["project_id"])[
-                "row_version"
-            ]
-        else:
-            from short_drama.domain.canvas.document.canvas import CanvasNode
-
-            references[0]["revision"] = str(
-                session.scalar(
-                    select(CanvasNode.row_version).where(
-                        CanvasNode.project_id == int(ref["project_id"]),
-                        CanvasNode.node_key == ref["id"],
-                    )
-                )
-            )
-
-    def arguments(message):
-        return fresh_media_arguments(flow, message)
-
-    latest = continue_undo_flow_tool(
-        flow,
-        {
-            "image": "为已选素材生成一张图片：新画面",
-            "canvas": "为已选图片节点生成一个结果：新画面",
-            "sound": "为已选台词生成配音",
-            "voice": "为已选角色生成一个音色：新的声音",
-        }[kind],
-        "workbench__submit_generation_batch",
-        arguments,
-        key="latest-media",
-        references=references,
-    )
-    provider = (
-        dialogue_audio_provider(tmp_path)
-        if kind == "sound"
-        else voice_design_provider(tmp_path)
-        if kind == "voice"
-        else None
-    )
-    _provider, worker = media_worker(flow, provider)
-    drain_assistant_media(SimpleNamespace(**{**vars(flow), "operation_id": latest}), worker)
-    assert collect_media_results(flow.factory, flow.settings) == 0
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        assert service.operation_detail(latest).outcome == "succeeded"
-        for operation_id in (latest, middle, flow.operation_id):
-            preview = service.undo_preview(operation_id)
-            assert preview.items and all(item.allowed for item in preview.items), [
-                item.reason for item in preview.items
-            ]
-            service.undo_batch(
-                operation_id,
-                {
-                    "preview_hash": preview.preview_hash,
-                    "selected_keys": [item.key for item in preview.items],
-                },
-                f"reverse-{operation_id}",
-            )
-
-
-@pytest.mark.parametrize("kind", ["image", "video", "canvas", "sound", "voice"])
-@pytest.mark.parametrize("later_edit", [False, True])
-def test_batch_undo_reverse_batches_restores_media_after_a_later_structural_batch(
-    task_workspace, tmp_path, kind, later_edit
-):
-
-    flow = settled_media_undo_flow(task_workspace, tmp_path, kind)
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        ref, canvas_revision = media_adoption_snapshot(flow)
-        session.rollback()
-        if kind == "canvas":
-            content = "修改已选节点的提示词：后来改写"
-            tool_name = "workbench__apply_canvas_patch"
-            patch = {
-                "expected_revision": canvas_revision,
-                "actions": [
-                    {
-                        "action": "update_node",
-                        "node": ref["id"],
-                        "row_version": ref["row_version"],
-                        "private_revision": ref["private_revision"],
-                        "patch": {"prompt": "后来改写"},
-                    }
-                ],
-            }
-        elif kind == "sound":
-            content, tool_name = "修改已选台词的正文：后来改写", "workbench__apply_standard_patch"
-            patch = {
-                "sound_revision": sound_text_revision(task_workspace, ref["project_id"]),
-                "actions": [
-                    {
-                        "action": "update_sound_line",
-                        "line": ref["id"],
-                        "patch": {"text": "后来改写"},
-                    }
-                ],
-            }
-        else:
-            tool_name = "workbench__apply_standard_patch"
-            target_kind = "shot" if kind == "video" else "asset"
-            content = (
-                "修改已选分镜的正文：后来改写"
-                if target_kind == "shot"
-                else "修改已选素材的提示词：后来改写"
-            )
-            patch = {
-                "actions": [
-                    {
-                        "action": f"update_{target_kind}",
-                        target_kind: ref["id"],
-                        "patch": {
-                            "row_version": ref["row_version"],
-                            "script" if target_kind == "shot" else "prompt": "后来改写",
-                        },
-                    }
-                ]
-            }
-            if target_kind == "shot":
-                from short_drama.domain import Project
-
-                with flow.factory() as current:
-                    task_service(current, flow.settings)
-                    patch["storyboard_version"] = str(
-                        current.get(Project, int(ref["project_id"])).storyboard_version
-                    )
-    later_id = continue_undo_flow_tool(
-        flow, content, tool_name, {"patch": patch}, key="later-structure"
-    )
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        preview = service.undo_preview(later_id)
-        assert all(item.allowed for item in preview.items)
-        service.undo_batch(
-            later_id,
-            {"preview_hash": preview.preview_hash, "selected_keys": [i.key for i in preview.items]},
-            "undo-later-structure",
-        )
-        if later_edit:
-            from short_drama.domain import Asset, ShotScript
-            from short_drama.domain.canvas.document.canvas import CanvasNode
-            from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-            with flow.factory.begin() as current:
-                task_service(current, flow.settings)
-                row = (
-                    current.get(ShotScript, int(ref["id"]))
-                    if kind == "video"
-                    else current.get(ProjectSound, flow.assembly_id)
-                    if kind == "sound"
-                    else current.scalar(
-                        select(CanvasNode).where(
-                            CanvasNode.project_id == int(ref["project_id"]),
-                            CanvasNode.node_key == ref["id"],
-                        )
-                    )
-                    if kind == "canvas"
-                    else current.get(Asset, int(ref["id"]))
-                )
-                row.row_version += 1
-        original = service.undo_preview(flow.operation_id)
-        if later_edit:
-            assert not any(item.allowed for item in original.items)
-            return
-        assert all(item.allowed for item in original.items), [
-            item.reason for item in original.items
-        ]
-        service.undo_batch(
-            flow.operation_id,
-            {
-                "preview_hash": original.preview_hash,
-                "selected_keys": [i.key for i in original.items],
-            },
-            "undo-earlier-media",
-        )
-
-
 @pytest.mark.parametrize("kind", ["image", "video", "canvas", "sound", "voice"])
 def test_batch_undo_media_restores_adoption_and_keeps_generated_history(
     task_workspace, tmp_path, kind
@@ -3078,7 +2168,9 @@ def test_batch_undo_media_restores_adoption_and_keeps_generated_history(
         elif kind == "video":
             assert (
                 session.scalar(
-                    select(ShotVideo).where(ShotVideo.shot_id == int(flow.reference["id"]))
+                    select(ShotVideo).where(
+                        ShotVideo.shot_id == int(flow.reference["id"]), ShotVideo.active_slot == 1
+                    )
                 )
                 is None
             )
@@ -3550,48 +2642,27 @@ def test_batch_undo_canvas_keeps_later_private_edits_and_allows_an_independent_s
         )
 
 
-@pytest.mark.parametrize("kind", ["canvas", "sound"])
-def test_batch_undo_canvas_and_sound_partial_receipts_allow_a_second_explicit_subset(
-    task_workspace, kind
-):
-    if kind == "canvas":
-        pid, _canvas_id, saved = canvas_patch_workspace(task_workspace)
-        _conversation, accepted, _claim, operations = canvas_tool_run(
-            task_workspace,
-            pid,
-            saved["source_key"],
-            "创建两个文本节点：两个片段",
-            [
-                {
-                    "expected_revision": "2",
-                    "actions": [
-                        {
-                            "action": "create_node",
-                            "key": key,
-                            "values": {"type": "text", "content": key},
-                        }
-                        for key in ("first", "second")
-                    ],
-                }
-            ],
-        )
-    else:
-        refs, _model, _assembly = dialogue_audio_workspace(task_workspace)
-        pid = refs[0]["project_id"]
-        _conversation, accepted, _claim, operations = standard_tool_run(
-            task_workspace,
-            "创建两条台词：两个片段",
-            [
-                {
-                    "sound_revision": sound_text_revision(task_workspace, pid),
-                    "actions": [
-                        {"action": "create_sound_line", "key": key, "values": {"text": key}}
-                        for key in ("first", "second")
-                    ],
-                }
-            ],
-            project_id=pid,
-        )
+def test_batch_undo_canvas_partial_receipts_allow_a_second_explicit_subset(task_workspace):
+    pid, _canvas_id, saved = canvas_patch_workspace(task_workspace)
+    _conversation, accepted, _claim, operations = canvas_tool_run(
+        task_workspace,
+        pid,
+        saved["source_key"],
+        "创建两个文本节点：两个片段",
+        [
+            {
+                "expected_revision": "2",
+                "actions": [
+                    {
+                        "action": "create_node",
+                        "key": key,
+                        "values": {"type": "text", "content": key},
+                    }
+                    for key in ("first", "second")
+                ],
+            }
+        ],
+    )
     operation = operations[0]
     assert operation.status == "succeeded", operation.error
     factory, settings, _model = task_workspace
@@ -3749,102 +2820,9 @@ def test_batch_undo_canvas_protects_a_later_graph_reference_and_stale_preview(ta
         )
 
 
-def test_batch_undo_sound_keeps_a_later_native_edit(task_workspace):
-    from copy import deepcopy
-
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-    from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    pid = refs[0]["project_id"]
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "修改已选台词的正文：助手台词",
-        [
-            {
-                "sound_revision": sound_text_revision(task_workspace, pid),
-                "actions": [
-                    {"action": "update_sound_line", "line": "line_0", "patch": {"text": "助手台词"}}
-                ],
-            }
-        ],
-        references=[refs[0]],
-        project_id=pid,
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    factory, settings, _model = task_workspace
-    settings.minio_image_bucket = "test-images"
-    settings.minio_video_bucket = "test-videos"
-    settings.minio_audio_bucket = "test-audio"
-    current = sound_text_revision(task_workspace, pid)
-    with factory() as session:
-        document = deepcopy(session.get(ProjectSound, assembly_id).document)
-    document["dialogue"][0]["text"] = "后续人工编辑"
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-later-sound")
-        ProjectSoundService(session, settings).save(
-            pid,
-            {
-                "row_version": current["row_version"],
-                "timeline_hash": current["timeline_hash"],
-                "request_id": "later-human-sound",
-                "document": document,
-            },
-        )
-        preview = service.undo_preview(operation.id)
-        assert len(preview.items) == 1 and not preview.items[0].allowed
-    with factory() as session:
-        assert session.get(ProjectSound, assembly_id).document == document
-
-
-@pytest.mark.parametrize("action", ["create_sound_line", "update_sound_line"])
-def test_batch_undo_sound_restores_only_selected_lines_and_preserves_multitrack(
-    task_workspace, action
+def test_batch_undo_canvas_requires_a_complete_boundary_and_explicit_dependency_selection(
+    task_workspace,
 ):
-    from copy import deepcopy
-
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    pid = refs[0]["project_id"]
-    factory, settings, _text = task_workspace
-    with factory() as session:
-        original = deepcopy(session.get(ProjectSound, assembly_id).document)
-    change = (
-        {"action": action, "key": "new", "values": {"text": "新台词"}}
-        if action == "create_sound_line"
-        else {"action": action, "line": "line_0", "patch": {"text": "助手改写台词"}}
-    )
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "创建一条台词：新台词"
-        if action == "create_sound_line"
-        else "修改已选台词的正文：助手改写台词",
-        [{"sound_revision": sound_text_revision(task_workspace, pid), "actions": [change]}],
-        project_id=pid,
-        references=[] if action == "create_sound_line" else [refs[0]],
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded", operation.error
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-sound-undo")
-        preview = service.undo_preview(operation.id)
-        assert len(preview.items) == 1 and preview.items[0].allowed
-        service.undo_batch(
-            operation.id,
-            {"preview_hash": preview.preview_hash, "selected_keys": [preview.items[0].key]},
-            "undo-sound-line",
-        )
-    with factory() as session:
-        sound = session.get(ProjectSound, assembly_id)
-        assert sound.document == original and sound.row_version == 3
-
-
-def test_batch_undo_requires_a_complete_boundary_and_explicit_dependency_selection(task_workspace):
-    from short_drama.domain import Asset, ShotAsset, ShotScript
     from short_drama.domain.assistant.undo.undo import AgentBatchUndo
 
     conversation, accepted, operation = undo_test_batch(task_workspace)
@@ -3885,19 +2863,6 @@ def test_batch_undo_requires_a_complete_boundary_and_explicit_dependency_selecti
             )
     with factory() as session:
         assert session.get(AgentOperation, operation.id).changes == operation.changes
-        for item in operation.changes:
-            row = session.get(Asset if item["kind"] == "asset" else ShotScript, int(item["id"]))
-            assert row.deleted_at is not None and row.row_version > int(
-                item["after"]["row_version"]
-            )
-        assert (
-            session.scalar(
-                select(ShotAsset.id).where(
-                    ShotAsset.shot_id == int(operation.result["temporary_ids"]["opening"])
-                )
-            )
-            is None
-        )
         assert session.get(AgentBatchUndo, result.id).selected_keys == sorted(body["selected_keys"])
     with factory() as session:
         service = task_service(session, settings, owner=2)
@@ -3909,315 +2874,31 @@ def test_batch_undo_requires_a_complete_boundary_and_explicit_dependency_selecti
     assert immutable.value.code == "agent_record_immutable"
 
 
-def test_batch_undo_keeps_later_edits_and_only_reverses_explicit_safe_items(task_workspace):
-    from short_drama.domain import Asset, ShotScript
-    from short_drama.service.creation.assets.management.assets import AssetService
-
-    _conversation, accepted, operation = undo_test_batch(task_workspace)
-    factory, settings, _model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-before-partial")
-        original = service.undo_preview(operation.id)
-        hero = int(operation.result["temporary_ids"]["hero"])
-        AssetService(session).update(hero, {"row_version": "1", "prompt": "后续人工编辑"})
-        with pytest.raises(WorkflowError) as stale:
-            service.undo_batch(
-                operation.id,
-                {
-                    "preview_hash": original.preview_hash,
-                    "selected_keys": [item.key for item in original.items],
-                },
-                "stale-preview",
-            )
-        assert stale.value.code == "assistant_undo_stale"
-        current = service.undo_preview(operation.id)
-        assert next(item for item in current.items if item.id == str(hero)).allowed is False
-        safe = [item.key for item in current.items if item.allowed]
-        assert len(safe) == 2
-        result = service.undo_batch(
-            operation.id,
-            {"preview_hash": current.preview_hash, "selected_keys": safe},
-            "explicit-safe-subset",
-        )
-        assert len(result.selected_keys) == 2
-    with factory() as session:
-        task_service(session, settings)
-        retained = session.get(Asset, hero)
-        assert retained.prompt == "后续人工编辑" and retained.deleted_at is None
-        assert (
-            session.get(ShotScript, int(operation.result["temporary_ids"]["opening"])).deleted_at
-            is not None
-        )
-
-
-@pytest.mark.parametrize("kind", ["asset", "shot", "canvas", "sound"])
-@pytest.mark.parametrize("guard", ["none", "later_version", "legacy_receipt"])
-def test_batch_undo_reverse_batches_uses_proven_restore_chain(
-    task_workspace, kind, guard, monkeypatch
+def test_batch_undo_canvas_reverse_batches_waits_for_complete_shared_document_restore(
+    task_workspace,
 ):
-    import short_drama.service.assistant.undo.undo as assistant_undo_service
-    from short_drama.domain import Asset, Project, ShotScript
-    from short_drama.domain.canvas.document.canvas import CanvasNode
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.service.canvas.document.canvas import CanvasService
-    from short_drama.utils.snowflake import next_id
-
     factory, settings, _model = task_workspace
-    if kind == "asset":
-        reference = subject_assets(task_workspace)[0]
-        _conversation, accepted, _claim, operations = standard_tool_run(
-            task_workspace,
-            "修改已选素材的提示词：先写雨夜，再改成清晨",
-            [
-                {
-                    "actions": [
-                        {
-                            "action": "update_asset",
-                            "asset": reference["id"],
-                            "patch": {"row_version": str(index), "prompt": content},
-                        }
-                    ]
-                }
-                for index, content in enumerate(("雨夜", "清晨"), 1)
-            ],
-            references=[reference],
-        )
-    elif kind == "shot":
-        reference = subject_assets(task_workspace)[0]
-        pid = reference["project_id"]
-        with factory.begin() as session:
-            task_service(session, settings)
-            seeded = AssistantStandardService(session, settings).apply_locked(
-                pid,
-                {
-                    "storyboard_version": "1",
-                    "actions": [
-                        {
-                            "action": "create_shot",
-                            "key": "opening",
-                            "values": {"title": "原分镜", "script": "原脚本"},
-                        }
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=next_id(),
-            )
-        shot_id = seeded["temporary_ids"]["opening"]
-        _conversation, accepted, _claim, operations = standard_tool_run(
-            task_workspace,
-            "修改已选分镜的正文：先写雨夜，再改成清晨",
-            [
-                {
-                    "storyboard_version": str(index + 1),
-                    "actions": [
-                        {
-                            "action": "update_shot",
-                            "shot": shot_id,
-                            "patch": {"row_version": str(index), "script": content},
-                        }
-                    ],
-                }
-                for index, content in enumerate(("雨夜", "清晨"), 1)
-            ],
-            references=[{**reference, "kind": "shot", "id": shot_id}],
-        )
-    elif kind == "canvas":
-        pid, canvas_id, saved = canvas_patch_workspace(task_workspace)
-        _conversation, accepted, _claim, operations = canvas_tool_run(
-            task_workspace,
-            pid,
-            saved["source_key"],
-            "修改已选节点的正文：先写雨夜，再改成清晨",
-            [
-                {
-                    "expected_revision": str(index + 1),
-                    "actions": [
-                        {
-                            "action": "update_node",
-                            "node": "original-a",
-                            "row_version": str(index),
-                            "private_revision": "1",
-                            "patch": {"content": content},
-                        }
-                    ],
-                }
-                for index, content in enumerate(("雨夜", "清晨"), 1)
-            ],
-            references=[
-                {
-                    "project_id": str(pid),
-                    "source_kind": "canvas",
-                    "source_id": saved["source_key"],
-                    "kind": "node",
-                    "id": "original-a",
-                    "revision": "1",
-                    "content_revision": "1",
-                }
-            ],
-        )
-    else:
-        references, _voice_model, assembly_id = dialogue_audio_workspace(task_workspace)
-        pid = references[0]["project_id"]
-        revision = sound_text_revision(task_workspace, pid)
-        _conversation, accepted, _claim, operations = standard_tool_run(
-            task_workspace,
-            "修改已选台词的正文：先写雨夜，再改成清晨",
-            [
-                {
-                    "sound_revision": {
-                        **revision,
-                        "row_version": str(index),
-                        "assembly_version": str(index),
-                    },
-                    "actions": [
-                        {
-                            "action": "update_sound_line",
-                            "line": "line_0",
-                            "patch": {"text": content},
-                        }
-                    ],
-                }
-                for index, content in enumerate(("雨夜", "清晨"), 1)
-            ],
-            references=[references[0]],
-            project_id=pid,
-        )
-    assert len(operations) == 2, [(row.status, row.error) for row in operations]
-    assert all(row.status == "succeeded" for row in operations), [row.error for row in operations]
-    first, second = operations
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-reverse-chain")
-        blocked = service.undo_preview(first.id)
-        assert not any(item.allowed for item in blocked.items)
-        latest = service.undo_preview(second.id)
-        assert latest.items and all(item.allowed for item in latest.items)
-        if guard == "legacy_receipt":
-            record = assistant_undo_service.record_restorations
-
-            def without_proofs(*args):
-                record(*args)
-                for inverse in args[-1]:
-                    inverse.pop("restored_from", None)
-
-            monkeypatch.setattr(assistant_undo_service, "record_restorations", without_proofs)
-        service.undo_batch(
-            second.id,
-            {"preview_hash": latest.preview_hash, "selected_keys": [i.key for i in latest.items]},
-            "reverse-second-batch",
-        )
-        if guard == "later_version":
-            # A same-content save still advances a real optimistic version; no semantic shortcut.
-            with factory.begin() as later:
-                task_service(later, settings)
-                row = (
-                    later.get(Asset, int(reference["id"]))
-                    if kind == "asset"
-                    else later.get(ShotScript, int(shot_id))
-                    if kind == "shot"
-                    else later.scalar(
-                        select(CanvasNode).where(
-                            CanvasNode.project_id == pid, CanvasNode.node_key == "original-a"
-                        )
-                    )
-                    if kind == "canvas"
-                    else later.get(ProjectSound, assembly_id)
-                )
-                row.row_version += 1
-        earlier = service.undo_preview(first.id)
-        if guard != "none":
-            assert not any(item.allowed for item in earlier.items)
-            with pytest.raises(WorkflowError) as protected:
-                service.undo_batch(
-                    first.id,
+    pid, _canvas_id, saved = canvas_patch_workspace(task_workspace)
+    _conversation, accepted, _claim, operations = canvas_tool_run(
+        task_workspace,
+        pid,
+        saved["source_key"],
+        "创建三个文本节点：三个片段",
+        [
+            {
+                "expected_revision": str(index + 2),
+                "actions": [
                     {
-                        "preview_hash": earlier.preview_hash,
-                        "selected_keys": [i.key for i in earlier.items],
-                    },
-                    "protected-first-batch",
-                )
-            assert protected.value.code == "assistant_undo_conflict"
-            return
-        assert all(item.allowed for item in earlier.items), [item.reason for item in earlier.items]
-        receipt = service.undo_batch(
-            first.id,
-            {"preview_hash": earlier.preview_hash, "selected_keys": [i.key for i in earlier.items]},
-            "reverse-first-batch",
-        )
-        assert receipt.operation_id == first.id
-    with factory() as session:
-        task_service(session, settings)
-        original = first.changes[0]["before"]
-        if kind == "asset":
-            row = session.get(Asset, int(reference["id"]))
-            assert row.prompt == original["prompt"] and row.row_version == 5
-        elif kind == "shot":
-            row = session.get(ShotScript, int(shot_id))
-            assert row.script == original["script"] and row.row_version == 5
-            assert session.get(Project, int(pid)).storyboard_version == 6
-        elif kind == "canvas":
-            current = CanvasService(session).read(pid, canvas_id, private=True)
-            node = next(n for n in current["source_document"]["nodes"] if n["id"] == "original-a")
-            assert node["metadata"]["content"] == original["document"]["metadata"]["content"]
-            assert current["row_version"] == "6"
-        else:
-            row = session.get(ProjectSound, assembly_id)
-            assert row.document["dialogue"][0]["text"] == original["text"]
-            assert row.row_version == 5
-
-
-@pytest.mark.parametrize("kind", ["canvas", "sound"])
-def test_batch_undo_reverse_batches_waits_for_complete_shared_document_restore(
-    task_workspace, kind
-):
-    factory, settings, _model = task_workspace
-    if kind == "canvas":
-        pid, _canvas_id, saved = canvas_patch_workspace(task_workspace)
-        _conversation, accepted, _claim, operations = canvas_tool_run(
-            task_workspace,
-            pid,
-            saved["source_key"],
-            "创建三个文本节点：三个片段",
-            [
-                {
-                    "expected_revision": str(index + 2),
-                    "actions": [
-                        {
-                            "action": "create_node",
-                            "key": key,
-                            "values": {"type": "text", "content": key},
-                        }
-                        for key in keys
-                    ],
-                }
-                for index, keys in enumerate((("first",), ("second", "third")))
-            ],
-        )
-    else:
-        refs, _voice_model, _assembly_id = dialogue_audio_workspace(task_workspace)
-        pid = refs[0]["project_id"]
-        revision = sound_text_revision(task_workspace, pid)
-        _conversation, accepted, _claim, operations = standard_tool_run(
-            task_workspace,
-            "创建三条台词：三个片段",
-            [
-                {
-                    "sound_revision": {
-                        **revision,
-                        "row_version": str(index + 1),
-                        "assembly_version": str(index + 1),
-                    },
-                    "actions": [
-                        {"action": "create_sound_line", "key": key, "values": {"text": key}}
-                        for key in keys
-                    ],
-                }
-                for index, keys in enumerate((("first",), ("second", "third")))
-            ],
-            project_id=pid,
-        )
+                        "action": "create_node",
+                        "key": key,
+                        "values": {"type": "text", "content": key},
+                    }
+                    for key in keys
+                ],
+            }
+            for index, keys in enumerate((("first",), ("second", "third")))
+        ],
+    )
     first, second = operations
     assert first.status == second.status == "succeeded", [row.error for row in operations]
     with factory() as session:
@@ -4239,355 +2920,6 @@ def test_batch_undo_reverse_batches_waits_for_complete_shared_document_restore(
             {"preview_hash": earlier.preview_hash, "selected_keys": [i.key for i in earlier.items]},
             "partial-reverse-earlier",
         )
-
-
-@pytest.mark.parametrize("action", ["update", "delete"])
-def test_batch_undo_restores_existing_asset_with_a_new_version(task_workspace, action):
-    from short_drama.domain import Asset
-
-    reference = subject_assets(task_workspace)[0]
-    patch = (
-        {
-            "actions": [
-                {
-                    "action": "update_asset",
-                    "asset": reference["id"],
-                    "patch": {"row_version": "1", "prompt": "助手改写"},
-                }
-            ]
-        }
-        if action == "update"
-        else {"actions": [{"action": "delete_asset", "asset": reference["id"], "row_version": "1"}]}
-    )
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "修改已选素材的提示词：助手改写" if action == "update" else "删除已选素材",
-        [patch],
-        references=[reference],
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    factory, settings, _model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-before-restore")
-        preview = service.undo_preview(operation.id)
-        assert preview.items[0].allowed
-        service.undo_batch(
-            operation.id,
-            {"preview_hash": preview.preview_hash, "selected_keys": [preview.items[0].key]},
-            "restore-existing",
-        )
-    with factory() as session:
-        task_service(session, settings)
-        row = session.get(Asset, int(reference["id"]))
-        assert row.prompt == operation.changes[0]["before"]["prompt"]
-        assert row.deleted_at is None and row.row_version == 3
-
-
-def test_batch_undo_restores_character_profile(task_workspace):
-    from short_drama.domain import Asset
-
-    reference = subject_assets(task_workspace)[0]
-    patch = {
-        "actions": [
-            {
-                "action": "update_asset",
-                "asset": reference["id"],
-                "patch": {"row_version": "1", "profile": {"appearance": "黑色短发"}},
-            }
-        ]
-    }
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace, "修改角色外貌", [patch], references=[reference]
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    factory, settings, _model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-before-profile-restore")
-        preview = service.undo_preview(operation.id)
-        assert preview.items[0].allowed
-        service.undo_batch(
-            operation.id,
-            {"preview_hash": preview.preview_hash, "selected_keys": [preview.items[0].key]},
-            "restore-profile",
-        )
-    with factory() as session:
-        task_service(session, settings)
-        assert session.get(Asset, int(reference["id"])).profile == {}
-
-
-def test_batch_undo_restores_deleted_middle_shot_order_and_links(task_workspace):
-    from short_drama.domain import Project, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        created = AssistantStandardService(session).apply_locked(
-            reference["project_id"],
-            {
-                "storyboard_version": "1",
-                "actions": [
-                    {
-                        "action": "create_shot",
-                        "key": key,
-                        "values": {"title": key},
-                        "assets": [reference["id"]],
-                    }
-                    for key in ("first", "middle", "last")
-                ],
-            },
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_asset_ids=[reference["id"]],
-        )
-    ids = created["temporary_ids"]
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "删除已选分镜",
-        [
-            {
-                "storyboard_version": "4",
-                "actions": [{"action": "delete_shot", "shot": ids["middle"], "row_version": "1"}],
-            }
-        ],
-        references=[{**reference, "kind": "shot", "id": ids["middle"]}],
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-order")
-        preview = service.undo_preview(operation.id)
-        assert len(preview.items) == 2 and all(item.allowed for item in preview.items)
-        service.undo_batch(
-            operation.id,
-            {
-                "preview_hash": preview.preview_hash,
-                "selected_keys": [item.key for item in preview.items],
-            },
-            "restore-order",
-        )
-    with factory() as session:
-        task_service(session, settings)
-        storyboard = ProjectStoryboardService(session)
-        assert [
-            session.get(ShotScript, int(ids[key])).position for key in ("first", "middle", "last")
-        ] == [1, 2, 3]
-        middle = session.get(ShotScript, int(ids["middle"]))
-        assert middle.deleted_at is None and middle.row_version == 3
-        assert storyboard.dao.asset_ids(middle.id) == [int(reference["id"])]
-        assert session.get(Project, int(reference["project_id"])).storyboard_version == 6
-
-
-@pytest.mark.parametrize("action", ["edit_dialogue", "delete_shot"])
-def test_batch_undo_restores_native_dialogue_without_rewinding_its_version(task_workspace, action):
-    from short_drama.domain import ShotDialogue, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    settings.native_video_enabled = settings.audio_production_enabled = True
-    with factory.begin() as session:
-        task_service(session, settings)
-        created = AssistantStandardService(session, settings).apply_locked(
-            reference["project_id"], dialogue_batch(), owner_user_id=1, operation_id=next_id()
-        )
-    hero, shot = (created["temporary_ids"][key] for key in ("hero", "opening"))
-    change = {"action": action, "shot": shot, "row_version": "2"}
-    if action == "edit_dialogue":
-        change.update(
-            dialogue_version="1",
-            document={"lines": [{"character_id": hero, "text": "别让他上车。"}]},
-        )
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "编辑已选分镜的对白：别让他上车。" if action == "edit_dialogue" else "删除已选分镜",
-        [{"storyboard_version": "3", "actions": [change]}],
-        references=[
-            {**reference, "kind": "shot", "id": shot, "revision": "2"},
-            {**reference, "id": hero},
-        ],
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-dialogue-undo")
-        preview = service.undo_preview(operation.id)
-        assert all(item.allowed for item in preview.items)
-        service.undo_batch(
-            operation.id,
-            {
-                "preview_hash": preview.preview_hash,
-                "selected_keys": [item.key for item in preview.items],
-            },
-            "restore-dialogue",
-        )
-    with factory() as session:
-        task_service(session, settings)
-        dialogue = session.get(ShotDialogue, int(shot))
-        assert dialogue.document["lines"][0]["text"] == "车来了。"
-        assert dialogue.row_version == (3 if action == "edit_dialogue" else 1)
-        assert session.get(ShotScript, int(shot)).deleted_at is None
-
-
-def test_batch_undo_deleted_asset_query_cannot_read_other_batches_or_accounts(task_workspace):
-    from sqlalchemy import update
-
-    from short_drama.domain import Asset
-
-    references = subject_assets(task_workspace)
-    reference, other = references[0], references[1]
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "删除已选素材",
-        [{"actions": [{"action": "delete_asset", "asset": reference["id"], "row_version": "1"}]}],
-        references=[reference],
-    )
-    operation = operations[0]
-    assert operation.status == "succeeded"
-    factory, settings, _model = task_workspace
-    with factory.begin() as session:
-        task_service(session, settings)
-        row = session.get(Asset, int(other["id"]))
-        row.deleted_at, row.row_version = utcnow(), row.row_version + 1
-    with factory() as session:
-        task_service(session, settings)
-        assert session.scalar(select(Asset).where(Asset.id == int(reference["id"]))) is None
-        query = select(Asset).execution_options(assistant_undo_operation_id=operation.id)
-        assert {row.id for row in session.scalars(query)} == {int(reference["id"])}
-        for statement in (
-            select(AgentTask),
-            update(Asset).values(name="不得更新"),
-            select(Asset, AgentTask),
-        ):
-            with pytest.raises(WorkflowError) as invalid:
-                session.execute(
-                    statement.execution_options(assistant_undo_operation_id=operation.id)
-                )
-            assert invalid.value.code == "invalid_undo_query"
-    with factory() as session:
-        task_service(session, settings, owner=2)
-        with pytest.raises(NotFound):
-            session.scalars(query).all()
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-hidden-read")
-        assert service.undo_preview(operation.id).items[0].allowed
-
-
-@pytest.mark.parametrize("later", ["shot_reference", "assembly_reference", "media", "native_task"])
-def test_batch_undo_protects_later_references_media_and_native_tasks(task_workspace, later):
-    from short_drama.domain import Asset, AsyncTask, MediaFile, Project
-    from short_drama.domain.creation.assembly.document.assembly import (
-        ProjectAssembly,
-        ProjectAssemblyClip,
-    )
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    _conversation, accepted, operation = undo_test_batch(task_workspace)
-    factory, settings, _model = task_workspace
-    ids, pid = operation.result["temporary_ids"], int(operation.result["project_id"])
-    with factory() as session:
-        service = task_service(session, settings)
-        service.control_task(accepted.task.id, {"kind": "stop"}, "stop-later-protection")
-    with factory.begin() as session:
-        task_service(session, settings)
-        if later == "shot_reference":
-            project = session.get(Project, pid)
-            AssistantStandardService(session).apply_locked(
-                pid,
-                {
-                    "storyboard_version": str(project.storyboard_version),
-                    "actions": [
-                        {
-                            "action": "create_shot",
-                            "key": "later",
-                            "values": {"title": "后续分镜"},
-                            "assets": [ids["hero"]],
-                        }
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[ids["hero"]],
-            )
-        elif later == "assembly_reference":
-            assembly = ProjectAssembly(
-                id=next_id(),
-                project_id=pid,
-                aspect="16:9",
-                created_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            session.add(assembly)
-            session.flush()
-            session.add(
-                ProjectAssemblyClip(
-                    id=next_id(), assembly_id=assembly.id, shot_id=int(ids["opening"]), position=1
-                )
-            )
-        elif later == "media":
-            media = MediaFile(
-                id=next_id(),
-                project_id=pid,
-                created_by=1,
-                format_code="image/png",
-                storage_locator="minio://images/later",
-                byte_size=100,
-                original_name="later.png",
-                created_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            session.add(media)
-            session.flush()
-            session.get(Asset, int(ids["other"])).media_id = media.id
-        else:
-            session.add(
-                AsyncTask(
-                    id=next_id(),
-                    project_id=pid,
-                    initiated_by=1,
-                    service_type="image",
-                    status="queued",
-                    idempotency_key="later-native-task",
-                    request_hash="a" * 64,
-                )
-            )
-    with factory() as session:
-        service = task_service(session, settings)
-        preview = service.undo_preview(operation.id)
-        if later == "native_task":
-            assert not any(item.allowed for item in preview.items)
-        else:
-            target = (
-                ids["hero"]
-                if later == "shot_reference"
-                else ids["opening" if later == "assembly_reference" else "other"]
-            )
-            protected = next(item for item in preview.items if item.id == target)
-            assert not protected.allowed
-            with pytest.raises(WorkflowError) as rejected:
-                service.undo_batch(
-                    operation.id,
-                    {
-                        "preview_hash": preview.preview_hash,
-                        "selected_keys": [protected.key],
-                    },
-                    "protected-selection",
-                )
-            assert rejected.value.code == "assistant_undo_conflict"
 
 
 def test_batch_undo_receipt_survives_new_run_and_is_scrubbed_with_deleted_conversation(
@@ -4695,86 +3027,56 @@ def dialogue_batch():
     }
 
 
-def test_standard_patch_dialogue_is_a_real_native_document_and_participates_in_atomic_versions(
-    task_workspace,
-):
-    from short_drama.domain import Project, ShotDialogue, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
+def retained_sound_context(workspace, accepted, references):
+    """Initial historical Task proof; subsequent admission/worker/settlement stay real."""
+    from short_drama.agent.context.subjects import subject_key
+    from short_drama.agent.task.state import apply_inputs_locked
+    from short_drama.dao.assistant.context.context import AssistantContextDAO
+    from short_drama.schemas.assistant.tasks.task import TaskSubjectReference
+    from short_drama.service.assistant.context.subject import _current
+    from short_drama.service.assistant.operations.dialogue import sound_line_state
+    from short_drama.utils.json_digest import digest
 
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    settings.native_video_enabled = settings.audio_production_enabled = True
+    factory, settings, _ = workspace
     with factory.begin() as session:
         task_service(session, settings)
-        service = AssistantStandardService(session, settings)
-        result = service.apply_locked(
-            reference["project_id"], dialogue_batch(), owner_user_id=1, operation_id=next_id()
+        task = session.get(AgentTask, accepted.task.id)
+        apply_inputs_locked(
+            session,
+            session.get(AgentConversation, task.conversation_id),
+            task,
+            session.get(AgentRun, accepted.run.id),
         )
-        hero, shot = (int(result["temporary_ids"][key]) for key in ("hero", "opening"))
-        doc = session.get(ShotDialogue, shot)
-        assert doc.row_version == 1 and doc.document["reviewed"] is False
-        assert doc.document["lines"] == [
-            {
-                "character_id": str(hero),
-                "text": "车来了。",
-                "delivery": "低声",
-                "speech": "voiceover",
-            }
-        ]
-        assert session.get(ShotScript, shot).row_version == 2
-        assert session.get(Project, int(reference["project_id"])).storyboard_version == 3
-        assert result["result_refs"][1]["dialogue_version"] == "1"
-        assert result["changes"][1]["after"]["dialogue"]["document"] == doc.document
-        action = {
-            "action": "edit_dialogue",
-            "shot": str(shot),
-            "row_version": "2",
-            "dialogue_version": "1",
-            "document": doc.document,
-        }
-        no_op = service.apply_locked(
-            reference["project_id"],
-            {"storyboard_version": "3", "actions": [action]},
-            owner_user_id=1,
-            operation_id=next_id(),
-            allowed_asset_ids=[hero],
-            allowed_shot_ids=[shot],
-        )
-        assert no_op["changes"] == [] and no_op["result_refs"][0]["status"] == "unchanged"
-        with pytest.raises(Conflict), session.begin_nested():
-            service.apply_locked(
-                reference["project_id"],
-                {"storyboard_version": "3", "actions": [{**action, "dialogue_version": "0"}]},
-                owner_user_id=1,
-                operation_id=next_id(),
-                allowed_asset_ids=[hero],
-                allowed_shot_ids=[shot],
+        subjects = []
+        for reference in references:
+            fields, binding = sound_line_state(
+                session, reference["project_id"], reference["assembly_id"], reference["id"]
             )
-        assert doc.row_version == 1 and session.get(ShotScript, shot).row_version == 2
-
-
-@pytest.mark.parametrize("disabled", ["native_video_enabled", "audio_production_enabled"])
-def test_standard_patch_dialogue_respects_native_feature_admission_and_rolls_back_creation(
-    task_workspace, disabled
-):
-    from short_drama.domain import Asset, Project, ShotScript
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
-    from short_drama.utils.snowflake import next_id
-
-    reference = subject_assets(task_workspace)[0]
-    factory, settings, _model = task_workspace
-    settings.native_video_enabled = settings.audio_production_enabled = True
-    setattr(settings, disabled, False)
-    with factory.begin() as session:
-        task_service(session, settings)
-        with pytest.raises(NotFound), session.begin_nested():
-            AssistantStandardService(session, settings).apply_locked(
-                reference["project_id"], dialogue_batch(), owner_user_id=1, operation_id=next_id()
+            identity = {key: value for key, value in reference.items() if key != "assembly_id"}
+            project, _, current, _ = _current(
+                AssistantContextDAO(session),
+                1,
+                TaskSubjectReference.model_validate(identity),
+                sound_binding=binding,
             )
-        assert session.scalar(select(Asset.id).where(Asset.name == "对白角色")) is None
-        assert session.scalar(select(func.count()).select_from(ShotScript)) == 0
-        assert session.get(Project, int(reference["project_id"])).storyboard_version == 1
+            subjects.append(
+                {
+                    **identity,
+                    **current,
+                    "subject_key": subject_key(
+                        reference["project_id"],
+                        "project",
+                        reference["project_id"],
+                        "sound_line",
+                        reference["id"],
+                    ),
+                    "project_name": project.name,
+                    "allowed_fields": sorted(fields),
+                    "checksum": digest({"fields": fields, "sound_binding": binding}),
+                    "snapshot_id": digest({"fields": fields, "sound_binding": binding}),
+                }
+            )
+        task.context_snapshot = {"schema_version": 2, "subjects": subjects}
 
 
 def media_tool_run(
@@ -4859,10 +3161,15 @@ def media_tool_run(
                 "model_config_id": model,
                 "execution_target": execution_target
                 or {"mode": "standard", "project_id": reference["project_id"]},
-                "subject_selection": {"expected_input_revision": "0", "subjects": references},
+                "subject_selection": {
+                    "expected_input_revision": "0",
+                    "subjects": [] if reference["kind"] == "sound_line" else references,
+                },
             },
             f"{identity_key}-message",
         )
+    if reference["kind"] == "sound_line":
+        retained_sound_context(workspace, accepted, references)
     with factory() as session:
         from short_drama.agent.task.state import pending_task_locked
 
@@ -4955,14 +3262,27 @@ def media_worker(flow, provider=None, *, storage=None):
 
 def shot_video_flow(workspace, *, selected_image=True, **kwargs):
     from short_drama.domain import ShotScript
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 
     reference, groups = image_group_workspace(workspace, kind="shot")
     factory, _settings, _model = workspace
     with factory.begin() as session:
         shot = session.get(ShotScript, int(reference["id"]))
         shot.script = "未授权发送的分镜原文"
-        shot.video_prompt = "未授权发送的私人视频提示词"
-        shot.video_settings = {"resolution": "720p", "duration_ms": 4000}
+        shot.duration_ms = 4000
+        workspace_id = shot.workspace_id
+    with factory() as session:
+        task_service(session, _settings)
+        UserCreationDraftService(session).save_for_scope(
+            reference["project_id"],
+            workspace_id,
+            "storyboard_video",
+            reference["id"],
+            {
+                "input_text": "未授权发送的私人视频提示词",
+                "video_settings": {"resolution": "720p", "duration_ms": 8000},
+            },
+        )
     image = groups[0]["items"][0]
     references = [reference]
     if selected_image:
@@ -5285,10 +3605,11 @@ def voice_design_provider(tmp_path, *, before_validate=None, before_submit=None,
 
 
 def dialogue_audio_workspace(workspace):
-    from short_drama.domain.creation.assembly.document.assembly import ProjectAssembly
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
+    from short_drama.core.config import Settings
     from short_drama.schemas.creation.sound.tracks.sound import SoundDocument
-    from short_drama.utils.snowflake import next_id
+    from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
+    from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
+    from short_drama.service.projects.management.project import ProjectService
 
     factory, settings, _model = workspace
     settings.audio_production_enabled = settings.native_video_enabled = True
@@ -5304,17 +3625,18 @@ def dialogue_audio_workspace(workspace):
                 "base_url": "https://api.openai.com/v1",
             }
         )
-    with factory.begin() as session:
-        assembly = ProjectAssembly(
-            id=next_id(),
-            project_id=int(reference["project_id"]),
-            aspect="16:9",
-            row_version=1,
-            created_at=utcnow(),
-            updated_at=utcnow(),
+    with factory() as session:
+        task_service(session, settings)
+        project = ProjectService(session).get(reference["project_id"])
+        native_settings = Settings(
+            _env_file=None, audio_production_enabled=True, native_video_enabled=True
         )
-        session.add(assembly)
-        session.flush()
+        initialized = ProjectAssemblyService(session, native_settings).initialize(
+            project.id, project.active_workspace_id
+        )
+        assembly_id = int(initialized["assembly"]["id"])
+        sound = ProjectSoundService(session, native_settings)
+        state = sound.get(project.id, project.active_workspace_id)
         document = SoundDocument.model_validate(
             {
                 "schema_version": 2,
@@ -5334,22 +3656,29 @@ def dialogue_audio_workspace(workspace):
                 "subtitles": [{"start_ms": 0, "end_ms": 1000, "text": "未选字幕正文"}],
             }
         ).model_dump(mode="json")
-        session.add(
-            ProjectSound(
-                assembly_id=assembly.id,
-                row_version=1,
-                document=document,
-                reviewed_timeline_hash="a" * 64,
-                updated_at=utcnow(),
-            )
+        saved = sound.save(
+            project.id,
+            project.active_workspace_id,
+            {
+                "row_version": state["row_version"],
+                "timeline_hash": state["timeline_hash"],
+                "request_id": "saved-retained-audio",
+                "document": document,
+            },
         )
     return (
         [
-            {**reference, "kind": "sound_line", "id": f"line_{index}", "revision": "1"}
+            {
+                **reference,
+                "kind": "sound_line",
+                "id": f"line_{index}",
+                "revision": saved["row_version"],
+                "assembly_id": str(assembly_id),
+            }
             for index in range(3)
         ],
         model,
-        assembly.id,
+        assembly_id,
     )
 
 
@@ -5406,263 +3735,3 @@ def dialogue_audio_provider(tmp_path, *, before_validate=None, before_submit=Non
             )
 
     return Provider()
-
-
-def sound_text_revision(workspace, project_id):
-    from short_drama.service.assistant.operations.dialogue import sound_document_binding
-
-    factory, _settings, _model = workspace
-    with factory.begin() as session:
-        binding = sound_document_binding(session, project_id)
-    return {key: binding[key] for key in ("row_version", "assembly_version", "timeline_hash")}
-
-
-@pytest.mark.parametrize("existing_sound", [True, False])
-def test_assistant_sound_text_creates_with_a_frozen_zero_or_existing_sound_version(
-    task_workspace,
-    existing_sound,
-):
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    factory, _settings, _text_model = task_workspace
-    if not existing_sound:
-        with factory.begin() as session:
-            session.delete(session.get(ProjectSound, assembly_id))
-    revision = sound_text_revision(task_workspace, refs[0]["project_id"])
-    assert revision["row_version"] == ("1" if existing_sound else "0")
-    *_rest, operations = standard_tool_run(
-        task_workspace,
-        "创建一条台词：新开场",
-        [
-            {
-                "sound_revision": revision,
-                "actions": [
-                    {
-                        "action": "create_sound_line",
-                        "key": "opening",
-                        "values": {"text": "你好。"},
-                    }
-                ],
-            }
-        ],
-        project_id=refs[0]["project_id"],
-    )
-    assert operations[0].status == "succeeded", operations[0].error
-    with factory() as session:
-        assert session.get(ProjectSound, assembly_id).row_version == (2 if existing_sound else 1)
-
-
-@pytest.mark.parametrize(
-    "change",
-    ["outside_scope", "field", "guessed_version", "timeline", "native", "disabled", "batch_limit"],
-)
-def test_assistant_sound_text_rejects_forged_scope_fields_versions_and_ineligible_sources(
-    task_workspace,
-    change,
-):
-    from copy import deepcopy
-
-    from short_drama.domain.creation.assembly.document.assembly import ProjectAssembly
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-    from short_drama.domain.creation.sound.voices.voices import ProjectSoundMode
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    factory, settings, _text_model = task_workspace
-    revision = sound_text_revision(task_workspace, refs[0]["project_id"])
-    content = "修改已选台词的正文：新的正文"
-    action = {"action": "update_sound_line", "line": "line_0", "patch": {"text": "新的正文"}}
-    if change == "outside_scope":
-        action["line"] = "line_2"
-    elif change == "field":
-        action["patch"]["duration_ms"] = 1000
-    elif change == "guessed_version":
-        revision["row_version"] = "2"
-    elif change == "batch_limit":
-        content = "创建一条台词"
-        action = {"action": "create_sound_line", "key": "one", "values": {"text": "额外创建"}}
-    expected = {}
-
-    def change_source(_conversation, _accepted):
-        with factory.begin() as session:
-            sound = session.get(ProjectSound, assembly_id)
-            if change == "guessed_version":
-                document = deepcopy(sound.document)
-                document["dialogue"][0]["text"] = "人工后来改过的正文"
-                sound.document, sound.row_version = document, 2
-            elif change == "timeline":
-                session.get(ProjectAssembly, assembly_id).aspect = "9:16"
-            elif change == "native":
-                session.add(
-                    ProjectSoundMode(
-                        project_id=int(refs[0]["project_id"]), mode="native", row_version=1
-                    )
-                )
-            elif change == "disabled":
-                settings.audio_production_enabled = False
-            expected["document"] = deepcopy(sound.document)
-
-    *_rest, operations = standard_tool_run(
-        task_workspace,
-        content,
-        [
-            {
-                "sound_revision": revision,
-                "actions": (
-                    [{**action, "key": f"line_{index}"} for index in range(51)]
-                    if change == "batch_limit"
-                    else [action]
-                ),
-            }
-        ],
-        references=refs[:1],
-        before_execute=change_source,
-    )
-    assert operations[0].status in {"failed", "conflict"}, operations[0].result
-    assert operations[0].changes == [] and operations[0].result_refs == []
-    with factory() as session:
-        assert session.get(ProjectSound, assembly_id).document == expected["document"]
-
-
-def test_assistant_sound_text_late_failure_rolls_back_other_created_objects(task_workspace):
-    from short_drama.domain import Asset
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    refs, _audio_model, assembly_id = dialogue_audio_workspace(task_workspace)
-    factory, _settings, text_model = task_workspace
-    revision = sound_text_revision(task_workspace, refs[0]["project_id"])
-    with factory() as session:
-        original_count = session.scalar(select(func.count()).select_from(Asset))
-    *_rest, operations = standard_tool_run(
-        task_workspace,
-        "创建一个角色和一条台词",
-        [
-            {
-                "sound_revision": revision,
-                "actions": [
-                    {
-                        "action": "create_asset",
-                        "key": "hero",
-                        "values": {"kind": "character", "name": "应整批回滚"},
-                    },
-                    {
-                        "action": "create_sound_line",
-                        "key": "opening",
-                        "values": {"text": "无效配音模型", "config_id": str(text_model)},
-                    },
-                ],
-            }
-        ],
-        project_id=refs[0]["project_id"],
-    )
-    assert operations[0].status == "failed", operations[0].result
-    with factory() as session:
-        assert session.scalar(select(func.count()).select_from(Asset)) == original_count
-        assert session.get(ProjectSound, assembly_id).row_version == 1
-        assert operations[0].changes == [] and operations[0].result_refs == []
-
-
-def test_assistant_sound_text_noop_keeps_versions_and_returns_the_real_line(task_workspace):
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    *_rest, operations = standard_tool_run(
-        task_workspace,
-        "修改已选台词的正文：保持原正文",
-        [
-            {
-                "sound_revision": sound_text_revision(task_workspace, refs[0]["project_id"]),
-                "actions": [
-                    {
-                        "action": "update_sound_line",
-                        "line": "line_0",
-                        "patch": {"text": "清晨的风吹过窗前。"},
-                    }
-                ],
-            }
-        ],
-        references=refs[:1],
-    )
-    assert operations[0].status == "succeeded", operations[0].error
-    assert operations[0].changes == [] and operations[0].result_refs[0]["status"] == "unchanged"
-    with task_workspace[0]() as session:
-        assert session.get(ProjectSound, assembly_id).row_version == 1
-
-
-@pytest.mark.parametrize(
-    "change", ["stale_creation_version", "missing_revision", "capacity", "stop"]
-)
-def test_assistant_sound_text_creation_rechecks_current_version_and_finishes_only_claimed_work(
-    task_workspace,
-    change,
-):
-    from copy import deepcopy
-
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    refs, _model, assembly_id = dialogue_audio_workspace(task_workspace)
-    factory, settings, _text_model = task_workspace
-    if change == "capacity":
-        with factory.begin() as session:
-            sound = session.get(ProjectSound, assembly_id)
-            line = sound.document["dialogue"][0]
-            sound.document = {
-                **sound.document,
-                "dialogue": [{**line, "id": f"full_{index}"} for index in range(300)],
-            }
-    revision = sound_text_revision(task_workspace, refs[0]["project_id"])
-
-    def change_source(conversation, accepted):
-        if change == "stop":
-            with factory() as session:
-                task_service(session, settings).control_task(
-                    accepted.task.id, {"kind": "stop"}, "sound-started-stop"
-                )
-        else:
-            with factory.begin() as session:
-                if change == "stale_creation_version":
-                    sound = session.get(ProjectSound, assembly_id)
-                    document = deepcopy(sound.document)
-                    document["subtitles"][0]["text"] = "后来的人工字幕"
-                    sound.document, sound.row_version = document, 2
-
-    _conversation, accepted, _claim, operations = standard_tool_run(
-        task_workspace,
-        "创建一条台词",
-        [
-            {
-                **({"sound_revision": revision} if change != "missing_revision" else {}),
-                "actions": [
-                    {
-                        "action": "create_sound_line",
-                        "key": "opening",
-                        "values": {"text": "工具已领取的台词"},
-                    }
-                ],
-            }
-        ],
-        project_id=refs[0]["project_id"],
-        before_execute=change_source,
-    )
-    operation = operations[0]
-    if change == "stop":
-        assert operation.status == "succeeded", operation.error
-        from short_drama.service.assistant.execution.run import AgentRunService
-
-        with factory() as session:
-            run = session.get(AgentRun, accepted.run.id)
-            claim = SimpleNamespace(run_id=run.id, fence=(run.message_version, run.lease_token))
-        with factory() as session:
-            AgentRunService(session, settings, tool_lookup=get_spec).finish(
-                claim, status="cancelled"
-            )
-        with factory() as session:
-            assert session.get(AgentTask, accepted.task.id).status == "stopped"
-            assert session.get(ProjectSound, assembly_id).row_version == 2
-    else:
-        assert operation.status in {"conflict", "failed"}, operation.result
-        assert operation.changes == [] and operation.result_refs == []
-        with factory() as session:
-            sound = session.get(ProjectSound, assembly_id)
-            assert len(sound.document["dialogue"]) == (300 if change == "capacity" else 3)
-            assert sound.row_version == (2 if change == "stale_creation_version" else 1)

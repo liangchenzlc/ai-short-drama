@@ -31,7 +31,6 @@ from short_drama.domain import (
 )
 from short_drama.schemas.creation.assets.management.version import snapshot_content_hash
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import AssetImageService
 from short_drama.service.creation.assets.management.assets import AssetService
 from short_drama.service.creation.assets.management.version import (
     AssetVersionService,
@@ -310,18 +309,6 @@ def test_wrong_scope_or_type_rolls_back_edit_and_version_together(session):
     assert len(versions(session, item.id)) == 1
 
 
-def test_legacy_candidate_registration_does_not_append_content_version(session):
-    item = character(session)
-    image = media(session, published=True)
-    storage = SimpleNamespace(
-        upload=lambda *_args, **_kwargs: None,
-        download_url=lambda locator: "https://signed.test/image",
-    )
-    service = AssetImageService(session, SimpleNamespace(), storage)
-    service.add_candidate(item.id, image.id)
-    assert len(versions(session, item.id)) == 1
-
-
 def test_readonly_current_version_refuses_unversioned_legacy_without_writing(session):
     now = utcnow()
     with session.begin():
@@ -383,69 +370,6 @@ def test_direct_sql_and_parameter_bulk_pointer_cannot_bypass_system_guards(sessi
                 session.execute(update(Asset), [{"id": int(item.id), "current_version_id": None}])
             else:
                 session.execute(insert(Asset).values(current_version_id=None))
-
-
-def test_current_backfill_is_explicit_reentrant_and_does_not_invent_old_versions(session):
-    from scripts.backfill_asset_versions import backfill, verify
-
-    with session.begin():
-        for ordinal in range(4):
-            session.add(
-                Asset(
-                    id=next_id(),
-                    kind="character",
-                    name=f"Legacy {ordinal}",
-                    project_id=session.info["test_project_id"],
-                    workspace_id=session.info["test_workspace_id"],
-                    position=ordinal + 1,
-                    row_version=10,
-                    created_at=utcnow(),
-                    updated_at=utcnow(),
-                    created_by=None,
-                )
-            )
-    session.info.pop("actor")
-    with session.begin():
-        dry = backfill(session)
-        assert dry["counts"] == {"characters": 4, "would_create": 4}
-        assert session.scalar(select(func.count()).select_from(AssetVersion)) == 0
-    with session.begin():
-        result = backfill(session, apply=True)
-        assert result["counts"] == {"characters": 4, "created": 4}
-        assert result["failures"] == []
-    with session.begin():
-        replay = backfill(session, apply=True)
-        assert replay["counts"] == {"characters": 4, "unchanged": 4}
-        assert verify(session)["failures"] == []
-        history = list(session.scalars(select(AssetVersion)))
-        assert len(history) == 4
-        assert all(row.version == 1 and row.source_row_version == 10 for row in history)
-        assert all(row.created_by is None for row in history)
-
-
-def test_backfill_missing_media_is_reported_without_pointer_or_false_history(session):
-    from scripts.backfill_asset_versions import backfill
-
-    session.info.pop("actor")
-    with session.begin():
-        legacy = Asset(
-            id=next_id(),
-            kind="character",
-            name="Missing reference",
-            project_id=session.info["test_project_id"],
-            workspace_id=session.info["test_workspace_id"],
-            position=1,
-            media_id=999,
-            created_at=utcnow(),
-            updated_at=utcnow(),
-        )
-        session.add(legacy)
-    with session.begin():
-        result = backfill(session, apply=True)
-        assert result["counts"] == {"characters": 1, "failed": 1}
-        assert result["failures"] == [{"asset_id": str(legacy.id), "code": "missing_media"}]
-        assert legacy.current_version_id is None
-        assert session.scalar(select(func.count()).select_from(AssetVersion)) == 0
 
 
 @pytest.mark.parametrize("published_at", [None, datetime(2026, 10, 11, 2, 39, 5, 441710)])

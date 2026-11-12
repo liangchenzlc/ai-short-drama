@@ -83,11 +83,11 @@
 
 项目删除使用现有 `archived_at` 作逻辑删除，项目及其内容从本人列表与普通访问入口移除；越权、重复删除及之后打开均返回 404。无限画布项目的所有画布同时推进归档版本，旧画布回收站收据不能恢复该项目。媒体、生成记录和已受理任务保留，任务不会自动取消，但删除后不能新增付费提交。删除冲突须重新读取项目，再由用户确认，不自动沿用新版本重试。
 
-## 剧本、故事设定与候选
+## 工作台设置、故事与分集正文
 
 现行读写、选区改写、历史快照及错误码见[剧本工作台契约](writing-workspace.md)。小说／大纲读写及 novel_script、story_outline、script_generate 场景已删除，没有运行时兼容入口。
 
-`E/writing` 返回项目并发版本、编辑剧本、确认指针及活动改写任务；`PUT E/script` 保存正文，非空稿立即生效。故事设定使用独立版本，变更快照可读取。普通保存不能绕过 Agent 私有候选的明确采用回执。
+设置、故事文档与实际分集分别在 `W/settings`、`W/story` 和 `W/episodes` 读写，使用各自的行版本。分集正文与大纲通过 `PATCH W/episodes/{episode_id}` 保存；破坏性正文变更的快照归属原分集。旧 `GET E/writing`、`PUT E/script`、项目级故事设定与剧本修订接口均已退役。助手旧建议只保留冻结历史读取，`POST /assistant/operations/{id}/apply-script` 已移除。
 
 ## 本人创作草稿
 
@@ -238,22 +238,18 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 | GET / POST | `L` | `kind/subject_id/q` 筛选与分页；新建需 Idempotency-Key，首次201/重放200 |
 | GET / PATCH | `L/{asset_id}` | 本体详情；修改需 row_version |
 | DELETE | `L/{asset_id}` | `If-Match: "<row_version>"`；逻辑删除，204 无响应体 |
-| GET / POST | `/assets/{asset_id}/image-candidates` | 候选分页；关联已有图片 `{media_id}`，新建201/已有200 |
-| POST | `/assets/{asset_id}/image-candidates/upload` | multipart 字段 file，真实上传，201/去重200 |
 | POST / GET | `L/{asset_id}/images` | 手工图片上传与图片组历史，见[图片组 API](image-groups.md) |
 | PUT / DELETE | `L/{asset_id}/current-image` | 通过组／图位及三个版本采用；撤下带 row_version，历史保留 |
 
-新建字段：`kind/name/subject_id?/prompt`。kind 为 character/scene/prop；名称必填且≤255；`subject_id` 可省略或为 null。创建资产不自动创建主体。`description/profile/scene_time/label/tags/state` 已从资产移除。列表按本工作台 position 排序，新建在项目短事务锁内取含已删除行的 MAX+1；关键词只搜索资产名称。
+新建字段：`kind/name/subject_id?`。kind 为 character/scene/prop；名称必填且≤255；`subject_id` 可省略或为 null。创建资产不自动创建主体。`description/profile/scene_time/label/tags/state` 已从资产移除，下一次制作输入使用私人草稿接口。列表按本工作台 position 排序，新建在项目短事务锁内取含已删除行的 MAX+1；关键词只搜索资产名称。
 
 读取包含 `project_id/workspace_id/subject_id`、行版本与审计、当前媒体和制作快照指针；列表与新建响应另含 position。嵌套 `subject` 为实时只读 Subject DTO，资料编辑走主体接口。绑定、更换和解绑只改变资产的 subject_id，保留制作名称、输入及媒体；主体必须同工作台、同 kind。已归档主体保留既有绑定，新增或更换绑定返回 409 `subject_archived`；错误工作台或嵌套归属返回 404，类型不符返回 422。
 
-公开 PATCH 支持 `kind/name/subject_id/prompt`，携带 `row_version`；每次受理保存均推进行版本。无变化保存不追加角色制作历史。角色已有不可变作品历史、声音绑定或对白引用时，类型变更返回 422 `asset_kind_incompatible`，不删除这些依赖。内容写入仅允许当前工作台；归档工作台可读，写入返回 409。
+公开 PATCH 支持 `kind/name/subject_id`，携带 `row_version`；每次受理保存均推进行版本。无变化保存不追加角色制作历史。角色已有不可变作品历史、声音绑定或对白引用时，类型变更返回 422 `asset_kind_incompatible`，不删除这些依赖。内容写入仅允许当前工作台；归档工作台可读，写入返回 409。
 
 角色制作快照仅在资产自身内容、生成参考或采用图片变化时追加，并冻结当时的主体资料。主体资料修改会立即反映到绑定资产的读取和新生成来源，不修改资产行版本、制作名称、私人输入、媒体或既有快照。生成来源 hash 使用实时主体事实，制作快照 hash 使用完整不可变快照，两者独立，原始生成请求不重算。删除资产会在同一事务解除同工作台在用镜头的关联，每个受影响镜头 row_version 递增一次；保留主体、镜头、当前图视频、文件和制作历史，各集 shots_version 不变。
 
-上传支持实际 PNG/JPEG/WebP，最大20 MiB、4000万像素。服务端检查文件内容并计算 SHA-256；不只信任文件扩展名或声明 MIME。上传只创建候选，不自动采用。
-
-确认请求为 `{row_version,media_id,expected_media_id,acknowledge_stale_source?}`，expected_media_id 为读取时当前图片或 null。所选图片必须是有效候选，素材需非空名称。候选、上传与确认仍使用表中的媒体路由；标准素材图、分镜图的生图与逐图工具使用作品图片组，生成即保存，详见[图片组合同](image-groups.md)。
+图片上传、生成历史与采用统一使用图片组，详见[图片组合同](image-groups.md)。旧 `image-candidates` 读取、关联与上传路由、素材 confirm 和媒体回收站链已退役；撤下当前媒体仍保留图片组或视频历史，不删除共享文件。
 
 ## 分镜与图片生成
 

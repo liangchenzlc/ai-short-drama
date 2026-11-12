@@ -308,9 +308,6 @@ def test_history_reads_keep_content_and_stable_scope_but_cannot_adopt(session):
     assert caught.value.code == "assistant_creation_tools_deferred"
     tasks = AssistantTaskService(session, SimpleNamespace(agent_enabled=True))
     assert tasks.script_proposal(history.operation.id)["after"] == "原始候选正文"
-    with pytest.raises(WorkflowError) as caught:
-        tasks.apply_script_proposal(history.operation.id, {"content_version": 1})
-    assert caught.value.code == "assistant_creation_tools_deferred"
     with session.begin():
         assert session.get(AgentMessage, history.message.id).content == "保留这条消息"
         assert session.get(Project, project.id).active_workspace_id == project.active_workspace_id

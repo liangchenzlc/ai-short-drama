@@ -218,8 +218,9 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 | POST | `/subjects/metadata` | `{subjects:[主体引用]}`，只核对元数据，返回当前版本和校验值；不授予读取／写入权限，不调用模型 |
 | GET | `/operations/{id}` | 本人操作及真实结果详情，不返回供应商原始请求／回执 |
 | POST | `/operations/{id}/answer` | 定向问题答案，Cookie／CSRF／幂等键及字段见“问题与生成等待” |
-| GET | `/operations/{id}/script-proposal` | 本人待审剧本建议及采用版本 |
-| POST | `/operations/{id}/apply-script` | `{content_version}` → `{project_id,content_version}`，同建议重复采用返回原回执 |
+| GET | `/operations/{id}/script-proposal` | 原操作冻结的本人剧本建议与历史回执 |
+
+`POST /operations/{id}/apply-script` 已退役。`script-proposal` 不读取当前分集替代原建议，继续校验原作者、项目与冻结工作台归属；归档历史可读，丢弃后不可读。普通创作助手新工具及旧建议采用延期，不根据当前页面推断写入目标。
 
 `state` 默认取最近 20 个任务、50 条消息及最多 200 个操作，使用分页补齐，不能将有界快照当成全部历史。轨迹由操作账本和类型化事件生成，不根据回复文本猜测执行。
 

@@ -91,18 +91,9 @@ usage 按当前名称对同工作台未删除分集正文做大小写、重音�
 
 旧 `GET E/script-revisions` 及其详情入口已退役，不提供兼容路径。
 
-## 现存项目正文链（后续生成接入时退役）
+## 已退役的项目正文链
 
-| 方法 | 路径 | 请求／响应 |
-| --- | --- | --- |
-| GET | `E/writing` | project_id、content_version、editing_script、confirmed_script_id、active_writing_tasks |
-| PUT | `E/script` | content、content_version、script_id、change_source?；首次 script_id 为 null |
-
-读取未创建的稿返回 null，不插入空稿。正文保留空白与换行，允许空串，最大 1 MiB UTF-8；每次受理保存推进 content_version，内容相同也推进，阻止迟到旧请求覆盖最后输入。409 writing_version_conflict 保留本机输入。非空当前剧本保存即生效；空稿取消可用状态，不回退旧稿。普通保存不能替代私有 Agent 候选采用回执。
-
-剧本正文以纯文本保存，保留输入中的空白和换行；不再保存额外的富文本结构。
-
-项目级 `GET/PUT E/story-settings` 已退役；作品设置与故事文档按工作台分别保存。
+`GET E/writing`、`PUT E/script`、项目级 `GET/PUT E/story-settings` 及项目剧本修订接口已移除。正文只通过工作台下的稳定分集保存，设置与故事文档各自独立保存；不再保留 ProjectScript、项目正文指针或项目级正文／镜头集合令牌。历史任务的原始请求、输出与来源快照继续按原权限读取，不作为新写入来源。
 
 ## 选区改写
 
@@ -121,4 +112,4 @@ POST /ai/generations/text 携带 Idempotency-Key，首次 202，同键同请求�
 | writing_result_too_large | 422，结果超过正文上限 |
 | writing_retry_requires_source | 409，需捕获当前来源后创建新请求 |
 
-分集源码入口：api/v1/creation/writing/episodes、service/creation/writing/episodes、dao/creation/writing/episodes。普通生成已使用稳定 Episode；旧项目正文写入链仍供待退役消费者使用，后续统一删除，不与 episodes 双写。
+分集源码入口：api/v1/creation/writing/episodes、service/creation/writing/episodes、dao/creation/writing/episodes。普通生成使用稳定 Episode；旧项目正文模型、写入链与专用迁移脚本已退役，数据库切换使用唯一[工作台离线迁移](../database/migrations/2026-11-11-workbench-domain/README.md)。

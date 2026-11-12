@@ -174,41 +174,50 @@ def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(t
 
 
 @pytest.mark.parametrize("outcome", ["answered", "skipped"])
-def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
+def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
     task_workspace, monkeypatch, tmp_path, outcome
 ):
     from dataclasses import replace
+    from itertools import repeat
 
     from langchain_core.tools import BaseTool
 
     from short_drama.agent.tools import registry as catalog
     from short_drama.ai.prompts import registry
-    from short_drama.domain import ProjectScript, ShotScript
+    from short_drama.domain.canvas.document.canvas import CanvasNode
     from short_drama.service.projects.management.project import ProjectService
+    from tests.integration.standard.assistant.test_global_assistant_tasks import (
+        canvas_patch_workspace,
+    )
     from tests.support.agent_runtime_live import acceptance_api, model_diagnostic
 
     factory, settings, model_id = task_workspace
+    project_id, canvas_id, canvas = canvas_patch_workspace(task_workspace)
+    target = {
+        "mode": "infinite_canvas",
+        "project_id": str(project_id),
+        "canvas_id": canvas["source_key"],
+    }
     descriptions = {
         name: catalog.get_spec(name).description
         for name in (
             "task",
             "runtime__ask_user",
             "runtime__describe_creation_target",
-            "workbench__read_current_script",
-            "workbench__apply_standard_patch",
+            "workbench__apply_canvas_patch",
         )
     }
     goal = "请先向我确认结尾，取得回答后实际保存一幕结尾；若跳过，保存待确认的开放结尾。"
     with factory() as session:
         service = task_service(session, settings)
-        project = ProjectService(session).create_project({"name": "问答后实际保存"})
+        project = ProjectService(session).get(project_id)
         conversation = service.create_global_conversation({}, uuid4().hex)
         accepted = service.send_task_message(
             conversation.id,
             {
                 "content": goal,
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": target,
             },
             uuid4().hex,
         )
@@ -225,14 +234,20 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
             {
                 "content": "讨论结尾的写作取向",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": target,
             },
             uuid4().hex,
         )
     assert frozen, "选择提示词必须随同一Run冻结，跨Worker恢复不得读取部署后的新词"
     initial = RuntimeTransport(
-        [calls(("question", "runtime__ask_user", QUESTION))],
-        selections=[["workbench__read_current_script", "workbench__apply_standard_patch"]],
+        repeat(
+            lambda body: (
+                calls(("question", "runtime__ask_user", QUESTION))
+                if body.get("tools")
+                else {"text": "确认并保存结尾"}
+            )
+        ),
+        selections=[["workbench__apply_canvas_patch"]],
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
@@ -277,29 +292,26 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
     )
     ending = "雨夜团圆" if outcome == "answered" else "待确认"
 
-    def after_unreferenced_read(body):
-        rejected = tool_result(body, "read-unreferenced-manuscript")
-        assert rejected["error"]["code"] == "assistant_script_scope"
-        return calls(("describe-target", "runtime__describe_creation_target", {}))
-
     def save_ending(body):
         target = tool_result(body, "describe-target")
         assert target["write_authorized"] is True
         return calls(
             (
                 "save-ending",
-                "workbench__apply_standard_patch",
+                "workbench__apply_canvas_patch",
                 {
                     "project_id": str(project.id),
+                    "canvas_id": canvas["source_key"],
                     "patch": {
-                        "storyboard_version": target["storyboard_version"],
+                        "expected_revision": target["canvas_revision"],
                         "actions": [
                             {
-                                "action": "create_shot",
+                                "action": "create_node",
                                 "key": "ending",
                                 "values": {
+                                    "type": "text",
                                     "title": ending,
-                                    "script": ending + "，父亲平安归来。",
+                                    "content": ending + "，父亲平安归来。",
                                 },
                             }
                         ],
@@ -310,18 +322,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
 
     resumed = RuntimeTransport(
         [
-            calls(
-                (
-                    "read-unreferenced-manuscript",
-                    "workbench__read_current_script",
-                    {
-                        "project_id": str(project.id),
-                        "script_id": None,
-                        "content_version": str(project.content_version),
-                    },
-                )
-            ),
-            after_unreferenced_read,
+            calls(("describe-target", "runtime__describe_creation_target", {})),
             save_ending,
             calls(
                 (
@@ -338,9 +339,8 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
         ],
         selections=[
             [
-                "workbench__read_current_script",
                 "runtime__describe_creation_target",
-                "workbench__apply_standard_patch",
+                "workbench__apply_canvas_patch",
             ]
         ]
         * 6,
@@ -365,6 +365,8 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
                 }
             )
         for request in transport.main_requests:
+            if not request.get("tools"):
+                continue
             bound = {
                 tool["function"]["name"]: tool["function"]["description"]
                 for tool in request["tools"]
@@ -386,7 +388,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
             goal in request["messages"][-1]["content"]
             or "简短说明一幕结尾的写作取向" in request["messages"][-1]["content"]
         )
-        assert "workbench__apply_standard_patch" in json.dumps(request["tools"])
+        assert "workbench__apply_canvas_patch" in json.dumps(request["tools"])
     for request in evidence["requests"]:
         for name, actual in request["descriptions"].items():
             assert actual == descriptions[name], (
@@ -398,6 +400,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
     assert any(
         "task" not in {tool["function"]["name"] for tool in request["tools"]}
         for request in resumed.main_requests
+        if request.get("tools")
     )
     assert (
         catalog.get_spec("runtime__ask_user").handler.description
@@ -405,11 +408,15 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
     )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
-        saved = session.scalars(select(ShotScript).where(ShotScript.project_id == project.id)).all()
-        assert len(saved) == 1 and saved[0].title == ending and ending in saved[0].script
-        assert not session.scalars(
-            select(ProjectScript).where(ProjectScript.project_id == project.id)
+        saved = session.scalars(
+            select(CanvasNode).where(
+                CanvasNode.canvas_id == canvas_id,
+                CanvasNode.archived_at.is_(None),
+                CanvasNode.node_key.not_in(["original-a", "original-b"]),
+            )
         ).all()
+        assert len(saved) == 1 and saved[0].content_json["title"] == ending
+        assert ending in saved[0].content_json["metadata"]["content"]
         assert (
             session.get(AgentTask, accepted.task.id).effective_state.get("script_reference") is None
         )
@@ -428,20 +435,21 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
             select(AgentTurn).where(AgentTurn.usage["source"].as_string() == "tool_selection")
         )
         diagnostic = model_diagnostic(turn, "fixture-secret")
-        assert "workbench__apply_standard_patch" in diagnostic["candidate_tool_names"]
+        assert "workbench__apply_canvas_patch" in diagnostic["candidate_tool_names"]
     current = RuntimeTransport(
-        [{"text": "已说明结尾的写作取向。"}],
-        selections=[["workbench__apply_standard_patch"]],
+        repeat({"text": "已说明结尾的写作取向。"}),
+        selections=[["workbench__apply_canvas_patch"]],
     )
     runtime_for(factory, settings, current).execute(fresh.run.id, 1)
     assert current.selection_requests[0]["messages"][0]["content"].startswith(frozen)
+    current_request = next(request for request in current.main_requests if request.get("tools"))
     evidence["new_run"] = {
         tool["function"]["name"]: tool["function"]["description"]
-        for tool in current.main_requests[0]["tools"]
+        for tool in current_request["tools"]
         if tool["function"]["name"] in deployed
     }
     evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    for tool in current.main_requests[0]["tools"]:
+    for tool in current_request["tools"]:
         function = tool["function"]
         if function["name"] in deployed:
             assert function["description"] == deployed[function["name"]].description

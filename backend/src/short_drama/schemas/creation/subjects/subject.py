@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, field_serializer, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
-from short_drama.schemas.creation.writing.script.documents import WritingText
+from short_drama.schemas.creation.writing.text import WritingText
 
 SubjectKind = Literal["character", "scene", "prop"]
 

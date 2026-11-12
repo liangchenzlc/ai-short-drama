@@ -5,8 +5,8 @@ from short_drama.dao.base import BaseDAO
 from short_drama.domain import MediaAsset
 from short_drama.schemas.media.image_groups.groups import ImageGroupRead
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import inspect_image_upload
 from short_drama.service.media.files.files import MediaFileService
+from short_drama.service.media.files.image_upload import inspect_image_upload
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.service.media.image_groups.groups import ImageGroupService

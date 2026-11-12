@@ -1,17 +1,13 @@
 """Trusted business deliveries and frozen script authority cross native task boundaries."""
 
 import json
-from copy import deepcopy
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
 
-from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
-from short_drama.service.creation.writing.script.documents import ProjectWritingService
-from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.assistant.test_agent_questions import QUESTION, answer, execute_next
@@ -616,160 +612,3 @@ def test_forged_child_business_summary_does_not_grant_real_unselected_object(flo
         ).all()
         assert [row.status for row in delegates] == ["succeeded", "failed"]
         assert delegates[0].result.get("business_receipts", []) == []
-
-
-def script_task(workspace):
-    factory, settings, model = workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        project = ProjectService(session).create_project({"name": "子剧本引用"})
-        saved = ProjectWritingService(session).save_script(
-            project.id,
-            {"content_version": "1", "script_id": None, "content": "前😀原文后"},
-        )
-        reference = {
-            "project_id": str(project.id),
-            "script_id": saved["script"]["id"],
-            "content_version": saved["content_version"],
-            "start": 2,
-            "end": 4,
-        }
-        conversation = service.create_global_conversation({}, uuid4().hex)
-        accepted = service.send_task_message(
-            conversation.id,
-            {
-                "content": "在选区内准备剧本建议",
-                "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(project.id)},
-                "script_reference": reference,
-            },
-            uuid4().hex,
-        )
-    return accepted, reference
-
-
-def proposal_call(reference, *, start=2, end=4, call_id="proposal"):
-    return (
-        call_id,
-        "runtime__propose_script_patch",
-        {
-            "content_version": reference["content_version"],
-            "script_id": reference["script_id"],
-            "start": start,
-            "end": end,
-            "replacement": "新稿",
-        },
-    )
-
-
-@pytest.mark.parametrize("handoff", [None, {"script": False}, {"script": True}])
-def test_child_proposal_requires_explicit_script_handoff(task_workspace, handoff):
-    accepted, reference = script_task(task_workspace)
-    factory, settings, _ = task_workspace
-
-    def child(_name, body):
-        if any(item["role"] == "tool" for item in body["messages"]):
-            return {"text": "已核对剧本建议"}
-        return calls(proposal_call(reference))
-
-    transport = SubtaskTransport(
-        [],
-        child_reply=child,
-        parent_reply=lambda _body, number: (
-            calls(delegation("script", handoff)) if number == 1 else {"text": "建议仍须用户采纳"}
-        ),
-    )
-    runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
-    with factory() as session:
-        proposal = session.scalar(
-            select(AgentOperation).where(
-                AgentOperation.tool_name == "runtime__propose_script_patch"
-            )
-        )
-        allowed = bool(handoff and handoff["script"])
-        assert proposal.status == ("succeeded" if allowed else "failed"), proposal.result
-        assert bool(proposal.changes) is allowed
-        if allowed:
-            assert proposal.changes[0]["before"] == {"content": "原文"}
-        else:
-            assert proposal.error["code"] == "assistant_script_unbound"
-            assert proposal.result_refs == []
-        assert session.get(AgentRun, accepted.run.id).status == "succeeded"
-    with factory() as session:
-        content = ProjectWritingService(session).get(int(reference["project_id"]))
-        assert content["editing_script"]["content"] == "前😀原文后"
-
-
-def test_child_proposal_restores_frozen_script_selection_after_worker_rebuild(task_workspace):
-    from short_drama.agent.task.state import apply_inputs_locked
-
-    accepted, reference = script_task(task_workspace)
-    factory, settings, _ = task_workspace
-
-    def child(_name, body):
-        last = next((item for item in reversed(body["messages"]) if item["role"] == "tool"), None)
-        if last is None:
-            return calls(("question", "runtime__ask_user", QUESTION))
-        if last["tool_call_id"] == "question":
-            return calls(
-                proposal_call(reference, call_id="inside"),
-                proposal_call(reference, start=0, end=1, call_id="outside"),
-                proposal_call(
-                    {**reference, "content_version": str(int(reference["content_version"]) + 1)},
-                    call_id="wrong-version",
-                ),
-            )
-        return {"text": "沿原冻结选区交付建议"}
-
-    def parent(_body, number):
-        return (
-            calls(delegation("script", {"script": True})) if number == 1 else {"text": "收到建议"}
-        )
-
-    first = SubtaskTransport([], child_reply=child, parent_reply=parent)
-    runtime_for(factory, settings, first).execute(accepted.run.id, 1)
-    with factory() as session:
-        question = session.scalar(
-            select(AgentOperation).where(AgentOperation.tool_name == "runtime__ask_user")
-        )
-        delegate = session.scalar(select(AgentOperation).where(AgentOperation.tool_name == "task"))
-        frozen = deepcopy(delegate.result["delegation_inputs"]["script_reference"])
-        assert frozen == reference
-        question_id, delegate_id = question.id, delegate.id
-        conversation_id = session.get(AgentTask, accepted.task.id).conversation_id
-    with factory() as session:
-        service = task_service(session, settings)
-        service.send_task_message(
-            conversation_id,
-            {
-                "task_id": accepted.task.id,
-                "content": "父助手现在允许整篇，原子任务继续保持原选区",
-                "script_reference": {**reference, "start": None, "end": None},
-            },
-            uuid4().hex,
-        )
-    with factory.begin() as session:
-        apply_inputs_locked(
-            session,
-            session.get(AgentConversation, conversation_id),
-            session.get(AgentTask, accepted.task.id),
-            session.get(AgentRun, accepted.run.id),
-        )
-    answer(factory, settings, question_id)
-    resumed = SubtaskTransport([], child_reply=child, parent_reply=lambda *_: {"text": "收到建议"})
-    execute_next(task_workspace, accepted, resumed)
-    with factory() as session:
-        proposals = dict(
-            session.execute(
-                select(AgentToolCall.provider_call_id, AgentOperation)
-                .join(AgentOperation, AgentOperation.tool_call_id == AgentToolCall.id)
-                .where(AgentOperation.tool_name == "runtime__propose_script_patch")
-            ).all()
-        )
-        assert proposals["inside"].status == "succeeded", proposals["inside"].error
-        assert proposals["outside"].error["code"] == "assistant_script_range"
-        assert proposals["wrong-version"].error["code"] == "assistant_script_changed"
-        assert (
-            session.get(AgentOperation, delegate_id).result["delegation_inputs"]["script_reference"]
-            == frozen
-        )

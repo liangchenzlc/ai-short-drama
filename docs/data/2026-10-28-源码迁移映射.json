@@ -103,8 +103,6 @@
     "frontend/src/types/generations/api.ts"
   ],
   "frontend/src/api/modules/asset-extraction.ts": [
-    "frontend/src/api/creation/assets/extraction.ts",
-    "frontend/src/types/creation/assets/extraction.ts",
     "frontend/src/types/creation/assets/management.ts"
   ],
   "frontend/src/api/modules/storyboard.ts": [
@@ -948,8 +946,6 @@
     "frontend/src/types/creation/sound/tracks.ts"
   ],
   "frontend/src/features/projects/asset-extraction-contract.ts": [
-    "frontend/src/features/creation/assets/extraction/contract.ts",
-    "frontend/src/types/creation/assets/extraction.ts",
     "frontend/src/types/creation/assets/management.ts",
     "frontend/src/types/generations/api.ts"
   ],
@@ -1066,15 +1062,7 @@
     "frontend/src/types/creation/writing/editor/script-document.ts"
   ],
   "frontend/src/features/projects/ScriptAssetExtraction.tsx": [
-    "frontend/src/features/creation/assets/extraction/ExtractionCandidateCard.tsx",
-    "frontend/src/features/creation/assets/extraction/ExtractionHistory.tsx",
-    "frontend/src/features/creation/assets/extraction/ExtractionSettings.tsx",
-    "frontend/src/features/creation/assets/extraction/ScriptAssetExtraction.tsx",
-    "frontend/src/features/creation/assets/extraction/presentation.ts",
     "frontend/src/types/assistant/artifacts.ts",
-    "frontend/src/types/creation/assets/extraction.ts",
-    "frontend/src/types/creation/assets/extraction/ScriptAssetExtraction.ts",
-    "frontend/src/types/creation/assets/extraction/views.ts",
     "frontend/src/types/creation/assets/management.ts",
     "frontend/src/types/creation/shared/sessions/resource-editing-session.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
@@ -1399,7 +1387,8 @@
     "backend/src/short_drama/service/creation/assets/images/image_context.py"
   ],
   "backend/src/short_drama/service/asset_image_service.py": [
-    "backend/src/short_drama/service/creation/assets/images/image.py"
+    "backend/src/short_drama/service/media/files/image_upload.py",
+    "backend/src/short_drama/service/generations/references/task_references.py"
   ],
   "backend/src/short_drama/service/asset_kind.py": [
     "backend/src/short_drama/service/creation/assets/management/kinds.py"
@@ -1745,9 +1734,7 @@
   "backend/src/short_drama/service/media_file_service.py": [
     "backend/src/short_drama/service/media/files/files.py"
   ],
-  "backend/src/short_drama/service/media_recycle_bin_service.py": [
-    "backend/src/short_drama/service/media/recycle/recycle.py"
-  ],
+  "backend/src/short_drama/service/media_recycle_bin_service.py": [],
   "backend/src/short_drama/service/model_discovery_service.py": [
     "backend/src/short_drama/service/ai_config/discovery/catalog.py"
   ],
@@ -1776,9 +1763,7 @@
     "backend/src/short_drama/service/creation/assembly/document/support.py"
   ],
   "backend/src/short_drama/service/project_novel_service.py": [],
-  "backend/src/short_drama/service/project_script_service.py": [
-    "backend/src/short_drama/service/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/service/project_script_service.py": [],
   "backend/src/short_drama/service/project_service.py": [
     "backend/src/short_drama/service/projects/management/project.py",
     "backend/src/short_drama/service/creation/workspaces/lifecycle.py",
@@ -1795,11 +1780,9 @@
   "backend/src/short_drama/service/project_storyboard_service.py": [
     "backend/src/short_drama/service/creation/storyboard/management/storyboard.py"
   ],
-  "backend/src/short_drama/service/project_writing_service.py": [
-    "backend/src/short_drama/service/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/service/project_writing_service.py": [],
   "backend/src/short_drama/service/publication.py": [
-    "backend/src/short_drama/service/creation/writing/script/publication.py"
+    "backend/src/short_drama/service/media/files/publication.py"
   ],
   "backend/src/short_drama/service/render_tools.py": [
     "backend/src/short_drama/service/media/processing/render_tools.py"
@@ -1891,9 +1874,7 @@
   "backend/src/short_drama/dao/ai_model_config_dao.py": [
     "backend/src/short_drama/dao/ai_config/management/models.py"
   ],
-  "backend/src/short_drama/dao/asset_image_candidate_dao.py": [
-    "backend/src/short_drama/dao/creation/assets/images/image_candidate.py"
-  ],
+  "backend/src/short_drama/dao/asset_image_candidate_dao.py": [],
   "backend/src/short_drama/dao/asset_library_dao.py": [
     "backend/src/short_drama/dao/creation/assets/management/library.py"
   ],
@@ -1987,9 +1968,7 @@
   "backend/src/short_drama/dao/project_storyboard_dao.py": [
     "backend/src/short_drama/dao/creation/storyboard/management/storyboard.py"
   ],
-  "backend/src/short_drama/dao/project_writing_dao.py": [
-    "backend/src/short_drama/dao/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/dao/project_writing_dao.py": [],
   "backend/src/short_drama/dao/task_runtime_dao.py": [
     "backend/src/short_drama/dao/generations/runtime/lifecycle.py"
   ],
@@ -2040,9 +2019,7 @@
   "backend/src/short_drama/domain/asset.py": [
     "backend/src/short_drama/domain/creation/assets/management/assets.py"
   ],
-  "backend/src/short_drama/domain/asset_image_candidate.py": [
-    "backend/src/short_drama/domain/creation/assets/images/image_candidate.py"
-  ],
+  "backend/src/short_drama/domain/asset_image_candidate.py": [],
   "backend/src/short_drama/domain/asset_version.py": [
     "backend/src/short_drama/domain/creation/assets/management/version.py"
   ],
@@ -2111,9 +2088,7 @@
   "backend/src/short_drama/domain/media_file.py": [
     "backend/src/short_drama/domain/media/files/files.py"
   ],
-  "backend/src/short_drama/domain/media_recycle_bin.py": [
-    "backend/src/short_drama/domain/media/recycle/recycle.py"
-  ],
+  "backend/src/short_drama/domain/media_recycle_bin.py": [],
   "backend/src/short_drama/domain/native_voice.py": [
     "backend/src/short_drama/domain/creation/sound/voices/voices.py"
   ],
@@ -2125,12 +2100,8 @@
     "backend/src/short_drama/domain/creation/assembly/document/assembly.py"
   ],
   "backend/src/short_drama/domain/project_novel.py": [],
-  "backend/src/short_drama/domain/project_script.py": [
-    "backend/src/short_drama/domain/creation/writing/script/script.py"
-  ],
-  "backend/src/short_drama/domain/project_script_revision.py": [
-    "backend/src/short_drama/domain/creation/writing/script/revisions.py"
-  ],
+  "backend/src/short_drama/domain/project_script.py": [],
+  "backend/src/short_drama/domain/project_script_revision.py": [],
   "backend/src/short_drama/domain/project_sound.py": [
     "backend/src/short_drama/domain/creation/sound/tracks/sound.py"
   ],
@@ -2187,9 +2158,7 @@
     "backend/src/short_drama/schemas/creation/assets/management/assets.py"
   ],
   "backend/src/short_drama/schemas/asset_extraction.py": [],
-  "backend/src/short_drama/schemas/asset_image_candidate.py": [
-    "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py"
-  ],
+  "backend/src/short_drama/schemas/asset_image_candidate.py": [],
   "backend/src/short_drama/schemas/asset_library.py": [
     "backend/src/short_drama/schemas/creation/assets/management/library.py"
   ],
@@ -2309,9 +2278,7 @@
   "backend/src/short_drama/schemas/media_file.py": [
     "backend/src/short_drama/schemas/media/files/files.py"
   ],
-  "backend/src/short_drama/schemas/media_recycle_bin.py": [
-    "backend/src/short_drama/schemas/media/recycle/recycle.py"
-  ],
+  "backend/src/short_drama/schemas/media_recycle_bin.py": [],
   "backend/src/short_drama/schemas/model_discovery.py": [
     "backend/src/short_drama/schemas/ai_config/discovery/catalog.py"
   ],
@@ -2332,18 +2299,14 @@
     "backend/src/short_drama/schemas/projects/management/creation.py"
   ],
   "backend/src/short_drama/schemas/project_novel.py": [],
-  "backend/src/short_drama/schemas/project_script.py": [
-    "backend/src/short_drama/schemas/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/schemas/project_script.py": [],
   "backend/src/short_drama/schemas/project_sound.py": [
     "backend/src/short_drama/schemas/creation/sound/tracks/sound.py"
   ],
   "backend/src/short_drama/schemas/project_storyboard.py": [
     "backend/src/short_drama/schemas/creation/storyboard/management/storyboard.py"
   ],
-  "backend/src/short_drama/schemas/project_writing.py": [
-    "backend/src/short_drama/schemas/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/schemas/project_writing.py": [],
   "backend/src/short_drama/schemas/script_shot_record.py": [
     "backend/src/short_drama/schemas/creation/storyboard/management/records.py"
   ],
@@ -2476,9 +2439,7 @@
   "backend/src/short_drama/api/v1/project_storyboard.py": [
     "backend/src/short_drama/api/v1/creation/storyboard/management/storyboard.py"
   ],
-  "backend/src/short_drama/api/v1/project_writing.py": [
-    "backend/src/short_drama/api/v1/creation/writing/script/documents.py"
-  ],
+  "backend/src/short_drama/api/v1/project_writing.py": [],
   "backend/src/short_drama/api/v1/test.py": [
     "backend/src/short_drama/api/v1/system/health/router.py"
   ],

@@ -9,12 +9,4 @@ export const assistantScriptApi = {
       )
     ).data;
   },
-  async apply(operationId: string, contentVersion: string) {
-    return (
-      await http.post<{ project_id: string; content_version: string }>(
-        `/assistant/operations/${encodeURIComponent(operationId)}/apply-script`,
-        { content_version: contentVersion },
-      )
-    ).data;
-  },
 };

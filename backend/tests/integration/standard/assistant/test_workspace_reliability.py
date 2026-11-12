@@ -7,20 +7,16 @@ from sqlalchemy import select
 
 from short_drama.agent.runtime.executor import AgentRuntime
 from short_drama.agent.task.state import apply_inputs_locked
-from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskInput
-from short_drama.domain.creation.writing.script.revisions import ProjectScriptRevision
-from short_drama.service.creation.writing.script.documents import ProjectWritingService
-from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     harness_workspace,
     new_task,
     task_actor,
     task_service,
 )
-from tests.support.assistant_runtime import RuntimeTransport, calls
+from tests.support.assistant_runtime import RuntimeTransport
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -90,114 +86,6 @@ def test_user_corrections_keep_the_original_text_and_are_consumed_in_order(
         task = session.get(AgentTask, accepted.task.id)
         assert task.applied_input_revision == task.input_revision == 2
         assert "task_contract" not in task.effective_state
-
-
-def proposal(task_workspace, *, empty=False):
-    factory, settings, model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        project = ProjectService(session).create_project({"name": "剧本建议测试"})
-        writing = ProjectWritingService(session)
-        document = writing.get(project.id)
-        if not empty:
-            writing.save_script(
-                project.id, {"content_version": "1", "script_id": None, "content": "前😀原文后"}
-            )
-            document = writing.get(project.id)
-        reference = {
-            "project_id": project.id,
-            "script_id": document["editing_script"]["id"] if document["editing_script"] else None,
-            "content_version": document["content_version"],
-        }
-        if not empty:
-            reference.update(start=2, end=4)
-        conversation = service.create_global_conversation({"project_id": project.id}, uuid4().hex)
-        accepted = service.send_task_message(
-            conversation.id,
-            {"content": "改写剧本", "model_config_id": model, "script_reference": reference},
-            uuid4().hex,
-        )
-    patch = {
-        "content_version": reference["content_version"],
-        "script_id": reference["script_id"],
-        "start": 0 if empty else 2,
-        "end": 0 if empty else 4,
-        "replacement": "新稿",
-    }
-    transport = RuntimeTransport(
-        [
-            calls(("read-script", "workbench__read_current_script", reference)),
-            calls(("propose-script", "runtime__propose_script_patch", patch)),
-            {"text": "建议已准备，等待用户采用"},
-        ]
-    )
-    AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
-    with factory() as session:
-        operation = session.scalar(
-            select(AgentOperation).where(
-                AgentOperation.task_id == accepted.task.id,
-                AgentOperation.tool_name == "runtime__propose_script_patch",
-            )
-        )
-        assert operation.status == "succeeded", operation.error
-        return project.id, operation.id, document, reference
-
-
-@pytest.mark.parametrize("empty", [False, True])
-def test_proposal_requires_adoption_then_is_idempotent_and_recoverable(task_workspace, empty):
-    project_id, operation_id, document, reference = proposal(task_workspace, empty=empty)
-    factory, settings, _model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        writing = ProjectWritingService(session)
-        assert writing.get(project_id) == document, (
-            "Preparing a proposal must not mutate the script"
-        )
-        preview = service.script_proposal(operation_id)
-        assert preview["before"] == ("" if empty else "原文") and preview["after"] == "新稿"
-        receipt = service.apply_script_proposal(
-            operation_id, {"content_version": reference["content_version"]}
-        )
-        assert (
-            service.apply_script_proposal(
-                operation_id, {"content_version": reference["content_version"]}
-            )
-            == receipt
-        )
-        current = writing.get(project_id)
-        assert current["editing_script"]["content"] == ("新稿" if empty else "前😀新稿后")
-        with session.begin():
-            history = session.scalars(
-                select(ProjectScriptRevision).where(ProjectScriptRevision.project_id == project_id)
-            ).all()
-            assert len(history) == 1 and history[0].source == "assistant"
-            assert history[0].before_content == ("" if empty else "前😀原文后")
-            assert history[0].after_content == current["editing_script"]["content"]
-    with factory() as session:
-        with pytest.raises(NotFound):
-            task_service(session, settings, owner=2).script_proposal(operation_id)
-
-
-def test_stale_proposal_never_overwrites_later_typing(task_workspace):
-    project_id, operation_id, document, reference = proposal(task_workspace)
-    factory, settings, _model = task_workspace
-    with factory() as session:
-        service = task_service(session, settings)
-        writing = ProjectWritingService(session)
-        writing.save_script(
-            project_id,
-            {
-                "content_version": document["content_version"],
-                "script_id": reference["script_id"],
-                "content": "用户后续修改",
-            },
-        )
-        with pytest.raises(WorkflowError) as error:
-            service.apply_script_proposal(
-                operation_id, {"content_version": reference["content_version"]}
-            )
-        assert error.value.code == "assistant_script_changed"
-        assert writing.get(project_id)["editing_script"]["content"] == "用户后续修改"
 
 
 def test_stop_waits_for_every_inflight_operation(task_workspace):

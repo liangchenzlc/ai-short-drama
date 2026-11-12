@@ -471,18 +471,6 @@ def test_mode_switch_preserves_legacy_dialogue_and_blocks_post_dubbing(flow, tmp
     )
 
 
-def test_native_voice_migration_repeatable(migration_mysql_engine):
-    from sqlalchemy import inspect
-
-    from scripts.native_voice_ddl import apply
-
-    apply(migration_mysql_engine)
-    apply(migration_mysql_engine)
-    assert {"character_voices", "project_sound_modes", "shot_dialogues"} <= set(
-        inspect(migration_mysql_engine).get_table_names()
-    )
-
-
 def test_native_http_capability_scope_schema_and_creation_replay(flow, tmp_path, monkeypatch):
     import asyncio
 

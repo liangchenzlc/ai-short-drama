@@ -6,9 +6,8 @@ from short_drama.ai.prompts import system_prompt
 
 
 def text_messages(scene, snapshot, instructions=""):
-    kinds = snapshot.get("extraction", {}).get("kinds", ())
     return [
-        {"role": "system", "content": system_prompt(scene, kinds=kinds)},
+        {"role": "system", "content": system_prompt(scene)},
         {
             "role": "user",
             "content": json.dumps(

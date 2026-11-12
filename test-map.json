@@ -1378,11 +1378,9 @@
       "sources": [
         "backend/.env.example",
         "backend/pyproject.toml",
-        "backend/scripts/backfill_private_candidates.py",
         "backend/scripts/check_db_schema.py",
         "backend/scripts/cleanup_canvas_resources.py",
         "backend/scripts/cleanup_canvas_uploads.py",
-        "backend/scripts/creation_mode_reset.py",
         "backend/scripts/export_schema.py",
         "backend/scripts/run_integration.py",
         "backend/src/short_drama/**/__init__.py",
@@ -1600,8 +1598,6 @@
         "backend/src/short_drama/api/v1/creation/storyboard/management/generation.py",
         "backend/src/short_drama/api/v1/creation/storyboard/management/storyboard.py",
         "backend/src/short_drama/api/v1/creation/writing/__init__.py",
-        "backend/src/short_drama/api/v1/creation/writing/script/__init__.py",
-        "backend/src/short_drama/api/v1/creation/writing/script/documents.py",
         "backend/src/short_drama/api/v1/generations/__init__.py",
         "backend/src/short_drama/api/v1/generations/admission/__init__.py",
         "backend/src/short_drama/api/v1/generations/admission/router.py",
@@ -1700,7 +1696,6 @@
         "backend/src/short_drama/dao/creation/__init__.py",
         "backend/src/short_drama/dao/creation/assets/__init__.py",
         "backend/src/short_drama/dao/creation/assets/images/__init__.py",
-        "backend/src/short_drama/dao/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/dao/creation/assets/management/__init__.py",
         "backend/src/short_drama/dao/creation/assets/management/library.py",
         "backend/src/short_drama/dao/creation/assets/management/version.py",
@@ -1710,8 +1705,6 @@
         "backend/src/short_drama/dao/creation/storyboard/management/__init__.py",
         "backend/src/short_drama/dao/creation/storyboard/management/storyboard.py",
         "backend/src/short_drama/dao/creation/writing/__init__.py",
-        "backend/src/short_drama/dao/creation/writing/script/__init__.py",
-        "backend/src/short_drama/dao/creation/writing/script/documents.py",
         "backend/src/short_drama/dao/generations/__init__.py",
         "backend/src/short_drama/dao/generations/results/__init__.py",
         "backend/src/short_drama/dao/generations/results/records.py",
@@ -1823,7 +1816,6 @@
         "backend/src/short_drama/domain/creation/assembly/document/assembly.py",
         "backend/src/short_drama/domain/creation/assets/__init__.py",
         "backend/src/short_drama/domain/creation/assets/images/__init__.py",
-        "backend/src/short_drama/domain/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/domain/creation/assets/management/__init__.py",
         "backend/src/short_drama/domain/creation/assets/management/assets.py",
         "backend/src/short_drama/domain/creation/assets/management/version.py",
@@ -1845,9 +1837,6 @@
         "backend/src/short_drama/domain/creation/storyboard/videos/__init__.py",
         "backend/src/short_drama/domain/creation/storyboard/videos/video.py",
         "backend/src/short_drama/domain/creation/writing/__init__.py",
-        "backend/src/short_drama/domain/creation/writing/script/__init__.py",
-        "backend/src/short_drama/domain/creation/writing/script/revisions.py",
-        "backend/src/short_drama/domain/creation/writing/script/script.py",
         "backend/src/short_drama/domain/creation/writing/settings/__init__.py",
         "backend/src/short_drama/domain/creation/writing/settings/settings.py",
         "backend/src/short_drama/domain/generations/__init__.py",
@@ -1873,8 +1862,6 @@
         "backend/src/short_drama/domain/media/imports/scope.py",
         "backend/src/short_drama/domain/media/library/__init__.py",
         "backend/src/short_drama/domain/media/library/assets.py",
-        "backend/src/short_drama/domain/media/recycle/__init__.py",
-        "backend/src/short_drama/domain/media/recycle/recycle.py",
         "backend/src/short_drama/domain/options.py",
         "backend/src/short_drama/domain/projects/__init__.py",
         "backend/src/short_drama/domain/projects/management/__init__.py",
@@ -1965,7 +1952,6 @@
         "backend/src/short_drama/schemas/creation/assembly/editing/editor.py",
         "backend/src/short_drama/schemas/creation/assets/__init__.py",
         "backend/src/short_drama/schemas/creation/assets/images/__init__.py",
-        "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/schemas/creation/assets/management/__init__.py",
         "backend/src/short_drama/schemas/creation/assets/management/assets.py",
         "backend/src/short_drama/schemas/creation/assets/management/library.py",
@@ -1991,8 +1977,6 @@
         "backend/src/short_drama/schemas/creation/storyboard/videos/__init__.py",
         "backend/src/short_drama/schemas/creation/storyboard/videos/video.py",
         "backend/src/short_drama/schemas/creation/writing/__init__.py",
-        "backend/src/short_drama/schemas/creation/writing/script/__init__.py",
-        "backend/src/short_drama/schemas/creation/writing/script/documents.py",
         "backend/src/short_drama/schemas/generations/__init__.py",
         "backend/src/short_drama/schemas/generations/admission/__init__.py",
         "backend/src/short_drama/schemas/generations/admission/generation.py",
@@ -2008,8 +1992,6 @@
         "backend/src/short_drama/schemas/media/image_groups/groups.py",
         "backend/src/short_drama/schemas/media/library/__init__.py",
         "backend/src/short_drama/schemas/media/library/assets.py",
-        "backend/src/short_drama/schemas/media/recycle/__init__.py",
-        "backend/src/short_drama/schemas/media/recycle/recycle.py",
         "backend/src/short_drama/schemas/projects/__init__.py",
         "backend/src/short_drama/schemas/projects/management/__init__.py",
         "backend/src/short_drama/schemas/projects/management/creation.py",
@@ -2187,7 +2169,6 @@
         "backend/src/short_drama/service/creation/assembly/rendering/renderer.py",
         "backend/src/short_drama/service/creation/assets/__init__.py",
         "backend/src/short_drama/service/creation/assets/images/__init__.py",
-        "backend/src/short_drama/service/creation/assets/images/image.py",
         "backend/src/short_drama/service/creation/assets/images/image_context.py",
         "backend/src/short_drama/service/creation/assets/management/__init__.py",
         "backend/src/short_drama/service/creation/assets/management/assets.py",
@@ -2230,9 +2211,6 @@
         "backend/src/short_drama/service/creation/writing/__init__.py",
         "backend/src/short_drama/service/creation/writing/rewrite/__init__.py",
         "backend/src/short_drama/service/creation/writing/rewrite/generation.py",
-        "backend/src/short_drama/service/creation/writing/script/__init__.py",
-        "backend/src/short_drama/service/creation/writing/script/documents.py",
-        "backend/src/short_drama/service/creation/writing/script/publication.py",
         "backend/src/short_drama/service/generations/__init__.py",
         "backend/src/short_drama/service/generations/admission/__init__.py",
         "backend/src/short_drama/service/generations/admission/actions.py",
@@ -2289,8 +2267,6 @@
         "backend/src/short_drama/service/media/processing/audio.py",
         "backend/src/short_drama/service/media/processing/image.py",
         "backend/src/short_drama/service/media/processing/render_tools.py",
-        "backend/src/short_drama/service/media/recycle/__init__.py",
-        "backend/src/short_drama/service/media/recycle/recycle.py",
         "backend/src/short_drama/service/projects/__init__.py",
         "backend/src/short_drama/service/projects/management/__init__.py",
         "backend/src/short_drama/service/projects/management/project.py",
@@ -2345,15 +2321,16 @@
         "docs/database/*.sql",
         "frontend/src/shared/**",
         "frontend/src/types/http.ts",
-        "frontend/src/types/shared/**"
+        "frontend/src/types/shared/**",
+        "backend/src/short_drama/schemas/creation/writing/text.py",
+        "backend/src/short_drama/service/media/files/image_upload.py",
+        "backend/src/short_drama/service/media/files/publication.py"
       ],
       "depends_on": []
     },
     "shared.creation": {
       "description": "创建幂等、私人草稿与恢复",
       "sources": [
-        "backend/scripts/reset_retired_creation_data.py",
-        "backend/scripts/standard_creation_ddl.py",
         "backend/src/short_drama/api/v1/creation/drafts/**",
         "backend/src/short_drama/api/v1/creation/drafts/drafts.py",
         "backend/src/short_drama/dao/creation/drafts/**",
@@ -2475,7 +2452,6 @@
         "backend/src/short_drama/schemas/generations/admission/generation.py",
         "backend/src/short_drama/schemas/generations/batches/batch.py",
         "backend/src/short_drama/service/creation/storyboard/videos/video_admission.py",
-        "backend/src/short_drama/service/creation/writing/script/publication.py",
         "backend/src/short_drama/service/generations/**",
         "backend/src/short_drama/service/generations/admission/business.py",
         "backend/src/short_drama/service/generations/admission/context.py",
@@ -2529,7 +2505,8 @@
         "frontend/src/features/shared/async/**",
         "frontend/src/features/shared/async/request-receipt.ts",
         "frontend/src/types/generations/**",
-        "frontend/src/types/generations/api.ts"
+        "frontend/src/types/generations/api.ts",
+        "backend/src/short_drama/service/media/files/publication.py"
       ],
       "depends_on": [
         "shared.core"
@@ -2546,11 +2523,9 @@
         "backend/src/short_drama/domain/media/**",
         "backend/src/short_drama/domain/media/files/files.py",
         "backend/src/short_drama/domain/media/library/assets.py",
-        "backend/src/short_drama/domain/media/recycle/recycle.py",
         "backend/src/short_drama/schemas/media/**",
         "backend/src/short_drama/schemas/media/files/files.py",
         "backend/src/short_drama/schemas/media/library/assets.py",
-        "backend/src/short_drama/schemas/media/recycle/recycle.py",
         "backend/src/short_drama/service/creation/storyboard/management/media.py",
         "backend/src/short_drama/service/creation/storyboard/videos/native_media.py",
         "backend/src/short_drama/service/media/**",
@@ -2559,14 +2534,15 @@
         "backend/src/short_drama/service/media/files/upload_cleanup.py",
         "backend/src/short_drama/service/media/imports/resources.py",
         "backend/src/short_drama/service/media/processing/audio.py",
-        "backend/src/short_drama/service/media/recycle/recycle.py",
         "backend/src/short_drama/storage/__init__.py",
         "backend/src/short_drama/storage/minio.py",
         "backend/src/short_drama/storage/models.py",
         "frontend/src/api/media/**",
         "frontend/src/api/media/library.ts",
         "frontend/src/features/media/**",
-        "frontend/src/types/media/**"
+        "frontend/src/types/media/**",
+        "backend/src/short_drama/service/media/files/image_upload.py",
+        "backend/src/short_drama/service/media/files/publication.py"
       ],
       "depends_on": [
         "shared.core"
@@ -2871,8 +2847,6 @@
     "standard.assembly": {
       "description": "成片剪辑与渲染",
       "sources": [
-        "backend/scripts/apply_assembly_migration.py",
-        "backend/scripts/apply_timeline_migration.py",
         "backend/scripts/assembly_ddl.py",
         "backend/src/short_drama/api/v1/creation/assembly/**",
         "backend/src/short_drama/api/v1/creation/assembly/document/assembly.py",
@@ -2943,28 +2917,22 @@
     "standard.assets": {
       "description": "素材编辑、提取、生图与素材库",
       "sources": [
-        "backend/scripts/asset_version_migration.py",
-        "backend/scripts/backfill_asset_versions.py",
         "backend/src/short_drama/api/v1/creation/assets/**",
         "backend/src/short_drama/api/v1/creation/assets/management/assets.py",
         "backend/src/short_drama/dao/creation/assets/**",
-        "backend/src/short_drama/dao/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/dao/creation/assets/management/library.py",
         "backend/src/short_drama/dao/creation/assets/management/version.py",
         "backend/src/short_drama/dao/media/library/assets.py",
         "backend/src/short_drama/domain/creation/assets/**",
-        "backend/src/short_drama/domain/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/domain/creation/assets/management/assets.py",
         "backend/src/short_drama/domain/creation/assets/management/version.py",
         "backend/src/short_drama/domain/creation/storyboard/references/asset.py",
         "backend/src/short_drama/schemas/creation/assets/**",
-        "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py",
         "backend/src/short_drama/schemas/creation/assets/management/assets.py",
         "backend/src/short_drama/schemas/creation/assets/management/library.py",
         "backend/src/short_drama/schemas/creation/assets/management/version.py",
         "backend/src/short_drama/schemas/creation/storyboard/references/asset.py",
         "backend/src/short_drama/service/creation/assets/**",
-        "backend/src/short_drama/service/creation/assets/images/image.py",
         "backend/src/short_drama/service/creation/assets/images/image_context.py",
         "backend/src/short_drama/service/creation/assets/management/assets.py",
         "backend/src/short_drama/service/creation/assets/management/kinds.py",
@@ -2974,12 +2942,9 @@
         "backend/src/short_drama/service/media/library/assets.py",
         "frontend/src/api/creation/assets.ts",
         "frontend/src/api/creation/assets/**",
-        "frontend/src/api/creation/assets/extraction.ts",
         "frontend/src/features/creation/assets/**",
         "frontend/src/features/creation/assets/editor/ProjectAssetEditor.tsx",
         "frontend/src/features/creation/assets/editor/ProjectAssetWorkspace.tsx",
-        "frontend/src/features/creation/assets/extraction/ScriptAssetExtraction.tsx",
-        "frontend/src/features/creation/assets/extraction/contract.ts",
         "frontend/src/features/creation/assets/images/AssetPromptInput.tsx",
         "frontend/src/features/creation/assets/images/PrivateAssetReferences.tsx",
         "frontend/src/features/creation/assets/images/StandardAssetGeneration.tsx",
@@ -3001,7 +2966,9 @@
         "frontend/src/pages/media-library/index.css",
         "frontend/src/pages/media-library/index.tsx",
         "frontend/src/types/creation/assets.ts",
-        "frontend/src/types/creation/assets/**"
+        "frontend/src/types/creation/assets/**",
+        "backend/src/short_drama/service/generations/references/task_references.py",
+        "backend/src/short_drama/service/media/files/image_upload.py"
       ],
       "depends_on": [
         "shared.core",
@@ -3246,7 +3213,6 @@
     "standard.shot_video": {
       "description": "分镜视频",
       "sources": [
-        "backend/scripts/apply_shot_video_migration.py",
         "backend/src/short_drama/domain/creation/storyboard/videos/video.py",
         "backend/src/short_drama/schemas/creation/storyboard/videos/video.py",
         "backend/src/short_drama/service/creation/storyboard/videos/video.py",
@@ -3279,8 +3245,6 @@
     "standard.sound": {
       "description": "配音与声音制作",
       "sources": [
-        "backend/scripts/native_voice_ddl.py",
-        "backend/scripts/sound_ddl.py",
         "backend/src/short_drama/api/v1/creation/sound/**",
         "backend/src/short_drama/api/v1/creation/sound/tracks/sound.py",
         "backend/src/short_drama/api/v1/creation/sound/voices/voices.py",
@@ -3374,26 +3338,18 @@
     "standard.writing": {
       "description": "剧本编辑、故事设定与选区改写",
       "sources": [
-        "backend/scripts/script_revision_migration.py",
-        "backend/scripts/writing_workspace_migration.py",
         "backend/src/short_drama/api/v1/creation/writing/**",
         "backend/src/short_drama/api/v1/creation/subjects/**",
-        "backend/src/short_drama/api/v1/creation/writing/script/documents.py",
         "backend/src/short_drama/dao/creation/writing/**",
         "backend/src/short_drama/dao/creation/subjects/**",
-        "backend/src/short_drama/dao/creation/writing/script/documents.py",
         "backend/src/short_drama/domain/creation/writing/**",
         "backend/src/short_drama/domain/creation/subjects/**",
-        "backend/src/short_drama/domain/creation/writing/script/revisions.py",
-        "backend/src/short_drama/domain/creation/writing/script/script.py",
         "backend/src/short_drama/domain/creation/writing/settings/settings.py",
         "backend/src/short_drama/schemas/creation/writing/**",
         "backend/src/short_drama/schemas/creation/subjects/**",
-        "backend/src/short_drama/schemas/creation/writing/script/documents.py",
         "backend/src/short_drama/service/creation/writing/**",
         "backend/src/short_drama/service/creation/subjects/**",
         "backend/src/short_drama/service/creation/writing/rewrite/generation.py",
-        "backend/src/short_drama/service/creation/writing/script/documents.py",
         "frontend/src/api/creation/writing.ts",
         "frontend/src/api/creation/writing/**",
         "frontend/src/api/creation/writing/documents.ts",
@@ -3632,7 +3588,9 @@
     },
     {
       "path": "frontend/canvas/e2e/document/branding.test.mjs",
-      "features": ["shared.branding"],
+      "features": [
+        "shared.branding"
+      ],
       "runner": "canvas-browser",
       "level": "browser",
       "requires": [],
@@ -3640,23 +3598,35 @@
     },
     {
       "path": "backend/tests/unit/shared/core/test_branding.py",
-      "features": ["shared.branding"],
+      "features": [
+        "shared.branding"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
-      "support": ["backend/tests/__init__.py", "backend/tests/conftest.py"]
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
     },
     {
       "path": "backend/tests/unit/shared/core/test_brand_consumers.py",
-      "features": ["shared.branding"],
+      "features": [
+        "shared.branding"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
-      "support": ["backend/tests/__init__.py", "backend/tests/conftest.py"]
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
     },
     {
       "path": "frontend/tests/branding/brand-config.test.mjs",
-      "features": ["shared.branding"],
+      "features": [
+        "shared.branding"
+      ],
       "runner": "node",
       "level": "fast",
       "requires": [],
@@ -3664,11 +3634,15 @@
     },
     {
       "path": "frontend/e2e/workspace/branding.spec.ts",
-      "features": ["shared.branding"],
+      "features": [
+        "shared.branding"
+      ],
       "runner": "playwright",
       "level": "browser",
       "requires": [],
-      "support": ["frontend/e2e/support/studio-fixture.ts"]
+      "support": [
+        "frontend/e2e/support/studio-fixture.ts"
+      ]
     },
     {
       "path": "backend/tests/api/canvas/timeline/test_canvas_timeline_plan_api.py",
@@ -9416,7 +9390,8 @@
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/integration/standard/assets/test_asset_image_generation.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_business_prompt_api.py"
     },
@@ -9431,7 +9406,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_concurrency.py"
     },
@@ -9512,21 +9488,6 @@
         "backend/tests/support/integration/identity.py"
       ],
       "previous_path": "backend/tests/integration/test_task_status_migration.py"
-    },
-    {
-      "path": "backend/tests/integration/shared/creation/test_production_workflow_migration.py",
-      "features": [
-        "shared.creation"
-      ],
-      "runner": "mysql",
-      "level": "mysql",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
-      ],
-      "previous_path": "backend/tests/integration/test_production_workflow_migration.py"
     },
     {
       "path": "backend/tests/integration/shared/creation/test_project_creation_mysql.py",
@@ -9611,7 +9572,8 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_generation_broker.py"
     },
@@ -9632,22 +9594,6 @@
       "previous_path": "backend/tests/integration/test_generation_execution.py"
     },
     {
-      "path": "backend/tests/integration/shared/generation/test_generation_reference_migration.py",
-      "features": [
-        "shared.generation"
-      ],
-      "runner": "mysql",
-      "level": "mysql",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py",
-        "backend/tests/integration/shared/creation/test_production_workflow_migration.py"
-      ],
-      "previous_path": "backend/tests/integration/test_generation_reference_migration.py"
-    },
-    {
       "path": "backend/tests/integration/shared/generation/test_production_generation.py",
       "features": [
         "shared.generation"
@@ -9661,7 +9607,8 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_production_generation.py"
     },
@@ -9678,7 +9625,8 @@
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/support/media_library_fixtures.py"
+        "backend/tests/support/media_library_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_media_workflows.py"
     },
@@ -9861,21 +9809,6 @@
         "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/integration/test_asset_library.py"
-    },
-    {
-      "path": "backend/tests/integration/standard/assets/test_asset_version_migration.py",
-      "features": [
-        "standard.assets"
-      ],
-      "runner": "mysql",
-      "level": "mysql",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
-      ],
-      "previous_path": "backend/tests/integration/test_asset_version_migration.py"
     },
     {
       "path": "backend/tests/integration/standard/assets/test_asset_versions.py",
@@ -10094,37 +10027,6 @@
         "backend/tests/integration/conftest.py"
       ],
       "previous_path": "backend/tests/integration/test_episode_storyboard.py"
-    },
-    {
-      "path": "backend/tests/integration/standard/storyboard/test_storyboard_prompt_migration.py",
-      "features": [
-        "standard.storyboard"
-      ],
-      "runner": "mysql",
-      "level": "mysql",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py",
-        "backend/tests/integration/shared/creation/test_production_workflow_migration.py"
-      ],
-      "previous_path": "backend/tests/integration/test_storyboard_prompt_migration.py"
-    },
-    {
-      "path": "backend/tests/integration/standard/writing/test_project_writing.py",
-      "features": [
-        "standard.writing"
-      ],
-      "runner": "mysql",
-      "level": "mysql",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/integration/conftest.py"
-      ],
-      "previous_path": "backend/tests/integration/test_episode_writing.py"
     },
     {
       "path": "backend/tests/storage_integration/shared/media/test_minio_cloud.py",
@@ -11086,22 +10988,9 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_candidate_privacy.py"
-    },
-    {
-      "path": "backend/tests/unit/shared/core/test_creation_mode_reset.py",
-      "features": [
-        "shared.core"
-      ],
-      "runner": "pytest",
-      "level": "fast",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py"
-      ]
     },
     {
       "path": "backend/tests/unit/shared/core/test_crypto.py",
@@ -11176,7 +11065,7 @@
         "backend/tests/unit/standard/assets/test_asset_extraction.py",
         "backend/tests/unit/standard/shot_video/test_shot_video_generation.py",
         "backend/tests/unit/standard/storyboard/test_project_storyboard.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_read_query_locking.py"
     },
@@ -11219,7 +11108,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_service_list_queries.py"
     },
@@ -11292,7 +11182,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_project_creation.py"
     },
@@ -11313,7 +11204,7 @@
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
         "backend/tests/unit/standard/storyboard/test_project_storyboard.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_standard_creation_contracts.py"
     },
@@ -11440,7 +11331,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_generation_business.py"
     },
@@ -11512,7 +11403,8 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_media_asset.py"
     },
@@ -12179,7 +12071,7 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_storyboard_output_recovery.py"
     },
@@ -12195,24 +12087,9 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ],
       "previous_path": "backend/tests/unit/test_storyboard_result_preview.py"
-    },
-    {
-      "path": "backend/tests/unit/standard/writing/test_project_writing.py",
-      "features": [
-        "standard.writing"
-      ],
-      "runner": "pytest",
-      "level": "fast",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py",
-        "backend/tests/support/generation_fixtures.py"
-      ],
-      "previous_path": "backend/tests/unit/test_episode_writing.py"
     },
     {
       "path": "frontend/canvas/e2e/compat/dependency-compat.test.mjs",
@@ -13534,17 +13411,6 @@
       "previous_path": "frontend/tests/asset-editing-session.test.mjs"
     },
     {
-      "path": "frontend/tests/assets/asset-extraction.test.mjs",
-      "features": [
-        "standard.assets"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/asset-extraction.test.mjs"
-    },
-    {
       "path": "frontend/tests/assets/asset-generation-submission.test.mjs",
       "features": [
         "standard.assets"
@@ -13994,7 +13860,8 @@
         "backend/tests/integration/conftest.py",
         "backend/tests/integration/standard/assets/test_asset_image_generation.py",
         "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
-        "backend/tests/support/integration/identity.py"
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py"
       ]
     },
     {
@@ -14112,7 +13979,7 @@
       "requires": [],
       "support": [
         "backend/tests/support/generation_fixtures.py",
-        "backend/tests/unit/standard/writing/test_project_writing.py"
+        "backend/tests/support/workbench_fixtures.py"
       ]
     },
     {
@@ -15006,7 +14873,9 @@
     },
     {
       "path": "backend/tests/api/standard/projects/test_workspace_lifecycle_api.py",
-      "features": ["standard.projects"],
+      "features": [
+        "standard.projects"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15021,7 +14890,9 @@
     },
     {
       "path": "backend/tests/unit/standard/writing/test_workspace_settings.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15035,7 +14906,9 @@
     },
     {
       "path": "backend/tests/api/standard/writing/test_workspace_documents_api.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15049,7 +14922,9 @@
     },
     {
       "path": "backend/tests/integration/standard/writing/test_workspace_documents.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "mysql",
       "level": "mysql",
       "requires": [],
@@ -15065,7 +14940,9 @@
     },
     {
       "path": "backend/tests/unit/standard/writing/test_episodes.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15080,7 +14957,9 @@
     },
     {
       "path": "backend/tests/api/standard/writing/test_episodes_api.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15095,7 +14974,9 @@
     },
     {
       "path": "backend/tests/integration/standard/writing/test_episodes.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "mysql",
       "level": "mysql",
       "requires": [],
@@ -15109,7 +14990,9 @@
     },
     {
       "path": "backend/tests/unit/standard/writing/test_subjects.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15125,7 +15008,9 @@
     },
     {
       "path": "backend/tests/api/standard/writing/test_subjects_api.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15140,7 +15025,9 @@
     },
     {
       "path": "backend/tests/integration/standard/writing/test_subjects.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "mysql",
       "level": "mysql",
       "requires": [],
@@ -15154,7 +15041,9 @@
     },
     {
       "path": "backend/tests/unit/standard/writing/test_subject_rename.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "pytest",
       "level": "fast",
       "requires": [],
@@ -15168,7 +15057,9 @@
     },
     {
       "path": "backend/tests/integration/standard/writing/test_subject_rename.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "runner": "mysql",
       "level": "mysql",
       "requires": [],
@@ -15290,7 +15181,9 @@
   "auxiliary": [
     {
       "path": "backend/scripts/measure_workbench.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "kind": "helper",
       "status": "active"
     },
@@ -16769,7 +16662,9 @@
     },
     {
       "path": "frontend/e2e/support/writingSetup.ts",
-      "features": ["standard.writing"]
+      "features": [
+        "standard.writing"
+      ]
     },
     {
       "path": "frontend/e2e/support/studio-fixture.ts",
@@ -17088,6 +16983,16 @@
       ],
       "kind": "fixture",
       "status": "active"
+    },
+    {
+      "path": "frontend/tests/assets/asset-extraction.test.mjs",
+      "features": [
+        "standard.assets"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "用户要求前端测试字节保持不变；该文件仅覆盖用户已退役的素材提取契约，保留物理文件作为历史测试，退出可执行 tests 集合。",
+      "previous_path": "frontend/tests/asset-extraction.test.mjs"
     }
   ],
   "removed_tests": [
@@ -17871,6 +17776,68 @@
         "standard.agent"
       ],
       "reason": "旧强制reviewer/progress投影已退役；来源额度迁test_task_sources，真实像素与笔记迁正式runtime，模型容量迁test_agent_context_capacity，目录边界由test_tool_catalog覆盖。"
+    },
+    {
+      "path": "backend/tests/integration/shared/creation/test_production_workflow_migration.py",
+      "features": [
+        "shared.creation"
+      ],
+      "reason": "该文件仅验证已退役旧创作结构/字段的独立 DDL；唯一 workbench migration MySQL 测试保留精确删除、保留指纹、真实备份恢复和新库/升级库语义等价断言。",
+      "previous_path": "backend/tests/integration/test_production_workflow_migration.py"
+    },
+    {
+      "path": "backend/tests/integration/shared/generation/test_generation_reference_migration.py",
+      "features": [
+        "shared.generation"
+      ],
+      "reason": "该文件仅验证已退役旧创作结构/字段的独立 DDL；唯一 workbench migration MySQL 测试保留精确删除、保留指纹、真实备份恢复和新库/升级库语义等价断言。",
+      "previous_path": "backend/tests/integration/test_generation_reference_migration.py"
+    },
+    {
+      "path": "backend/tests/integration/standard/assets/test_asset_version_migration.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "该文件仅验证已退役旧创作结构/字段的独立 DDL；唯一 workbench migration MySQL 测试保留精确删除、保留指纹、真实备份恢复和新库/升级库语义等价断言。",
+      "previous_path": "backend/tests/integration/test_asset_version_migration.py"
+    },
+    {
+      "path": "backend/tests/integration/standard/storyboard/test_storyboard_prompt_migration.py",
+      "features": [
+        "standard.storyboard"
+      ],
+      "reason": "该文件仅验证已退役旧创作结构/字段的独立 DDL；唯一 workbench migration MySQL 测试保留精确删除、保留指纹、真实备份恢复和新库/升级库语义等价断言。",
+      "previous_path": "backend/tests/integration/test_storyboard_prompt_migration.py"
+    },
+    {
+      "path": "backend/tests/integration/standard/writing/test_project_writing.py",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "旧 ProjectScript/项目正文版本契约已退役；手工保存、并发、UTF-8、快照、恢复由当前 Episode/Workspace API、test_episodes、test_writing_generation 和保留并发/生成用例验证。",
+      "previous_path": "backend/tests/integration/test_episode_writing.py"
+    },
+    {
+      "path": "backend/tests/unit/shared/core/test_creation_mode_reset.py",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "该文件仅验证已退役旧创作结构/字段的独立 DDL；唯一 workbench migration MySQL 测试保留精确删除、保留指纹、真实备份恢复和新库/升级库语义等价断言。"
+    },
+    {
+      "path": "backend/tests/unit/standard/writing/test_project_writing.py",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "旧 ProjectScript/项目正文版本契约已退役；手工保存、并发、UTF-8、快照、恢复由当前 Episode/Workspace API、test_episodes、test_writing_generation 和保留并发/生成用例验证。",
+      "previous_path": "backend/tests/unit/test_episode_writing.py"
+    },
+    {
+      "path": "frontend/tests/assets/asset-extraction.test.mjs",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户要求前端测试字节保持不变；该文件仅覆盖用户已退役的素材提取契约，保留物理文件作为历史测试，退出可执行 tests 集合。"
     }
   ],
   "removed_auxiliary": [
@@ -17969,7 +17936,9 @@
   "removed_sources": [
     {
       "path": "backend/src/short_drama/service/creation/subjects/rename.py",
-      "features": ["standard.writing"],
+      "features": [
+        "standard.writing"
+      ],
       "reason": "本轮主体改名保留正文，批量替换延期；专用替换 Service 已移除。"
     },
     {
@@ -18854,6 +18823,491 @@
         "standard.assistant"
       ],
       "reason": "普通创作助手新工具本轮延期；旧项目令牌写入、引用与候选补丁入口及其孤儿说明已退役，保留历史读取。"
+    },
+    {
+      "path": "backend/scripts/apply_assembly_migration.py",
+      "features": [
+        "standard.assembly"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/apply_shot_video_migration.py",
+      "features": [
+        "standard.shot_video"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/apply_timeline_migration.py",
+      "features": [
+        "standard.assembly"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/asset_version_migration.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/backfill_asset_versions.py",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/backfill_private_candidates.py",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/creation_mode_reset.py",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/native_voice_ddl.py",
+      "features": [
+        "standard.sound"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/reset_retired_creation_data.py",
+      "features": [
+        "shared.creation"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/script_revision_migration.py",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/sound_ddl.py",
+      "features": [
+        "standard.sound"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/standard_creation_ddl.py",
+      "features": [
+        "shared.creation"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/scripts/writing_workspace_migration.py",
+      "features": [
+        "standard.writing"
+      ],
+      "reason": "碎片化旧创作迁移入口已退役；唯一 workbench_migration.py 负责经预览、真实备份和阶段记录的升级，完整新库/升级库及备份恢复在 workbench migration MySQL 测试验证。"
+    },
+    {
+      "path": "backend/src/short_drama/ai/prompts/script_assets/character_rules.md",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/ai/prompts/script_assets/output_contract.md",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/ai/prompts/script_assets/prop_rules.md",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/ai/prompts/script_assets/scene_rules.md",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/ai/prompts/script_assets/system.md",
+      "features": [
+        "shared.core"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/api/v1/creation/writing/script/__init__.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/api/v1/creation/writing/script/documents.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/dao/creation/assets/images/image_candidate.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/dao/creation/writing/script/__init__.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/dao/creation/writing/script/documents.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/creation/assets/images/image_candidate.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/creation/writing/script/__init__.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/creation/writing/script/revisions.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/creation/writing/script/script.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/media/recycle/__init__.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/media/recycle/recycle.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/creation/assets/images/image_candidate.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/creation/writing/script/__init__.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/creation/writing/script/documents.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/media/recycle/__init__.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/media/recycle/recycle.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/assets/images/image.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/writing/script/__init__.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/writing/script/documents.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/creation/writing/script/publication.py",
+      "features": [
+        "shared.core",
+        "shared.generation",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/media/recycle/__init__.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/media/recycle/recycle.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "frontend/src/api/creation/assets/extraction.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/ExtractionCandidateCard.tsx",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/ExtractionHistory.tsx",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/ExtractionSettings.tsx",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/ScriptAssetExtraction.tsx",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/contract.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/features/creation/assets/extraction/presentation.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/types/creation/assets/extraction.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/types/creation/assets/extraction/ScriptAssetExtraction.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "frontend/src/types/creation/assets/extraction/views.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "用户已退役从剧本提取素材；移除专用生产调用，保留原始 script_assets 历史读取。"
+    },
+    {
+      "path": "backend/src/short_drama/service/media_recycle_bin_service.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/project_script_service.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/service/project_writing_service.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/dao/asset_image_candidate_dao.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/dao/project_writing_dao.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/asset_image_candidate.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/media_recycle_bin.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/project_script.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/domain/project_script_revision.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/asset_image_candidate.py",
+      "features": [
+        "shared.core",
+        "standard.assets"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/media_recycle_bin.py",
+      "features": [
+        "shared.core",
+        "shared.media"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/project_script.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/schemas/project_writing.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
+    },
+    {
+      "path": "backend/src/short_drama/api/v1/project_writing.py",
+      "features": [
+        "shared.core",
+        "standard.writing"
+      ],
+      "reason": "旧项目剧本、图片候选或媒体回收站运行链已退役；当前正文由稳定 Episode 管理，图片组/视频历史负责媒体，保留原始任务与私人历史。"
     }
   ]
 }

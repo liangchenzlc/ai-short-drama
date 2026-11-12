@@ -4,13 +4,11 @@ import asyncio
 import base64
 from copy import deepcopy
 from io import BytesIO
-from pathlib import Path
 from time import monotonic
 
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import inspect
 
 from short_drama.ai import GenerationResult
 from short_drama.api.dependencies.session import get_session
@@ -264,36 +262,3 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             assert after["video_prompt"] == "拿伞时镜头缓慢推近。"
 
     asyncio.run(run())
-
-
-def test_video_migration_upgrades_previous_schema(migration_mysql_engine):
-    engine = migration_mysql_engine
-    # Recreate the pre-video schema on a disposable database, then apply migration.
-    with engine.begin() as connection:
-        connection.exec_driver_sql(
-            "ALTER TABLE shot_videos DROP FOREIGN KEY fk_shot_videos_first_frame, "
-            "DROP KEY idx_shot_videos_first_frame, DROP COLUMN first_frame_media_id, "
-            "DROP COLUMN context_hash"
-        )
-        connection.exec_driver_sql(
-            "ALTER TABLE shot_scripts DROP CHECK ck_shot_scripts_video_settings, "
-            "DROP COLUMN video_prompt, DROP COLUMN video_settings"
-        )
-        migration = (
-            Path(__file__).resolve().parents[5]
-            / "docs/database/migrations/2026-09-28-shot-video/001_shot_video.sql"
-        )
-        source = "\n".join(
-            line
-            for line in migration.read_text(encoding="utf-8").splitlines()
-            if not line.startswith("--")
-        )
-        for statement in source.split(";"):
-            if statement.strip():
-                connection.exec_driver_sql(statement)
-        assert {"video_prompt", "video_settings"} <= {
-            item["name"] for item in inspect(connection).get_columns("shot_scripts")
-        }
-        assert {"context_hash", "first_frame_media_id"} <= {
-            item["name"] for item in inspect(connection).get_columns("shot_videos")
-        }

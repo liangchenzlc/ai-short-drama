@@ -159,7 +159,10 @@ def test_archived_sound_line_cannot_become_an_active_retained_audio_target():
 
 def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line_id():
     from short_drama.agent.context.subjects import subject_key
+    from short_drama.dao.assistant.context.context import AssistantContextDAO
+    from short_drama.schemas.assistant.tasks.task import TaskSubjectMetadata, TaskSubjectReference
     from short_drama.service.assistant.context.subject import (
+        _current,
         read_selected_snapshot,
         selection_metadata,
     )
@@ -172,6 +175,18 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
         fields, binding = sound_line_state(session, project.id, assembly_id, "same")
         session.commit()
         key = subject_key(project.id, "project", project.id, "sound_line", "same")
+        reference = TaskSubjectReference(
+            project_id=project.id,
+            source_kind="project",
+            source_id=str(project.id),
+            kind="sound_line",
+            id="same",
+            revision=binding["row_version"],
+        )
+        _, _, frozen, _ = _current(
+            AssistantContextDAO(session), 1, reference, sound_binding=binding
+        )
+        session.commit()
         snapshot = {
             "schema_version": 2,
             "subjects": [
@@ -181,10 +196,11 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
                     "source_id": str(project.id),
                     "kind": "sound_line",
                     "id": "same",
-                    "revision": binding["row_version"],
+                    **frozen,
                     "subject_key": key,
-                    "fields": fields,
-                    "sound_binding": binding,
+                    "snapshot_id": digest(frozen),
+                    "project_name": project.name,
+                    "allowed_fields": sorted(fields),
                     "checksum": digest({"fields": fields, "sound_binding": binding}),
                 }
             ],
@@ -196,6 +212,24 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
         assert metadata[0]["availability"] == "current"
         assert metadata[0]["source_location"]["workspace_id"] == str(project.active_workspace_id)
         assert metadata[0]["source_location"]["assembly_id"] == str(assembly_id)
+        payload = TaskSubjectMetadata(
+            task_id=2**60,
+            input_revision=0,
+            applied_input_revision=0,
+            pending=False,
+            items=metadata,
+        ).model_dump(mode="json")
+        assert payload["task_id"] == str(2**60)
+        assert payload["items"][0]["source_location"] == {
+            "project_id": str(project.id),
+            "workspace_id": str(project.active_workspace_id),
+            "assembly_id": str(assembly_id),
+            "kind": "sound_line",
+            "id": "same",
+            "canvas_id": None,
+            "image_group_id": None,
+            "image_slot_id": None,
+        }
         result = read_selected_snapshot(
             session,
             1,

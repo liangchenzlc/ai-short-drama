@@ -446,8 +446,8 @@ def test_exported_media_authorization_and_purge_keep_independent_business_refere
     from short_drama.service.assistant.execution.run import AgentRunService
     from short_drama.service.base import utcnow
     from short_drama.service.canvas.styles.style import CanvasStyleService
-    from short_drama.service.creation.writing.script.publication import publish
     from short_drama.service.media.files.files import MediaFileService
+    from short_drama.service.media.files.publication import publish
     from short_drama.service.media.files.storage import StorageService
     from short_drama.storage.minio import MinioStorage
     from short_drama.utils.snowflake import next_id

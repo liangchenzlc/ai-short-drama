@@ -159,11 +159,6 @@ class TaskQueryOperations(TaskServiceBase):
 
         return preview(self, operation_id)
 
-    def apply_script_proposal(self, operation_id, payload):
-        from short_drama.service.assistant.operations.script import apply
-
-        return apply(self, operation_id, payload)
-
     def revise_discussion(self, identifier, message_id, payload, idempotency_key):
         from short_drama.service.assistant.conversations.history import revise_discussion
 

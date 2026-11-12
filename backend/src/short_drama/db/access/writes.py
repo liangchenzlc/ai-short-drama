@@ -142,8 +142,6 @@ def guard_writes(session, _context, _instances):
             "ai_generation_records",
             "media_assets",
             "script_shot_records",
-            "asset_image_candidates",
-            "project_scripts",
             "media_files",
             "agent_artifacts",
             "canvas_binary_resources",
@@ -156,7 +154,7 @@ def guard_writes(session, _context, _instances):
                 query = query.with_for_update()
             if session.scalar(query) is None:
                 raise NotFound("Resource does not exist")
-        if name in {"project_scripts", "media_files", "canvas_binary_resources"} and not new:
+        if name in {"media_files", "canvas_binary_resources"} and not new:
             publication = inspect(entity).attrs.published_at.history
             if publication.has_changes() and publication.deleted and publication.deleted[0]:
                 raise WorkflowError(
@@ -343,10 +341,7 @@ def guard_writes(session, _context, _instances):
         }:
             continue
         action = "create" if new else "delete" if entity in session.deleted else "update"
-        if (
-            name in {"project_scripts", "media_files", "canvas_binary_resources"}
-            and entity.published_at is not None
-        ):
+        if name in {"media_files", "canvas_binary_resources"} and entity.published_at is not None:
             action = (
                 "publish"
                 if inspect(entity).attrs.published_at.history.has_changes()

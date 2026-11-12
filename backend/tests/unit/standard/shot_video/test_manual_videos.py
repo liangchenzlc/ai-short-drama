@@ -21,7 +21,6 @@ from short_drama.domain import (
     AsyncTask,
     MediaAsset,
     MediaFile,
-    MediaRecycleBin,
     Project,
     ShotImage,
     ShotScript,
@@ -222,7 +221,6 @@ def test_upload_without_image_or_ai_then_select_withdraw_and_reselect_history(ma
                     AsyncTask,
                     AIGenerationRecord,
                     ShotImage,
-                    MediaRecycleBin,
                 ):
                     assert manual.session.scalar(select(func.count()).select_from(model)) == 0
                 assert manual.session.scalar(select(func.count()).select_from(ShotVideo)) == 2
@@ -717,24 +715,12 @@ def test_current_state_uses_selected_result_only_and_native_quality_blocks_adopt
         assert prepared["parameters"]["duration_ms"] == 7000
 
 
-def test_legacy_video_recycle_and_undo_fail_before_mutating_history(manual):
+def test_legacy_video_undo_fails_before_mutating_history(manual):
     from short_drama.service.assistant.undo.media_undo import restore_media_locked
-    from short_drama.service.media.recycle.recycle import MediaRecycleBinService
 
     p, e, s = manual.project, manual.episode, manual.shot
     videos = ShotVideoUploadService(manual.session, manual.settings, manual.storage)
-    one = videos.upload(p.id, p.active_workspace_id, e.id, s.id, video_file())
-    with pytest.raises(WorkflowError) as recycle:
-        MediaRecycleBinService(manual.session).create(
-            {
-                "shot_id": s.id,
-                "media_id": one.media_id,
-                "duration": 4321,
-                "resolution": "1080p",
-                "reason": "discarded",
-            }
-        )
-    assert recycle.value.code == "video_history_required"
+    videos.upload(p.id, p.active_workspace_id, e.id, s.id, video_file())
     service = SimpleNamespace(session=manual.session, _actor=lambda: SimpleNamespace(user_id=1))
     with pytest.raises(WorkflowError) as undo, manual.session.begin():
         restore_media_locked(

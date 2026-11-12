@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_serializer
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
-from short_drama.schemas.creation.writing.script.documents import WritingText
+from short_drama.schemas.creation.writing.text import WritingText
 
 
 class WorkspaceSettingsValues(InputModel):

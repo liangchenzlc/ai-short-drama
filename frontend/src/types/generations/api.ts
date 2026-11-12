@@ -59,12 +59,6 @@ export type GenerationSource = (
       selected_text: string;
     }
   | {
-      scene: 'script_assets';
-      project_id: string;
-      script_id: string;
-      content_version: string;
-    }
-  | {
       scene: 'script_shots';
       project_id: string;
       script_id?: string;
@@ -85,10 +79,9 @@ export interface TextGenerationRequest extends CreateBase {
   source?: Extract<
     GenerationSource,
     {
-      scene: 'script_rewrite' | 'script_shots' | 'script_assets' | 'dialogue_extract' | 'image_operation';
+      scene: 'script_rewrite' | 'script_shots' | 'dialogue_extract' | 'image_operation';
     }
   >;
-  extraction?: { kinds: ('character' | 'scene' | 'prop')[] };
   storyboard?: { average_shot_duration_ms: number };
   instructions?: string;
   parameters: { temperature?: number; max_output_tokens?: number };
@@ -141,7 +134,7 @@ export interface GenerationSummary extends GenerationReceipt {
   created_at: string;
   updated_at?: string | null;
   next_action?: 'submit' | 'poll' | 'save' | null;
-  source?: (GenerationSource & { project_id?: string }) | null;
+  source?: ((GenerationSource | { scene: 'script_assets' }) & { project_id?: string }) | null;
   error?: SafeTaskError | null;
   can_cancel: boolean;
   can_retry: boolean;

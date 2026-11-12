@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from short_drama.domain import Project, ProjectScript, ShotScript
+from short_drama.domain import Episode, Project, ShotScript
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.workbench_fixtures import new_workbench
 
@@ -24,7 +24,7 @@ def test_standard_project_creates_current_workspace_atomically(db_session):
         assert workspace.archived_at is None and workspace.deleted_at is None
         assert db_session.get(WorkspaceSettings, workspace.id) is not None
         assert db_session.get(StoryDocument, workspace.id) is not None
-        for model in (ProjectScript, ShotScript):
+        for model in (Episode, ShotScript):
             assert db_session.scalar(select(func.count()).select_from(model)) == 0
         assert db_session.scalar(select(func.count()).select_from(ProjectWorkspace)) == 1
 

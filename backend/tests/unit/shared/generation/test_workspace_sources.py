@@ -617,3 +617,38 @@ def test_legacy_generated_image_history_is_readable_but_cannot_be_adopted():
             )
         assert mismatch.value.code == "source_mismatch"
         assert session.get(Asset, asset.id).media_id == int(item["media_id"])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"scene": "asset_image", "asset_id": "120"},
+        {"scene": "script_shots", "project_id": "100", "script_id": "110", "content_version": "1"},
+        {"scene": "script_assets", "project_id": "100", "script_id": "110"},
+    ],
+)
+def test_retry_rejects_unproven_or_removed_sources_without_changing_raw_history(source):
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.domain import AsyncTask
+    from short_drama.service.base import utcnow
+
+    with generation_session() as session:
+        config(session)
+        project = new_workbench(session)
+        source = {**source, "project_id": str(project.id)}
+        service = AIGenerationService(session, settings)
+        task, _ = service.create("image", {"input": {"prompt": "private"}}, "legacy-retry")
+        task_id = int(task["generation_id"])
+        raw = session.get(AsyncTask, task_id)
+        record = session.scalar(select(AIGenerationRecord))
+        raw.status = record.status = "failed"
+        raw.finished_at = utcnow()
+        record.request_data = {**record.request_data, "source": source}
+        session.commit()
+        original = record.request_data.copy()
+        with pytest.raises(WorkflowError) as refused:
+            service.retry(task_id, {}, "refuse-legacy-retry")
+        assert refused.value.status_code == 409
+        assert refused.value.code == "source_mismatch"
+        assert session.get(AIGenerationRecord, record.id).request_data == original
+        assert session.scalars(select(AsyncTask)).all() == [raw]

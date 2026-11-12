@@ -7,7 +7,7 @@ from short_drama.ai.prompts.registry import PROMPT_VERSIONS
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.base import BaseDAO
 from short_drama.domain import AsyncTask, Project
-from short_drama.schemas.creation.writing.script.documents import writing_text
+from short_drama.schemas.creation.writing.text import writing_text
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.generations.admission.project_scope import require_generation_source
 

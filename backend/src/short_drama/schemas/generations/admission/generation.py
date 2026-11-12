@@ -6,7 +6,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, nonblank
 from short_drama.schemas.creation.sound.voices.voices import VoiceDesignSource
-from short_drama.schemas.creation.writing.script.documents import WritingText
+from short_drama.schemas.creation.writing.text import WritingText
 from short_drama.schemas.media.image_groups.groups import ImageOperationSource
 
 Prompt = Annotated[str, Field(min_length=1, max_length=1048576), AfterValidator(nonblank)]

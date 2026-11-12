@@ -7,23 +7,19 @@ from sqlalchemy import select
 
 import short_drama.db.access  # noqa: F401
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.core.identity import SessionActorContext
 from short_drama.domain import (
     AgentArtifact,
     AIGenerationRecord,
-    Asset,
-    AssetImageCandidate,
     AsyncTask,
     MediaAsset,
     MediaFile,
-    Project,
-    ProjectScript,
     User,
 )
 from short_drama.domain.identity.audit.models import AuditEvent
 from short_drama.service.base import utcnow
+from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from tests.support.generation_fixtures import config, generation_session
-from tests.unit.standard.writing.test_project_writing import setup
+from tests.support.workbench_fixtures import new_episode, new_workbench
 
 
 def actor(session, user_id):
@@ -31,7 +27,9 @@ def actor(session, user_id):
 
 
 def seed(session):
-    project_id, writing = setup(session)
+    project = new_workbench(session)
+    episode = new_episode(session, project)
+    project_id = project.id
     config(session)
     session.info.pop("actor")
     connection = session.connection().connection.driver_connection
@@ -50,7 +48,6 @@ def seed(session):
                 created_at=now,
             )
         )
-    session.add(Asset(id=50, project_id=project_id, position=1, kind="character", name="Hero"))
     for index, owner in enumerate((1, 2, None)):
         session.add(
             AsyncTask(
@@ -108,26 +105,14 @@ def seed(session):
                 updated_at=now,
             )
         )
-        session.add(
-            ProjectScript(
-                id=500 + index,
-                project_id=project_id,
-                position=index + 1,
-                content=f"Private {index}",
-                created_by=owner,
-            )
-        )
-        session.add(
-            AssetImageCandidate(id=700 + index, asset_id=50, media_id=300 + index, created_by=owner)
-        )
         if owner:
             session.add(
                 AuditEvent(
                     id=900 + index,
                     actor_user_id=owner,
                     project_id=project_id,
-                    object_type="project_scripts",
-                    object_id=str(500 + index),
+                    object_type="agent_artifacts",
+                    object_id=str(800 + index),
                     action="create",
                     request_id="private-provenance-audit",
                     created_at=now,
@@ -139,20 +124,20 @@ def seed(session):
                     project_id=project_id,
                     tool_call_id=900 + index,
                     result_index=1,
-                    kind="script_candidate",
-                    script_id=500 + index,
+                    kind="text_proposal",
+                    workspace_id=project.active_workspace_id,
+                    source_content=f"Private proposal {index}",
                     created_by=owner,
                 )
             )
     session.commit()
-    return project_id, writing
+    return project, episode
 
 
 def test_project_owner_only_sees_own_execution_and_candidates_after_publication():
     with generation_session() as session:
-        project_id, writing = seed(session)
+        project, episode = seed(session)
         with session.begin():
-            session.get(ProjectScript, 500).published_at = utcnow()
             session.get(MediaFile, 300).published_at = utcnow()
         for user_id, offset in ((1, 0), (2, None), (3, None)):
             actor(session, user_id)
@@ -161,14 +146,11 @@ def test_project_owner_only_sees_own_execution_and_candidates_after_publication(
                     (AsyncTask, 100),
                     (AIGenerationRecord, 200),
                     (MediaAsset, 400),
-                    (AssetImageCandidate, 700),
                     (AgentArtifact, 800),
                 ):
                     assert list(session.scalars(select(model.id))) == (
                         [] if offset is None else [base + offset]
                     )
-                expected_scripts = {500} if user_id == 1 else set()
-                assert set(session.scalars(select(ProjectScript.id))) == expected_scripts
                 expected_media = {300} if user_id == 1 else set()
                 assert set(session.scalars(select(MediaFile.id))) == expected_media
                 assert list(
@@ -178,150 +160,26 @@ def test_project_owner_only_sees_own_execution_and_candidates_after_publication(
                         )
                     )
                 ) == ([] if offset is None else [900 + offset])
-            # Unadopted candidates do not become the current writing document.
+            # Raw proposals never replace the saved Episode body.
             if user_id == 1:
-                assert writing.get(project_id)["editing_script"] is None
+                assert (
+                    EpisodeService(session)
+                    .get(project.id, project.active_workspace_id, episode.id)
+                    .script
+                    == ""
+                )
             else:
                 with pytest.raises(NotFound):
-                    writing.get(project_id)
-
-
-@pytest.mark.parametrize("status", ["ready", "rejected", "archived"])
-@pytest.mark.parametrize("operation", ["save", "script_assets", "script_shots"])
-def test_published_agent_script_still_requires_adoption_for_owner(status, operation):
-    user_id = 1
-    with generation_session() as session:
-        project_id, writing = seed(session)
-        with session.begin():
-            session.get(ProjectScript, 500).published_at = utcnow()
-            session.get(Project, project_id).editing_script_id = 500
-            session.get(AgentArtifact, 800).status = status
-        session.info["actor"] = SessionActorContext(
-            user_id=user_id,
-            username=f"member{user_id}",
-            email=f"member{user_id}@example.test",
-            verified=True,
-            session_id=user_id,
-            csrf_hash="hash",
-            request_id="test",
-        )
-        with session.begin():
-            private_artifact = session.scalar(
-                select(AgentArtifact.id).where(AgentArtifact.id == 800)
-            )
-            assert private_artifact == (800 if user_id == 1 else None)
-        before = writing.get(project_id)
-        payload = {"script_id": "500", "content_version": before["content_version"]}
-        with pytest.raises(WorkflowError) as blocked:
-            if operation == "save":
-                writing.save_script(project_id, {**payload, "content": "Changed"})
-            else:
-                from short_drama.service.generations.admission.context import (
-                    GenerationContextService,
-                )
-
-                with session.begin():
-                    GenerationContextService(session).prepare_text(
-                        {
-                            "source": {
-                                "scene": operation,
-                                "project_id": str(project_id),
-                                **payload,
-                            },
-                            "parameters": {},
-                        },
-                        use_current_saved_script=True,
-                    )
-        assert blocked.value.code == "agent_artifact_adoption_required"
-        assert writing.get(project_id) == before
-        with session.begin():
-            assert session.scalar(select(AgentArtifact.id).where(AgentArtifact.id == 800)) == (
-                800 if user_id == 1 else None
-            )
-
-
-@pytest.mark.parametrize("operation", ["save", "script_assets", "script_shots"])
-def test_adopted_agent_script_keeps_owner_editor_operations(operation):
-    with generation_session() as session:
-        project_id, writing = seed(session)
-        with session.begin():
-            session.get(ProjectScript, 500).published_at = utcnow()
-            session.get(Project, project_id).editing_script_id = 500
-            artifact = session.get(AgentArtifact, 800)
-            artifact.status, artifact.applied_by = "applied", 1
-            artifact.applied_at, artifact.apply_receipt = utcnow(), {"action": "select_script"}
-        session.info["actor"] = SessionActorContext(
-            user_id=1,
-            username="owner",
-            email="owner@example.test",
-            verified=True,
-            session_id=1,
-            csrf_hash="hash",
-            request_id="test",
-        )
-        before = writing.get(project_id)
-        payload = {"script_id": "500", "content_version": before["content_version"]}
-        if operation == "save":
-            assert (
-                writing.save_script(project_id, {**payload, "content": "Updated edit"})["script"][
-                    "content"
-                ]
-                == "Updated edit"
-            )
-        else:
-            from short_drama.service.generations.admission.context import GenerationContextService
-
-            with session.begin():
-                request = GenerationContextService(session).prepare_text(
-                    {
-                        "source": {
-                            "scene": operation,
-                            "project_id": str(project_id),
-                            **payload,
-                        },
-                        "parameters": {},
-                        "extraction": {"kinds": ["prop"]},
-                        "storyboard": {"average_shot_duration_ms": 3000},
-                    },
-                    use_current_saved_script=True,
-                )
-                assert request["source_snapshot"]["script_source_policy"] == "current_saved_v1"
-        with session.begin():
-            assert session.scalar(select(AgentArtifact.id).where(AgentArtifact.id == 800)) == 800
-
-
-@pytest.mark.parametrize("visibility", ["private", "published"])
-def test_agent_adoption_provenance_does_not_expose_inaccessible_scripts(visibility):
-    with generation_session() as session:
-        project_id, writing = seed(session)
-        if visibility == "published":
-            with session.begin():
-                session.get(ProjectScript, 500).published_at = utcnow()
-        session.info["actor"] = SessionActorContext(
-            user_id=2,
-            username="member2",
-            email="member2@example.test",
-            verified=True,
-            session_id=2,
-            csrf_hash="hash",
-            request_id="test",
-        )
-        with session.begin():
-            assert writing._requires_agent_adoption(500) is False
-            assert session.scalar(select(AgentArtifact.id).where(AgentArtifact.id == 800)) is None
-        with pytest.raises(NotFound):
-            writing.save_script(
-                project_id, {"script_id": "500", "content": "Changed", "content_version": "1"}
-            )
+                    EpisodeService(session).get(project.id, project.active_workspace_id, episode.id)
 
 
 @pytest.mark.parametrize(
     "model,identifier,field,value",
     [
         (AsyncTask, 100, "cancel_requested", 1),
-        (ProjectScript, 500, "content", "Stolen candidate"),
+        (AgentArtifact, 800, "source_content", "Stolen candidate"),
         (MediaFile, 300, "original_name", "Stolen media"),
-        (AgentArtifact, 800, "status", "discarded"),
+        (AgentArtifact, 800, "status", "rejected"),
     ],
 )
 def test_cached_private_entities_cannot_be_mutated_by_another_user(model, identifier, field, value):

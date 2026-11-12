@@ -38,7 +38,7 @@ from short_drama.service.creation.storyboard.videos.video_context import (
     video_source_changed,
 )
 from short_drama.service.creation.workspaces.access import require_workspace
-from short_drama.service.creation.writing.script.publication import public_voice_context
+from short_drama.service.media.files.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
 
 MAX_ACTIVE_SHOTS = 500

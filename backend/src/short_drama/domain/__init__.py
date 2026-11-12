@@ -91,7 +91,6 @@ from short_drama.domain.creation.assembly.document.assembly import (
     ProjectAssemblyClip,
     ProjectRenderJob,
 )
-from short_drama.domain.creation.assets.images.image_candidate import AssetImageCandidate
 from short_drama.domain.creation.assets.management.assets import Asset
 from short_drama.domain.creation.assets.management.version import (
     AssetVersion,
@@ -107,7 +106,6 @@ from short_drama.domain.creation.subjects.subject import Subject
 from short_drama.domain.creation.workspaces.workspace import ProjectWorkspace
 from short_drama.domain.creation.writing.episodes.episode import Episode
 from short_drama.domain.creation.writing.episodes.revisions import EpisodeScriptRevision
-from short_drama.domain.creation.writing.script.script import ProjectScript
 from short_drama.domain.creation.writing.settings.settings import WorkspaceSettings
 from short_drama.domain.creation.writing.story.document import StoryDocument
 from short_drama.domain.generations.batches.batch import GenerationBatchItem, GenerationBatchJob
@@ -115,7 +113,6 @@ from short_drama.domain.generations.results.records import AIGenerationRecord
 from short_drama.domain.generations.runtime.tasks import AsyncTask
 from short_drama.domain.media.files.files import MediaFile
 from short_drama.domain.media.library.assets import MediaAsset
-from short_drama.domain.media.recycle.recycle import MediaRecycleBin
 from short_drama.domain.projects.management.project import Project
 from short_drama.domain.skills.catalog.skill import AgentSkillSetting, AgentSkillVersion
 
@@ -195,9 +192,7 @@ __all__ = [
     "EpisodeScriptRevision",
     "WorkspaceSettings",
     "StoryDocument",
-    "ProjectScript",
     "Asset",
-    "AssetImageCandidate",
     "AssetVersion",
     "AssetVersionMediaReference",
     "ShotScript",
@@ -206,7 +201,6 @@ __all__ = [
     "ShotVideo",
     "UserCreationDraft",
     "ScriptShotRecord",
-    "MediaRecycleBin",
 ]
 
 from short_drama.domain.ai_config.preferences.models import UserModelPreference
@@ -220,15 +214,12 @@ from short_drama.domain.creation.sound.voices.voices import (
     ProjectSoundMode,
     ShotDialogue,
 )
-from short_drama.domain.creation.writing.script.revisions import ProjectScriptRevision
 from short_drama.domain.identity.accounts.mcp_token import McpAccessToken
 from short_drama.domain.identity.accounts.user import User, UserSession
 from short_drama.domain.identity.audit.models import AuditEvent
 from short_drama.domain.identity.email.models import AuthRateLimit, EmailChallenge, EmailOutbox
 from short_drama.domain.media.image_groups.groups import ImageGroup, ImageGroupItem, ImageOperation
 from short_drama.domain.media.imports.scope import ResourceImport
-
-__all__ += ["ProjectScriptRevision"]
 
 __all__ += [
     "McpAccessToken",

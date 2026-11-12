@@ -19,13 +19,11 @@ from short_drama.domain import (
     AIGenerationRecord,
     AIModelConfig,
     Asset,
-    AssetImageCandidate,
     AsyncTask,
     ImageGroup,
     ImageGroupItem,
     MediaAsset,
     MediaFile,
-    MediaRecycleBin,
     ShotImage,
     ShotScript,
 )
@@ -130,8 +128,6 @@ def test_upload_without_model_then_adopt_and_withdraw_retains_history(manual, ki
                     AIModelConfig,
                     AsyncTask,
                     AIGenerationRecord,
-                    AssetImageCandidate,
-                    MediaRecycleBin,
                 ):
                     assert manual.session.scalar(select(func.count()).select_from(model)) == 0
             chosen = await http.put(f"{path}/current-image", json=selection(group, 1))
@@ -172,7 +168,7 @@ def test_upload_without_model_then_adopt_and_withdraw_retains_history(manual, ki
             with manual.session.begin():
                 assert manual.session.scalar(select(func.count()).select_from(ImageGroupItem)) == 2
                 assert manual.session.scalar(select(func.count()).select_from(MediaFile)) == 2
-                assert manual.session.scalar(select(func.count()).select_from(MediaRecycleBin)) == 0
+
                 if kind == "asset":
                     assert manual.session.get(Asset, manual.asset.id).media_id is None
                 else:
@@ -387,7 +383,6 @@ def test_historical_group_can_be_adopted_then_original_position_restored(manual,
             else manual.session.scalar(select(ShotImage))
         )
         assert str(projection.media_id) == original
-        assert manual.session.scalar(select(func.count()).select_from(MediaRecycleBin)) == 0
 
 
 @pytest.mark.parametrize("with_actor", [True, False])

@@ -14,8 +14,8 @@ from short_drama.domain import ImageGroup, ImageGroupItem, ImageOperation, Media
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.media.image_groups.groups import ImageOperationCreate
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import inspect_image_upload
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.image_upload import inspect_image_upload
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.service.media.image_groups.groups import ImageGroupService

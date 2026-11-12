@@ -18,8 +18,7 @@ from short_drama.api.dependencies.session import get_session
 from short_drama.domain import AIGenerationRecord
 from short_drama.main import create_app
 from short_drama.service.ai_config.management.models import AIModelConfigService
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
-from short_drama.service.creation.writing.script.documents import ProjectWritingService
+from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from tests.integration.standard.assets.test_asset_image_generation import (
     ImageProvider,
@@ -28,6 +27,7 @@ from tests.integration.standard.assets.test_asset_image_generation import (
     groups,
 )
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -52,42 +52,21 @@ class BusinessProvider(ImageProvider):
         if scene in {"asset_image", "shot_image"}:
             return super().submit(snapshot, request, *args, **kwargs)
         self.calls.append(deepcopy(request))
-        if scene == "script_assets":
-            content = json.dumps(
-                {
-                    "schema_version": 1,
-                    "items": [
-                        {
-                            "kind": kind,
-                            "name": {"character": "林晚", "scene": "老宅客厅", "prop": "红伞"}[
-                                kind
-                            ],
-                            "description": "剧情素材与稳定视觉设计。",
-                            "prompt": ASSET_PROMPTS[kind],
-                            "importance": "core",
-                            "story_function": "承载拿伞行动及其视觉连续性。",
-                        }
-                        for kind in request["source_snapshot"]["extraction"]["kinds"]
-                    ],
-                },
-                ensure_ascii=False,
-            )
-        else:
-            content = json.dumps(
-                {
-                    "shots": [
-                        {
-                            "title": "拿起红伞",
-                            "source_excerpt": "林晚拿起红伞。",
-                            "story_beat": "红伞从桌上转移到林晚手中。",
-                            "script": SHOT,
-                            "duration_ms": 3000,
-                            "asset_ids": [],
-                        }
-                    ]
-                },
-                ensure_ascii=False,
-            )
+        content = json.dumps(
+            {
+                "shots": [
+                    {
+                        "title": "拿起红伞",
+                        "source_excerpt": "林晚拿起红伞。",
+                        "story_beat": "红伞从桌上转移到林晚手中。",
+                        "script": SHOT,
+                        "duration_ms": 3000,
+                        "asset_ids": [],
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
         return GenerationResult(
             status="succeeded", adapter="openai_chat.v1", text=content, finish_reason="stop"
         )
@@ -137,8 +116,7 @@ def submit_through_http(flow, kind, body):
         return deepcopy(record.request_data), deepcopy(record.response_data), detail
 
 
-@pytest.mark.parametrize("scene", ["script_assets", "script_shots"])
-def test_text_business_prompt_http_execution_and_structured_results(flow, scene):
+def test_text_business_prompt_http_execution_and_structured_results(flow):
     config = AIModelConfigService(flow.session).create(
         {
             "service_type": "text",
@@ -148,57 +126,61 @@ def test_text_business_prompt_http_execution_and_structured_results(flow, scene)
             "base_url": "https://ark.cn-beijing.volces.com/api/v3",
         }
     )
-    writing = ProjectWritingService(flow.session)
-    p = flow.project.id
-    source = {"scene": scene, "project_id": str(p)}
-    saved = writing.save_script(p, {"content_version": "1", "script_id": None, "content": SCRIPT})
-    source["script_id"] = saved["script"]["id"]
-    source["content_version"] = saved["content_version"]
+    episode = new_episode(flow.session, flow.project, script=SCRIPT)
+    source = {
+        "scene": "script_shots",
+        "project_id": str(flow.project.id),
+        "workspace_id": str(flow.project.active_workspace_id),
+        "episode_id": str(episode.id),
+        "row_version": str(episode.row_version),
+    }
     body = {"config_id": str(config.id), "source": source, "instructions": "保留红伞"}
     request, response, _ = submit_through_http(flow, "text", body)
-    assert request["template_version"] == scene.replace("_", "-") + "-v2"
+    assert request["template_version"] == "script-shots-v2"
     messages = request["input"]["messages"]
     assert [message["role"] for message in messages] == ["system", "user"]
     assert json.loads(messages[1]["content"])["additional_requirements"] == "保留红伞"
     result = response["business_result"]
-    if scene == "script_assets":
-        assert {item["draft"]["kind"] for item in result["items"]} == set(ASSET_PROMPTS)
-        for item in result["items"]:
-            assert item["draft"]["prompt"] == ASSET_PROMPTS[item["draft"]["kind"]]
-        assert "[骨相]" in messages[0]["content"]
-        assert "[空间布局]" in messages[0]["content"]
-        assert "[结构与功能]" in messages[0]["content"]
-    elif scene == "script_shots":
-        assert result["shots"][0]["script"] == SHOT
-        assert result["shots"][0]["source_excerpt"] in SCRIPT
-        assert "冻结首帧" in messages[0]["content"]
+    assert result["shots"][0]["script"] == SHOT
+    assert result["shots"][0]["source_excerpt"] in SCRIPT
+    assert "冻结首帧" in messages[0]["content"]
 
 
 @pytest.mark.parametrize("kind", ["character", "prop", "scene"])
 def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_sheet(flow, kind):
     asset = create_asset(flow, kind)
-    asset = flow.library.patch(
-        asset.id, {"row_version": str(asset.row_version), "prompt": ASSET_PROMPTS[kind]}
-    )
     prompt = f"{ASSET_PROMPTS[kind]}\n柔和光线"
+    draft = UserCreationDraftService(flow.session).save_for_scope(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        "asset_image",
+        asset.id,
+        {"input_text": prompt, "model_config_id": flow.config.id},
+    )
     request, _, detail = submit_through_http(
         flow,
         "image",
         {
             "config_id": str(flow.config.id),
-            "input": {"prompt": prompt},
+            "input": {"prompt": ""},
             "parameters": {"count": 1, "aspect": "16:9"},
             "source": {
                 "scene": "asset_image",
                 "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
                 "asset_id": str(asset.id),
                 "row_version": str(asset.row_version),
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
             },
         },
     )
     assert request["source_snapshot"]["template_version"] == "asset-image-v2"
-    assert request["source_snapshot"]["asset"]["prompt"] == ASSET_PROMPTS[kind]
-    assert request["input"]["prompt"] == prompt
+    assert request["source_snapshot"]["asset"]["name"] == asset.name
+    assert request["source_snapshot"]["creation_draft"]["input_text"] == prompt
+    manual, separator, facts = request["input"]["prompt"].partition("\n素材资料：")
+    assert manual == prompt and separator
+    assert json.loads(facts) == {"kind": kind, "name": asset.name}
     assert request["source_snapshot"]["instructions"] == prompt
     assert len(detail["result"]["assets"]) == 1
     group = groups(flow).current("asset", asset.id)
@@ -206,23 +188,18 @@ def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_she
     assert len(group["items"]) == 1
     assert group["items"][0]["status"] == "ready"
     assert group["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == group["items"][0]["media_id"]
-    assert flow.images.list(asset.id)["total"] == 0
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == group["items"][0]["media_id"]
+    )
+    assert groups(flow).history("asset", asset.id)["total"] == 1
 
 
 @pytest.mark.parametrize("layout", ["single", "four", "five", "nine"])
 def test_shot_image_http_execution_preserves_layout_and_frozen_start(flow, layout):
-    board = ProjectStoryboardService(flow.session)
-    created = board.create(
-        flow.project.id,
-        {
-            "storyboard_version": "1",
-            "script": SHOT,
-            "image_settings": {"resolution": "2K", "aspect": "16:9", "layout": layout},
-        },
-        str(uuid4()),
-    )
-    shot = created["shot"]
+    episode = new_episode(flow.session, flow.project)
+    shot = new_shot(flow.session, flow.project, episode, script=SHOT)
+    shot = shot.model_dump(mode="json")
     prompt = f"{SHOT}\n布局：{layout}"
     request, _, detail = submit_through_http(
         flow,
@@ -233,6 +210,9 @@ def test_shot_image_http_execution_preserves_layout_and_frozen_start(flow, layou
             "parameters": {"count": 1, "aspect": "16:9", "resolution": "2K"},
             "source": {
                 "scene": "shot_image",
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+                "episode_id": str(episode.id),
                 "shot_id": shot["id"],
                 "layout": layout,
                 "context_mode": "saved",
@@ -244,5 +224,8 @@ def test_shot_image_http_execution_preserves_layout_and_frozen_start(flow, layou
     assert request["template_version"] == "shot-image-v2"
     assert request["source_snapshot"]["shot"]["script"] == SHOT
     assert request["source"]["layout"] == layout
-    assert request["input"]["prompt"] == prompt
+    manual, separator, frozen_script = request["input"]["prompt"].partition("\n镜头内容：")
+    assert manual == prompt and separator
+    assert frozen_script == SHOT
+    assert request["business_intent"]["instructions"] == prompt
     assert len(detail["result"]["assets"]) == 1

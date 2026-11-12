@@ -35,23 +35,22 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.skipif(os.getenv("RUN_GENERATION_BROKER_TESTS") != "1", reason="Broker test opt-in")
-def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_session, monkeypatch):
+def test_saved_episode_rewrite_crosses_real_text_worker_and_http(
+    mysql_engine, db_session, monkeypatch
+):
     import short_drama.tasks.generations.worker as worker
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
+    from short_drama.service.creation.writing.episodes.episode import EpisodeService
     from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode
 
     posts = []
-    outputs = ["雨夜旧信引发误会，大纲结尾揭开真相。", "😀开头\n重复句\n重复句\n结尾", "新的对白"]
+    original, replacement = "😀开头\n重复句\n重复句\n结尾", "新的对白"
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             posts.append(body)
-            result = {
-                "choices": [
-                    {"message": {"content": outputs[len(posts) - 1]}, "finish_reason": "stop"}
-                ]
-            }
+            result = {"choices": [{"message": {"content": replacement}, "finish_reason": "stop"}]}
             data = json.dumps(result, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -89,11 +88,17 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
         session.add(model)
         model_id = model.id
     project = ProjectService(db_session).create_project({"name": "Writing worker test"})
-    writing = ProjectWritingService(db_session)
+    writing = EpisodeService(db_session)
+    episode = new_episode(db_session, project, script=original)
 
     def run(source, **extra):
-        state = writing.get(project.id)
-        source.update(project_id=str(project.id), content_version=state["content_version"])
+        state = writing.get(project.id, project.active_workspace_id, episode.id)
+        source.update(
+            project_id=str(project.id),
+            workspace_id=str(project.active_workspace_id),
+            episode_id=str(episode.id),
+            row_version=str(state.row_version),
+        )
         with factory() as session:
             receipt, _ = AIGenerationService(session, settings).create(
                 "text",
@@ -111,7 +116,7 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
                 task = session.get(AsyncTask, int(receipt["generation_id"]))
                 if task.status in {"succeeded", "failed", "cancelled"}:
                     assert task.status == "succeeded", task.error
-                    return writing.get(project.id)
+                    return writing.get(project.id, project.active_workspace_id, episode.id)
             time.sleep(0.1)
         pytest.fail("Text worker did not complete the writing business save")
 
@@ -125,30 +130,20 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
             loglevel="CRITICAL",
             shutdown_timeout=20,
         ):
-            state = run({"scene": "story_outline", "input_kind": "idea", "idea": "雨夜旧信"})
-            assert state["outline"]["content"] == outputs[0]
-            state = run({"scene": "script_generate", "input_kind": "outline"})
-            assert state["editing_script"]["content"] == outputs[1]
-            script_id = state["editing_script"]["id"]
-            start = outputs[1].rindex("重复句")
+            start = original.rindex("重复句")
             state = run(
                 {
                     "scene": "script_rewrite",
-                    "script_id": script_id,
                     "start": start,
                     "end": start + 3,
                     "selected_text": "重复句",
                 },
                 instructions="只改这一句",
             )
-            assert (
-                state["editing_script"]["content"]
-                == outputs[1][:start] + outputs[2] + outputs[1][start + 3 :]
-            )
-            assert state["confirmed_script_id"] == script_id
-            assert state["active_writing_tasks"] == []
-            assert len(posts) == 3
-            assert "雨夜旧信" in posts[0]["messages"][1]["content"]
+            assert state.script == original[:start] + replacement + original[start + 3 :]
+            assert state.id == episode.id and state.row_version == 2
+            assert len(posts) == 1
+            assert "重复句" in posts[0]["messages"][1]["content"]
     finally:
         try:
             with app.connection_for_write() as connection:

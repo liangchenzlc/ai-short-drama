@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from short_drama.core.exceptions import BusinessError, WorkflowError
-from short_drama.service.creation.assets.images.image import inspect_image_upload
+from short_drama.core.exceptions import BusinessError
+from short_drama.service.media.files.image_upload import inspect_image_upload
 
 
 def image_bytes(format_name="PNG", size=(2, 3)):
@@ -46,14 +46,14 @@ def test_upload_validation_rejects_more_than_forty_million_pixels(monkeypatch):
             return None
 
     monkeypatch.setattr(
-        "short_drama.service.creation.assets.images.image.Image.open", lambda _: FakeImage()
+        "short_drama.service.media.files.image_upload.Image.open", lambda _: FakeImage()
     )
     with pytest.raises(BusinessError, match="40 million"):
         inspect_image_upload(BytesIO(b"valid-enough-for-the-fake"), "image/png")
 
 
 def test_compensation_deletes_only_the_new_uploaded_version_on_database_failure(monkeypatch):
-    from short_drama.service.creation.assets.images.image import AssetImageService
+    from short_drama.service.generations.references.task_references import TaskReferenceService
 
     data = image_bytes()
     stored = SimpleNamespace(
@@ -65,15 +65,14 @@ def test_compensation_deletes_only_the_new_uploaded_version_on_database_failure(
     storage = SimpleNamespace(upload=lambda *_args, **_kwargs: stored)
     deleted = []
     storage.delete = lambda locator, *, version_id=None: deleted.append((locator, version_id))
-    service = AssetImageService(SimpleNamespace(), SimpleNamespace(), storage)
-    monkeypatch.setattr(service, "_ensure_asset_exists", lambda _asset_id: None)
+    service = TaskReferenceService(SimpleNamespace(), SimpleNamespace(), storage)
     monkeypatch.setattr(service, "_storage_locator_exists", lambda _locator: False)
     monkeypatch.setattr(
         service, "_persist_upload", lambda *_args: (_ for _ in ()).throw(RuntimeError())
     )
 
     with pytest.raises(RuntimeError):
-        service.upload(1, BytesIO(data), len(data), "image.png", "image/png")
+        service.upload(BytesIO(data), len(data), "image.png", "image/png")
     assert deleted == [("minio://images/new.png", "v1")]
 
 
@@ -82,7 +81,7 @@ def test_compensation_deletes_only_the_new_uploaded_version_on_database_failure(
     [lambda _locator: True, lambda _locator: (_ for _ in ()).throw(RuntimeError())],
 )
 def test_uncertain_database_outcome_retains_uploaded_object(monkeypatch, lookup):
-    from short_drama.service.creation.assets.images.image import AssetImageService
+    from short_drama.service.generations.references.task_references import TaskReferenceService
 
     data = image_bytes()
     stored = SimpleNamespace(
@@ -96,88 +95,12 @@ def test_uncertain_database_outcome_retains_uploaded_object(monkeypatch, lookup)
         upload=lambda *_args, **_kwargs: stored,
         delete=lambda locator, *, version_id=None: deleted.append((locator, version_id)),
     )
-    service = AssetImageService(SimpleNamespace(), SimpleNamespace(), storage)
-    monkeypatch.setattr(service, "_ensure_asset_exists", lambda _asset_id: None)
+    service = TaskReferenceService(SimpleNamespace(), SimpleNamespace(), storage)
     monkeypatch.setattr(
         service, "_persist_upload", lambda *_args: (_ for _ in ()).throw(RuntimeError())
     )
     monkeypatch.setattr(service, "_storage_locator_exists", lookup)
 
     with pytest.raises(RuntimeError):
-        service.upload(1, BytesIO(data), len(data), "image.png", "image/png")
+        service.upload(BytesIO(data), len(data), "image.png", "image/png")
     assert deleted == []
-
-
-def test_legacy_candidate_upload_deduplicates_without_changing_current_image():
-    from short_drama.service.creation.assets.images.image import AssetImageService
-    from short_drama.service.creation.assets.management.library import AssetLibraryService
-    from short_drama.service.projects.management.project import ProjectService
-    from tests.support.generation_fixtures import generation_session
-
-    class Storage:
-        def __init__(self):
-            self.count = 0
-            self.deleted = []
-
-        def upload(self, _stream, *, length, content_type):
-            self.count += 1
-            return SimpleNamespace(
-                storage_locator=f"minio://image/{self.count}.png",
-                size=length,
-                content_type=content_type,
-                version_id=f"v{self.count}",
-            )
-
-        def delete(self, locator, *, version_id=None):
-            self.deleted.append((locator, version_id))
-
-        def download_url(self, locator):
-            return f"https://signed.test/{locator.rsplit('/', 1)[-1]}"
-
-    with generation_session() as session:
-        project = ProjectService(session).create_project({"name": "P"})
-        item, _ = AssetLibraryService(session).create(
-            project.id,
-            project.active_workspace_id,
-            {"kind": "prop", "name": "umbrella"},
-            idempotency_key="upload-1",
-        )
-        storage = Storage()
-        service = AssetImageService(session, SimpleNamespace(), storage)
-        data = image_bytes()
-        first, created = service.upload(item.id, BytesIO(data), len(data), "one.png", "image/png")
-        assert created is True
-        assert (
-            AssetLibraryService(session)
-            .get(project.id, project.active_workspace_id, item.id)
-            .row_version
-            == 1
-        )
-        sibling, _ = AssetLibraryService(session).create(
-            project.id,
-            project.active_workspace_id,
-            {"kind": "scene", "name": "street"},
-            idempotency_key="upload-2",
-        )
-        shared, created = service.add_candidate(sibling.id, first.media_id)
-        assert created is True
-        assert shared.media_id == first.media_id
-        other_project = ProjectService(session).create_project({"name": "Q"})
-        foreign, _ = AssetLibraryService(session).create(
-            other_project.id,
-            other_project.active_workspace_id,
-            {"kind": "scene", "name": "other"},
-            idempotency_key="upload-3",
-        )
-        with pytest.raises(WorkflowError) as error:
-            service.add_candidate(foreign.id, first.media_id)
-        assert error.value.code == "media_not_shareable"
-        replay, created = service.upload(item.id, BytesIO(data), len(data), "two.png", "image/png")
-        assert created is False
-        assert replay.id == first.id
-        assert storage.deleted == [("minio://image/2.png", "v2")]
-
-        unchanged = AssetLibraryService(session).get(
-            project.id, project.active_workspace_id, item.id
-        )
-        assert unchanged.row_version == 1 and unchanged.media_id is None

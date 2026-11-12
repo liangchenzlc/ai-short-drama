@@ -119,6 +119,8 @@ class TaskSubjectSelection(InputModel):
 
 class TaskSubjectLocation(ReadModel):
     project_id: Identifier
+    workspace_id: Identifier | None = None
+    assembly_id: Identifier | None = None
     kind: Literal["asset", "shot", "node", "sound_line"]
     id: str
     canvas_id: str | None = None

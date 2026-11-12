@@ -1,46 +1,14 @@
-"""Confirmed-media operations share the parent shot lock with the recycle bin."""
+"""Current image projection operations share the parent Shot lock."""
 
 from sqlalchemy import select
 
 from short_drama.core.exceptions import BusinessError, Conflict
-from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.storyboard.management.storyboard import (
     advance_shot_version,
 )
-from short_drama.domain import AIModelConfig, MediaFile, MediaRecycleBin, ShotScript
+from short_drama.domain import AIModelConfig, MediaFile, ShotScript
 from short_drama.service.base import BaseService, utcnow
-from short_drama.service.creation.writing.script.publication import publish
-
-
-def recycle_snapshot(session, entity, reason):
-    """Preserve the original parameters; recycle records are immutable."""
-    values = {
-        name: getattr(entity, name)
-        for name in ("shot_id", "media_id", "model_id", "prompt", "resolution")
-    }
-    values.update(
-        layout=getattr(entity, "layout", None),
-        aspect=getattr(entity, "aspect", None),
-        duration=getattr(entity, "duration", None),
-        reason=reason,
-    )
-    existing = session.scalar(
-        select(MediaRecycleBin)
-        .where(
-            MediaRecycleBin.shot_id == entity.shot_id,
-            MediaRecycleBin.media_id == entity.media_id,
-        )
-        .with_for_update()
-    )
-    if existing is not None:
-        raise Conflict("Media is already in the recycle bin")
-    return BaseDAO(session, MediaRecycleBin).create(
-        {
-            **values,
-            "created_at": utcnow(),
-            "created_by": None,
-        }
-    )
+from short_drama.service.media.files.publication import publish
 
 
 class ShotMediaService(BaseService):
@@ -113,11 +81,10 @@ class ShotMediaService(BaseService):
             return self._read(self._write_confirmed(values, shot, existing=entity))
 
     def delete(self, identifier):
-        """Discard the confirmed slot, preserving its media and original parameters."""
+        """Clear the current projection; image groups retain the media history."""
         with self._transaction():
             entity = self._get_locked(identifier)
             shot = self._require(ShotScript, entity.shot_id)
-            recycle_snapshot(self.session, entity, "discarded")
             self.dao.delete(entity)
             shot.updated_at, shot.updated_by = utcnow(), None
             advance_shot_version(shot)

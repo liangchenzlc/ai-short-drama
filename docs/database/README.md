@@ -1,14 +1,8 @@
-> **2026-11-11 分镜集号与时长：** [分镜按集隔离与统一时长](migrations/2026-11-11-storyboard-episodes/README.md)已在当前开发库执行无损 DDL；9 条镜头保留并归第 1 集，时长 CHECK 扩为 1000–3600000 毫秒。只引入镜头集号，不新增剧集管理表或时长字段。
-
-> **2026-11-04 当前入口：** [配置、账号记忆与 MCP 迁移](migrations/2026-11-03-settings-module/README.md)已在随机隔离 MySQL 预演，并在当前开发库备份后执行。统一助手偏好版本、账号级记忆、令牌幂等和图片工作流退役，不增加表，完整结构为121表。下方历史迁移状态不代表当前库；新库只执行最新完整 SQL。
-
 # 数据库设计
 
-2026-10-30：[助手运行底座迁移](migrations/2026-10-29-assistant-runtime/README.md)按001→005升级为122表。003设置与004持久等待保持121表；005新增 `mcp_access_tokens` 及审计 nullable source／token_id，历史审计保留NULL。`agent_preferences` 的实时媒体政策使用 `policy_version`，助手完整设置使用独立 `settings_version`；默认调用240、输出2000000、子助手并发3、媒体数量空对象。004增加 `agent_operations.wait_state`，扩展 waiting_input 状态、活跃会话生成列和消息 tool_answer CHECK，不新增问题表。完整链已在119表基线的隔离测试库预演，Agent／MCP／identity结构就绪，9条原业务与审计记录保留，未修改应用库。
+目标完整建库 SQL 为 **122 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。工作台重构及唯一[离线迁移](migrations/2026-11-11-workbench-domain/README.md)已在随机隔离 MySQL 验证；实际应用库仍为 121 表旧结构，尚未执行 Task22 切换。下方日期记录是历史阶段事实，不能作为目标库已经升级的证明。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
 
-006已追加离线切换：审计归档后删除退役要求表、ToolCall审核列及Operation监督列，当前完整结构为 **121 张表**；引擎 `assistant-runtime.1` 的新Run不恢复旧checkpoint。先停入口与Agent Worker、备份，再运行 `agent_runtime_migration.py --precheck/--apply`；有效租约、队列消费者、未知结构或未关闭Agent开关均拒绝执行。专用随机测试库已从冻结119表完整演练001→006，应用库未执行，详见上方迁移说明。
-
-完整建库 SQL 现为 **126 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。它包含创作工作台骨架，仅供隔离测试库；实际开发库仍为 121 表旧结构，未执行切换。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
+迁移默认只预览精确删除清单与保留指纹；verify 要求目标库名及同一预览，apply 另需真实外部 mysqldump SQL 备份。只清理获准的普通创作测试图，为保留的普通 Project 建一个空当前 Workspace，不把旧文本猜分集。Project 身份、账号与配置、个人资源、画布、原始任务／调用／批次和共享文件保留，MinIO 对象不批量删除。未知依赖拒绝执行；失败恢复依赖备份和阶段记录，MySQL DDL 不支持整次迁移事务回滚。
 
 制作输入统一存放 `user_creation_drafts`：`workspace_id` 非空，Workspace/Project 复合外键保证归属，唯一键为 `(user_id, workspace_id, object_id, purpose)`。资产移除 `prompt/model_id/reference_media_ids`，镜头移除 `reference_media_ids/image_settings/video_prompt/video_settings`；已有任务原始请求和不可变制作快照的历史输入保持原样。当前工作台可写、归档本人只读、丢弃不可读；此次只更新 ORM、规范 SQL 与随机隔离 MySQL 验证，应用库 DDL 等待最终离线切换。
 
@@ -16,7 +10,15 @@
 
 声音与隐藏成片以 Workspace 归属：`project_sound_modes`、`project_voice_defaults` 的主键为 `workspace_id`，通过 `(workspace_id,project_id)` 外键约束同一 Project；`project_assemblies.workspace_id` 唯一。`project_assembly_clips` 同时使用 `(assembly_id,workspace_id)` 与 `(shot_id,workspace_id)` 真实复合外键，独立上传片段允许 `shot_id=NULL`，共享媒体仍按 Project 校验。`project_sounds`、`sound_media_references`、`project_render_jobs` 沿 Assembly，`character_voices` 沿 Asset，`shot_dialogues` 沿 Shot 解析归属，不重复添加 Workspace 列。初始及后续工作台沿原声音功能开关建立模式，不复制旧配置；任务冻结原 Project／Workspace／Assembly。以上已更新完整 SQL，并仅在随机隔离 MySQL 验证，实际业务库仍待最终离线切换。
 
-2026-10-28 已在当前配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
+## 历史结构记录
+
+2026-11-11：[分镜按集隔离与统一时长](migrations/2026-11-11-storyboard-episodes/README.md)曾在开发库执行无损 DDL，9 条镜头保留并归第 1 集，时长 CHECK 扩为 1000–3600000 毫秒；该阶段使用的 episode_number 已由目标结构的稳定 Episode 外键替代。
+
+2026-11-04：[配置、账号记忆与 MCP 迁移](migrations/2026-11-03-settings-module/README.md)曾在隔离 MySQL 预演并在开发库备份后执行，阶段结构为 121 表。
+
+2026-10-30：[助手运行底座迁移](migrations/2026-10-29-assistant-runtime/README.md)按001→005达到122表，006离线切换后为121表；审计归档后删除退役要求表及监督字段，原消息与成果保留，`assistant-runtime.1` 不恢复旧 checkpoint。各阶段执行边界以原迁移记录为准，本轮不叠加这些旧脚本。
+
+2026-10-28 已在当时配置库执行[退役写作清理](migrations/2026-10-28-source-restructure/README.md)：清空获准测试业务数据，删除 project_novels、project_story_outlines、novel_script_records 三张退役表；保留账号、模型配置、助手偏好、个人 Skill 与有效画布偏好，核对保留数据指纹。不删除 MinIO 对象。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)，其中旧分集、成员与多层素材表不能作为当前结构依据。
 
 同日已在当前库执行[剧本纯文本结构迁移](migrations/2026-10-28-plain-script/README.md)：移除当前剧本及历史快照中旧 Quill 格式列，正文和版本仍是权威数据。
 
@@ -31,23 +33,23 @@
 | ai_config | 2 | `ai_model_configs`、`user_model_preferences` |
 | assistant | 27 | `business_tool_invocations`、`agent_artifacts`、`agent_attachments`、`agent_batch_undos`、`agent_conversation_summaries`、`agent_conversations`、`agent_discussion_revisions`、`agent_events`、`agent_execution_scopes`、`agent_graph_checkpoints`、`agent_graph_writes`、`agent_media_requests`、`agent_memory_forget_rules`、`agent_memory_items`、`agent_memory_jobs`、`agent_memory_revisions`、`agent_memory_sources`、`agent_messages`、`agent_operations`、`agent_preferences`、`agent_runs`、`agent_skills`、`agent_task_controls`、`agent_task_inputs`、`agent_tasks`、`agent_tool_calls`、`agent_turns` |
 | canvas | 49 | `canvas_binary_references`、`canvas_binary_resources`、`canvas_channel_models`、`canvas_creation_attempts`、`canvas_creation_resources`、`canvas_director_scenes`、`canvas_drawing_media_references`、`canvas_drawing_versions`、`canvas_drawings`、`canvas_edges`、`canvas_generation_media_deletions`、`canvas_library_asset_references`、`canvas_library_assets`、`canvas_library_folder_items`、`canvas_library_folders`、`canvas_local_jobs`、`canvas_media_references`、`canvas_model_catalogs`、`canvas_node_user_states`、`canvas_nodes`、`canvas_project_folder_items`、`canvas_project_folders`、`canvas_render_jobs`、`canvas_render_media_references`、`canvas_resource_chunks`、`canvas_resource_copy_sources`、`canvas_resource_deletions`、`canvas_resource_uploads`、`canvas_results`、`canvas_revision_drawing_references`、`canvas_revision_media_references`、`canvas_revision_user_states`、`canvas_revisions`、`canvas_style_media_references`、`canvas_style_preferences`、`canvas_style_profiles`、`canvas_task_bindings`、`canvas_task_media_references`、`canvas_task_text_deltas`、`canvas_timelines`、`canvas_tool_runs`、`canvas_tool_submissions`、`canvas_user_binary_references`、`canvas_user_media_references`、`canvas_user_states`、`canvas_workspace_user_states`、`canvas_write_receipts`、`project_canvas_settings`、`project_canvases` |
-| creation | 27 | `asset_image_candidates`、`asset_version_media_references`、`asset_versions`、`assets`、`character_voices`、`episode_script_revisions`、`episodes`、`project_assemblies`、`project_assembly_clips`、`project_render_jobs`、`project_script_revisions`、`project_scripts`、`project_sound_modes`、`project_sounds`、`project_voice_defaults`、`project_workspaces`、`script_shot_records`、`shot_assets`、`shot_dialogues`、`shot_images`、`shot_scripts`、`shot_videos`、`sound_media_references`、`story_documents`、`subjects`、`user_creation_drafts`、`workspace_settings` |
+| creation | 24 | `asset_version_media_references`、`asset_versions`、`assets`、`character_voices`、`episode_script_revisions`、`episodes`、`project_assemblies`、`project_assembly_clips`、`project_render_jobs`、`project_sound_modes`、`project_sounds`、`project_voice_defaults`、`project_workspaces`、`script_shot_records`、`shot_assets`、`shot_dialogues`、`shot_images`、`shot_scripts`、`shot_videos`、`sound_media_references`、`story_documents`、`subjects`、`user_creation_drafts`、`workspace_settings` |
 | generations | 4 | `ai_generation_records`、`async_tasks`、`generation_batch_items`、`generation_batches` |
 | identity | 7 | `audit_events`、`auth_rate_limits`、`email_challenges`、`email_outbox`、`mcp_access_tokens`、`user_sessions`、`users` |
-| media | 7 | `image_group_items`、`image_groups`、`image_operations`、`media_assets`、`media_files`、`media_recycle_bin`、`resource_imports` |
+| media | 6 | `image_group_items`、`image_groups`、`image_operations`、`media_assets`、`media_files`、`resource_imports` |
 | projects | 1 | `projects` |
 | skills | 2 | `agent_skill_settings`、`agent_skill_versions` |
 
 ## 归属、版本与事务
 
 - projects由所有者独占，当前创作归属由active_workspace_id确定。shot_scripts持稳定workspace_id、episode_id，分别以复合外键约束Workspace/Project和Episode/Workspace；不持久化episode_number。shot_assets同时通过Shot/Workspace、Asset/Workspace两条复合外键防止跨工作台关联，并保留Shot/Project外键。
-- workspaces.episodes_version保护实际分集集合，episodes.shots_version保护本集镜头增删和排序；资料、关联及媒体使用镜头自身row_version，排序与补位不推进其余镜头行版本。ID及版本对外均为十进制字符串。旧项目级写作／镜头令牌仍随旧消费者阶段性保留，不能用于新分集接口或映射为分集令牌。
+- workspaces.episodes_version保护实际分集集合，episodes.shots_version保护本集镜头增删和排序；资料、关联及媒体使用镜头自身row_version，排序与补位不推进其余镜头行版本。ID及版本对外均为十进制字符串。旧项目级正文指针、写作／镜头令牌及 episode_number 已从目标模型移除，不映射为分集令牌。
 - 镜头活动顺序唯一键为(episode_id,active_position)，查询索引为(episode_id,deleted_at,position,id)。删除镜头／分集紧缩所属集合并解除镜头资产关联；删除资产一次查询同工作台受影响关联和镜头，经实体守卫统一flush，每个镜头行版本推进一次。媒体、文件及历史保留，普通查询和封面／预览排除已删镜头和分集。新增归属仅在随机MySQL库验证；实际升级DDL由工作台迁移任务统一交付。
 - 普通项目创建时，同事务建立首个 project_workspaces、workspace_settings 与 story_documents，并回填 projects.active_workspace_id；画布项目不建立这些记录。当前指针的复合外键保证工作台属于本项目。设置与故事文档各有独立 row_version；旧 project_story_settings 及其项目级 API 已退役。
 - Workspace 切换沿用 Project 锁并在一次事务核验项目、当前指针和设置令牌；按 archive_current 归档或丢弃原记录，新建身份仅复制保存的设置与原文（显式 NULL 保留），不建分集。sequence 包含丢弃记录，恢复不改序号或实体编辑版本；恢复始终归档被替换当前。只有 active_workspace_id 决定当前，非当前记录恰为归档或丢弃；状态 CHECK 拒绝两时间同时非空。creation_key/hash 保留幂等身份及 archive_current 摘要，重放不再次切换、不复活丢弃记录。列表按创建序号降序，仅当前页批量聚合在用分集、主体、资产、镜头计数。全部仍仅在随机隔离 MySQL 验证，实际应用库保持 legacy，最终同版迁移另行执行。
 - subjects 通过 workspace_id 继承项目访问权与当前工作台写入守卫，资料按主体独立 row_version 保存。name_key 使用 utf8mb4_0900_bin，并按 `(workspace_id,kind,name_key)` 唯一；主体归档仍占名，可编辑及恢复。summary 为 TEXT（入口最多 65,535 UTF-8 字节），description 为 MEDIUMTEXT（入口最多 1 MiB UTF-8），profile 只保存类型专属字段。完整 SQL 为目标结构，仅在随机隔离 MySQL 验证；当前应用库保持旧结构，工作台迁移最终同版切换。
-- 私有 Agent 候选同时校验作者及项目访问权，只有明确采用才改变业务内容。脚本保存、选择及确认不能绕过采用回执。
-- project_script_revisions 保存破坏性正文变更的前后内容与版本；恢复产生新版本及恢复前快照，不回退并发令牌，普通按键编辑不逐次记录。
+- 私有 Agent 候选同时校验作者及原项目／工作台访问权。旧普通创作建议只保留冻结历史读取，采用入口及新创作工具延期；画布与已接通媒体采用沿原真实身份执行。
+- episode_script_revisions 保存分集破坏性正文变更的前后内容与版本，与稳定 Episode 同属 Workspace；普通按键编辑不逐次记录。ProjectScript 及其修订表已退役。
 - async_tasks 的幂等请求、生成来源快照、原始输出和业务归档共同支撑恢复；恢复保存复用已收到输出，不重复请求供应商。DAO 不提交事务，组合 Service 共享 Session。
 - 普通创作生成冻结 project_id/workspace_id/episode_id 和 source_row_version；HTTP source 的 row_version 仍表示目标实体并发令牌。私人草稿后改不重算旧请求。script_shot_records 删除旧 project_scripts FK，改为非空 workspace_id、episode_id、source_row_version，分别用 Episode/Workspace 与 Shot/Workspace 复合外键约束归属；批次/镜头唯一键及可空模型引用保留。来源记录只由普通生成采用的锁内入口写入，无通用 CRUD 创建入口。完整 SQL 仅在随机隔离库验证，应用库不执行本次 DDL；离线迁移由工作台最终迁移统一承接。
 - 媒体保存稳定 MinIO 定位与元数据，签名 URL 不作持久身份。声音与成片上传失败时，独立核对数据库是否已引用，再按准确对象版本补偿清理。
@@ -62,16 +64,15 @@
 ```powershell
 uv run python scripts/export_schema.py
 uv run python scripts/export_schema.py --check
-uv run python scripts/check_db_schema.py
 ```
 
-export_schema 仅生成／比较规范 SQL，不执行 DDL；check_db_schema 当前检查表和列存在，不替代完整类型、默认值、索引及约束核对。实际改表须提供增量迁移并执行，再重新导出。增量清单见[迁移索引](migrations/README.md)。
+export_schema 仅生成／比较规范 SQL，不执行 DDL。`check_db_schema.py` 仅在明确配置的目标库升级后检查表和列存在，不替代完整类型、默认值、索引及约束核对。不要把尚未升级的应用库用于本轮目标结构验收。迁移清单见[迁移索引](migrations/README.md)。
 
 ## 初始化与升级
 
 新库使用 MySQL 8.0.21+、utf8mb4、UTC 及严格 SQL 模式，只在明确选定的空库执行完整 SQL。完整脚本不创建数据库、不选择业务库、不导入数据；循环引用的命名外键在相关表创建后补建。
 
-已有数据库不可用完整脚本覆盖，应用不会自动迁移。按实际结构和迁移记录补齐缺项。获准清空测试数据的本轮清理工具默认只预览，执行模式会验证表清单和保留配置指纹；不能把该工具用于未获授权的数据集。MySQL DDL 隐式提交，数据事务和退役表删除不能描述为可整体回滚。
+已有数据库不可用完整脚本覆盖，应用不会自动迁移。本轮只使用[工作台离线迁移](migrations/2026-11-11-workbench-domain/README.md)，严格核对冻结旧结构、精确清单、保留指纹和备份；不叠加退休的正文、声音、原生声线或时间轴独立脚本。该删除范围只适用于已获准清理的普通创作测试数据，其他数据集必须先明确授权与结构。实际应用库升级仍待完整验收后的 Task22。
 
 ## 验证
 

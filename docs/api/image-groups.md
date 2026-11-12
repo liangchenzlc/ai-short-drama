@@ -23,6 +23,7 @@
 
 上传返回 `kind=upload/status=completed/task_id=null`，全部图位为 ready，初始不是当前组，也没有主图选择。
 它不创建任务、生成记录或旧素材候选。手工媒体资产的 `record_id/generation_id/source` 为 null。
+旧素材图片候选表及其读取、关联、单图上传接口已退役；当前与历史图片统一由组和图位保存。
 镜头当前图片的 `layout/resolution/prompt` 可空，没有 state；不伪填请求参数。
 选用后统一维护当前组与素材／镜头的媒体投影。路径目标、组、图位不匹配返回 404，三个版本冲突返回 409。
 归档工作台只读，内容写入返回 409 workspace_archived；丢弃工作台及删除目标的组、历史和内容读取返回 404。

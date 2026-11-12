@@ -25,7 +25,7 @@ from short_drama.service.creation.assembly.rendering.renderer import (
 )
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.utils.json_digest import digest
 from tests.support.generation_fixtures import generation_session
 from tests.support.workbench_fixtures import new_shot

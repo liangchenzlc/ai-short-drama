@@ -599,13 +599,8 @@ function CreationPageBody({
               >
                 <AssetsStage
                   refreshToken={assistantRevision}
-                  value={workflow}
                   readOnly={readOnly}
                   projectId={session.projectId}
-                  onChange={update}
-                  onApply={update}
-                  writingSession={writing.session}
-                  onConfirmScript={() => goToStep('source')}
                   registerBarrier={(barrier) => {
                     extractionBarrier.current = barrier;
                   }}

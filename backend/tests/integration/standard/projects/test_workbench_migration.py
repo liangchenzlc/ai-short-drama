@@ -634,33 +634,13 @@ def test_cli_defaults_to_preview_and_keeps_stdout_to_a_safe_summary(legacy_engin
         "preserved",
         "historical_sources",
         "blockers",
+        "target_schema_digest",
+        "migration_digest",
+        "preserved_fingerprints",
     }
     assert preview["project_ids"] == [100]
     assert "must-not-reach-stdout" not in result.stdout + result.stderr + path.read_text()
     assert "primary_keys" not in result.stdout
-
-
-def test_apply_always_refuses_even_a_matching_manifest_and_backup(legacy_engine, tmp_path):
-    manifest = tmp_path / "manifest.json"
-    backup = tmp_path / "backup.sql"
-    backup.write_text("-- isolated fixture only", encoding="utf-8")
-    with legacy_engine.connect() as connection:
-        before = preserved_fingerprint(connection)
-        preview = inspect_legacy(connection)
-        manifest.write_text(json.dumps(preview), encoding="utf-8")
-        result = cli(
-            legacy_engine,
-            "--apply",
-            "--expected-database",
-            preview["database"],
-            "--manifest",
-            manifest,
-            "--backup-file",
-            backup,
-        )
-        assert result.returncode != 0
-        assert "apply_not_implemented" in result.stdout
-        assert preserved_fingerprint(connection) == before
 
 
 def test_apply_rejects_missing_preconditions_without_connecting(tmp_path):
@@ -708,3 +688,240 @@ def test_apply_rejects_wrong_database_stale_manifest_or_missing_backup(
     )
     assert result.returncode != 0
     assert code in result.stdout
+
+
+def test_verify_needs_manifest_and_database_but_no_backup(legacy_engine, tmp_path):
+    manifest = tmp_path / "verify-preview.json"
+    previewed = cli(legacy_engine, "--preview", "--output", manifest)
+    assert previewed.returncode == 0, previewed.stdout
+    with legacy_engine.connect() as connection:
+        database = connection.scalar(text("SELECT DATABASE()"))
+    verified = cli(
+        legacy_engine, "--verify", "--expected-database", database, "--manifest", manifest
+    )
+    assert verified.returncode == 0, verified.stdout
+    result = json.loads(verified.stdout)
+    assert result["standard_project_ids"] == [100]
+    assert result["preserved_fingerprints"]["media_files"]
+    assert result["legacy_retryable_sources"] == 0
+
+
+@pytest.fixture
+def upgrade_engine():
+    with closing(isolated_mysql_database(schema_path=SCHEMA)) as databases:
+        engine = next(databases)
+        with engine.begin() as connection:
+            seed_legacy(connection)
+        yield engine
+
+
+def mysql_dump(engine, path):
+    """Use the real deployment mysqldump; never connect a default application target."""
+    import re
+
+    assert re.fullmatch(r"short_drama_[a-f0-9]{32}_test", engine.url.database)
+    container = subprocess.run(
+        ["docker", "compose", "ps", "-q", "mysql"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert container
+    env = os.environ.copy()
+    env["MYSQL_PWD"] = engine.url.password
+    result = subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-e",
+            "MYSQL_PWD",
+            container,
+            "mysqldump",
+            "-u",
+            engine.url.username,
+            "--single-transaction",
+            "--hex-blob",
+            "--no-tablespaces",
+            "--set-gtid-purged=OFF",
+            "--skip-add-locks",
+            engine.url.database,
+        ],
+        env=env,
+        capture_output=True,
+        check=True,
+    )
+    path.write_bytes(result.stdout)
+    return container
+
+
+def restore_dump(engine, path, container):
+    import re
+
+    assert re.fullmatch(r"short_drama_[a-f0-9]{32}_test", engine.url.database)
+    env = os.environ.copy()
+    env["MYSQL_PWD"] = engine.url.password
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-i",
+            "-e",
+            "MYSQL_PWD",
+            container,
+            "mysql",
+            "-u",
+            engine.url.username,
+            "--binary-mode",
+            engine.url.database,
+        ],
+        input=path.read_bytes(),
+        env=env,
+        capture_output=True,
+        check=True,
+    )
+
+
+def target_contract_snapshot(connection):
+    inspector = inspect(connection)
+    result = {}
+    for name in sorted(inspector.get_table_names()):
+        result[name] = {
+            "columns": [
+                (c["name"], str(c["type"]), c["nullable"], c["default"], c.get("computed"))
+                for c in sorted(inspector.get_columns(name), key=lambda c: c["name"])
+            ],
+            "pk": inspector.get_pk_constraint(name),
+            "indexes": sorted(inspector.get_indexes(name), key=lambda x: x["name"]),
+            "foreign_keys": sorted(inspector.get_foreign_keys(name), key=lambda x: x["name"]),
+            "checks": sorted(inspector.get_check_constraints(name), key=lambda x: x["name"]),
+        }
+        # Inspector omits enforcement; a disabled CHECK is not the same target contract.
+        result[name]["enforced"] = list(
+            connection.execute(
+                text(
+                    "SELECT constraint_name,enforced FROM information_schema.table_constraints "
+                    "WHERE table_schema=DATABASE() AND table_name=:table "
+                    "AND constraint_type='CHECK' "
+                    "ORDER BY constraint_name"
+                ),
+                {"table": name},
+            ).tuples()
+        )
+        for foreign in result[name]["foreign_keys"]:
+            foreign.pop("referred_schema", None)
+    return result
+
+
+def test_apply_preserves_history_and_matches_fresh_target_with_real_dump(upgrade_engine, tmp_path):
+    manifest, backup = tmp_path / "preview.json", tmp_path / "backup.sql"
+    assert cli(upgrade_engine, "--preview", "--output", manifest).returncode == 0
+    preview = json.loads(manifest.read_text(encoding="utf-8"))
+    mysql_dump(upgrade_engine, backup)
+    args = ("--expected-database", preview["database"], "--manifest", manifest)
+    before_result = cli(upgrade_engine, "--verify", *args)
+    assert before_result.returncode == 0, before_result.stdout
+    before = json.loads(before_result.stdout)
+    applied = cli(upgrade_engine, "--apply", *args, "--backup-file", backup)
+    assert applied.returncode == 0, applied.stdout
+    result = json.loads(applied.stdout)
+    stages = json.loads(Path(result["stage_file"]).read_text(encoding="utf-8"))
+    assert stages["phase"] == "complete"
+    assert stages["backup_sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
+    after_result = cli(upgrade_engine, "--verify", *args)
+    assert after_result.returncode == 0, after_result.stdout
+    after = json.loads(after_result.stdout)
+    assert after["preserved_fingerprints"] == before["preserved_fingerprints"]
+    assert after["standard_project_ids"] == before["standard_project_ids"]
+    assert after["active_workspace_invariant_violations"] == 0
+    assert after["legacy_retryable_sources"] == 0
+    with closing(isolated_mysql_database()) as databases:
+        fresh = next(databases)
+        with fresh.connect() as fresh_connection, upgrade_engine.connect() as migrated:
+            assert target_contract_snapshot(migrated) == target_contract_snapshot(fresh_connection)
+            assert migrated.scalar(text("SELECT COUNT(*) FROM episodes")) == 0
+            assert migrated.scalar(text("SELECT COUNT(*) FROM project_workspaces")) == 1
+            assert (
+                migrated.scalar(text("SELECT source_id FROM generation_batch_items WHERE id=801"))
+                == 120
+            )
+            assert (
+                migrated.scalar(text("SELECT name FROM generation_batch_items WHERE id=801"))
+                == "frozen asset"
+            )
+
+
+def test_mysql_dump_restores_all_original_rows_and_schema(upgrade_engine, tmp_path):
+    from scripts.workbench_migration import fingerprint, read_snapshot
+
+    backup = tmp_path / "restorable.sql"
+    container = mysql_dump(upgrade_engine, backup)
+    with upgrade_engine.connect() as connection:
+        snapshot = read_snapshot(connection)
+        expected_rows = fingerprint(snapshot.rows)
+        expected_contract = target_contract_snapshot(connection)
+    with closing(isolated_mysql_database(schema_path=SCHEMA)) as databases:
+        restored = next(databases)
+        restore_dump(restored, backup, container)
+        with restored.connect() as connection:
+            assert fingerprint(read_snapshot(connection).rows) == expected_rows
+            assert target_contract_snapshot(connection) == expected_contract
+
+
+def test_apply_failure_keeps_committed_phase_and_real_backup_restores_it(
+    upgrade_engine, tmp_path, monkeypatch
+):
+    import scripts.workbench_migration as migration
+
+    backup, stage = tmp_path / "backup.sql", tmp_path / "stage.json"
+    container = mysql_dump(upgrade_engine, backup)
+    failing_sql = tmp_path / "fail.sql"
+    failing_sql.write_text(
+        "ALTER TABLE assets DROP FOREIGN KEY fk_assets_current_version;\n"
+        "ALTER TABLE task17_nonexistent_table ADD COLUMN broken INT;\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(migration, "MIGRATION_SQL", failing_sql)
+    with upgrade_engine.connect() as connection:
+        expected_rows = migration.fingerprint(migration.read_snapshot(connection).rows)
+        expected_schema = target_contract_snapshot(connection)
+        manifest = migration.inspect_legacy(connection)
+        connection.rollback()
+        with pytest.raises(migration.MigrationFailed):
+            migration.apply_migration(connection, manifest, backup, stage)
+        failed = json.loads(stage.read_text(encoding="utf-8"))
+        assert failed["phase"] == "failed"
+        assert failed["failed_phase"] == "ddl"
+        assert failed["statement_index"] == 1
+        assert failed["backup_sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
+        assert connection.scalar(text("SELECT COUNT(*) FROM assets")) == 0
+        assert (
+            migration.preserved_fingerprints(migration.read_snapshot(connection))
+            == manifest["preserved_fingerprints"]
+        )
+        assert target_contract_snapshot(connection) != expected_schema
+    restore_dump(upgrade_engine, backup, container)
+    with upgrade_engine.connect() as connection:
+        assert migration.fingerprint(migration.read_snapshot(connection).rows) == expected_rows
+        assert target_contract_snapshot(connection) == expected_schema
+
+
+def test_apply_rejects_placeholder_backup_before_any_deletion(upgrade_engine, tmp_path):
+    manifest, backup = tmp_path / "manifest.json", tmp_path / "placeholder.sql"
+    with upgrade_engine.connect() as connection:
+        preview = inspect_legacy(connection)
+        before = preserved_fingerprint(connection)
+    manifest.write_text(json.dumps(preview), encoding="utf-8")
+    backup.write_text("-- isolated fixture only", encoding="utf-8")
+    result = cli(
+        upgrade_engine,
+        "--apply",
+        "--expected-database",
+        preview["database"],
+        "--manifest",
+        manifest,
+        "--backup-file",
+        backup,
+    )
+    assert result.returncode != 0
+    with upgrade_engine.connect() as connection:
+        assert preserved_fingerprint(connection) == before

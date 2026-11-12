@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
-from short_drama.schemas.creation.writing.script.documents import WritingText
+from short_drama.schemas.creation.writing.text import WritingText
 
 
 class ScriptReference(InputModel):

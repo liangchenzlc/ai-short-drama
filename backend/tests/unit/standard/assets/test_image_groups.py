@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import SessionActorContext
-from short_drama.domain import AssetImageCandidate, ImageGroup
+from short_drama.domain import ImageGroup
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.generations.admission.generation import AIGenerationService
@@ -154,7 +154,7 @@ def fill(flow, current, index, data=None):
         media = flow.tools._media(values, (None, flow.project.id), 1)
         item.media_id = media.id
         item.item_version += 1
-        from short_drama.service.creation.writing.script.publication import publish
+        from short_drama.service.media.files.publication import publish
 
         publish(media)
         if index == 1 and row.primary_mode == "pending":
@@ -526,8 +526,6 @@ def test_fixed_positions_and_explicit_first_primary(flow, count):
     asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     assert str(asset.media_id) == current["items"][0]["media_id"]
     assert current["primary_index"] == 1
-    with flow.tools._transaction(read_only=True):
-        assert flow.session.scalar(select(func.count()).select_from(AssetImageCandidate)) == 0
 
 
 def test_manual_primary_survives_late_first_result_and_version_conflict(flow):
