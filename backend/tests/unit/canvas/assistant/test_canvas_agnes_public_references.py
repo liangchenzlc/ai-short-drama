@@ -416,9 +416,10 @@ def test_worker_uses_real_submit_policy_before_resolver_and_only_freezes_scalars
         monkeypatch.setattr(
             f"short_drama.service.generations.execution.{module}.owned_task", lambda *args: task
         )
-    monkeypatch.setattr(
-        "short_drama.service.generations.runtime.access.lock_resource_project", lambda *args: None
-    )
+        monkeypatch.setattr(
+            f"short_drama.service.generations.execution.{module}.lock_resource_project",
+            lambda session, model, identifier, *, project_id: None,
+        )
     storage = Mock()
     storage.stat.return_value = SimpleNamespace(size=12, content_type="image/png")
     storage.provider_presigned_get.return_value = "https://media.test/reference.png?" + SIGNED_QUERY
@@ -627,6 +628,7 @@ def execution_fixture(monkeypatch):
         next_action="submit",
         message_version=1,
         service_type="video",
+        project_id=9,
         started_at=utcnow(),
         cancel_requested=False,
     )
@@ -666,6 +668,10 @@ def execution_fixture(monkeypatch):
     for module in ("provider", "settlement", "archive"):
         monkeypatch.setattr(
             f"short_drama.service.generations.execution.{module}.owned_task", lambda *args: task
+        )
+        monkeypatch.setattr(
+            f"short_drama.service.generations.execution.{module}.lock_resource_project",
+            lambda session, model, identifier, *, project_id: None,
         )
     monkeypatch.setattr(
         "short_drama.service.canvas.generation.text.text_stream.finalize_canvas_text",
