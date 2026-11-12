@@ -1,7 +1,10 @@
 import { StarOutlined } from '@ant-design/icons';
+import { workspacesApi } from '@host/api/creation/workspaces/lifecycle';
+import { projectsApi } from '@host/api/projects/management';
 import { withCreationView } from '@host/features/assistant/runtime/agent-navigation';
 import { ASSISTANT_BUSINESS_CHANGED } from '@host/features/assistant/runtime/assistant-business-events';
 import { StandardSaveStatus } from '@host/features/creation/shared/feedback/StandardSaveStatus';
+import { flushStandardProjectSessions } from '@host/features/creation/shared/sessions/registry';
 import { CreationWorkspace } from '@host/features/creation/workspace/layout/CreationWorkspace';
 import {
   assistantView,
@@ -127,6 +130,7 @@ function CreationPageBody({
   })).current;
   const writing = useWritingWorkspace(session.projectId, project.activeWorkspaceId!, auth.user?.id ?? 'anonymous');
   const writingRef = useRef(writing); writingRef.current = writing;
+  const restoreTarget = useRef<string | null>(null);
   const { navigator } = useContext(UNSAFE_NavigationContext);
   useEffect(() => installWritingNavigationGuard(navigator, { getSnapshot: () => ({ loaded: writingRef.current.loaded, dirty: writingRef.current.hasUnsettled(), busy: writingRef.current.busy, status: writingRef.current.status }), hasMemoryOnlyChanges: () => writingRef.current.hasMemoryOnlyChanges() }, window, getStoryboardBarrier), [navigator, getStoryboardBarrier]);
   useEffect(() => {
@@ -214,6 +218,27 @@ function CreationPageBody({
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   async function returnToProjects() { if ((await writing.flush()) && (await getStoryboardBarrier().flush())) navigate('/projects'); }
+  async function restoreWorkspace(workspaceId: string) {
+    const currentWorkspace = writingRef.current.workspaceId;
+    if (writingRef.current.busy || !(await getStoryboardBarrier().flush()) ||
+      !(await flushStandardProjectSessions(session.projectId, currentWorkspace)) || getStoryboardBarrier().hasUnsettled())
+      throw new Error('当前内容尚未保存成功，请关闭归档记录并处理同步提示。输入已保留。');
+    const current = await projectsApi.get(session.projectId);
+    if (current.activeWorkspaceId === currentWorkspace) {
+      restoreTarget.current = workspaceId;
+      await workspacesApi.restore(session.projectId, workspaceId, {
+        project_row_version: current.rowVersion, active_workspace_id: currentWorkspace,
+      });
+    } else if (restoreTarget.current !== workspaceId || current.activeWorkspaceId !== workspaceId) {
+      throw new Error('当前工作台已切换，请重新读取作品后核对。');
+    }
+    const next = await projectsApi.get(session.projectId);
+    updateParameters((previous) => {
+      for (const key of ['workspace', 'episode', 'asset', 'shot', 'source_media']) previous.delete(key);
+      return previous;
+    });
+    onProjectUpdated(next);
+  }
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
   const [assistantRevision, setAssistantRevision] = useState(0);
@@ -370,6 +395,7 @@ function CreationPageBody({
               >
                 <SourceStage
                   workspace={writing}
+                  onRestoreWorkspace={restoreWorkspace}
                   registerBarrier={(barrier) => {
                     sourceBarrier.current = barrier;
                   }}

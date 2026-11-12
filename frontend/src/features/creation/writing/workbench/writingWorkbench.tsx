@@ -1,5 +1,6 @@
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { EpisodeSummary } from '@host/types/creation/writing/episodes';
+import type { ArchiveActions } from '@host/types/creation/workspaces/archiveView';
 import type { WritingWorkspace } from './useWritingWorkspace';
 import { Button, Drawer, Dropdown, Spin } from 'antd';
 import { ArrowDown, ArrowUp, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, FileText, GripVertical, ListTree, Plus, Settings2, Shapes, X } from 'lucide-react';
@@ -10,6 +11,7 @@ import { OutlinePage } from './outlinePage';
 import { ScriptEditor } from './scriptEditor';
 import { ScriptList } from './scriptList';
 import { SetupPage } from './setupPage';
+import { ArchiveDialog } from './archiveDialog';
 import { SubjectsPage } from './subjectsPage';
 import { SynopsisPage } from './synopsisPage';
 import './writingDemo.css';
@@ -17,10 +19,11 @@ import './writingDemo.css';
 type WritingPage = 'synopsis' | 'outline' | 'subjects' | 'script';
 const pages: WritingPage[] = ['synopsis', 'outline', 'subjects', 'script'];
 
-export function WritingWorkbench({ workspace, registerBarrier }: { workspace: WritingWorkspace; registerBarrier?: (barrier: NavigationBarrier | null) => void }) {
+export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspace }: ArchiveActions & { workspace: WritingWorkspace; registerBarrier?: (barrier: NavigationBarrier | null) => void }) {
   const [parameters, setParameters] = useSearchParams();
   const [editing, setEditing] = useState(false), [drawer, setDrawer] = useState(false), [collapsed, setCollapsed] = useState(false);
   const [header, setHeader] = useState<HTMLElement | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const navigation = useRef(0), generationBarrier = useRef<NavigationBarrier | null>(null);
   const latest = useRef(workspace); latest.current = workspace;
   const requested = parameters.get('writing') as WritingPage | null;
@@ -68,7 +71,10 @@ export function WritingWorkbench({ workspace, registerBarrier }: { workspace: Wr
   return <>
     {header && createPortal(headerControls, header)}
     {workspace.message && <div className="writingConfirm" role="alert">{workspace.message}</div>}
-    {editing ? <SetupPage settings={settings} editing onChange={(next) => workspace.editSettings(next)} onSubmit={() => {}} onCancel={() => void returnFromSettings()} /> : <div className={`writingWorkbench${collapsed ? ' isNavCollapsed' : ''}`}>
+    {editing ? <SetupPage settings={settings} editing saving={workspace.settings.getSnapshot().busy} onChange={(next) => workspace.editSettings(next)}
+      onSave={() => workspace.settings.flush()} onArchives={() => setArchiveOpen(true)}
+      onSubmit={async (targets) => { if (targets.length || !(await workspace.settings.flush())) return false; setEditing(false); return true; }}
+      onCancel={() => void returnFromSettings()} /> : <div className={`writingWorkbench${collapsed ? ' isNavCollapsed' : ''}`}>
       <nav className="writingNav" aria-label="剧本创作"><div className="writingNavTitle"><span>剧本创作</span><button type="button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? '展开功能列表' : '收起功能列表'}>{collapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}</button></div>
         {items.map(({ id, label, icon: PageIcon, filled }) => <button key={id} type="button" title={label} className={`writingNavItem${page === id ? ' isCurrent' : ''}`} aria-current={page === id ? 'page' : undefined} onClick={() => void navigate(id)}><PageIcon size={16} aria-hidden="true" /><span>{label}</span>{filled && <i />}</button>)}</nav>
       <div className="writingWorkbenchMain">
@@ -79,6 +85,7 @@ export function WritingWorkbench({ workspace, registerBarrier }: { workspace: Wr
         {page === 'script' && !showingScriptList && <ScriptEditor key={episodeId} workspace={workspace} episodeId={episodeId!} onBack={() => void selectEpisode()} registerBarrier={(barrier) => { generationBarrier.current = barrier; }} />}
       </div>
     </div>}
+    {archiveOpen && <ArchiveDialog projectId={workspace.projectId} onRestoreWorkspace={onRestoreWorkspace} onClose={() => setArchiveOpen(false)} />}
     <EpisodeDrawer open={drawer} workspace={workspace} current={episodeId} onClose={async () => { if (await workspace.flush()) setDrawer(false); }} onAdd={() => void addEpisode()} onSelect={async (id) => { if (await selectEpisode(id)) setDrawer(false); }} />
   </>;
 }

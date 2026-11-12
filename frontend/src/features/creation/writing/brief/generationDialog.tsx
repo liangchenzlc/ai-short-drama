@@ -1,14 +1,16 @@
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { WorkspaceSettingsValues } from '@host/types/creation/writing/settings';
-export type GenerationTarget = 'synopsis' | 'outline' | 'subjects' | 'script';
-import { Button, Checkbox, Select } from 'antd';
+import { Button, Checkbox, Select, Tooltip } from 'antd';
 import { useState } from 'react';
 import './brief.css';
 
-export function GenerationDialog({ series, origin, onSubmit, onClose }: {
+export type GenerationTarget = 'synopsis' | 'outline' | 'subjects' | 'script';
+
+export function GenerationDialog({ series, origin, saving, onSubmit, onClose }: {
   series: boolean;
   origin: WorkspaceSettingsValues['origin'] | null;
-  onSubmit: (targets: GenerationTarget[]) => void;
+  saving: boolean;
+  onSubmit: (targets: GenerationTarget[]) => Promise<void>;
   onClose: () => void;
 }) {
   const options: { id: GenerationTarget; label: string; disabled?: boolean }[] = [
@@ -31,11 +33,13 @@ export function GenerationDialog({ series, origin, onSubmit, onClose }: {
         </div>
       </div>
       <div className="wbModelRow"><span className="wbModelLabel">文本模型</span>
-        <Select aria-label="文本模型" disabled={!generating} value="unavailable" options={[{ value: 'unavailable', label: '暂未接通' }]} />
+        <Select aria-label="文本模型" disabled placeholder="暂未接通" options={[]} />
       </div>
     </div>
     <footer className="wbDialogFoot"><Button onClick={onClose}>取消</Button>
-      <Button type="primary" disabled title="整套 AI 创作暂未接通" onClick={() => onSubmit(targets)}>{generating ? '开始生成' : '开始写'}</Button>
+      <Tooltip title={generating ? '整套 AI 创作暂未接通' : undefined}>
+        <span><Button type="primary" disabled={generating} loading={saving} onClick={() => void onSubmit(targets)}>{generating ? '开始生成' : '开始写'}</Button></span>
+      </Tooltip>
     </footer>
   </Dialog>;
 }

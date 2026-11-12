@@ -1,5 +1,5 @@
 .standard-creation-layout.is-source .standard-creation-work { grid-template-columns: minmax(0, 1fr); }
-.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog {
+.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog {
   --writing-control-height: 36px;
   --writing-radius: 8px;
   --writing-transition: 160ms ease-out;
@@ -17,7 +17,7 @@
   -webkit-font-smoothing: antialiased;
   scrollbar-color: var(--writing-field-border) transparent;
 }
-:is(.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog) {
+:is(.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog) {
   .lucide { flex-shrink: 0; stroke-width: 1.7; }
   ::selection { background: #45454d; color: var(--ink); }
   :is(input, textarea) { caret-color: var(--ink); }
@@ -137,6 +137,62 @@
 .writingInput:hover { border-color: var(--writing-border-hover); }
 .writingInput:focus { border-color: var(--writing-focus); outline: none; }
 .writingSetupFooter, .writingDocumentFooter { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 8px; padding: 16px 28px; border-top: 1px solid var(--hair); background: var(--writing-panel); }
+.writingRegenerateConfirm {
+  .writingArchiveChoice { min-width: 0; }
+  .writingArchiveChoice .ant-checkbox-wrapper { color: var(--ink); }
+  .writingArchiveChoice p { margin: 12px 0 0; }
+}
+.writingArchiveDialog.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(1180px, calc(100vw - 80px));
+  height: min(780px, calc(100vh - 80px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border-color: var(--writing-field-border);
+  border-radius: 12px;
+  background: var(--writing-panel);
+  > header { flex: 0 0 auto; padding: 20px 24px; }
+  .writingArchiveBody { display: grid; grid-template-columns: 260px minmax(0, 1fr); flex: 1; min-height: 0; }
+  .writingArchiveList { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
+  .writingArchiveEntries { flex: 1; overflow: auto; min-height: 0; padding: 8px; }
+  .writingArchiveEntries > button { display: grid; gap: 8px; width: 100%; padding: 16px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .writingArchiveEntries > button:hover { background: var(--writing-field); }
+  .writingArchiveEntries > button.isSelected { background: var(--writing-selected); }
+  .writingArchiveEntries time { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .writingArchiveEntries > button span { color: var(--sub); font-size: 12px; line-height: 1.6; }
+  .writingArchiveList .ant-pagination { flex: 0 0 auto; margin: 16px auto; }
+  .writingArchiveContent { min-width: 0; min-height: 0; overflow: hidden; }
+  .writingArchiveTabs { height: 100%; min-height: 0; }
+  .writingArchiveTabs > .ant-tabs-nav { flex: 0 0 auto; margin: 0; padding-inline: 24px; }
+  .writingArchiveTabs > .ant-tabs-content-holder { overflow: auto; overscroll-behavior: contain; }
+  .writingArchiveTabs .ant-tabs-tabpane { padding: 24px; }
+  .writingArchiveSettings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; margin: 0 0 28px; }
+  .writingArchiveSettings > div { display: grid; gap: 6px; min-width: 0; }
+  .writingArchiveSettings dt { color: var(--sub); font-size: 12px; }
+  .writingArchiveSettings dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .writingArchiveText section + section { margin-top: 28px; }
+  h3 { margin: 24px 0 10px; color: var(--sub); font-size: 13px; font-weight: 500; }
+  .writingArchiveText section:first-child h3 { margin-top: 0; }
+  .writingArchiveText p { max-width: 75ch; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.9; }
+  .writingArchiveDetails { border-bottom: 1px solid var(--hair); }
+  .writingArchiveDetails > summary { padding: 14px 2px; color: var(--ink); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; cursor: pointer; }
+  .writingArchiveDetails > summary:focus-visible { outline: 1px solid var(--writing-focus); outline-offset: -1px; border-radius: 4px; }
+  .writingArchiveDetailBody { min-width: 0; padding: 8px 0 20px 18px; }
+  .writingArchiveDetailBody > .image-preview-trigger { margin-block: 16px; }
+  .writingArchiveImages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  figure { min-width: 0; margin: 0 0 20px; }
+  figcaption { margin-top: 8px; color: var(--sub); font-size: 12px; line-height: 1.6; }
+  .image-preview-trigger { max-width: 100%; }
+  .image-preview-trigger img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+  video { display: block; width: 100%; max-height: 340px; background: var(--writing-canvas); }
+  .writingArchiveEmpty { display: grid; place-items: center; min-height: 80px; margin: 0; color: var(--sub); font-size: 13px; }
+  .writingArchiveError { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; color: var(--ink); font-size: 13px; line-height: 1.7; }
+  .writingArchiveFooter { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 24px; border-top: 1px solid var(--hair); }
+  .writingArchiveFooter > span { color: var(--sub); font-size: 13px; }
+}
 .writingPaper { width: min(100% - 96px, 760px); margin: 0 auto; padding: 40px 0 48px; }
 .writingSynopsis { display: grid; gap: 24px; width: min(100% - 56px, 960px); padding: 28px 0 36px; }
 .writingSynopsis .writingTextField { display: grid; gap: 8px; min-width: 0; color: var(--sub); font-size: 13px; line-height: 1.6; }
