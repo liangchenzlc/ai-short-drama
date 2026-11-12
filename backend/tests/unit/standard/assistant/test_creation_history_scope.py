@@ -40,6 +40,7 @@ def assistant_history(
     episode_id=None,
     tool_name="runtime__propose_script_patch",
     changes=None,
+    project_bound=True,
 ):
     """Seed immutable history; this never exercises a retired creation command."""
     model = AIModelConfigService(session).create(
@@ -48,7 +49,11 @@ def assistant_history(
     now = utcnow()
     with session.begin():
         conversation = AgentConversation(
-            id=10, owner_user_id=1, project_id=project.id, title="原始对话", scope_version=3
+            id=10,
+            owner_user_id=1,
+            project_id=project.id if project_bound else None,
+            title="原始对话",
+            scope_version=3,
         )
         task = AgentTask(
             id=11,
@@ -139,8 +144,11 @@ def assistant_history(
         )
         artifact.workspace_id = workspace_id
         artifact.episode_id = episode_id
-        session.add(artifact)
-        session.flush()
+        if project_bound:
+            session.add(artifact)
+            session.flush()
+        else:
+            artifact = None
     return SimpleNamespace(
         **{
             name: SimpleNamespace(id=row.id)
@@ -153,6 +161,7 @@ def assistant_history(
                 "run": run,
                 "call": call,
             }.items()
+            if row is not None
         }
     )
 

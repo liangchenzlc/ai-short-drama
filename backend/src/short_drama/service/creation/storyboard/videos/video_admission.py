@@ -20,7 +20,7 @@ from short_drama.service.creation.sound.voices.context import native_context
 from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
 from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.admission.project_scope import lock_media_project
-from short_drama.service.media.image_tools.adoption import _target_state
+from short_drama.service.media.image_tools.adoption import _target_state, media_target_identity
 
 
 def _video_state(session: Session, shot: ShotScript) -> dict[str, Any]:
@@ -112,7 +112,11 @@ def shot_video_target_matches(session, owner, target, *, settings=None):
         return False
     current = _video_state(session, shot)
     return (
-        str(shot.row_version) == target["row_version"]
+        all(
+            target["before"].get(key) == value
+            for key, value in media_target_identity(shot, "shot").items()
+        )
+        and str(shot.row_version) == target["row_version"]
         and context == target["context_hash"]
         and (
             target["reference_media_id"] is None

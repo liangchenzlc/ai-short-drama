@@ -25,6 +25,7 @@ from short_drama.service.creation.storyboard.videos.video_admission import (
 )
 from short_drama.service.creation.storyboard.videos.video_context import DEFAULT_VIDEO_SETTINGS
 from short_drama.service.identity.authentication.actor import business_actor_locked
+from short_drama.service.media.image_tools.adoption import media_target_identity
 from short_drama.service.media.library.assets import MediaAssetService
 
 
@@ -140,6 +141,7 @@ def prepare_shot_video_locked(
         },
     }, {
         "project_id": str(project.id),
+        **media_target_identity(shot, "shot"),
         "kind": "shot",
         "id": str(shot.id),
         "name": shot.title or f"分镜 {shot.position} 视频",
@@ -234,8 +236,6 @@ def settle_shot_video_locked(
     try:
         try:
             with session.begin_nested():
-                project = session.get(Project, int(target["project_id"]))
-                storyboard_before = str(project.storyboard_version)
                 receipt = MediaAssetService(session, None, None).apply_locked(
                     outputs[0].id,
                     {
@@ -252,10 +252,9 @@ def settle_shot_video_locked(
                 **result,
                 "adopted": True,
                 "target_version": receipt["row_version"],
-                "storyboard_transition": {
-                    "before": storyboard_before,
-                    "after": str(project.storyboard_version),
-                },
+                "assistant_shot_transition": receipt["assistant_shot_transition"],
+                "assistant_adoption_before": receipt["assistant_adoption_before"],
+                "assistant_adoption_snapshot": receipt["assistant_adoption_snapshot"],
             },
             "succeeded",
             None,
@@ -276,14 +275,14 @@ def shot_video_changes_locked(session: Session, intent: AgentMediaRequest) -> li
     if shot is None or str(shot.row_version) != intent.result["target_version"]:
         return []
     after = _video_state(session, shot)
-    if (after["video"] or {}).get("media_id") != intent.result["items"][0]["media_id"]:
+    if after != intent.result.get("assistant_adoption_snapshot"):
         return []
     return [
         {
             "kind": "shot",
             "id": target["id"],
             "media_role": "video",
-            "before": deepcopy(target["before"]),
+            "before": deepcopy(intent.result["assistant_adoption_before"]),
             "after": after,
         }
     ]

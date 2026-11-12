@@ -445,23 +445,43 @@ def test_changed_image_source_retains_result_without_selecting_the_primary(flow)
 
 
 def test_assistant_image_completion_adopts_without_conflict(flow):
-    from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset
+    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset
     from short_drama.service.assistant.operations.media_settlement import (
         _result_refs,
         _settle_media,
     )
     from short_drama.service.base import utcnow
+    from short_drama.service.media.image_tools.adoption import image_adoption_state
 
-    current = group(flow)
+    with flow.tools._transaction():
+        target = flow.session.get(Asset, flow.asset.id)
+        before = image_adoption_state(flow.session, target, "asset")
+        accepted, _ = flow.generations.create_locked(
+            "image",
+            {
+                "config_id": str(flow.config.id),
+                "input": {"prompt": "仅本人可见"},
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(target.workspace_id),
+                    "asset_id": str(target.id),
+                    "row_version": str(target.row_version),
+                },
+            },
+            str(uuid4()),
+            assistant_managed=True,
+        )
     parent = SimpleNamespace(media_usage={"images": {"succeeded": 0}})
     intent = SimpleNamespace(
-        generation_task_id=int(current["task_id"]),
+        generation_task_id=int(accepted["generation_id"]),
         reservation_state="committed",
         frozen_target={
             "kind": "asset",
             "id": str(flow.asset.id),
             "project_id": str(flow.project.id),
-            "row_version": current["target_version"],
+            "row_version": before["row_version"],
+            "before": before,
         },
         media_kind="image",
         requested_count=1,

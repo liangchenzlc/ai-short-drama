@@ -140,12 +140,18 @@ class ShotVideoService(BaseService):
             _project, shot = self.scoped_target(
                 project_id, workspace_id, episode_id, shot_id, writable=True
             )
-            require_shot_version(shot, parse_identifier(row_version))
-            current = self.dao.current(shot.id, lock=True)
-            if current is not None:
-                self._set_slot(current, None)
-                self._advance(shot)
-                self.session.flush()
+            self.withdraw_current_locked(shot, row_version=row_version)
+
+    def withdraw_current_locked(self, shot, *, row_version):
+        self.scoped_target(
+            shot.project_id, shot.workspace_id, shot.episode_id, shot.id, writable=True
+        )
+        require_shot_version(shot, parse_identifier(row_version))
+        current = self.dao.current(shot.id, lock=True)
+        if current is not None:
+            self._set_slot(current, None)
+            self._advance(shot)
+            self.session.flush()
 
     def _set_slot(self, video, slot):
         video.active_slot = slot

@@ -3485,6 +3485,51 @@
   },
   "tests": [
     {
+      "path": "backend/tests/integration/standard/assistant/test_retained_media_scope.py",
+      "features": [
+        "standard.assistant",
+        "standard.shot_video",
+        "shared.generation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/retained_media_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assistant/test_creation_history_scope.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/assistant/test_retained_media_scope.py",
+      "features": [
+        "standard.assistant",
+        "standard.assets",
+        "standard.shot_images",
+        "standard.shot_video",
+        "shared.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/retained_media_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/shared/generation/test_workspace_sources.py",
+        "backend/tests/unit/standard/assets/test_image_groups.py",
+        "backend/tests/unit/standard/assistant/test_creation_history_scope.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/standard/assistant/test_creation_history_scope.py",
       "features": [
         "standard.agent",
@@ -15538,6 +15583,18 @@
         "standard.writing"
       ],
       "kind": "helper",
+      "status": "active"
+    },
+    {
+      "path": "backend/tests/support/retained_media_fixtures.py",
+      "features": [
+        "standard.assistant",
+        "standard.assets",
+        "standard.shot_images",
+        "standard.shot_video",
+        "shared.generation"
+      ],
+      "kind": "fixture",
       "status": "active"
     },
     {

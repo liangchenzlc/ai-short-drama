@@ -60,8 +60,17 @@ def item_name(change: dict, changes: dict) -> str:
     )
 
 
-def locked_source(service, identifier):
+def source_project_id(service, identifier):
+    # Only stored ownership crosses this completed read transaction. The mutation
+    # starts with Project, before conversation/task or business-state ordinary reads.
+    with service._transaction(read_only=True):
+        return AgentUndoDAO(service.session).source_project_id(parse_identifier(identifier))
+
+
+def locked_source(service, identifier, project_id):
     session = service.session
+    if project_id is not None:
+        AgentUndoDAO(session).lock_project(project_id, service._actor().user_id)
     operation = session.get(AgentOperation, parse_identifier(identifier))
     if operation is None:
         raise NotFound("操作不存在")
@@ -227,7 +236,6 @@ def preview_locked(service, conversation, task, operation):
             "states": states,
             "receipts": [str(row.id) for row in history],
             "target": target,
-            "storyboard_version": str(project.storyboard_version) if project else None,
         }
     )
     return (
@@ -244,8 +252,9 @@ def preview_locked(service, conversation, task, operation):
 
 
 def preview(service, identifier):
+    project_id = source_project_id(service, identifier)
     with service._transaction():
-        conversation, task, operation = locked_source(service, identifier)
+        conversation, task, operation = locked_source(service, identifier, project_id)
         result, _rows, _changes, _project = preview_locked(service, conversation, task, operation)
         return result
 
@@ -254,8 +263,9 @@ def apply(service, identifier, payload, idempotency_key):
     values = BatchUndoRequest.model_validate(service._payload(BatchUndoRequest, payload))
     key = attachment_key(idempotency_key)
     request_hash = digest({"operation_id": str(identifier), **values.model_dump(mode="json")})
+    project_id = source_project_id(service, identifier)
     with service._transaction():
-        conversation, task, operation = locked_source(service, identifier)
+        conversation, task, operation = locked_source(service, identifier, project_id)
         dao = AgentUndoDAO(service.session)
         prior = dao.request(conversation.id, key)
         if prior is not None:
@@ -276,7 +286,6 @@ def apply(service, identifier, payload, idempotency_key):
                 "assistant_undo_dependencies", "请明确同时选择必须撤销的关联内容", 409
             )
         receipt_id = next_id()
-        storyboard_before = str(project.storyboard_version)
         if rows["canvas_context"] is not None:
             inverse, refs = restore_canvas_locked(
                 service, project, rows["canvas_context"], changes, selected
@@ -296,15 +305,6 @@ def apply(service, identifier, payload, idempotency_key):
         else:
             raise WorkflowError(
                 "assistant_creation_tools_deferred", "创作助手结构化修改及其撤销本轮延期", 409
-            )
-        if str(project.storyboard_version) != storyboard_before:
-            inverse.append(
-                {
-                    "kind": "storyboard_document",
-                    "id": str(project.id),
-                    "before": {"row_version": storyboard_before},
-                    "after": {"row_version": str(project.storyboard_version)},
-                }
             )
         record_restorations(operation, changes, selected, current.receipts, inverse)
         if operation.tool_name in {

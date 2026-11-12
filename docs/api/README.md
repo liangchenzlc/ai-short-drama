@@ -271,7 +271,9 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 
 资料、关联及媒体变化只推进目标row_version；无变化保存不推进。新建、删除、有效排序只推进所属分集shots_version；排序与删除补位不推进其余镜头row_version。每集在用镜头最多500个。删除镜头解除资产关联并紧缩本集位置；删除分集逻辑删除其在用镜头并解绑，工作台主体和资产保留。镜头媒体槽、文件及历史物理保留，普通读取、历史、采用、当前封面和预览排除已删镜头及分集。行版本冲突409 shot_version_conflict，集合冲突409 collection_version_conflict；重复删除404。归档可读、写入409 workspace_archived；丢弃及嵌套错误404。
 
-普通 script_shots 已接通上述稳定来源及原分集采用。旧整体剧本结果写入入口与旧助手 storyboard_candidate 仍返回409 storyboard_source_unavailable。旧助手create_shot、reorder_shots、delete_shot在执行任何动作前拒绝整个批次；旧项目级读取分镜工具缺少稳定分集范围，通过项目权限检查后同样返回409。目标行版本可校验的update_shot、set_shot_assets和资产删除保留。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
+普通 script_shots 已接通上述稳定来源及原分集采用。旧整体剧本结果写入入口与旧助手 storyboard_candidate 仍返回409 storyboard_source_unavailable。旧普通创作结构批次整体返回409 assistant_creation_tools_deferred，不执行部分动作；旧项目级正文／分镜工具不推断工作台和分集。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
+
+保留的图视频采用和撤销使用实际工作台、分集、目标身份及目标行版本；镜头媒体回执记录 assistant_shot_transition 的 before_row_version／after_row_version，分集集合版本不变。统一图片组采用和视频历史选择保留文件与历史；来源不可写时只保存成功原始媒体，不采用到其他工作台。具体规则见[媒体撤销](assistant.md#明确选择的批次撤销)。
 
 已保存分镜生图使用 `/ai/generations/image`：
 

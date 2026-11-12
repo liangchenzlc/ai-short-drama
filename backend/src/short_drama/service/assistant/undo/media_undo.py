@@ -1,16 +1,11 @@
 """Reverse native media bindings while retaining generated files and immutable history."""
 
-from copy import deepcopy
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from short_drama.core.exceptions import BusinessError, Conflict, WorkflowError
-from short_drama.dao.creation.storyboard.management.storyboard import (
-    advance_shot_version,
-)
-from short_drama.domain import Asset, Project, ShotImage
+from short_drama.domain import Asset, Project
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.domain.creation.sound.voices.voices import CharacterVoice
@@ -22,12 +17,24 @@ from short_drama.service.assistant.undo.undo_chain import (
     advance_snapshot,
     advance_target_version,
 )
-from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.management.assets import AssetService
-from short_drama.service.creation.assets.management.version import AssetVersionService
-from short_drama.service.creation.storyboard.images.image import ShotImageService
-from short_drama.service.creation.storyboard.management.media import recycle_snapshot
+from short_drama.service.creation.storyboard.videos.video import ShotVideoService
 from short_drama.service.media.image_groups.groups import ImageGroupService
+from short_drama.service.media.image_tools.adoption import media_target_identity
+
+
+def _video_history_change(change):
+    """Only the current stable-target/history snapshot can reach a video writer."""
+    states = (change.get("before"), change.get("after"))
+    return all(
+        isinstance(state, dict)
+        and all(
+            state.get(key) is not None
+            for key in ("workspace_id", "episode_id", "shot_id", "row_version")
+        )
+        and "video" in state
+        and (state["video"] is None or set(state["video"]) == {"id", "media_id"})
+        for state in states
+    )
 
 
 def preview_media_change(
@@ -44,6 +51,13 @@ def preview_media_change(
     except BusinessError:
         return "原媒体目标已不可用", None, set()
     role = change.get("media_role")
+    if role in {"image", "video"}:
+        identity = media_target_identity(row, kind)
+        if any(
+            any((change.get(side) or {}).get(key) != value for key, value in identity.items())
+            for side in ("before", "after")
+        ):
+            return "媒体回执缺少原工作台或分集目标证明", None, set()
     if change["kind"] == "character_voice":
         current = voice_binding_state(session, project.id, row.id, lock=True)
         version = change.get("target_version")
@@ -74,63 +88,61 @@ def preview_media_change(
             for group in current["image_groups"].values()
         )
     elif role == "video" and kind == "shot":
-        return "旧视频撤销回执已停用，请从镜头视频历史重新选用", None, set()
+        if not _video_history_change(change):
+            return "旧视频撤销回执已停用，请从镜头视频历史重新选用", None, set()
+        current = _video_state(session, row)
+        binding = change["before"]["video"]
+        previous = (
+            ShotVideoService(session).dao.for_shot(row.id, video_id=int(binding["id"]))
+            if binding
+            else None
+        )
+        if binding and (previous is None or str(previous.media_id) != binding["media_id"]):
+            return "原视频历史已不可用", current, set()
+        exhausted = row.row_version == UINT64_MAX
     else:
         return "旧媒体回执缺少可证明的采用差异", None, set()
     if current != advance_snapshot(change, receipts, operation.id):
         return "媒体绑定、图片组或版本已有后续变化", current, set()
-    if exhausted or kind == "shot" and project.storyboard_version == UINT64_MAX:
+    if exhausted:
         return "媒体目标或作品版本已达到上限", current, set()
     return None, current, set()
 
 
-def _restore_shot_media(
-    session: Session, project: Project, row: Any, before: dict, role: str
-) -> None:
-    if role == "video":
-        raise WorkflowError(
-            "video_undo_deferred", "旧视频撤销回执已停用，请从视频历史重新选用", 409
-        )
-    model, native = ShotImage, ShotImageService(session)
-    existing = session.scalar(select(model).where(model.shot_id == row.id).with_for_update())
-    binding = before["image" if role == "image" else "video"]
-    if binding is None:
-        if existing is not None:
-            recycle_snapshot(session, existing, "discarded")
-            session.delete(existing)
-        row.updated_at, row.updated_by = utcnow(), None
-        advance_shot_version(row)
-        session.flush()
-        return
-    values = {
-        key: int(value) if key.endswith("_id") and value is not None else deepcopy(value)
-        for key, value in binding.items()
-        if key != "id"
-    }
-    values.update(project_id=project.id, shot_id=row.id)
-    prior_version = row.row_version
-    native._write_confirmed(values, row, existing=existing, historical=True)
-    if row.row_version == prior_version:
-        advance_shot_version(row)
-    session.flush()
-
-
-def _restore_image_groups(session: Session, row: Any, kind: str, before: dict) -> None:
+def _restore_image(session, row, kind, before):
     native = ImageGroupService(session)
-    groups = list(native.groups.for_target(kind, row.id, lock=True))
-    previous = before["image_groups"]
-    current = image_adoption_state(session, row, kind)["image_groups"]
-    changed = [group for group in groups if previous.get(str(group.id)) != current[str(group.id)]]
-    for group in changed:
-        group.active_slot = None
-    session.flush()
-    for group in changed:
-        state = previous.get(str(group.id))
-        if state is not None:
-            group.active_slot = 1 if state["is_current"] else None
-            group.primary_index, group.primary_mode = state["primary_index"], state["primary_mode"]
-        group.primary_version += 1
-    session.flush()
+    media_id = before["media_id"] if kind == "asset" else (before["image"] or {}).get("media_id")
+    if media_id is None:
+        native.remove_current_locked(kind, row, row_version=row.row_version)
+        return
+    active = next(
+        ((key, value) for key, value in before["image_groups"].items() if value["is_current"]),
+        None,
+    )
+    if active is None:
+        raise Conflict("原主图缺少图片组和图位证明")
+    group = native._require(native.model, int(active[0]))
+    if (group.asset_id if kind == "asset" else group.shot_id) != row.id:
+        raise Conflict("原主图图片组不属于此目标")
+    item = next(
+        (
+            item
+            for item in native.groups.items(group.id, lock=True)
+            if item.output_index == active[1]["primary_index"] and str(item.media_id) == media_id
+        ),
+        None,
+    )
+    if item is None:
+        raise Conflict("原主图图位已不可用")
+    native.primary_locked(
+        group.id,
+        {
+            "item_id": item.id,
+            "expected_primary_version": group.primary_version,
+            "expected_item_version": item.item_version,
+            "expected_target_version": row.row_version,
+        },
+    )
 
 
 def restore_media_locked(
@@ -140,7 +152,10 @@ def restore_media_locked(
     selected: set[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     session, owner = service.session, service._actor().user_id
-    if any(changes[key].get("media_role") == "video" for key in selected):
+    if any(
+        changes[key].get("media_role") == "video" and not _video_history_change(changes[key])
+        for key in selected
+    ):
         raise WorkflowError(
             "video_undo_deferred", "旧视频撤销回执已停用，请从视频历史重新选用", 409
         )
@@ -177,21 +192,17 @@ def restore_media_locked(
                 if role == "image"
                 else _video_state(session, row)
             )
-            if kind == "asset":
-                if before["media_id"] is not None:
-                    native._validate_media(int(before["media_id"]), "image")
-                AssetService(session)._apply_update(
-                    row,
-                    {
-                        "media_id": int(before["media_id"]) if before["media_id"] else None,
-                        "row_version": row.row_version + 1,
-                    },
-                )
-                AssetVersionService(session).append_locked(row)
-            else:
-                _restore_shot_media(session, project, row, before, role)
             if role == "image":
-                _restore_image_groups(session, row, kind, before)
+                _restore_image(session, row, kind, before)
+            else:
+                videos = ShotVideoService(session)
+                if before["video"] is None:
+                    videos.withdraw_current_locked(row, row_version=row.row_version)
+                else:
+                    videos.select_current_locked(
+                        row, before["video"]["id"], row_version=row.row_version
+                    )
+            if role == "image":
                 after = image_adoption_state(session, row, kind)
                 active = next(
                     (
@@ -241,6 +252,7 @@ def restore_media_locked(
                 "kind": kind,
                 "id": str(row.id),
                 "project_id": str(project.id),
+                **media_target_identity(row, kind),
                 "name": row.name if isinstance(row, Asset) else row.title,
                 "row_version": str(row.row_version),
                 "status": "updated",

@@ -7,6 +7,7 @@ from short_drama.core.time import utcnow
 from short_drama.db.access.agent_writes import _guard_agent_write
 from short_drama.db.access.canvas_writes import _canvas_snapshot_reads, _guard_canvas_write
 from short_drama.db.access.policies.canvas_recycle_access import recycle_scope
+from short_drama.db.access.policies.image_adoption_access import permits_proof_update
 from short_drama.db.scope.canvas_resource_scope import copy_ancestors
 from short_drama.db.scope.resource_scope import (
     _agent_parent,
@@ -225,6 +226,8 @@ def guard_writes(session, _context, _instances):
                 "request_hash",
             },
         }.get(name, set())
+        if name == "image_groups" and permits_proof_update(session, entity):
+            frozen = frozen - {"source_context"}
         if not new and any(inspect(entity).attrs[field].history.has_changes() for field in frozen):
             raise WorkflowError("image_source_immutable", "图片处理来源不可改写", 403)
         for field, target_name in [

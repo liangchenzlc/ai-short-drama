@@ -19,6 +19,7 @@ from short_drama.service.identity.authentication.actor import business_actor_loc
 from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.media.image_tools.adoption import (
     _group_state,
+    shot_transition,
 )
 from short_drama.service.media.image_tools.adoption import (
     image_adoption_state as image_adoption_state,
@@ -46,6 +47,14 @@ def image_target(session, owner, project_id, kind, identifier, *, lock=False, lo
     row = session.scalar(query) if project is not None and kind in {"asset", "shot"} else None
     if row is None:
         raise NotFound("图片所属主体已删除或不再可访问")
+    ImageGroupService(session).scoped_target(
+        kind,
+        project.id,
+        row.workspace_id,
+        row.id,
+        episode_id=row.episode_id if kind == "shot" else None,
+        writable=lock,
+    )
     return project, row
 
 
@@ -190,16 +199,10 @@ class AssistantImageService:
                 or str(item.media_id or "") != str(trusted["media_id"] or "")
             ):
                 raise Conflict("图片、主图或所属主体在选入后已变化，请核对并主动刷新引用")
-            if (
-                group.primary_version == UINT64_MAX
-                or row.row_version == UINT64_MAX
-                or trusted["target_kind"] == "shot"
-                and project.storyboard_version == UINT64_MAX
-            ):
+            if group.primary_version == UINT64_MAX or row.row_version == UINT64_MAX:
                 raise Conflict("图片或作品版本已达到上限，无法继续写入")
             before_groups = {str(entry.id): _group_state(entry) for entry in groups}
             before = image_adoption_state(self.session, row, trusted["target_kind"])
-            storyboard_before = str(project.storyboard_version)
             native.primary_locked(
                 values.group_id,
                 values.model_dump(
@@ -254,8 +257,7 @@ class AssistantImageService:
                 "changes": changes,
                 **(
                     {
-                        "before_storyboard_version": storyboard_before,
-                        "storyboard_version": str(project.storyboard_version),
+                        "assistant_shot_transition": shot_transition(row, before["row_version"]),
                     }
                     if trusted["target_kind"] == "shot"
                     else {}

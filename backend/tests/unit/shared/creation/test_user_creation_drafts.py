@@ -374,6 +374,9 @@ def test_video_freeze_uses_private_inputs_without_draft_changes_staling_adopted_
         body = {
             "source": {
                 "scene": "shot_video",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
+                "episode_id": str(shot.episode_id),
                 "shot_id": str(shot.id),
                 "row_version": str(shot.row_version),
                 "context_hash": shot.video_context_hash,

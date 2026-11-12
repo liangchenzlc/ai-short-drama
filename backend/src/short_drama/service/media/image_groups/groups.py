@@ -16,6 +16,7 @@ from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.dao.generations.runtime.lifecycle import latest_record
 from short_drama.dao.media.image_groups.groups import ImageGroupDAO
 from short_drama.db.access.identity import set_scope
+from short_drama.db.access.policies.image_adoption_access import _proof_context
 from short_drama.db.scope.resource_scope import require_project, scope_of
 from short_drama.domain import (
     AIGenerationRecord,
@@ -41,6 +42,11 @@ from short_drama.service.creation.assets.images.image_context import (
 from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.creation.writing.script.publication import publish
 from short_drama.service.media.files.storage import StorageService
+from short_drama.service.media.image_tools.adoption import (
+    image_adoption_state,
+    media_target_identity,
+    shot_transition,
+)
 
 
 class ImageGroupService(BaseService):
@@ -199,8 +205,10 @@ class ImageGroupService(BaseService):
             "generation",
             task_id=task.id,
             origin=origin,
-            activate=assistant_managed or not record.config_snapshot.get("agent_managed", False),
+            activate=not assistant_managed
+            and not record.config_snapshot.get("agent_managed", False),
             source_context={
+                **media_target_identity(row, kind),
                 "hash": self.context(kind, row),
                 "media_id": str(self.current_media(kind, row))
                 if self.current_media(kind, row)
@@ -243,18 +251,16 @@ class ImageGroupService(BaseService):
         if not manual and group.source_context.get("hash") != current_hash:
             group.notice = "来源内容已变化，生成图片已保存，未更新主图。"
             return False
+        before = (
+            image_adoption_state(self.session, row, kind)
+            if not manual and group.source_context.get("target_version") is not None
+            else None
+        )
         if group.active_slot != 1:
             for previous in self.groups.for_target(kind, row.id, current=True, lock=True):
                 previous.active_slot = None
             self.session.flush()
             group.active_slot = 1
-        storyboard_before = (
-            str(self.session.get(Project, row.project_id).storyboard_version)
-            if kind == "shot"
-            and not manual
-            and group.source_context.get("target_version") is not None
-            else None
-        )
         publish(media)
         if self.current_media(kind, row) != media.id or kind == "shot":
             if kind == "asset":
@@ -293,26 +299,25 @@ class ImageGroupService(BaseService):
         group.primary_version += 1
         group.notice = None
         self.session.flush()
-        if not manual and group.source_context.get("target_version") is not None:
-            from short_drama.service.media.image_tools.adoption import image_adoption_state
-
-            group.source_context = {
-                **group.source_context,
-                "assistant_adoption_snapshot": image_adoption_state(self.session, row, kind),
-                **(
-                    {
-                        "assistant_storyboard_transition": {
-                            "before": storyboard_before,
-                            "after": str(
-                                self.session.get(Project, row.project_id).storyboard_version
-                            ),
-                        }
-                    }
-                    if storyboard_before is not None
-                    else {}
-                ),
-            }
+        if before is not None:
+            self._record_adoption_proof(
+                group,
+                {
+                    "assistant_adoption_before": before,
+                    "assistant_adoption_snapshot": image_adoption_state(self.session, row, kind),
+                    **(
+                        {"assistant_shot_transition": shot_transition(row, before["row_version"])}
+                        if kind == "shot"
+                        else {}
+                    ),
+                },
+            )
         return True
+
+    def _record_adoption_proof(self, group, proof):
+        with _proof_context(self.session, group.id):
+            group.source_context = {**group.source_context, **proof}
+            self.session.flush()
 
     def _auto_adoption_allowed(self, group):
         if group.task_id is None:
@@ -382,8 +387,9 @@ class ImageGroupService(BaseService):
         if not self._accepted_target_available(task, record):
             return
         initial = self._require(ImageGroup, identifier, for_update=False)
-        self.target(
-            "asset" if initial.asset_id else "shot",
+        kind = "asset" if initial.asset_id else "shot"
+        row, _scope = self.target(
+            kind,
             initial.asset_id or initial.shot_id,
             allow_archived=True,
         )
@@ -393,10 +399,19 @@ class ImageGroupService(BaseService):
         if item is None:
             return
         if item.media_id is None:
+            snapshot = group.source_context.get("assistant_adoption_snapshot")
+            extends_adoption = (
+                snapshot is not None and image_adoption_state(self.session, row, kind) == snapshot
+            )
             item.media_id = media_id
             item.item_version += 1
             publish(self._validate_media(media_id, "image"))
             self.session.flush()
+            if extends_adoption:
+                self._record_adoption_proof(
+                    group,
+                    {"assistant_adoption_snapshot": image_adoption_state(self.session, row, kind)},
+                )
         elif item.media_id != media_id:
             raise WorkflowError("image_output_conflict", "图片位置已有不同的结果", 409)
         if index == 1:
@@ -646,40 +661,48 @@ class ImageGroupService(BaseService):
     def remove_current(
         self, kind, project_id, workspace_id, identifier, *, row_version, episode_id=None
     ):
-        expected = parse_identifier(row_version)
         with self._transaction():
             row, _scope = self.scoped_target(
                 kind, project_id, workspace_id, identifier, episode_id=episode_id, writable=True
             )
-            if row.row_version != expected:
-                raise WorkflowError("image_version_conflict", "当前图片已变化，请刷新核对", 409)
-            groups = list(self.groups.for_target(kind, row.id, current=True, lock=True))
-            current = self.current_media(kind, row)
-            if current is None and not groups:
-                return
-            if row.row_version == UINT64_MAX:
-                raise Conflict("作品版本已达到上限")
-            for group in groups:
-                group.active_slot = None
-            if kind == "asset":
-                from short_drama.service.creation.assets.management.version import (
-                    AssetVersionService,
-                )
+            self.remove_current_locked(kind, row, row_version=row_version)
 
-                row.media_id = None
-                row.row_version += 1
-                row.updated_at = utcnow()
-                row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
-                self.session.flush()
-                AssetVersionService(self.session).append_locked(row)
-            else:
-                image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
-                if image is not None:
-                    self.session.delete(image)
-                advance_shot_version(row)
-                row.updated_at = utcnow()
-                row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
-                self.session.flush()
+    def remove_current_locked(self, kind, row, *, row_version):
+        self.scoped_target(
+            kind,
+            row.project_id,
+            row.workspace_id,
+            row.id,
+            episode_id=row.episode_id if kind == "shot" else None,
+            writable=True,
+        )
+        if row.row_version != parse_identifier(row_version):
+            raise WorkflowError("image_version_conflict", "当前图片已变化，请刷新核对", 409)
+        groups = list(self.groups.for_target(kind, row.id, current=True, lock=True))
+        current = self.current_media(kind, row)
+        if current is None and not groups:
+            return
+        if row.row_version == UINT64_MAX:
+            raise Conflict("作品版本已达到上限")
+        for group in groups:
+            group.active_slot = None
+        if kind == "asset":
+            from short_drama.service.creation.assets.management.version import AssetVersionService
+
+            row.media_id = None
+            row.row_version += 1
+            row.updated_at = utcnow()
+            row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
+            self.session.flush()
+            AssetVersionService(self.session).append_locked(row)
+        else:
+            image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
+            if image is not None:
+                self.session.delete(image)
+            advance_shot_version(row)
+            row.updated_at = utcnow()
+            row.updated_by = getattr(self.session.info.get("actor"), "user_id", None)
+            self.session.flush()
 
     def primary(self, identifier, payload):
         parsed = ImagePrimarySet.model_validate(payload)

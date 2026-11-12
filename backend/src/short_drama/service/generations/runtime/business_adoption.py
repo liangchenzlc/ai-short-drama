@@ -28,7 +28,7 @@ def _image_changes(session, task, target):
         ),
         None,
     )
-    if proof is None:
+    if proof is None or not proof.get("assistant_adoption_before"):
         raise Conflict("生成图片尚未采用，已保存产物保留在候选中")
     _, row = image_target(
         session, task.initiated_by, task.project_id, target["kind"], target["id"], lock=True
@@ -41,20 +41,10 @@ def _image_changes(session, task, target):
             "kind": target["kind"],
             "id": target["id"],
             "media_role": "image",
-            "before": deepcopy(target["before"]),
+            "before": deepcopy(proof["assistant_adoption_before"]),
             "after": after,
         }
     ]
-    transition = proof.get("assistant_storyboard_transition")
-    if transition:
-        changes.append(
-            {
-                "kind": "storyboard_document",
-                "id": str(task.project_id),
-                "before": {"row_version": transition["before"]},
-                "after": {"row_version": transition["after"]},
-            }
-        )
     return changes
 
 
@@ -68,9 +58,8 @@ def _video_changes(session, task, record, target):
         session, task.initiated_by, task.project_id, "shot", target["id"], lock=True
     )
     after = _video_state(session, row)
-    if (
-        after["row_version"] != proof["row_version"]
-        or (after["video"] or {}).get("media_id") != proof["media_id"]
+    if not proof.get("assistant_adoption_before") or after != proof.get(
+        "assistant_adoption_snapshot"
     ):
         raise Conflict("生成后视频绑定已有变化，不能归为本次采用")
     return [
@@ -78,14 +67,8 @@ def _video_changes(session, task, record, target):
             "kind": "shot",
             "id": target["id"],
             "media_role": "video",
-            "before": deepcopy(target["before"]),
+            "before": deepcopy(proof["assistant_adoption_before"]),
             "after": after,
-        },
-        {
-            "kind": "storyboard_document",
-            "id": str(task.project_id),
-            "before": {"row_version": proof["before_storyboard_version"]},
-            "after": {"row_version": proof["storyboard_version"]},
         },
     ]
 

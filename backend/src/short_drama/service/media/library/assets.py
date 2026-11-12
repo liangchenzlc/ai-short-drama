@@ -20,6 +20,7 @@ from short_drama.service.creation.storyboard.videos.video import ShotVideoServic
 from short_drama.service.creation.storyboard.videos.video_context import video_source_changed
 from short_drama.service.creation.writing.script.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
+from short_drama.service.media.image_tools.adoption import shot_transition
 
 
 class MediaAssetService(BaseService):
@@ -312,11 +313,10 @@ class MediaAssetService(BaseService):
                 "expected_context_hash": digest,
             }
         )
-        before_storyboard_version = str(creation.storyboard_version)
-        result = self._apply_shot_video(asset, record, parsed)
-        return {"before_storyboard_version": before_storyboard_version, **result}
+        return self._apply_shot_video(asset, record, parsed)
 
     def _apply_shot_video(self, asset, record, parsed):
+        from short_drama.service.creation.storyboard.videos.video_admission import _video_state
         from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
         from short_drama.service.generations.admission.context import GenerationContextService
 
@@ -352,15 +352,6 @@ class MediaAssetService(BaseService):
             shot=shot,
         )
 
-        def response():
-            return {
-                "target": parsed.target.model_dump(mode="json"),
-                "media_id": str(asset.media_id),
-                "row_version": str(shot.row_version),
-                "storyboard_version": str(creation.storyboard_version),
-                "context_hash": digest,
-            }
-
         # Legacy generic adoption also uses this path; context tokens are now required
         # at all entry points, rather than silently bypassing source/version checks.
         if (
@@ -389,6 +380,7 @@ class MediaAssetService(BaseService):
             ):
                 raise WorkflowError("shot_video_source_changed", "视频来源已变化，请核对后再采用")
         media = self._require(MediaFile, asset.media_id, for_update=False)
+        before = _video_state(self.session, shot)
         video = videos.record_result_locked(shot, asset.media_id)
         videos.select_current_locked(shot, video.id, row_version=parsed.expected_row_version)
         if captured.get("native_speech") is not None:
@@ -397,4 +389,13 @@ class MediaAssetService(BaseService):
                 "adopted_native_speech": public_voice_context(captured["native_speech"]),
             }
         self.session.flush()
-        return response()
+        return {
+            "target": parsed.target.model_dump(mode="json"),
+            "media_id": str(asset.media_id),
+            "video_id": str(video.id),
+            "row_version": str(shot.row_version),
+            "context_hash": digest,
+            "assistant_adoption_before": before,
+            "assistant_adoption_snapshot": _video_state(self.session, shot),
+            "assistant_shot_transition": shot_transition(shot, before["row_version"]),
+        }

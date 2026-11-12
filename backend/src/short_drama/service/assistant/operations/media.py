@@ -12,6 +12,7 @@ from short_drama.service.generations.admission.context import GenerationContextS
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.admission.project_scope import lock_media_project
 from short_drama.service.identity.authentication.actor import business_actor_locked
+from short_drama.service.media.image_tools.adoption import media_target_identity
 
 
 def prepare_image_locked(session, owner, project_id, values, trusted_version):
@@ -41,7 +42,11 @@ def prepare_image_locked(session, owner, project_id, values, trusted_version):
         raise Conflict("生成目标在选入后已变化，请核对并主动刷新引用")
     if target.row_version == UINT64_MAX:
         raise Conflict("生成目标版本已达到上限，无法回填图片")
-    source = {"scene": f"{values.target_kind}_image", f"{values.target_kind}_id": str(target.id)}
+    source = {
+        "scene": f"{values.target_kind}_image",
+        "project_id": str(project.id),
+        **media_target_identity(target, values.target_kind),
+    }
     parameters = {"count": values.count, "aspect": values.aspect, "resolution": values.resolution}
     if values.target_kind == "asset":
         source.update(row_version=str(target.row_version), project_id=str(project.id))
@@ -111,22 +116,6 @@ def admit_media_locked(session, owner, intent, settings):
         request["input"] = deepcopy(
             intent.frozen_request.get("input") or intent.frozen_target["provider_input"]
         )
-        request["source_snapshot"] = {
-            key: value
-            for key, value in snapshot.items()
-            if key
-            in {
-                "asset_row_version",
-                "asset_content_hash",
-                "context_hash",
-                "row_version",
-                "shot_context_hash",
-                "reference_media_id",
-                "reference_layout",
-                "input_mode",
-                "native_speech",
-            }
-        }
         if intent.media_kind == "video" and snapshot.get("context_hash"):
             references = list(map(str, request["input"].get("reference_media_ids", [])))
             request["source_snapshot"]["reference_media_ids"] = references
@@ -320,24 +309,6 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                 request["input"] = deepcopy(payload.get("input") or target["provider_input"])
                 if "provider_parameters" in target:
                     request["parameters"] = deepcopy(target["provider_parameters"])
-                request["source_snapshot"] = {
-                    key: value
-                    for key, value in (request.get("source_snapshot") or {}).items()
-                    if key
-                    in {
-                        "asset_row_version",
-                        "asset_content_hash",
-                        "context_hash",
-                        "row_version",
-                        "shot_context_hash",
-                        "reference_media_id",
-                        "reference_layout",
-                        "input_mode",
-                        "native_speech",
-                        "line_hash",
-                        "character_id",
-                    }
-                }
                 if item.target_kind == "shot_video":
                     references = list(map(str, request["input"].get("reference_media_ids", [])))
                     request["source_snapshot"]["reference_media_ids"] = references

@@ -209,33 +209,3 @@ def record_restorations(operation, changes, selected, receipts, inverse):
             if sources and keys.issubset(completed):
                 before = min(sources, key=lambda state: int(state["row_version"]))
                 item["restored_from"] = {key: before[key] for key in COMMON_VERSIONS}
-        elif item["kind"] == "storyboard_document":
-            keys = {key for key in changes if key.startswith("shot:")}
-            document = next(
-                (
-                    change
-                    for change in operation.changes
-                    if (change["kind"], change["id"]) == (item["kind"], item["id"])
-                ),
-                None,
-            )
-            revision = (
-                document["before"]["row_version"]
-                if document
-                else (
-                    (operation.arguments.get("patch") or {}).get("storyboard_version")
-                    if operation.tool_name == "workbench__apply_standard_patch"
-                    else (operation.result or {}).get("before_storyboard_version")
-                )
-            )
-            expected = advance_document(
-                document["after"]
-                if document
-                else {"row_version": str((operation.result or {}).get("storyboard_version"))},
-                "storyboard_document",
-                item["id"],
-                receipts,
-                operation.id,
-            )
-            if revision is not None and keys.issubset(completed) and item["before"] == expected:
-                item["restored_from"] = {"row_version": str(revision)}

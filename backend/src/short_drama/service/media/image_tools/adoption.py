@@ -8,6 +8,25 @@ from short_drama.dao.media.image_groups.groups import ImageGroupDAO
 from short_drama.domain import ShotImage
 
 
+def media_target_identity(row, kind):
+    return {
+        "workspace_id": str(row.workspace_id),
+        **(
+            {"episode_id": str(row.episode_id), "shot_id": str(row.id)}
+            if kind == "shot"
+            else {"asset_id": str(row.id)}
+        ),
+    }
+
+
+def shot_transition(shot, before_row_version):
+    return {
+        **media_target_identity(shot, "shot"),
+        "before_row_version": str(before_row_version),
+        "after_row_version": str(shot.row_version),
+    }
+
+
 def _group_state(group):
     return {
         "is_current": group.active_slot == 1,
@@ -19,7 +38,7 @@ def _group_state(group):
 
 
 def _target_state(session, row, kind):
-    result = {"row_version": str(row.row_version)}
+    result = {**media_target_identity(row, kind), "row_version": str(row.row_version)}
     if kind == "asset":
         result.update(
             media_id=str(row.media_id) if row.media_id else None,
