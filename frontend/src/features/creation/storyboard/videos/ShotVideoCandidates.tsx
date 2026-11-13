@@ -626,7 +626,7 @@ export function ShotVideoCandidates({
       </ShotGenerationSettings>
       {historyOpen && <ShotMediaHistory title="视频生成记录" mediaLabel="历史视频" busy={busy || taskBusy} loading={history.loading}
         error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks} onMoreTasks={history.loadMoreTasks}
-        onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => void history.refresh()}
+        onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => { void history.refresh(); void refreshVideos(); }}
         onClose={() => setHistoryOpen(false)} renderMedia={() => <>
           {videoError && <Alert type="error" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
           {videoLoading && !videos.length ? <Spin /> : !videos.length ?

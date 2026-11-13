@@ -225,7 +225,7 @@ def test_four_generation_actions_cross_real_broker_and_archive(
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     namespace = "generation_test_" + uuid4().hex
-    settings = Settings().model_copy(
+    settings = Settings(encryption_key=base64.b64encode(os.urandom(32)).decode()).model_copy(
         update={
             "generation_queue_namespace": namespace,
             "model_discovery_allowed_hosts": ["127.0.0.1"],
@@ -247,7 +247,12 @@ def test_four_generation_actions_cross_real_broker_and_archive(
         storage.client.make_bucket(settings.minio_audio_bucket)
         audio_bucket_created = True
         with factory.begin() as session:
-            for kind in ("text", "image", "video", "audio"):
+            for kind, protocol in (
+                ("text", "chat-completion"),
+                ("image", "openai-image"),
+                ("video", "volcengine-ark-video"),
+                ("audio", "openai-audio"),
+            ):
                 path = "/api/v3/contents/generations/tasks" if kind == "video" else "/v1"
                 config = AIModelConfig(
                     id=next_id(),
@@ -256,6 +261,7 @@ def test_four_generation_actions_cross_real_broker_and_archive(
                     model_key="fixture",
                     provider="fixture",
                     base_url=f"http://127.0.0.1:{server.server_port}{path}",
+                    runtime_profile={"protocol": protocol},
                 )
                 session.add(config)
                 ids.append((kind, config.id))

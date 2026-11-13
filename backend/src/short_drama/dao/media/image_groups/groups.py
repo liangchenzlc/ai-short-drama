@@ -27,7 +27,7 @@ class ImageGroupDAO(BaseDAO):
                 query = query.join(ImageOperation, ImageOperation.item_id == ImageGroupItem.id)
         return self.session.scalar(
             query.where(source.id == identifier)
-            .with_for_update()
+            .with_for_update(of=Project)
             .execution_options(populate_existing=True)
         )
 

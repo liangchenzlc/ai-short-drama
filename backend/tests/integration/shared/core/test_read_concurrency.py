@@ -10,7 +10,7 @@ from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
 from short_drama.core.config import Settings
-from short_drama.domain import Project
+from short_drama.domain import Episode, Project
 from short_drama.domain.identity.accounts.user import User
 from short_drama.main import create_app
 from short_drama.service.identity.authentication.auth import PASSWORDS
@@ -72,14 +72,17 @@ def test_editor_reads_finish_before_write_lock_release(
     assert project.status_code == 201, project.text
     project_id = project.json()["id"]
     root = f"/api/v1/projects/{project_id}"
-    script = client.put(
-        root + "/script",
-        json={"content_version": "1", "script_id": None, "content": "Committed script"},
+    workspace = root + f"/workspaces/{project.json()['active_workspace_id']}"
+    created = client.post(
+        workspace + "/episodes",
+        json={"episodes_version": "1", "script": "Committed script"},
+        headers={"Idempotency-Key": "read-concurrency-episode"},
     )
-    assert script.status_code == 200, script.text
-    assert script.json()["content_version"] == "2"
-    script_id = script.json()["script"]["id"]
-    assembly = client.post(root + "/assembly/initialize")
+    assert created.status_code == 201, created.text
+    episode_id = created.json()["episode"]["id"]
+    episode_root = workspace + f"/episodes/{episode_id}"
+    assert client.get(root + "/writing").status_code == 404
+    assembly = client.post(workspace + "/assembly/initialize")
     assert assembly.status_code == 200, assembly.text
     assert assembly.json()["clips"] == []
     locked_id = int(project_id)
@@ -99,9 +102,9 @@ def test_editor_reads_finish_before_write_lock_release(
             writer_lock_queried.set()
 
     def write_script():
-        return client.put(
-            root + "/script",
-            json={"content_version": "2", "script_id": script_id, "content": "Concurrent edit"},
+        return client.patch(
+            episode_root,
+            json={"row_version": "1", "script": "Concurrent edit"},
         )
 
     with ThreadPoolExecutor(max_workers=2) as executor, Session(mysql_engine) as holder:
@@ -115,23 +118,23 @@ def test_editor_reads_finish_before_write_lock_release(
             )
             if mutation == "content":
                 holder.execute(
-                    update(Project).where(Project.id == locked_id).values(content_version=3)
+                    update(Episode).where(Episode.id == int(episode_id)).values(row_version=2)
                 )
             else:
                 holder.execute(
                     update(Project).where(Project.id == locked_id).values(name="Pending rename")
                 )
             # 真正持有未提交的InnoDB行锁；读取必须在holder提交前完成。
-            for suffix in ["/writing", "", "/shots", "/assembly"]:
-                response = executor.submit(client.get, root + suffix).result(timeout=5)
+            for path in [episode_root, root, episode_root + "/shots", workspace + "/assembly"]:
+                response = executor.submit(client.get, path).result(timeout=5)
                 assert response.status_code == 200, response.text
                 document = response.json()
-                if suffix == "/writing":
-                    assert document["content_version"] == "2"
-                    assert document["editing_script"]["content"] == "Committed script"
-                elif suffix == "":
+                if path == episode_root:
+                    assert document["row_version"] == "1"
+                    assert document["script"] == "Committed script"
+                elif path == root:
                     assert document["name"] == "Concurrent reads"
-                elif suffix == "/shots":
+                elif path == episode_root + "/shots":
                     assert document["items"] == []
                 else:
                     assert document["clips"] == []
@@ -152,9 +155,7 @@ def test_editor_reads_finish_before_write_lock_release(
                 event.remove(app_engine, "before_cursor_execute", observe_writer_lock)
     if mutation == "content":
         assert response.status_code == 409, response.text
-        assert (
-            client.get(root + "/writing").json()["editing_script"]["content"] == "Committed script"
-        )
+        assert client.get(episode_root).json()["script"] == "Committed script"
     else:
         assert response.status_code == 200, response.text
-        assert response.json()["content_version"] == "3"
+        assert response.json()["row_version"] == "2"

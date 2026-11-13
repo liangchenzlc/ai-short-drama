@@ -9,7 +9,11 @@ from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.domain import AIGenerationRecord, Asset, AsyncTask
 from short_drama.service.generations.batches.batch import GenerationBatchService, dispatch_batches
 from short_drama.service.generations.runtime.lifecycle import finish
-from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
+from tests.integration.standard.assets.test_asset_image_generation import (
+    create_asset,
+    drain,
+    groups,
+)
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 
 pytestmark = pytest.mark.integration
@@ -22,7 +26,11 @@ def test_batch_without_supplement_uses_saved_asset_content(flow):
         {
             "scene": "asset_image",
             "config_id": str(flow.config.id),
-            "scope": {"library": "project", "project_id": str(flow.project.id)},
+            "scope": {
+                "library": "project",
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+            },
             "source_ids": [str(asset.id)],
         }
     )
@@ -38,7 +46,11 @@ def setup(flow, count=3):
     request = {
         "scene": "asset_image",
         "config_id": str(flow.config.id),
-        "scope": {"library": "project", "project_id": str(flow.project.id)},
+        "scope": {
+            "library": "project",
+            "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
+        },
         "source_ids": [str(a.id) for a in assets],
     }
     preview = service.preflight(request)
@@ -70,8 +82,11 @@ def test_batch_holds_tasks_limits_dispatch_applies_results_and_replays(flow):
     assert service.detail(batch["id"])["status"] == "succeeded"
     assert len(flow.provider.calls) == 3
     # 批次与单次生图一致：生成完成即写入作品主图。
-    assert all(flow.library.get(a.id).media_id for a in assets)
-    assert all(flow.images.list(a.id)["total"] == 0 for a in assets)
+    assert all(
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, a.id).media_id
+        for a in assets
+    )
+    assert all(groups(flow).current("asset", a.id)["primary_index"] == 1 for a in assets)
     preview = service.preflight(
         {k: v for k, v in body.items() if k not in {"preflight_hash", "accepted_ids"}}
     )
@@ -85,7 +100,11 @@ def test_batch_preflight_conflict_and_idempotency(flow):
     request = {
         "scene": "asset_image",
         "config_id": str(flow.config.id),
-        "scope": {"library": "project", "project_id": str(flow.project.id)},
+        "scope": {
+            "library": "project",
+            "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
+        },
         "source_ids": [str(asset.id)],
     }
     preview = svc.preflight(request)
@@ -96,7 +115,7 @@ def test_batch_preflight_conflict_and_idempotency(flow):
     }
     with flow.factory.begin() as session:
         row = session.get(Asset, asset.id)
-        row.description = "changed"
+        row.name = "changed"
         row.row_version += 1
     with pytest.raises(WorkflowError, match="预检"):
         svc.create(body, str(uuid4()))

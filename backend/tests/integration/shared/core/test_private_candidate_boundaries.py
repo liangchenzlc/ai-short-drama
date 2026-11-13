@@ -44,7 +44,7 @@ def workspace(db_session, mysql_engine):
             )
         )
     project = ProjectService(db_session).create_project({"name": "Owner privacy"})
-    return session_factory(mysql_engine), project.id
+    return session_factory(mysql_engine), project.id, project.active_workspace_id
 
 
 def actor(identifier):
@@ -70,19 +70,20 @@ def media_model(factory, service_type):
 
 
 def shot(factory, project_id):
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
+    from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode, new_shot
 
     with factory() as session:
-        return (
-            ShotScriptService(session)
-            .create({"project_id": project_id, "position": 1, "script": "Owner scene"})
-            .id
-        )
+        project = ProjectService(session).get(project_id)
+        episode = new_episode(session, project)
+        return new_shot(session, project, episode, script="Owner scene")
 
 
 def test_owner_adopts_video_and_nonowner_cannot_read_any_generation_layer(workspace):
-    factory, project_id = workspace
-    shot_id = shot(factory, project_id)
+    factory, project_id, workspace_id = workspace
+    saved_shot = shot(factory, project_id)
+    shot_id = saved_shot.id
+    scope = (project_id, workspace_id, saved_shot.episode_id, shot_id)
     model_id = media_model(factory, "video")
     now = utcnow()
     with factory.begin() as system:
@@ -155,7 +156,7 @@ def test_owner_adopts_video_and_nonowner_cannot_read_any_generation_layer(worksp
         )
     with factory() as owner:
         owner.info["actor"] = actor(1)
-        current = ProjectStoryboardService(owner).get(project_id, shot_id)["shot"]
+        current = ProjectStoryboardService(owner).get(*scope).model_dump(mode="json")
         MediaAssetService(owner, Settings(_env_file=None), None).apply(
             candidate_id,
             {
@@ -163,18 +164,17 @@ def test_owner_adopts_video_and_nonowner_cannot_read_any_generation_layer(worksp
                 "expected_media_id": None,
                 "expected_row_version": current["row_version"],
                 "expected_context_hash": current["video_context_hash"],
-                "parameters": {"resolution": "720p", "duration": 1000},
                 "acknowledge_stale_source": True,
             },
         )
     with factory() as owner:
         owner.info["actor"] = actor(1)
-        current = ProjectStoryboardService(owner).get(project_id, shot_id)["shot"]
+        current = ProjectStoryboardService(owner).get(*scope).model_dump(mode="json")
         assert current["video"]["first_frame_media_id"] == str(first_id)
     with factory() as member:
         member.info["actor"] = actor(2)
         with pytest.raises(BusinessError) as blocked:
-            ProjectStoryboardService(member).get(project_id, shot_id)
+            ProjectStoryboardService(member).get(*scope)
         assert blocked.value.status_code == 404
         with member.begin():
             assert member.get(MediaFile, output_id) is None
@@ -184,7 +184,7 @@ def test_owner_adopts_video_and_nonowner_cannot_read_any_generation_layer(worksp
 
 
 def test_owner_adopts_dialogue_and_nonowner_cannot_read_work_or_candidate(workspace):
-    factory, project_id = workspace
+    factory, project_id, workspace_id = workspace
     settings = Settings(_env_file=None, audio_production_enabled=True)
     model_id = media_model(factory, "audio")
     now = utcnow()
@@ -223,6 +223,7 @@ def test_owner_adopts_dialogue_and_nonowner_cannot_read_work_or_candidate(worksp
         assembly = ProjectAssembly(
             id=next_id(),
             project_id=project_id,
+            workspace_id=workspace_id,
             aspect="16:9",
             resolution="720p",
             row_version=1,
@@ -241,9 +242,13 @@ def test_owner_adopts_dialogue_and_nonowner_cannot_read_work_or_candidate(worksp
                 "source": {
                     "scene": "dialogue_audio",
                     "project_id": str(project_id),
+                    "workspace_id": str(workspace_id),
                     "line_id": line["id"],
                 },
-                "source_snapshot": {"line_hash": line_hash(line)},
+                "source_snapshot": {
+                    "assembly_id": str(assembly.id),
+                    "line_hash": line_hash(line),
+                },
             },
             response_data={},
             status="succeeded",
@@ -275,15 +280,15 @@ def test_owner_adopts_dialogue_and_nonowner_cannot_read_work_or_candidate(worksp
     with factory() as owner:
         owner.info["actor"] = actor(1)
         service = ProjectSoundService(owner, settings, storage)
-        adopted = service.adopt(project_id, adoption)
+        adopted = service.adopt(project_id, workspace_id, adoption)
         assert adopted["document"]["dialogue"][0]["media_id"] == str(media_id)
-        assert service.adopt(project_id, adoption)["row_version"] == "2"
+        assert service.adopt(project_id, workspace_id, adoption)["row_version"] == "2"
     with factory.begin() as system:
         assert system.get(MediaFile, media_id).published_at is not None
     with factory() as member:
         member.info["actor"] = actor(2)
         with pytest.raises(BusinessError) as blocked:
-            ProjectSoundService(member, settings, storage).get(project_id)
+            ProjectSoundService(member, settings, storage).get(project_id, workspace_id)
         assert blocked.value.status_code == 404
         with member.begin():
             assert member.get(MediaFile, media_id) is None

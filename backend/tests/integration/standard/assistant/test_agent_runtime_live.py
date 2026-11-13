@@ -6,17 +6,28 @@ import json
 import os
 from collections import Counter
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import UploadFile
+from PIL import Image
 from sqlalchemy import func, select
 
 from short_drama.agent.coordinator.recovery import recover
 from short_drama.agent.tools.registry import get_spec
 from short_drama.core.identity import token_hash
 from short_drama.core.time import utcnow
-from short_drama.domain import AIModelConfig, Asset, AsyncTask, ShotScript
+from short_drama.domain import (
+    AIModelConfig,
+    Asset,
+    AssetVersion,
+    AsyncTask,
+    ImageGroup,
+    ImageGroupItem,
+    ShotScript,
+)
 from short_drama.domain.assistant.conversations.models import AgentEvent, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall, AgentTurn
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
@@ -26,7 +37,7 @@ from short_drama.domain.identity.accounts.user import UserSession
 from short_drama.service.ai_config.management.assistant_models import AgentModelService
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.settings.preferences import AssistantSettingsService
-from short_drama.service.creation.assets.management.assets import AssetService
+from short_drama.service.media.image_groups.uploads import ImageUploadService
 from short_drama.service.skills.catalog.skill import AgentSkillService
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     drain_assistant_media,
@@ -38,6 +49,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     harness_workspace as harness_workspace,
 )
 from tests.support.agent_runtime_live import live_case as live_case
+from tests.support.workbench_fixtures import new_asset, new_workbench
 
 pytestmark = [
     pytest.mark.integration,
@@ -593,13 +605,16 @@ def test_live_long_creation_with_two_real_summaries_and_dependency_chain(live_ca
 @pytest.mark.parametrize("child", [False, True])
 def test_live_question_api_and_cross_worker_resume(live_case, repetition, outcome, child):
     case = live_case
+    project_id, references, before = primary_scene(case)
     _conversation, accepted, project_id = case.create(
         (
-            "请委派一个独立子任务负责向我确认结尾，取得回答后由该子任务实际保存一幕结尾。"
+            "请委派一个独立子任务负责向我确认结尾图片，显式交接已选素材；取得回答后由该子任务采用这张图片。"
             if child
-            else "请先向我确认结尾，取得回答后实际保存一幕结尾。"
+            else "请先向我确认结尾图片，取得回答后实际采用已选图片。"
         )
-        + "结尾尚未确定，不能自行决定；提供可跳过的问题卡。若我跳过，保存题为‘待确认’的开放结尾。"
+        + "结尾尚未确定，不能自行决定；提供可跳过的问题卡。若我跳过，仍采用已选待确认结尾图片。",
+        project_id=project_id,
+        references=primary_subjects(references, before),
     )
     assert case.execute(accepted).status == "waiting_input"
     pending = questions(case, accepted)
@@ -630,14 +645,15 @@ def test_live_question_api_and_cross_worker_resume(live_case, repetition, outcom
             )
             == 1
         )
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(ShotScript)
-                .where(ShotScript.project_id == project_id)
-            )
-            == 1
-        )
+    assert_primary_once(case, accepted, references[0], before[0])
+    assert (
+        next(
+            item
+            for item in case.operations(accepted)
+            if item.tool_name == "workbench__set_image_group_primary" and item.status == "succeeded"
+        ).scope_id
+        == operation.scope_id
+    )
     with case.factory() as session:
         state = task_service(session, case.settings).task_runtime_state(
             accepted.task.conversation_id
@@ -709,6 +725,105 @@ def test_live_three_parallel_children_save_isolated_results(live_case, repetitio
     case.passed = True
 
 
+def primary_state(case, reference):
+    with case.factory() as session:
+        group = session.get(ImageGroup, int(reference["id"]))
+        asset = session.get(Asset, group.asset_id)
+        item = session.scalar(select(ImageGroupItem).where(ImageGroupItem.group_id == group.id))
+        version = session.get(AssetVersion, asset.current_version_id)
+        return {
+            "target_id": str(asset.id),
+            "target_version": asset.row_version,
+            "media_id": str(asset.media_id) if asset.media_id else None,
+            "group_version": group.primary_version,
+            "primary_index": group.primary_index,
+            "active_slot": group.active_slot,
+            "item_id": str(item.id),
+            "item_version": item.item_version,
+            "item_media_id": str(item.media_id),
+            "history_id": str(version.id),
+            "history_snapshot": version.snapshot_json,
+            "history_count": session.scalar(
+                select(func.count())
+                .select_from(AssetVersion)
+                .where(AssetVersion.asset_id == asset.id)
+            ),
+        }
+
+
+def primary_scene(case, names=("待确认结尾",), *, project_id=None):
+    from short_drama.service.projects.management.project import ProjectService
+
+    references = []
+    with case.factory() as session:
+        task_service(session, case.settings)
+        project = ProjectService(session).get(project_id) if project_id else new_workbench(session)
+        for index, name in enumerate(names):
+            asset = new_asset(session, project, kind="character", name=name)
+            stream = BytesIO()
+            Image.new("RGB", (4, 4), (index * 60, 80, 140)).save(stream, "PNG")
+            stream.seek(0)
+            uploaded = ImageUploadService(session, case.settings, case.objects).upload_asset(
+                project.id,
+                project.active_workspace_id,
+                asset.id,
+                [UploadFile(stream, filename=name + ".png")],
+            )
+            references.append(
+                {
+                    "project_id": str(project.id),
+                    "source_kind": "project",
+                    "source_id": str(project.id),
+                    "kind": "image_group",
+                    "id": str(uploaded.id),
+                    "revision": str(uploaded.primary_version),
+                }
+            )
+    return project.id, references, [primary_state(case, reference) for reference in references]
+
+
+def primary_subjects(references, states):
+    return [
+        {
+            **reference,
+            "kind": "asset",
+            "id": state["target_id"],
+            "revision": str(state["target_version"]),
+        }
+        for reference, state in zip(references, states, strict=True)
+    ]
+
+
+def assert_primary_once(case, accepted, reference, before):
+    state = primary_state(case, reference)
+    assert before["media_id"] is None and before["primary_index"] is None
+    assert state["target_version"] == before["target_version"] + 1
+    assert state["group_version"] == before["group_version"] + 1
+    assert state["history_count"] == before["history_count"] + 1
+    assert state["history_id"] != before["history_id"]
+    assert state["primary_index"] == state["active_slot"] == 1
+    assert state["media_id"] == state["item_media_id"] == before["item_media_id"]
+    assert state["item_id"] == before["item_id"]
+    assert state["item_version"] == before["item_version"]
+    assert state["history_snapshot"]["asset"]["media_id"] == state["media_id"]
+    operations = [
+        item
+        for item in case.operations(accepted)
+        if item.tool_name == "workbench__set_image_group_primary"
+        and item.arguments["group_id"] == reference["id"]
+        and item.status == "succeeded"
+    ]
+    assert len(operations) == 1
+    operation = operations[0]
+    assert operation.result["adopted"] and operation.changes
+    assert operation.result_refs[0]["image_slot_id"] == state["item_id"]
+    with case.factory() as session:
+        receipt = session.get(BusinessToolInvocation, operation.business_invocation_id)
+        assert receipt.status == "succeeded" and receipt.source == "assistant"
+        assert receipt.changes == operation.changes and receipt.result_refs == operation.result_refs
+    return state
+
+
 def media_scene(case):
     with case.factory() as session:
         task_service(session, case.settings)
@@ -719,8 +834,7 @@ def media_scene(case):
             idempotency_key=uuid4().hex,
         )
         assets = [
-            AssetService(session).create({"kind": "character", "name": name}, project_id=project.id)
-            for name in ("林晚", "乘客")
+            new_asset(session, project, kind="character", name=name) for name in ("林晚", "乘客")
         ]
         model = AIModelConfigService(session).create(
             {
@@ -772,11 +886,12 @@ def settle_media(case, accepted, references):
 def test_live_native_async_wait_rebuilds_worker_without_repeating_business(live_case, repetition):
     case = live_case
     project_id, references, _model = media_scene(case)
+    _, independent, before = primary_scene(case, ("站长",), project_id=project_id)
     _conversation, accepted, _ = case.create(
         "请为已选的林晚和乘客各生成一张肖像，使用本人目录里的受控图片模型。"
-        "受理后在图片生成期间先实际创建一个名叫‘站长’的角色，完成这项独立工作后再明确等待两个图片任务。"
+        "受理后在图片生成期间先将已选站长图片设为主图，完成这项独立工作后再明确等待两个图片任务。"
         "图片全部落库后核对真实媒体身份并总结，不要把受理当成完成。",
-        references=references,
+        references=[*references, *independent],
         project_id=project_id,
         media=True,
     )
@@ -787,15 +902,9 @@ def test_live_native_async_wait_rebuilds_worker_without_repeating_business(live_
     with case.factory() as session:
         native_ids = set(session.scalars(select(AsyncTask.id)))
         assert len(native_ids) == 2
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(Asset)
-                .where(Asset.project_id == project_id, Asset.name == "站长")
-            )
-            == 1
-        )
         receipts = session.scalar(select(func.count()).select_from(BusinessToolInvocation))
+    adopted = assert_primary_once(case, accepted, independent[0], before[0])
+    saved_receipts = invocation_ids(case, accepted)
     assert settle_media(case, accepted, references) == 2
     case.execute(accepted)
     assert_success(case, accepted)
@@ -810,7 +919,9 @@ def test_live_native_async_wait_rebuilds_worker_without_repeating_business(live_
                 select(AgentOperation).where(AgentOperation.tool_name == "runtime__wait_generation")
             )
         )
-        assert session.scalar(select(func.count()).select_from(BusinessToolInvocation)) >= receipts
+        assert session.scalar(select(func.count()).select_from(BusinessToolInvocation)) == receipts
+    assert invocation_ids(case, accepted) == saved_receipts
+    assert assert_primary_once(case, accepted, independent[0], before[0]) == adopted
     case.facts.update(
         cross_worker=True,
         controlled_media_submissions=2,
@@ -826,11 +937,14 @@ def test_live_stop_boundaries_and_new_message_use_a_new_run(live_case, repetitio
     case = live_case
     references = []
     project_id = None
+    before = []
     if boundary == "media":
         project_id, references, _model = media_scene(case)
+    elif boundary == "tool":
+        project_id, references, before = primary_scene(case, ("停止前角色",))
     goal = {
         "stream": "直接写一篇1500字的雨夜场景分析，不调用工具。",
-        "tool": "实际创建一个名叫‘停止前角色’的人物，再读回人物目录并总结。",
+        "tool": "实际将已选停止前角色图片设为主图，再读回实际采用回执并总结。",
         "code": "用隔离代码工具执行Python，先输出准备就绪再等待60秒，结束后核对作品目录。",
         "media": "为已选林晚和乘客各受理一张肖像，使用受控图片模型；随后明确等待两张图片落库。",
         "question": "先问我结尾是否团圆，必须等我的答案后才能保存一幕结尾。",
@@ -854,6 +968,9 @@ def test_live_stop_boundaries_and_new_message_use_a_new_run(live_case, repetitio
         before_turns = set(session.scalars(select(AgentTurn.id).where(AgentTurn.run_id == run.id)))
         before_operations = {item.id for item in case.operations(accepted)}
         before_assets = session.scalar(select(func.count()).select_from(Asset))
+    if boundary == "tool":
+        adopted = assert_primary_once(case, accepted, references[0], before[0])
+        receipts = invocation_ids(case, accepted)
     if boundary == "media":
         assert settle_media(case, accepted, references) == 2
     if boundary == "question":
@@ -884,7 +1001,6 @@ def test_live_stop_boundaries_and_new_message_use_a_new_run(live_case, repetitio
         assert session.get(AgentRun, accepted.run.id).status == "cancelled"
         assert session.scalar(select(func.count()).select_from(Asset)) == before_assets
         if boundary == "tool":
-            assert before_assets == 1
             assert any(
                 item.tool_name
                 in {
@@ -894,6 +1010,9 @@ def test_live_stop_boundaries_and_new_message_use_a_new_run(live_case, repetitio
                 }
                 for item in case.operations(resumed)
             )
+    if boundary == "tool":
+        assert invocation_ids(case, accepted) == receipts
+        assert assert_primary_once(case, accepted, references[0], before[0]) == adopted
     trace_roundtrip(case, conversation, resumed)
     case.facts.update(
         stop_boundary=boundary,
@@ -910,17 +1029,21 @@ def test_live_stop_boundaries_and_new_message_use_a_new_run(live_case, repetitio
 )
 def test_live_crash_windows_keep_one_business_or_answer_identity(live_case, repetition, boundary):
     case = live_case
+    project_id, references, before = primary_scene(case, ("崩溃恢复角色",))
     goal = (
-        "实际创建且只创建一个名叫‘崩溃恢复角色’的人物，读回后简述。"
+        "实际将已选崩溃恢复角色图片设为主图一次，读回后简述。"
         if boundary == "business_committed"
-        else "结尾尚未确定，先问我是否团圆，收到答案后实际保存且只保存一幕‘恢复后的结尾’。"
+        else "结尾尚未确定，先问我是否团圆，收到答案后将已选结尾图片设为主图一次。"
     )
-    _conversation, accepted, project_id = case.create(goal)
+    _conversation, accepted, project_id = case.create(
+        goal, project_id=project_id, references=references
+    )
     if boundary == "business_committed":
         result = case.execute(accepted, fault=boundary)
         assert result.status == "running"
         receipts = invocation_ids(case, accepted)
         assert len(receipts) == 1
+        adopted = assert_primary_once(case, accepted, references[0], before[0])
         expire(case, accepted)
     else:
         if boundary == "interrupt_registered":
@@ -956,7 +1079,6 @@ def test_live_crash_windows_keep_one_business_or_answer_identity(live_case, repe
     with case.factory() as session:
         assert session.scalar(select(func.count()).select_from(AgentRun)) == 1
         if boundary == "business_committed":
-            assert session.scalar(select(func.count()).select_from(Asset)) == 1
             assert invocation_ids(case, accepted) == receipts
         else:
             assert (
@@ -967,15 +1089,10 @@ def test_live_crash_windows_keep_one_business_or_answer_identity(live_case, repe
                 )
                 == 1
             )
-            assert (
-                session.scalar(
-                    select(func.count())
-                    .select_from(ShotScript)
-                    .where(ShotScript.project_id == project_id)
-                )
-                == 1
-            )
             assert len(questions(case, accepted)) == 1
+    after = assert_primary_once(case, accepted, references[0], before[0])
+    if boundary == "business_committed":
+        assert after == adopted
     case.facts.update(
         crash_boundary=boundary,
         duplicate_business_writes=0,
@@ -991,10 +1108,13 @@ def test_live_two_waiting_children_resume_by_scope_and_keep_completed_sibling(
     live_case, repetition
 ):
     case = live_case
+    project_id, references, before = primary_scene(case, ("钟楼", "寄存处", "站台"))
     _conversation, accepted, project_id = case.create(
-        "请同时委派三个独立子任务。第一条‘钟楼’必须先问我钟楼结局，收到回答后实际保存一幕；"
-        "第二条‘寄存处’必须先问我寄存处结局，收到回答后实际保存一幕；"
-        "第三条‘站台’不需提问，直接实际保存一幕并完成。父助手等待各自交付后总结，不代写、不重复委派。"
+        "请同时委派三个独立子任务，各显式交接对应的已选素材。第一条‘钟楼’必须先问我钟楼结局，"
+        "收到回答后实际采用钟楼图片；第二条‘寄存处’必须先问我寄存处结局，收到回答后实际采用寄存处图片；"
+        "第三条‘站台’不需提问，直接实际采用站台图片并完成。父助手等待各自交付后总结，不代写、不重复委派。",
+        project_id=project_id,
+        references=primary_subjects(references, before),
     )
     assert case.execute(accepted).status == "waiting_input"
     pending = questions(case, accepted)
@@ -1017,7 +1137,9 @@ def test_live_two_waiting_children_resume_by_scope_and_keep_completed_sibling(
         sibling_ops = set(
             session.scalars(select(AgentOperation.id).where(AgentOperation.scope_id == finished.id))
         )
-        assert session.scalar(select(func.count()).select_from(ShotScript)) == 1
+    sibling_state = assert_primary_once(case, accepted, references[2], before[2])
+    assert primary_state(case, references[0]) == before[0]
+    assert primary_state(case, references[1]) == before[1]
     answer_question(case, pending[0])
     assert case.execute(accepted).status == "waiting_input"
     with case.factory() as session:
@@ -1035,6 +1157,7 @@ def test_live_two_waiting_children_resume_by_scope_and_keep_completed_sibling(
             )
             == sibling_ops
         )
+    assert primary_state(case, references[2]) == sibling_state
     answer_question(case, pending[1])
     case.execute(accepted)
     assert_success(case, accepted)
@@ -1051,15 +1174,10 @@ def test_live_two_waiting_children_resume_by_scope_and_keep_completed_sibling(
             )
             == sibling_ops
         )
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(ShotScript)
-                .where(ShotScript.project_id == project_id)
-            )
-            == 3
-        )
         assert session.scalar(select(func.count()).select_from(AgentRun)) == 1
+    assert primary_state(case, references[2]) == sibling_state
+    for reference, state in zip(references, before, strict=True):
+        assert_primary_once(case, accepted, reference, state)
     case.facts.update(
         distinct_waiting_child_scopes=2, completed_sibling_replayed=False, cross_worker=True
     )
@@ -1118,11 +1236,12 @@ def assert_canonical_original_group(messages, original_call, original_group):
 
 
 def _canonical_answered_question_view(
-    messages, turn, turns, tool_calls, operations, original, markers
+    messages, turn, turns, tool_calls, operations, original, markers, answer_messages
 ):
     from copy import deepcopy
 
-    from short_drama.schemas.assistant.operations.questions import AskUserRequest
+    from short_drama.schemas.assistant.operations.questions import AskUserAnswer, AskUserRequest
+    from short_drama.service.assistant.operations.questions import answer_text
 
     view = deepcopy(messages)
     for row in view:
@@ -1238,6 +1357,47 @@ def _canonical_answered_question_view(
                 and item.finished_at <= turn.created_at
                 for item in operations
             ), "canonical_question_not_before_release"
+            source = [item for item in answer_messages if str(item.id) == answer_id]
+            assert len(source) == 1, "canonical_question_user_source_identity_mismatch"
+            source = source[0]
+            assert (
+                source.task_id == operation.task_id
+                and source.role == "user"
+                and source.kind == "tool_answer"
+                and source.references
+                == [
+                    {
+                        "type": "question_answer",
+                        "operation_id": str(operation.id),
+                        "scope_id": str(operation.scope_id),
+                        "answered_by": state["answered_by"],
+                    }
+                ]
+                and source.content
+                == answer_text(
+                    AskUserRequest.model_validate(arguments),
+                    AskUserAnswer.model_validate(state["answer"]),
+                )
+            ), "canonical_question_user_source_identity_mismatch"
+            projections = []
+            for message in view:
+                if message["role"] != "user":
+                    continue
+                try:
+                    payload = json.loads(message["content"])
+                except ValueError:
+                    continue
+                if not isinstance(payload, dict) or "task_user_sources" not in payload:
+                    continue
+                for item in payload["task_user_sources"]["items"]:
+                    if item["id"] == answer_id:
+                        assert item["content"] == source.content and item["truncated"] is False, (
+                            "canonical_question_user_source_projection_mismatch"
+                        )
+                        projections.append(item["id"])
+                        item["content"] = ""
+                message["content"] = json.dumps(payload, ensure_ascii=False)
+            assert projections == [answer_id], "canonical_question_user_source_projection_mismatch"
             # 只排除原表单的显示文本，普通AI内容、答案及非显示参数仍接受来源检查。
             for key in ("question", "title"):
                 if key in arguments:
@@ -1253,7 +1413,16 @@ def _canonical_answered_question_view(
 
 
 def assert_canonical_skill_requests(
-    turns, tool_calls, loads, reads, skill, message_id, body_marker, resource_marker, operations
+    turns,
+    tool_calls,
+    loads,
+    reads,
+    skill,
+    message_id,
+    body_marker,
+    resource_marker,
+    operations,
+    answer_messages,
 ):
     original = loads[0]
     canonical_id = original.result["body_operation_id"]
@@ -1344,6 +1513,7 @@ def assert_canonical_skill_requests(
                     operations,
                     original,
                     (body_marker, resource_marker),
+                    answer_messages,
                 )
             )
             assert body_marker not in encoded and resource_marker not in encoded, (
@@ -1497,6 +1667,11 @@ def test_live_skill_canonical_reload_frozen_directory_and_trace(live_case, repet
             body_marker,
             resource_marker,
             operations,
+            session.scalars(
+                select(AgentMessage).where(
+                    AgentMessage.task_id == accepted.task.id, AgentMessage.kind == "tool_answer"
+                )
+            ).all(),
         )
     page = trace_roundtrip(case, conversation, accepted)
     skill_blocks = [item for item in page["items"] if item["target"]["kind"] == "skill"]

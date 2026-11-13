@@ -43,7 +43,7 @@ def cleanup_test_runs(harness_workspace):
     from short_drama.storage.minio import MinioStorage
 
     factory, _, _ = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     with factory() as session:
         runs = session.scalars(select(AgentRun)).all()
     for run in runs:
@@ -92,7 +92,7 @@ def test_trusted_recovery_reclaims_deleted_run_and_rejects_wrong_scope_directory
     from short_drama.service.assistant.execution.run import AgentRunService
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     conversation, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -206,7 +206,7 @@ def test_real_workspace_media_export_has_media_identity_and_private_purge(
     from short_drama.storage.minio import MinioStorage
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     image = io.BytesIO()
     Image.new("RGB", (2, 3), "red").save(image, "PNG")
     audio = io.BytesIO()
@@ -267,7 +267,8 @@ def test_real_workspace_media_export_has_media_identity_and_private_purge(
                 )
             ),
             complete,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
     assert observed and "resources" in observed[0], observed
@@ -329,7 +330,7 @@ def media_export_context(harness_workspace):
     from tests.integration.standard.assistant.test_business_invocations import scope_operation
 
     factory, _, model = harness_workspace
-    configured = factory, Settings(), model
+    configured = factory, Settings(agent_enabled=True, auth_enabled=True), model
     conversation, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
     with factory.begin() as session:
@@ -607,7 +608,7 @@ def test_create_response_loss_recovers_same_sandbox_and_reconnect_keeps_fence(
     from short_drama.agent.core.access import LeaseLost
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -693,7 +694,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     storage = MinioStorage(settings)
     locators = []
     try:
@@ -777,7 +778,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
 
 def test_lazy_scope_reuse_isolation_wait_restore_and_terminal_cleanup(harness_workspace):
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -837,7 +838,7 @@ def test_real_tool_node_online_packages_wait_resume_export_and_deleted_purge(
     )
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     conversation, accepted = new_task(configured)
     probe = """import json,os,pathlib,sys,urllib.request
@@ -861,7 +862,8 @@ print(json.dumps({'uid':os.getuid(),'cwd':os.getcwd(),'venv':sys.prefix,'downloa
         [
             calls(("online", "execute", {"command": command})),
             calls(("question", "runtime__ask_user", QUESTION)),
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     AgentRuntime(factory, settings, transport=first).execute(accepted.run.id, 1)
     with factory() as session:
@@ -912,7 +914,8 @@ print(json.dumps({'uid':os.getuid(),'cwd':os.getcwd(),'venv':sys.prefix,'downloa
             calls(("restore", "execute", {"command": restored})),
             calls(("export", "runtime__export_artifacts", {"paths": ["result.csv"]})),
             complete,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     execute_next(configured, accepted, resumed)
     storage = MinioStorage(settings)
@@ -973,7 +976,7 @@ def test_sdk_timeout_kills_remote_command_and_stop_cancels_real_execute(
     from short_drama.agent.runtime.executor import AgentRuntime
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -1010,7 +1013,8 @@ def test_sdk_timeout_kills_remote_command_and_stop_cancels_real_execute(
                     },
                 )
             )
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(
@@ -1070,7 +1074,7 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     storage = MinioStorage(settings)
     managed = StorageService(storage, settings)
@@ -1238,7 +1242,8 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             release,
             disallowed,
             done,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     locators = []
     try:
@@ -1309,7 +1314,7 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
     )
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     references = {}
@@ -1333,9 +1338,9 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
         )
 
     def child(name, body):
-        last = body["messages"][-1]
+        last = next((item for item in reversed(body["messages"]) if item["role"] == "tool"), None)
         if name == "stranger":
-            if last["role"] != "tool":
+            if last is None:
                 return calls(
                     (
                         "unshared",
@@ -1345,7 +1350,7 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
                 )
             assert tool_result(body, "unshared")["error"]
             return {"text": "未交接文件不可导入"}
-        if last["role"] != "tool":
+        if last is None:
             return calls(("child-empty", "execute", {"command": "test ! -e parent.csv"}))
         identifier = last["tool_call_id"]
         if identifier == "child-empty":

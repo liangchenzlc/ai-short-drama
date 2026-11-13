@@ -393,7 +393,8 @@ def test_frozen_skill_reload_and_resources_use_durable_graph_scope(skill_workspa
             calls(("reload", "runtime__load_skill", load)),
             second_resource,
             {"text": "按原版本方法完成讨论"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     reads_before = storage.reads
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
@@ -459,7 +460,8 @@ def test_resource_failure_retains_activation_but_another_task_cannot_guess_it(sk
                 read,
                 after_failure,
                 {"text": "成功读回原资料"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     _, other = new_skill_task(skill_workspace)
@@ -476,7 +478,8 @@ def test_resource_failure_retains_activation_but_another_task_cannot_guess_it(sk
                     )
                 ),
                 {"text": "另一任务没有该激活权限"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(other.run.id, 1)
     with factory() as session:

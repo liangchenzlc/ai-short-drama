@@ -12,6 +12,7 @@ from short_drama.dao.creation.storyboard.management.storyboard import (
     ProjectStoryboardDAO,
     advance_shot_version,
 )
+from short_drama.dao.creation.subjects.subject import SubjectDAO
 from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.dao.generations.runtime.lifecycle import latest_record
 from short_drama.dao.media.image_groups.groups import ImageGroupDAO
@@ -78,6 +79,10 @@ class ImageGroupService(BaseService):
         require_workspace(
             self.session, row.project_id, row.workspace_id, writable=lock and not allow_archived
         )
+        if kind == "asset" and lock and row.subject_id is not None:
+            SubjectDAO(self.session).for_workspace(
+                row.workspace_id, row.subject_id, for_update=True
+            )
         set_scope(self.session, scope)
         return row, scope
 

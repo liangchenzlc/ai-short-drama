@@ -11,6 +11,7 @@ from short_drama.domain import (
     AssetVersion,
     AssetVersionMediaReference,
     Project,
+    ShotScript,
 )
 
 pytestmark = pytest.mark.integration
@@ -19,7 +20,6 @@ pytestmark = pytest.mark.integration
 def services(session):
     from short_drama.service.creation.assets.management.assets import AssetService
     from short_drama.service.creation.storyboard.management.script import ShotScriptService
-    from short_drama.service.creation.storyboard.references.asset import ShotAssetService
     from short_drama.service.media.files.files import MediaFileService
     from short_drama.service.projects.management.project import ProjectService
 
@@ -29,13 +29,14 @@ def services(session):
             ProjectService,
             AssetService,
             ShotScriptService,
-            ShotAssetService,
             MediaFileService,
         )
     }
 
 
 def seed(session):
+    from tests.support.workbench_fixtures import new_episode, new_shot
+
     svc = services(session)
     project = svc["Project"].create_project({"name": "project"})
     session.info["resource_scope"] = (None, project.id)
@@ -43,16 +44,13 @@ def seed(session):
     asset = svc["Asset"].create(
         {"name": "asset", "kind": "scene", "media_id": media.id}, project_id=project.id
     )
-    shot = svc["ShotScript"].create({"project_id": project.id, "position": 1, "script": "shot"})
-    shot_asset = svc["ShotAsset"].create(
-        {"project_id": project.id, "shot_id": shot.id, "asset_id": asset.id}
-    )
+    episode = new_episode(session, project)
+    shot = new_shot(session, project, episode, script="shot", asset_ids=[asset.id])
     return svc, dict(
         Project=project,
         MediaFile=media,
         Asset=asset,
         ShotScript=shot,
-        ShotAsset=shot_asset,
     )
 
 
@@ -62,10 +60,10 @@ def test_crud_audit_pagination_and_restrict(db_session):
         "Project": {"name": "changed"},
         "MediaFile": {"original_name": "changed"},
         "Asset": {"name": "changed"},
-        "ShotScript": {"script": "changed"},
-        "ShotAsset": {"asset_id": rows["Asset"].id},
     }
     for name, row in rows.items():
+        if name == "ShotScript":
+            continue
         service = svc[name]
         before = service.get(row.id)
         assert before.id == row.id
@@ -84,24 +82,60 @@ def test_crud_audit_pagination_and_restrict(db_session):
             assert getattr(changed, key) == value
         with pytest.raises(NotFound):
             service.get(2**64 - 1)
+    from short_drama.service.creation.storyboard.references.asset import ShotAssetService
+
+    board, shot = svc["ShotScript"], rows["ShotScript"]
+    scope = (shot.project_id, shot.workspace_id, shot.episode_id)
+    before = board.get(*scope, shot.id)
+    assert before.asset_ids == [rows["Asset"].id]
+    with db_session.begin():
+        persisted = db_session.get(ShotScript, shot.id)
+        assert persisted.created_at is not None
+        assert persisted.created_by == db_session.info["actor"].user_id
+    assert isinstance(before.model_dump(mode="json")["id"], str)
+    unchanged = board.update(*scope, shot.id, {"row_version": before.row_version})
+    assert unchanged == before
+    changed = board.update(
+        *scope, shot.id, {"row_version": before.row_version, "script": "changed"}
+    )
+    assert changed.script == "changed" and changed.row_version == before.row_version + 1
+    association = ShotAssetService(db_session)
+    assert (
+        association.replace(
+            *scope, shot.id, {"row_version": changed.row_version, "asset_ids": before.asset_ids}
+        )
+        == changed
+    )
+    changed = association.replace(
+        *scope, shot.id, {"row_version": changed.row_version, "asset_ids": []}
+    )
+    assert changed.asset_ids == []
+    assert board.list(*scope).total == 1
+    with pytest.raises(NotFound):
+        board.get(*scope, 2**64 - 1)
     with pytest.raises(Conflict):
         svc["Project"].delete(rows["Project"].id)
     assert svc["Project"].get(rows["Project"].id).name == "changed"
-    for name in (
-        "ShotAsset",
-        "ShotScript",
-        "Asset",
-        "MediaFile",
-    ):
+    board.delete(
+        *scope,
+        shot.id,
+        row_version=changed.row_version,
+        shots_version=board.list(*scope).shots_version,
+    )
+    assert board.list(*scope).total == 0
+    for name in ("Asset", "MediaFile"):
         svc[name].delete(rows[name].id)
         assert svc[name].list().total == 0
     # Internal replacement tombstones retain historical references and restrict parent deletion.
-    from short_drama.domain import ShotScript
-
-    with db_session.begin():
-        archived = db_session.get(ShotScript, rows["ShotScript"].id)
-        assert archived is not None
-        assert archived.deleted_at is not None
+    with db_session.get_bind().connect() as connection:
+        archived = (
+            connection.execute(
+                select(ShotScript.__table__).where(ShotScript.id == rows["ShotScript"].id)
+            )
+            .mappings()
+            .one()
+        )
+        assert archived["deleted_at"] is not None
     with pytest.raises(Conflict):
         svc["Project"].delete(rows["Project"].id)
     assert svc["Project"].get(rows["Project"].id).name == "changed"
@@ -174,15 +208,27 @@ def test_character_and_historical_media_delete_preserve_immutable_history(db_ses
 
 
 def test_reorder_swaps_without_unique_conflict_and_rolls_back_invalid_ids(db_session):
+    from tests.support.workbench_fixtures import new_shot
+
     svc, rows = seed(db_session)
-    second = svc["ShotScript"].create({"project_id": rows["Project"].id, "position": 2})
-    ids = [second.id, rows["ShotScript"].id]
-    result = svc["ShotScript"].reorder(rows["Project"].id, ids)
-    assert [item.id for item in result] == ids
-    assert [item.position for item in result] == [1, 2]
+    first, project = rows["ShotScript"], rows["Project"]
+    from short_drama.service.creation.writing.episodes.episode import EpisodeService
+
+    episode = EpisodeService(db_session).get(
+        project.id, project.active_workspace_id, first.episode_id
+    )
+    second = new_shot(db_session, project, episode)
+    ids = [second.id, first.id]
+    board = svc["ShotScript"]
+    scope = (project.id, project.active_workspace_id, episode.id)
+    version = board.list(*scope).shots_version
+    result = board.reorder(*scope, {"shots_version": version, "shot_ids": ids})
+    assert result.ordered_ids == ids
+    page = board.list(*scope)
+    assert [item.position for item in page.items] == [1, 2]
     with pytest.raises(BusinessError):
-        svc["ShotScript"].reorder(rows["Project"].id, [second.id])
-    assert [item.id for item in svc["ShotScript"].list().items] == ids
+        board.reorder(*scope, {"shots_version": page.shots_version, "shot_ids": [second.id]})
+    assert [item.id for item in board.list(*scope).items] == ids
 
 
 def test_project_open_does_not_modify_content_audit(db_session):
@@ -232,6 +278,7 @@ def test_dao_flush_does_not_commit_caller_transaction(db_session):
 
 def test_disabled_historical_model_allows_unrelated_asset_edits(db_session):
     from short_drama.dao.ai_config.management.models import AIModelConfigDAO
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 
     with db_session.begin():
         model = AIModelConfigDAO(db_session).create(
@@ -248,16 +295,33 @@ def test_disabled_historical_model_allows_unrelated_asset_edits(db_session):
     project = svc["Project"].create_project({"name": "Historical model"})
     assets = svc["Asset"]
     original = assets.create({"kind": "scene", "name": "first"}, project_id=project.id)
-    original = assets.update(
-        original.id, {"model_id": model_id, "row_version": original.row_version}
+    drafts = UserCreationDraftService(db_session)
+    saved = drafts.save_for_scope(
+        project.id,
+        project.active_workspace_id,
+        "asset_image",
+        original.id,
+        {"model_config_id": model_id},
     )
     with db_session.begin():
         db_session.get(AIModelConfig, model_id).enabled = 0
     renamed = assets.update(original.id, {"name": "renamed", "row_version": original.row_version})
     assert renamed.name == "renamed"
-    assert renamed.model_id == model_id
+    assert (
+        drafts.get_for_scope(project.id, project.active_workspace_id, "asset_image", original.id)
+        == saved
+    )
     another = assets.create({"kind": "scene", "name": "new"}, project_id=project.id)
     with pytest.raises(BusinessError):
-        assets.update(another.id, {"model_id": model_id, "row_version": another.row_version})
-    assert assets.get(another.id).model_id is None
+        drafts.save_for_scope(
+            project.id,
+            project.active_workspace_id,
+            "asset_image",
+            another.id,
+            {"model_config_id": model_id},
+        )
+    assert (
+        drafts.get_for_scope(project.id, project.active_workspace_id, "asset_image", another.id)
+        is None
+    )
     assert assets.list().total == 2

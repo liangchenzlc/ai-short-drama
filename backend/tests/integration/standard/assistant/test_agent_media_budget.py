@@ -36,7 +36,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(
     "detail,instruction_chars,history_chars,admitted",
-    [("high", 5000, 6600, True), ("low", 5000, 6600, True), ("high", 7900, 0, False)],
+    [("high", 1000, 6600, True), ("low", 1000, 6600, True), ("high", 7900, 0, False)],
     ids=["high-reclaimable", "low-reclaimable", "high-irreducible"],
 )
 def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
@@ -92,17 +92,26 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
         "purpose": "核对图像",
         "detail": detail,
     }
-    transport = RuntimeTransport(
+    assistant_replies = iter(
         [
             {
                 **calls(("policy", "runtime__get_generation_policy", {})),
                 "text": "h" * history_chars,
             },
             calls(("pixels", "workbench__read_image_content", arguments)),
-            {"text": "旧排演过程已压缩，保留核对图像的完整调用与结果。"},
             {"text": "已核对真实图位像素并保留原目标。"},
-        ],
+        ]
+    )
+
+    def reply(body):
+        if not body.get("tools"):
+            return {"text": "旧排演过程已压缩，保留核对图像的完整调用与结果。"}
+        return next(assistant_replies)
+
+    transport = RuntimeTransport(
+        [reply] * 4,
         selections=[["runtime__get_generation_policy", "workbench__read_image_content"]] * 4,
+        title_reply={"text": "Controlled conversation"},
     )
     admissions, original = [], RunModelLedger.before_send
 
@@ -203,13 +212,19 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
 
     def compact(**kwargs):
         middleware = original(**kwargs)
-        middleware[1] = SkillSummarizationMiddleware(
+        middleware[
+            next(
+                index
+                for index, item in enumerate(middleware)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = SkillSummarizationMiddleware(
             model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1)
         )
         return middleware
 
-    def supplement(_body, number):
-        if number == 2:
+    def supplement(body, _number):
+        if body.get("tools") and len(mains) == 1:
             after_pixels.append(storage.reads)
             with factory() as session:
                 task_service(session, settings).send_task_message(
@@ -241,6 +256,7 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
         [reply] * 8,
         before_reply=supplement,
         selections=[["runtime__get_generation_policy", "workbench__read_image_content"]] * 4,
+        title_reply={"text": "Controlled conversation"},
     )
     monkeypatch.setattr(executor, "assistant_middleware", compact)
     executor.AgentRuntime(

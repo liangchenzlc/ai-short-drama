@@ -324,6 +324,7 @@ def test_image_freeze_uses_only_saved_private_input_and_keeps_original_snapshot(
             "source": {
                 "scene": "asset_image",
                 "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
                 "asset_id": str(asset.id),
                 "row_version": str(asset.row_version),
                 "draft_id": str(draft.id),
@@ -447,6 +448,9 @@ def test_video_selected_references_are_frozen_but_actual_asset_media_changes_are
         body = {
             "source": {
                 "scene": "shot_video",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
+                "episode_id": str(shot.episode_id),
                 "shot_id": str(shot.id),
                 "row_version": str(shot.row_version),
                 "context_hash": shot.video_context_hash,
@@ -593,6 +597,7 @@ def test_admission_freezes_draft_prompt_and_replays_original_request_after_later
             "source": {
                 "scene": "asset_image",
                 "project_id": project.id,
+                "workspace_id": project.active_workspace_id,
                 "asset_id": asset.id,
                 "row_version": asset.row_version,
                 "draft_id": draft.id,

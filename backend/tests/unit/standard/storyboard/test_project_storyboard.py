@@ -1,53 +1,33 @@
 import asyncio
+from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.projects.management.project import ProjectService
+from short_drama.domain import ShotAsset, ShotScript
+from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
+from short_drama.service.creation.storyboard.references.asset import ShotAssetService
 from tests.support.generation_fixtures import generation_session
+from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
 
 
 def setup_storyboard(session):
-    project = ProjectService(session).create_project(
-        {
-            "name": "storyboard",
-        }
-    )
-    episode = ProjectService(session).get(project.id)
-    return project.id, episode.id
+    project = new_workbench(session)
+    episode = new_episode(session, project)
+    return project.id, project.active_workspace_id, episode.id
 
 
 def test_storyboard_list_keeps_query_count_bounded_as_shots_grow():
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-
     with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
-        asset = AssetLibraryService(session).create(
-            "project",
-            project_id,
-            project_id,
-            {"kind": "prop", "name": "umbrella"},
-            "asset-umbrella",
-        )[0]
-        service = ProjectStoryboardService(session)
-        version = "1"
-        for index in range(3):
-            created = service.create(
-                project_id,
-                {
-                    "storyboard_version": version,
-                    "script": f"shot-{index}",
-                    "asset_ids": [str(asset.id)] if index == 1 else [],
-                    "image_settings": {"resolution": "2K", "aspect": None, "layout": "single"},
-                },
-                f"shot-{index}",
-            )
-            version = created["storyboard_version"]
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        scope = (project.id, project.active_workspace_id, episode.id)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        service = ProjectStoryboardService(
+            session, settings=SimpleNamespace(native_video_enabled=False)
+        )
         statements = []
 
         def count_query(_connection, _cursor, statement, _parameters, _context, _many):
@@ -55,15 +35,29 @@ def test_storyboard_list_keeps_query_count_bounded_as_shots_grow():
                 statements.append(statement)
 
         engine = session.get_bind()
-        event.listen(engine, "before_cursor_execute", count_query)
-        try:
-            page = service.list(project_id)
-        finally:
-            event.remove(engine, "before_cursor_execute", count_query)
-
-        assert [item["script"] for item in page["items"]] == ["shot-0", "shot-1", "shot-2"]
-        assert [item["asset_ids"] for item in page["items"]] == [[], [str(asset.id)], []]
-        assert len(statements) <= 6
+        counts = []
+        for count in (3, 12):
+            for index in range(0 if count == 3 else 3, count):
+                new_shot(
+                    session,
+                    project,
+                    episode,
+                    script=f"shot-{index}",
+                    asset_ids=[asset.id] if index == 1 else [],
+                )
+            statements.clear()
+            event.listen(engine, "before_cursor_execute", count_query)
+            try:
+                page = service.list(*scope)
+            finally:
+                event.remove(engine, "before_cursor_execute", count_query)
+            assert [item.script for item in page.items] == [f"shot-{i}" for i in range(count)]
+            assert [item.asset_ids for item in page.items] == [
+                [asset.id] if i == 1 else [] for i in range(count)
+            ]
+            counts.append(len(statements))
+        # Scope and batched page reads stay fixed as the result grows from three to twelve.
+        assert counts[0] == counts[1] <= 10
 
 
 def test_shot_context_is_canonical_and_ignores_image_settings():
@@ -73,353 +67,247 @@ def test_shot_context_is_canonical_and_ignores_image_settings():
     )
 
     assets = [
-        {
-            "id": 9,
-            "kind": "scene",
-            "name": "street",
-            "label": "outside",
-            "description": "rain",
-            "prompt": "cold",
-            "tags": ["night", "city"],
-            "scene_time": "night",
-            "state": "confirmed",
-            "media_id": 90,
-        },
+        {"id": 9, "kind": "scene", "name": "street", "media_id": 90},
         {"id": 3, "kind": "prop", "name": "umbrella"},
     ]
-    context = normalize_shot_context(
-        shot_id=7,
-        script="  keep whitespace\n",
-        duration_ms=5000,
-        assets=assets,
-    )
+    values = {
+        "shot_id": 7,
+        "workspace_id": 5,
+        "episode_id": 6,
+        "script": "  keep whitespace\n",
+        "duration_ms": 5000,
+    }
+    context = normalize_shot_context(**values, assets=assets)
     assert context == {
         "version": "shot-context-v2",
         "shot_id": "7",
+        "workspace_id": "5",
+        "episode_id": "6",
         "shot": {"script": "  keep whitespace\n", "duration_ms": 5000},
         "assets": [
             {
                 "id": "3",
                 "kind": "prop",
                 "name": "umbrella",
-                "label": "",
-                "description": "",
-                "prompt": "",
-                "tags": [],
-                "scene_time": "",
-                "state": "unconfirmed",
+                "subject_id": None,
+                "subject": None,
                 "media_id": None,
             },
             {
                 "id": "9",
                 "kind": "scene",
                 "name": "street",
-                "label": "outside",
-                "description": "rain",
-                "prompt": "cold",
-                "tags": ["city", "night"],
-                "scene_time": "night",
-                "state": "confirmed",
+                "subject_id": None,
+                "subject": None,
                 "media_id": "90",
             },
         ],
     }
-    digest = compute_shot_context_hash(
-        shot_id=7,
-        script="  keep whitespace\n",
-        duration_ms=5000,
-        assets=reversed(assets),
-    )
-    assert digest == compute_shot_context_hash(
-        shot_id=7,
-        script="  keep whitespace\n",
-        duration_ms=5000,
-        assets=assets,
-    )
+    digest = compute_shot_context_hash(**values, assets=assets)
+    assert digest == compute_shot_context_hash(**values, assets=reversed(assets))
     assert len(digest) == 64 and digest == digest.lower()
+    assert digest != compute_shot_context_hash(**(values | {"episode_id": 8}), assets=assets)
 
 
 def test_shot_details_are_saved_when_creating_and_participate_in_idempotency():
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-
     with generation_session() as session:
-        project_id, _ = setup_storyboard(session)
+        scope = setup_storyboard(session)
         service = ProjectStoryboardService(session)
-        data = {"storyboard_version": "1", "details": {"camera_angle": "俯视"}}
-        created = service.create(project_id, data, "shot-create-details")
-        assert created["shot"]["details"] == {"camera_angle": "俯视"}
-        assert service.get(project_id, created["shot"]["id"])["shot"]["details"] == {
-            "camera_angle": "俯视"
-        }
-        with pytest.raises(WorkflowError, match="幂等键"):
+        data = {"shots_version": 1, "details": {"camera_angle": "俯视"}}
+        created, was_created = service.create(*scope, data, idempotency_key="shot-create-details")
+        assert was_created and created.shot.details == {"camera_angle": "俯视"}
+        assert service.get(*scope, created.shot.id).details == created.shot.details
+        replay, was_created = service.create(*scope, data, idempotency_key="shot-create-details")
+        assert not was_created and replay == created
+        with pytest.raises(WorkflowError, match="幂等键") as conflict:
             service.create(
-                project_id,
-                {**data, "details": {"camera_angle": "仰视"}},
-                "shot-create-details",
+                *scope,
+                data | {"details": {"camera_angle": "仰视"}},
+                idempotency_key="shot-create-details",
             )
+        assert conflict.value.code == "idempotency_conflict"
 
 
 def test_shot_details_are_saved_and_update_the_generation_context():
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-
     with generation_session() as session:
-        project_id, _ = setup_storyboard(session)
+        scope = setup_storyboard(session)
         service = ProjectStoryboardService(session)
-        created = service.create(project_id, {"storyboard_version": "1"}, "shot-details")
-        shot = created["shot"]
-        details = {
-            "camera_angle": "平视",
-            "camera_movement": "缓慢推进",
-            "dialogue_note": "她轻声问好",
-            "sound": "门铃轻响",
-        }
+        created, _ = service.create(*scope, {"shots_version": 1}, idempotency_key="shot-details")
+        shot = created.shot
+        details = {"camera_angle": "平视", "camera_movement": "缓慢推进"}
         updated = service.update(
-            project_id, shot["id"], {"row_version": shot["row_version"], "details": details}
-        )["shot"]
-        assert updated["details"] == details
-        assert updated["context_hash"] != shot["context_hash"]
-        assert service.get(project_id, shot["id"])["shot"]["details"] == details
-        assert (
-            service.get_shot_context(project_id, shot["id"])["context"]["shot"]["details"]
-            == details
+            *scope, shot.id, {"row_version": shot.row_version, "details": details}
         )
+        assert updated.details == details and updated.row_version == shot.row_version + 1
+        assert updated.context_hash != shot.context_hash
+        assert service.get(*scope, shot.id).details == details
+        assert service.get_shot_context(scope[0], shot.id)["context"]["shot"]["details"] == details
+        assert service.list(*scope).shots_version == created.shots_version
 
 
 def test_create_replay_update_reorder_and_archive_preserve_versions_and_rows():
-
-    from short_drama.domain.creation.storyboard.management.script import ShotScript
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-
     with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
+        scope = setup_storyboard(session)
         service = ProjectStoryboardService(session)
-        payload = {
-            "storyboard_version": "1",
-            "script": "",
-            "asset_ids": [],
-            "image_settings": {"resolution": "2K", "aspect": None, "layout": "single"},
-        }
-        first = service.create(project_id, payload, " create-1 ")
-        assert first["created"] is True
-        assert first["storyboard_version"] == "2"
-        assert first["shot"]["row_version"] == "1"
-        assert first["shot"]["duration_ms"] == 3000
-        assert first["shot"]["source_excerpt"] == ""
-        replay = service.create(project_id, payload, "create-1")
-        assert replay["created"] is False
-        assert replay["shot"]["id"] == first["shot"]["id"]
-        assert replay["storyboard_version"] == "2"
+        payload = {"shots_version": 1, "script": "", "asset_ids": []}
+        first, created = service.create(*scope, payload, idempotency_key=" create-1 ")
+        assert created and first.shots_version == 2
+        assert first.shot.row_version == 1 and first.shot.duration_ms == 3000
+        assert first.shot.source_excerpt == ""
+        replay, created = service.create(*scope, payload, idempotency_key="create-1")
+        assert not created and replay == first
+        for patch in ({"script": "different"}, {"duration_ms": 5000}):
+            with pytest.raises(WorkflowError) as conflict:
+                service.create(*scope, payload | patch, idempotency_key="create-1")
+            assert conflict.value.code == "idempotency_conflict"
 
-        with pytest.raises(WorkflowError) as conflict:
-            service.create(project_id, {**payload, "script": "different"}, "create-1")
-        assert conflict.value.code == "idempotency_conflict"
-        with pytest.raises(WorkflowError) as duration_conflict:
-            service.create(project_id, {**payload, "duration_ms": 5000}, "create-1")
-        assert duration_conflict.value.code == "idempotency_conflict"
-
-        same = service.update(
-            project_id,
-            first["shot"]["id"],
-            {"row_version": "1", "script": ""},
+        same = service.update(*scope, first.shot.id, {"row_version": 1, "script": ""})
+        assert same == first.shot
+        changed = service.update(
+            *scope, first.shot.id, {"row_version": 1, "script": "close-up", "duration_ms": 5000}
         )
-        assert same["shot"]["row_version"] == "2"
-        assert same["storyboard_version"] == "2"
-        assert same["shot"]["context_hash"] == first["shot"]["context_hash"]
+        assert changed.row_version == 2 and changed.duration_ms == 5000
+        assert changed.source_excerpt == "" and service.list(*scope).shots_version == 2
         with pytest.raises(WorkflowError) as delayed:
-            service.update(
-                project_id,
-                first["shot"]["id"],
-                {"row_version": "1", "script": "delayed obsolete edit"},
-            )
+            service.update(*scope, first.shot.id, {"row_version": 1, "script": "obsolete"})
         assert delayed.value.code == "shot_version_conflict"
-        changed = service.update(
-            project_id,
-            first["shot"]["id"],
-            {"row_version": "2", "script": "close-up", "duration_ms": 5000},
-        )
-        assert changed["shot"]["row_version"] == "3"
-        assert changed["shot"]["duration_ms"] == 5000
-        assert changed["shot"]["source_excerpt"] == ""
-        assert changed["storyboard_version"] == "3"
-        with pytest.raises(WorkflowError) as stale:
-            service.update(
-                project_id,
-                first["shot"]["id"],
-                {"row_version": "1", "script": "lost edit"},
-            )
-        assert stale.value.code == "shot_version_conflict"
+        assert service.get(*scope, first.shot.id) == changed
 
-        second = service.create(
-            project_id,
-            {**payload, "storyboard_version": "3", "script": "wide"},
-            "create-2",
+        second, _ = service.create(
+            *scope, payload | {"shots_version": 2, "script": "wide"}, idempotency_key="create-2"
         )
-        ordered = service.reorder(
-            project_id,
-            {
-                "storyboard_version": second["storyboard_version"],
-                "shot_ids": [second["shot"]["id"], first["shot"]["id"]],
-            },
-        )
-        assert ordered["ordered_ids"] == [second["shot"]["id"], first["shot"]["id"]]
-        assert ordered["storyboard_version"] == "5"
-
-        assert service.list(project_id)["total"] == 2
-        assert not hasattr(service, "archive")
+        order = {"shots_version": second.shots_version, "shot_ids": [second.shot.id, first.shot.id]}
+        ordered = service.reorder(*scope, order)
+        assert ordered.ordered_ids == order["shot_ids"] and ordered.shots_version == 4
+        assert service.reorder(*scope, order | {"shots_version": 4}) == ordered
+        assert [row.row_version for row in service.list(*scope).items] == [1, 2]
+        assert service.get(*scope, first.shot.id).context_hash == changed.context_hash
         with session.begin():
-            assert session.get(ShotScript, int(first["shot"]["id"])) is not None
+            assert session.get(ShotScript, first.shot.id) is not None
 
 
-def test_assets_must_belong_to_episode_and_change_context_hash():
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
+def test_assets_must_belong_to_workspace_and_change_context_hash():
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 
     with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
-        asset = AssetLibraryService(session).create(
-            "project",
-            project_id,
-            project_id,
-            {"kind": "prop", "name": "umbrella"},
-            "asset-umbrella",
-        )[0]
-        foreign = AssetLibraryService(session).create(
-            "project",
-            ProjectService(session).create_project({"name": "other"}).id,
-            None,
-            {"kind": "prop", "name": "lamp"},
-            "foreign-asset",
-        )[0]
+        project = new_workbench(session)
+        episode, sibling = new_episode(session, project), new_episode(session, project)
+        scope = (project.id, project.active_workspace_id, episode.id)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        foreign_project = new_workbench(session)
+        foreign = new_asset(session, foreign_project, kind="prop", name="lamp")
+        shot = new_shot(session, project, episode, script="rain", asset_ids=[asset.id])
+        other_shot = new_shot(session, project, sibling, asset_ids=[asset.id])
+        assert other_shot.asset_ids == [asset.id]
         service = ProjectStoryboardService(session)
-        created = service.create(
-            project_id,
-            {
-                "storyboard_version": "1",
-                "script": "rain",
-                "asset_ids": [str(asset.id)],
-                "image_settings": {"resolution": "2K", "aspect": None, "layout": "single"},
-            },
-            "asset-shot",
-        )
-        original_hash = created["shot"]["context_hash"]
-        assert (
-            original_hash
-            == service.get_shot_context(project_id, created["shot"]["id"])["context_hash"]
-        )
-        with pytest.raises(WorkflowError) as invalid:
-            service.update(
-                project_id,
-                created["shot"]["id"],
-                {"row_version": "1", "asset_ids": [str(foreign.id)]},
+        assert service.get_shot_context(project.id, shot.id)["context_hash"] == shot.context_hash
+        with pytest.raises(NotFound):
+            ShotAssetService(session).replace(
+                *scope, shot.id, {"row_version": 1, "asset_ids": [foreign.id]}
             )
-        assert invalid.value.code == "not_found"
-        changed = service.update(
-            project_id,
-            created["shot"]["id"],
-            {
-                "row_version": "1",
-                "image_settings": {"resolution": "4K", "aspect": "1:1", "layout": "nine"},
-            },
+        assert service.get(*scope, shot.id) == shot
+        draft = UserCreationDraftService(session).save_for_scope(
+            project.id,
+            project.active_workspace_id,
+            "storyboard_image",
+            shot.id,
+            {"image_settings": {"resolution": "4K", "aspect": "1:1", "layout": "nine"}},
         )
-        assert changed["shot"]["context_hash"] == original_hash
+        assert draft.image_settings.resolution == "4K"
+        assert service.get(*scope, shot.id) == shot
+        removed = ShotAssetService(session).replace(
+            *scope, shot.id, {"row_version": 1, "asset_ids": []}
+        )
+        assert removed.context_hash != shot.context_hash and removed.row_version == 2
 
 
 def test_delete_requires_versions_unlinks_assets_and_blocks_late_writes():
-    from sqlalchemy import select
-
-    from short_drama.domain import ShotAsset, ShotScript
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
     from short_drama.service.generations.admission.context import GenerationContextService
 
     with generation_session() as session:
-        project_id, _ = setup_storyboard(session)
-        other = ProjectService(session).create_project({"name": "other"})
-        asset = AssetLibraryService(session).create(
-            "project", project_id, project_id, {"kind": "prop", "name": "umbrella"}, "delete-prop"
-        )[0]
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        scope = (project.id, project.active_workspace_id, episode.id)
+        other = new_episode(session, project)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        shot = new_shot(session, project, episode, script="keep history", asset_ids=[asset.id])
         service = ProjectStoryboardService(session)
-        created = service.create(
-            project_id,
-            {"storyboard_version": "1", "script": "keep history", "asset_ids": [str(asset.id)]},
-            "delete-shot",
-        )
-        identifier = created["shot"]["id"]
-        for payload, code in (
-            ({"row_version": "1", "storyboard_version": "1"}, "storyboard_version_conflict"),
-            ({"row_version": "2", "storyboard_version": "2"}, "shot_version_conflict"),
+        for row_version, shots_version, code in (
+            (1, 1, "collection_version_conflict"),
+            (2, 2, "shot_version_conflict"),
         ):
             with pytest.raises(WorkflowError) as stale:
-                service.delete(project_id, identifier, payload)
+                service.delete(
+                    *scope, shot.id, row_version=row_version, shots_version=shots_version
+                )
             assert stale.value.code == code
-        with pytest.raises(WorkflowError) as foreign:
-            service.delete(other.id, identifier, {"row_version": "1", "storyboard_version": "1"})
-        assert foreign.value.status_code == 404
-        assert service.list(project_id)["total"] == 1
-        deleted = service.delete(
-            project_id, identifier, {"row_version": "1", "storyboard_version": "2"}
-        )
-        assert deleted == {"deleted_id": identifier, "storyboard_version": "3"}
-        assert service.list(project_id)["total"] == 0
-        with session.begin():
-            stored = session.get(ShotScript, int(identifier))
-            assert stored.deleted_at is not None and stored.row_version == 2
-            assert stored.script == "keep history"
-            assert session.scalar(select(ShotAsset).where(ShotAsset.shot_id == stored.id)) is None
-            with pytest.raises(WorkflowError) as late:
-                GenerationContextService(session).locked_shot_context(identifier)
-            assert late.value.code == "shot_archived"
-        with pytest.raises(WorkflowError) as late_edit:
-            service.update(project_id, identifier, {"row_version": "1", "script": "late"})
-        assert late_edit.value.code == "shot_archived"
-        with pytest.raises(NotFound) as missing:
-            service.delete(project_id, identifier, {"row_version": "2", "storyboard_version": "3"})
-        assert missing.value.status_code == 404
+        with pytest.raises(NotFound):
+            service.delete(
+                project.id,
+                project.active_workspace_id,
+                other.id,
+                shot.id,
+                row_version=1,
+                shots_version=1,
+            )
+        assert service.list(*scope).total == 1
+        service.delete(*scope, shot.id, row_version=1, shots_version=2)
+        page = service.list(*scope)
+        assert page.total == 0 and page.shots_version == 3
+        with session.get_bind().connect() as raw:
+            stored = (
+                raw.execute(
+                    select(ShotScript.__table__).where(ShotScript.__table__.c.id == shot.id)
+                )
+                .mappings()
+                .one()
+            )
+            assert stored["deleted_at"] is not None and stored["row_version"] == 2
+            assert stored["script"] == "keep history"
+            assert (
+                raw.scalar(
+                    select(ShotAsset.__table__.c.id).where(ShotAsset.__table__.c.shot_id == shot.id)
+                )
+                is None
+            )
+        with pytest.raises(NotFound), session.begin():
+            GenerationContextService(session).locked_shot_context(shot.id)
+        with pytest.raises(NotFound):
+            service.update(*scope, shot.id, {"row_version": 1, "script": "late"})
+        with pytest.raises(NotFound):
+            service.delete(*scope, shot.id, row_version=2, shots_version=3)
 
 
 def test_delete_rolls_back_versions_and_links_if_unlink_fails(monkeypatch):
-    from sqlalchemy import select
-
-    from short_drama.domain import ShotAsset, ShotScript
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-
     with generation_session() as session:
-        project_id, _ = setup_storyboard(session)
-        asset = AssetLibraryService(session).create(
-            "project", project_id, project_id, {"kind": "prop", "name": "umbrella"}, "rollback-prop"
-        )[0]
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        scope = (project.id, project.active_workspace_id, episode.id)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        shot = new_shot(session, project, episode, asset_ids=[asset.id])
         service = ProjectStoryboardService(session)
-        created = service.create(
-            project_id,
-            {"storyboard_version": "1", "asset_ids": [str(asset.id)]},
-            "rollback-shot",
-        )
         original = service.dao.replace_assets
 
         def fail_after_unlink(*args):
             original(*args)
+            session.flush()
             raise RuntimeError("injected unlink failure")
 
         monkeypatch.setattr(service.dao, "replace_assets", fail_after_unlink)
         with pytest.raises(RuntimeError, match="injected"):
-            service.delete(
-                project_id, created["shot"]["id"], {"row_version": "1", "storyboard_version": "2"}
+            service.delete(*scope, shot.id, row_version=1, shots_version=2)
+        unchanged = service.get(*scope, shot.id)
+        assert unchanged == shot
+        assert service.list(*scope).shots_version == 2
+        with session.get_bind().connect() as raw:
+            assert (
+                raw.scalar(
+                    select(ShotAsset.__table__.c.asset_id).where(
+                        ShotAsset.__table__.c.shot_id == shot.id
+                    )
+                )
+                == asset.id
             )
-        with session.begin():
-            shot = session.get(ShotScript, int(created["shot"]["id"]))
-            assert shot.deleted_at is None and shot.row_version == 1
-            assert session.scalar(select(ShotAsset.asset_id)) == asset.id
-        assert service.list(project_id)["storyboard_version"] == "2"
 
 
 def test_http_contract_for_storyboard_routes():
@@ -433,70 +321,87 @@ def test_http_contract_for_storyboard_routes():
     calls = []
     shot = {
         "id": "7",
+        "project_id": "2",
+        "workspace_id": "3",
+        "episode_id": "4",
         "position": 1,
         "script": "",
         "duration_ms": 3000,
         "source_excerpt": "",
         "row_version": "1",
         "asset_ids": [],
-        "image_settings": {"resolution": "2K", "aspect": None, "layout": "single"},
         "context_hash": "a" * 64,
         "image": None,
+        "has_image": False,
+        "has_video": False,
         "deleted_at": None,
     }
 
     class Service:
-        def list(self, project_id, **kwargs):
+        def list(self, project_id, workspace_id, episode_id, **kwargs):
+            assert (project_id, workspace_id, episode_id) == (2, 3, 4)
             return {
-                "project_id": str(project_id),
-                "storyboard_version": "1",
+                "project_id": "2",
+                "workspace_id": "3",
+                "episode_id": "4",
+                "shots_version": "1",
                 "items": [],
                 "total": 0,
-                "offset": kwargs["offset"],
-                "limit": kwargs["limit"],
+                **kwargs,
             }
 
-        def get(self, project_id, shot_id):
-            return {"shot": shot, "storyboard_version": "1"}
+        def get(self, project_id, workspace_id, episode_id, shot_id):
+            assert (project_id, workspace_id, episode_id, shot_id) == (2, 3, 4, 7)
+            return shot
 
-        def create(self, project_id, payload, key):
-            calls.append(key)
-            return {"shot": shot, "storyboard_version": "2", "created": key == "new"}
+        def create(self, project_id, workspace_id, episode_id, payload, *, idempotency_key):
+            assert (project_id, workspace_id, episode_id) == (2, 3, 4)
+            calls.append(idempotency_key)
+            return {"shot": shot, "shots_version": "2"}, idempotency_key == "new"
 
-        def update(self, project_id, shot_id, payload):
-            return {"shot": shot, "storyboard_version": "2"}
+        def update(self, project_id, workspace_id, episode_id, shot_id, payload):
+            assert (project_id, workspace_id, episode_id, shot_id) == (2, 3, 4, 7)
+            assert payload.script == "x" and payload.duration_ms == 5000
+            return shot
 
-        def reorder(self, project_id, payload):
-            return {"storyboard_version": "2", "ordered_ids": ["7"]}
+        def reorder(self, project_id, workspace_id, episode_id, payload):
+            assert (project_id, workspace_id, episode_id) == (2, 3, 4)
+            return {"shots_version": "2", "ordered_ids": ["7"]}
 
-        def archive(self, project_id, shot_id, version):
-            calls.append(version)
+        def delete(self, project_id, workspace_id, episode_id, shot_id, **versions):
+            assert (project_id, workspace_id, episode_id, shot_id) == (2, 3, 4, 7)
+            calls.append(versions)
 
     async def run():
         app = FastAPI()
         app.include_router(router, prefix="/api/v1")
         app.dependency_overrides[get_storyboard_service] = Service
-        root = "/api/v1/projects/2/shots"
+        root = "/api/v1/projects/2/workspaces/3/episodes/4/shots"
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
             assert (await client.get(root)).status_code == 200
             assert (await client.get(root + "/7")).status_code == 200
-            assert (await client.post(root, json={"storyboard_version": "1"})).status_code == 422
-            assert (
-                await client.post(
-                    root,
-                    headers={"Idempotency-Key": "new"},
-                    json={"storyboard_version": "1"},
+            assert (await client.post(root, json={"shots_version": "1"})).status_code == 422
+            for key, status in (("new", 201), ("replay", 200)):
+                response = await client.post(
+                    root, headers={"Idempotency-Key": key}, json={"shots_version": "1"}
                 )
-            ).status_code == 201
-            assert (
-                await client.post(
-                    root,
-                    headers={"Idempotency-Key": "replay"},
-                    json={"storyboard_version": "1"},
-                )
-            ).status_code == 200
+                assert response.status_code == status
+                assert response.json() == {
+                    "shot": shot
+                    | {
+                        "title": "",
+                        "shot_size": None,
+                        "details": {},
+                        "video_default_prompt": "",
+                        "video_system_prompt": "",
+                        "video_context_hash": "",
+                        "native_speech": None,
+                        "video": None,
+                    },
+                    "shots_version": "2",
+                }
             assert (
                 await client.patch(
                     root + "/7", json={"row_version": "1", "script": "x", "duration_ms": 5000}
@@ -508,79 +413,82 @@ def test_http_contract_for_storyboard_routes():
                 )
             ).status_code == 422
             assert (
-                await client.put(
-                    root + "/order",
-                    json={"storyboard_version": "1", "shot_ids": ["7"]},
-                )
+                await client.put(root + "/order", json={"shots_version": "1", "shot_ids": ["7"]})
             ).status_code == 200
-            assert (
-                await client.delete(root + "/7", headers={"If-Match": '"1"'})
-            ).status_code == 422
             assert (await client.delete(root + "/7")).status_code == 422
-        assert calls == ["new", "replay"]
+            assert (
+                await client.delete(root + "/7", params={"row_version": "1", "shots_version": "2"})
+            ).status_code == 204
+        assert calls == ["new", "replay", {"row_version": 1, "shots_version": 2}]
 
     asyncio.run(run())
 
 
-def test_legacy_shot_services_advance_versions_and_archive_instead_of_deleting():
+def test_native_shot_service_advances_row_versions_and_preserves_deleted_history():
     from short_drama.service.creation.storyboard.management.script import ShotScriptService
 
     with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
+        scope = setup_storyboard(session)
         shots = ShotScriptService(session)
-        created = shots.create({"project_id": project_id, "position": 1, "script": "one"})
-        episode = ProjectService(session).get(project_id)
-        assert episode.storyboard_version == 2
-        assert created.row_version == 1
-        changed = shots.update(created.id, {"script": "two"})
-        assert changed.row_version == 2
-        assert ProjectService(session).get(project_id).storyboard_version == 3
-        same = shots.update(created.id, {"script": "two"})
-        assert same.row_version == 2
-        shots.delete(created.id)
-        assert shots.list().total == 0
-        assert shots.get(created.id).deleted_at is not None
-        assert ProjectService(session).get(project_id).storyboard_version == 4
+        created, _ = shots.create(
+            *scope, {"shots_version": 1, "script": "one"}, idempotency_key="native-shot"
+        )
+        changed = shots.update(*scope, created.shot.id, {"row_version": 1, "script": "two"})
+        assert changed.row_version == 2 and shots.list(*scope).shots_version == 2
+        same = shots.update(*scope, created.shot.id, {"row_version": 2, "script": "two"})
+        assert same == changed
+        shots.delete(*scope, changed.id, row_version=2, shots_version=2)
+        assert shots.list(*scope).total == 0 and shots.list(*scope).shots_version == 3
+        with session.get_bind().connect() as raw:
+            stored = (
+                raw.execute(
+                    select(ShotScript.__table__).where(ShotScript.__table__.c.id == changed.id)
+                )
+                .mappings()
+                .one()
+            )
+            assert stored["deleted_at"] is not None and stored["row_version"] == 3
+            assert stored["script"] == "two"
 
 
-def test_internal_asset_and_media_writes_advance_shot_and_storyboard_once():
+def test_native_asset_and_media_writes_advance_shot_once_without_collection_changes():
     from short_drama.service.creation.storyboard.images.image import ShotImageService
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
-    from short_drama.service.creation.storyboard.references.asset import ShotAssetService
     from short_drama.service.media.files.files import MediaFileService
 
     with generation_session() as session:
-        project_id, project_id = setup_storyboard(session)
-        shot = ShotScriptService(session).create({"project_id": project_id, "position": 1})
-        asset = AssetLibraryService(session).create(
-            "project",
-            project_id,
-            project_id,
-            {"kind": "prop", "name": "umbrella"},
-            "asset-umbrella",
-        )[0]
-        link = ShotAssetService(session).create(
-            {"project_id": project_id, "shot_id": shot.id, "asset_id": asset.id}
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        scope = (project.id, project.active_workspace_id, episode.id)
+        shot = new_shot(session, project, episode)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        assets = ShotAssetService(session)
+        linked = assets.replace(*scope, shot.id, {"row_version": 1, "asset_ids": [asset.id]})
+        assert linked.row_version == 2
+        assert (
+            assets.replace(*scope, shot.id, {"row_version": 2, "asset_ids": [asset.id]}) == linked
         )
-        assert ShotScriptService(session).get(shot.id).row_version == 2
-        assert ProjectService(session).get(project_id).storyboard_version == 3
-
+        session.info["resource_scope"] = (None, project.id)
         media = MediaFileService(session).create(
-            {"format_code": "image/png", "storage_locator": "test/storyboard.png"}
-        )
-        image = ShotImageService(session).create(
             {
-                "project_id": project_id,
+                "format_code": "image/png",
+                "storage_locator": "minio://images/storyboard.png",
+            }
+        )
+        images = ShotImageService(session)
+        image = images.create(
+            {
+                "project_id": project.id,
                 "shot_id": shot.id,
                 "media_id": media.id,
                 "aspect": "16:9",
-                "context_hash": "a" * 64,
+                "context_hash": linked.context_hash,
+                "prompt": "",
             }
         )
-        assert ShotScriptService(session).get(shot.id).row_version == 3
-        assert ProjectService(session).get(project_id).storyboard_version == 4
-        ShotImageService(session).update(image.id, {"prompt": ""})
-        assert ShotScriptService(session).get(shot.id).row_version == 3
-        ShotAssetService(session).delete(link.id)
-        assert ShotScriptService(session).get(shot.id).row_version == 4
-        assert ProjectService(session).get(project_id).storyboard_version == 5
+        board = ProjectStoryboardService(session)
+        assert board.get(*scope, shot.id).row_version == 3
+        images.update(image.id, {"prompt": ""})
+        assert board.get(*scope, shot.id).row_version == 3
+        unlinked = assets.replace(*scope, shot.id, {"row_version": 3, "asset_ids": []})
+        assert unlinked.row_version == 4 and unlinked.image.media_id == media.id
+        assert unlinked.asset_ids == [] and board.list(*scope).shots_version == 2

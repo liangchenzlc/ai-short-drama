@@ -65,9 +65,11 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
 
     factory, settings, model = harness_workspace
     conversation_read, accepted = new_task(harness_workspace)
-    runtime_for(factory, settings, RuntimeTransport([{"text": "已记下"}])).execute(
-        accepted.run.id, 1
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([{"text": "已记下"}], title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, 1)
     with factory.begin() as session:
         conversation = session.get(AgentConversation, conversation_read.id)
         for seq in range(conversation.next_message_seq, 503):
@@ -125,7 +127,9 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
         newer = task_service(session, settings).send_task_message(
             conversation_read.id, {"content": "继续", "model_config_id": model}, "long-next"
         )
-    transport = RuntimeTransport([{"text": "按长期约束继续"}])
+    transport = RuntimeTransport(
+        [{"text": "按长期约束继续"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, transport).execute(newer.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, newer.run.id)
@@ -148,7 +152,9 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
             {"content": "核对当前约束", "model_config_id": model},
             "after-summary-withdrawal",
         )
-    withdrawn = RuntimeTransport([{"text": "保留当前对话摘要"}])
+    withdrawn = RuntimeTransport(
+        [{"text": "保留当前对话摘要"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, withdrawn).execute(last.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, last.run.id)
@@ -871,7 +877,9 @@ def test_new_valid_run_recovers_failed_memory_with_invalid_old_model(
         assert child.source_hash == original.source_hash
         assert child.source_snapshot["messages"] == original.source_snapshot["messages"]
         assert original.raw_result == (receipt if provider_state == "received" else None)
-    transport = RuntimeTransport([{"text": '{"memories":[]}'}])
+    transport = RuntimeTransport(
+        [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+    )
     AgentMemoryRuntime(factory, runtime_settings(), transport=transport).execute_one(
         int(child_id), 1
     )
@@ -898,7 +906,9 @@ def test_legal_long_chinese_source_is_not_rejected_by_batch_byte_target(memory_w
         assert job.status == "pending", job.error
         identifier = job.id
         assert job.source_snapshot["messages"][0]["content"] == "创" * 32000
-    transport = RuntimeTransport([{"text": '{"memories":[]}'}])
+    transport = RuntimeTransport(
+        [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+    )
     AgentMemoryRuntime(factory, runtime_settings(), transport=transport).execute_one(identifier, 1)
     with factory() as session:
         job = session.get(AgentMemoryJob, identifier)
@@ -991,7 +1001,11 @@ def test_changed_failed_source_restarts_at_same_waterline_without_resending_unkn
             assert first["content"] == "更新后的短约束"
         child_id = child.id
     AgentMemoryRuntime(
-        factory, runtime_settings(), transport=RuntimeTransport([{"text": '{"memories":[]}'}])
+        factory,
+        runtime_settings(),
+        transport=RuntimeTransport(
+            [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+        ),
     ).execute_one(child_id, 1)
     with factory() as session:
         assert extraction_waterline(session, conversations[0]) == 2
@@ -1052,7 +1066,9 @@ def test_summary_known_invalid_coverage_retries_with_receipts_and_a_three_send_l
         ]
     }
     replies = ["{}", json.dumps(valid, ensure_ascii=False)] if repaired else ["{}"] * 3
-    transport = RuntimeTransport([{"text": value} for value in replies])
+    transport = RuntimeTransport(
+        [{"text": value} for value in replies], title_reply={"text": "Controlled conversation"}
+    )
     runtime = AgentMemoryRuntime(factory, runtime_settings(), transport=transport)
     for attempt in range(1, len(replies) + 1):
         runtime.execute_one(identifier, attempt)
@@ -1388,7 +1404,8 @@ def test_memory_tool_result_is_paired_and_allows_a_following_answer(memory_works
                 )
             ),
             {"text": "已依据读取结果回答"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(following.run.id, 1)
     result = tool_result(transport.main_requests[-1], "memory-call")
@@ -1447,6 +1464,7 @@ def run_memory_command(
             {"text": "已按真实回执处理"},
         ],
         before_reply=boundary,
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
     with factory() as session:

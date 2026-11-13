@@ -60,18 +60,16 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
     assert shot.status_code == 201, shot.text
     shot_id = shot.json()["shot"]["id"]
     assert (
-        other.request(
-            "DELETE",
+        other.delete(
             f"{shots_root}/{shot_id}",
-            json={"row_version": "1", "shots_version": "2"},
+            params={"row_version": "1", "shots_version": "2"},
         ).status_code
         == 404
     )
     assert (
-        owner.request(
-            "DELETE",
+        owner.delete(
             f"{root}/{other_id}/workspaces/{workspace_id}/episodes/{episode_id}/shots/{shot_id}",
-            json={"row_version": "1", "shots_version": "1"},
+            params={"row_version": "1", "shots_version": "1"},
         ).status_code
         == 404
     )

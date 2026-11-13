@@ -21,9 +21,9 @@ from short_drama.domain import (
 from short_drama.domain.identity.accounts.user import User
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
-from short_drama.service.creation.storyboard.management.script import ShotScriptService
 from short_drama.service.media.image_tools.operations import ImageOperationService
 from tests.integration.standard.assets.test_asset_image_generation import (
+    assert_retained_image_outputs,
     create_asset,
     drain,
     submit,
@@ -32,6 +32,7 @@ from tests.integration.standard.assets.test_asset_image_generation import (
 from tests.integration.standard.assets.test_asset_image_generation import (
     flow as flow,
 )
+from tests.support.workbench_fixtures import new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -191,21 +192,29 @@ def test_annotation_requires_original_dimensions_and_reuses_operation_after_vali
 
 
 def test_invalidated_shot_keeps_completed_generation_without_replacing_work(flow):
-    shot = ShotScriptService(flow.session).create(
-        {"project_id": flow.project.id, "position": 1, "script": "旅人走入雨夜。"}
-    )
+    shot = new_shot(flow.session, flow.project, flow.episode, script="旅人走入雨夜。")
     task_id = submit_shot(flow, shot.id, 2)
     with flow.session.begin():
         flow.session.get(ShotScript, int(shot.id)).deleted_at = utcnow()
     assert drain(flow, task_id) == "succeeded"
     with flow.factory() as session:
-        group = session.scalar(select(ImageGroup).where(ImageGroup.task_id == int(task_id)))
-        items = list(
-            session.scalars(select(ImageGroupItem).where(ImageGroupItem.group_id == group.id))
+        raw = session.connection()
+        group = (
+            raw.execute(select(ImageGroup.__table__).where(ImageGroup.task_id == int(task_id)))
+            .mappings()
+            .one()
         )
-        assert all(item.media_id for item in items)
-        assert group.status == "completed" and group.primary_index is None
+        items = (
+            raw.execute(
+                select(ImageGroupItem.__table__).where(ImageGroupItem.group_id == group["id"])
+            )
+            .mappings()
+            .all()
+        )
+        assert len(items) == 2 and all(item["media_id"] is None for item in items)
+        assert group["status"] == "generating" and group["primary_index"] is None
         assert session.scalar(select(ShotImage).where(ShotImage.shot_id == shot.id)) is None
+    assert_retained_image_outputs(flow, task_id, 2)
 
 
 def test_reverse_prompt_requires_declared_vision_and_retains_original_artwork(flow, monkeypatch):
@@ -281,6 +290,18 @@ def test_group_artwork_is_shared_but_prompts_tasks_and_operation_remain_private(
         tools.current("asset", flow.asset.id)
     with pytest.raises(NotFound):
         tools.get_operation(operation["id"])
+    with pytest.raises(NotFound):
+        tools.execute_operation(operation["id"])
+    with pytest.raises(NotFound):
+        tools.primary(
+            current["id"],
+            {
+                "item_id": current["items"][0]["id"],
+                "expected_item_version": current["items"][0]["item_version"],
+                "expected_primary_version": current["primary_version"],
+                "expected_target_version": current["target_version"],
+            },
+        )
     flow.session.info["actor"] = actor(1)
     own = tools.current("asset", flow.asset.id)
     assert own["task_id"] and own["items"][0]["prompt"]

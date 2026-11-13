@@ -292,7 +292,10 @@ def execute_reply(workspace, accepted, *, text="讨论结果", requests=()):
     from tests.support.assistant_runtime import RuntimeTransport, calls
 
     factory, settings, _model = workspace
-    transport = RuntimeTransport([*([calls(*requests)] if requests else []), {"text": text}])
+    transport = RuntimeTransport(
+        [*([calls(*requests)] if requests else []), {"text": text}],
+        title_reply={"text": "受控会话"},
+    )
     with factory() as session:
         version = session.get(AgentRun, accepted.run.id).message_version
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, version)
@@ -1030,7 +1033,9 @@ def test_supplements_reuse_task_and_run_but_new_task_is_separate(task_workspace)
         assert supplement.run.id == accepted.run.id and supplement.task.id == accepted.task.id
         assert supplement.task.input_revision == 2 and supplement.task.applied_input_revision == 0
         separate = service.send_task_message(
-            conversation.id, {"content": "新故事", "new_task": True}, "new"
+            conversation.id,
+            {"content": "新故事", "new_task": True, "model_config_id": task_workspace[2]},
+            "new",
         )
         assert separate.task.id != accepted.task.id and separate.run.id != accepted.run.id
         assert separate.task.skills == [] and separate.task.selected_subjects == []
@@ -1108,7 +1113,9 @@ def test_task_reference_guard_rejects_an_input_from_another_task(task_workspace)
     conversation, accepted = new_task(task_workspace)
     with factory() as session:
         second = task_service(session, settings).send_task_message(
-            conversation.id, {"content": "另一个任务", "new_task": True}, "second-task"
+            conversation.id,
+            {"content": "另一个任务", "new_task": True, "model_config_id": _model},
+            "second-task",
         )
     with factory() as session:
         session.info["actor"] = task_actor()
@@ -1219,7 +1226,16 @@ def image_group_workspace(workspace, *, kind="asset"):
                 group.status, group.primary_index, group.primary_mode = "completed", 1, "manual"
                 session.flush()
                 if group_index == 0:
-                    native.write_primary(group, items[0])
+                    native.primary_locked(
+                        group.id,
+                        {
+                            "item_id": items[0].id,
+                            "expected_primary_version": group.primary_version,
+                            "expected_item_version": items[0].item_version,
+                            "expected_target_version": target.row_version,
+                        },
+                    )
+                    assert native.current_media(kind, target) == items[0].media_id
                 groups.append(
                     {
                         "id": str(group.id),
@@ -1316,10 +1332,9 @@ def test_image_primary_adopts_native_target_once_and_keeps_history(task_workspac
         target = session.get(Asset if kind == "asset" else ShotScript, int(reference["id"]))
         assert target.row_version == int(reference["revision"]) + 1
         if kind == "asset":
-            assert (
-                target.state == "confirmed"
-                and str(target.media_id) == groups[0]["items"][1]["media_id"]
-            )
+            assert str(target.media_id) == groups[0]["items"][1]["media_id"]
+            version = session.get(AssetVersion, target.current_version_id)
+            assert version.snapshot_json["asset"]["media_id"] == str(target.media_id)
             assert (
                 session.scalar(
                     select(func.count())
@@ -1442,11 +1457,12 @@ def test_image_primary_finishes_claimed_tool_then_applies_stop_and_preserves_sco
         assert session.get(AgentRun, accepted.run.id).cancel_requested
 
 
-@pytest.mark.parametrize("context", ["worker", "scoped", "late_failure"])
+@pytest.mark.parametrize("context", ["worker", "scoped", "authorization_failure", "late_failure"])
 def test_image_primary_restores_actor_scope_and_rolls_back_late_failure(
     task_workspace, monkeypatch, context
 ):
     from short_drama.domain import Asset, ImageGroup
+    from short_drama.service.assistant.operations import image
     from short_drama.service.assistant.operations.image import AssistantImageService
     from short_drama.service.media.image_groups.groups import ImageGroupService
 
@@ -1458,10 +1474,15 @@ def test_image_primary_restores_actor_scope_and_rolls_back_late_failure(
         "revision": "2",
     }
     original = AssistantImageService.set_primary_locked
+    original_target = image.image_target
     checked = []
 
+    def denied_after_authorization(*args, **kwargs):
+        original_target(*args, **kwargs)
+        raise NotFound("测试替身模拟授权调用失败")
+
     def observed(self, *args, **kwargs):
-        if context == "scoped":
+        if context in {"scoped", "authorization_failure"}:
             self.session.info["actor"] = task_actor()
             self.session.info["resource_scope"] = (1, None)
         before = {
@@ -1470,6 +1491,10 @@ def test_image_primary_restores_actor_scope_and_rolls_back_late_failure(
             if key in self.session.info
         }
         try:
+            if context == "authorization_failure":
+                with monkeypatch.context() as scoped_patch:
+                    scoped_patch.setattr(image, "image_target", denied_after_authorization)
+                    return original(self, *args, **kwargs)
             return original(self, *args, **kwargs)
         finally:
             assert {
@@ -1492,8 +1517,9 @@ def test_image_primary_restores_actor_scope_and_rolls_back_late_failure(
         task_workspace, "将已选图位设为主图", [selected]
     )
     assert checked == [True]
-    assert operations[0].status == ("failed" if context == "late_failure" else "succeeded")
-    if context == "late_failure":
+    failed = context in {"authorization_failure", "late_failure"}
+    assert operations[0].status == ("failed" if failed else "succeeded")
+    if failed:
         factory, _settings, _model = task_workspace
         with factory() as session:
             group = session.get(ImageGroup, int(groups[0]["id"]))
@@ -1508,15 +1534,15 @@ def test_image_primary_restores_actor_scope_and_rolls_back_late_failure(
         assert operations[0].result_refs == [] and operations[0].changes == []
 
 
-@pytest.mark.parametrize("ceiling", ["primary", "target", "storyboard"])
+@pytest.mark.parametrize("ceiling", ["primary", "target", "shot"])
 def test_image_primary_rejects_trusted_version_ceiling_without_business_writes(
     task_workspace, ceiling
 ):
-    from short_drama.domain import Asset, ImageGroup, Project
+    from short_drama.domain import Asset, ImageGroup, ShotScript
     from short_drama.schemas.base import UINT64_MAX
 
     reference, groups = image_group_workspace(
-        task_workspace, kind="shot" if ceiling == "storyboard" else "asset"
+        task_workspace, kind="shot" if ceiling == "shot" else "asset"
     )
     factory, _settings, _model = task_workspace
     with factory.begin() as session:
@@ -1526,7 +1552,7 @@ def test_image_primary_rejects_trusted_version_ceiling_without_business_writes(
         elif ceiling == "target":
             session.get(Asset, int(reference["id"])).row_version = UINT64_MAX
         else:
-            session.get(Project, int(reference["project_id"])).storyboard_version = UINT64_MAX
+            session.get(ShotScript, int(reference["id"])).row_version = UINT64_MAX
     selected = {
         **reference,
         "kind": "image_group",
@@ -2264,6 +2290,16 @@ def test_batch_undo_media_primary_restores_historical_selection_with_new_version
     _conversation, accepted, _claim, operations = image_primary_run(
         task_workspace, "把已选图片组的第三张设为主图", [historical], item_index=3
     )
+    assert operations[0].status == "succeeded"
+    with factory.begin() as session:
+        _project, row = image_target(
+            session, 1, reference["project_id"], kind, reference["id"], lock=True
+        )
+        selected = image_adoption_state(session, row, kind)
+        selected_history = selected["image_groups"][groups[1]["id"]]
+        assert selected_history["is_current"] and selected_history["primary_index"] == 3
+        assert selected_history["primary_mode"] == "manual"
+        assert int(selected_history["primary_version"]) == int(groups[1]["primary_version"]) + 1
     with factory() as session:
         service = task_service(session, settings)
         service.control_task(accepted.task.id, {"kind": "stop"}, "stop-primary-undo")
@@ -2281,14 +2317,20 @@ def test_batch_undo_media_primary_restores_historical_selection_with_new_version
         )
         after = image_adoption_state(session, row, kind)
         binding = "media_id" if kind == "asset" else "image"
-        assert after[binding] == before[binding]
-        assert int(after["row_version"]) > int(before["row_version"])
+        assert before[binding] is not None and after[binding] == before[binding]
+        assert int(after["row_version"]) == int(before["row_version"]) + 2
+        assert set(after["image_groups"]) == set(before["image_groups"])
         for identifier, group in before["image_groups"].items():
             current = after["image_groups"][identifier]
             assert current["is_current"] == group["is_current"]
-            assert current["primary_index"] == group["primary_index"]
             assert current["items"] == group["items"]
-            assert int(current["primary_version"]) > int(group["primary_version"])
+            if group["is_current"]:
+                assert current["primary_index"] == group["primary_index"]
+                assert current["primary_mode"] == group["primary_mode"]
+                assert int(current["primary_version"]) == int(group["primary_version"]) + 1
+            else:
+                for key in ("primary_index", "primary_mode", "primary_version"):
+                    assert current[key] == selected["image_groups"][identifier][key]
 
 
 def test_batch_undo_media_sound_allows_two_explicit_subsets_and_keeps_other_audio(
@@ -2340,6 +2382,7 @@ def test_batch_undo_media_restores_previous_voice_and_keeps_the_binding_version(
     task_workspace, tmp_path
 ):
     from short_drama.agent.coordinator.media_runtime import collect_media_results
+    from short_drama.domain import Asset
     from short_drama.domain.creation.sound.voices.voices import CharacterVoice
     from short_drama.service.creation.sound.voices.voices import NativeVoiceService
 
@@ -2378,7 +2421,9 @@ def test_batch_undo_media_restores_previous_voice_and_keeps_the_binding_version(
             3,
         )
         native = NativeVoiceService(session, second.settings)
-        current = native._voices(first.reference["project_id"], first.reference["id"])
+        character = session.get(Asset, binding.asset_id)
+        assert character.project_id == binding.project_id
+        current = native._voices(character.project_id, character.workspace_id, character.id)
         next_record = next(
             item["record_id"]
             for item in current["candidates"]
@@ -2386,14 +2431,16 @@ def test_batch_undo_media_restores_previous_voice_and_keeps_the_binding_version(
         )
         with pytest.raises(Conflict, match="音色已变化"):
             native.adopt_locked(
-                first.reference["project_id"],
-                first.reference["id"],
+                character.project_id,
+                character.workspace_id,
+                character.id,
                 {"record_id": next_record, "row_version": 1},
             )
         assert (
             native.adopt_locked(
-                first.reference["project_id"],
-                first.reference["id"],
+                character.project_id,
+                character.workspace_id,
+                character.id,
                 {"record_id": next_record, "row_version": 3},
             )["row_version"]
             == 4
@@ -3218,7 +3265,8 @@ def test_batch_undo_receipt_survives_new_run_and_is_scrubbed_with_deleted_conver
                 )
             ),
             delete_during_model,
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(continued.run.id, 1)
     assert observed["undo"][0]["id"] == str(receipt.id)
@@ -3630,35 +3678,53 @@ def drain_assistant_media(flow, worker, *, generation_ids=None):
 def test_assistant_media_native_shot_adoption_does_not_send_unselected_linked_content(
     task_workspace, explicit_reference
 ):
+    from copy import deepcopy
+
     from short_drama.agent.coordinator.media_runtime import collect_media_results
-    from short_drama.domain import AIGenerationRecord, Asset, ImageGroup, ShotImage, ShotScript
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
+    from short_drama.ai import validate_request
+    from short_drama.ai.adapters.image.registry import get_image_adapter
+    from short_drama.domain import AIGenerationRecord, Asset, ImageGroup, ShotImage, Subject
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
     from short_drama.service.creation.storyboard.references.asset import ShotAssetService
+    from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode, new_shot
 
     asset_reference, groups = image_group_workspace(task_workspace)
     factory, settings, _model = task_workspace
 
     with factory() as session:
         task_service(session, settings)
-        shot = ShotScriptService(session).create(
-            {
-                "project_id": asset_reference["project_id"],
-                "position": 1,
-                "script": "未授权发送的分镜正文",
-            }
+        project = ProjectService(session).get(asset_reference["project_id"])
+        episode = new_episode(session, project)
+        shot = new_shot(session, project, episode, script="未授权发送的分镜正文")
+        shot = ShotAssetService(session).replace(
+            project.id,
+            project.active_workspace_id,
+            episode.id,
+            shot.id,
+            {"row_version": shot.row_version, "asset_ids": [asset_reference["id"]]},
         )
-        ShotAssetService(session).create(
+        drafts = UserCreationDraftService(session)
+        drafts.save_for_scope(
+            project.id,
+            project.active_workspace_id,
+            "asset_image",
+            asset_reference["id"],
+            {"input_text": "未选入关联素材的提示词"},
+        )
+        drafts.save_for_scope(
+            project.id,
+            project.active_workspace_id,
+            "storyboard_image",
+            shot.id,
             {
-                "project_id": asset_reference["project_id"],
-                "shot_id": str(shot.id),
-                "asset_id": asset_reference["id"],
-            }
+                "input_text": "未授权发送的分镜私人提示词",
+                "reference_media_ids": [groups[0]["items"][1]["media_id"]],
+            },
         )
     with factory.begin() as session:
         asset = session.get(Asset, int(asset_reference["id"]))
-        asset.description, asset.prompt = "未选入关联素材的正文", "未选入关联素材的提示词"
-        shot = session.get(ShotScript, shot.id)
-        shot.reference_media_ids = [groups[0]["items"][1]["media_id"]]
+        session.get(Subject, asset.subject_id).description = "未选入关联素材的正文"
         reference = {
             **asset_reference,
             "kind": "shot",
@@ -3683,7 +3749,18 @@ def test_assistant_media_native_shot_adoption_does_not_send_unselected_linked_co
         count=2,
         item_patch={"reference_media_ids": [selected["media_id"]]} if explicit_reference else None,
     )
+    with factory() as session:
+        record = session.scalar(select(AIGenerationRecord))
+        frozen_request = deepcopy(record.request_data)
+        provider_snapshot = deepcopy(record.config_snapshot)
     provider, worker = media_worker(flow)
+    provider.validate = lambda snapshot, payload, adapter: validate_request(
+        snapshot, payload, adapter
+    )["resolved_parameters"]
+    assert (
+        provider.validate(provider_snapshot, frozen_request, "ark_images.v1")
+        == (frozen_request["resolved_parameters"])
+    )
     drain_assistant_media(flow, worker)
     assert collect_media_results(flow.factory, flow.settings) == 0 and len(provider.calls) == 1
     request = provider.calls[0]
@@ -3694,7 +3771,18 @@ def test_assistant_media_native_shot_adoption_does_not_send_unselected_linked_co
     assert len(request["input"].get("reference_urls", [])) == int(explicit_reference)
     if explicit_reference:
         assert request["input"]["reference_urls"][0].startswith("https://")
-    assert "未选入" not in str(request) and "未授权发送" not in str(request)
+    _url, _headers, wire = get_image_adapter("ark_images.v1").build_submission(
+        provider_snapshot, request
+    )
+    assert wire["prompt"] == "雨中的人物"
+    assert wire.get("image", []) == request["input"].get("reference_urls", [])
+    assert "未选入" not in str(wire) and "未授权发送" not in str(wire)
+    assert "未选入关联素材的提示词" not in str(request)
+    assert "未授权发送的分镜私人提示词" not in str(request)
+    assert frozen_request["source_snapshot"]["shot"]["script"] == "未授权发送的分镜正文"
+    assert frozen_request["source_snapshot"]["assets"][0]["subject"]["description"] == (
+        "未选入关联素材的正文"
+    )
     with factory() as session:
         operation = session.get(AgentOperation, flow.operation_id)
         assert operation.status == "succeeded"
@@ -3703,9 +3791,7 @@ def test_assistant_media_native_shot_adoption_does_not_send_unselected_linked_co
         assert group.primary_index == 1 and group.primary_mode == "auto" and image.media_id
         assert operation.result_refs[0]["kind"] == "generation"
         record = session.scalar(select(AIGenerationRecord))
-        assert "未选入" not in str(record.request_data) and "未授权发送" not in str(
-            record.request_data
-        )
+        assert record.request_data == frozen_request
 
 
 def canvas_media_flow(workspace, *, kind="image", count=1, nodes=1, target_indices=None, **kwargs):

@@ -857,7 +857,8 @@ def test_persisted_image_read_survives_model_projection_and_new_session(flow):
             ),
             pixels,
             {"text": "已依据已保存图片完成讨论"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(
         factory,

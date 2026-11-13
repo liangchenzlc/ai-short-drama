@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select
 
 from short_drama.ai import GenerationResult
 from short_drama.core.config import Settings
@@ -20,21 +20,26 @@ from short_drama.domain import (
     Asset,
     AssetVersion,
     AsyncTask,
+    ImageGroup,
+    ImageGroupItem,
     MediaAsset,
+    MediaFile,
     ShotImage,
 )
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.creation.storyboard.management.script import ShotScriptService
+from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.creation.storyboard.references.asset import ShotAssetService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
+from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.library.assets import MediaAssetService
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.integration.identity import actor as fixture_actor
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -107,6 +112,7 @@ def flow(mysql_engine, db_session):
         }
     )
     project = ProjectService(db_session).create_project({"name": "asset flow"})
+    episode = new_episode(db_session, project)
     return SimpleNamespace(
         settings=settings,
         factory=factory,
@@ -115,9 +121,11 @@ def flow(mysql_engine, db_session):
         executor=GenerationExecutionService(factory, settings, provider, storage),
         generations=AIGenerationService(db_session, settings),
         library=AssetLibraryService(db_session, settings, storage),
+        drafts=UserCreationDraftService(db_session, settings, storage),
         media=MediaAssetService(db_session, settings, storage),
         config=config,
         project=project,
+        episode=episode,
         session=db_session,
     )
 
@@ -173,9 +181,27 @@ def submit(flow, asset, count=1):
     return task["generation_id"]
 
 
-def submit_shot(flow, shot_id, count=1):
-    shot = ProjectStoryboardService(flow.session).get(flow.project.id, shot_id)["shot"]
-    image_settings = shot["image_settings"]
+def submit_shot(flow, shot_id, count=1, *, reference_media_ids=()):
+    shot = ProjectStoryboardService(flow.session).get(
+        flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot_id
+    )
+    draft = flow.drafts.save_for_scope(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        "storyboard_image",
+        shot_id,
+        {
+            "model_config_id": flow.config.id,
+            "reference_media_ids": list(reference_media_ids),
+            "image_settings": {
+                "aspect": "16:9",
+                "resolution": "2K",
+                "layout": "single",
+                "count": count,
+            },
+        },
+    )
+    image_settings = draft.image_settings
     task, created = flow.generations.create(
         "image",
         {
@@ -183,16 +209,21 @@ def submit_shot(flow, shot_id, count=1):
             "input": {"prompt": "Render the saved shot with its reference assets"},
             "parameters": {
                 "count": count,
-                "aspect": image_settings["aspect"],
-                "resolution": image_settings["resolution"],
+                "aspect": image_settings.aspect,
+                "resolution": image_settings.resolution,
             },
             "source": {
                 "scene": "shot_image",
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+                "episode_id": str(flow.episode.id),
                 "shot_id": str(shot_id),
-                "layout": image_settings["layout"],
+                "layout": image_settings.layout,
                 "context_mode": "saved",
-                "row_version": shot["row_version"],
-                "context_hash": shot["context_hash"],
+                "row_version": str(shot.row_version),
+                "context_hash": shot.context_hash,
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
             },
         },
         str(uuid4()),
@@ -205,6 +236,25 @@ def groups(flow):
     from short_drama.service.media.image_groups.groups import ImageGroupService
 
     return ImageGroupService(flow.session, flow.settings, flow.storage)
+
+
+def assert_retained_image_outputs(flow, task_id, count):
+    with flow.factory() as session:
+        record = session.scalar(
+            select(AIGenerationRecord)
+            .where(AIGenerationRecord.task_id == int(task_id))
+            .order_by(AIGenerationRecord.call_no.desc())
+        )
+        assert record.status == "succeeded"
+        outputs = session.scalars(select(MediaAsset).where(MediaAsset.record_id == record.id)).all()
+        assert len(outputs) == count
+        for output in outputs:
+            media = session.get(MediaFile, output.media_id)
+            assert media.project_id == flow.project.id and media.created_by == 1
+            with StorageService(flow.storage, flow.settings).open(media.storage_locator) as stored:
+                data = b"".join(stored.stream(65536))
+            with Image.open(BytesIO(data)) as image:
+                image.verify()
 
 
 def choose(flow, group, index):
@@ -287,14 +337,14 @@ def test_generated_group_applies_first_image_and_supplies_shot_references(flow, 
     assert drain(flow, task_id) == "succeeded"
     current = groups(flow).current("asset", asset.id)
     assert current["status"] == "completed" and current["primary_index"] == 1
-    saved = flow.library.get(asset.id)
+    saved = flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id)
     assert str(saved.media_id) == current["items"][0]["media_id"]
     assert saved.row_version == asset.row_version + 1
     current = choose(flow, current, count)
     selected = current["items"][count - 1]
-    saved = flow.library.get(asset.id)
+    saved = flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id)
     assert str(saved.media_id) == selected["media_id"]
-    assert saved.state == "confirmed" and saved.row_version > asset.row_version
+    assert saved.row_version > asset.row_version
     with flow.factory() as session:
         versions = list(
             session.scalars(select(AssetVersion).where(AssetVersion.asset_id == asset.id))
@@ -304,82 +354,117 @@ def test_generated_group_applies_first_image_and_supplies_shot_references(flow, 
             assert versions
         else:
             assert not versions
-    shot = ShotScriptService(flow.session).create(
-        {
-            "project_id": flow.project.id,
-            "position": 1,
-            "script": "A figure enters.",
-        }
+    shot = new_shot(flow.session, flow.project, flow.episode, script="A figure enters.")
+    ShotAssetService(flow.session).replace(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        flow.episode.id,
+        shot.id,
+        {"row_version": shot.row_version, "asset_ids": [asset.id]},
     )
-    ShotAssetService(flow.session).create(
-        {
-            "project_id": flow.project.id,
-            "shot_id": shot.id,
-            "asset_id": asset.id,
-        }
-    )
-    shot_task = submit_shot(flow, shot.id, 2)
+    shot_task = submit_shot(flow, shot.id, 2, reference_media_ids=[selected["media_id"]])
     assert drain(flow, shot_task) == "succeeded"
     shot_group = groups(flow).current("shot", shot.id)
     board = ProjectStoryboardService(flow.session)
-    before = board.get(flow.project.id, shot.id)["shot"]
+    before = board.get(
+        flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot.id
+    ).model_dump(mode="json")
+    draft_before = flow.drafts.get_for_scope(
+        flow.project.id, flow.project.active_workspace_id, "storyboard_image", shot.id
+    )
     assert before["image"]["media_id"] == shot_group["items"][0]["media_id"]
     assert flow.provider.calls[-1]["input"]["reference_media_ids"] == [selected["media_id"]]
     choose(flow, shot_group, 2)
-    after = board.get(flow.project.id, shot.id)["shot"]
+    after = board.get(
+        flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot.id
+    ).model_dump(mode="json")
     assert after["image"]["media_id"] == shot_group["items"][1]["media_id"]
-    assert after["image_settings"] == before["image_settings"]
+    assert (
+        flow.drafts.get_for_scope(
+            flow.project.id, flow.project.active_workspace_id, "storyboard_image", shot.id
+        )
+        == draft_before
+    )
     history = groups(flow).detail(shot_group["id"])
     assert history["items"][0]["media_id"] == before["image"]["media_id"]
     assert len(flow.provider.calls) == 2
 
 
-def test_changed_source_still_applies_the_generated_group(flow):
+def test_changed_source_keeps_the_generated_group_without_overwriting_saved_facts(flow):
     asset = create_asset(flow)
     task_id = submit(flow, asset, 2)
     changed = flow.library.patch(
-        asset.id, {"row_version": str(asset.row_version), "prompt": "new input"}
+        flow.project.id,
+        flow.project.active_workspace_id,
+        asset.id,
+        {"row_version": str(asset.row_version), "name": "new input"},
     )
     assert drain(flow, task_id) == "succeeded"
     current = groups(flow).current("asset", asset.id)
-    assert current["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == current["items"][0]["media_id"]
+    assert current["primary_index"] is None
+    assert (
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id
+        is None
+    )
     assert "natural light" in flow.provider.calls[0]["input"]["prompt"]
     assert "new input" not in flow.provider.calls[0]["input"]["prompt"]
     choose(flow, current, 2)
-    assert str(flow.library.get(asset.id).media_id) == current["items"][1]["media_id"]
-    assert changed.prompt == "new input"
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == current["items"][1]["media_id"]
+    )
+    assert changed.name == "new input"
 
 
-def test_deleted_asset_retains_late_group_without_overwriting_or_allowing_primary(flow):
+def test_deleted_asset_retains_late_group_but_hides_it_and_disallows_primary(flow):
     asset = create_asset(flow, "character")
     task_id = submit(flow, asset, 2)
     pending = groups(flow).current("asset", asset.id)
-    flow.library.unlink(
-        "project", flow.project.id, flow.project.id, asset.id, str(asset.row_version)
+    flow.library.delete(
+        flow.project.id, flow.project.active_workspace_id, asset.id, str(asset.row_version)
     )
     assert drain(flow, task_id) == "succeeded"
-    archived = groups(flow).detail(pending["id"])
-    assert archived["status"] == "completed"
-    assert archived["primary_index"] is None
-    assert archived["target_version"] == str(asset.row_version + 1)
-    assert all(item["status"] == "ready" and item["media_id"] for item in archived["items"])
+    with pytest.raises(NotFound):
+        groups(flow).detail(pending["id"])
     with flow.factory() as session:
-        deleted = session.get(Asset, asset.id)
-        assert deleted.deleted_at is not None
-        assert deleted.media_id is None and deleted.row_version == asset.row_version + 1
+        raw = session.connection()
+        archived = (
+            raw.execute(select(ImageGroup.__table__).where(ImageGroup.id == int(pending["id"])))
+            .mappings()
+            .one()
+        )
+        items = (
+            raw.execute(
+                select(ImageGroupItem.__table__).where(ImageGroupItem.group_id == archived["id"])
+            )
+            .mappings()
+            .all()
+        )
+        deleted = raw.execute(select(Asset.__table__).where(Asset.id == asset.id)).mappings().one()
+        assert archived["status"] == pending["status"] == "generating"
+        assert archived["primary_index"] is None
+        assert archived["primary_version"] == int(pending["primary_version"])
+        assert len(items) == 2
+        assert all(item["media_id"] is None and item["item_version"] == 1 for item in items)
+        assert deleted["deleted_at"] is not None
+        assert deleted["media_id"] is None and deleted["row_version"] == asset.row_version + 1
         assert (
-            session.scalar(
+            raw.scalar(
                 select(func.count())
-                .select_from(AssetVersion)
+                .select_from(AssetVersion.__table__)
                 .where(AssetVersion.asset_id == asset.id)
             )
             == 1
         )
     with pytest.raises(NotFound):
-        choose(flow, archived, 1)
+        choose(flow, pending, 1)
     with pytest.raises(NotFound):
-        flow.library.get(asset.id)
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id)
+    detail = flow.generations.detail(task_id)
+    assert detail["status"] == "succeeded"
+    assert detail["source"]["asset_id"] == str(asset.id)
+    assert detail["source"]["workspace_id"] == str(flow.project.active_workspace_id)
+    assert_retained_image_outputs(flow, task_id, 2)
     with flow.factory() as outsider:
         from short_drama.service.media.image_groups.groups import ImageGroupService
 
@@ -389,22 +474,24 @@ def test_deleted_asset_retains_late_group_without_overwriting_or_allowing_primar
     assert len(flow.provider.calls) == 1
 
 
-def test_same_primary_reconfirms_changed_asset_without_regeneration(flow):
+def test_same_primary_preserves_changed_asset_facts_without_regeneration(flow):
     asset = create_asset(flow, "character")
     assert drain(flow, submit(flow, asset)) == "succeeded"
     choose(flow, groups(flow).current("asset", asset.id), 1)
-    saved = flow.library.get(asset.id)
+    saved = flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id)
     changed = flow.library.patch(
+        flow.project.id,
+        flow.project.active_workspace_id,
         asset.id,
-        {"row_version": str(saved.row_version), "description": "核对后沿用原图的新设定"},
+        {"row_version": str(saved.row_version), "name": "核对后沿用原图的新设定"},
     )
-    assert changed.state == "unconfirmed" and changed.media_id == saved.media_id
+    assert changed.media_id == saved.media_id
     current = groups(flow).current("asset", asset.id)
     choose(flow, current, 1)
-    confirmed = flow.library.get(asset.id)
-    assert confirmed.media_id == saved.media_id and confirmed.state == "confirmed"
-    assert confirmed.row_version == changed.row_version + 1
-    assert confirmed.description == changed.description
+    confirmed = flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id)
+    assert confirmed.media_id == saved.media_id
+    assert confirmed.row_version == changed.row_version
+    assert confirmed.name == changed.name
     with flow.factory() as session:
         versions = list(
             session.scalars(
@@ -419,26 +506,41 @@ def test_same_primary_reconfirms_changed_asset_without_regeneration(flow):
 
 
 def test_same_shot_primary_refreshes_context_without_changing_generation_settings(flow):
-    shot = ShotScriptService(flow.session).create(
-        {"project_id": flow.project.id, "position": 1, "script": "旅人进入庭院。"}
-    )
-    assert drain(flow, submit_shot(flow, shot.id)) == "succeeded"
+    shot = new_shot(flow.session, flow.project, flow.episode, script="旅人进入庭院。")
+    task_id = submit_shot(flow, shot.id)
+    assert drain(flow, task_id) == "succeeded"
+    frozen = flow.generations.detail(task_id)["source_snapshot"]
+    with flow.factory() as session:
+        frozen_request = session.scalar(
+            select(cast(AIGenerationRecord.request_data, Text)).where(
+                AIGenerationRecord.task_id == int(task_id)
+            )
+        ).encode("utf-8")
     choose(flow, groups(flow).current("shot", shot.id), 1)
     board = ProjectStoryboardService(flow.session)
-    before = board.get(flow.project.id, shot.id)["shot"]
+    before = board.get(
+        flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot.id
+    ).model_dump(mode="json")
+    draft_before = flow.drafts.get_for_scope(
+        flow.project.id, flow.project.active_workspace_id, "storyboard_image", shot.id
+    )
     changed = board.update(
         flow.project.id,
+        flow.project.active_workspace_id,
+        flow.episode.id,
         shot.id,
         {"row_version": before["row_version"], "script": "旅人走入雨夜庭院。"},
-    )["shot"]
-    assert not changed["image"]["is_stale"]
+    ).model_dump(mode="json")
+    assert changed["image"]["is_stale"]
     with flow.factory() as session:
         previous_hash = session.scalar(
             select(ShotImage.context_hash).where(ShotImage.shot_id == shot.id)
         )
         assert previous_hash != changed["context_hash"]
     choose(flow, groups(flow).current("shot", shot.id), 1)
-    confirmed = board.get(flow.project.id, shot.id)["shot"]
+    confirmed = board.get(
+        flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot.id
+    ).model_dump(mode="json")
     assert confirmed["image"]["media_id"] == before["image"]["media_id"]
     assert not confirmed["image"]["is_stale"]
     with flow.factory() as session:
@@ -446,8 +548,32 @@ def test_same_shot_primary_refreshes_context_without_changing_generation_setting
             session.scalar(select(ShotImage.context_hash).where(ShotImage.shot_id == shot.id))
             == confirmed["context_hash"]
         )
-    assert confirmed["image_settings"] == before["image_settings"]
+    assert (
+        flow.drafts.get_for_scope(
+            flow.project.id, flow.project.active_workspace_id, "storyboard_image", shot.id
+        )
+        == draft_before
+    )
     assert len(flow.provider.calls) == 1
+    assert flow.generations.detail(task_id)["source_snapshot"] == frozen
+    changed_again = board.update(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        flow.episode.id,
+        shot.id,
+        {"row_version": confirmed["row_version"], "script": "旅人在新雪覆盖的庭院停步。"},
+    ).model_dump(mode="json")
+    assert changed_again["image"]["is_stale"]
+    assert changed_again["image"]["media_id"] == confirmed["image"]["media_id"]
+    with flow.factory() as session:
+        assert (
+            session.scalar(
+                select(cast(AIGenerationRecord.request_data, Text)).where(
+                    AIGenerationRecord.task_id == int(task_id)
+                )
+            ).encode("utf-8")
+            == frozen_request
+        )
 
 
 def test_new_generation_retains_whole_previous_group_and_history_can_restore_primary(flow):
@@ -456,7 +582,9 @@ def test_new_generation_retains_whole_previous_group_and_history_can_restore_pri
     assert drain(flow, first) == "succeeded"
     old = groups(flow).current("asset", asset.id)
     old = choose(flow, old, 1)
-    second = submit(flow, flow.library.get(asset.id), 2)
+    second = submit(
+        flow, flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id), 2
+    )
     assert groups(flow).current("asset", asset.id)["expected_count"] == 2
     assert drain(flow, second) == "succeeded"
     history = groups(flow).history("asset", asset.id)
@@ -465,7 +593,10 @@ def test_new_generation_retains_whole_previous_group_and_history_can_restore_pri
     old = groups(flow).detail(old["id"])
     restored = choose(flow, old, 3)
     assert restored["is_current"] and restored["primary_index"] == 3
-    assert str(flow.library.get(asset.id).media_id) == old["items"][2]["media_id"]
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == old["items"][2]["media_id"]
+    )
 
 
 def test_idempotent_replay_after_edit_keeps_frozen_input_and_one_group(flow):
@@ -475,7 +606,10 @@ def test_idempotent_replay_after_edit_keeps_frozen_input_and_one_group(flow):
     body, key = request(flow, asset), str(uuid4())
     task, _ = flow.generations.create("image", body, key)
     changed = flow.library.patch(
-        asset.id, {"row_version": str(asset.row_version), "prompt": "new green material"}
+        flow.project.id,
+        flow.project.active_workspace_id,
+        asset.id,
+        {"row_version": str(asset.row_version), "name": "new green material"},
     )
     replay, created = flow.generations.create("image", body, key)
     assert not created and replay["generation_id"] == task["generation_id"]
@@ -509,14 +643,20 @@ def test_group_failure_rolls_back_archive_and_recovers_without_provider_call(flo
     flow.executor.execute(task_id, version)
     with flow.factory() as session:
         assert session.scalar(select(func.count()).select_from(MediaAsset)) == 0
-    assert flow.library.get(asset.id).media_id is None
+    assert (
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id
+        is None
+    )
     monkeypatch.setattr(ImageGroupService, "attach", original)
     with flow.factory.begin() as session:
         session.get(AsyncTask, int(task_id)).next_run_at = utcnow()
     assert drain(flow, task_id) == "succeeded"
     current = groups(flow).current("asset", asset.id)
     assert current["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == current["items"][0]["media_id"]
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == current["items"][0]["media_id"]
+    )
     assert len(flow.provider.calls) == 1
 
 
@@ -591,7 +731,10 @@ def test_partial_result_keeps_fixed_slots_as_candidates(flow, monkeypatch, retur
         "failed"
     ] * (4 - returned_count)
     assert current["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == current["items"][0]["media_id"]
+    assert (
+        str(flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id)
+        == current["items"][0]["media_id"]
+    )
     detail = flow.generations.detail(task_id)
     assert detail["error"]["code"] == "partial_result"
     assert f"模型服务仅返回 {returned_count} 个" in detail["error"]["message"]

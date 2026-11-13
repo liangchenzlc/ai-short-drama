@@ -253,7 +253,7 @@ def generated_result(manual, index):
         "context_hash": current.video_context_hash,
     }
     snapshot = {
-        "row_version": str(current.row_version),
+        "source_row_version": str(current.row_version),
         "context_hash": current.video_context_hash,
         "generation_context_hash": current.video_context_hash,
         "shot_context_hash": current.context_hash,

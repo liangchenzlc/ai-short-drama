@@ -222,10 +222,9 @@ class ProjectStoryboardDAO(BaseDAO):
 
     def image_row(self, shot_id: int):
         return self.session.execute(
-            select(ShotImage, MediaFile, MediaAsset.id, AIGenerationRecord.request_data)
+            select(ShotImage, MediaFile, MediaAsset.id)
             .join(MediaFile, MediaFile.id == ShotImage.media_id)
             .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
-            .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
             .where(ShotImage.shot_id == shot_id)
         ).first()
 
@@ -257,18 +256,16 @@ class ProjectStoryboardDAO(BaseDAO):
             .order_by(ShotAsset.shot_id, Asset.id)
         ):
             assets[shot_id].append(asset)
-        for shot_id, image, media, media_asset_id, request in self.session.execute(
+        for shot_id, image, media, media_asset_id in self.session.execute(
             select(
                 ShotImage.shot_id,
                 ShotImage,
                 MediaFile,
                 MediaAsset.id,
-                AIGenerationRecord.request_data,
             )
             .join(MediaFile, MediaFile.id == ShotImage.media_id)
             .outerjoin(MediaAsset, MediaAsset.media_id == MediaFile.id)
-            .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
             .where(ShotImage.shot_id.in_(shot_ids))
         ):
-            images[shot_id] = (image, media, media_asset_id, request)
+            images[shot_id] = (image, media, media_asset_id)
         return assets, images

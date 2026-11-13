@@ -183,9 +183,8 @@ class ProjectStoryboardService(BaseService):
         result = self.dao.image_row(shot.id) if row is _UNSET else row
         if result is None:
             return None
-        image, media, media_asset_id, request = result
-        captured = (request or {}).get("source_snapshot") or {}
-        source_hash = captured.get("context_hash") or image.context_hash
+        image, media, media_asset_id = result
+        source_hash = image.context_hash
         url = None
         if self.storage is not None and self.settings is not None:
             url = StorageService(self.storage, self.settings).download_url(media.storage_locator)

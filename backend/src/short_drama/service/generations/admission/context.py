@@ -8,6 +8,7 @@ from sqlalchemy import select
 from short_drama.ai.business_prompts import text_messages
 from short_drama.ai.prompts.registry import PROMPT_VERSIONS
 from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.dao.creation.subjects.subject import SubjectDAO
 from short_drama.domain import Asset, MediaAsset, Project, ShotAsset, ShotScript
 
 
@@ -231,6 +232,15 @@ class GenerationContextService:
                 .execution_options(populate_existing=True)
             )
         )
+        subjects = SubjectDAO(self.session)
+        for workspace_id, subject_id in sorted(
+            {
+                (asset.workspace_id, asset.subject_id)
+                for asset in assets
+                if asset.subject_id is not None
+            }
+        ):
+            subjects.for_workspace(workspace_id, subject_id, for_update=True)
         values = {
             "shot_id": shot.id,
             "workspace_id": shot.workspace_id,

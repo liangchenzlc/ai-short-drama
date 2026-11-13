@@ -25,9 +25,9 @@
   .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--writing-control-height); padding-inline: 14px; border-radius: var(--writing-radius); font-size: 13px; font-weight: 500; box-shadow: none; }
   .ant-btn-default:not(:disabled) { border-color: var(--writing-field-border); background: var(--writing-field); color: var(--ink); }
   .ant-btn-default:not(:disabled):hover { border-color: var(--writing-border-hover); background: var(--writing-selected); color: var(--ink); }
-  .ant-btn-primary:not(:disabled) { border-color: #e3e3e8; background: #e3e3e8; color: #202023; }
-  .ant-btn-primary:not(:disabled):hover { border-color: #f4f4f6; background: #f4f4f6; color: #202023; }
-  .ant-btn-primary:not(:disabled):active { border-color: #c9c9d0; background: #c9c9d0; }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous) { border-color: #e3e3e8; background: #e3e3e8; color: #202023; }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):hover { border-color: #f4f4f6; background: #f4f4f6; color: #202023; }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):active { border-color: #c9c9d0; background: #c9c9d0; }
   .ant-btn-text:not(:disabled) { color: var(--sub); }
   .ant-btn-text:not(:disabled):hover { background: var(--writing-field); color: var(--ink); }
   :is(.ant-input-number, .ant-input-number-affix-wrapper) { min-height: var(--writing-control-height); border-color: var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); box-shadow: none; }

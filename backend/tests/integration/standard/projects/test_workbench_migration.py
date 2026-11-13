@@ -507,8 +507,8 @@ def test_unknown_foreign_dependency_blocks_apply_without_expanding_delete_rows(
             connection.commit()
 
 
-def test_unreviewed_json_reference_blocks_without_deleting_canvas_data(legacy_engine):
-    with legacy_engine.connect() as connection:
+def test_unreviewed_json_reference_blocks_without_deleting_canvas_data(upgrade_engine, tmp_path):
+    with upgrade_engine.connect() as connection:
         connection.exec_driver_sql(
             "UPDATE project_canvases SET properties_json="
             "JSON_OBJECT('unreviewed_asset_id','120') WHERE id=900"
@@ -519,7 +519,23 @@ def test_unreviewed_json_reference_blocks_without_deleting_canvas_data(legacy_en
             for b in preview["blockers"]
         )
         assert "project_canvases" not in preview["delete_rows"]
-        connection.rollback()
+        connection.commit()
+        before = preserved_fingerprint(connection)
+        manifest, backup = tmp_path / "unknown-json.json", tmp_path / "backup.sql"
+        manifest.write_text(json.dumps(preview), encoding="utf-8")
+        backup.write_text("-- isolated refusal fixture", encoding="utf-8")
+        result = cli(
+            upgrade_engine,
+            "--apply",
+            "--expected-database",
+            preview["database"],
+            "--manifest",
+            manifest,
+            "--backup-file",
+            backup,
+        )
+        assert result.returncode != 0 and "migration_blocked" in result.stdout
+        assert preserved_fingerprint(connection) == before
 
 
 def test_mismatched_image_group_owner_is_preserved_and_blocks_its_dependencies(legacy_engine):

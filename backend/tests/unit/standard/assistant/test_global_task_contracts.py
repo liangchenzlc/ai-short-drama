@@ -1013,6 +1013,7 @@ def test_dialogue_audio_adoptions_follow_committed_versions_instead_of_item_orde
     from short_drama.service.assistant.operations.dialogue import advance_sound_binding
 
     original = {
+        "workspace_id": "2",
         "assembly_id": "1",
         "assembly_version": "4",
         "row_version": "3",
@@ -1061,6 +1062,7 @@ def test_sound_text_batch_transitions_advance_all_lines_without_reading_neighbou
     from short_drama.service.assistant.operations.dialogue import advance_sound_binding
 
     original = {
+        "workspace_id": "2",
         "assembly_id": "1",
         "assembly_version": "4",
         "row_version": "3",

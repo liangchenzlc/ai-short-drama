@@ -132,6 +132,33 @@ def adoption(shot):
     }
 
 
+def assert_video_adoption_noop(flow, media, asset_id, applied, *, acknowledge_stale_source=False):
+    selected = current(flow)
+    history_query = (
+        select(ShotVideo.__table__)
+        .where(ShotVideo.shot_id == int(flow.shot_id))
+        .order_by(ShotVideo.id)
+    )
+    with flow.session.begin():
+        history = flow.session.execute(history_query).all()
+    repeated = media.apply(
+        asset_id,
+        {**adoption(selected), "acknowledge_stale_source": acknowledge_stale_source},
+    )
+    assert current(flow) == selected
+    with flow.session.begin():
+        assert flow.session.execute(history_query).all() == history
+    for key in ("target", "media_id", "video_id", "row_version", "context_hash"):
+        assert repeated[key] == applied[key]
+    assert repeated["assistant_adoption_before"] == applied["assistant_adoption_snapshot"]
+    assert repeated["assistant_adoption_snapshot"] == applied["assistant_adoption_snapshot"]
+    assert repeated["assistant_shot_transition"] == {
+        **applied["assistant_shot_transition"],
+        "before_row_version": selected["row_version"],
+        "after_row_version": selected["row_version"],
+    }
+
+
 def test_video_prompt_includes_saved_camera_details():
     with generation_session() as session:
         flow = setup_video(session)
@@ -308,7 +335,7 @@ def test_video_saved_snapshot_replay_and_history(layout, aspect):
         assert media.list(filters=filters)["total"] == 1
         apply_body = adoption(current(flow))
         applied = media.apply(asset_id, apply_body)
-        assert media.apply(asset_id, adoption(current(flow))) == applied
+        assert_video_adoption_noop(flow, media, asset_id, applied)
         adopted = current(flow)
         assert adopted["video"]["media_id"] == "201"
         assert not adopted["video"]["is_stale"]
@@ -436,10 +463,7 @@ def test_video_adoption_blocks_concurrent_edits_even_when_stale_is_acknowledged(
             asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True}
         )
         assert applied["media_id"] == "201"
-        assert (
-            media.apply(asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True})
-            == applied
-        )
+        assert_video_adoption_noop(flow, media, asset_id, applied, acknowledge_stale_source=True)
         assert current(flow)["video"]["is_stale"]
         latest = current(flow)
         shots_version = flow.storyboard.list(

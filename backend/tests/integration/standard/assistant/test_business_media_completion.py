@@ -12,6 +12,7 @@ from short_drama.domain import AIGenerationRecord, Asset, AsyncTask
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.domain.canvas.document.canvas import CanvasNode
+from short_drama.domain.creation.assembly.document.assembly import ProjectAssembly
 from short_drama.domain.creation.sound.tracks.sound import ProjectSound, SoundMediaReference
 from short_drama.domain.creation.sound.voices.voices import CharacterVoice
 from short_drama.service.base import utcnow
@@ -189,8 +190,12 @@ def test_dialogue_replacement_keeps_clip_identity_and_both_real_candidates(
         assert session.get(AgentOperation, first.operation_id).result == first_receipt
     with second.factory() as session:
         task_service(session, second.settings)
+        assembly = session.get(ProjectAssembly, first.assembly_id)
+        assert assembly.project_id == int(reference["project_id"])
+        project_id, workspace_id = assembly.project_id, assembly.workspace_id
+        session.rollback()
         candidates = ProjectSoundService(session, second.settings, next_worker.storage).candidates(
-            reference["project_id"], reference["id"]
+            project_id, workspace_id, reference["id"]
         )
         assert len(candidates) == 2
         assert {

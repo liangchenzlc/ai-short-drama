@@ -169,21 +169,26 @@ class AssistantImageService:
     def set_primary_locked(self, owner, project_id, values, *, operation_id, trusted):
         if not self.session.in_transaction():
             raise BusinessError("Image adoption requires the caller's transaction")
-        project, target = image_target(
-            self.session, owner, project_id, trusted["target_kind"], trusted["target_id"], lock=True
-        )
-        actor = self.session.info.get("actor")
-        if actor is not None and actor.user_id != owner:
-            raise NotFound("图片主图写入账号不匹配")
         original = {
             key: self.session.info[key]
             for key in ("actor", "resource_scope")
             if key in self.session.info
         }
-        self.session.info["actor"] = actor or business_actor_locked(
-            self.session, user_id=owner, request_id=f"assistant:{operation_id}"
-        )
         try:
+            project, target = image_target(
+                self.session,
+                owner,
+                project_id,
+                trusted["target_kind"],
+                trusted["target_id"],
+                lock=True,
+            )
+            actor = self.session.info.get("actor")
+            if actor is not None and actor.user_id != owner:
+                raise NotFound("图片主图写入账号不匹配")
+            self.session.info["actor"] = actor or business_actor_locked(
+                self.session, user_id=owner, request_id=f"assistant:{operation_id}"
+            )
             native = ImageGroupService(self.session)
             row, _scope = native.target(trusted["target_kind"], target.id)
             groups = list(native.groups.for_target(trusted["target_kind"], target.id, lock=True))

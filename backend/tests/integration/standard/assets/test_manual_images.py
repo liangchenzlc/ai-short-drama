@@ -1,12 +1,15 @@
 """Real MySQL transactions/FKs/RR; storage remains the explicit in-memory double."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Event
+from time import monotonic
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, text
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import NotFound, WorkflowError
@@ -23,8 +26,10 @@ from short_drama.domain import (
     Project,
     ProjectWorkspace,
     ShotImage,
+    ShotScript,
 )
 from short_drama.service.base import utcnow
+from short_drama.service.creation.storyboard.references.asset import ShotAssetService
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.media.image_groups.uploads import ImageUploadService
@@ -177,24 +182,64 @@ def test_mysql_uncertain_commit_retains_independently_visible_references(db_sess
 
 
 @pytest.mark.parametrize("request_context", [False, True])
-def test_mysql_operation_locks_project_before_ordinary_snapshot(db_session, request_context):
+@pytest.mark.parametrize("target_kind", ["asset", "shot"])
+def test_mysql_operation_locks_project_before_ordinary_snapshot(
+    db_session, request_context, target_kind
+):
     p = new_workbench(db_session)
     subject = new_subject(db_session, p, kind="scene", name="庭院", summary="晴天")
     asset = new_asset(db_session, p, name="庭院", kind="scene", subject_id=subject.id)
     storage, config = VersionedStorage(), settings()
     uploads = ImageUploadService(db_session, config, storage)
-    group = uploads.upload_asset(p.id, p.active_workspace_id, asset.id, upload_files(1))
+    target = asset
+    if target_kind == "shot":
+        episode = new_episode(db_session, p)
+        target = new_shot(db_session, p, episode)
+        target = ShotAssetService(db_session).replace(
+            p.id,
+            p.active_workspace_id,
+            episode.id,
+            target.id,
+            {"row_version": target.row_version, "asset_ids": [asset.id]},
+        )
+        group = uploads.upload_shot(
+            p.id, p.active_workspace_id, episode.id, target.id, upload_files(1)
+        )
+    else:
+        group = uploads.upload_asset(p.id, p.active_workspace_id, asset.id, upload_files(1))
     uploads.primary(group.id, primary_body(group))
-    factory = session_factory(db_session.get_bind())
-    writer_ready, waiter_attempting_lock = Event(), Event()
+    engine = db_session.get_bind()
+    factory = session_factory(engine)
+    writer_ready, release_writer = Event(), Event()
+    evidence = {
+        "request_context": request_context,
+        "target_kind": target_kind,
+        "database": engine.url.database,
+        "sql": [],
+    }
+    tagged_connections = []
+
+    def identify(session, role):
+        @event.listens_for(session, "after_begin")
+        def mark(_session, _transaction, connection):
+            connection.info["task21_subject_role"] = role
+            tagged_connections.append(connection.info)
+
+    def observe(connection, _cursor, statement, parameters, _context, _many):
+        role = connection.info.get("task21_subject_role")
+        if role:
+            identifier = connection.connection.dbapi_connection.thread_id()
+            evidence[f"{role}_connection"] = identifier
+            evidence["sql"].append({"role": role, "statement": statement, "parameters": parameters})
 
     def writer():
         with factory() as session:
+            identify(session, "writer")
 
             def pause_before_flush(_session, _context, _instances):
                 if not writer_ready.is_set():
                     writer_ready.set()
-                    assert waiter_attempting_lock.wait(timeout=15)
+                    assert release_writer.wait(timeout=15)
 
             event.listen(session, "before_flush", pause_before_flush)
             return SubjectService(session).patch(
@@ -203,19 +248,9 @@ def test_mysql_operation_locks_project_before_ordinary_snapshot(db_session, requ
 
     def waiter():
         with factory() as session:
+            identify(session, "waiter")
             if request_context:
                 session.info.update(request_project=p.id, resource_scope=(None, p.id))
-
-            def before_project_lock(state):
-                if (
-                    not waiter_attempting_lock.is_set()
-                    and state.is_select
-                    and state.statement._for_update_arg is not None
-                    and state.bind_mapper.class_ is Project
-                ):
-                    waiter_attempting_lock.set()
-
-            event.listen(session, "do_orm_execute", before_project_lock)
             result = ImageOperationService(session, config, storage).create_operation(
                 {
                     "item_id": group.items[0].id,
@@ -228,12 +263,57 @@ def test_mysql_operation_locks_project_before_ordinary_snapshot(db_session, requ
             with session.begin():
                 return session.get(ImageOperation, int(result["id"])).prepared_data["source_hash"]
 
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        writing = workers.submit(writer)
-        assert writer_ready.wait(timeout=15)
-        waiting = workers.submit(waiter)
-        digest = waiting.result(timeout=20)
-        assert writing.result(timeout=20).summary == "暴雨"
-    with factory() as verification, verification.begin():
-        row = verification.get(Asset, asset.id)
-        assert digest == ImageGroupService(verification).context("asset", row)
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as workers, engine.connect() as observer:
+            writing = workers.submit(writer)
+            assert writer_ready.wait(timeout=15)
+            waiting = workers.submit(waiter)
+            try:
+                deadline = monotonic() + 10
+                while monotonic() < deadline:
+                    locks = list(
+                        observer.execute(
+                            text(
+                                "SELECT t.PROCESSLIST_ID AS connection_id, l.OBJECT_NAME AS "
+                                "table_name, l.LOCK_STATUS AS status, l.LOCK_DATA AS row_key "
+                                "FROM performance_schema.data_locks l "
+                                "JOIN performance_schema.threads t ON t.THREAD_ID=l.THREAD_ID "
+                                "WHERE l.OBJECT_SCHEMA=:schema AND l.OBJECT_NAME='projects' "
+                                "AND l.LOCK_STATUS='WAITING'"
+                            ),
+                            {"schema": engine.url.database},
+                        ).mappings()
+                    )
+                    matching = [
+                        dict(row)
+                        for row in locks
+                        if row["connection_id"] == evidence.get("waiter_connection")
+                        and row["row_key"] == str(p.id)
+                    ]
+                    if matching:
+                        evidence["project_wait"] = matching
+                        break
+                    Event().wait(0.02)
+                else:
+                    pytest.fail("Image operation did not actually wait for the held Project")
+            finally:
+                release_writer.set()
+            digest = waiting.result(timeout=20)
+            assert writing.result(timeout=20).summary == "暴雨"
+        with factory() as verification, verification.begin():
+            row = verification.get(Asset if target_kind == "asset" else ShotScript, target.id)
+            expected = ImageGroupService(verification).context(target_kind, row)
+            evidence.update(actual_hash=digest, expected_hash=expected)
+            assert digest == expected
+    finally:
+        release_writer.set()
+        event.remove(engine, "before_cursor_execute", observe)
+        for info in tagged_connections:
+            info.pop("task21_subject_role", None)
+        output = Path(__file__).resolve().parents[5] / ".runtime/workbench-acceptance"
+        (
+            output / f"task21-subject-wait-{target_kind}-{request_context}-{uuid4().hex}.json"
+        ).write_text(
+            json.dumps(evidence, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )

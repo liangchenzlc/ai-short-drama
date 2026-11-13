@@ -109,7 +109,11 @@ def test_reload_exposes_current_activation_without_rewriting_its_historical_rece
         identities["new"] = tool_result(body, "reload")["activation_id"]
         return {"text": "已区分历史加载回执与当前方法状态。"}
 
-    runtime_for(factory, settings, RuntimeTransport([reply] * 4)).execute(accepted.run.id, 1)
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([reply] * 4, title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
@@ -163,7 +167,13 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
@@ -174,7 +184,8 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
     )
     question = ("question", "runtime__ask_user", {**QUESTION, "title": PROMPT})
     initial = RuntimeTransport(
-        [calls(load, question)] if same_group else [calls(load), calls(question)]
+        [calls(load, question)] if same_group else [calls(load), calls(question)],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
@@ -238,7 +249,7 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
         activations["new"] = tool_result(body, "reload")["activation_id"]
         return {"text": "已依据当前合格来源完成核对。"}
 
-    resumed = RuntimeTransport([reply] * 8)
+    resumed = RuntimeTransport([reply] * 8, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, resumed)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -309,16 +320,23 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = ChildSummary(
-            model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1)
-        )
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = ChildSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("root-question", "runtime__ask_user", QUESTION))]),
+        RuntimeTransport(
+            [calls(("root-question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
         root_question = session.scalar(
@@ -365,7 +383,7 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
         assert step == 5
         return {"text": "完成:" + name}
 
-    waiting = RuntimeTransport([reply] * 12)
+    waiting = RuntimeTransport([reply] * 12, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, waiting)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -399,7 +417,7 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
             assert not AgentTranscriptDAO(session).scope_answer_messages(
                 accepted.task.id, accepted.run.id, int(scope_id), set()
             )
-    resumed = RuntimeTransport([reply] * 20)
+    resumed = RuntimeTransport([reply] * 20, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, resumed)
     for name in names:
         assert rounds[name] == 5
@@ -495,7 +513,13 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
@@ -527,7 +551,7 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
         assert len(mains) == 3
         return calls(("question", "runtime__ask_user", QUESTION))
 
-    initial = RuntimeTransport([reply] * 8)
+    initial = RuntimeTransport([reply] * 8, title_reply={"text": "Controlled conversation"})
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -566,7 +590,8 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
         [
             calls(("resumed-policy", "runtime__get_generation_policy", {})),
             {"text": "已按合格补充和真实答案完成只读核对。"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, resumed)
     assert len(resumed.selection_requests) == len(resumed.main_requests) == 2

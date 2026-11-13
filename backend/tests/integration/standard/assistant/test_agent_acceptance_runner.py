@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 
 from short_drama.agent.task.state import pending_task_locked
 from short_drama.core.time import utcnow
-from short_drama.domain import AIModelConfig, Asset, Project
+from short_drama.domain import AIModelConfig
 from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
@@ -23,6 +23,7 @@ from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.utils.snowflake import next_id
 from tests.integration.standard.assistant import test_agent_runtime_live as live
 from tests.integration.standard.assistant.test_agent_questions import QUESTION
+from tests.integration.standard.assistant.test_agent_runtime import source_payload
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     harness_workspace as harness_workspace,
 )
@@ -106,6 +107,45 @@ def test_live_target_worker_keeps_controlled_mode_without_opt_in(monkeypatch):
             }
         )
     assert caught.value.args == ("database_url",)
+
+
+@pytest.mark.parametrize("host,port", [("127.0.0.1", 3306), ("localhost", 13307)])
+def test_worker_accepts_only_disposable_mysql_factory_database(monkeypatch, host, port):
+    monkeypatch.delenv("RUN_AGENT_RUNTIME_LIVE", raising=False)
+    payload = {
+        "root": "https://t8api.com",
+        "model": "gpt-6.1-terra",
+        "api_key": "target-fixture-private-key",
+        "controlled_replies": {},
+        "database_url": f"mysql+pymysql://test@{host}:{port}/short_drama_{'a' * 32}_test",
+    }
+    with pytest.raises(KeyError) as caught:
+        deliver(payload)
+    assert caught.value.args == ("settings",)
+
+
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "mysql+pymysql://test@127.0.0.1:13307/short_drama",
+        "mysql+pymysql://test@127.0.0.1:13307/short_drama_fixed_test",
+        f"mysql+pymysql://test@other.test:13307/short_drama_{'a' * 32}_test",
+        f"postgresql://test@127.0.0.1:13307/short_drama_{'a' * 32}_test",
+    ],
+    ids=["application", "non-uuid", "foreign-host", "foreign-driver"],
+)
+def test_worker_rejects_database_outside_disposable_fixture(monkeypatch, database_url):
+    monkeypatch.delenv("RUN_AGENT_RUNTIME_LIVE", raising=False)
+    with pytest.raises(AssertionError):
+        deliver(
+            {
+                "root": "https://t8api.com",
+                "model": "gpt-6.1-terra",
+                "api_key": "target-fixture-private-key",
+                "controlled_replies": {},
+                "database_url": database_url,
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -420,61 +460,65 @@ def workers(case, monkeypatch, plans):
     monkeypatch.setattr(case, "execute", execute)
 
 
-def project(case, accepted):
+def selected_subjects(case, accepted):
     with case.factory() as session:
         task = pending_task_locked(session, session.get(AgentTask, accepted.task.id))
-        return session.get(Project, int(task.execution_target["project_id"]))
+        return task.context_snapshot["subjects"]
 
 
-def patch(case, accepted, *, shot=False, name="停止前角色", key="saved"):
-    current = project(case, accepted)
+def primary_choice(case, accepted, index=0):
+    subjects = selected_subjects(case, accepted)
+    catalogs = [
+        subject["image_catalog"]
+        for subject in subjects
+        if subject.get("image_catalog", {}).get("groups")
+    ]
+    catalog = catalogs[index]
+    group = next((item for item in catalog["groups"] if item["is_current"]), catalog["groups"][0])
+    item = group["items"][0]
+    return {
+        "project_id": subjects[0]["project_id"],
+        "target_kind": catalog["target_kind"],
+        "target_id": catalog["target_id"],
+        "group_id": group["id"],
+        "item_id": item["id"],
+        "expected_primary_version": group["primary_version"],
+        "expected_item_version": item["item_version"],
+        "expected_target_version": catalog["target_version"],
+    }
+
+
+def primary(case, accepted, *, index=0, key="saved"):
     return calls(
         (
             key,
-            "workbench__apply_standard_patch",
-            {
-                "project_id": str(current.id),
-                "patch": {
-                    **({"storyboard_version": str(current.storyboard_version)} if shot else {}),
-                    "actions": [
-                        {
-                            "action": "create_shot" if shot else "create_asset",
-                            "key": key,
-                            "values": {"title": name, "script": "雨声中误会消解。"}
-                            if shot
-                            else {"kind": "character", "name": name},
-                        }
-                    ],
-                },
-            },
+            "workbench__set_image_group_primary",
+            primary_choice(case, accepted, index),
         )
     )
 
 
 def media(case, accepted):
-    current = project(case, accepted)
+    subjects = [item for item in selected_subjects(case, accepted) if item["kind"] == "asset"]
     with case.factory() as session:
         model = session.scalar(select(AIModelConfig).where(AIModelConfig.service_type == "image"))
-        assets = session.scalars(
-            select(Asset).where(Asset.project_id == current.id).order_by(Asset.id)
-        ).all()
     return calls(
         (
             "submit",
             "workbench__submit_generation_batch",
             {
-                "project_id": str(current.id),
+                "project_id": subjects[0]["project_id"],
                 "requests": [
                     {
                         "target_kind": "asset",
-                        "target_id": str(asset.id),
-                        "row_version": str(asset.row_version),
+                        "target_id": subject["id"],
+                        "row_version": subject["revision"],
                         "model_config_id": str(model.id),
                         "model_version": str(model.row_version),
                         "prompt": "受控图片",
                         "count": 1,
                     }
-                    for asset in assets
+                    for subject in subjects
                 ],
             },
         )
@@ -536,6 +580,23 @@ def delegate(name):
     )
 
 
+def delegate_primary(case, accepted, name, index=0):
+    call_id, tool, values = delegate(name)
+    choice = primary_choice(case, accepted, index)
+    handoff = {"subjects": [f"{choice['target_kind']}:{choice['target_id']}"]}
+    return (
+        call_id,
+        tool,
+        {
+            **values,
+            "description": values["description"]
+            + "\n```workbench-inputs\n"
+            + json.dumps(handoff)
+            + "\n```",
+        },
+    )
+
+
 def test_worker_protocol_parallel_calls_and_ledger(controlled_case, monkeypatch):
     case = controlled_case
     workers(
@@ -562,7 +623,7 @@ def test_worker_native_media_wait_and_cross_worker_resume(controlled_case, monke
         [
             lambda accepted: [
                 media(case, accepted),
-                patch(case, accepted, name="站长"),
+                primary(case, accepted),
                 media_wait(),
             ],
             [{"text": "已核对实际图片"}],
@@ -576,12 +637,13 @@ def test_worker_stop_live_assertions_and_sse(controlled_case, monkeypatch, bound
     case = controlled_case
 
     def first(accepted):
-        return {
-            "stream": [{"text": "雨夜场景"}],
-            "tool": [patch(case, accepted)],
-            "media": [media(case, accepted), media_wait()] if boundary == "media" else [],
-            "question": [calls(("question", "runtime__ask_user", QUESTION))],
-        }[boundary]
+        if boundary == "tool":
+            return [primary(case, accepted)]
+        if boundary == "media":
+            return [media(case, accepted), media_wait()]
+        if boundary == "question":
+            return [calls(("question", "runtime__ask_user", QUESTION))]
+        return [{"text": "雨夜场景"}]
 
     workers(
         case,
@@ -604,10 +666,10 @@ def test_worker_stop_live_assertions_and_sse(controlled_case, monkeypatch, bound
 def test_worker_crash_live_assertions(controlled_case, monkeypatch, boundary):
     case = controlled_case
     if boundary == "business_committed":
-        plans = [lambda accepted: [patch(case, accepted)], [{"text": "核对已保存人物"}]]
+        plans = [lambda accepted: [primary(case, accepted)], [{"text": "核对已采用图片"}]]
     else:
         plans = [[calls(("question", "runtime__ask_user", QUESTION))], []]
-        plans.append(lambda accepted: [patch(case, accepted, shot=True), {"text": "保存结尾"}])
+        plans.append(lambda accepted: [primary(case, accepted), {"text": "采用结尾图片"}])
     workers(case, monkeypatch, plans)
     live.test_live_crash_windows_keep_one_business_or_answer_identity(case, 0, boundary)
 
@@ -619,18 +681,18 @@ def test_worker_business_crash_waits_for_success_after_failed_patch(
     case = controlled_case
 
     def first(accepted):
-        rejected = patch(case, accepted, shot=failure == "business", key="rejected")
+        rejected = primary(case, accepted, key="rejected")
         arguments = rejected["calls"][0][2]
         if failure == "schema":
             arguments["unexpected"] = True
         else:
-            arguments["patch"]["storyboard_version"] = str(
-                project(case, accepted).storyboard_version + 1
+            arguments["expected_target_version"] = str(
+                int(arguments["expected_target_version"]) + 1
             )
         return [
             calls(("target", "runtime__describe_creation_target", {})),
             rejected,
-            patch(case, accepted),
+            primary(case, accepted),
         ]
 
     workers(case, monkeypatch, [first, [{"text": "核对已保存人物"}]])
@@ -640,14 +702,14 @@ def test_worker_business_crash_waits_for_success_after_failed_patch(
             select(AgentOperation).where(AgentOperation.run_id == case.runs[0])
         ).all()
         patches = [
-            item for item in operations if item.tool_name == "workbench__apply_standard_patch"
+            item for item in operations if item.tool_name == "workbench__set_image_group_primary"
         ]
         failed = [item for item in patches if item.status == "failed"]
         succeeded = [item for item in patches if item.status == "succeeded"]
         assert len(failed) == len(succeeded) == 1
         assert failed[0].business_invocation_id is None
         if failure == "business":
-            assert failed[0].error["code"] == "storyboard_version_conflict"
+            assert failed[0].error["code"] == "image_version_conflict"
         receipt = session.get(BusinessToolInvocation, succeeded[0].business_invocation_id)
         assert receipt.status == "succeeded"
         assert any(
@@ -669,20 +731,24 @@ def test_worker_question_answer_skip_and_child_api_assertions(
             0, calls(("invalid-question", "runtime__ask_user", {**QUESTION, "scope_id": "forged"}))
         )
     if child:
-        first = {"routes": {"root": [calls(delegate("one"))], "one": replies}}
+
+        def first(accepted):
+            return {
+                "routes": {"root": [calls(delegate_primary(case, accepted, "one"))], "one": replies}
+            }
 
         def second(accepted):
             return {
                 "routes": {
                     "root": [{"text": "已整合结尾"}],
-                    "one": [patch(case, accepted, shot=True), {"text": "保存结尾"}],
+                    "one": [primary(case, accepted), {"text": "采用结尾图片"}],
                 }
             }
     else:
         first = replies
 
         def second(accepted):
-            return [patch(case, accepted, shot=True), {"text": "保存结尾"}]
+            return [primary(case, accepted), {"text": "采用结尾图片"}]
 
     workers(case, monkeypatch, [first, second])
     execute, initial = case.execute, []
@@ -750,12 +816,19 @@ def test_worker_two_waiting_children_keep_finished_sibling(controlled_case, monk
     def first(accepted):
         return {
             "routes": {
-                "root": [calls(*(delegate(name) for name in ("one", "two", "three")))],
+                "root": [
+                    calls(
+                        *(
+                            delegate_primary(case, accepted, name, index)
+                            for index, name in enumerate(("one", "two", "three"))
+                        )
+                    )
+                ],
                 "one": [calls(("q-one", "runtime__ask_user", QUESTION))],
                 "two": [calls(("q-two", "runtime__ask_user", {**QUESTION, "title": "寄存处"}))],
                 "three": [
-                    patch(case, accepted, shot=True, name="站台", key="third"),
-                    {"text": "站台已保存"},
+                    primary(case, accepted, index=2, key="third"),
+                    {"text": "站台已采用"},
                 ],
             }
         }
@@ -765,12 +838,12 @@ def test_worker_two_waiting_children_keep_finished_sibling(controlled_case, monk
             "routes": {
                 "root": [{"text": "三条支线完成"}],
                 "one": [
-                    patch(case, accepted, shot=True, name="钟楼", key="first"),
-                    {"text": "钟楼已保存"},
+                    primary(case, accepted, index=0, key="first"),
+                    {"text": "钟楼已采用"},
                 ],
                 "two": [
-                    patch(case, accepted, shot=True, name="寄存处", key="second"),
-                    {"text": "寄存处已保存"},
+                    primary(case, accepted, index=1, key="second"),
+                    {"text": "寄存处已采用"},
                 ],
             }
         }
@@ -817,7 +890,12 @@ def test_worker_two_waiting_children_keep_finished_sibling(controlled_case, monk
                 if turn.usage.get("source") != "tool_selection":
                     continue
                 query = json.dumps(turn.request_messages[0]["body"]["messages"], ensure_ascii=False)
-                assert description in query and "task_working_notes" not in query
+                sources = source_payload(turn.request_messages[0]["body"])[
+                    "task_delegation_sources"
+                ]
+                assert sources == frozen["task_sources"]
+                assert sources["items"][0]["content"] == description
+                assert "task_working_notes" not in query
                 assert all(
                     "子任务:" + other not in query for other in {"one", "two", "three"} - {name}
                 )
@@ -970,6 +1048,17 @@ def test_worker_skill_canonical_frozen_versions_and_trace(
                 "result": ask.result,
                 "sdk_question_copies": len(actual),
                 "worker_pids": [row["pid"] for row in case.facts["worker_deliveries"]],
+                "answer_user_sources": [
+                    {
+                        "id": str(message.id),
+                        "task_id": str(message.task_id),
+                        "role": message.role,
+                        "kind": message.kind,
+                        "content": message.content,
+                        "references": message.references,
+                    }
+                    for message in details[-1]
+                ],
             }
             case.report()
         result = original_assert(turns, tool_calls, loads, reads, *details)
@@ -977,7 +1066,7 @@ def test_worker_skill_canonical_frozen_versions_and_trace(
             facts = (turns, tool_calls, loads, reads, *details)
             rejected, snapshots = _canonical_question_rejections(original_assert, facts)
             with case.factory() as session:
-                for index in (0, 1, 8):
+                for index in (0, 1, 8, 9):
                     for item, snapshot in zip(facts[index], snapshots[index], strict=True):
                         stored_row = session.get(type(item), item.id)
                         assert {key: getattr(stored_row, key) for key in snapshot} == snapshot
@@ -1024,7 +1113,7 @@ def _canonical_question_rejections(assert_requests, facts):
             for item in items
         ]
 
-    indices = (0, 1, 2, 3, 8)
+    indices = (0, 1, 2, 3, 8, 9)
     before = {index: records(facts[index]) for index in indices}
     ask = next(item for item in facts[8] if item.tool_name == "runtime__ask_user")
     stored = next(item for item in facts[1] if item.id == ask.tool_call_id)
@@ -1100,7 +1189,37 @@ def _canonical_question_rejections(assert_requests, facts):
         key = next(iter(operation.wait_state["answer"]["values"]))
         operation.wait_state["answer"]["values"][key] = "篡改答案"
 
+    def projected_answer(messages, *, change_id):
+        for row in messages:
+            if row["role"] != "user":
+                continue
+            try:
+                payload = json.loads(row["content"])
+            except ValueError:
+                continue
+            if not isinstance(payload, dict) or "task_user_sources" not in payload:
+                continue
+            for item in payload["task_user_sources"]["items"]:
+                if item["id"] == ask.wait_state["answer_message_id"]:
+                    item.update(id="999") if change_id else item.update(content="篡改正文")
+            row["content"] = json.dumps(payload)
+
     mutations = [
+        (
+            "wrong_projected_answer_id",
+            "canonical_question_user_source_projection_mismatch",
+            lambda f, m, o, c, r, w, a: projected_answer(m, change_id=True),
+        ),
+        (
+            "wrong_projected_answer_content",
+            "canonical_question_user_source_projection_mismatch",
+            lambda f, m, o, c, r, w, a: projected_answer(m, change_id=False),
+        ),
+        (
+            "wrong_saved_user_source",
+            "canonical_question_user_source_identity_mismatch",
+            lambda f, m, o, c, r, w, a: setattr(f[9][0], "content", "篡改正文"),
+        ),
         (
             "unconsumed",
             "canonical_question_answer_not_consumed",
@@ -1430,7 +1549,6 @@ def test_worker_dynamic_settings_policy_and_quantity_assertions(controlled_case,
             [calls(("question", "runtime__ask_user", QUESTION))],
             lambda accepted: [media(case, accepted), {"text": "实时策略已关闭"}],
             [{"text": "新指令镜头节奏"}],
-            [{"text": "讨论对白节奏"}],
         ],
     )
-    live.test_live_settings_freeze_realtime_media_policy_and_quantity_objects(case, 0)
+    live.test_live_settings_freeze_and_realtime_media_permission(case, 0)

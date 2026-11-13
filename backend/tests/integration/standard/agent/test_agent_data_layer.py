@@ -264,6 +264,7 @@ def seed(session):
         artifact = AgentArtifact(
             id=15,
             project_id=project.id,
+            workspace_id=project.active_workspace_id,
             tool_call_id=14,
             result_index=1,
             kind="text_proposal",
@@ -470,6 +471,7 @@ def test_artifact_media_references_match_project_and_generation(db_session):
                 AgentArtifact(
                     id=51,
                     project_id=episode.id,
+                    workspace_id=episode.active_workspace_id,
                     tool_call_id=14,
                     result_index=2,
                     kind="text_proposal",
@@ -485,6 +487,7 @@ def test_artifact_media_references_match_project_and_generation(db_session):
             AgentArtifact(
                 id=51,
                 project_id=episode.id,
+                workspace_id=episode.active_workspace_id,
                 tool_call_id=14,
                 result_index=2,
                 kind="text_proposal",

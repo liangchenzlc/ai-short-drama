@@ -99,7 +99,6 @@ def current_media(session, project, shot):
             layout="single",
             resolution="2K",
             prompt="",
-            state="confirmed",
             created_at=now,
             updated_at=now,
         )
@@ -108,10 +107,7 @@ def current_media(session, project, shot):
             project_id=project.id,
             shot_id=shot.id,
             media_id=video_id,
-            duration=3000,
-            resolution="720p",
-            prompt="",
-            state="confirmed",
+            active_slot=1,
             created_at=now,
             updated_at=now,
         )
@@ -171,9 +167,9 @@ def test_deleted_shot_media_slots_are_preserved_but_hidden():
 
 def test_legacy_script_shots_admission_stops_before_task_creation():
     import pytest
+    from pydantic import ValidationError
     from sqlalchemy import func, select
 
-    from short_drama.core.exceptions import WorkflowError
     from short_drama.domain import AIGenerationRecord, AsyncTask
     from short_drama.service.generations.admission.generation import AIGenerationService
     from tests.support.generation_fixtures import config, settings
@@ -181,7 +177,7 @@ def test_legacy_script_shots_admission_stops_before_task_creation():
     with generation_session() as session:
         p = new_workbench(session)
         config(session, "text")
-        with pytest.raises(WorkflowError) as error:
+        with pytest.raises(ValidationError) as error:
             AIGenerationService(session, settings).create(
                 "text",
                 {
@@ -195,7 +191,7 @@ def test_legacy_script_shots_admission_stops_before_task_creation():
                 },
                 "legacy-scoped-shot",
             )
-        assert error.value.code == "storyboard_source_unavailable"
+        assert {item["type"] for item in error.value.errors()} == {"missing", "extra_forbidden"}
         with session.begin():
             assert session.scalar(select(func.count()).select_from(AsyncTask)) == 0
             assert session.scalar(select(func.count()).select_from(AIGenerationRecord)) == 0
@@ -264,7 +260,9 @@ def exercise_episode_deletion(session):
     with session.begin():
         assert ProjectDAO(session).covers([p.id]) == {}
         project = board.lock_project(p.id, for_update=False)
-        assert list(ProjectAssemblyService(session)._sources(project)) == [kept.id]
+        assert list(ProjectAssemblyService(session)._sources(project, p.active_workspace_id)) == [
+            kept.id
+        ]
         assert session.scalar(select(ShotAsset).where(ShotAsset.shot_id.in_([a.id, b.id]))) is None
         raw = session.connection()
         assert (
@@ -488,6 +486,9 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
                 "config_id": "1",
                 "source": {
                     "scene": "shot_image",
+                    "project_id": str(p.id),
+                    "workspace_id": str(p.active_workspace_id),
+                    "episode_id": str(episode.id),
                     "shot_id": str(shot.id),
                     "layout": "single",
                     "context_mode": "saved",
@@ -510,6 +511,9 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
                 "config_id": "2",
                 "source": {
                     "scene": "shot_video",
+                    "project_id": str(p.id),
+                    "workspace_id": str(p.active_workspace_id),
+                    "episode_id": str(episode.id),
                     "shot_id": str(shot.id),
                     "row_version": "1",
                     "context_hash": shot.video_context_hash,

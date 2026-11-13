@@ -8,10 +8,11 @@ class WorkerLost(BaseException):
 
 
 class RuntimeTransport:
-    def __init__(self, replies, *, before_reply=None, selections=None):
+    def __init__(self, replies, *, before_reply=None, selections=None, title_reply=None):
         self.replies = iter(replies)
         self.selections = iter(selections) if selections is not None else None
         self.before_reply = before_reply
+        self.title_reply = title_reply
         self.requests = []
         self.main_requests = []
 
@@ -43,6 +44,12 @@ class RuntimeTransport:
             names = parameter.get("enum", [parameter["const"]] if "const" in parameter else [])
             chosen = next(self.selections) if self.selections is not None else names[:16]
             reply = {"calls": [("selector", selection["name"], {"tools": chosen})]}
+        elif (
+            self.title_reply is not None
+            and not body.get("tools")
+            and body.get("max_tokens", body.get("max_completion_tokens")) == 64
+        ):
+            reply = self.title_reply
         else:
             self.main_requests.append(body)
             if self.before_reply:

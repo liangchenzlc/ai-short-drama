@@ -68,7 +68,9 @@ def test_user_corrections_keep_the_original_text_and_are_consumed_in_order(
         updated = service.send_task_message(
             conversation.id, {"task_id": accepted.task.id, "content": correction}, uuid4().hex
         )
-    transport = RuntimeTransport([{"text": "按用户最新更正继续"}])
+    transport = RuntimeTransport(
+        [{"text": "按用户最新更正继续"}], title_reply={"text": "Controlled conversation"}
+    )
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
     contents = [message["content"] for message in transport.main_requests[0]["messages"]]
     assert contents.count(accepted.message.content) == contents.count(correction) == 1

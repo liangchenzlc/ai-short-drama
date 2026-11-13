@@ -111,6 +111,7 @@ def test_image_size_rejection_is_actionable_and_creates_no_task(model_key, param
         model = config(session)
         model.base_url = "https://relay.example"
         model.model_key = model_key
+        model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
         session.commit()
         with pytest.raises(BusinessError) as error:
             AIGenerationService(session, settings).create(
@@ -121,22 +122,29 @@ def test_image_size_rejection_is_actionable_and_creates_no_task(model_key, param
 
 
 def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_settings():
+    import base64
+    from types import SimpleNamespace
+
+    from pydantic import SecretStr
     from sqlalchemy import select
 
-    from short_drama.domain import AIGenerationRecord, Asset, MediaFile
+    from short_drama.core.crypto import KeyCipher
+    from short_drama.domain import AIGenerationRecord, MediaFile
     from short_drama.service.creation.assets.management.assets import AssetService
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
     from short_drama.service.generations.admission.generation import AIGenerationService
-    from tests.unit.standard.storyboard.test_project_storyboard import setup_storyboard
+    from tests.support.workbench_fixtures import new_episode, new_shot, new_workbench
 
     with generation_session() as session:
         model = config(session)
+        key = base64.b64encode(b"gpt-alias-test!!" * 2).decode()
+        model.apikey = KeyCipher(key).encrypt("fixture-only")
         model.base_url = "https://relay.example"
         model.model_key = "gpt-image-2.5-flare"
+        model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
         session.commit()
-        project_id, project_id = setup_storyboard(session)
+        project = new_workbench(session)
+        project_id = project.id
+        episode = new_episode(session, project)
         session.add(
             MediaFile(
                 id=100,
@@ -149,25 +157,16 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
         asset = AssetService(session).create(
             {"kind": "character", "name": "Actor", "media_id": 100}, project_id=project_id
         )
-        session.get(Asset, asset.id).state = "confirmed"
-        session.commit()
-        board = ProjectStoryboardService(session)
-        shot = board.create(
-            project_id,
-            {
-                "storyboard_version": "1",
-                "script": "Actor enters the room.",
-                "asset_ids": [str(asset.id)],
-                "image_settings": {"aspect": "16:9", "resolution": "2K", "layout": "single"},
-            },
-            "create-shot",
-        )["shot"]
+        shot = new_shot(
+            session, project, episode, script="Actor enters the room.", asset_ids=[asset.id]
+        ).model_dump(mode="json")
         payload = {
             "config_id": str(model.id),
             "input": {"prompt": "Keep the character consistent"},
             "parameters": {"aspect": "16:9", "resolution": "2K", "count": 1},
             "source": {
                 "scene": "shot_image",
+                **{key: shot[key] for key in ("project_id", "workspace_id", "episode_id")},
                 "shot_id": shot["id"],
                 "layout": "single",
                 "context_mode": "saved",
@@ -175,7 +174,9 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
                 "context_hash": shot["context_hash"],
             },
         }
-        service = AIGenerationService(session, settings)
+        service = AIGenerationService(
+            session, SimpleNamespace(**vars(settings), encryption_key=SecretStr(key))
+        )
         task, created = service.create("image", payload, "generate-shot")
         assert created and task["status"] == "queued"
         record = session.scalar(select(AIGenerationRecord))

@@ -19,7 +19,15 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     new_task,
     task_service,
 )
-from tests.support.assistant_runtime import RuntimeTransport, calls
+from tests.support.assistant_primary import (
+    assert_primary_adoptions,
+    prepare_primary_subjects,
+    primary_operation,
+    primary_references,
+    primary_state,
+    selected_primary_catalog,
+)
+from tests.support.assistant_runtime import RuntimeTransport, calls, tool_result
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -44,18 +52,7 @@ class SubtaskTransport(RuntimeTransport):
     def __init__(self, names, *, child_reply=None, parent_reply=None):
         self.names, self.child_reply, self.parent_reply = names, child_reply, parent_reply
         self.parent_rounds = 0
-        super().__init__([self.route] * 80)
-
-    def request(self, method, url, *, body, on_send, **kwargs):
-        if (
-            not body.get("tools")
-            and body.get("max_tokens", body.get("max_completion_tokens")) == 64
-        ):
-            title = RuntimeTransport([{"text": "子任务验收"}])
-            result = title.request(method, url, body=body, on_send=on_send, **kwargs)
-            self.requests.extend(title.requests)
-            return result
-        return super().request(method, url, body=body, on_send=on_send, **kwargs)
+        super().__init__([self.route] * 80, title_reply={"text": "子任务验收"})
 
     def route(self, body):
         name = child_name(body)
@@ -81,9 +78,13 @@ class SubtaskTransport(RuntimeTransport):
 def test_no_delegation_does_not_create_child_scope(task_workspace):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
-    runtime_for(factory, settings, RuntimeTransport([{"text": "直接完成讨论"}])).execute(
-        accepted.run.id, 1
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport(
+            [{"text": "直接完成讨论"}], title_reply={"text": "Controlled conversation"}
+        ),
+    ).execute(accepted.run.id, 1)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
         scopes = session.scalars(
@@ -115,7 +116,8 @@ def test_frozen_root_tool_pool_does_not_gain_native_task(task_workspace):
             },
         }
     transport = RuntimeTransport(
-        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "冻结工具池已核对"}]
+        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "冻结工具池已核对"}],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     for body in transport.main_requests:
@@ -198,7 +200,13 @@ def test_child_selector_keeps_scoped_goal_through_summaries_and_withholds_forgot
 
     def small_context(**kwargs):
         middleware = original(**kwargs)
-        middleware[1] = SkillSummarizationMiddleware(
+        middleware[
+            next(
+                index
+                for index, item in enumerate(middleware)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = SkillSummarizationMiddleware(
             model=kwargs["model"],
             trigger=("messages", 4),
             keep=("messages", 2),
@@ -242,7 +250,7 @@ def test_child_selector_keeps_scoped_goal_through_summaries_and_withholds_forgot
             else {"text": "子任务完成"}
         )
 
-    transport = RuntimeTransport([route] * 30)
+    transport = RuntimeTransport([route] * 30, title_reply={"text": "Controlled conversation"})
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -359,7 +367,9 @@ def test_child_questions_resume_only_answered_branch_without_repeating_siblings(
     factory, settings, _ = task_workspace
 
     def reply(name, body):
-        if name == "done" or body["messages"][-1]["role"] == "tool":
+        if name == "done" or any(
+            message.get("tool_call_id") == "question" for message in body["messages"]
+        ):
             return {"text": "完成:" + name}
         return calls(("question", "runtime__ask_user", QUESTION))
 
@@ -434,7 +444,10 @@ def test_child_questions_resume_only_answered_branch_without_repeating_siblings(
 def test_native_task_rejects_unauthorized_or_malformed_handoff(task_workspace, handoff):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
-    transport = RuntimeTransport([calls(delegation("invalid", handoff)), {"text": "交接未获授权"}])
+    transport = RuntimeTransport(
+        [calls(delegation("invalid", handoff)), {"text": "交接未获授权"}],
+        title_reply={"text": "Controlled conversation"},
+    )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
@@ -444,38 +457,27 @@ def test_native_task_rejects_unauthorized_or_malformed_handoff(task_workspace, h
 
 
 def test_child_cannot_read_unhanded_parent_selected_subject(task_workspace):
-    accepted, project_id = new_project_task(task_workspace)
+    project_id, targets = prepare_primary_subjects(task_workspace, names=("父私有人物",))
+    accepted, _ = new_project_task(task_workspace, project_id=project_id, subjects=targets)
     factory, settings, _ = task_workspace
+    catalog = selected_primary_catalog(factory, accepted, targets[0])
+    before = primary_state(factory, catalog)
     created = []
 
     def parent(body, number):
         if number == 1:
-            return calls(
-                (
-                    "create",
-                    "workbench__apply_standard_patch",
-                    {
-                        "project_id": project_id,
-                        "patch": {
-                            "actions": [
-                                {
-                                    "action": "create_asset",
-                                    "key": "hero",
-                                    "values": {"kind": "character", "name": "父私有人物"},
-                                }
-                            ]
-                        },
-                    },
-                )
-            )
+            return calls(primary_operation(catalog))
         if number == 2:
-            reference = json.loads(body["messages"][-1]["content"])["result_refs"][0]
+            reference = tool_result(body, "adopt")["result_refs"][0]
             created.append(reference["id"])
             return calls(delegation("reader"))
         return {"text": "完成授权核对"}
 
     def child(_name, body):
-        if body["messages"][-1]["role"] == "tool":
+        if any(
+            item["role"] == "tool" and item["tool_call_id"] == "describe"
+            for item in body["messages"]
+        ):
             return {"text": "核对完毕"}
         return calls(("describe", "runtime__describe_creation_target", {}))
 
@@ -489,9 +491,13 @@ def test_child_cannot_read_unhanded_parent_selected_subject(task_workspace):
             )
         )
         assert result["allowed_assets"] == []
+        delegated = session.scalar(select(AgentOperation).where(AgentOperation.tool_name == "task"))
+        assert delegated.result["delegation_inputs"]["context_snapshot"]["subjects"] == []
+    assert created == [str(targets[0].id)]
+    assert_primary_adoptions(factory, accepted, catalog, before)
 
 
-def new_project_task(workspace):
+def new_project_task(workspace, *, project_id=None, subjects=(), kind="asset"):
     from uuid import uuid4
 
     from short_drama.service.projects.management.project import ProjectService
@@ -499,18 +505,32 @@ def new_project_task(workspace):
     factory, settings, model = workspace
     with factory() as session:
         service = task_service(session, settings)
-        project = ProjectService(session).create_project({"name": "子任务授权"})
+        project_id = (
+            int(project_id)
+            if project_id
+            else ProjectService(session).create_project({"name": "子任务授权"}).id
+        )
         conversation = service.create_global_conversation({}, uuid4().hex)
         accepted = service.send_task_message(
             conversation.id,
             {
                 "content": "分工核对角色",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(project.id)},
+                "execution_target": {"mode": "standard", "project_id": str(project_id)},
+                **(
+                    {
+                        "subject_selection": {
+                            "expected_input_revision": "0",
+                            "subjects": primary_references(project_id, subjects, kind=kind),
+                        }
+                    }
+                    if subjects
+                    else {}
+                ),
             },
             uuid4().hex,
         )
-        return accepted, str(project.id)
+        return accepted, str(project_id)
 
 
 def test_child_model_admission_exhausts_the_parent_run_budget(task_workspace):
@@ -530,34 +550,12 @@ def test_child_model_admission_exhausts_the_parent_run_budget(task_workspace):
         assert run.usage["reserved_output_tokens"] == 0
 
 
-def create_asset_call(project_id, label="角色", *, call_id="create"):
-    return calls(
-        (
-            call_id,
-            "workbench__apply_standard_patch",
-            {
-                "project_id": project_id,
-                "patch": {
-                    "actions": [
-                        {
-                            "action": "create_asset",
-                            "key": "hero",
-                            "values": {"kind": "character", "name": label},
-                        }
-                    ]
-                },
-            },
-        )
-    )
-
-
-def submit_asset_call(flow, body, factory):
-    from short_drama.domain import Asset
+def submit_asset_call(flow, body, *, call_id="adopt"):
     from tests.support.assistant_runtime import tool_result
 
-    asset_id = tool_result(body, "create")["result_refs"][0]["id"]
-    with factory() as session:
-        version = str(session.get(Asset, int(asset_id)).row_version)
+    reference = next(
+        ref for ref in tool_result(body, call_id)["result_refs"] if ref["kind"] == "asset"
+    )
     return calls(
         (
             "submit",
@@ -567,8 +565,8 @@ def submit_asset_call(flow, body, factory):
                 "requests": [
                     {
                         "target_kind": "asset",
-                        "target_id": asset_id,
-                        "row_version": version,
+                        "target_id": reference["id"],
+                        "row_version": reference["row_version"],
                         "model_config_id": str(flow.config.id),
                         "model_version": str(flow.config.row_version),
                         "prompt": "子任务数量边界",
@@ -586,29 +584,48 @@ def test_scopes_keep_native_admission_receipts_without_a_user_media_cap(flow, pa
     from short_drama.domain.assistant.operations.media import AgentMediaRequest
     from tests.integration.standard.assistant.test_generation_waiting import media_task
 
-    workspace, accepted = media_task(flow)
+    _, targets = prepare_primary_subjects(
+        (flow.factory, flow.settings, None),
+        project_id=flow.project.id,
+        names=("父生成", "子生成"),
+        settings=flow.settings,
+        storage=flow.storage,
+    )
+    workspace, accepted = media_task(flow, subjects=targets)
     factory, settings, _ = workspace
+    catalogs = [selected_primary_catalog(factory, accepted, target) for target in targets]
+    before = [primary_state(factory, catalog) for catalog in catalogs]
     child_rounds = {}
 
     def parent(body, number):
         if parallel_children:
             return (
-                calls(delegation("media-one"), delegation("media-two"))
+                calls(
+                    *(
+                        delegation(name, {"subjects": ["asset:" + str(target.id)]})
+                        for name, target in zip(("media-one", "media-two"), targets, strict=True)
+                    )
+                )
                 if number == 1
                 else {"text": "受理数量已核对"}
             )
         if number == 1:
-            return create_asset_call(str(flow.project.id), "父生成")
+            return calls(primary_operation(catalogs[0]))
         if number == 2:
-            return submit_asset_call(flow, body, factory)
-        return calls(delegation("media")) if number == 3 else {"text": "受理数量已核对"}
+            return submit_asset_call(flow, body)
+        return (
+            calls(delegation("media", {"subjects": ["asset:" + str(targets[1].id)]}))
+            if number == 3
+            else {"text": "受理数量已核对"}
+        )
 
     def child(name, body):
         child_rounds[name] = child_rounds.get(name, 0) + 1
         if child_rounds[name] == 1:
-            return create_asset_call(str(flow.project.id), "子生成")
+            index = 0 if name == "media-one" else 1
+            return calls(primary_operation(catalogs[index]))
         if child_rounds[name] == 2:
-            return submit_asset_call(flow, body, factory)
+            return submit_asset_call(flow, body)
         return {"text": "核对子任务受理"}
 
     transport = SubtaskTransport([], child_reply=child, parent_reply=parent)
@@ -625,6 +642,9 @@ def test_scopes_keep_native_admission_receipts_without_a_user_media_cap(flow, pa
         ).all()
         assert len(submissions) == 2 and all(row.status == "succeeded" for row in submissions)
         assert sum(item["count"] for row in submissions for item in row.result["items"]) == 2
+        assert len({row.scope_id for row in submissions}) == 2
+    for catalog, state in zip(catalogs, before, strict=True):
+        assert_primary_adoptions(factory, accepted, catalog, state)
 
 
 def test_mixed_child_waits_restore_frozen_handoff_and_do_not_rerun_completed_siblings(flow):
@@ -639,16 +659,24 @@ def test_mixed_child_waits_restore_frozen_handoff_and_do_not_rerun_completed_sib
     from tests.integration.standard.assistant.test_generation_waiting import media_task
     from tests.support.assistant_runtime import tool_result
 
-    workspace, accepted = media_task(flow)
+    _, targets = prepare_primary_subjects(
+        (flow.factory, flow.settings, None),
+        project_id=flow.project.id,
+        settings=flow.settings,
+        storage=flow.storage,
+    )
+    workspace, accepted = media_task(flow, subjects=targets)
     factory, settings, _ = workspace
+    catalog = selected_primary_catalog(factory, accepted, targets[0])
+    before = primary_state(factory, catalog)
     generation, subjects = [], []
 
     def parent(body, number):
         if number == 1:
-            return create_asset_call(str(flow.project.id))
+            return calls(primary_operation(catalog))
         if number == 2:
-            subjects.append("asset:" + tool_result(body, "create")["result_refs"][0]["id"])
-            return submit_asset_call(flow, body, factory)
+            subjects.append("asset:" + tool_result(body, "adopt")["result_refs"][0]["id"])
+            return submit_asset_call(flow, body)
         if number == 3:
             generation.append(tool_result(body, "submit")["items"][0]["generation_id"])
             return calls(
@@ -659,7 +687,8 @@ def test_mixed_child_waits_restore_frozen_handoff_and_do_not_rerun_completed_sib
         return {"text": "已核对全部子任务"}
 
     def child(name, body):
-        if name == "done" or body["messages"][-1]["role"] == "tool":
+        completed = {item["tool_call_id"] for item in body["messages"] if item["role"] == "tool"}
+        if name == "done" or ("question" if name == "asker" else "wait") in completed:
             return {"text": "完成:" + name}
         if name == "asker":
             return calls(("question", "runtime__ask_user", QUESTION))
@@ -667,6 +696,7 @@ def test_mixed_child_waits_restore_frozen_handoff_and_do_not_rerun_completed_sib
 
     first = SubtaskTransport([], child_reply=child, parent_reply=parent)
     runtime_for(factory, settings, first).execute(accepted.run.id, 1)
+    assert_primary_adoptions(factory, accepted, catalog, before)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "waiting_input" and run.lease_token is None, run.error
@@ -771,35 +801,32 @@ def test_child_skill_cannot_reintroduce_task_from_root_tool_catalog(task_workspa
 def test_explicit_subject_handoff_limits_ancestor_receipts_and_frozen_reads(task_workspace):
     from tests.support.assistant_runtime import tool_result
 
-    accepted, project_id = new_project_task(task_workspace)
+    project_id, targets = prepare_primary_subjects(task_workspace, names=("已交接", "未交接"))
+    accepted, _ = new_project_task(task_workspace, project_id=project_id, subjects=targets)
     factory, settings, _ = task_workspace
+    catalogs = [selected_primary_catalog(factory, accepted, target) for target in targets]
+    before = [primary_state(factory, catalog) for catalog in catalogs]
     selected, receipts = [], []
 
     def parent(body, number):
         if number <= 2:
-            return create_asset_call(
-                project_id, "已交接" if number == 1 else "未交接", call_id=f"create-{number}"
-            )
+            return calls(primary_operation(catalogs[number - 1], call_id=f"adopt-{number}"))
         if number == 3:
-            with factory() as session:
-                rows = session.scalars(
-                    select(AgentOperation)
-                    .where(AgentOperation.tool_name == "workbench__apply_standard_patch")
-                    .order_by(AgentOperation.id)
-                ).all()
-                selected.append(rows[0].result_refs[0]["id"])
-                receipts.extend(row.id for row in rows)
+            results = [tool_result(body, f"adopt-{index}") for index in (1, 2)]
+            assert all(item["adopted"] for item in results)
+            selected.append(results[0]["result_refs"][0]["id"])
+            receipts.extend(item["receipt_operation_id"] for item in results)
             return calls(delegation("explicit", {"subjects": ["asset:" + selected[0]]}))
         return {"text": "已完成输入交接核对"}
 
     def child(_name, body):
         if any(message["role"] == "tool" for message in body["messages"]):
             assert tool_result(body, "describe")["allowed_assets"] == [
-                {"id": selected[0], "row_version": "1"}
+                {"id": selected[0], "row_version": str(int(before[0]["row_version"]) + 1)}
             ]
             assert "未交接" not in json.dumps(tool_result(body, "selected"), ensure_ascii=False)
             assert tool_result(body, "permitted")["receipt"]["id"] == str(receipts[0])
-            assert tool_result(body, "forbidden").get("error")
+            assert tool_result(body, "forbidden")["error"]["code"] == "not_found"
             return {"text": "已读取唯一交接角色"}
         return calls(
             ("describe", "runtime__describe_creation_target", {}),
@@ -812,6 +839,8 @@ def test_explicit_subject_handoff_limits_ancestor_receipts_and_frozen_reads(task
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
+    for catalog, state in zip(catalogs, before, strict=True):
+        assert_primary_adoptions(factory, accepted, catalog, state)
 
 
 def test_stop_cancels_running_child_and_all_persisted_child_questions(task_workspace, monkeypatch):

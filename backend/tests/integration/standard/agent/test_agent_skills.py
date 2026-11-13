@@ -925,22 +925,21 @@ def test_import_replacement_preserves_hidden_tags_unless_explicitly_cleared(work
 
 
 def test_mode_incompatibility_and_missing_references_are_rejected_before_storage(workspace):
-    from short_drama.agent.tools.contracts import STANDARD_TOOL
-
+    standard_tool = "workbench__set_image_group_primary"
     factory, _, _ = workspace
     with factory() as session:
         session.info["actor"] = actor(1)
         storage = _SkillTextStorage(session)
         library = AgentSkillService(session, settings(), storage, tool_lookup=get_spec)
         for changes in (
-            {"required_tools": [STANDARD_TOOL], "modes": ["standard", "infinite_canvas"]},
+            {"required_tools": [standard_tool], "modes": ["standard", "infinite_canvas"]},
             {"instructions": "[缺失](references/missing.md)"},
         ):
             with pytest.raises(WorkflowError):
                 library.create(_skill_package(**changes), "invalid-package")
         assert storage.objects == {}
         accepted = library.create(
-            _skill_package(required_tools=[STANDARD_TOOL], modes=["standard"]), "valid-mode"
+            _skill_package(required_tools=[standard_tool], modes=["standard"]), "valid-mode"
         )
         before = dict(storage.objects)
         with pytest.raises(WorkflowError):

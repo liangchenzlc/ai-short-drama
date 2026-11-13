@@ -63,7 +63,10 @@ def wait_question(workspace, request=None):
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("question", "runtime__ask_user", request or QUESTION))]),
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", request or QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
         operation = session.scalar(
@@ -128,7 +131,9 @@ def test_multi_question_answers_resume_with_choices_and_other_without_a_resolved
         assert snapshot.pending_questions[0].request is None
         message = session.get(AgentMessage, receipt.answer_message_id)
         assert message.content == "结尾：保留开放式悬念\n画面氛围：雨夜、暗影、铜钥匙"
-    resumed = RuntimeTransport([{"text": "按所选方向继续"}])
+    resumed = RuntimeTransport(
+        [{"text": "按所选方向继续"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     result = next(item for item in resumed.main_requests[0]["messages"] if item["role"] == "tool")
     assert json.loads(result["content"])["values"] == values
@@ -137,7 +142,10 @@ def test_multi_question_answers_resume_with_choices_and_other_without_a_resolved
 def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(task_workspace):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
-    transport = RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))])
+    transport = RuntimeTransport(
+        [calls(("question", "runtime__ask_user", QUESTION))],
+        title_reply={"text": "Controlled conversation"},
+    )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     assert {"runtime__ask_user", "runtime__wait_generation"}.issubset(
         item["function"]["name"] for item in transport.main_requests[0]["tools"]
@@ -152,7 +160,9 @@ def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(t
     receipt = answer(factory, settings, operation_id)
     with factory() as session:
         version = session.get(AgentRun, accepted.run.id).message_version
-    resumed = RuntimeTransport([{"text": "将采用开放结尾"}])
+    resumed = RuntimeTransport(
+        [{"text": "将采用开放结尾"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, resumed).execute(accepted.run.id, version)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
@@ -248,6 +258,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
             )
         ),
         selections=[["workbench__apply_canvas_patch"]],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
@@ -344,6 +355,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
             ]
         ]
         * 6,
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, resumed)
     evidence = {
@@ -439,6 +451,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
     current = RuntimeTransport(
         repeat({"text": "已说明结尾的写作取向。"}),
         selections=[["workbench__apply_canvas_patch"]],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, current).execute(fresh.run.id, 1)
     assert current.selection_requests[0]["messages"][0]["content"].startswith(frozen)
@@ -488,7 +501,9 @@ def test_skip_is_explicit_and_never_fills_required_fields(task_workspace, allow_
         assert raised.value.status_code == 422
         return
     answer(factory, settings, operation_id, outcome="skipped", values={})
-    resumed = RuntimeTransport([{"text": "用户选择跳过"}])
+    resumed = RuntimeTransport(
+        [{"text": "用户选择跳过"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     content = next(
         item["content"] for item in resumed.main_requests[0]["messages"] if item["role"] == "tool"
@@ -589,7 +604,10 @@ def test_delete_keeps_persistent_wait_bound_until_live_worker_exits(task_workspa
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))]),
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     assert deleting == ["deleting"]
     with factory() as session:
@@ -613,7 +631,11 @@ def test_purge_removes_answer_and_question_body_from_durable_wait(task_workspace
         values={"ending": secrets[1]},
         additional_text=secrets[2],
     )
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "完成"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport([{"text": "完成"}], title_reply={"text": "Controlled conversation"}),
+    )
     with factory() as session:
         operation = session.get(AgentOperation, operation_id)
         assert operation.wait_state["consumed"]
@@ -682,7 +704,8 @@ def test_two_parallel_questions_resume_only_the_answered_tool(task_workspace):
                     ("first", "runtime__ask_user", QUESTION),
                     ("second", "runtime__ask_user", {**QUESTION, "title": "第二个问题"}),
                 )
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -693,13 +716,19 @@ def test_two_parallel_questions_resume_only_the_answered_tool(task_workspace):
         ).all()
         assert len({item.wait_state["interrupt_id"] for item in operations}) == 2
     answer(factory, settings, operations[0].id)
-    execute_next(task_workspace, accepted, RuntimeTransport([]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+    )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "waiting_input"
         assert session.get(AgentOperation, operations[0].id).wait_state["consumed"]
         assert not session.get(AgentOperation, operations[1].id).wait_state["consumed"]
     answer(factory, settings, operations[1].id)
-    resumed = RuntimeTransport([{"text": "两个回答都已收到"}])
+    resumed = RuntimeTransport(
+        [{"text": "两个回答都已收到"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
@@ -752,10 +781,21 @@ def test_answer_before_worker_releases_lease_is_scheduled_once(
 
     monkeypatch.setattr(GenerationWaitService, "bind_snapshot", bind)
     runtime_for(
-        factory, settings, RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))])
+        factory,
+        settings,
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     assert len(answered) == 1
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "收到先到的答案"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport(
+            [{"text": "收到先到的答案"}], title_reply={"text": "Controlled conversation"}
+        ),
+    )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
 
@@ -772,14 +812,20 @@ def test_crash_after_answer_read_before_graph_write_remains_resumable(task_works
 
     monkeypatch.setattr(QuestionService, "read_answer", crash)
     with pytest.raises(WorkerLost):
-        execute_next(task_workspace, accepted, RuntimeTransport([]))
+        execute_next(
+            task_workspace,
+            accepted,
+            RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+        )
     with factory() as session:
         assert not session.get(AgentOperation, operation_id).wait_state["consumed"]
     monkeypatch.setattr(QuestionService, "read_answer", original)
     version = expire(task_workspace, accepted)
-    runtime_for(factory, settings, RuntimeTransport([{"text": "恢复成功"}])).execute(
-        accepted.run.id, version
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([{"text": "恢复成功"}], title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, version)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
 
@@ -817,7 +863,8 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
                     ),
                     ("question", "runtime__ask_user", QUESTION),
                 )
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -848,6 +895,7 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
             {"text": "按活动方法继续"},
         ],
         before_reply=forget,
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, transport)
     latest = transport.main_requests[-1]["messages"]

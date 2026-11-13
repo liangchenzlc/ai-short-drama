@@ -47,7 +47,7 @@ def image(session):
 
 def character(session, name="Hero"):
     return AssetService(session).create(
-        {"kind": "character", "name": name, "prompt": "portrait"},
+        {"kind": "character", "name": name},
         project_id=owning_project(session),
     )
 

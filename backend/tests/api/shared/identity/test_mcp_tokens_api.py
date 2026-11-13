@@ -57,9 +57,10 @@ def test_create_list_options_delete_exposes_secret_only_once(token_http):
     assert "projects" not in options.json()
     assert options.json()["connection_url"] == "https://testserver/mcp/"
     assert options.json()["transport"] == "streamable-http"
-    assert [len(names) for names in options.json()["capability_groups"].values()] == [8, 3, 1]
+    assert [len(names) for names in options.json()["capability_groups"].values()] == [6, 2, 1]
     names = {tool["name"] for tool in options.json()["tools"]}
-    assert "workbench__apply_standard_patch" in names
+    assert "workbench__set_image_group_primary" in names
+    assert "workbench__apply_standard_patch" not in names
     assert not {"task", "execute", "runtime__load_skill"} & names
     response = client.post(
         path,
@@ -74,7 +75,7 @@ def test_create_list_options_delete_exposes_secret_only_once(token_http):
     token = response.json()
     assert token["name"] == "外部工作台" and token["secret"].startswith("sdmcp_")
     assert token["allowed_ips"] == ["192.0.2.0/24", "2001:db8::1"]
-    assert len(token["tool_names"]) == 11
+    assert len(token["tool_names"]) == 8
     assert token["create_key"] == "create-test-token"
     rows = client.get(path).json()
     assert len(rows) == 1 and rows[0]["id"] == token["id"]

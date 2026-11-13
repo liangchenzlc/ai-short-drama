@@ -18,15 +18,17 @@ def artifact(*, source_content="原始生成稿"):
     return SimpleNamespace(
         id=1,
         project_id=2,
+        workspace_id=6,
+        episode_id=7,
         kind="script_candidate",
         status="applied",
         row_version=9007199254740993,
         source_content=source_content,
         source_snapshot={
             "project_id": 3,
-            "content_version": 9007199254740993,
-            "storyboard_version": 1,
-            "project_row_version": 1,
+            "workspace_id": 6,
+            "episode_id": 7,
+            "source_row_version": 9007199254740993,
         },
         script_id=4,
         parent_script_id=None,
@@ -52,7 +54,8 @@ def test_original_agent_script_uses_the_immutable_snapshot():
     projected = service._view(record, detail=True)
     assert projected["content"] == "原始生成稿"
     assert projected["row_version"] == "9007199254740993"
-    assert projected["source_snapshot"]["content_version"] == "9007199254740993"
+    assert projected["source_snapshot"]["source_row_version"] == "9007199254740993"
+    assert projected["workspace_id"] == "6" and projected["episode_id"] == "7"
     assert projected["apply_receipt"]["content_version"] == "9007199254740994"
     record.source_content = None
     without_snapshot = service._view(record, detail=True)

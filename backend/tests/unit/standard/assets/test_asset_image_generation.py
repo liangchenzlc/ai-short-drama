@@ -5,13 +5,25 @@ import pytest
 from pydantic import ValidationError
 
 from tests.support.generation_fixtures import config, generation_session, settings
-from tests.support.workbench_fixtures import new_asset, new_subject, new_workbench
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_subject,
+    new_workbench,
+)
 
 
 def request(**overrides):
     body = {
         "input": {"prompt": ""},
-        "source": {"scene": "asset_image", "asset_id": "101", "row_version": "7"},
+        "source": {
+            "scene": "asset_image",
+            "project_id": "1",
+            "workspace_id": "2",
+            "asset_id": "101",
+            "row_version": "7",
+        },
     }
     body.update(overrides)
     return body
@@ -117,7 +129,9 @@ def test_subject_profile_is_in_generation_context_and_changes_the_hash():
     assert asset_image_content_hash(content) != asset_image_content_hash(
         asset_image_content(changed)
     )
-    shot = normalize_shot_context(shot_id=1, script="", duration_ms=3000, assets=[original])
+    shot = normalize_shot_context(
+        shot_id=1, workspace_id=2, episode_id=3, script="", duration_ms=3000, assets=[original]
+    )
     assert shot["assets"][0]["subject"]["profile"] == subject["profile"]
 
 
@@ -152,7 +166,6 @@ def test_asset_image_create_freezes_saved_content_without_mutating_asset():
             kind="prop",
             name="umbrella",
             subject_id=subject.id,
-            prompt="studio photo",
         )
         summary, created = AIGenerationService(session, settings).create(
             "image",
@@ -163,6 +176,7 @@ def test_asset_image_create_freezes_saved_content_without_mutating_asset():
                     "asset_id": str(asset.id),
                     "row_version": str(asset.row_version),
                     "project_id": str(project.id),
+                    "workspace_id": str(project.active_workspace_id),
                 },
             ),
             "asset-image-1",
@@ -175,11 +189,10 @@ def test_asset_image_create_freezes_saved_content_without_mutating_asset():
             assert record.request_data["source_snapshot"]["asset_content_hash"]
             assert "umbrella studio photo" in record.request_data["input"]["prompt"]
             assert "red" in record.request_data["input"]["prompt"]
-            assert (current.media_id, current.model_id, current.row_version, current.prompt) == (
-                None,
-                None,
+            assert (current.media_id, current.row_version, current.current_version_id) == (
+                asset.media_id,
                 asset.row_version,
-                "studio photo",
+                asset.current_version_id,
             )
 
 
@@ -206,6 +219,7 @@ def test_asset_image_generation_freezes_subject_profile_while_new_sources_use_li
                 "asset_id": str(asset.id),
                 "row_version": str(asset.row_version),
                 "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
             },
         )
         service = AIGenerationService(session, settings)
@@ -240,11 +254,16 @@ def test_asset_image_generation_freezes_subject_profile_while_new_sources_use_li
                 != original["source_snapshot"]["asset_content_hash"]
             )
             assert "detective" in latest["input"]["prompt"]
-            assert (current.name, current.row_version, current.media_id, current.prompt) == (
+            assert (
+                current.name,
+                current.row_version,
+                current.media_id,
+                current.current_version_id,
+            ) == (
                 asset.name,
                 asset.row_version,
                 asset.media_id,
-                asset.prompt,
+                asset.current_version_id,
             )
             assert version.snapshot_json == snapshot and version.content_hash == frozen_hash
 
@@ -260,7 +279,7 @@ def test_asset_image_accepts_reference_inputs():
 
 @pytest.mark.parametrize("with_current_media", [True, False])
 def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_current_media):
-    from short_drama.domain import MediaFile, ShotScript
+    from short_drama.domain import MediaAsset, MediaFile
     from short_drama.service.base import utcnow
     from short_drama.service.creation.assets.management.assets import AssetService
     from short_drama.service.creation.storyboard.management.storyboard import (
@@ -304,22 +323,29 @@ def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_cur
                     asset.id, {"row_version": asset.row_version, "media_id": media_id}
                 )
         storyboard = ProjectStoryboardService(session)
-        shot = storyboard.create(
-            project.id,
-            {
-                "storyboard_version": "1",
-                "script": "Lin opens the umbrella.",
-                "asset_ids": [without_media.id, loose.id, bound.id],
-            },
-            "subject-shot",
-        )["shot"]
+        episode = new_episode(session, project)
+        shot = new_shot(
+            session,
+            project,
+            episode,
+            script="Lin opens the umbrella.",
+            asset_ids=[without_media.id, loose.id, bound.id],
+        ).model_dump(mode="json")
         if with_current_media:
             with session.begin():
-                session.get(ShotScript, int(shot["id"])).reference_media_ids = ["702", "703"]
-            shot = storyboard.get(project.id, shot["id"])["shot"]
+                session.add(
+                    MediaAsset(
+                        id=704,
+                        media_id=703,
+                        output_index=1,
+                        media_type="image",
+                        name="extra reference",
+                    )
+                )
         body = {
             "source": {
                 "scene": "shot_image",
+                **{key: shot[key] for key in ("project_id", "workspace_id", "episode_id")},
                 "shot_id": shot["id"],
                 "layout": "single",
                 "context_mode": "saved",
@@ -355,7 +381,9 @@ def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_cur
             subject.id,
             {"row_version": subject.row_version, "profile": {"identity": "reporter"}},
         )
-        current = storyboard.get(project.id, shot["id"])["shot"]
+        current = storyboard.get(
+            project.id, project.active_workspace_id, episode.id, shot["id"]
+        ).model_dump(mode="json")
         assert current["row_version"] == shot["row_version"]
         assert current["context_hash"] != snapshot["context_hash"]
         replay, created = generations.create("image", original_body, "shot-subject-image")
