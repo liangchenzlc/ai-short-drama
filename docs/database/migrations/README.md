@@ -1,4 +1,4 @@
-> **工作台当前入口：** 当前完整 SQL 与本机应用库均为 **122 表**。2026-11-13 已使用唯一[工作台离线迁移](2026-11-11-workbench-domain/README.md)完成实际备份恢复验证、apply／verify、同版服务恢复及原账号手工验收；业务 HEAD 为 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`，Task22 操作／文档独立审查待完成。新库使用最新完整 SQL，其他旧库须独立核对该唯一迁移的适用结构；本机不重复 apply，也不继续叠加下面的历史脚本。
+> **工作台当前入口：** 当前完整 SQL 与本机应用库均为 **122 表**。2026-11-13 已使用唯一[工作台离线迁移](2026-11-11-workbench-domain/README.md)完成实际备份恢复验证、apply／verify、同版服务恢复及原账号手工验收；业务 HEAD 为 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`，Task22 操作／文档独立审查已通过。新库使用最新完整 SQL，其他旧库须独立核对该唯一迁移的适用结构；本机不重复 apply，也不继续叠加下面的历史脚本。
 
 > **历史 2026-11-11：** [分镜按集隔离与统一时长](2026-11-11-storyboard-episodes/README.md)曾为 shot_scripts 增加 episode_number、按作品和集号约束活动顺序，并允许本机正文快照来源的 script_shot_records.script_id 为空；002 将时长 CHECK 扩为 1000–3600000 毫秒。当时开发库已执行；目标结构现使用稳定 Episode 外键。
 

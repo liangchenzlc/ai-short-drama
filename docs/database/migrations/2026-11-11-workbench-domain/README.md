@@ -1,6 +1,6 @@
 # 创作工作台离线迁移
 
-当前 ORM 导出与本机应用库均为 122 表。2026-11-13 在 Task21 及整分支修复复审通过后，已完成实际备份恢复验证、唯一迁移 apply／verify、同版服务恢复与原账号手工链。原 checkout 的 `main` 已到审查通过的业务 HEAD `3fac355593b9110575f2a7aefda3fecf2adfa8d1`；Task22 操作／文档独立审查待完成。新空库直接使用[完整 SQL](../../schema/schema.mysql8.sql)，不执行本增量；本机已升级，不重复 apply。
+当前 ORM 导出与本机应用库均为 122 表。2026-11-13 在 Task21 及整分支修复复审通过后，已完成实际备份恢复验证、唯一迁移 apply／verify、同版服务恢复与原账号手工链。原 checkout 的 `main` 已到审查通过的业务 HEAD `3fac355593b9110575f2a7aefda3fecf2adfa8d1`；Task22 操作／文档独立审查已通过。新空库直接使用[完整 SQL](../../schema/schema.mysql8.sql)，不执行本增量；本机已升级，不重复 apply。
 
 唯一入口为 [workbench_migration.py](../../../../backend/scripts/workbench_migration.py)。[001-workbench-domain.sql](001-workbench-domain.sql) 只能由该入口在精确清理后执行，不能直接导入，也不再叠加已退役的正文、修订、声音、原生声线或时间轴独立迁移脚本。
 
@@ -52,4 +52,4 @@ apply 必须同时匹配实际数据库名、当前完整预览和完整 SQL 备
 
 MySQL DDL 隐式提交；删除数据阶段可能已经提交，随后失败不能通过一个事务整体回滚。保留原预览、备份与阶段文件，停止入口，依据 failed_phase／语句序号核对现场。脚本不自动重跑、清空重建或从中途猜测恢复；先将真实 SQL 备份恢复到明确选定的隔离库，核对原表结构与行指纹，再按已审阅恢复流程处理目标库。
 
-[集成测试](../../../../backend/tests/integration/standard/projects/test_workbench_migration.py)覆盖精确删除、未知外键／JSON 拒绝、保留指纹、真实 mysqldump 的随机库恢复、提交后 DDL 失败及恢复、占位备份拒绝，以及升级／新建结构语义等价。Task17 当时该门为16项通过、未操作应用库；Task21 后续完成隔离完整业务／真实存储／浏览器验收，Task22 已完成上方实际升级操作，最终操作／文档独立审查待完成。
+[集成测试](../../../../backend/tests/integration/standard/projects/test_workbench_migration.py)覆盖精确删除、未知外键／JSON 拒绝、保留指纹、真实 mysqldump 的随机库恢复、提交后 DDL 失败及恢复、占位备份拒绝，以及升级／新建结构语义等价。Task17 当时该门为16项通过、未操作应用库；Task21 后续完成隔离完整业务／真实存储／浏览器验收，Task22 已完成上方实际升级操作，最终操作／文档独立审查已通过。
