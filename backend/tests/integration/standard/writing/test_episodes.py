@@ -2,6 +2,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from time import perf_counter
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select, text
@@ -10,12 +11,117 @@ from sqlalchemy.exc import IntegrityError
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import Episode, EpisodeScriptRevision, ProjectWorkspace
 from short_drama.service.base import utcnow
+from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.utils.snowflake import next_id
-from tests.support.integration.identity import session_factory
+from tests.integration.standard.identity.test_identity_collaboration import account, identity_app
+from tests.support.integration.identity import actor, session_factory
 from tests.support.workbench_fixtures import new_episode, new_workbench
 
 pytestmark = pytest.mark.integration
+__all__ = ["identity_app"]
+
+
+@pytest.fixture(params=[False, True], ids=["current", "archived"])
+def episode_write_scope(identity_app, db_session, request):
+    client, user = account(identity_app, "episode_error_order")
+    db_session.info["actor"] = actor(int(user["id"]))
+    project = new_workbench(db_session)
+    first, second, deleted = [new_episode(db_session, project) for _ in range(3)]
+    EpisodeService(db_session).delete(
+        project.id, project.active_workspace_id, deleted.id, row_version=1, episodes_version=4
+    )
+    workspaces = WorkspaceService(db_session)
+    switched, _created = workspaces.create_workspace(
+        project.id,
+        {
+            "project_row_version": project.row_version,
+            "active_workspace_id": project.active_workspace_id,
+            "settings_row_version": 1,
+            "archive_current": True,
+        },
+        idempotency_key="episode-error-order-workspace",
+    )
+    foreign = new_episode(db_session, switched.project)
+    if not request.param:
+        workspaces.restore(
+            project.id,
+            project.active_workspace_id,
+            {
+                "project_row_version": switched.project.row_version,
+                "active_workspace_id": switched.workspace.id,
+            },
+        )
+    return SimpleNamespace(
+        client=client,
+        root=f"/api/v1/projects/{project.id}/workspaces/{project.active_workspace_id}/episodes",
+        first=first,
+        second=second,
+        invalid_ids=[foreign.id, deleted.id, next_id()],
+        archived=request.param,
+    )
+
+
+@pytest.mark.parametrize("operation", ["patch", "delete"])
+def test_episode_mutations_resolve_nested_target_before_business_conflicts(
+    episode_write_scope, operation
+):
+    scope = episode_write_scope
+    before = scope.client.get(scope.root).json()
+    for identifier in [*scope.invalid_ids, scope.first.id]:
+        path = f"{scope.root}/{identifier}"
+        if operation == "patch":
+            response = scope.client.patch(path, json={"row_version": "99", "script": "blocked"})
+        else:
+            response = scope.client.delete(
+                path, params={"row_version": "99", "episodes_version": "1"}
+            )
+        if identifier in scope.invalid_ids:
+            assert response.status_code == 404, response.text
+            assert response.json()["error"]["code"] == "not_found"
+        else:
+            assert response.status_code == 409, response.text
+            expected = {
+                "patch": "entity_version_conflict",
+                "delete": "collection_version_conflict",
+            }[operation]
+            if scope.archived:
+                expected = "workspace_archived"
+            assert response.json()["error"]["code"] == expected
+    assert scope.client.get(scope.root).json() == before
+    assert scope.client.get(f"{scope.root}/{scope.first.id}").json()["script"] == ""
+
+
+def test_episode_reorder_classifies_permutation_and_reference_errors(episode_write_scope):
+    scope = episode_write_scope
+    before = scope.client.get(scope.root).json()
+    if not scope.archived:
+        for identifiers in ([scope.first.id], [scope.first.id, scope.first.id], []):
+            invalid = scope.client.put(
+                scope.root + "/order",
+                json={
+                    "episodes_version": before["episodes_version"],
+                    "episode_ids": [str(identifier) for identifier in identifiers],
+                },
+            )
+            assert invalid.status_code == 422, invalid.text
+            assert invalid.json()["error"]["code"] == "validation_error"
+    for identifier in scope.invalid_ids:
+        missing = scope.client.put(
+            scope.root + "/order",
+            json={"episodes_version": "1", "episode_ids": [str(scope.first.id), str(identifier)]},
+        )
+        assert missing.status_code == 404, missing.text
+        assert missing.json()["error"]["code"] == "not_found"
+    blocked = scope.client.put(
+        scope.root + "/order",
+        json={"episodes_version": "1", "episode_ids": [str(scope.second.id), str(scope.first.id)]},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == (
+        "workspace_archived" if scope.archived else "collection_version_conflict"
+    )
+    assert scope.client.get(scope.root).json() == before
 
 
 def test_mysql_active_position_key_allows_swaps_and_deleted_positions(db_session):

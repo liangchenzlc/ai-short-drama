@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event, func, select, update
 
-from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
+from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.db.scope.resource_scope import scope_of
 from short_drama.domain import Episode, EpisodeScriptRevision, ProjectWorkspace
@@ -101,11 +101,16 @@ def test_reorder_requires_complete_unique_ids_and_noop_keeps_token():
         p = new_workbench(session)
         a, b = new_episode(session, p), new_episode(session, p)
         service = EpisodeService(session)
-        for ids in ([a.id], [a.id, a.id], [a.id, 999], []):
-            with pytest.raises(BusinessError):
+        for ids in ([a.id], [a.id, a.id], []):
+            with pytest.raises(WorkflowError) as invalid:
                 service.reorder(
                     p.id, p.active_workspace_id, {"episodes_version": 3, "episode_ids": ids}
                 )
+            assert invalid.value.status_code == 422 and invalid.value.code == "validation_error"
+        with pytest.raises(NotFound):
+            service.reorder(
+                p.id, p.active_workspace_id, {"episodes_version": 3, "episode_ids": [a.id, 999]}
+            )
         unchanged = service.reorder(
             p.id, p.active_workspace_id, {"episodes_version": 3, "episode_ids": [a.id, b.id]}
         )

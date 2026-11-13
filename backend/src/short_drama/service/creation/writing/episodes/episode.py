@@ -1,7 +1,7 @@
 import hashlib
 import json
 
-from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
+from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.db.access.identity import scoped_key
 from short_drama.domain import Episode, Project
@@ -85,8 +85,9 @@ class EpisodeService(BaseService):
         source = values.pop("change_source", "edit")
         with self._transaction():
             self._require(Project, project_id)
-            workspace = self._workspace(project_id, workspace_id, writable=True)
+            workspace = self._workspace(project_id, workspace_id)
             episode = self._episode(workspace.id, episode_id, for_update=True)
+            self._workspace(project_id, workspace_id, writable=True)
             return self.patch_locked(
                 episode,
                 values,
@@ -119,9 +120,10 @@ class EpisodeService(BaseService):
         )
         with self._transaction():
             self._require(Project, project_id)
-            workspace = self._workspace(project_id, workspace_id, writable=True)
-            self._require_collection(workspace, episodes_version)
+            workspace = self._workspace(project_id, workspace_id)
             episode = self._episode(workspace.id, episode_id, for_update=True)
+            self._workspace(project_id, workspace_id, writable=True)
+            self._require_collection(workspace, episodes_version)
             self._require_entity(episode, row_version)
             removed_position = episode.position
             from short_drama.dao.creation.storyboard.management.storyboard import (
@@ -142,13 +144,16 @@ class EpisodeService(BaseService):
         values = self._payload(EpisodeReorder, payload)
         with self._transaction():
             self._require(Project, project_id)
-            workspace = self._workspace(project_id, workspace_id, writable=True)
-            self._require_collection(workspace, values["episodes_version"])
+            workspace = self._workspace(project_id, workspace_id)
             rows = self.dao.ordered_for_update(workspace.id)
             ids = values["episode_ids"]
             by_id = {row.id: row for row in rows}
+            if any(identifier not in by_id for identifier in ids):
+                raise NotFound("排序包含不属于本工作台的分集")
+            self._workspace(project_id, workspace_id, writable=True)
+            self._require_collection(workspace, values["episodes_version"])
             if len(ids) != len(set(ids)) or set(ids) != set(by_id):
-                raise BusinessError("Reorder requires every episode exactly once")
+                raise WorkflowError("validation_error", "排序必须完整且每个分集仅出现一次", 422)
             if ids != [row.id for row in rows]:
                 maximum = max(row.position for row in rows)
                 if maximum + len(rows) > 2**32 - 1:

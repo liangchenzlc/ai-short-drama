@@ -234,7 +234,7 @@ function CreationPageBody({
     }
     const next = await projectsApi.get(session.projectId);
     updateParameters((previous) => {
-      for (const key of ['workspace', 'episode', 'asset', 'shot', 'source_media']) previous.delete(key);
+      for (const key of ['workspace', 'episode', 'asset', 'shot', 'source_media', 'source_line']) previous.delete(key);
       return previous;
     });
     onProjectUpdated(next);
