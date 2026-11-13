@@ -1,8 +1,21 @@
 # 创作工作台离线迁移
 
-目标结构为当前 ORM 导出的 122 表。此迁移已在随机隔离 MySQL 验证；实际应用库尚未升级，等待 Task21 完整验收后的 Task22 同版切换。新空库直接使用[完整 SQL](../../schema/schema.mysql8.sql)，不执行本增量。
+当前 ORM 导出与本机应用库均为 122 表。2026-11-13 在 Task21 及整分支修复复审通过后，已完成实际备份恢复验证、唯一迁移 apply／verify、同版服务恢复与原账号手工链。原 checkout 的 `main` 已到审查通过的业务 HEAD `3fac355593b9110575f2a7aefda3fecf2adfa8d1`；Task22 操作／文档独立审查待完成。新空库直接使用[完整 SQL](../../schema/schema.mysql8.sql)，不执行本增量；本机已升级，不重复 apply。
 
 唯一入口为 [workbench_migration.py](../../../../backend/scripts/workbench_migration.py)。[001-workbench-domain.sql](001-workbench-domain.sql) 只能由该入口在精确清理后执行，不能直接导入，也不再叠加已退役的正文、修订、声音、原生声线或时间轴独立迁移脚本。
+
+## 2026-11-13 本机实际执行记录
+
+目标经 Settings／compose 核对为 `short_drama`。证据与完整备份保留在原 checkout 的 [actual22](../../../../.runtime/workbench-migration/actual22-20261113-root-01/)，不依赖实施 worktree。其他阶段证据及控制报告已持久复制，见[SHA／回读清单](../../../../.runtime/workbench-delivery/20261113-root-01/manifest.json)。逐项结果及边界见[验收报告](../../../reviews/2026-11-11-创作工作台领域重构-验收.md)。
+
+- `inventory-before.json`：原库121表，2个普通Project、账号／配置／Canvas／原始历史和文件已盘点；原5任务均 succeeded，无待取消活动任务。原 API／前端／Worker／scheduler 均未运行，无原 writer 需要停止；未新增原本没有的 Worker／scheduler。
+- `backup-02/backup.sql`：完整二进制 mysqldump **66,619,870 B**，SHA256 `fdbda9b50cb9850c85fb58c090f2f6286ba3fdd91356ebdee93d5d474178df42`。`backup-02/backup-verification.json` 为 `restore_verified`，随机库全部行、DDL与语义结构均相等，验证库已移除。原4份 localStorage 恢复稿另存原始备份，原记录未变；已消失的原 tab sessionStorage 无法重建。
+- 原源码经5274项清单和新增／碰撞／index核对，以150条精确路径集成捕获基线后快进到业务 HEAD，原用户审查文档与本地配置保留。首次备份辅助元数据序列化失败发生在 dump／建随机库前；首次 apply 因原 checkout SQL 的 CRLF 原始摘要不同而 `manifest_mismatch`，发生在 apply 阶段文件／写入前。两次拒绝均保留，未放宽守卫；随后使用原 checkout 生成的 `preview-02.json`（2项目／56精确删除键／0 blockers）。
+- 唯一迁移 apply exit0、阶段 `complete`／最后语句59；CLI verify exit0。`verification-after.json`：122表、全部保留指纹相等、2个普通项目各有一个空首Workspace，旧来源可重试数0、原MediaFile可读且字节相同；schema_digest 为 `0d668cdf66df024a58acde19d3d077ea71602991c9bdd5663542ef289cb770c3`。
+- 严格 raw 结构比较曾失败，唯一差异是 `business_tool_invocations.ck_business_invocations_source` 的实际 `_ascii'assistant'/_ascii'mcp'` 与新建库 `_utf8mb4'assistant'/_utf8mb4'mcp'`。列均为 `VARCHAR(16)/ascii/ascii_bin/NOT NULL`，CHECK启用状态及其余列／默认值／索引／外键／约束相同；独立审查确认相同ASCII值由列的coercibility2支配字面量coercibility4，语义等价。保留原始差异与严格失败，不称raw全等，不改DDL或做全局归一化。
+- 同版 API8000／宿主8080／Canvas8082 已恢复。原账号新验收Project完成手工保存、实际PNG／MP4、公共生命周期API准备归档、真实弹窗查看／回溯及三份媒体HTTP字节比对，随后精确删除并读404。原两个普通Project仍row1／空首Workspace，Canvas不变；5任务／5调用记录／5模型配置与原文件保留。手工链后四张全表指纹变化仍记录；仅精确排除该样本Project1、MediaFile3、关联MediaAsset3、AuditEvent75后，`final-retained-subset-verification.json` 证明全部原保留指纹严格相等。
+
+原5条历史可读、重试返回409，但它们原本均 succeeded、无adoptable资产，不能充当真实失败旧目标采用的动态证明；来源专属拒绝证据仍来自唯一CLI与隔离集成测试。首次镜头关联保存已提交却响应15s超时，重开相同选择保存200／548.7ms，无第二次实体／版本变更，原因未确立。已知测试失败、其他限制及延期继续保留在验收报告。
 
 ## 数据范围
 
@@ -39,4 +52,4 @@ apply 必须同时匹配实际数据库名、当前完整预览和完整 SQL 备
 
 MySQL DDL 隐式提交；删除数据阶段可能已经提交，随后失败不能通过一个事务整体回滚。保留原预览、备份与阶段文件，停止入口，依据 failed_phase／语句序号核对现场。脚本不自动重跑、清空重建或从中途猜测恢复；先将真实 SQL 备份恢复到明确选定的隔离库，核对原表结构与行指纹，再按已审阅恢复流程处理目标库。
 
-[集成测试](../../../../backend/tests/integration/standard/projects/test_workbench_migration.py)覆盖精确删除、未知外键／JSON 拒绝、保留指纹、真实 mysqldump 的随机库恢复、提交后 DDL 失败及恢复、占位备份拒绝，以及升级／新建结构语义等价。Task17 的该门为 16 项通过，实际应用库未执行；完整业务、真实存储与浏览器验收仍归 Task21，实际升级归 Task22。
+[集成测试](../../../../backend/tests/integration/standard/projects/test_workbench_migration.py)覆盖精确删除、未知外键／JSON 拒绝、保留指纹、真实 mysqldump 的随机库恢复、提交后 DDL 失败及恢复、占位备份拒绝，以及升级／新建结构语义等价。Task17 当时该门为16项通过、未操作应用库；Task21 后续完成隔离完整业务／真实存储／浏览器验收，Task22 已完成上方实际升级操作，最终操作／文档独立审查待完成。
