@@ -21,7 +21,7 @@
 - 早前口径：16,243 行 / 209 文件 / 563 函数；65 个函数参数 ≥ 6，16 个 ≥ 8。
 - `TOOL_SPECS` 当前 41 个；新增计划工具后为 42。
 - 工具声明存在 4 种写法：
-  - `create_runtime_tool(...)` + 外层 `ToolSpec(...)`：20 个 runtime 工具。
+  - `create_runtime_tool(...)` + 外层 `ToolSpec(...)`：19 个 runtime 工具声明；此前 20 文件计数含工厂 runtime.py 本身。
   - `native_spec(...)`：7 个沙箱原生工具。
   - `resource_spec(...)`：3 个资源工具。
   - 直接 `ToolSpec(...)`：业务工具、`task`、`ask_user`、`wait_generation` 等。
@@ -103,7 +103,7 @@ ALTER TABLE agent_tasks
   );
 ```
 
-`000_precheck.sql` 确认列/约束不存在；`002_verify.sql` 确认列存在、默认值为 `{"steps": []}`、约束包含 `plan`。同步 `docs/database/schema/schema.mysql8.sql`。
+`000_precheck.sql` 确认 plan 列不存在，现有 `ck_agent_tasks_objects` 仍为不含 plan 的原约束；迁移扩展该约束。`002_verify.sql` 确认列存在、默认值为 `{"steps": []}`、约束包含 `plan`。同步 `docs/database/schema/schema.mysql8.sql`。
 
 ### 4.2 读取契约
 
@@ -351,6 +351,8 @@ export interface AssistantTaskPlan {
 - 数据库结构：`docs/database/schema/schema.mysql8.sql`
 
 ## 2026-11-16 复检证据与修正
+
+- 用户指定 `glm-4-flash` 接入预检捕获实际 HTTP 200 SSE：完整 tool call、usage、`[DONE]`，两个结束帧都携带 `finish_reason=tool_calls`。离线通过真实 ChatOpenAI chunk 转换与合并重现：terminal=true、usage 完整，但聚合 finish_reason 变为 `tool_callstool_calls`，触发项目 `incomplete_agent_response`。证据 `.runtime/zhipu_transport_evidence.jsonl`、`.runtime/analyze_zhipu_stream.py`；均无凭据。增加 Task 7，在统一工具完成后修复元数据合并，保留完整性校验。
 
 - service/generations/runtime/access.py:91,97 仍读取 AgentToolCall.generation_task_id；旧分支写 agent_task_parents，由 may_submit 消费。删列须清理整条旧分支并预检无待结算旧关联；保留 AgentMediaRequest。
 - agent/resources/graph.py:_current_group 仅排除 working_notes。真实消息类断言已复现：追加 pinned plan AIMessage 后，最新图片工具组从一个成员变成空集。必须排除 plan，增加读图／压缩回归验收。

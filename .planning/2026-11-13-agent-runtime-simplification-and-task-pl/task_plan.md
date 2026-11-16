@@ -6,11 +6,11 @@
 
 ## Next Step
 
-用户于 2026-11-16 确认纳入全部复检建议并开始实施。顺序为 Phase 0 → 1 → 2 → 4 → 5 → 3。
+用户于 2026-11-16 确认纳入全部复检建议并开始实施。顺序为 Phase 0 → 1 → 2 → 4 → 5 → 3；Phase 2 后补用户指定智谱接入的实测缺陷修复（Task 7）。
 
 ## Current Phase
 
-Phase 1 清理、审查、开发库迁移与最小验收已完成，进入 Phase 2。
+Phase 1/2 已完成并通过独立审查，进入用户指定智谱接入的流式结束标记修复（Task 7），随后继续 Phase 4。
 
 ## 不可违背的边界
 
@@ -27,7 +27,7 @@ Phase 1 清理、审查、开发库迁移与最小验收已完成，进入 Phase
 
 以下为 2026-11-16 已获用户确认的执行约束；与原阶段正文冲突时以本节为准。
 
-1. 执行顺序为 Phase 0 → 1 → 2 → 4 → 5 → 3。Phase 3 共享设施独立交付，不作为计划能力前置。
+1. 执行顺序为 Phase 0 → 1 → 2 → 4 → 5 → 3。Phase 2 后补智谱接入实测缺陷修复（Task 7）。Phase 3 共享设施独立交付，不作为计划能力前置。
 2. Phase 1 同时清理 `service/generations/runtime/access.py` 对 `AgentToolCall.generation_task_id` 的旧读取分支，以及只服务该分支的 `agent_task_parents` 消费者；保留 `AgentMediaRequest` 的真实生成路径。迁移预检核对结构、统计旧关联并拒绝待结算旧记录，先保存可恢复备份，不删除历史 SQL。
 3. Phase 2 的 `create_langchain_tool` 必须明确区分 runtime 与 business，普通 runtime handler 不进入 `BusinessInvocationService`；无项目范围的 `runtime__get_generation_policy` 必须继续可用。保留 prepare、Skill 状态合并、短事务、锁顺序、幂等回执及 `Command`；避免 registry 循环导入。
 4. Phase 4 的 plan 列显式声明 `JSON_OBJECT('steps', JSON_ARRAY())` 默认值；任务创建入口初始化 `plan={"steps": []}`。ORM、增量迁移、完整 SQL 一致，不使用裸 `_json()`，不以 `.get` 掩盖结构不一致。
@@ -44,6 +44,7 @@ Phase 1 清理、审查、开发库迁移与最小验收已完成，进入 Phase
 | Phase 0 | 基线与验收口径 | 现有检查结果、已知失败清单 | 基线可重复，后续对比有依据 |
 | Phase 1 | 死代码与遗留分支清理 | 删除死文件、死结算链、旧授权字段 | 删除项引用归零，测试全绿 |
 | Phase 2 | 工具契约与构造路径统一 | 一个 `ToolSpec` 构造面、策略标记进入 spec、`ToolExecution` | 41 个工具行为不变，策略表消失 |
+| 接入修复 | 智谱流式结束标记 | 修正重复 finish_reason 的框架聚合 | 原有严格校验保留，glm-4-flash 工具续接通过 |
 | Phase 4 | 计划能力（4 切片） | 数据契约与工具 → 上下文注入 → 前端数据层 → 计划卡 UI | 跨轮、刷新、重连后都能继续同一份计划 |
 | Phase 5 | deepagents 使用面收敛 | deepagents import 收敛到框架适配层 | 只剩 4 个文件直接依赖 deepagents |
 | Phase 3 | 上下文构建与共享设施收敛 | `ContextBuild`、SSE 编码器、发布循环、Rabbit、画布归档 | 相关 fast / infra 测试通过，重复实现消失 |
@@ -146,7 +147,7 @@ Phase 1 清理、审查、开发库迁移与最小验收已完成，进入 Phase
 
 ### 2.1 运行工具工厂返回 `ToolSpec`
 
-当前 20 个 runtime 工具都是：
+当前 19 个 runtime 工具声明都是（此前 20 文件计数含工厂 runtime.py）：
 
 ```python
 TOOL = create_runtime_tool(...)
@@ -167,7 +168,7 @@ SPEC = runtime_spec(
 
 - 工厂内部保留现有的短事务、锁顺序、Skill 状态、`Command` 返回逻辑。
 - `RuntimeTool` 不再作为 `ToolSpec.handler` 外泄；框架工具只在 `create_langchain_tool(spec)` 一处生成。
-- 20 个工具模块只保留一行 `SPEC = runtime_spec(...)`。
+- 19 个工具模块只保留一行 `SPEC = runtime_spec(...)`。
 - `registry.build_catalog` 保持语义；`create_langchain_tool` 明确区分 runtime 与 business 转换，保持各自外部行为。
 
 ### 2.2 策略标记进入 `ToolSpec`
@@ -224,6 +225,28 @@ def execute_tool(handler, execution: ToolExecution) -> dict: ...
 - `ruff` 与 `check-quality` 通过。
 
 ---
+
+## Task 7: 智谱程序接入 — 重复流式结束标记
+
+### 已复现的问题
+
+用户指定最终使用 `glm-4-flash` 测试。现有 Agent 网关返回 `incomplete_agent_response`，原始智谱响应实际为 HTTP 200，包含完整工具调用、usage 和 `[DONE]`。两个 chunk 的 `finish_reason` 均为 `tool_calls`，LangChain 聚合为 `tool_callstool_calls`，导致现有合法结束原因校验拒绝。
+
+### 最小改动
+
+- 保留流式响应中最后一个非空的 `finish_reason`，使合并结果反映实际结束原因，避免字符串拼接。使用现有网关入口，不新增提供方分支、协议或模型。
+- 保留 `[DONE]`／terminal、usage、截断、错误结束原因和工具参数的原有校验，不放宽响应完整性边界。
+- 在现有后端网关测试中补重复结束帧回归，使用真实 SDK 解析路径和无凭据的捕获响应结构；不修改前端测试。
+- 同步 test-map.json（仅确需调整时），不新增依赖，不改数据库。
+
+### 最小验收
+
+- 先证明有效的重复结束帧在原代码上失败，再验证修复后工具名、参数、单个结束标记、usage 与 terminal 正确。
+- 相关网关回归通过，缺少终止帧／非法结束原因仍被拒绝，原有截断路径保持。
+- Ruff、结构和 test-map 检查通过。
+- 控制器通过现有 LangChainGateway 用固定 `glm-4-flash` 实测工具调用与工具结果续接；凭据不进入提交或报告。
+
+执行位置：Task 2 审查后、Task 3 之前；此项是用户指定接入的实测缺陷修复，其余阶段顺序不变。
 
 ## Task 3: Phase 4 — 计划能力（4 个切片）
 

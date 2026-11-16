@@ -27,7 +27,7 @@
 
 基础设施只读检查：`uv run python scripts/check_generation_infra.py`、`uv run python scripts/check_minio.py` 均退出 0。MySQL Agent 结构 ready，16 个 Run 均结束、无 waiting_generation 调用、无过期活跃租约；RabbitMQ 认证和被动队列检查通过，当前队列无消息／消费者；MinIO image/video 均 ok。历史 unknown Turn 不做重置或重交。
 
-未通过：无。未运行：隔离 MySQL 用例、infra 行为测试、真实模型／浏览器 E2E。尚未执行数据库迁移。
+基线阶段未通过：无。当时未运行隔离 MySQL、infra 行为、真实模型／浏览器 E2E，也未执行迁移；后续实施结果以本文件各 Task 验收记录为准。
 
 ### 迁移备份
 
@@ -40,13 +40,27 @@
 | Task | 阶段 | 状态 |
 | --- | --- | --- |
 | 1 | Phase 1 清理死代码、旧关联与迁移 | 已完成 |
-| 2 | Phase 2 spec／策略／执行参数统一 | 实施中 |
+| 2 | Phase 2 spec／策略／执行参数统一 | 已完成 |
+| 7 | 智谱流式结束标记实测缺陷 | 实施中 |
 | 3 | Phase 4 A/B 数据、工具、上下文 | 待执行 |
 | 4 | Phase 4 C/D 前端数据、计划卡、E2E | 待执行 |
 | 5 | Phase 5 deepagents 依赖归位 | 待执行 |
 | 6 | Phase 3 上下文、SSE、发布、归档收敛 | 待执行 |
 
 每项实现后独立审查；每阶段仅提交本任务路径。未运行项逐条说明，构建或替身测试不代表真实 E2E。
+
+最终真实接入验收按用户补充使用智谱 `glm-4-flash`，base URL `https://open.bigmodel.cn/api/paas/v4`，只评估程序链路。凭据不进入代码、提交或报告。既有 Chat Completions 网关可直接接入，暂不增加提供方代码。
+
+原目录 19 个既有修改已保存 binary patch 与 SHA-256 清单：`.runtime/original-workspace-backup/original-tracked-20261116T033626Z.{patch,json}`；整合前后再次核对，不覆盖期间新增的用户修改。
+
+### Task 2 / Phase 2 验收
+
+- 提交 `3baf89ff`：19 个 runtime 声明统一为 ToolSpec，41 个目录工具保留；fixed 11／子任务排除 9／注册隐藏 11 与起点一致。旧隐藏表另含两个无注册／调用方的名字，未保留额外分支。
+- 聚焦 80 + 27 个用例通过，覆盖无项目的 runtime 调用、资源 prepare/fence、Skill 合并、Command、策略投影与框架转换。独立起点比较确认执行事务正文及锁／回执顺序未变。
+- 最终 `node scripts/test.mjs --feature standard.agent --feature standard.assistant --level fast` 通过：864（111 API/contracts + 644 backend + 109 existing Node），零失败／跳过；`.runtime/test-results/2026-11-16T03-51-23.280Z-505c8a9f/summary.json`。
+- 相关 Skill／回执真实 MySQL 用例 21 通过，115.11s；`.runtime/task2-mysql.log`。其余四个已更新集成文件仅做收集检查，此阶段未执行。
+- Ruff、格式、test-map、结构、diff 检查均通过；独立审查批准，无 Critical/Important。现有 Starlette/AnyIO warning 未改无关依赖。
+- 智谱预检发现有效 SSE 重复 finish_reason 被框架拼接，增加 Task 7 修复；证据和边界见 findings。临时明文测试配置已删除，凭据仅保留于会话内存，后续测试再临时注入。
 
 ### Task 1 / Phase 1 验收
 
