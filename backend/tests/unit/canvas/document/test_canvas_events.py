@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -44,5 +45,5 @@ def test_event_stream_revocation_ends_without_leaking_document(monkeypatch, fail
     output = asyncio.run(collect())
     assert len(output) == 1
     assert f"event: {event}" in output[0]
-    assert f'"code": "{code}"' in output[0]
+    assert json.loads(output[0].split("data: ", 1)[1]) == {"code": code}
     assert "nodes" not in output[0] and "test-only" not in output[0]

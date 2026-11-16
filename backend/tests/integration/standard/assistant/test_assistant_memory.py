@@ -108,16 +108,24 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
             },
             {},
         )
-        from short_drama.agent.context.graph import _initial_messages
+        from short_drama.agent.context.graph import ContextBuild, _initial_messages
 
         historical = {"messages": []}
+        task = session.get(AgentTask, accepted.task.id)
         _initial_messages(
-            session,
-            conversation,
-            session.get(AgentTask, accepted.task.id),
-            run,
-            {"messages": []},
-            historical,
+            ContextBuild(
+                session,
+                None,
+                conversation,
+                task,
+                task,
+                run,
+                None,
+                {"messages": []},
+                historical,
+                set(),
+                set(),
+            ),
             [],
         )
         assert "保留长期镜头约束" not in json.dumps(
@@ -1260,9 +1268,11 @@ def test_memory_publish_claim_and_unknown_recovery_do_not_resend(memory_workspac
     identifier = maintenance_job(memory_workspace, accepted)
     settings = runtime_settings()
     sent = []
-    publisher = AgentMemoryPublisher(factory, settings, send=lambda *args: sent.append(args))
+    publisher = AgentMemoryPublisher(factory, settings, send=sent.append)
     assert publisher.tick() and not publisher.tick()
-    assert sent == [(identifier, 1)]
+    assert len(sent) == 1
+    assert sent[0]["job_id"] == identifier and sent[0]["version"] == 1
+    assert sent[0]["token"]
     store = publisher.store
     claim = store.claim_execution(identifier, 1)
     assert claim is not None and store.claim_execution(identifier, 1) is None

@@ -9,35 +9,38 @@ from short_drama.tasks.celery_app import make_celery, topology
 
 
 class RabbitSender:
-    def __init__(self, settings):
+    def __init__(self, settings, *, queue, routing_key, task_name, args, unroutable_message):
+        self.queue, self.routing_key, self.task_name = queue, routing_key, task_name
+        self.args, self.unroutable_message = args, unroutable_message
         self.app = make_celery(settings)
-        self.exchange, self.dead_exchange, self.queues = topology(settings)
+        self.exchange, self.dead_exchange, _queues = topology(settings)
 
-    def __call__(self, task_id, version, kind):
+    def __call__(self, publication):
+        queue, routing_key = self.queue(publication), self.routing_key(publication)
         returned = []
         with self.app.connection_for_write() as connection:
             connection.ensure_connection(max_retries=0)
             channel = connection.channel()
             Queue(
-                f"{self.queues[kind].name}.dead",
+                f"{queue.name}.dead",
                 exchange=self.dead_exchange,
-                routing_key=kind,
+                routing_key=routing_key,
                 durable=True,
             )(channel).declare()
             producer = Producer(channel, on_return=lambda *args: returned.append(True))
             message = self.app.amqp.create_task_message(
                 uuid4().hex,
-                "short_drama.execute_generation",
-                args=[str(task_id), str(version)],
+                self.task_name,
+                args=self.args(publication),
                 kwargs={},
             )
             self.app.amqp.send_task_message(
                 producer,
-                "short_drama.execute_generation",
+                self.task_name,
                 message,
                 exchange=self.exchange.name,
-                routing_key=kind,
-                queue=self.queues[kind],
+                routing_key=routing_key,
+                queue=queue,
                 mandatory=True,
                 retry=False,
                 delivery_mode=2,
@@ -45,22 +48,38 @@ class RabbitSender:
                 timeout=5,
             )
             if returned:
-                raise RuntimeError("Unroutable generation action")
+                raise RuntimeError(self.unroutable_message)
+
+
+def generation_sender(settings):
+    _exchange, _dead_exchange, queues = topology(settings)
+    return RabbitSender(
+        settings,
+        queue=lambda publication: queues[publication["kind"]],
+        routing_key=lambda publication: publication["kind"],
+        task_name="short_drama.execute_generation",
+        args=lambda publication: [str(publication["task_id"]), str(publication["version"])],
+        unroutable_message="Unroutable generation action",
+    )
+
+
+def publish_tick(store, send) -> bool:
+    publication = store.claim_publish()
+    if publication is None:
+        return False
+    try:
+        send(publication)
+    except Exception:
+        store.publish_result(**publication, success=False)
+    else:
+        store.publish_result(**publication, success=True)
+    return True
 
 
 class Publisher:
     def __init__(self, factory, settings, send=None):
         self.store = TaskRuntimeService(factory, settings)
-        self.send = send or RabbitSender(settings)
+        self.send = send or generation_sender(settings)
 
     def tick(self):
-        publication = self.store.claim_publish()
-        if publication is None:
-            return False
-        try:
-            self.send(publication["task_id"], publication["version"], publication["kind"])
-        except Exception:
-            self.store.publish_result(**publication, success=False)
-        else:
-            self.store.publish_result(**publication, success=True)
-        return True
+        return publish_tick(self.store, self.send)

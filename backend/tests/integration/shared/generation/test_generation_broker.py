@@ -9,6 +9,7 @@ import json
 import os
 import threading
 import time
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from uuid import uuid4
@@ -22,6 +23,7 @@ from sqlalchemy import select
 from short_drama.ai import GenerationGateway
 from short_drama.core.config import Settings
 from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask, MediaAsset, MediaFile
+from short_drama.service.base import utcnow
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from short_drama.storage.minio import MinioStorage
@@ -30,6 +32,65 @@ from short_drama.tasks.celery_app import make_celery, topology
 from short_drama.tasks.runtime.publisher import Publisher
 from short_drama.utils.snowflake import next_id
 from tests.support.integration.identity import session_factory
+
+
+@pytest.mark.skipif(os.getenv("RUN_GENERATION_BROKER_TESTS") != "1", reason="Broker test opt-in")
+def test_unroutable_publication_and_expired_claim_retry_the_same_version(mysql_engine, db_session):
+    from short_drama.tasks.runtime.recovery import recover
+    from tests.integration.shared.generation.test_generation_execution import seeded
+
+    settings = Settings(generation_queue_namespace="publication_test_" + uuid4().hex)
+    factory = session_factory(mysql_engine)
+    task_id, _record_id = seeded(factory)
+    publisher = Publisher(factory, settings)
+    sender = publisher.send
+    route = sender.routing_key
+    sender.routing_key = lambda _: "unbound_" + uuid4().hex
+    try:
+        assert publisher.tick()
+        with factory.begin() as session:
+            task = session.get(AsyncTask, task_id)
+            assert (task.message_status, task.message_version, task.publish_count) == (
+                "pending",
+                1,
+                1,
+            )
+            assert task.lock_token is None and task.locked_until is None
+            task.next_run_at = utcnow() - timedelta(seconds=1)
+        abandoned = publisher.store.claim_publish()
+        assert abandoned["task_id"] == task_id and abandoned["version"] == 1
+        with factory.begin() as session:
+            session.get(AsyncTask, task_id).locked_until = utcnow() - timedelta(seconds=1)
+        assert recover(factory, settings) == 1
+        assert not publisher.store.publish_result(**abandoned, success=True)
+        with factory.begin() as session:
+            session.get(AsyncTask, task_id).next_run_at = utcnow() - timedelta(seconds=1)
+        sender.routing_key = route
+        assert publisher.tick() and not publisher.tick()
+        with sender.app.connection_for_read() as broker:
+            message = sender.queue({"kind": "text"})(broker).get(no_ack=False)
+            assert message is not None
+            assert message.payload[0] == [str(task_id), "1"]
+            assert message.headers["task"] == "short_drama.execute_generation"
+            assert message.delivery_info["routing_key"] == "text"
+            message.ack()
+        with factory() as session:
+            task = session.get(AsyncTask, task_id)
+            assert (task.message_status, task.message_version, task.publish_count) == (
+                "published",
+                1,
+                3,
+            )
+            assert task.lock_token is None and task.locked_until is None
+    finally:
+        with sender.app.connection_for_write() as broker:
+            queue = sender.queue({"kind": "text"})
+            queue(broker).delete(if_unused=False, if_empty=False)
+            Queue(queue.name + ".dead")(broker).delete(if_unused=False, if_empty=False)
+            sender.exchange(broker).delete(if_unused=False)
+            sender.dead_exchange(broker).delete(if_unused=False)
+        sender.app.close()
+
 
 pytestmark = pytest.mark.integration
 

@@ -30,7 +30,7 @@ from short_drama.service.canvas.document.storyboard.storyboard import (
     canvas_storyboard_result,
     storyboard_system_prompt,
 )
-from short_drama.tasks.runtime.publisher import RabbitSender
+from short_drama.tasks.runtime.publisher import generation_sender
 from tests.integration.canvas.assistant.test_canvas_agnes_live import assert_no_secret, live_key
 from tests.integration.canvas.document.test_canvas_browser import stop_browser
 from tests.integration.canvas.generation.test_canvas_generation_broker import eventually
@@ -336,10 +336,10 @@ def test_original_storyboard_real_agnes_through_formal_generation_worker(
             task = session.get(AsyncTask, task_id)
             assert int(row["message_version"]) == 1 and task.message_version == 2
         provider_before_duplicates = deepcopy(provider)
-        sender = RabbitSender(settings)
+        sender = generation_sender(settings)
         try:
-            sender(task_id, 1, "text")
-            sender(task_id, 0, "text")
+            sender({"task_id": task_id, "version": 1, "kind": "text"})
+            sender({"task_id": task_id, "version": 0, "kind": "text"})
         finally:
             sender.app.close()
         deliveries = eventually(

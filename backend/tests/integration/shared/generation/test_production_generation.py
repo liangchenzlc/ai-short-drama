@@ -87,7 +87,7 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
     uploaded = []
     if infrastructure:
         from short_drama.storage.minio import MinioStorage
-        from short_drama.tasks.runtime.publisher import RabbitSender
+        from short_drama.tasks.runtime.publisher import generation_sender
 
         storage = MinioStorage(settings)
         original_put = storage.put
@@ -97,7 +97,7 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             return original_put(bucket, key, *args)
 
         storage.put = tracked_put
-        sender = RabbitSender(settings)
+        sender = generation_sender(settings)
     executor = GenerationExecutionService(factory, settings, provider, storage)
 
     def drain(task_id, kind):
@@ -113,7 +113,7 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             if sender:
                 assert Publisher(factory, settings, sender).tick()
                 with sender.app.connection_for_read() as connection:
-                    queue = sender.queues[kind](connection)
+                    queue = sender.queue({"kind": kind})(connection)
                     message = queue.get(no_ack=False)
                     assert message is not None
                     assert message.payload[0] == [str(task_id), str(version)]
@@ -309,7 +309,8 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             from kombu import Queue
 
             with sender.app.connection_for_write() as connection:
-                for queue in sender.queues.values():
+                for kind in ("text", "image", "video", "audio"):
+                    queue = sender.queue({"kind": kind})
                     queue(connection).delete()
                     Queue(queue.name + ".dead")(connection).delete()
                 sender.exchange(connection).delete()

@@ -6,6 +6,7 @@ from fastapi import Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from short_drama.api.sse import SSE_HEADERS, sse_event
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.schemas.base import Identifier
 from short_drama.service.assistant.execution.run import AgentRunService
@@ -49,7 +50,7 @@ async def conversation_events(
         delay = 1.0
         while not await request.is_disconnected():
             for event in rows:
-                yield f"id: {event.seq}\nevent: agent\ndata: {event.model_dump_json()}\n\n"
+                yield sse_event("agent", event.model_dump(mode="json"), event.seq)
                 after = event.seq
             if time.monotonic() - heartbeat >= 15:
                 yield ": heartbeat\n\n"
@@ -62,19 +63,19 @@ async def conversation_events(
                 rows = await run_in_threadpool(read, after)
             except BusinessError as error:
                 if error.code == "agent_event_resync_required":
-                    yield 'event: resync\ndata: {"code":"agent_event_resync_required"}\n\n'
+                    yield sse_event("resync", {"code": "agent_event_resync_required"})
                 elif error.status_code in {401, 403, 404} or error.code in {
                     "agent_disabled",
                     "agent_scope_mismatch",
                 }:
                     # 注销、权限撤销或功能关闭后立即终止事件流，不能继续泄露私有内容。
-                    yield 'event: access-ended\ndata: {"code":"agent_access_ended"}\n\n'
+                    yield sse_event("access-ended", {"code": "agent_access_ended"})
                 else:
-                    yield 'event: retry\ndata: {"code":"agent_stream_unavailable"}\n\n'
+                    yield sse_event("retry", {"code": "agent_stream_unavailable"})
                 return
 
     return StreamingResponse(
         stream(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        headers=SSE_HEADERS,
     )

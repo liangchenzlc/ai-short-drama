@@ -143,7 +143,8 @@ def test_reload_exposes_current_activation_without_rewriting_its_historical_rece
     }, "current state disappeared while the historical canonical receipt remained active=true"
     assert all(row["body_operation_id"] == identities["body"] for row in states)
     assert all(
-        set(row) == {"activation_id", "skill_id", "content_version", "body_operation_id", "active"}
+        set(row)
+        == {"activation_id", "skill_id", "content_version", "body_operation_id", "active", "issue"}
         for row in states
     )
 
@@ -625,7 +626,9 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
 
 
 def test_current_activation_projection_filters_eligibility_and_bounds_identity_only():
-    from short_drama.agent.context.graph import _current_skill_activations
+    from types import SimpleNamespace
+
+    from short_drama.agent.context.graph import ContextBuild, _current_skill_activations
 
     original = {
         "id": "101",
@@ -648,18 +651,33 @@ def test_current_activation_projection_filters_eligibility_and_bounds_identity_o
             {**original, "id": "105", "skill": {"id": "excluded", "content_version": "1"}},
         ],
     }
-    assert _current_skill_activations(10, 20, state, {31}) == [
+    build = ContextBuild(
+        None,
+        None,
+        None,
+        SimpleNamespace(id=10),
+        None,
+        None,
+        SimpleNamespace(id=20),
+        state,
+        {},
+        {31},
+        set(),
+    )
+    assert _current_skill_activations(build) == [
         {
             "activation_id": "101",
             "skill_id": "skill",
             "content_version": "1",
             "body_operation_id": "40",
             "active": False,
+            "issue": "PRIVATE_ISSUE",
         }
     ]
     bounded = {
         "skill_activations": [{**original, "id": str(identifier)} for identifier in range(101, 141)]
     }
-    result = _current_skill_activations(10, 20, bounded, set())
+    build.state, build.restricted = bounded, set()
+    result = _current_skill_activations(build)
     assert len(result) == 32
     assert result[0]["activation_id"] == "109" and result[-1]["activation_id"] == "140"

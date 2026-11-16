@@ -1,7 +1,9 @@
 """Invalid Agent authority and cursor inputs stop before any database or model I/O."""
 
 import asyncio
+import json
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -16,17 +18,26 @@ from short_drama.main import create_app
 
 @pytest.mark.parametrize("failure", ["temporary", "resync", "access"])
 def test_sse_stream_distinguishes_retry_resync_and_access_end(monkeypatch, failure):
+    from short_drama.api.v1.assistant.conversations import events as events_module
     from short_drama.api.v1.assistant.conversations.events import conversation_events
     from short_drama.core.exceptions import DatabaseUnavailable, NotFound, WorkflowError
+    from short_drama.schemas.assistant.operations.runtime import EventRead
     from short_drama.service.assistant.execution.run import AgentRunService
 
-    reads = 0
+    cursors = []
 
-    def events(*_args, **_kwargs):
-        nonlocal reads
-        reads += 1
-        if reads == 1:
-            return [SimpleNamespace(seq=1, model_dump_json=lambda: '{"seq":1}')]
+    def events(_service, _conversation, cursor, **_kwargs):
+        cursors.append(cursor)
+        if len(cursors) == 1:
+            return [
+                EventRead(
+                    seq=9007199254740993,
+                    event_type="plan.updated",
+                    run_id="12",
+                    payload={"text": "镜头\n继续"},
+                    created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                )
+            ]
         raise {
             "temporary": DatabaseUnavailable("database temporarily unavailable"),
             "resync": WorkflowError("agent_event_resync_required", "reload snapshot", 409),
@@ -52,15 +63,30 @@ def test_sse_stream_distinguishes_retry_resync_and_access_end(monkeypatch, failu
     )
     monkeypatch.setattr(AgentRunService, "events", events)
     monkeypatch.setattr("short_drama.api.v1.assistant.conversations.events.asyncio.sleep", no_wait)
+    ticks = iter([0, 16, 16])
+    monkeypatch.setattr(events_module, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
 
     async def run():
-        response = await conversation_events(1, request, 0, None)
+        response = await conversation_events(1, request, 2, "7")
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-accel-buffering"] == "no"
         return "".join([part async for part in response.body_iterator])
 
     frames = asyncio.run(run())
-    assert "event: agent" in frames
+    assert cursors == [7, 9007199254740993]
+    first, heartbeat, ended, _ = frames.split("\n\n")
+    assert first.startswith("id: 9007199254740993\nevent: agent\ndata: ")
+    assert json.loads(first.split("data: ", 1)[1]) == {
+        "seq": 9007199254740993,
+        "event_type": "plan.updated",
+        "run_id": "12",
+        "payload": {"text": "镜头\n继续"},
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+    assert heartbeat == ": heartbeat"
     expected = {"temporary": "retry", "resync": "resync", "access": "access-ended"}[failure]
     assert f"event: {expected}\n" in frames
+    assert "id:" not in ended
     if failure != "access":
         assert "access-ended" not in frames
 

@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 import short_drama.tasks.assistant.agent_worker as agent_worker
 import tests.integration.standard.assistant.test_assistant_memory as memory_tests
-from short_drama.agent.coordinator.publisher import AgentRabbitSender
+from short_drama.agent.coordinator.publisher import agent_sender
 from short_drama.agent.memory.runtime import AgentMemoryPublisher, AgentMemoryRuntime
 from short_drama.agent.session.purge import purge_one
 from short_drama.agent.tools.registry import get_spec
@@ -92,7 +92,7 @@ def test_real_memory_worker_consumes_a_published_job_and_deduplicates_redelivery
         generation_queue_namespace="assistant_memory_acceptance_" + uuid4().hex,
     )
     previous_app = current_app._get_current_object()
-    sender = AgentRabbitSender(settings, task_name="short_drama.maintain_agent_memory")
+    sender = agent_sender(settings, task_name="short_drama.maintain_agent_memory", id_key="job_id")
     publisher = AgentMemoryPublisher(factory, settings, send=sender)
     done, states = threading.Event(), []
 
@@ -112,7 +112,7 @@ def test_real_memory_worker_consumes_a_published_job_and_deduplicates_redelivery
             sender.app,
             pool="threads",
             concurrency=1,
-            queues=[sender.queue.name],
+            queues=[sender.queue({}).name],
             perform_ping_check=False,
             shutdown_timeout=15,
             loglevel="ERROR",
@@ -127,14 +127,15 @@ def test_real_memory_worker_consumes_a_published_job_and_deduplicates_redelivery
                 item = session.scalar(select(AgentMemoryItem))
                 assert item.content == "对白要短" and item.content_version == 1
             done.clear()
-            sender(identifier, 1)
+            sender({"job_id": identifier, "version": 1})
             assert done.wait(30), "The duplicate memory delivery was not consumed"
             assert states == ["SUCCESS", "SUCCESS"] and len(transport.requests) == 1
         with sender.app.connection_for_read() as broker:
             channel = broker.channel()
             try:
                 assert (
-                    channel.queue_declare(queue=sender.queue.name, passive=True).message_count == 0
+                    channel.queue_declare(queue=sender.queue({}).name, passive=True).message_count
+                    == 0
                 )
             finally:
                 channel.close()

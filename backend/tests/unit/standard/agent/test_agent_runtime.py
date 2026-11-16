@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from short_drama.agent.coordinator import publisher
 from short_drama.agent.coordinator.recovery import recover
 from short_drama.agent.runtime.delta_buffer import _DeltaBuffer
 from short_drama.tasks.celery_app import agent_queue, make_celery, topology
@@ -236,66 +235,3 @@ def test_stream_display_preserves_gateway_redaction_without_a_second_replace():
         buffer.add(chunk)
     buffer.add("", final=True)
     assert "".join(item[0] for item in store.parts) == "A [redacted] is safe."
-
-
-@pytest.mark.parametrize(
-    "task_name", ["short_drama.execute_agent", "short_drama.maintain_agent_memory"]
-)
-def test_unroutable_agent_publication_is_reported_and_contains_only_stable_ids(
-    monkeypatch, task_name
-):
-    callbacks, sent = {}, []
-
-    class Connection:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def ensure_connection(self, max_retries):
-            assert max_retries == 0
-
-        def channel(self):
-            return "channel"
-
-    class DeclaredQueue:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __call__(self, channel):
-            return self
-
-        def declare(self):
-            pass
-
-    def producer(channel, on_return):
-        callbacks["on_return"] = on_return
-        return "producer"
-
-    def create_message(task_id, name, args, kwargs):
-        assert args == ["12", "4"] and kwargs == {}
-        assert name == task_name
-        return {"args": args}
-
-    def send_message(producer, name, message, **kwargs):
-        sent.append(kwargs)
-        callbacks["on_return"]()
-
-    monkeypatch.setattr(publisher, "Queue", DeclaredQueue)
-    monkeypatch.setattr(publisher, "Producer", producer)
-    sender = object.__new__(publisher.AgentRabbitSender)
-    sender.task_name = task_name
-    sender.app = SimpleNamespace(
-        connection_for_write=Connection,
-        amqp=SimpleNamespace(create_task_message=create_message, send_task_message=send_message),
-    )
-    sender.exchange, sender.dead_exchange = (
-        SimpleNamespace(name="tasks"),
-        SimpleNamespace(name="dead"),
-    )
-    sender.queue = SimpleNamespace(name="agent")
-    with pytest.raises(RuntimeError, match="Unroutable Agent"):
-        sender(12, 4)
-    assert sent[0]["mandatory"] and sent[0]["retry"] is False
-    assert sent[0]["routing_key"] == "agent"

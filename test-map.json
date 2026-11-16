@@ -972,7 +972,8 @@
         "frontend/src/api/canvas/archives.ts",
         "frontend/src/features/canvas-integration/archives/**",
         "frontend/src/features/canvas-integration/archives/CanvasArchiveDialog.tsx",
-        "frontend/src/types/canvas/archives.ts"
+        "frontend/src/types/canvas/archives.ts",
+        "backend/src/short_drama/service/canvas/resources/archive.py"
       ],
       "depends_on": [
         "canvas.compat",
@@ -2321,7 +2322,8 @@
         "frontend/src/types/shared/**",
         "backend/src/short_drama/schemas/creation/writing/text.py",
         "backend/src/short_drama/service/media/files/image_upload.py",
-        "backend/src/short_drama/service/media/files/publication.py"
+        "backend/src/short_drama/service/media/files/publication.py",
+        "backend/src/short_drama/api/sse.py"
       ],
       "depends_on": []
     },
@@ -9598,7 +9600,8 @@
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/support/integration/identity.py",
-        "backend/tests/support/workbench_fixtures.py"
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/shared/generation/test_generation_execution.py"
       ],
       "previous_path": "backend/tests/integration/test_generation_broker.py"
     },
@@ -15256,6 +15259,64 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/integration/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/canvas/timeline/test_canvas_archive.py",
+      "features": [
+        "canvas.timeline",
+        "canvas.depth"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/shared/core/test_sse.py",
+      "features": [
+        "shared.core",
+        "standard.agent",
+        "canvas.document",
+        "canvas.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/shared/generation/test_publication.py",
+      "features": [
+        "shared.generation",
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_context_build.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
       ]
     }
   ],

@@ -36,7 +36,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(
     "detail,instruction_chars,history_chars,admitted",
-    [("high", 1000, 6600, True), ("low", 1000, 6600, True), ("high", 7900, 0, False)],
+    [("high", 800, 6600, True), ("low", 800, 6600, True), ("high", 7900, 0, False)],
     ids=["high-reclaimable", "low-reclaimable", "high-irreducible"],
 )
 def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
@@ -314,7 +314,7 @@ def test_current_media_budget_triggers_native_summary_through_each_sdk(
         factory, settings, _ = harness_workspace
         with factory() as session:
             session.info["actor"] = task_actor()
-            update(session, settings, custom_instructions="核" * 9000)
+            update(session, settings, custom_instructions="核" * 5000)
     _, accepted = new_task(harness_workspace)
     saver, context = runtime(harness_workspace, accepted)
     base, wire = provider
@@ -395,7 +395,7 @@ def test_current_media_budget_triggers_native_summary_through_each_sdk(
         tools=tools,
         middleware=[middleware],
         checkpointer=saver,
-        system_prompt=assistant_prompt("核" * (6576 if scenario == "current" else 9000)),
+        system_prompt=assistant_prompt("核" * (1000 if scenario == "current" else 5000)),
     )
     args = {
         "project_id": "1",
