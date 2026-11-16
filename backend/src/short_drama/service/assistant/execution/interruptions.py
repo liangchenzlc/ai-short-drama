@@ -5,8 +5,8 @@ from copy import deepcopy
 
 from sqlalchemy import select
 
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.queries import task_for_run
-from short_drama.agent.task.state import task_event
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.conversations.models import AgentEvent, AgentMessage

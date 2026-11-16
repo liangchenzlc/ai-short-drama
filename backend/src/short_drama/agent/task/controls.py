@@ -1,6 +1,7 @@
 """Task boundaries are serialized with input/control receipt and operation claim."""
 
-from short_drama.agent.task.state import close_unstarted_calls, task_event
+from short_drama.agent.task.events import task_event
+from short_drama.agent.task.state import close_unstarted_calls
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.service.base import utcnow
 

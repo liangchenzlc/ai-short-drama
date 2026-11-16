@@ -678,8 +678,8 @@ def test_sdk_pre_send_rejection_keeps_phase_source_and_numeric_facts(source, pha
 @pytest.mark.parametrize("same_group", [False, True], ids=["independent", "canonical_sibling"])
 def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_group):
     body = "CANONICAL_BODY：逐字核对资料证据，保留动作因果。"
-    description = "雨夜取证方法：" + "先检查动作因果与证据来源。" * 100 + "尾部唯一检索词"
-    exclusions = "不适用于真实媒体生成。" * 90
+    description = "雨夜取证方法：" + "先检查动作因果与证据来源。" * 80 + "尾部唯一检索词"
+    exclusions = "不适用于真实媒体生成。" * 70
     groups = []
     for name, activation in [("canonical", "101"), ("reload", "103"), ("already", "103")]:
         result = {

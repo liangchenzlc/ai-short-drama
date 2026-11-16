@@ -36,7 +36,7 @@ def test_catalog_has_one_spec_per_retained_capability_and_explicit_mcp_boundary(
         "The single SPEC catalog has not replaced duplicate tables"
     )
     specs = registry.TOOL_SPECS
-    assert len(specs) == 41
+    assert len(specs) == 42
     assert len({spec.name for spec in specs}) == len(specs)
     assert {spec.name for spec in specs if spec.expose_mcp} == {
         "workbench__apply_canvas_patch",
@@ -209,7 +209,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
     )
 
     runtime = [spec for spec in TOOL_SPECS if spec.source == "runtime"]
-    assert len(runtime) == 32
+    assert len(runtime) == 33
     from short_drama.agent.sandbox.native import FILESYSTEM
 
     native = {tool.name: tool for tool in FILESYSTEM.tools}
@@ -520,4 +520,5 @@ def test_selector_keeps_fixed_runtime_controls_when_catalog_is_large():
         "runtime__materialize_skill_resource",
         "runtime__import_resources",
         "runtime__export_artifacts",
+        "runtime__update_plan",
     }

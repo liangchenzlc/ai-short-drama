@@ -3,11 +3,11 @@ from sqlalchemy import select
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import model_unchanged
 from short_drama.agent.gateway.contracts import AgentGatewayError
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.state import (
     close_unstarted_calls,
     new_attempt_locked,
     read_task,
-    task_event,
 )
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
@@ -91,6 +91,7 @@ class TaskMessageOperations(TaskServiceBase):
                     phase="at_boundary",
                     row_version=1,
                     plan_revision=1,
+                    plan={"steps": []},
                     input_revision=0,
                     applied_input_revision=0,
                     control_seq=0,

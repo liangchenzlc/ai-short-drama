@@ -136,7 +136,8 @@ class GraphResources:
                 index
                 for index in range(len(messages) - 1, -1, -1)
                 if isinstance(messages[index], AIMessage)
-                and messages[index].additional_kwargs.get("task_context_kind") != "working_notes"
+                and messages[index].additional_kwargs.get("task_context_kind")
+                not in {"working_notes", "plan"}
             ),
             -1,
         )

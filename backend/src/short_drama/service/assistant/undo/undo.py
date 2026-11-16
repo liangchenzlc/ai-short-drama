@@ -3,7 +3,7 @@
 from sqlalchemy import select
 
 from short_drama.agent.core.events import ACTIVE
-from short_drama.agent.task.state import task_event
+from short_drama.agent.task.events import task_event
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.dao.assistant.undo.undo import AgentUndoDAO

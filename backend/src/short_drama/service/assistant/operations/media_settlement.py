@@ -6,7 +6,7 @@ from copy import deepcopy
 from sqlalchemy import select
 
 from short_drama.agent.context.media_receipts import batch_receipt_locked
-from short_drama.agent.task.state import task_event
+from short_drama.agent.task.events import task_event
 from short_drama.core.exceptions import BusinessError
 from short_drama.domain import (
     AIGenerationRecord,

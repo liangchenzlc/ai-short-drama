@@ -194,6 +194,22 @@ def scope_context(context, state, namespace):
         _restore_working_notes(
             session, task_view, run, scope.id, state, update, restricted, scope_keys
         )
+        if task.plan["steps"]:
+            update["messages"].append(
+                AIMessage(
+                    content=json.dumps(
+                        {
+                            "task_plan": {
+                                "revision": str(task.plan_revision),
+                                "steps": task.plan["steps"],
+                            }
+                        },
+                        ensure_ascii=False,
+                    ),
+                    id=f"task-plan:{task.id}",
+                    additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+                )
+            )
         _restore_user_sources(
             session, task, revision, restricted, state, update, run=run, scope=scope
         )

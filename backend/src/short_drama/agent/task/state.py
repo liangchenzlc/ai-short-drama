@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from short_drama.agent.context.subjects import subject_catalog, subject_memory_keys
 from short_drama.agent.core import ENGINE_VERSION
-from short_drama.agent.core.events import append_event, budget_limits, initial_usage
+from short_drama.agent.core.events import budget_limits, initial_usage
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.operation import read_operation as project_operation
 from short_drama.agent.task.queries import task_for_run as task_for_run
 from short_drama.agent.tools.contracts import TOOL_VERSION
@@ -107,6 +108,7 @@ def read_task(session, task, *, active_operation=_UNSET_OPERATION):
         phase=task.phase,
         row_version=task.row_version,
         plan_revision=task.plan_revision,
+        plan={"revision": str(task.plan_revision), "steps": task.plan["steps"]},
         input_revision=task.input_revision,
         applied_input_revision=task.applied_input_revision,
         control_seq=task.control_seq,
@@ -133,21 +135,6 @@ def read_task(session, task, *, active_operation=_UNSET_OPERATION):
         error=task.error,
         created_at=task.created_at,
         updated_at=task.updated_at,
-    )
-
-
-def task_event(session, conversation, task, event_type, *, run=None, **payload):
-    return append_event(
-        session,
-        conversation,
-        event_type,
-        {
-            "task_id": str(task.id),
-            "state_version": str(task.row_version),
-            "plan_revision": str(task.plan_revision),
-            **payload,
-        },
-        run_id=run.id if run else None,
     )
 
 

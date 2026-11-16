@@ -6,7 +6,7 @@ from short_drama.core.branding import get_brand
 _ASSET_KINDS = frozenset({"character", "scene", "prop"})
 
 PROMPT_VERSIONS = {
-    "assistant": "assistant-runtime-v19",
+    "assistant": "assistant-runtime-v20",
     "assistant_tool_selection": "assistant-tool-selection-v1",
     "script_rewrite": "script-rewrite-v2",
     "script_shots": "script-shots-v2",

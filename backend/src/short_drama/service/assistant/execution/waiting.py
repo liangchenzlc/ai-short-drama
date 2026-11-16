@@ -226,7 +226,7 @@ class GenerationWaitService:
     def _bind_parent_waits(session, conversation, task, run, visible):
         from sqlalchemy import select
 
-        from short_drama.agent.task.state import task_event
+        from short_drama.agent.task.events import task_event
 
         by_scope = {}
         for operation in AgentWaitingDAO(session).for_run(run.id):

@@ -147,6 +147,11 @@ def test_graph_media_projection_counts_only_the_current_frozen_group_without_io(
     messages.extend(
         [
             AIMessage(content="工作笔记", additional_kwargs={"task_context_kind": "working_notes"}),
+            AIMessage(
+                content='{"task_plan":{"revision":"2","steps":[{"title":"核对图片","status":"in_progress"}]}}',
+                id="task-plan:1",
+                additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+            ),
             HumanMessage(content="当前目标"),
         ]
     )
@@ -193,6 +198,118 @@ def test_graph_media_projection_counts_only_the_current_frozen_group_without_io(
                 assert '"image_ref"' not in json.dumps(resources.project_input(candidate))
                 raise RuntimeError("cancelled input")
         assert '"image_ref"' in json.dumps(resources.project_input(candidate))
+
+
+def test_plan_and_latest_image_survive_real_compaction_without_reviving_older_images():
+    import asyncio
+
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langgraph.runtime import Runtime
+
+    from short_drama.agent.resources.graph import GraphResources
+    from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
+    from tests.support.assistant_model import ScriptedModel
+    from tests.unit.standard.agent.test_assistant_model_protocols import configured
+
+    resources = GraphResources(
+        None,
+        configured("http://127.0.0.1:9", "chat"),
+        lambda: pytest.fail("Compaction must project references without reading storage"),
+    )
+    resolver = ResourceResolver(ObjectStore())
+    messages = [HumanMessage(content="原始请求", id="goal")]
+    plan = AIMessage(
+        content='{"task_plan":{"revision":"2","steps":[{"title":"比较图片","status":"in_progress"}]}}',
+        id="task-plan:1",
+        additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+    )
+    messages.append(plan)
+    for round_id in ("old", "latest"):
+        intents = resolver.freeze(
+            HydrationIntent(
+                resource=ResourceRef(
+                    kind="image",
+                    ref_id=f"image:{round_id}",
+                    uri="minio://test/original.png",
+                    source="task_attachment",
+                    checksum=hashlib.sha256(png()).hexdigest(),
+                ),
+                purpose="比较图片",
+                tool_call_id=round_id,
+                invocation_id=f"turn:{round_id}",
+            )
+        )
+        messages.extend(
+            [
+                AIMessage(
+                    content="",
+                    id=f"call:{round_id}",
+                    tool_calls=[
+                        {
+                            "name": "workbench__read_image_content",
+                            "id": round_id,
+                            "args": {},
+                        }
+                    ],
+                ),
+                ToolMessage(
+                    name="workbench__read_image_content",
+                    tool_call_id=round_id,
+                    id=f"result:{round_id}",
+                    content=json.dumps(
+                        {
+                            "hydration_intents": [
+                                intent.model_dump(mode="json") for intent in intents
+                            ]
+                        }
+                    ),
+                ),
+            ]
+        )
+    # ContextMiddleware moves the same fixed plan to the end of each model request.
+    messages.remove(plan)
+    messages.extend(
+        [
+            plan,
+            HumanMessage(
+                content="当前目标",
+                id="current",
+                additional_kwargs={"task_context_pinned": True},
+            ),
+        ]
+    )
+    model = SimpleNamespace(
+        model_callbacks=SimpleNamespace(
+            project_input=resources.project_input,
+            input_scope=resources.input_scope,
+        )
+    )
+    summary = ScriptedModel(replies=[AIMessage(content="已读旧图")])
+    request = ModelRequest(
+        model=model, messages=messages, state={"messages": messages}, runtime=Runtime()
+    )
+    retained = []
+
+    async def handler(actual):
+        retained.extend(actual.messages)
+        projection = resources.project_input(actual.messages)
+        text = json.dumps(projection)
+        assert '"image_ref"' in text
+        assert '"ref_id": "image:latest"' in text
+        assert '"ref_id": "image:old"' not in text
+        return ModelResponse(result=[AIMessage(content="已核对最新图片")])
+
+    asyncio.run(
+        SkillSummarizationMiddleware(
+            model=summary,
+            trigger=("messages", 4),
+            keep=("messages", 2),
+        ).awrap_model_call(request, handler)
+    )
+    assert len(summary.requests) == 1
+    assert sum(message.id == plan.id for message in retained) == 1
+    assert next(message for message in retained if message.id == plan.id).content == plan.content
 
 
 def test_different_views_of_same_image_remain_distinct_and_ephemeral():

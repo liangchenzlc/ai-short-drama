@@ -9,7 +9,7 @@ from short_drama.agent.context.attachments import (
 )
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.items import KIND_REPLY, allocate_item_seq
-from short_drama.agent.task.state import task_event
+from short_drama.agent.task.events import task_event
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.db.scope.resource_scope import require_project

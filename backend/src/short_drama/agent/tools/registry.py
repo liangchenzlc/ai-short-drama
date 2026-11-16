@@ -10,6 +10,7 @@ from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH_
 from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
+from short_drama.agent.tools.context.update_plan import SPEC as RUNTIME__UPDATE_PLAN
 from short_drama.agent.tools.contracts import ToolSpec, require_tool_description
 from short_drama.agent.tools.delegation.task import SPEC as TASK
 from short_drama.agent.tools.media_generation.get_generation_policy import (
@@ -116,6 +117,7 @@ TOOL_SPECS = (
     RUNTIME__RESTORE_MEMORY,
     RUNTIME__READ_CONVERSATION_HISTORY,
     RUNTIME__RECORD_TASK_OBSERVATION,
+    RUNTIME__UPDATE_PLAN,
     EXECUTE,
     LS,
     READ_FILE,

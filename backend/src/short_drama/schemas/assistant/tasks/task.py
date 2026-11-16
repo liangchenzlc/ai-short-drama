@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from short_drama.schemas.assistant.context.inputs import AssistantMessageCreate
 from short_drama.schemas.assistant.conversations.engine import Title
@@ -269,6 +269,20 @@ class OperationRead(ReadModel):
     finished_at: datetime | None
 
 
+class PlanStep(InputModel):
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+    ] = Field(description="简短步骤标题，去除首尾空白后为 1–160 字。")
+    status: Literal["pending", "in_progress", "done", "failed", "skipped"] = Field(
+        description="步骤状态：待执行、执行中、完成、失败或主动跳过。"
+    )
+
+
+class TaskPlanRead(ReadModel):
+    revision: Identifier
+    steps: list[PlanStep]
+
+
 class TaskRead(ReadModel):
     can_change_model: bool = False
     id: Identifier
@@ -278,6 +292,7 @@ class TaskRead(ReadModel):
     phase: TaskPhase
     row_version: Identifier
     plan_revision: Identifier
+    plan: TaskPlanRead
     input_revision: NonnegativeVersion
     applied_input_revision: NonnegativeVersion
     control_seq: NonnegativeVersion

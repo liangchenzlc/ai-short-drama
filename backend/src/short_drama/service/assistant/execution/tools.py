@@ -20,9 +20,10 @@ from short_drama.agent.core.items import allocate_item_seq
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.events import operation_block_locked, text_parts_for_turn
 from short_drama.agent.runtime.trace_content import display_safe
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import READ_TOOLS, WRITE_TOOLS, result_source_ids
-from short_drama.agent.task.state import apply_inputs_locked, task_event
+from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.agent.tools.contracts import TOOL_VERSION
 from short_drama.agent.tools.presentation import label
 from short_drama.core.exceptions import WorkflowError

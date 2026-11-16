@@ -1,10 +1,10 @@
 from sqlalchemy import select
 
 from short_drama.agent.task.controls import apply_controls_locked
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.state import (
     read_task,
     task_capabilities,
-    task_event,
 )
 from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO

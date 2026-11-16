@@ -13892,7 +13892,8 @@
         "backend/tests/__init__.py",
         "backend/tests/conftest.py",
         "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
-        "backend/tests/support/assistant_http.py"
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_model.py"
       ]
     },
     {
@@ -15203,6 +15204,56 @@
         "backend/tests/unit/standard/assistant/test_creation_history_scope.py",
         "backend/tests/integration/conftest.py",
         "backend/tests/support/integration/identity.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_task_plan.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_task_plan.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assistant/test_agent_context_compaction.py",
+        "backend/tests/integration/standard/assistant/test_execution_scopes.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_graph_checkpointer.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/support/assistant_runtime.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_task_plan_migration.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py"
       ]
     }
   ],
