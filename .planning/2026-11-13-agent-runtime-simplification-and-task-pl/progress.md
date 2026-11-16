@@ -41,8 +41,8 @@
 | --- | --- | --- |
 | 1 | Phase 1 清理死代码、旧关联与迁移 | 已完成 |
 | 2 | Phase 2 spec／策略／执行参数统一 | 已完成 |
-| 7 | 智谱流式结束标记实测缺陷 | 实施中 |
-| 3 | Phase 4 A/B 数据、工具、上下文 | 待执行 |
+| 7 | 智谱流式结束标记实测缺陷 | 已完成 |
+| 3 | Phase 4 A/B 数据、工具、上下文 | 实施中 |
 | 4 | Phase 4 C/D 前端数据、计划卡、E2E | 待执行 |
 | 5 | Phase 5 deepagents 依赖归位 | 待执行 |
 | 6 | Phase 3 上下文、SSE、发布、归档收敛 | 待执行 |
@@ -52,6 +52,14 @@
 最终真实接入验收按用户补充使用智谱 `glm-4-flash`，base URL `https://open.bigmodel.cn/api/paas/v4`，只评估程序链路。凭据不进入代码、提交或报告。既有 Chat Completions 网关可直接接入，暂不增加提供方代码。
 
 原目录 19 个既有修改已保存 binary patch 与 SHA-256 清单：`.runtime/original-workspace-backup/original-tracked-20261116T033626Z.{patch,json}`；整合前后再次核对，不覆盖期间新增的用户修改。
+
+### Task 7 / 智谱接入验收
+
+- 提交 `22cff100`：共享网关保留最后一个实际非空的 finish_reason，避免 SDK 拼接重复结束标记；生产改动 6 行，无提供方分支。
+- 真实 SDK 回归 RED 2 失败／4 通过，修复后相关 138 用例通过；覆盖空尾帧、截断恢复、非法结束值、缺失终止帧及 usage。Ruff、格式、结构、test-map 检查通过。
+- 独立审查批准，Spec／质量均通过，无遗留问题。
+- 固定 `glm-4-flash` 通过现有网关完成真实工具调用、工具结果续接与流式响应，共 2 次请求；证据 `.runtime/zhipu_gateway_result.json`、`.runtime/zhipu_gateway_probe_after_fix.log`。现有 SDK proxy/keepalive 环境警告未影响请求。
+- 临时明文测试配置已删除；后续应用接入由既有加密模型配置管理。
 
 ### Task 2 / Phase 2 验收
 
