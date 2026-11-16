@@ -4,6 +4,24 @@ from short_drama.ai.prompts import load_prompt, system_prompt
 from short_drama.ai.prompts.registry import asset_image_system_prompt, shot_image_system_prompt
 
 
+def test_single_assistant_prompt_has_no_forced_review_and_supports_user_instructions():
+    from short_drama.ai.prompts.registry import assistant_prompt
+
+    prompt = assistant_prompt("先给对白，再给场面调度。")
+    assert "先给对白，再给场面调度。" in prompt
+    assert "提交不等于交付" in prompt
+    assert "需要结果" in prompt
+    assert "普通讨论" in prompt
+    for removed in (
+        "confirm_requirements",
+        "submit_completion_review",
+        "completion_feedback",
+        "enable_tool_group",
+        "独立验收",
+    ):
+        assert removed not in prompt
+
+
 def test_storyboard_prompt_defines_beat_segmentation_and_duration_target():
     prompt = system_prompt("script_shots")
 
