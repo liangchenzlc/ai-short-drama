@@ -42,8 +42,8 @@
 | 1 | Phase 1 清理死代码、旧关联与迁移 | 已完成 |
 | 2 | Phase 2 spec／策略／执行参数统一 | 已完成 |
 | 7 | 智谱流式结束标记实测缺陷 | 已完成 |
-| 3 | Phase 4 A/B 数据、工具、上下文 | 实施中 |
-| 4 | Phase 4 C/D 前端数据、计划卡、E2E | 待执行 |
+| 3 | Phase 4 A/B 数据、工具、上下文 | 已完成 |
+| 4 | Phase 4 C/D 前端数据、计划卡、E2E | 实施中 |
 | 5 | Phase 5 deepagents 依赖归位 | 待执行 |
 | 6 | Phase 3 上下文、SSE、发布、归档收敛 | 待执行 |
 
@@ -52,6 +52,16 @@
 最终真实接入验收按用户补充使用智谱 `glm-4-flash`，base URL `https://open.bigmodel.cn/api/paas/v4`，只评估程序链路。凭据不进入代码、提交或报告。既有 Chat Completions 网关可直接接入，暂不增加提供方代码。
 
 原目录 19 个既有修改已保存 binary patch 与 SHA-256 清单：`.runtime/original-workspace-backup/original-tracked-20261116T033626Z.{patch,json}`；整合前后再次核对，不覆盖期间新增的用户修改。
+
+### Task 3 / Phase 4 A/B 验收
+
+- 提交 `2fc16a12`：持久化 `AgentTask.plan`、根范围固定工具 `runtime__update_plan`、全量 `plan.updated`、根上下文 pinned 消息与图片轮次修正；复用已有 `plan_revision`，无第二套状态。
+- 新增计划写入／无变化／回滚原子性／输入和重答交错版本／跨 Run 恢复／根子范围／图片与真实压缩回归。28 个聚焦单测、20 个相关隔离 MySQL 用例通过。
+- 最终 fast 共 881 通过（111 contracts + 661 backend + 109 existing Node），零跳过；`.runtime/test-results/2026-11-16T04-48-48.073Z-09c7f934/summary.json`。首次 4 个失败为旧目录预期及超限合成元数据夹具，更新预期并仅缩减重复合成内容；生产 32k 窗口与 18,432-token 准入上限保留。
+- Ruff、格式、schema 导出／核对、test-map、结构检查通过。独立审查 Spec／质量均批准，无阻断问题；现有上游 warning 记入最终审查。
+- 2026-11-16 05:03 UTC：停止测试 API，确认活跃 Run／native waits 均为 0、RabbitMQ 队列无消息／消费者；单连接执行计划列 precheck → ALTER → verify，最终 `ready`，11 个既有任务全部原字段／版本保留。审计 `.runtime/database-backups/2026-11-13-task-plan-20261116T050302Z.audit.log`；完整可恢复备份见前文。
+- 迁移后 Agent schema 为 ready（0 gaps），16 个 Run 仍为终态，列检查通过；类型、默认值与约束由迁移 verify 核验。API 已从新代码重启，Worker／publisher 尚未启动。
+- Ego TaskSpace 9 在本地登录页交给用户；等待登录回复，后续浏览器验收由控制者执行。前端代码实施继续。
 
 ### Task 7 / 智谱接入验收
 
