@@ -25,7 +25,6 @@ from short_drama.agent.task.sources import READ_TOOLS, WRITE_TOOLS, result_sourc
 from short_drama.agent.task.state import apply_inputs_locked, task_event
 from short_drama.agent.tools.contracts import TOOL_VERSION
 from short_drama.agent.tools.presentation import label
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 from short_drama.core.exceptions import WorkflowError
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
@@ -221,6 +220,8 @@ class AgentToolExecutionService:
             return "".join(texts[identifier] for identifier in fragments) + message.text
 
     def start_tool(self, call, state):
+        from short_drama.agent.tools.registry import get_spec
+
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session)
             if call["name"] not in state.get("permitted_tool_names", []):
@@ -307,7 +308,7 @@ class AgentToolExecutionService:
                 turn_id=str(stored.turn_id),
                 scope_id=str(operation.scope_id),
                 item_seq=operation.item_seq,
-                trace_visibility=tool_trace_visibility(stored.tool_name),
+                trace_visibility=get_spec(stored.tool_name).trace_visibility,
                 label=label(stored.tool_name),
                 phase=operation.phase,
                 trace_version=str(operation.row_version),
@@ -315,6 +316,8 @@ class AgentToolExecutionService:
             return operation.id, None
 
     def finish_tool(self, operation_id, output):
+        from short_drama.agent.tools.registry import get_spec
+
         message = (
             next(item for item in output.update["messages"] if isinstance(item, ToolMessage))
             if isinstance(output, Command)
@@ -466,7 +469,7 @@ class AgentToolExecutionService:
                 turn_id=str(stored.turn_id),
                 scope_id=str(operation.scope_id),
                 item_seq=operation.item_seq,
-                trace_visibility=tool_trace_visibility(stored.tool_name),
+                trace_visibility=get_spec(stored.tool_name).trace_visibility,
                 label=label(stored.tool_name),
                 phase="terminal",
                 outcome=operation.status,

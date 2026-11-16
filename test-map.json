@@ -2821,7 +2821,8 @@
         "backend/src/short_drama/agent/runtime/lease.py",
         "backend/src/short_drama/agent/resources/graph.py",
         "backend/src/short_drama/service/assistant/execution/interruptions.py",
-        "backend/src/short_drama/service/assistant/execution/results.py"
+        "backend/src/short_drama/service/assistant/execution/results.py",
+        "backend/src/short_drama/agent/task/operation.py"
       ],
       "depends_on": [
         "shared.core",
@@ -14046,7 +14047,8 @@
       "requires": [],
       "support": [
         "backend/tests/__init__.py",
-        "backend/tests/conftest.py"
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_model.py"
       ]
     },
     {
@@ -19580,6 +19582,14 @@
         "standard.assistant"
       ],
       "reason": "Runtime cleanup removes retired modules after their final production consumers are removed or relocated."
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/trace_visibility.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "ToolSpec.hidden now owns trace visibility; readers project catalog metadata instead of a tool-name policy table."
     }
   ]
 }

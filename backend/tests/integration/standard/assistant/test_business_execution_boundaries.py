@@ -24,7 +24,7 @@ from short_drama.agent.core.access import LeaseLost
 from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
-from short_drama.agent.tools.runtime import invoke_runtime_tool
+from short_drama.agent.tools.runtime import ToolExecution, execute_tool
 from short_drama.ai import GenerationResult
 from short_drama.core.exceptions import NotFound
 from short_drama.core.time import utcnow
@@ -121,10 +121,12 @@ def test_public_runtime_entry_requires_current_nonempty_lease(
         return operation.result
 
     if permitted:
-        assert invoke_runtime_tool(save_marker, None, context, call_id) == {"executed": True}
+        assert execute_tool(save_marker, ToolExecution(context, call_id, None)) == {
+            "executed": True
+        }
     else:
         with pytest.raises(LeaseLost):
-            invoke_runtime_tool(save_marker, None, context, call_id)
+            execute_tool(save_marker, ToolExecution(context, call_id, None))
     with factory() as session:
         assert session.get(AgentOperation, operation_id).result == (
             {"executed": True} if permitted else None

@@ -3,8 +3,7 @@ from short_drama.agent.skill.resource_reads import (
     prepare_skill_resource,
     read_skill_resource_locked,
 )
-from short_drama.agent.tools.contracts import ToolSpec
-from short_drama.agent.tools.runtime import create_runtime_tool
+from short_drama.agent.tools.runtime import runtime_spec
 from short_drama.agent.tools.skill.read_skill_resource_description import DESCRIPTION
 
 
@@ -33,20 +32,13 @@ def invoke_locked(
     )
 
 
-TOOL = create_runtime_tool(
+SPEC = runtime_spec(
     "runtime__read_skill_resource",
     DESCRIPTION,
     ReadSkillResource,
     invoke_locked,
     prepare=prepare_skill_resource,
     skill_state=True,
-)
-SPEC = ToolSpec(
-    name=TOOL.name,
-    description=TOOL.description,
-    args_schema=TOOL.input_model,
-    handler=TOOL,
     effect="read",
-    source="runtime",
-    modes=frozenset(set()),
+    fixed=True,
 )

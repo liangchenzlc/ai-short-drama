@@ -32,7 +32,6 @@ from short_drama.agent.gateway.contracts import AgentGatewayError, ModelCallback
 from short_drama.agent.gateway.langchain import build_chat_model
 from short_drama.agent.resources.graph import GraphResources
 from short_drama.agent.runtime.agent import (
-    FIXED_TOOLS,
     assistant_middleware,
     bound_model_middleware,
     delegation_middleware,
@@ -41,7 +40,7 @@ from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
 from short_drama.agent.tools.langchain import create_langchain_tool
-from short_drama.agent.tools.registry import get_spec
+from short_drama.agent.tools.registry import fixed_tool_names, get_spec
 from short_drama.ai.prompts.registry import assistant_prompt
 from short_drama.service.assistant.settings.preferences import DEFAULT_INSTRUCTIONS
 from tests.integration.standard.assistant.test_agent_runtime_live import long_materials
@@ -792,7 +791,8 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
         "runtime__record_task_observation",
     }
     tools = [
-        create_langchain_tool(get_spec(name)) for name in sorted((FIXED_TOOLS - {"task"}) | extra)
+        create_langchain_tool(get_spec(name))
+        for name in sorted((fixed_tool_names() - {"task"}) | extra)
     ] + list(delegation.tools)
     request = ModelRequest(
         model=model,

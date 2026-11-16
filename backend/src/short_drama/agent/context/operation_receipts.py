@@ -13,7 +13,7 @@ from short_drama.agent.context.tool_results import (
     source_context_eligible,
 )
 from short_drama.agent.memory.sources import restricted_messages
-from short_drama.agent.task.state import read_operation
+from short_drama.agent.task.operation import read_operation
 from short_drama.core.exceptions import NotFound
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
@@ -50,10 +50,10 @@ def scoped_operation_locked(session, task, operation, source_id):
     return receipt
 
 
-def read_receipt_locked(session, conversation, task, operation, values, *, state=None):
+def read_receipt_locked(session, conversation, task, operation, values, *, tool_lookup, state=None):
     receipt = scoped_operation_locked(session, task, operation, values.operation_id)
     result = {
-        "receipt": read_operation(receipt).model_dump(mode="json"),
+        "receipt": read_operation(receipt, tool_lookup=tool_lookup).model_dump(mode="json"),
         "undo_receipts": [
             {
                 "id": str(item.id),

@@ -9,4 +9,5 @@ SPEC = resource_spec(
     "materialize_skill_resource",
     None,
     skill_state=True,
+    fixed=True,
 )

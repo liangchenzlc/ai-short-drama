@@ -15,20 +15,7 @@ from short_drama.agent.runtime.middleware import (
     SkillToolsMiddleware,
 )
 from short_drama.agent.runtime.output_recovery import OutputRecoveryMiddleware
-
-FIXED_TOOLS = {
-    "runtime__ask_user",
-    "runtime__wait_generation",
-    "task",
-    "execute",
-    "runtime__load_skill",
-    "runtime__search_skills",
-    "runtime__release_skill",
-    "runtime__read_skill_resource",
-    "runtime__materialize_skill_resource",
-    "runtime__import_resources",
-    "runtime__export_artifacts",
-}
+from short_drama.agent.tools.registry import fixed_tool_names
 
 
 def build_agent(*, model, tools, middleware, checkpointer, system_prompt):
@@ -121,7 +108,7 @@ def assistant_middleware(*, model, tools, snapshot):
             model=model,
             system_prompt=limits["tool_selector_prompt"],
             max_tools=16,
-            always_include=sorted(FIXED_TOOLS & names),
+            always_include=sorted(fixed_tool_names() & names),
         ),
         SkillToolsMiddleware(tools),
     ]

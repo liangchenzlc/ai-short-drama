@@ -682,7 +682,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
     from short_drama.agent.sandbox.resources import MaterializeSkillResource, SandboxResourceService
     from short_drama.agent.task.state import apply_inputs_locked
     from short_drama.agent.tools.registry import get_spec
-    from short_drama.agent.tools.runtime import invoke_runtime_tool
+    from short_drama.agent.tools.runtime import ToolExecution, execute_tool
     from short_drama.core.exceptions import NotFound
     from short_drama.domain.assistant.execution.models import AgentToolCall
     from short_drama.domain.assistant.tasks.task import AgentTask
@@ -738,12 +738,9 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
             ).provider_call_id
         state = {"scope_id": str(context.scope_id), "permitted_tool_names": []}
         spec = get_spec("runtime__load_skill")
-        loaded = invoke_runtime_tool(
-            spec.handler.locked_handler,
-            spec.args_schema.model_validate(arguments),
-            context,
-            call_id,
-            state=state,
+        loaded = execute_tool(
+            spec.handler,
+            ToolExecution(context, call_id, spec.args_schema.model_validate(arguments), state),
         )
         operation_id = scope_operation(
             factory, accepted, child.id, "runtime__materialize_skill_resource"

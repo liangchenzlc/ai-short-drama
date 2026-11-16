@@ -64,4 +64,5 @@ SPEC = ToolSpec(
     handler=runtime__wait_generation,
     effect="wait",
     source="runtime",
+    fixed=True,
 )

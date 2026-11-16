@@ -25,7 +25,7 @@ from short_drama.agent.runtime.agent import (
     invalid_tool_selection,
 )
 from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
-from short_drama.agent.runtime.context import CHILD_EXCLUDED_TOOLS, RuntimeContext
+from short_drama.agent.runtime.context import RuntimeContext
 from short_drama.agent.runtime.events import AgentEventAdapter
 from short_drama.agent.runtime.lease import LeaseRenewalUnavailable, run_with_lease
 from short_drama.agent.runtime.middleware import (
@@ -235,7 +235,7 @@ class AgentRuntime:
             middleware = [ExecutionMiddleware(resources)]
             delegation, selection_tools = None, tools
             if "task" in claim.tool_names:
-                child_tools = [tool for tool in tools if tool.name not in CHILD_EXCLUDED_TOOLS]
+                child_tools = [tool for tool in tools if get_spec(tool.name).child_allowed]
                 child_middleware = assistant_middleware(
                     model=model, tools=child_tools, snapshot=claim.snapshot
                 )

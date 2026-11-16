@@ -1116,6 +1116,7 @@ def test_skill_dependencies_are_added_after_selector_without_shared_scope_leaks(
     from short_drama.agent.gateway.langchain import build_chat_model
     from short_drama.agent.runtime.agent import build_agent
     from short_drama.agent.runtime.middleware import SkillToolsMiddleware
+    from short_drama.agent.tools.langchain import create_langchain_tool
     from short_drama.agent.tools.registry import get_spec
 
     class SelectionTransport(LocalTransport):
@@ -1164,7 +1165,7 @@ def test_skill_dependencies_are_added_after_selector_without_shared_scope_leaks(
         ),
         transport=transport,
     )
-    tool = get_spec("runtime__memory_catalog").handler
+    tool = create_langchain_tool(get_spec("runtime__memory_catalog"))
     selector = LLMToolSelectorMiddleware(model=model, max_tools=16, always_include=[])
     graph = build_agent(
         model=model,

@@ -12,4 +12,6 @@ SPEC = ToolSpec(
     handler=SubAgentMiddleware,
     effect="delegate",
     source="runtime",
+    fixed=True,
+    child_allowed=False,
 )

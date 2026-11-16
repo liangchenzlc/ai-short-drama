@@ -72,7 +72,6 @@ from short_drama.agent.tools.skill.read_skill_resource import SPEC as RUNTIME__R
 from short_drama.agent.tools.skill.release_skill import SPEC as RUNTIME__RELEASE_SKILL
 from short_drama.agent.tools.skill.search_skills import SPEC as RUNTIME__SEARCH_SKILLS
 from short_drama.agent.tools.standard.read_assets import SPEC as WORKBENCH__READ_ASSETS
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 
 
 def build_catalog(specs: Iterable[ToolSpec]) -> dict[str, ToolSpec]:
@@ -128,19 +127,16 @@ TOOL_SPECS = (
     RUNTIME__EXPORT_ARTIFACTS,
     RUNTIME__MATERIALIZE_SKILL_RESOURCE,
 )
-TOOL_SPECS = tuple(
-    replace(
-        spec,
-        trace_kind=tool_trace_kind(spec.name),
-        trace_visibility=tool_trace_visibility(spec.name),
-    )
-    for spec in TOOL_SPECS
-)
+TOOL_SPECS = tuple(replace(spec, trace_kind=tool_trace_kind(spec.name)) for spec in TOOL_SPECS)
 _CATALOG = build_catalog(TOOL_SPECS)
 
 
 def get_spec(name: str) -> ToolSpec:
     return _CATALOG[name]
+
+
+def fixed_tool_names() -> frozenset[str]:
+    return frozenset(spec.name for spec in TOOL_SPECS if spec.fixed)
 
 
 def available_specs(

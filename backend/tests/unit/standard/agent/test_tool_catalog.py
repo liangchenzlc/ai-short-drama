@@ -223,8 +223,6 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
             assert spec.handler is SubAgentMiddleware and spec.args_schema is TaskToolSchema
             assert not spec.expose_mcp and spec.effect == "delegate"
             continue
-        assert isinstance(spec.handler, BaseTool)
-        assert spec.name == spec.handler.name
         assert spec.description
         schema = (
             spec.args_schema
@@ -234,11 +232,11 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
         if spec.name in native:
             assert spec.handler is native[spec.name]
         elif spec.name in {"runtime__ask_user", "runtime__wait_generation"} | resources:
+            assert isinstance(spec.handler, BaseTool)
+            assert spec.name == spec.handler.name
             assert spec.handler.args_schema == spec.args_schema.model_json_schema()
         else:
-            assert spec.description == spec.handler.description
-            assert callable(spec.handler.locked_handler)
-            assert spec.args_schema is spec.handler.input_model
+            assert callable(spec.handler) and not isinstance(spec.handler, BaseTool)
         assert "runtime" not in schema.get("properties", {})
     assert not platform_tool_issues(["workbench__apply_canvas_patch"], get_spec)
     assert platform_tool_issues(["confirm_requirements"], get_spec)
@@ -280,14 +278,13 @@ def test_actual_tool_node_uses_one_strict_input_model_with_defaults_and_aliases(
         tool = business_adapter.create_langchain_tool(spec)
     else:
 
-        def capture_runtime(handler, values, context, call_id, *, state):
-            assert state is None
-            return capture(values, context, call_id)
+        def capture_runtime(handler, execution):
+            assert execution.state is None
+            return capture(execution.values, execution.context, execution.tool_call_id)
 
-        monkeypatch.setattr(runtime_adapter, "invoke_runtime_tool", capture_runtime)
-        tool = runtime_adapter.create_runtime_tool(
-            "probe", "公开参数契约", Values, lambda *args: None
-        )
+        monkeypatch.setattr(runtime_adapter, "execute_tool", capture_runtime)
+        spec = runtime_adapter.runtime_spec("probe", "公开参数契约", Values, lambda *args: None)
+        tool = business_adapter.create_langchain_tool(spec)
     builder = StateGraph(MessagesState, context_schema=dict)
     builder.add_node("tools", ToolNode([tool], handle_tool_errors=False))
     builder.add_edge(START, "tools")
@@ -349,3 +346,178 @@ def test_disabled_memory_does_not_remove_conversation_history():
     assert "runtime__read_conversation_history" in names
     assert "runtime__read_memory" not in names
     assert "runtime__remember_memory" not in names
+
+
+def test_projectless_policy_uses_runtime_transaction_without_business_invocation(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from short_drama.agent.tools import runtime
+    from short_drama.agent.tools.langchain import create_langchain_tool
+    from short_drama.agent.tools.media_generation import get_generation_policy
+
+    spec = get_generation_policy.SPEC
+    assert callable(spec.handler)
+    context = SimpleNamespace(
+        factory=SimpleNamespace(begin=lambda: nullcontext(object())),
+        settings=None,
+        fence=(1, "lease"),
+    )
+    monkeypatch.setattr(
+        runtime,
+        "execution_locked",
+        lambda *_: (
+            SimpleNamespace(owner_user_id=7),
+            SimpleNamespace(execution_target=None),
+            None,
+            None,
+        ),
+    )
+    monkeypatch.setattr(
+        get_generation_policy,
+        "generation_policy_locked",
+        lambda _session, owner: SimpleNamespace(model_dump=lambda **_: {"owner": owner}),
+    )
+    tool = create_langchain_tool(spec)
+    result = asyncio.run(
+        tool.coroutine(runtime=SimpleNamespace(context=context, tool_call_id="policy"))
+    )
+    assert result == {"owner": 7}
+
+
+def test_runtime_prepare_fence_skill_merge_receipt_and_command_share_one_path(monkeypatch):
+    from contextlib import nullcontext
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    from langgraph.types import Command
+
+    from short_drama.agent.core.access import LeaseLost
+    from short_drama.agent.tools import runtime
+    from short_drama.agent.tools.langchain import create_langchain_tool
+    from short_drama.schemas.base import InputModel
+
+    class Values(InputModel):
+        pass
+
+    activation = {"id": "skill", "active": False, "source_message_id": "source"}
+    operation = SimpleNamespace(tool_call_id=3, result=None)
+    order = []
+    session = SimpleNamespace(
+        get=lambda *_: SimpleNamespace(turn_id=4),
+        scalars=lambda *_: SimpleNamespace(all=lambda: [{"activation_updates": [activation]}]),
+    )
+    context = SimpleNamespace(
+        factory=SimpleNamespace(begin=lambda: nullcontext(session)),
+        settings=None,
+        scope_id=2,
+        run_id=1,
+        fence=(1, "lease"),
+        tool_lookup=lambda _: None,
+    )
+
+    def lock(*_):
+        order.append("lock")
+        return None, None, None, operation
+
+    def prepare(values, received_context, call_id, *, state):
+        assert received_context is context and call_id == "call"
+        assert state["scope_id"] == "2"
+        order.append("prepare")
+        return {"fence": context.fence, "body": "resource"}
+
+    def handler(_session, _conversation, _task, _operation, values, settings, **kwargs):
+        order.append("handler")
+        assert kwargs["resource_prepared"]["body"] == "resource"
+        assert kwargs["state"]["skill_activations"] == [activation]
+        kwargs["state"]["skill_activations"][0] = {**activation, "issue": "released"}
+        return {"activation_id": "skill", "body": "resource"}
+
+    monkeypatch.setattr(runtime, "execution_locked", lock)
+    spec = runtime.runtime_spec(
+        "runtime__probe", "probe", Values, handler, prepare=prepare, skill_state=True
+    )
+    initial = {"scope_id": "2", "skill_activations": [{**activation, "active": True}]}
+    result = asyncio.run(
+        create_langchain_tool(spec).coroutine(
+            runtime=SimpleNamespace(context=context, state=initial, tool_call_id="call")
+        )
+    )
+    assert isinstance(result, Command)
+    assert order == ["prepare", "lock", "handler"]
+    assert result.update["skill_activations"] == [{**activation, "issue": "released"}]
+    assert result.update["messages"][0].additional_kwargs == {
+        "skill_activation_ids": ["skill"],
+        "source_message_ids": ["source"],
+    }
+    assert operation.result["activation_updates"] == [{**activation, "issue": "released"}]
+    assert initial["skill_activations"][0]["active"] is True
+
+    with pytest.raises(LeaseLost):
+        runtime.execute_tool(
+            handler,
+            runtime.ToolExecution(
+                context, "call", Values(), deepcopy(initial), {"fence": (0, "stale")}
+            ),
+        )
+    assert order == ["prepare", "lock", "handler", "lock"]
+
+
+def test_child_scope_filters_by_spec_policy_instead_of_tool_name():
+    from dataclasses import replace
+
+    from short_drama.agent.runtime.context import RuntimeContext, execution_scope
+    from short_drama.agent.tools.registry import get_spec
+
+    allowed = replace(get_spec("runtime__read_memory"), name="allowed_probe", child_allowed=True)
+    excluded = replace(get_spec("runtime__load_skill"), name="excluded_probe", child_allowed=False)
+    specs = {spec.name: spec for spec in (allowed, excluded)}
+    context = RuntimeContext(
+        owner_id=1,
+        task_id=2,
+        run_id=3,
+        root_scope_id=4,
+        fence=(1, "lease"),
+        factory=None,
+        settings=None,
+        root_tool_lookup=specs.__getitem__,
+        scopes=None,
+        root_tool_names=tuple(specs),
+    )
+    assert context.permitted_tool_names == ("allowed_probe", "excluded_probe")
+    token = execution_scope.set(5)
+    try:
+        assert context.permitted_tool_names == ("allowed_probe",)
+        assert context.tool_lookup("excluded_probe") is None
+        assert context.tool_lookup("allowed_probe") is allowed
+    finally:
+        execution_scope.reset(token)
+
+
+def test_selector_keeps_fixed_runtime_controls_when_catalog_is_large():
+    from langchain.agents.middleware import LLMToolSelectorMiddleware
+
+    from short_drama.agent.runtime.agent import assistant_middleware
+    from short_drama.agent.tools.langchain import create_langchain_tool
+    from short_drama.agent.tools.registry import TOOL_SPECS
+    from tests.support.assistant_model import ScriptedModel
+
+    middleware = assistant_middleware(
+        model=ScriptedModel(replies=[]),
+        tools=[create_langchain_tool(spec) for spec in TOOL_SPECS],
+        snapshot={"assistant_settings": {"tool_selector_prompt": "select"}},
+    )
+    selector = next(item for item in middleware if isinstance(item, LLMToolSelectorMiddleware))
+    assert set(selector.always_include) == {
+        "runtime__ask_user",
+        "runtime__wait_generation",
+        "task",
+        "execute",
+        "runtime__load_skill",
+        "runtime__search_skills",
+        "runtime__release_skill",
+        "runtime__read_skill_resource",
+        "runtime__materialize_skill_resource",
+        "runtime__import_resources",
+        "runtime__export_artifacts",
+    }

@@ -8,4 +8,5 @@ SPEC = resource_spec(
     ExportArtifacts,
     "export_artifacts",
     "paths",
+    fixed=True,
 )

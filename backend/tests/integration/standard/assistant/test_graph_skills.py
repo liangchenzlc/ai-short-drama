@@ -12,6 +12,7 @@ from short_drama.agent.runtime.middleware import ContextMiddleware
 from short_drama.agent.skill.contracts import ReadSkillResource
 from short_drama.agent.skill.runtime import resource_manifest_locked
 from short_drama.agent.task.state import apply_inputs_locked
+from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
 from short_drama.core.exceptions import NotFound
 from short_drama.core.time import utcnow
@@ -38,7 +39,6 @@ def skill_graph(workspace, accepted, replies, *, required=()):
     from short_drama.agent.resources.graph import GraphResources
     from short_drama.agent.runtime.middleware import ExecutionMiddleware, SkillToolsMiddleware
     from short_drama.agent.runtime.model_ledger import RunModelLedger
-    from short_drama.agent.tools.langchain import create_langchain_tool
     from tests.support.assistant_runtime import RuntimeTransport
 
     saver, context = runtime(workspace, accepted)
@@ -52,7 +52,10 @@ def skill_graph(workspace, accepted, replies, *, required=()):
         callbacks=RunModelLedger(context).callbacks(hydrate=resources.hydrate),
         transport=transport,
     )
-    tools = [get_spec(name).handler for name in ("runtime__load_skill", "runtime__release_skill")]
+    tools = [
+        create_langchain_tool(get_spec(name))
+        for name in ("runtime__load_skill", "runtime__release_skill")
+    ]
     available = [*tools, *[create_langchain_tool(get_spec(name)) for name in required]]
     graph = build_agent(
         model=model,
@@ -446,7 +449,7 @@ def test_parallel_duplicate_load_and_release_preserve_activation_identity(
 def test_skill_admission_rollback_and_retry_keep_durable_receipt_identity(harness_workspace):
     from copy import deepcopy
 
-    from short_drama.agent.tools.runtime import invoke_runtime_tool
+    from short_drama.agent.tools.runtime import ToolExecution, execute_tool
     from short_drama.core.exceptions import WorkflowError
 
     factory, settings, model_id = harness_workspace
@@ -464,24 +467,24 @@ def test_skill_admission_rollback_and_retry_keep_durable_receipt_identity(harnes
         )
     arguments = {"name": skill.id, "content_version": "1", "purpose": "回执恢复验证"}
     call = register(context, accepted, "runtime__load_skill", arguments)
-    tool = get_spec("runtime__load_skill").handler
-    values = tool.input_model.model_validate(arguments)
+    spec = get_spec("runtime__load_skill")
+    values = spec.args_schema.model_validate(arguments)
     initial = {"scope_id": str(context.scope_id), "permitted_tool_names": [], "selected_skills": []}
 
     def fail_after_load(*args, **kwargs):
-        tool.locked_handler(*args, **kwargs)
+        spec.handler(*args, **kwargs)
         raise WorkflowError("fixture_rollback", "事务回滚验证", 409)
 
     with pytest.raises(WorkflowError, match="事务回滚验证"):
-        invoke_runtime_tool(fail_after_load, values, context, call["id"], state=deepcopy(initial))
+        execute_tool(fail_after_load, ToolExecution(context, call["id"], values, deepcopy(initial)))
     with factory() as session:
         operation = session.scalar(
             select(AgentOperation).where(AgentOperation.run_id == context.run_id)
         )
         assert operation.result is None
     first_state, retry_state = deepcopy(initial), deepcopy(initial)
-    first = invoke_runtime_tool(tool.locked_handler, values, context, call["id"], state=first_state)
-    retry = invoke_runtime_tool(tool.locked_handler, values, context, call["id"], state=retry_state)
+    first = execute_tool(spec.handler, ToolExecution(context, call["id"], values, first_state))
+    retry = execute_tool(spec.handler, ToolExecution(context, call["id"], values, retry_state))
     assert first == retry and first["instructions"] == "RECOVERABLE_BODY"
     assert first_state["skill_activations"] == retry_state["skill_activations"]
     with factory() as session:
@@ -629,7 +632,7 @@ def test_parallel_loads_canonical_restore_and_forgetting_keep_scope_sources(harn
     )
     graph = build_agent(
         model=model,
-        tools=[get_spec("runtime__load_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__load_skill"))],
         middleware=[],
         checkpointer=saver,
         system_prompt="讨论",
@@ -835,7 +838,7 @@ def test_one_withdrawn_skill_in_same_canonical_turn_never_returns(harness_worksp
                 AIMessage(content="两项已加载"),
             ]
         ),
-        tools=[get_spec("runtime__load_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__load_skill"))],
         middleware=[],
         checkpointer=saver,
         system_prompt="讨论",
@@ -906,7 +909,7 @@ def test_one_withdrawn_skill_in_same_canonical_turn_never_returns(harness_worksp
     model = ScriptedModel(replies=replies)
     restored = build_agent(
         model=model,
-        tools=[get_spec("runtime__release_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__release_skill"))],
         middleware=[ContextMiddleware()],
         checkpointer=saver,
         system_prompt="讨论",

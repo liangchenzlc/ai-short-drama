@@ -1,6 +1,5 @@
-from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.agent.tools.memory.memory_catalog_description import DESCRIPTION
-from short_drama.agent.tools.runtime import create_runtime_tool
+from short_drama.agent.tools.runtime import runtime_spec
 from short_drama.schemas.assistant.operations.tool_inputs import MemoryCatalog
 from short_drama.service.assistant.memory.memory_store import (
     checked_scope,
@@ -17,19 +16,13 @@ def invoke_locked(
     return memory_catalog_locked(session, scope, offset=values.offset, limit=values.limit)
 
 
-TOOL = create_runtime_tool(
+SPEC = runtime_spec(
     "runtime__memory_catalog",
     DESCRIPTION,
     MemoryCatalog,
     invoke_locked,
-)
-SPEC = ToolSpec(
-    name=TOOL.name,
-    description=TOOL.description,
-    args_schema=TOOL.input_model,
-    handler=TOOL,
     effect="read",
     required_capability="memory_read",
-    source="runtime",
-    modes=frozenset(set()),
+    child_allowed=False,
+    hidden=True,
 )

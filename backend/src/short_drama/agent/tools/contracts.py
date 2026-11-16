@@ -89,7 +89,15 @@ class ToolSpec:
     modes: frozenset[str] = frozenset()
     presentation: Callable[..., Any] = project_display
     trace_kind: Literal["tool", "skill", "sandbox", "subtask", "wait"] = "tool"
-    trace_visibility: ToolTraceVisibility = ToolTraceVisibility.VISIBLE
+    fixed: bool = False
+    child_allowed: bool = True
+    hidden: bool = False
+    prepare: Callable[..., dict] | None = None
+    skill_state: bool = False
+
+    @property
+    def trace_visibility(self) -> ToolTraceVisibility:
+        return ToolTraceVisibility.HIDDEN if self.hidden else ToolTraceVisibility.VISIBLE
 
 
 CANVAS_TOOL = "workbench__apply_canvas_patch"

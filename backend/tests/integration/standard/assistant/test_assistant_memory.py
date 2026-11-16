@@ -1722,7 +1722,7 @@ def test_disabled_memory_remains_manually_manageable_and_keeps_summaries(memory_
         summary = enqueue_job_locked(session, conversation, run, "summary", sources)
         assert extraction.status == "succeeded" and summary.status == "pending"
         with pytest.raises(WorkflowError, match="长期记忆已关闭"):
-            get_spec("runtime__memory_catalog").handler.locked_handler(
+            get_spec("runtime__memory_catalog").handler(
                 session,
                 conversation,
                 session.get(AgentTask, accepted.task.id),

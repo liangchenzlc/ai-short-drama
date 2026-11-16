@@ -22,7 +22,6 @@ from short_drama.agent.runtime.trace_content import (
     utf8_preview,
 )
 from short_drama.agent.tools.presentation import tool_trace_kind
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 from short_drama.core.exceptions import StorageUnavailable
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
@@ -136,6 +135,13 @@ def save_block_locked(session, conversation, run, block, *, bindings=()):
 
 
 def operation_block_locked(session, conversation, run, operation, *, spec=None, state=None):
+    from short_drama.agent.tools.registry import get_spec
+
+    if spec is None:
+        try:
+            spec = get_spec(operation.tool_name)
+        except KeyError:
+            pass
     result = operation.result or {}
     if "_display" not in result:
         display, bindings = spec.presentation(
@@ -189,11 +195,7 @@ def operation_block_locked(session, conversation, run, operation, *, spec=None, 
             "tool_name": operation.tool_name,
             "kind": kind,
             "source": spec.source if spec is not None else prior.payload["source"],
-            "trace_visibility": (
-                spec.trace_visibility
-                if spec is not None
-                else tool_trace_visibility(operation.tool_name)
-            ),
+            "trace_visibility": (spec.trace_visibility if spec is not None else "visible"),
             "status": operation.status,
             "started_at": operation.created_at,
             "updated_at": now,

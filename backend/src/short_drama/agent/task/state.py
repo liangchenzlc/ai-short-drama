@@ -8,46 +8,22 @@ from sqlalchemy import select
 from short_drama.agent.context.subjects import subject_catalog, subject_memory_keys
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.events import append_event, budget_limits, initial_usage
-from short_drama.agent.runtime.trace_content import display_refs, display_safe
+from short_drama.agent.task.operation import read_operation as project_operation
 from short_drama.agent.task.queries import task_for_run as task_for_run
 from short_drama.agent.tools.contracts import TOOL_VERSION
-from short_drama.agent.tools.presentation import label as tool_label
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.conversations.models import AgentEvent
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.domain.assistant.undo.undo import AgentBatchUndo
-from short_drama.schemas.assistant.tasks.task import OperationRead, TaskRead
+from short_drama.schemas.assistant.tasks.task import TaskRead
 from short_drama.service.base import utcnow
 from short_drama.utils.snowflake import next_id
 
 
-def read_operation(row, *, undo_receipts=(), event_seq=None, result_seq=None, turn_id=None):
-    return OperationRead(
-        **(row.result or {}).get("_display", {}),
-        id=row.id,
-        task_id=row.task_id,
-        run_id=row.run_id,
-        call_id=row.tool_call_id,
-        turn_id=turn_id,
-        tool_name=row.tool_name,
-        item_seq=row.item_seq,
-        event_seq=event_seq,
-        result_seq=result_seq,
-        trace_visibility=tool_trace_visibility(row.tool_name),
-        label=tool_label(row.tool_name),
-        tool_version=row.tool_version,
-        plan_revision=row.plan_revision,
-        state_version=row.row_version,
-        phase=row.phase,
-        outcome=row.status,
-        result_refs=display_refs(row.result_refs),
-        skill_activations=(row.result or {}).get("skill_activations", []),
-        undo_receipts=list(undo_receipts),
-        error=display_safe(row.error),
-        created_at=row.created_at,
-        finished_at=row.finished_at,
-    )
+def read_operation(row, **metadata):
+    from short_drama.agent.tools.registry import get_spec
+
+    return project_operation(row, tool_lookup=get_spec, **metadata)
 
 
 def read_operations(session, rows):

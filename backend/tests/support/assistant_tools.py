@@ -4,7 +4,6 @@ import asyncio
 from copy import deepcopy
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
 from short_drama.agent.context.business_scope import assistant_invocation_locked
@@ -103,8 +102,8 @@ def invoke_tool_locked(
     spec = get_spec(operation.tool_name)
     task_tool_scope(session, conversation, task, operation)
     values = spec.args_schema.model_validate(operation.arguments)
-    if isinstance(spec.handler, BaseTool):
-        return spec.handler.locked_handler(
+    if spec.source == "runtime":
+        return spec.handler(
             session,
             conversation,
             task,

@@ -850,7 +850,7 @@ def test_stop_cancels_running_child_and_all_persisted_child_questions(task_works
 
     from short_drama.agent.runtime import executor
     from short_drama.agent.session.purge import purge_one
-    from short_drama.agent.tools.media_generation.get_generation_policy import TOOL
+    from short_drama.agent.tools.langchain import create_langchain_tool
     from short_drama.core.exceptions import BusinessError
     from short_drama.service.assistant.execution.graph import AgentGraphService
     from tests.integration.standard.assistant.test_agent_questions import QUESTION, answer
@@ -891,7 +891,15 @@ def test_stop_cancels_running_child_and_all_persisted_child_questions(task_works
             else calls(("question", "runtime__ask_user", QUESTION))
         )
 
-    monkeypatch.setattr(TOOL, "coroutine", blocked)
+    original_tool = create_langchain_tool
+
+    def create_tool(spec, **kwargs):
+        tool = original_tool(spec, **kwargs)
+        if spec.name == "runtime__get_generation_policy":
+            tool.coroutine = blocked
+        return tool
+
+    monkeypatch.setattr(executor, "create_langchain_tool", create_tool)
     monkeypatch.setattr(executor, "run_with_lease", quick_heartbeat)
     monkeypatch.setattr(AgentGraphService, "put_writes", record)
     transport = SubtaskTransport(["runner", "ask-one", "ask-two"], child_reply=child)

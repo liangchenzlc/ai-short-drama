@@ -6,24 +6,54 @@ import pytest
 from short_drama.agent.runtime.events import text_parts_for_turn
 from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.agent.tools.presentation import label, project_display
-from short_drama.agent.tools.trace_visibility import ToolTraceVisibility, tool_trace_visibility
+from short_drama.agent.tools.registry import get_spec
+from short_drama.schemas.assistant.operations.trace import ToolTraceVisibility
 
 
 def test_internal_tools_are_hidden_and_unknown_tools_default_to_visible():
-    assert tool_trace_visibility("runtime__search_skills") is ToolTraceVisibility.HIDDEN
-    assert tool_trace_visibility("runtime__read_memory") is ToolTraceVisibility.HIDDEN
-    assert tool_trace_visibility("runtime__load_skill") is ToolTraceVisibility.VISIBLE
-    assert tool_trace_visibility("runtime__read_skill_resource") is ToolTraceVisibility.VISIBLE
+    assert get_spec("runtime__search_skills").trace_visibility is ToolTraceVisibility.HIDDEN
+    assert get_spec("runtime__read_memory").trace_visibility is ToolTraceVisibility.HIDDEN
+    assert get_spec("runtime__load_skill").trace_visibility is ToolTraceVisibility.VISIBLE
+    assert get_spec("runtime__read_skill_resource").trace_visibility is ToolTraceVisibility.VISIBLE
     assert (
-        tool_trace_visibility("workbench__submit_generation_batch") is ToolTraceVisibility.VISIBLE
+        get_spec("workbench__submit_generation_batch").trace_visibility
+        is ToolTraceVisibility.VISIBLE
     )
-    assert tool_trace_visibility("not_a_real_tool") is ToolTraceVisibility.VISIBLE
     assert label("runtime__read_skill_resource") == "读取创作方法"
 
 
 def test_tool_spec_defaults_to_visible_trace():
     spec = ToolSpec("test", "test", {}, lambda: None)
     assert spec.trace_visibility is ToolTraceVisibility.VISIBLE
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_read_operation_uses_registered_visibility_for_new_tool_names(monkeypatch, hidden):
+    from short_drama.agent.task.state import read_operation
+    from short_drama.agent.tools import registry
+    from short_drama.core.time import utcnow
+
+    spec = ToolSpec("future_probe", "probe", {}, lambda: None, hidden=hidden)
+    monkeypatch.setattr(registry, "get_spec", lambda _: spec)
+    row = SimpleNamespace(
+        id=1,
+        task_id=2,
+        run_id=3,
+        tool_call_id=4,
+        tool_name="future_probe",
+        item_seq=1,
+        tool_version=5,
+        plan_revision=1,
+        row_version=1,
+        phase="tool_running",
+        status="succeeded",
+        result_refs=[],
+        result={},
+        error=None,
+        created_at=utcnow(),
+        finished_at=None,
+    )
+    assert read_operation(row).trace_visibility == ("hidden" if hidden else "visible")
 
 
 def test_catalog_trace_kinds_cover_every_registered_tool():
