@@ -371,6 +371,107 @@ def configured():
     }
 
 
+@pytest.mark.parametrize(
+    "last_finish,terminal",
+    [
+        ("tool_calls", True),
+        (None, True),
+        ("", True),
+        ("length", True),
+        ("content_filter", True),
+        ("tool_callstool_calls", True),
+        ("tool_calls", False),
+    ],
+)
+def test_tool_stream_preserves_last_actual_finish_reason(last_finish, terminal):
+    from short_drama.agent.gateway.langchain import build_chat_model
+
+    # Captured wire shape: the complete call and the usage frame both carry a finish reason.
+    events = [
+        {
+            "id": "captured-tool-stream",
+            "created": 1,
+            "object": "chat.completion.chunk",
+            "model": "controlled",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "delta": {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "index": 0,
+                                "type": "function",
+                                "function": {
+                                    "name": "verify_agent_echo",
+                                    "arguments": '{"value": "agent-capability-v1"}',
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+        },
+        {
+            "id": "captured-tool-stream",
+            "created": 1,
+            "object": "chat.completion.chunk",
+            "model": "controlled",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": last_finish,
+                    "delta": {"role": "assistant", "content": ""},
+                }
+            ],
+            "usage": {"prompt_tokens": 135, "completion_tokens": 15, "total_tokens": 150},
+        },
+    ]
+    content = b"".join(f"data: {json.dumps(event)}\n\n".encode() for event in events)
+    if terminal:
+        content += b"data: [DONE]\n\n"
+
+    class CapturedTransport(LocalTransport):
+        def request(self, method, url, *, body, on_send, on_headers, on_chunk, **kwargs):
+            on_send()
+            self.requests.append(body)
+            headers = {"Content-Type": "text/event-stream;charset=UTF-8"}
+            on_headers(200, headers)
+            on_chunk(content)
+            return 200, headers, content
+
+    callbacks, records = deadline_receipts(300)
+    transport = CapturedTransport()
+    model = build_chat_model(configured(), "", callbacks=callbacks, transport=transport)
+    if not terminal or last_finish in {"content_filter", "tool_callstool_calls"}:
+        with pytest.raises(AgentGatewayError) as caught:
+            asyncio.run(model.ainvoke([HumanMessage(content="验证工具调用")]))
+        assert caught.value.code == "incomplete_agent_response"
+        assert caught.value.accepted_unknown
+    else:
+        result = asyncio.run(model.ainvoke([HumanMessage(content="验证工具调用")]))
+        assert result.response_metadata["finish_reason"] == (last_finish or "tool_calls")
+        if last_finish == "length":
+            assert result.tool_calls == []
+            assert result.response_metadata["output_recovery"]["kind"] == "tool_arguments"
+        else:
+            assert result.tool_calls == [
+                {
+                    "name": "verify_agent_echo",
+                    "args": {"value": "agent-capability-v1"},
+                    "id": "call-1",
+                    "type": "tool_call",
+                }
+            ]
+        assert records["errors"] == []
+    assert len(transport.requests) == 1
+    assert records["usage"][0]["output_tokens"] == 15
+    assert records["usage"][0]["usage_reported"] is True
+    assert records["usage"][0]["output_tokens_reported"] is True
+
+
 class DeadlineTransport(LocalTransport):
     def __init__(self, failure=None):
         super().__init__()

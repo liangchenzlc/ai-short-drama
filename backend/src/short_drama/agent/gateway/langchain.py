@@ -371,6 +371,7 @@ class ProtectedChatModel(BaseChatModel):
                 runnable = model.bind_tools(tools, **kwargs) if tools else model.bind(**kwargs)
                 if callbacks.stream:
                     aggregate = None
+                    finish_reason = None
                     async for chunk in runnable.astream(messages, stop=stop):
                         if (
                             native_http
@@ -381,6 +382,8 @@ class ProtectedChatModel(BaseChatModel):
                                 asyncio.get_running_loop().time() + callbacks.timeout_seconds
                             )
                         aggregate = chunk if aggregate is None else aggregate + chunk
+                        if chunk.response_metadata.get("finish_reason"):
+                            finish_reason = chunk.response_metadata["finish_reason"]
                         if not replay:
                             for reasoning in reasoning_texts(chunk):
                                 await visible_content("reasoning", reasoning)
@@ -389,6 +392,9 @@ class ProtectedChatModel(BaseChatModel):
                     if aggregate is None:
                         raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
                     result = message_chunk_to_message(aggregate)
+                    if finish_reason:
+                        # Chunk addition concatenates metadata strings, including finish reasons.
+                        result.response_metadata["finish_reason"] = finish_reason
                     if not replay:
                         await visible_content("text", "", final=True)
                         await visible_content("reasoning", "", final=True)
