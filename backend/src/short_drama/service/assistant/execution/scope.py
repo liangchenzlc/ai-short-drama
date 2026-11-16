@@ -11,6 +11,7 @@ from short_drama.agent.context.delegation import parse_inputs
 from short_drama.agent.resources.catalog import authorized_reference_locked
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import source_projection
+from short_drama.agent.tools.delegation.task import TaskToolSchema
 from short_drama.core.exceptions import Conflict, NotFound
 from short_drama.dao.assistant.execution.run import AgentRunDAO
 from short_drama.dao.assistant.execution.scope import AgentExecutionScopeDAO
@@ -139,7 +140,6 @@ class AgentExecutionScopeService:
             return scope.id
 
     def _freeze_inputs(self, session, operation, call):
-        from deepagents.middleware.subagents import TaskToolSchema
         from pydantic import ValidationError
 
         from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
