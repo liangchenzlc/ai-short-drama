@@ -37,18 +37,13 @@ def preceding_execution(session, run):
 
 
 def checked_budget(run):
-    authorization = (run.checkpoint or {}).get("authorization") or {}
     assistant = (run.checkpoint or {}).get("purpose") == "assistant_chat"
     mode = (
         "harness"
         if (run.checkpoint or {}).get("engine") == ENGINE_VERSION
-        else (
-            "assistant"
-            if assistant
-            else "workflow"
-            if authorization.get("approved_plan")
-            else "discuss"
-        )
+        else "assistant"
+        if assistant
+        else "discuss"
     )
     maximum = budget_limits(mode)
     budget = run.budget or {}

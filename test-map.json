@@ -1391,7 +1391,6 @@
         "backend/src/short_drama/agent/context/budget.py",
         "backend/src/short_drama/agent/context/capabilities.py",
         "backend/src/short_drama/agent/context/media.py",
-        "backend/src/short_drama/agent/context/prompt.py",
         "backend/src/short_drama/agent/context/subjects.py",
         "backend/src/short_drama/agent/context/working_set.py",
         "backend/src/short_drama/agent/coordinator/__init__.py",
@@ -1417,7 +1416,6 @@
         "backend/src/short_drama/agent/native/__init__.py",
         "backend/src/short_drama/agent/native/adoption.py",
         "backend/src/short_drama/agent/native/sources.py",
-        "backend/src/short_drama/agent/native/tasks.py",
         "backend/src/short_drama/agent/resources/__init__.py",
         "backend/src/short_drama/agent/resources/catalog.py",
         "backend/src/short_drama/agent/resources/contracts.py",
@@ -1449,7 +1447,6 @@
         "backend/src/short_drama/agent/tools/__init__.py",
         "backend/src/short_drama/agent/tools/contracts.py",
         "backend/src/short_drama/agent/tools/dialogue.py",
-        "backend/src/short_drama/agent/tools/memory_ops.py",
         "backend/src/short_drama/agent/tools/presentation.py",
         "backend/src/short_drama/agent/tools/registry.py",
         "backend/src/short_drama/agent/tools/results.py",
@@ -2702,7 +2699,6 @@
         "backend/src/short_drama/agent/context/budget.py",
         "backend/src/short_drama/agent/context/capabilities.py",
         "backend/src/short_drama/agent/context/media.py",
-        "backend/src/short_drama/agent/context/prompt.py",
         "backend/src/short_drama/agent/context/subjects.py",
         "backend/src/short_drama/agent/context/working_set.py",
         "backend/src/short_drama/agent/coordinator/__init__.py",
@@ -2728,7 +2724,6 @@
         "backend/src/short_drama/agent/native/__init__.py",
         "backend/src/short_drama/agent/native/adoption.py",
         "backend/src/short_drama/agent/native/sources.py",
-        "backend/src/short_drama/agent/native/tasks.py",
         "backend/src/short_drama/agent/resources/__init__.py",
         "backend/src/short_drama/agent/resources/catalog.py",
         "backend/src/short_drama/agent/resources/contracts.py",
@@ -2760,7 +2755,6 @@
         "backend/src/short_drama/agent/tools/__init__.py",
         "backend/src/short_drama/agent/tools/contracts.py",
         "backend/src/short_drama/agent/tools/dialogue.py",
-        "backend/src/short_drama/agent/tools/memory_ops.py",
         "backend/src/short_drama/agent/tools/presentation.py",
         "backend/src/short_drama/agent/tools/registry.py",
         "backend/src/short_drama/agent/tools/results.py",
@@ -11604,20 +11598,6 @@
       ]
     },
     {
-      "path": "backend/tests/unit/standard/agent/test_agent_prompt_prefix.py",
-      "features": [
-        "standard.agent"
-      ],
-      "runner": "pytest",
-      "level": "fast",
-      "requires": [],
-      "support": [
-        "backend/tests/__init__.py",
-        "backend/tests/conftest.py"
-      ],
-      "previous_path": "backend/tests/unit/standard/agent/test_agent_prompt_prefix.py"
-    },
-    {
       "path": "backend/tests/unit/standard/agent/test_agent_readiness.py",
       "features": [
         "standard.agent"
@@ -15186,6 +15166,42 @@
         "backend/tests/unit/standard/assets/test_manual_images.py",
         "backend/tests/unit/standard/assembly/test_project_assembly.py"
       ]
+    },
+    {
+      "path": "backend/tests/unit/standard/assistant/test_generation_access.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assistant/test_creation_history_scope.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_runtime_cleanup_migration.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/generation_fixtures.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/assistant/test_creation_history_scope.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/integration/identity.py"
+      ]
     }
   ],
   "auxiliary": [
@@ -17978,6 +17994,13 @@
         "standard.writing"
       ],
       "reason": "冻结文件整体构造已退役ProjectScript transport/版本/恢复格式，保留原字节为历史契约。逐项有效队列、409、未知回执、恢复、迟到响应和持久化属性映射到未改resource-editing-session/retained-session/writing-navigation测试及真实ego断连/409/快速切集/刷新重登/备份下载证据；旧导入标记与active_writing_tasks模型退役，未声称已实测供应商执行。通用runner不再执行该旧transport文件。"
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_agent_prompt_prefix.py",
+      "reason": "Legacy prompt cache has no production caller; module and its isolated tests removed.",
+      "features": [
+        "standard.agent"
+      ]
     }
   ],
   "removed_auxiliary": [
@@ -19525,6 +19548,38 @@
         "standard.writing"
       ],
       "reason": "Task18以Workspace设置/故事、稳定Episode及Subject资源会话替代WritingDemo/ProjectScript运行链；该旧源码在最后实际消费者切换后退役，不保留兼容入口。"
+    },
+    {
+      "path": "backend/src/short_drama/agent/context/prompt.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "Runtime cleanup removes retired modules after their final production consumers are removed or relocated."
+    },
+    {
+      "path": "backend/src/short_drama/agent/tools/memory_ops.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "Runtime cleanup removes retired modules after their final production consumers are removed or relocated."
+    },
+    {
+      "path": "backend/src/short_drama/agent/context/image_catalog.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "Runtime cleanup removes retired modules after their final production consumers are removed or relocated."
+    },
+    {
+      "path": "backend/src/short_drama/agent/native/tasks.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "reason": "Runtime cleanup removes retired modules after their final production consumers are removed or relocated."
     }
   ]
 }

@@ -756,54 +756,6 @@ def test_phase_summary_replays_legacy_citations_but_sends_only_indexed_prior_tex
     ]
 
 
-@pytest.mark.parametrize(
-    "text,action,body,target",
-    [
-        ("请帮我记住：对白简短", "remember", "对白简短", None),
-        ("记住：对白简短\n转折明确", "remember", "对白简短\n转折明确", None),
-        ("记住账号是角色遗失的线索", "remember", "账号是角色遗失的线索", None),
-        ("记住账号偏好：对白简短", "remember", "对白简短", None),
-        ("修改记忆“对白节奏”为：长短按场景", "update", "长短按场景", "对白节奏"),
-        ("忘掉账号记忆“对白节奏”", "forget", None, "对白节奏"),
-    ],
-)
-def test_direct_memory_commands_keep_original_body_for_account_memory(text, action, body, target):
-    from short_drama.agent.tools.memory_ops import parse_memory_directive
-
-    value = parse_memory_directive(text)
-    assert value is not None
-    assert (value.action, value.content, value.target) == (
-        action,
-        body,
-        target,
-    )
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "不要记住这条",
-        "记住是什么意思？",
-        "请翻译：记住对白简短",
-        "他说：记住对白简短",
-        "“记住：对白简短”",
-        "```\n记住：对白简短\n```",
-        "> 记住：对白简短",
-        "举例\n记住：对白简短",
-        "忘掉所有记忆",
-        "重新记住",
-        "修改记忆为：无对象",
-        "记住：甲\n忘掉记忆乙",
-        "在当前作品记忆里记住：林晚来自南城",
-        "重新记住本会话记忆“对白节奏”",
-    ],
-)
-def test_memory_commands_cannot_be_authorized_by_quoted_negated_or_ambiguous_data(text):
-    from short_drama.agent.tools.memory_ops import parse_memory_directive
-
-    assert parse_memory_directive(text) is None
-
-
 def test_standard_dialogue_uses_typed_temporary_characters_and_native_document_rules():
     from short_drama.schemas.assistant.operations.standard import StandardPatch
 

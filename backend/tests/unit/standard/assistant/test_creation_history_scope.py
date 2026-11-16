@@ -3,13 +3,11 @@
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import select
 
 from short_drama.agent.tools.registry import TOOL_SPECS, available_specs
-from short_drama.core.config import Settings
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import AgentArtifact, AIGenerationRecord, Asset, AsyncTask, Project
+from short_drama.domain import AgentArtifact, Asset, Project
 from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall, AgentTurn
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
@@ -401,85 +399,3 @@ def test_retired_standard_receipt_is_readable_but_cannot_be_undone(session):
     with session.begin():
         assert session.get(Asset, asset.id).deleted_at is None
         assert session.get(AgentOperation, history.operation.id).changes[0]["after"] == after
-
-
-def late_native_history(session, project):
-    history = assistant_history(session, project, workspace_id=project.active_workspace_id)
-    now = utcnow()
-    with session.begin():
-        task = AsyncTask(
-            id=21,
-            project_id=project.id,
-            initiated_by=1,
-            service_type="text",
-            status="succeeded",
-            idempotency_key="old-native",
-            request_hash="d" * 64,
-            created_at=now,
-            updated_at=now,
-            finished_at=now,
-        )
-        session.add(task)
-        session.flush()
-        run = session.get(AgentRun, history.run.id)
-        source = {
-            "project_id": str(project.id),
-            "content_version": 1,
-            "storyboard_version": 1,
-            "project_row_version": 1,
-        }
-        run.checkpoint = {
-            "authorization": {
-                "steps": [
-                    {
-                        "id": "original-step",
-                        "source": source,
-                        "target_kind": "project",
-                        "target_id": str(project.id),
-                    }
-                ]
-            }
-        }
-        record = AIGenerationRecord(
-            id=22,
-            task_id=task.id,
-            call_no=1,
-            config_id=run.model_config_id,
-            config_snapshot={"name": "Original model"},
-            request_data={"source": source},
-            status="succeeded",
-            text_content="真实供应商成功原文",
-            created_at=now,
-            updated_at=now,
-            finished_at=now,
-        )
-        session.add(record)
-        session.flush()
-        call = session.get(AgentToolCall, history.call.id)
-        call.generation_task_id = task.id
-        call.status = "waiting_generation"
-        call.result = {"settled": False, "kind": "storyboard", "step_id": "original-step"}
-    return history
-
-
-@pytest.mark.parametrize("archive", [True, False])
-def test_late_native_success_stays_raw_and_does_not_create_candidates(session, archive):
-    from short_drama.agent.native.tasks import collect_native_results
-
-    project = new_workbench(session)
-    history = late_native_history(session, project)
-    current = switch_workspace(session, project, archive=archive)
-    factory = sessionmaker(session.get_bind(), expire_on_commit=False)
-    assert collect_native_results(factory, Settings(_env_file=None)) == 1
-    assert collect_native_results(factory, Settings(_env_file=None)) == 0
-    session.expire_all()
-    with session.begin():
-        assert session.get(AsyncTask, 21).status == "succeeded"
-        assert session.get(AIGenerationRecord, 22).text_content == "真实供应商成功原文"
-        call = session.get(AgentToolCall, history.call.id)
-        assert call.status == "succeeded" and call.result["status"] == "succeeded"
-        assert call.result["settled"] and call.result["artifact_ids"] == []
-        assert session.get(Project, project.id).active_workspace_id == current.workspace.id
-        assert session.get(AgentMessage, history.message.id).content == "保留这条消息"
-    with factory() as raw_history:
-        assert raw_history.scalar(select(func.count()).select_from(AgentArtifact)) == 1

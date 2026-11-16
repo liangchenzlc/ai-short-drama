@@ -226,7 +226,6 @@ def new_attempt_locked(
             "purpose": "global_assistant",
             "engine": ENGINE_VERSION,
             "task_input_revision": task.applied_input_revision,
-            "task_plan_revision": task.plan_revision,
         },
         budget=budget_limits("harness"),
         usage=initial_usage(),
@@ -340,7 +339,6 @@ def apply_inputs_locked(session, conversation, task, run, *, through_revision=No
     task.updated_at = utcnow()
     checkpoint = deepcopy(run.checkpoint)
     checkpoint["task_input_revision"] = task.applied_input_revision
-    checkpoint["task_plan_revision"] = task.plan_revision
     run.checkpoint = checkpoint
     task_event(
         session,

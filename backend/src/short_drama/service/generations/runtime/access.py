@@ -83,21 +83,7 @@ def lock_resource_project(session, model, identifier, *, project_id):
                     intent,
                 )
                 return
-            # Private linkage is never copied into project-shared generation records.
-            from short_drama.agent.core.access import lock_run
-            from short_drama.domain.assistant.execution.models import AgentToolCall
-
-            run_id = session.scalar(
-                select(AgentToolCall.run_id).where(AgentToolCall.generation_task_id == identifier)
-            )
-            rows = lock_run(session, run_id) if run_id is not None else None
-            if rows is not None:
-                session.scalar(
-                    select(AgentToolCall)
-                    .where(AgentToolCall.generation_task_id == identifier)
-                    .with_for_update()
-                )
-            session.info.setdefault("agent_task_parents", {})[identifier] = rows
+            session.info.setdefault("assistant_media_parents", {})[identifier] = (None, None, None)
 
 
 def may_submit(
@@ -196,22 +182,7 @@ def may_submit(
                     "message": "本任务生成参考图的来源已失效，原请求尚未外发",
                 }
                 return False
-    parents = session.info.get("agent_task_parents", {})
     task_id = getattr(task, "id", None)
-    if task_id is not None and task_id in parents:
-        from short_drama.agent.core.access import may_decide
-        from short_drama.agent.core.events import TERMINAL
-
-        rows = parents[task_id]
-        if rows is None or agent_enabled is False:
-            return False
-        project, conversation, run = rows
-        if (
-            run.status in TERMINAL
-            or run.cancel_requested
-            or not may_decide(session, project, conversation, run)
-        ):
-            return False
     if task.initiated_by is None:
         # Unowned tasks never cross the paid submission boundary.
         return False

@@ -4,7 +4,6 @@ from copy import deepcopy
 
 from short_drama.agent.context.delegation import delegated_inputs_locked
 from short_drama.agent.context.delegation_results import visible_business_outputs_locked
-from short_drama.agent.context.image_catalog import _updated_catalog
 from short_drama.agent.context.subjects import eligible_snapshot, snapshot_subjects
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.core.exceptions import WorkflowError
@@ -234,3 +233,27 @@ def _merge_image_catalog(current, added):
         group["items"] = list(slots.values())
         if int(candidate["primary_version"]) > int(group["primary_version"]):
             group.update({key: value for key, value in candidate.items() if key != "items"})
+
+
+def _updated_catalog(subject, prior):
+    catalog = deepcopy(subject["image_catalog"])
+    for operation in prior:
+        if (operation.result or {}).get("project_id") != subject["project_id"]:
+            continue
+        for change in operation.changes:
+            if (change["kind"], change["id"]) == (catalog["target_kind"], catalog["target_id"]):
+                catalog["target_version"] = str(
+                    max(int(catalog["target_version"]), int(change["after"]["row_version"]))
+                )
+            if change["kind"] == "image_group":
+                for group in catalog["groups"]:
+                    if group["id"] == change["id"] and int(
+                        change["after"]["primary_version"]
+                    ) >= int(group["primary_version"]):
+                        group.update(
+                            {
+                                key: change["after"][key]
+                                for key in ("is_current", "primary_version", "primary_index")
+                            }
+                        )
+    return catalog

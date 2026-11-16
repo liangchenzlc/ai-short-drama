@@ -210,9 +210,6 @@ def failure_message(code, *, accepted_unknown=False):
             "模型返回了文字说明，但尚未执行当前创作任务，也没有生成候选。"
             "可以换模型或调整要求后继续。"
         ),
-        "agent_plan_not_completed": (
-            "本次计划尚未执行完，已生成的候选仍然保留。请核对任务与候选后继续。"
-        ),
         "agent_model_superseded": (
             "当前任务使用的模型配置在本任务开始后被修改，任务的模型快照已失效。"
             "请新建任务后重新发送，已有输入和候选仍然保留。"

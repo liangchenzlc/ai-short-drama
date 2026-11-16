@@ -101,11 +101,3 @@ MEDIA_STATUS_TOOL = "workbench__get_generation_status"
 STANDARD_TOOL = "workbench__apply_standard_patch"
 STANDARD_READ_TOOL = "runtime__read_task_results"
 MEMORY_READ_LIMIT = 20000
-MEMORY_WRITE_TOOLS = frozenset(
-    {
-        "runtime__remember_memory",
-        "runtime__update_memory",
-        "runtime__forget_memory",
-        "runtime__restore_memory",
-    }
-)

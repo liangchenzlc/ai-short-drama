@@ -3,21 +3,16 @@
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
 
-from short_drama.agent.native.tasks import collect_native_results
-from short_drama.core.config import Settings
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import AgentArtifact, AIGenerationRecord, AsyncTask, Project
+from short_drama.domain import AgentArtifact
 from short_drama.domain.assistant.conversations.models import AgentMessage
-from short_drama.domain.assistant.execution.models import AgentToolCall
 from short_drama.service.assistant.memory.memory import AgentMemoryService
 from short_drama.service.assistant.operations.artifact import AgentArtifactService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
 from tests.unit.standard.assistant.test_creation_history_scope import (
     assistant_history,
-    late_native_history,
     switch_workspace,
 )
 
@@ -107,28 +102,3 @@ def test_mysql_canvas_artifact_keeps_nullable_workspace_ownership(db_session):
     artifact = AgentArtifactService(db_session).get(project.id, history.artifact.id)
     assert artifact["workspace_id"] is None and artifact["episode_id"] is None
     assert artifact["content"] == "原始候选正文"
-
-
-@pytest.mark.parametrize("change", ["archive", "discard", "delete"])
-def test_mysql_late_native_success_only_settles_original_raw_history(db_session, change):
-    project = new_workbench(db_session)
-    history = late_native_history(db_session, project)
-    if change == "delete":
-        ProjectService(db_session).delete_project(project.id, project.row_version)
-        current_workspace = project.active_workspace_id
-    else:
-        current_workspace = switch_workspace(
-            db_session, project, archive=change == "archive"
-        ).workspace.id
-    factory = sessionmaker(db_session.get_bind(), expire_on_commit=False)
-    assert collect_native_results(factory, Settings(_env_file=None)) == 1
-    assert collect_native_results(factory, Settings(_env_file=None)) == 0
-    with factory() as history_session:
-        assert history_session.get(AsyncTask, 21).status == "succeeded"
-        assert history_session.get(AIGenerationRecord, 22).text_content == "真实供应商成功原文"
-        call = history_session.get(AgentToolCall, history.call.id)
-        assert call.status == "succeeded" and call.result["status"] == "succeeded"
-        assert call.result["settled"] and call.result["artifact_ids"] == []
-        assert history_session.get(Project, project.id).active_workspace_id == current_workspace
-        assert history_session.get(AgentMessage, history.message.id).content == "保留这条消息"
-        assert history_session.scalar(select(func.count()).select_from(AgentArtifact)) == 1
