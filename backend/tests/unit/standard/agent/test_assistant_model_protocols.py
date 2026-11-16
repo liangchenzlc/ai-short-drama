@@ -609,6 +609,35 @@ def test_context_projection_counts_the_reasoning_sent_by_the_actual_sdk(
                 ToolMessage(content=f"结果{index}", tool_call_id=call_id),
             ]
         )
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+
+    from short_drama.agent.runtime.middleware import ContextMiddleware
+
+    goal = HumanMessage(
+        content="Full canonical goal and correction",
+        id="task-sources:1:2",
+        additional_kwargs={"task_context_pinned": True},
+    )
+    plan = HumanMessage(
+        content='{"task_plan":{"revision":"2","steps":[]}}',
+        id="task-plan:1",
+        additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+    )
+    messages.extend([goal, plan])
+    checkpoint = list(messages)
+
+    async def capture(actual):
+        assert actual.messages[:-2] == checkpoint[:-2]
+        assert actual.messages[-2:] == [plan, goal]
+        return ModelResponse(result=actual.messages)
+
+    ordered = asyncio.run(
+        ContextMiddleware().awrap_model_call(
+            ModelRequest(model=SimpleNamespace(), messages=messages),
+            capture,
+        )
+    )
+    messages = ordered.result
     original = messages_to_dict(messages)
     config = {**configured(base, protocol), "provider": provider_name}
     resources = GraphResources(SimpleNamespace(settings=SETTINGS), config, None)
@@ -623,6 +652,20 @@ def test_context_projection_counts_the_reasoning_sent_by_the_actual_sdk(
     if provider_name == "deepseek" and protocol == "chat":
         actual = [item for item in wire["messages"] if item["role"] == "assistant"]
         counted = [item for item in projected if item["role"] == "assistant"]
+        assert [item["role"] for item in wire["messages"]] == [
+            "user",
+            *[role for _ in range(4) for role in ("assistant", "tool")],
+            "user",
+            "user",
+        ]
+        assert [item["tool_calls"][0]["id"] for item in actual] == [
+            f"history-{index}" for index in range(4)
+        ]
+        assert [item["tool_call_id"] for item in wire["messages"] if item["role"] == "tool"] == [
+            f"history-{index}" for index in range(4)
+        ]
+        assert wire["messages"][-2]["content"] == plan.content
+        assert wire["messages"][-1]["content"] == goal.content
         assert [item.get("reasoning_content") for item in actual] == [
             "第一项推理",
             "",

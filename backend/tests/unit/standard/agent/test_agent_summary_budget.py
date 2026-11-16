@@ -284,7 +284,12 @@ async def exercise(
     )
     if scenario == "fixed":
         goal.content += "固定内容" * 15000
-    messages = [*pinned, *history, goal]
+    plan = HumanMessage(
+        content='{"task_plan":{"revision":"2","steps":[]}}',
+        id="task-plan:42",
+        additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+    )
+    messages = [*pinned, *history, goal, plan]
     admissions, retained = [], []
     transport = transport or RuntimeTransport([{"text": summary_text}] * 100)
 
@@ -336,6 +341,8 @@ async def exercise(
 
     async def handler(actual):
         retained.extend(actual.messages)
+        if scenario != "small":
+            assert actual.messages[-1] is goal
         return await main.bind_tools(actual.tools).ainvoke(
             [actual.system_message, *actual.messages]
         )

@@ -232,7 +232,7 @@ def scope_context(context, state, namespace):
         _restore_working_notes(build)
         if task.plan["steps"]:
             update["messages"].append(
-                AIMessage(
+                HumanMessage(
                     content=json.dumps(
                         {
                             "task_plan": {

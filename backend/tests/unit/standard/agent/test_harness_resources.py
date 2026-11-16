@@ -147,7 +147,7 @@ def test_graph_media_projection_counts_only_the_current_frozen_group_without_io(
     messages.extend(
         [
             AIMessage(content="工作笔记", additional_kwargs={"task_context_kind": "working_notes"}),
-            AIMessage(
+            HumanMessage(
                 content='{"task_plan":{"revision":"2","steps":[{"title":"核对图片","status":"in_progress"}]}}',
                 id="task-plan:1",
                 additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
@@ -219,7 +219,7 @@ def test_plan_and_latest_image_survive_real_compaction_without_reviving_older_im
     )
     resolver = ResourceResolver(ObjectStore())
     messages = [HumanMessage(content="原始请求", id="goal")]
-    plan = AIMessage(
+    plan = HumanMessage(
         content='{"task_plan":{"revision":"2","steps":[{"title":"比较图片","status":"in_progress"}]}}',
         id="task-plan:1",
         additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
@@ -267,16 +267,16 @@ def test_plan_and_latest_image_survive_real_compaction_without_reviving_older_im
                 ),
             ]
         )
-    # ContextMiddleware moves the same fixed plan to the end of each model request.
+    # Same-ID checkpoint updates leave a newly inserted plan after the canonical goal.
     messages.remove(plan)
     messages.extend(
         [
-            plan,
             HumanMessage(
                 content="当前目标",
-                id="current",
+                id="task-sources:1:2",
                 additional_kwargs={"task_context_pinned": True},
             ),
+            plan,
         ]
     )
     model = SimpleNamespace(
@@ -293,6 +293,7 @@ def test_plan_and_latest_image_survive_real_compaction_without_reviving_older_im
 
     async def handler(actual):
         retained.extend(actual.messages)
+        assert actual.messages[-1].id == "task-sources:1:2"
         projection = resources.project_input(actual.messages)
         text = json.dumps(projection)
         assert '"image_ref"' in text

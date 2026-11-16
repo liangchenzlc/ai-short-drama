@@ -138,6 +138,18 @@ class TaskScopeMiddleware(AgentMiddleware):
                 execution_scope.reset(token)
 
 
+def _pinned_context(messages):
+    pinned = [
+        message for message in messages if message.additional_kwargs.get("task_context_pinned")
+    ]
+    return sorted(
+        pinned,
+        key=lambda message: (
+            isinstance(message, HumanMessage) and (message.id or "").startswith("task-sources:")
+        ),
+    )
+
+
 class ContextMiddleware(AgentMiddleware):
     def __init__(self, *, child=False):
         self.child = child
@@ -152,11 +164,7 @@ class ContextMiddleware(AgentMiddleware):
                         for message in request.messages
                         if not message.additional_kwargs.get("task_context_pinned")
                     ],
-                    *[
-                        message
-                        for message in request.messages
-                        if message.additional_kwargs.get("task_context_pinned")
-                    ],
+                    *_pinned_context(request.messages),
                 ]
             )
         )
@@ -224,9 +232,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
 
     async def _summarize(self, request, handler):
         state, messages = request.state, request.messages
-        context_messages = [
-            message for message in messages if message.additional_kwargs.get("task_context_pinned")
-        ]
+        context_messages = _pinned_context(messages)
         pinned = [
             *_pinned_pairs(messages, state.get("skill_activations", [])),
             *context_messages,

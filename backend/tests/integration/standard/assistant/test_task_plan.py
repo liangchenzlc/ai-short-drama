@@ -156,7 +156,7 @@ def test_root_plan_replaces_fixed_message_and_survives_framework_compaction(harn
     merged = add_messages(state["messages"], second["messages"])
     plans = [message for message in merged if message.id == f"task-plan:{accepted.task.id}"]
     assert len(plans) == 1
-    assert isinstance(plans[0], AIMessage)
+    assert isinstance(plans[0], HumanMessage)
     assert plans[0].additional_kwargs == {"task_context_pinned": True, "task_context_kind": "plan"}
     assert json.loads(plans[0].content) == {"task_plan": {"revision": "3", "steps": changed}}
     main = ScriptedModel(replies=[AIMessage(content="第一次"), AIMessage(content="第二次")])
@@ -187,6 +187,8 @@ def test_root_plan_replaces_fixed_message_and_survives_framework_compaction(harn
             assert sum(message.id == plans[0].id for message in result["messages"]) == 1
             plan = next(message for message in main.requests[-1] if message.id == plans[0].id)
             assert json.loads(plan.content)["task_plan"] == {"revision": "3", "steps": changed}
+            assert isinstance(plan, HumanMessage)
+            assert main.requests[-1][-1].id.startswith("task-sources:")
 
     asyncio.run(invoke())
     assert len(summary.requests) == 2
