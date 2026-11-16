@@ -10,7 +10,7 @@
 
 ## Current Phase
 
-Phase 1/2/5、Task 7 与 Phase 4 A/B 已完成；前端计划卡代码已通过独立审查，Task 4 的真实浏览器验收等待用户登录，暂不标记完成。进入 Phase 3 共享设施收敛（Task 6）。
+Phase 1/2/3/4/5 及 Task 7/8/9 已完成分项实施与审查；DeepSeek 真实等待选择、续跑、完成、普通问答和历史重答验收通过。Task 9 修正合成计划角色与规范用户目标顺序，真实三步任务达到 revision6、3/3 完成。完整证据与连接恢复边界见 artifacts/acceptance.md。当前等待全分支审查和本地整合，不提前宣称整体完成。
 
 ## 不可违背的边界
 
@@ -31,7 +31,7 @@ Phase 1/2/5、Task 7 与 Phase 4 A/B 已完成；前端计划卡代码已通过�
 2. Phase 1 同时清理 `service/generations/runtime/access.py` 对 `AgentToolCall.generation_task_id` 的旧读取分支，以及只服务该分支的 `agent_task_parents` 消费者；保留 `AgentMediaRequest` 的真实生成路径。迁移预检核对结构、统计旧关联并拒绝待结算旧记录，先保存可恢复备份，不删除历史 SQL。
 3. Phase 2 的 `create_langchain_tool` 必须明确区分 runtime 与 business，普通 runtime handler 不进入 `BusinessInvocationService`；无项目范围的 `runtime__get_generation_policy` 必须继续可用。保留 prepare、Skill 状态合并、短事务、锁顺序、幂等回执及 `Command`；避免 registry 循环导入。
 4. Phase 4 的 plan 列显式声明 `JSON_OBJECT('steps', JSON_ARRAY())` 默认值；任务创建入口初始化 `plan={"steps": []}`。ORM、增量迁移、完整 SQL 一致，不使用裸 `_json()`，不以 `.get` 掩盖结构不一致。
-5. 注入计划 AIMessage 时，同步 `agent/resources/graph.py` 的 `_current_group`，将 `plan` 与 `working_notes` 辅助消息排除于真实模型轮次识别。补已有计划时读图、压缩后仍交付最新图片且旧轮次图片不复活的后端回归验收。
+5. 计划属于程序上下文，使用 pinned HumanMessage；规范的 task-sources Human 必须位于 pinned 上下文末尾，保证工具选择器和压缩边界仍读取完整用户目标。计划不得被当作真实模型轮次；补已有计划时读图、压缩后仍交付最新图片且旧轮次图片不复活的后端回归验收。此项由 Task 9 的真实 DeepSeek 证据修订，取代最初的 AIMessage 设计。
 6. `plan_revision` 是任务修订号，保留补充输入、历史重答的既有递增，计划变更也递增。不新增第二套版本字段；验收输入／重答与计划交错、重复写入、旧事件及旧快照。
 7. 删除／新增源码和测试同步 `test-map.json`，执行 `node scripts/test.mjs --check`。完整 SQL 通过 `backend/scripts/export_schema.py` 导出并 `--check`，不手改生成文件。
 8. Phase 1/4 追加相关 MySQL 迁移、默认值、事务／事件、数据保留验收。Phase 3 Rabbit／归档追加相关 infra 验收，覆盖真实路由、失败重发、恢复、租约及幂等。未运行项写明原因，不以 fast 代替。
@@ -248,6 +248,13 @@ def execute_tool(handler, execution: ToolExecution) -> dict: ...
 
 执行位置：Task 2 审查后、Task 3 之前；此项是用户指定接入的实测缺陷修复，其余阶段顺序不变。
 
+## Task 8: 工具选择失败的准确提示
+
+- 已定位 glm-4-flash 多次未返回必需的选择函数调用，程序把官方解析 ValueError 误报为通用系统错误。
+- 最终分类复用 `invalid_agent_tool_selection`，识别固定上游 ValueError 前缀；不扩大重试资格，不解析正文伪造工具调用，不改变选择协议。
+- 安全文案：`模型未能返回有效的工具选择，本次任务已停止。你的输入和已保存成果仍然保留。`
+- 最小验收：真实官方选择器回归覆盖畸形返回2次、非法名称3次、无关 ValueError／同前缀 TypeError 仍通用错误，原始模型／异常内容不外泄；独立审查通过。
+
 ## Task 3: Phase 4 — 计划能力（4 个切片）
 
 ### 目标
@@ -327,7 +334,7 @@ SPEC = runtime_spec(
 在 `scope_context` 的根范围注入固定消息：
 
 ```python
-AIMessage(
+HumanMessage(
     content=json.dumps({"task_plan": {"revision": str(task.plan_revision), "steps": steps}}),
     id=f"task-plan:{task.id}",
     additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
@@ -337,6 +344,7 @@ AIMessage(
 - 只在根 scope 注入；子任务不接收父计划。
 - 每次 `abefore_model` 重新发出，同 id 替换，不累积。
 - 计划为空时不注入。
+- pinned 上下文始终以规范 task-sources Human 收尾；选择器与摘要边界保持原用户目标，不把计划当作新用户请求。
 - 依赖现有 `SkillSummarizationMiddleware` 的 pinned 保留规则；压缩后计划仍在。
 - 新 Run / 新一轮输入继续从 `task.plan` 注入，不依赖上一个 Run 的 checkpoint。
 
@@ -346,6 +354,13 @@ AIMessage(
 - 压缩后仍保留该消息；子 scope 不出现该消息。
 - 计划更新后下一次模型调用看到新 steps；旧 revision 不再出现。
 - `standard.agent` fast 通过。
+
+## Task 9: DeepSeek 思考续接中的计划上下文
+
+- 根因：合成计划 AIMessage 在同 ID 更新后位于规范 Human 之后；DeepSeek 把它视为缺失 reasoning_content 的真实 assistant 输出而拒绝。真实模型推理与工具回执未丢失。
+- 计划改用 pinned HumanMessage，保留同一 JSON、ID、元数据、根范围和每轮刷新契约；规范 task-sources Human 始终最后，选择器及压缩继续读取原用户完整目标。
+- 不伪造推理、不切模型模式、不加 provider 分支或重试，不改变真实 assistant/tool 顺序。working_notes 保持原样。
+- 最小验收：后端 RED/GREEN 覆盖真实 checkpoint 顺序、规范目标选择、摘要保留、最新图片、真实推理和 SDK 计数一致；相关 fast 与静态门禁；审查后继续真实 DeepSeek 刷新／提问／续接验收。
 
 ## Task 4: Phase 4 C/D — 前端数据层、计划卡与 E2E
 

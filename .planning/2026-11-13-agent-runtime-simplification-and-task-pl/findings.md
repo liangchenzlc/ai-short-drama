@@ -1,5 +1,13 @@
 ﻿# Findings & Decisions
 
+## 2026-11-16 实施验收补充
+
+Task1–9分项实施与审查完成。DeepSeek真实任务380645631833673728已通过暂停提问、用户选择、续接、最终生成及计划revision6三步完成。普通问答、新任务隐藏旧计划、生产历史重答对话框提交与刷新恢复同一任务均通过；完整截图、版本回放和验收边界见[artifacts/acceptance.md](artifacts/acceptance.md)。全分支审查和本地整合仍待完成。
+
+合成计划必须使用HumanMessage，且规范task-sources Human保持最后。原AIMessage设计已用真实思考模式HTTP400和单变量HTTP200回放证伪，Task9修正及独立审查已完成；不伪造推理或添加提供方分支。智谱glm-4-flash选择器不稳定仍为实测模型限制，已按用户要求改用既有DeepSeek配置完成程序验收。
+
+全分支审查须明确处理：共享plan_revision所有消费者；被删旧提示词测试中的活契约；强制API重启后的手动连接恢复边界；已成功等待操作仍出现在旧执行摘要的未完成计数。历史待答数组中的answered/can_answer=false记录不是待解决问题。
+
 ## Requirements
 
 - 2026-11-16 用户已确认纳入全部复检建议并实施；执行约束以 task_plan.md 修订节为准。
@@ -206,7 +214,7 @@ SPEC = runtime_spec(
 在 `agent/context/graph.py` 的 `scope_context` 中，仅根 scope 注入：
 
 ```python
-AIMessage(
+HumanMessage(
     content=json.dumps(
         {"task_plan": {"revision": str(task.plan_revision), "steps": steps}},
         ensure_ascii=False,
@@ -218,10 +226,12 @@ AIMessage(
 
 - 计划为空时不注入。
 - 每次 `abefore_model` 重新发出；`add_messages` 按同 id 替换，不累积。
-- `ContextMiddleware.awrap_model_call` 已把 pinned 消息移到末尾。
+- `ContextMiddleware.awrap_model_call` 把 pinned 消息移到末尾，并保证规范 task-sources Human 最后；摘要保留相同顺序，工具选择器仍读取用户完整目标。
 - `SkillSummarizationMiddleware` 已保留 `task_context_pinned` 消息，压缩后计划仍在。
 - 新 Run / 新一轮输入从 `task.plan` 重新注入，不依赖上一个 Run 的 checkpoint。
 - 子 scope 不注入父计划。
+
+2026-11-16 实测修订：最初的 AIMessage 设计在真实 DeepSeek 思考续接中返回 HTTP400，尽管真实模型的 reasoning_content 已完整回传。合成计划位于最后 Human 之后。对同一失败请求仅把计划角色改为 user，返回 HTTP200/tool_calls/usage/DONE。计划因此改用 HumanMessage，另保证规范 task-sources Human 最后，避免工具选择器读取计划而偏离用户目标。证据：`deepseek-continuation-diagnosis.md`、`.runtime/browser-plan/deepseek-plan-role-probe.json`；官方契约 https://api-docs.deepseek.com/guides/thinking_mode/。完整程序验收仍须在修正审查后执行。
 
 ### 4.5 前端数据层
 
@@ -362,3 +372,11 @@ export interface AssistantTaskPlan {
 - Phase 3 共享设施确有重复，但不属于步骤能力前置，后移独立实施；心跳仍是 SSE 注释帧，Rabbit／归档追加 infra。
 - 当前目录实测 41 个工具；两个 fast、typecheck、完整 build、Ruff、结构门禁及测试清单均通过。工作区状态与结果详见 progress.md。
 - 完整 SQL 从 ORM 导出并 --check；同步 test-map，Phase 1/4 追加 MySQL 验收；前端不改测试文件，使用 ego-browser 验收。
+
+## 2026-11-16 真实 Agent 未回复的定位
+
+- 两个专用验收任务均在官方工具选择器阶段失败，主 Agent 尚未回答，计划仍为空。自然语言任务对应 Run `380630635510763520`；其两次原始 SSE 均为正文 `runtime__get_generation_policy` 加 `{}`，HTTP 200、finish=stop、usage 与 DONE 完整，根本没有 tool_calls。
+- 请求实际包含唯一 `ToolSelectionResponse` schema 和 `tool_choice=required`。脱敏回执通过真实网关／SDK／官方解析器离线重放，正文保留、parsed=None；不是 Task 7 的结束元数据问题，也无丢失调用字段的证据。
+- 原始任务 5 次、单变量 3 次、交替比较 4 次，共 12 次：2 次合法选择，1 次函数调用含候选外固定工具，9 次只返回正文。补角色提示和显式命名函数均没有稳定收益，不据此修改提示、协议或放宽工具校验。
+- 程序层已证实的缺口：官方 malformed-selector `ValueError` 没有被准确分类，落入 `agent_execution_error` 并显示泛化系统错误。Task 8 仅修正准确错误码与安全文案，保留原有重试和校验；不把正文当作成功调用。
+- 证据：`.superpowers/sdd/task_plan/zhipu-selector-diagnosis.md`、`.runtime/browser-plan/selector-natural-receipts.json`、`selector-variants.jsonl`、`selector-choice-comparison.jsonl`。只读提取专用任务回执；在线对照用现有加密配置在内存取凭据，未写应用设置或明文密钥。
