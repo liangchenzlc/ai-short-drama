@@ -10,7 +10,7 @@
 
 ## Current Phase
 
-Phase 1/2、智谱流式修复（Task 7）及 Phase 4 A/B（Task 3）已完成并通过独立审查；计划列开发库迁移已核验，进入前端计划卡（Task 4）。
+Phase 1/2、Task 7 与 Phase 4 A/B 已完成；前端计划卡代码已通过独立审查，Task 4 的真实浏览器验收等待用户登录，暂不标记完成。继续独立的 Phase 5 依赖归位，随后 Phase 3 共享设施。
 
 ## 不可违背的边界
 
