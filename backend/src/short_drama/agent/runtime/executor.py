@@ -23,6 +23,7 @@ from short_drama.agent.runtime.agent import (
     build_agent,
     delegation_middleware,
     invalid_tool_selection,
+    malformed_tool_selection,
 )
 from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
 from short_drama.agent.runtime.context import RuntimeContext
@@ -143,7 +144,7 @@ class AgentRuntime:
                 },
             )
         except Exception as error:
-            if invalid_tool_selection(error):
+            if invalid_tool_selection(error) or malformed_tool_selection(error):
                 self._service(
                     "finish", claim, status="failed", error={"code": "invalid_agent_tool_selection"}
                 )

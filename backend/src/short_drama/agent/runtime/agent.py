@@ -43,6 +43,13 @@ def invalid_tool_selection(error):
     return type(error) is ValueError and str(error).startswith("Model selected invalid tools: [")
 
 
+def malformed_tool_selection(error):
+    # The pinned selector raises this only after its own malformed-output retries are exhausted.
+    return type(error) is ValueError and str(error).startswith(
+        "LLMToolSelectorMiddleware: selection model returned a malformed response after "
+    )
+
+
 def retryable_model_output(error: Exception) -> bool:
     return invalid_tool_selection(error) or (
         isinstance(error, AgentGatewayError)
