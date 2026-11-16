@@ -44,14 +44,20 @@
 | 7 | 智谱流式结束标记实测缺陷 | 已完成 |
 | 3 | Phase 4 A/B 数据、工具、上下文 | 已完成 |
 | 4 | Phase 4 C/D 前端数据、计划卡、E2E | 代码审查通过，浏览器待登录 |
-| 5 | Phase 5 deepagents 依赖归位 | 实施中 |
-| 6 | Phase 3 上下文、SSE、发布、归档收敛 | 待执行 |
+| 5 | Phase 5 deepagents 依赖归位 | 已完成 |
+| 6 | Phase 3 上下文、SSE、发布、归档收敛 | 实施中 |
 
 每项实现后独立审查；每阶段仅提交本任务路径。未运行项逐条说明，构建或替身测试不代表真实 E2E。
 
 最终真实接入验收按用户补充使用智谱 `glm-4-flash`，base URL `https://open.bigmodel.cn/api/paas/v4`，只评估程序链路。凭据不进入代码、提交或报告。既有 Chat Completions 网关可直接接入，暂不增加提供方代码。
 
 原目录 19 个既有修改已保存 binary patch 与 SHA-256 清单：`.runtime/original-workspace-backup/original-tracked-20261116T033626Z.{patch,json}`；整合前后再次核对，不覆盖期间新增的用户修改。
+
+### Task 5 / Phase 5 验收
+
+- 提交 `8d794b06`，仅 2 个源码文件，+3/-1：既有 delegation.task 显式导出上游 `TaskToolSchema`，业务 scope 改为从该模块导入。对象身份和委派行为不变，无新封装、依赖或测试。
+- deepagents 直接导入仅 4 个框架文件，service 中为 0；完整 fast 881 通过，零跳过。证据 `.runtime/test-results/2026-11-16T05-22-50.142Z-6061f8b2/summary.json`。
+- Ruff、格式、test-map、结构检查通过；独立 Spec／质量审查批准，无发现。此导入改动未重复 MySQL／infra／live／browser 验收。
 
 ### Task 4 / Phase 4 C/D 代码验收（完整验收未完成）
 

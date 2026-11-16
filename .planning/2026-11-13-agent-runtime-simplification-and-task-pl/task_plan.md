@@ -10,7 +10,7 @@
 
 ## Current Phase
 
-Phase 1/2、Task 7 与 Phase 4 A/B 已完成；前端计划卡代码已通过独立审查，Task 4 的真实浏览器验收等待用户登录，暂不标记完成。继续独立的 Phase 5 依赖归位，随后 Phase 3 共享设施。
+Phase 1/2/5、Task 7 与 Phase 4 A/B 已完成；前端计划卡代码已通过独立审查，Task 4 的真实浏览器验收等待用户登录，暂不标记完成。进入 Phase 3 共享设施收敛（Task 6）。
 
 ## 不可违背的边界
 
