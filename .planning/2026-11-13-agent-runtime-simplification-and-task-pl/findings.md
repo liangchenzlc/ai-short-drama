@@ -2,11 +2,11 @@
 
 ## 2026-11-16 实施验收补充
 
-Task1–9分项实施与审查完成。DeepSeek真实任务380645631833673728已通过暂停提问、用户选择、续接、最终生成及计划revision6三步完成。普通问答、新任务隐藏旧计划、生产历史重答对话框提交与刷新恢复同一任务均通过；完整截图、版本回放和验收边界见[artifacts/acceptance.md](artifacts/acceptance.md)。全分支审查和本地整合仍待完成。
+Task1–9实施、审查和本地整合完成。DeepSeek真实任务380645631833673728通过暂停提问、用户选择、续接、最终生成及计划revision6三步完成。普通问答、新任务隐藏旧计划、生产历史重答与刷新恢复同一任务均通过；截图、版本回放和边界见[artifacts/acceptance.md](artifacts/acceptance.md)。全分支审查无阻断项，活提示词契约测试已恢复并复检通过；main已整合0de53c82，合并组合fast1374项通过、1项已确认基线失败。临时worktree已移除，服务已切回原目录，19项既有修改字节不变。
 
 合成计划必须使用HumanMessage，且规范task-sources Human保持最后。原AIMessage设计已用真实思考模式HTTP400和单变量HTTP200回放证伪，Task9修正及独立审查已完成；不伪造推理或添加提供方分支。智谱glm-4-flash选择器不稳定仍为实测模型限制，已按用户要求改用既有DeepSeek配置完成程序验收。
 
-全分支审查须明确处理：共享plan_revision所有消费者；被删旧提示词测试中的活契约；强制API重启后的手动连接恢复边界；已成功等待操作仍出现在旧执行摘要的未完成计数。历史待答数组中的answered/can_answer=false记录不是待解决问题。
+全分支审查已确认共享plan_revision消费者没有仅随输入递增的假设；活提示词契约已恢复到既有test_business_prompts.py，模块12项通过。旧执行摘要计数差异来自基线AgentTimeline的失败reasoning统计口径，并非本次回归。强制API重启后的自动重连未证实；手动重连、刷新和后续实时完成通过。answered/can_answer=false记录不是待解决问题。完整审查存档于原目录.runtime/agent-runtime-evidence-20261116/reviews-snapshot/。
 
 ## Requirements
 

@@ -3,10 +3,10 @@
 ## 2026-11-16 当前状态
 
 - 用户已确认纳入全部复检建议并实施，选择独立 worktree，完成后整合。
-- Worktree: `C:/Users/snow/.codex/worktrees/b7e9/ai-short-drama`；branch: `feat/agent-runtime-task-plan-20261116`。
+- 实施worktree原为`C:/Users/snow/.codex/worktrees/b7e9/ai-short-drama`，分支`feat/agent-runtime-task-plan-20261116`；已本地整合main并正常移除临时worktree／已合并分支。
 - Base: `e8913e6f03b8e37a295bb256ea9051173bce2270`。原目录 19 个既有前端修改及无关未跟踪文档保持原样，不带入或覆盖。
 - 已修订 task_plan.md 与 findings.md；顺序为 Phase 0 → 1 → 2 → 4 → 5 → 3。
-- SDD 审查记录：本 worktree `.superpowers/sdd/task_plan/`。
+- SDD审查记录已归档至原目录`.runtime/agent-runtime-evidence-20261116/reviews-snapshot/`，包含完整ledger、全部分项审查、最终审查及唯一补修／复检。
 - 后端依赖 `uv sync --frozen --offline` 成功；前端复用原 node_modules，只在 worktree 构建。
 
 ### Phase 0 实测基线
@@ -67,7 +67,18 @@
 - 普通问答380659542242889728返回1+1=2，plan.steps为空，无旧卡片。新任务控制器立即隐藏旧计划；另一个独立两步任务380659902424551424真实完成，planrevision3。历史重答380660709647716352沿用空计划任务380660577652969472，revision升至2；刷新仍选择同一Run／Task，无旧卡片。
 - 历史重答入口没有可见编辑／重答按钮，本次通过既有Transcript控制器打开生产对话框，再实际点击提交，使用真实API、worker和SSE；未增加产品入口。较早问答已被后续工具使用，生产依赖保护正确拒绝修订，未绕过。
 - 强制重启后旧页面曾停在queued／plan2，生产“重新连接”恢复waiting_input／plan4；自动重连根因尚未确认。成功回复前的执行步骤摘要仍显示“2项未完成”，但权威操作中等待已成功；交最终审查区分既有问题与回归。浏览器验收边界如实保留。
-- 分项验收完成，待全分支审查和本地整合。原目录19项修改哈希在整合前后核对；没有推送授权或计划。
+- 分项验收完成；以下为全分支收尾结果，没有推送。
+
+### 最终审查与本地整合
+
+- 全分支审查范围e8913e6f→f85a458e，无Critical／Important。唯一Minor为误删活提示词契约断言；0de53c82将原18行测试原样恢复至既有test_business_prompts.py，12项通过，独立针对性复检M1已解决且无新增问题。
+- 用户追加要求之后，补修和复检subagent均继承主agent模型，未指定其他型号。
+- main已本地快进e8913e6f→0de53c82。19个既有修改在整合前后、组合构建后均与备份SHA256逐项相同；未stash、未带入提交、未覆盖。三份原始未跟踪计划文档核对副本后仅移动到.runtime/agent-runtime-evidence-20261116/planning-displaced-before-merge，其他未跟踪用户文件未动。
+- 合并组合typecheck／宿主build／画布build退出0。Ruff检查、1735文件格式、122表规范SQL校验、结构检查和test-map校验均通过。相关5功能fast完成：API128＋unit1071＋canvas Node61＋frontend Node114通过，另1项已确认基线断言失败；完整命令因此退出1，不能称为全部测试绿。无新增失败。
+- 服务已由worktree切回原目录；切换前确认0活跃Run，逐个验证自建进程树后停止。原目录API／Agent worker／定向发布器和Vite已启动。MySQL结构0缺口、RabbitAgent消费者1、MinIO image/video正常；25个Run均终态，9个历史unknown Turn不重置／重交。
+- 原目录Ego页面刷新检查通过：历史重答仍关联Run380660709647716352／Task380660577652969472，成功且空计划无卡。保留Miniart页面，结束浏览器验收操作。
+- .runtime备份479个文件已复制并逐文件哈希核对；数据库备份及迁移审计副本逐项相同。最终ledger、审查、补修和复检报告已归档；仅将worktree内未跟踪.active_plan移动到存档，原目录同名文件保留。验证依赖junction目标后只解除junction，再正常git worktree remove／git branch -d；未force删除，其他worktree未动。
+- 实施交付完成，无推送。组合测试报告`.runtime/test-results/2026-11-16T10-33-28.752Z-a0023e58/summary.json`，日志`.runtime/merged-{fast,typecheck,build}.log`；最终审查与证据目录见本节。基线Node断言、旧执行摘要计数和强制重启自动重连边界保持公开记录；未扩展到全仓、外部深度模型推理或压测。
 
 ### Task 6 / Phase 3 验收
 

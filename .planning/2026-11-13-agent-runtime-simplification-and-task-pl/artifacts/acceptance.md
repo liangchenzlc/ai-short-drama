@@ -1,6 +1,18 @@
 # 实施验收记录
 
-当前：分项代码审查和浏览器验收已完成，待全分支审查和本地整合。连接恢复与既有历史入口的验收边界见下文。
+当前：实施、分项／全分支审查、浏览器验收及本地整合完成，唯一活契约测试补项已恢复并复检通过。main保留原19项修改，临时worktree已清理；服务切回原目录。组合检查结果与验收边界见下文。
+
+## 合并组合验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `npm.cmd run typecheck`、`npm.cmd run build` | 退出0，宿主／画布均通过；保留既有构建警告 |
+| Ruff check／format、规范SQL export --check | 通过；1735格式文件、122表一致 |
+| check-quality、test-map --check | 通过；1872源文件0已知结构问题，582测试／182辅助／42功能 |
+| 5功能fast：standard.agent、standard.assistant、shared.generation、canvas.timeline、canvas.depth | API128＋unit1071＋canvas Node61＋frontend Node114通过；1项已确认基线Node断言失败，完整命令退出1，无新增失败 |
+| 原目录服务／页面 | MySQL结构0缺口、RabbitAgent消费者1、MinIO正常；页面刷新恢复正确历史Run／Task，无旧卡片 |
+
+组合fast报告：原目录`.runtime/test-results/2026-11-16T10-33-28.752Z-a0023e58/summary.json`。全分支审查与唯一测试补修／复检：`.runtime/agent-runtime-evidence-20261116/reviews-snapshot/`。数据库、审计、原工作区修改与运行证据均保存在忽略目录，未提交凭据。
 
 ## 浏览器与模型
 
@@ -48,7 +60,7 @@
 - 曾误用默认模型的一条只读验收任务已停止，明确排除出DeepSeek结果。
 - 当前UI没有可见编辑／重新回答入口；通过现有React Transcript回调打开生产修订对话框，然后真实点击提交，未修改前端或直接伪造API响应。显式newTask通过已有纠正回调验证。较早问答被后续工具使用时，真实依赖保护正确拒绝重答；未绕过保护构造“较早空计划＋较新工具计划”的在线场景，乱序／选任务逻辑另有生产模块受控回放。
 - 强制杀停／重启API之后，旧页面曾停在queued／revision2；手动“重新连接”恢复waiting_input／revision4。后续刷新、提问回答和实时完成正常；自动恢复这一强制重启场景未证明通过，根因交最终审查。
-- 成功任务的旧执行摘要显示“已处理3项·2项未完成”，权威操作中失败参数调用为failed、实际等待操作已succeeded。待答数组保留answered历史记录，can_answer=false，不是未解决问题。执行摘要是否既有行为交最终审查。
+- 成功任务旧执行摘要显示“已处理3项·2项未完成”，权威等待操作已succeeded。最终审查确认AgentTimeline的可见数量排除reasoning，而失败计数包含失败reasoning，且源码与BASE相同，属于既有展示问题。待答数组保留answered/can_answer=false历史记录，不是未解决问题。
 
 ## 执行中的裁定与误判代价
 
