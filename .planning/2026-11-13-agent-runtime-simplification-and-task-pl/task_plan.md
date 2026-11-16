@@ -10,7 +10,7 @@
 
 ## Current Phase
 
-Phase 0 基线已通过，准备 Phase 1。
+Phase 1 清理、审查、开发库迁移与最小验收已完成，进入 Phase 2。
 
 ## 不可违背的边界
 

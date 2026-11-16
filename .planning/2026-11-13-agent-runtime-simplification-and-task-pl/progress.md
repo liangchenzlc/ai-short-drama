@@ -23,20 +23,40 @@
 | `node scripts/check-quality.mjs` | 通过 | 1869 源文件，0 已知结构问题 |
 | `node scripts/test.mjs --check` | 通过 | tests 574、auxiliary 182、features 42 |
 
-未通过：无。未运行：MySQL、infra、真实模型／浏览器 E2E。尚未执行数据库迁移。
+独立 worktree 复核：`npm.cmd run typecheck`、`npm.cmd run build` 均退出 0；构建日志 `.runtime/worktree-baseline-build.log`。
+
+基础设施只读检查：`uv run python scripts/check_generation_infra.py`、`uv run python scripts/check_minio.py` 均退出 0。MySQL Agent 结构 ready，16 个 Run 均结束、无 waiting_generation 调用、无过期活跃租约；RabbitMQ 认证和被动队列检查通过，当前队列无消息／消费者；MinIO image/video 均 ok。历史 unknown Turn 不做重置或重交。
+
+未通过：无。未运行：隔离 MySQL 用例、infra 行为测试、真实模型／浏览器 E2E。尚未执行数据库迁移。
+
+### 迁移备份
+
+- 完整开发库备份：`.runtime/database-backups/before-runtime-task-plan-20261116T025507Z.sql`，51,242,583 bytes，122 表；SHA-256 `513912fe3a4099daea7eccb3a7503e5911079639047a69183e191a549ac99405`。
+- 已将该备份完整恢复到随机隔离 `_test` 库，核验 122 表、68 tool calls、11 tasks；隔离库已移除。备份含二进制字段，恢复按原始 bytes 传输，不做 UTF-8 文本转码。
+- 应用账号没有创建测试库权限，隔离测试通过本机 MySQL 容器的管理账号执行，不扩大应用账号权限；凭据不写磁盘或输出。
 
 ### 执行清单
 
 | Task | 阶段 | 状态 |
 | --- | --- | --- |
-| 1 | Phase 1 清理死代码、旧关联与迁移 | 待执行 |
-| 2 | Phase 2 spec／策略／执行参数统一 | 待执行 |
+| 1 | Phase 1 清理死代码、旧关联与迁移 | 已完成 |
+| 2 | Phase 2 spec／策略／执行参数统一 | 实施中 |
 | 3 | Phase 4 A/B 数据、工具、上下文 | 待执行 |
 | 4 | Phase 4 C/D 前端数据、计划卡、E2E | 待执行 |
 | 5 | Phase 5 deepagents 依赖归位 | 待执行 |
 | 6 | Phase 3 上下文、SSE、发布、归档收敛 | 待执行 |
 
 每项实现后独立审查；每阶段仅提交本任务路径。未运行项逐条说明，构建或替身测试不代表真实 E2E。
+
+### Task 1 / Phase 1 验收
+
+- 提交 `2e6d1b16`：死文件／旧授权／旧结算链删除，唯一活跃 helper 原样迁移，真实媒体与成果生成关联保留；生成访问路径保留缺失请求时的拒绝行为。
+- 提交 `bbfb326f`：修复迁移 README 的编码，恢复可读执行说明；限定范围复审通过。审查未发现阻断运行时的逻辑问题。
+- `standard.agent --level fast` 通过：577 Python + 23 Node；`standard.assistant --level fast` 通过：335 Python + 86 Node。证据：worktree `.runtime/test-results/2026-11-16T03-04-07.250Z-250d455a/summary.json` 与 `2026-11-16T03-04-07.208Z-02d4dd37/summary.json`。
+- 生成访问／业务聚焦用例 23 通过；相关 MySQL 历史／成果用例 19 通过。迁移 8 种场景在完整运行及修正 fixture 后的聚焦复验中全部通过，包括 4 种未结算关联拒绝、3 种结构异常拒绝、非空已结算数据保留。
+- Ruff check/format、SQL 导出 `--check`、`test.mjs --check`、结构检查均通过。历史 Starlette/AnyIO deprecation warning 保留记录，不修改无关依赖。
+- 2026-11-16 03:24 UTC：确认 API 未监听、队列无消费者／消息、Run 全部终止；在同一 SQL 连接内执行开发库 precheck → drop → verify。旧关联 0，工具调用 68、生成任务 6 保留，核验 `ready`。操作审计 `.runtime/database-backups/2026-11-13-runtime-cleanup-20261116T032400Z.audit.log`，可恢复备份见上。
+- 审查次要观察留待最终整体复核：被删除的旧 prefix 测试文件还含一个活跃 `assistant_prompt` 契约断言，考虑移到现有有效测试中；不恢复已删除的旧 prefix 逻辑。
 
 ## 2026-11-13 历史记录（不是当前状态）
 
