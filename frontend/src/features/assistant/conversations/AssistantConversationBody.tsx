@@ -4,6 +4,7 @@ import { AssistantComposerTools } from '@host/features/assistant/composer/Assist
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantComposer } from '@host/features/assistant/composer/useAssistantComposer';
 import { AssistantDiscussionHistory } from '@host/features/assistant/history/AssistantDiscussionHistory';
+import { AssistantPlanCard } from '@host/features/assistant/plan/assistantPlanCard';
 import { AssistantTranscript } from '@host/features/assistant/messages/AssistantTranscript';
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
 import { AssistantBatchUndo } from '@host/features/assistant/operations/AssistantBatchUndo';
@@ -73,6 +74,8 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setMaterialsError,
     setMaterialsRevision,
     task,
+    planTask,
+    acceptHistory,
     selectedSkills,
     composerVersion,
     pendingControl,
@@ -277,6 +280,8 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         setHistoryRequest={setHistoryRequest}
         stop={stop}
       />
+      {planTask && <AssistantPlanCard key={planTask.id} task={planTask}
+        run={runtime.run?.task_id === planTask.id ? runtime.run : null} />}
       <footer className="ai-assistant-composer">
         {restoringMaterials && (
           <p className="ai-assistant-meta" role="status">
@@ -511,7 +516,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           }
           accessEnded={runtime.accessEnded}
           onClose={() => setHistoryRequest(null)}
-          onAccepted={runtime.accept}
+          onAccepted={acceptHistory}
           onBlocked={setHistoryPending}
           onBusy={setHistoryBusy}
           onCorrect={(content) => {

@@ -3056,6 +3056,8 @@
         "frontend/src/features/assistant/panel/CreativeAssistantPanel.tsx",
         "frontend/src/features/assistant/panel/ai-assistant.css",
         "frontend/src/features/assistant/panel/standard-assistant.css",
+        "frontend/src/features/assistant/plan/assistantPlanCard.tsx",
+        "frontend/src/features/assistant/plan/assistantPlanCard.css",
         "frontend/src/features/assistant/recovery/assistant-draft.ts",
         "frontend/src/features/assistant/recovery/assistant-history-draft.ts",
         "frontend/src/features/assistant/recovery/assistant-undo-draft.ts",

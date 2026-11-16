@@ -3,6 +3,7 @@ import type {
   AssistantSkillActivation,
   AssistantTask,
   AssistantTaskSnapshot,
+  AssistantTaskPlan,
   AssistantUndoReceipt,
 } from '@host/types/assistant/api';
 import type { AgentEvent, AgentMessage, AgentRun, AgentRunRecoveryState } from '@host/types/assistant/engine';
@@ -21,6 +22,22 @@ export const emptyTaskProjection = (conversationId: string): TaskProjection => (
   traceDeltas: {},
 });
 const version = (value: string) => (/^\d+$/.test(value) ? BigInt(value) : -1n);
+const taskPlan = (value: unknown): value is AssistantTaskPlan => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const plan = value as Record<string, unknown>;
+  return typeof plan.revision === 'string' && version(plan.revision) >= 0n &&
+    Array.isArray(plan.steps) && plan.steps.length <= 20 && plan.steps.every((item: unknown) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const step = item as Record<string, unknown>;
+      return typeof step.title === 'string' && step.title.trim().length > 0 && [...step.title].length <= 160 &&
+        typeof step.status === 'string' && ['pending', 'in_progress', 'done', 'failed', 'skipped'].includes(step.status);
+    });
+};
+function mergeAssistantTask(old: AssistantTask | undefined, item: AssistantTask): AssistantTask {
+  const task = old && version(old.row_version) > version(item.row_version) ? old : item;
+  const plan = old?.plan && version(old.plan.revision) > version(item.plan?.revision ?? '0') ? old.plan : item.plan;
+  return { ...task, plan, plan_revision: plan?.revision ?? task.plan_revision };
+}
 const finishedRun = (run: AgentRun) => ['succeeded', 'failed', 'cancelled'].includes(run.status);
 export function applyRunRecoveryEvent(run: AgentRun, event: AgentEvent): AgentRun {
   if (run.id !== event.run_id || finishedRun(run)) return run;
@@ -140,7 +157,7 @@ export function mergeTaskSnapshot(
     return state;
   const tasks = { ...state.tasks };
   for (const item of snapshot.tasks) {
-    if (!tasks[item.id] || version(tasks[item.id].row_version) <= version(item.row_version)) tasks[item.id] = item;
+    tasks[item.id] = mergeAssistantTask(tasks[item.id], item);
   }
   return mergeTaskEntities({
     ...state,
@@ -165,6 +182,18 @@ export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskPr
   if (event.seq <= snapshotCursor) return state;
   if (event.event_type === 'conversation.deleted') return { ...state, deleted: true, tasks: {}, operations: {}, traceBlocks: {}, traceDeltas: {}, operationSnapshotCursors: {}, traceSnapshotCursors: {} };
   if (event.event_type === 'trace.block' || event.event_type === 'trace.delta') return applyTraceEvent(state, event);
+  if (event.event_type === 'plan.updated') {
+    const old = typeof p.task_id === 'string' ? state.tasks[p.task_id] : undefined;
+    const plan = { revision: p.plan_revision, steps: p.steps };
+    if (!old || !taskPlan(plan) || typeof p.state_version !== 'string' || version(p.state_version) < 0n ||
+      version(plan.revision) <= version(old.plan?.revision ?? '0')) return state;
+    const task = mergeAssistantTask(old, {
+      ...old,
+      row_version: version(p.state_version) > version(old.row_version) ? p.state_version : old.row_version,
+      plan,
+    });
+    return { ...state, tasks: { ...state.tasks, [task.id]: task } };
+  }
   if (event.event_type === 'operation.undo.completed') {
     const receipt = p.receipt as AssistantUndoReceipt | undefined;
     const old = typeof p.operation_id === 'string' ? state.operations[p.operation_id] : undefined;

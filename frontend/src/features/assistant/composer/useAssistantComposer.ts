@@ -83,6 +83,9 @@ export function useAssistantComposer({
   const task = independent
     ? null
     : (runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded') ?? runtime.task);
+  const planTask = independent ? null : runtime.run
+    ? runtime.tasks.find((item) => item.id === runtime.run?.task_id) ?? null
+    : runtime.task;
   const selectedSkills = skillsDirty ? skills : (task?.skills ?? []);
   const taskRun = task
     ? [...(runtime.run ? [runtime.run] : []), ...runtime.queuedRuns, ...runtime.runs]
@@ -595,6 +598,11 @@ export function useAssistantComposer({
     setMaterialsError,
     setMaterialsRevision,
     task,
+    planTask,
+    acceptHistory: (result: Parameters<typeof runtime.accept>[0]) => {
+      setIndependent(false);
+      runtime.accept(result);
+    },
     selectedSkills,
     composerVersion,
     pendingControl,

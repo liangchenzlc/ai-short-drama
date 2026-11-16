@@ -49,6 +49,15 @@ export function AssistantTranscript({
   }, []);
   const [newContent, setNewContent] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = transcript.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [pinned]);
   const prepend = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const node = transcript.current;

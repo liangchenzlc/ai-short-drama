@@ -192,6 +192,15 @@ export interface AssistantOperation extends Partial<Omit<AssistantExecutionDispl
   created_at: string;
   finished_at: string | null;
 }
+export type AssistantPlanStepStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'skipped';
+export interface AssistantPlanStep {
+  title: string;
+  status: AssistantPlanStepStatus;
+}
+export interface AssistantTaskPlan {
+  revision: string;
+  steps: AssistantPlanStep[];
+}
 export interface AssistantTask {
   can_change_model?: boolean;
   id: string;
@@ -201,6 +210,7 @@ export interface AssistantTask {
   phase: AssistantTaskPhase;
   row_version: string;
   plan_revision: string;
+  plan: AssistantTaskPlan;
   input_revision: string;
   applied_input_revision: string;
   control_seq: string;
