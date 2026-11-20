@@ -1,6 +1,7 @@
 import copy
 
 from short_drama.ai.adapters.catalog import select_adapter
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.common import openai_image_references as _openai_image_references
 from short_drama.ai.adapters.image.image_operations import (
     operation_vision_supported,
@@ -52,6 +53,8 @@ def resolved_parameters(body):
             "image",
             "mask",
             "base64Array",
+            "image_url",
+            "video_url",
         }
     }
 
@@ -117,6 +120,8 @@ def capabilities(snapshot):
         return empty
     kind = snapshot.get("service_type")
     model = snapshot.get("model_key", "")
+    if adapter in FAL_TOPAZ_ADAPTERS:
+        return {**empty, "known": True, "parameters": ["scale", "outputFormat"]}
     if adapter in IMAGE_ADAPTERS:
         return get_image_adapter(adapter).capabilities(snapshot)
     edit = model.startswith("qwen-image-edit") or model == "wan2.6-image"

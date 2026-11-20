@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.runninghub.workflow import RUNNINGHUB_WORKFLOW
+from short_drama.ai.adapters.video.ark_video import ark_draft_final_resolutions
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.canvas.library.library import CanvasLibraryDAO
 from short_drama.domain import CanvasLibraryAsset, CanvasLibraryAssetReference, CanvasResult
@@ -107,7 +109,12 @@ def durable_output(
             raise WorkflowError("output_not_available", "此产物不在 RunningHub 最终交付结果中", 422)
         raise WorkflowError("output_not_ready", "任务产物尚未归档，不能绑定到画布", 409)
     asset, media = output
-    kind = asset.media_type if record.adapter in RUNNINGHUB_ADAPTERS else task.service_type
+    ark_last_frame = record.adapter == ARK_VIDEO and index == 1 and asset.media_type == "image"
+    kind = (
+        asset.media_type
+        if record.adapter in RUNNINGHUB_ADAPTERS or ark_last_frame
+        else task.service_type
+    )
     if (
         asset.media_type != kind
         or media.project_id != canvas.project_id
@@ -221,6 +228,13 @@ def durable_output(
             if value is not None
         },
     }
+    if kind == "video" and record.adapter == ARK_VIDEO:
+        config = record.request_data["canvas_request"]["input"]["config"]
+        if config.get("videoDraft") in {True, "true"}:
+            content["videoDraftInfo"] = {
+                "modelId": str(record.config_id),
+                "resolutions": ark_draft_final_resolutions(record.config_snapshot["model_key"]),
+            }
     return kind, content, media.id
 
 
@@ -234,6 +248,10 @@ def generation_metadata(
     task_stage: str | None = None,
 ) -> dict:
     value = deepcopy(metadata)
+    if "videoDraftInfo" in result.content_json:
+        value["videoDraftInfo"] = result.content_json["videoDraftInfo"]
+    elif result.kind == "video":
+        value.pop("videoDraftInfo", None)
     if "storyboard" in result.content_json:
         from short_drama.service.canvas.document.storyboard.storyboard import CINEMATIC_COLUMNS
 

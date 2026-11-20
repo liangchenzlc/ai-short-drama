@@ -11,6 +11,7 @@ from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_POLL_SECONDS,
     RUNNINGHUB_VIDEO,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.dao.generations.runtime.lifecycle import owned_task
 from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask
@@ -221,7 +222,7 @@ class ResultArchiving(ExecutionServiceBase):
                     data["expected_count"] = record.request_data.get("parameters", {}).get(
                         "count", 1
                     )
-                    if record.adapter in RUNNINGHUB_ADAPTERS:
+                    if record.adapter in RUNNINGHUB_ADAPTERS or record.adapter == ARK_VIDEO:
                         data["expected_count"] = len(result.outputs)
                     # Keep the current execution lease until inline staging finishes.
                     # A crash now recovers as save from the persisted manifest.

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Hand, MousePointer2, ScanFace } from "lucide-react";
+import { Button } from "antd";
 
 import { FloatingDock, type FloatingDockCommand } from "@/components/ui/aceternity/floating-dock";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
@@ -59,6 +60,7 @@ export function CanvasToolbar({
     onOpenProjectCharacters,
     onOpenGenerationHistory,
     onOpenShortcuts,
+    onExportDiagnostics,
 }: {
     selectedCount: number;
     /** 兼容 LibTV 视觉基线时，仅显示原版底部 Dock 的核心入口。 */
@@ -101,6 +103,7 @@ export function CanvasToolbar({
     onOpenProjectCharacters: () => void;
     onOpenGenerationHistory: () => void;
     onOpenShortcuts: () => void;
+    onExportDiagnostics: () => void;
 }) {
     const rootRef = useRef<HTMLDivElement>(null);
     // Keep the overlay-layer contract for focus ordering; the dedicated CSS
@@ -277,6 +280,7 @@ export function CanvasToolbar({
                 <div role="dialog" aria-label="画布外观" className="pointer-events-auto absolute bottom-[var(--canvas-dock-popover-offset)] w-[288px] max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto rounded-[18px] border p-4 shadow-xl" style={{ left: "50%", transform: "translateX(-50%)", background: theme.node.fill, borderColor: theme.toolbar.border, color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
                     <div className="text-sm font-semibold">画布外观</div>
                     <CanvasAppearanceControls appearance={appearance} backgroundMode={backgroundMode} colorTheme={colorTheme} theme={theme} onAppearanceChange={onAppearanceChange} onSaveAppearanceDefault={onSaveAppearanceDefault} onBackgroundModeChange={onBackgroundModeChange} snapToGrid={snapToGrid} onSnapToGridChange={onSnapToGridChange} showConnections={showConnections} onShowConnectionsChange={onShowConnectionsChange} />
+                    <Button className="mt-3" size="small" onClick={onExportDiagnostics}>导出画布诊断</Button>
                 </div>
             ) : null}
 

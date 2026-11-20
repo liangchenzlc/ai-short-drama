@@ -56,6 +56,7 @@ class CanvasCreationService(CanvasResourceCopyService):
 
     def create(self, payload: CanvasCreateRequest, key: str, *, project_id: int | None = None):
         request = CanvasCreateRequest.model_validate(payload.model_dump(exclude_unset=True))
+        self.canvases.check_document_size(request)
         drawing_documents = self._drawing_documents(request)
         reserved = self._reserve_creation(request, key, project_id)
         if isinstance(reserved, dict):

@@ -184,12 +184,10 @@ export type CanvasProjectEditorDialogsProps = {
         taskError?: boolean;
         onCloseTask: () => void;
         onCancelTask?: (task: GenerationTask) => void;
+        onResumeTask?: (task: GenerationTask) => void;
         onRetrieveTask?: (task: GenerationTask) => void;
         retrievingTaskId?: string | null;
         retrievalFeedback?: string;
-        superResolveNode: CanvasNodeData | null;
-        onCloseSuperResolve: () => void;
-        onUseLocalUpscale: () => void;
         previewNode: CanvasNodeData | null;
         onClosePreview: () => void;
         clearConfirmOpen: boolean;
@@ -344,12 +342,10 @@ export function CanvasProjectEditorDialogs({
                 taskError={status.taskError}
                 onCloseTask={status.onCloseTask}
                 onCancelTask={status.onCancelTask}
+                onResumeTask={status.onResumeTask}
                 onRetrieveTask={status.onRetrieveTask}
                 retrievingTaskId={status.retrievingTaskId}
                 retrievalFeedback={status.retrievalFeedback}
-                superResolveNode={status.superResolveNode}
-                onCloseSuperResolve={status.onCloseSuperResolve}
-                onUseLocalUpscale={status.onUseLocalUpscale}
                 previewNode={status.previewNode}
                 onClosePreview={status.onClosePreview}
                 clearConfirmOpen={status.clearConfirmOpen}

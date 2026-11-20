@@ -62,6 +62,14 @@ def ark_video_capability(model: str) -> dict:
     }
 
 
+def ark_draft_final_resolutions(model: str) -> list[str]:
+    if not is_seedance_25(model):
+        return []
+    return [
+        value for value in ark_video_capability(model)["resolutions"] if value in {"1080p", "4k"}
+    ]
+
+
 def ark_video_item(kind, role, url):
     field = f"{kind}_url"
     return {"type": field, field: {"url": url}, "role": role}
@@ -106,6 +114,15 @@ def build_ark_video(snapshot, prompt, media, parameters, *, operation=None):
     ):
         raise GenerationError("unsupported_parameters")
     body = {"model": model, "content": [{"type": "text", "text": prompt}, *media]}
+    if parameters.get("draft"):
+        if not ark_draft_final_resolutions(model):
+            raise GenerationError("unsupported_parameters")
+        body["draft"] = True
+        resolution = "480p"
+    if parameters.get("return_last_frame"):
+        if not modern:
+            raise GenerationError("unsupported_parameters")
+        body["return_last_frame"] = True
     if series25 and (images or audios or videos):
         body["omni_reference_task_type"] = {
             "extend": "extend",
@@ -138,3 +155,21 @@ def build_ark_video(snapshot, prompt, media, parameters, *, operation=None):
     if "watermark" in parameters:
         body["watermark"] = parameters["watermark"]
     return endpoint(snapshot["base_url"], ARK_VIDEO_TASKS, ARK_VIDEO), {}, body
+
+
+def build_ark_draft_final(
+    snapshot: dict, draft_task_id: str, resolution: str, *, return_last_frame=False
+):
+    model = snapshot["model_key"]
+    if resolution not in ark_draft_final_resolutions(model):
+        raise GenerationError("unsupported_parameters")
+    return (
+        endpoint(snapshot["base_url"], ARK_VIDEO_TASKS, ARK_VIDEO),
+        {},
+        {
+            "model": model,
+            "content": [{"type": "draft_task", "draft_task": {"id": draft_task_id}}],
+            "resolution": resolution,
+            **({"return_last_frame": True} if return_last_frame else {}),
+        },
+    )

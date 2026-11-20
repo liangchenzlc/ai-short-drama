@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.constants import ADAPTER_TYPES, RESOLVER_VERSION
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS, fal_topaz_model
 from short_drama.ai.adapters.image.selection import select_image_protocol
 from short_drama.ai.adapters.model_protocols import PROTOCOL_ADAPTERS
 from short_drama.ai.gateway.endpoints import endpoint as endpoint
@@ -27,6 +28,10 @@ def select_adapter(snapshot):
     parts = urlsplit(validated_url(snapshot["base_url"].strip()))
     kind = snapshot.get("service_type")
     profile = snapshot.get("runtime_profile") or {}
+    protocol = PROTOCOL_ADAPTERS.get(profile.get("protocol"))
+    if parts.hostname == "queue.fal.run" or protocol in FAL_TOPAZ_ADAPTERS:
+        fal_topaz_model(snapshot)
+        return f"fal_topaz_{kind}.v1"
     if kind != "image" and profile.get("protocol") not in {None, "auto"}:
         adapter = PROTOCOL_ADAPTERS.get(profile["protocol"])
         if ADAPTER_TYPES.get(adapter) != kind:

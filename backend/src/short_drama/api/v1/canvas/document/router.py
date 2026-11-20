@@ -49,11 +49,12 @@ RevisionId = Annotated[Identifier, Path()]
 WriteKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
 
-def get_canvas_service(request: Request, session: Session = Depends(get_session)):
+def get_canvas_service(request: Request, session: Annotated[Session, Depends(get_session)]):
     expected_actor = request.headers.get("X-Canvas-Actor")
     actor = session.info.get("actor")
     if expected_actor is not None and (actor is None or expected_actor != str(actor.user_id)):
         raise WorkflowError("canvas_actor_changed", "The canvas account changed", 409)
+    session.info["canvas_document_max_mib"] = request.app.state.settings.canvas_document_max_mib
     return CanvasService(session)
 
 

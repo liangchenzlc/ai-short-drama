@@ -116,18 +116,17 @@ def frozen_canvas_parameters(
         from short_drama.ai.adapters.video.config import ARK_VIDEO
         from short_drama.service.canvas.generation.video.video_admission import VIDEO_ADAPTERS
 
-        if (
-            boolean(config.get("videoArkPrivateAssetUpload"), "videoArkPrivateAssetUpload") is True
-            and (adapter not in VIDEO_ADAPTERS or adapter == ARK_VIDEO)
-        ):
+        if boolean(
+            config.get("videoArkPrivateAssetUpload"), "videoArkPrivateAssetUpload"
+        ) is True and (adapter not in VIDEO_ADAPTERS or adapter == ARK_VIDEO):
             unsupported("videoArkPrivateAssetUpload")
         generate_audio = boolean(config.get("videoGenerateAudio"), "videoGenerateAudio")
         watermark = boolean(config.get("videoWatermark"), "videoWatermark")
+        for option in ("videoDraft", "videoReturnLastFrame"):
+            if boolean(config.get(option), option) and adapter != ARK_VIDEO:
+                unsupported(option)
 
-        if (
-            generate_audio is not None
-            and adapter not in {"modelhub_video.v1"} | VIDEO_ADAPTERS
-        ):
+        if generate_audio is not None and adapter not in {"modelhub_video.v1"} | VIDEO_ADAPTERS:
             unsupported("videoGenerateAudio")
         if watermark is not None and adapter not in VIDEO_ADAPTERS:
             unsupported("videoWatermark")

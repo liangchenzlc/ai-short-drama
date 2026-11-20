@@ -513,3 +513,52 @@ def test_view_preferences_persist_independently_and_stale_graph_cannot_reset_the
             },
         )
         assert rejected.status_code == 422, rejected.text
+
+
+def test_document_capacity_applies_to_create_and_commit_and_can_be_disabled(identity_app):
+    app, _, settings = identity_app
+    client, _ = account(identity_app, "canvas_document_capacity")
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Idempotency-Key": "canvas-capacity-project"},
+        json={"name": "Canvas capacity", "workspace_mode": "infinite_canvas"},
+    )
+    assert created.status_code == 201
+    project = created.json()
+    path = f"/api/v1/projects/{project['id']}/canvases/{project['primary_canvas_id']}"
+    current = client.get(path + "/my-document").json()
+    document = current["source_document"]
+    document["nodes"] = [
+        {
+            "id": "capacity-note",
+            "type": "text",
+            "title": "Capacity check",
+            "position": {"x": 0, "y": 0},
+            "width": 320,
+            "height": 160,
+            "metadata": {"content": "汉" * 360_000},
+        }
+    ]
+    create = {
+        "source_key": "canvas-capacity-copy",
+        "source_document": {**document, "id": "canvas-capacity-copy", "workspaceProjectId": None},
+    }
+    save = {"expected_row_version": current["row_version"], "source_document": document}
+    routes = [("/api/v1/canvas-workspace", create, 201), (path + "/commits", save, 200)]
+    app.state.settings = settings.model_copy(update={"canvas_document_max_mib": 1})
+    for index, (route, payload, _) in enumerate(routes):
+        response = client.post(
+            route, json=payload, headers={"Idempotency-Key": f"cap-limit-{index}"}
+        )
+        assert response.status_code == 413, response.text
+        assert response.json()["error"]["code"] == "canvas_document_too_large"
+    app.state.settings = settings.model_copy(update={"canvas_document_max_mib": 0})
+    for index, (route, payload, status) in enumerate(routes):
+        response = client.post(
+            route, json=payload, headers={"Idempotency-Key": f"cap-pass-{index}"}
+        )
+        assert response.status_code == status, response.text[:400]
+    restored = client.get(path + "/my-document").json()["source_document"]
+    assert (
+        restored["nodes"][0]["metadata"]["content"] == document["nodes"][0]["metadata"]["content"]
+    )

@@ -32,10 +32,12 @@ test("DOCX、TXT 和 Markdown 文档都进入文本节点上传链", async () =>
     assert.equal(uploadNodeType({ name: "音频.docx", type: "audio/wav" }), "audio");
 });
 
-test("普通画布创建入口允许 Script，仍保留其他开发中节点的限制", async () => {
+test("普通画布创建入口开放 Script 和导演台，仍保留开发中节点的限制", async () => {
     const { isCanvasNodeCreationEnabled } = await loadModule("lib/canvas/canvas-feature-availability.ts");
     assert.equal(isCanvasNodeCreationEnabled("script"), true);
-    assert.equal(isCanvasNodeCreationEnabled("director"), false);
+    assert.equal(isCanvasNodeCreationEnabled("director"), true);
+    assert.equal(isCanvasNodeCreationEnabled("frame"), false);
+    assert.equal(isCanvasNodeCreationEnabled("media-conversion"), false);
 });
 
 test("从真实 DOCX 提取段落、转义字符和表格文字，TXT/Markdown 保留正文", async () => {

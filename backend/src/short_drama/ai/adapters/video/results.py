@@ -190,6 +190,8 @@ def canvas_video_resolved_parameters(body: dict) -> dict:
         in {
             "seconds",
             "duration",
+            "draft",
+            "return_last_frame",
             "size",
             "aspect_ratio",
             "ratio",

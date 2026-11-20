@@ -37,6 +37,22 @@ def _safe_value(value, secret):
 
 
 def _authentication(snapshot, credential, headers, *, adapter=None):
+    from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
+
+    if adapter in FAL_TOPAZ_ADAPTERS:
+        if isinstance(credential, CanvasCredentials):
+            secret, headers, secrets = canvas_authentication(
+                snapshot, credential, headers, adapter=adapter
+            )
+        else:
+            secret = _credential(credential)
+            secrets = [secret]
+        if not secret:
+            raise GenerationError("invalid_credential")
+        headers = {
+            name: value for name, value in headers.items() if name.lower() != "authorization"
+        }
+        return secret, {**headers, "Authorization": f"Key {secret}"}, secrets
     if isinstance(credential, CanvasCredentials):
         return canvas_authentication(snapshot, credential, headers, adapter=adapter)
     if adapter in {CLAUDE_MESSAGES, GEMINI_GENERATE_CONTENT}:

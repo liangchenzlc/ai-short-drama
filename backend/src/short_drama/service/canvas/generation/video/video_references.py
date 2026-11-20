@@ -53,7 +53,8 @@ class StoredCanvasVideoReferenceURLs:
             ("video", "referenceVideos"),
             ("audio", "referenceAudios"),
         ):
-            for index, reference in enumerate(request["canvas_request"]["input"].get(group, [])):
+            inputs = request.get("canvas_upscale") or request["canvas_request"]["input"]
+            for index, reference in enumerate(inputs.get(group, [])):
                 match = re.fullmatch(r"resource:([1-9][0-9]*)", reference.get("storageKey") or "")
                 if match is not None:
                     self.references[kind, index] = (int(match.group(1)), deepcopy(reference))

@@ -15,7 +15,7 @@ import { CanvasTimelinePreview } from "./canvas-timeline-preview";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { buildTimelineFromNodes, isNodeInTimeline, syncTimelineSubtitleClips } from "@/lib/timeline/timeline-build";
-import { canPlaceAt, clampClipDurationByNeighbors, findNearestAvailablePlacement } from "@/lib/timeline/timeline-placement";
+import { canPlaceAt, clampClipDurationByNeighbors, findNearestAvailablePlacement, moveTimelineClip } from "@/lib/timeline/timeline-placement";
 import { computeSnap } from "@/lib/timeline/timeline-snap";
 import { DEFAULT_AUDIO_TRACK_ID, DEFAULT_VIDEO_TRACK_ID, normalizeTimelineProject } from "@/lib/timeline/timeline-tracks";
 import { formatTimelineTime, getTimelineTrackWidth, getFitTimelineZoom, zoomIn, zoomOut } from "@/lib/timeline/timeline-view";
@@ -65,7 +65,7 @@ export async function runTimelineDialogSaveAttempt(save: () => Promise<void>, cl
 type ClipDragMode = "move" | "trim-start" | "trim-end";
 
 type DragState =
-    | { mode: "move"; clipId: string; startClientX: number; originalStartMs: number }
+    | { mode: "move"; clip: TimelineClip; startClientX: number; snapshot: TimelineClip[] }
     | { mode: "trim-start"; clipId: string; startClientX: number; originalStartMs: number; originalDurationMs: number; originalSourceStartMs: number }
     | { mode: "trim-end"; clipId: string; startClientX: number; originalStartMs: number; originalDurationMs: number }
     | null;
@@ -203,30 +203,19 @@ export function CanvasTimelineDialog({
         updateClip(selectedClipId, patch);
     };
 
-    const moveClip = (clipId: string, candidateStartMs: number) => {
-        const clip = draft.clips.find((item) => item.id === clipId);
-        if (!clip) return;
-        const snapped = snapEnabled
-            ? computeSnap({
-                  candidateMs: candidateStartMs,
-                  playheadMs,
-                  clips: draft.clips,
-                  excludeClipId: clipId,
-                  pxPerMs,
-                  thresholdPx: SNAP_THRESHOLD_PX,
-                  enabled: true,
-              })
-            : { snappedMs: candidateStartMs, targets: [] };
-        const nextStartMs = Math.max(0, Math.round(snapped.snappedMs));
-        const result = canPlaceAt({
-            trackId: clip.trackId,
-            startMs: nextStartMs,
-            durationMs: clip.durationMs,
-            excludeClipId: clipId,
-            clips: draft.clips,
+    const moveClip = (clip: TimelineClip, candidateStartMs: number, snapshot: TimelineClip[]) => {
+        const snapped = computeSnap({
+            candidateMs: candidateStartMs,
+            playheadMs,
+            clips: snapshot,
+            excludeClipId: clip.id,
+            pxPerMs,
+            thresholdPx: SNAP_THRESHOLD_PX,
+            enabled: snapEnabled,
         });
-        if (!result.ok) return;
-        updateClip(clipId, { startMs: nextStartMs });
+        // Reapply every move to the gesture's starting positions so neighbours can move back.
+        const clips = moveTimelineClip(snapshot, clip, Math.max(0, Math.round(snapped.snappedMs)));
+        if (clips) applyDraft((current) => ({ ...current, clips }));
     };
 
     // 裁剪统一基于拖动起点快照计算，避免“当前值 + 累计 delta”造成的漂移与越界。
@@ -283,7 +272,7 @@ export function CanvasTimelineDialog({
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
         setSelectedClipId(clipId);
         if (mode === "move") {
-            dragRef.current = { mode, clipId, startClientX: event.clientX, originalStartMs: clip.startMs };
+            dragRef.current = { mode, clip, startClientX: event.clientX, snapshot: draft.clips };
         } else if (mode === "trim-start") {
             dragRef.current = {
                 mode,
@@ -304,7 +293,7 @@ export function CanvasTimelineDialog({
         if (!event.isPrimary) return;
         const deltaMs = Math.round((event.clientX - drag.startClientX) / Math.max(pxPerMs, 1e-6));
         if (drag.mode === "move") {
-            moveClip(drag.clipId, drag.originalStartMs + deltaMs);
+            moveClip(drag.clip, drag.clip.startMs + deltaMs, drag.snapshot);
         } else if (drag.mode === "trim-start") {
             trimClipStart(drag.clipId, deltaMs, {
                 startMs: drag.originalStartMs,

@@ -42,6 +42,7 @@ import { CanvasConfigNodePanel } from "@/components/canvas/canvas-config-node-pa
 import { CanvasActiveTaskPanel } from "@/components/canvas/canvas-active-task-panel";
 import { CanvasAssetTray } from "@/components/canvas/canvas-asset-tray";
 import { CanvasCharacterReferenceNodeContent } from "@/components/canvas/canvas-character-reference-node";
+import { CanvasTopazDialog } from "@/components/canvas/canvasTopazDialog";
 import { CanvasNodeToolbar } from "@/components/canvas/canvas-node-toolbar";
 import { CanvasVideoInlineTrimOverlay } from "@/components/canvas/canvas-video-inline-trim";
 import { syncNodeSubtitlesToTimeline } from "@/lib/timeline/timeline-build";
@@ -146,6 +147,7 @@ import {
 } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
 import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
+import { downloadCanvasDiagnostics } from "@/services/diagnostics/client-diagnostics";
 
 const EMPTY_RESOURCE_REFERENCES: CanvasResourceReference[] = [];
 
@@ -314,8 +316,6 @@ function InfiniteCanvasPage() {
         setSubtitleNodeId,
         timelineNodeId,
         setTimelineNodeId,
-        superResolveNodeId,
-        setSuperResolveNodeId,
         previewNodeId,
         setPreviewNodeId,
         scriptEditorNodeId,
@@ -331,6 +331,7 @@ function InfiniteCanvasPage() {
         clearDeletedNodeIds,
         resetForClearCanvas,
     } = useCanvasProjectDialogs();
+    const [upscaleNodeIds, setUpscaleNodeIds] = useState<string[]>([]);
     const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);
     const [arkPrivateAssetUploadNodeId, setArkPrivateAssetUploadNodeId] = useState<string | null>(null);
     const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
@@ -1061,7 +1062,9 @@ function InfiniteCanvasPage() {
         taskDetailLogs,
         handleGenerateNode,
         handleRetryNode,
+        generateDerivedMedia,
         cancelCanvasTask,
+        resumeDerivedMedia,
         insertGenerationHistoryTask,
         enqueueGenerationBatch,
         retryFailedBatchItems,
@@ -1108,6 +1111,7 @@ function InfiniteCanvasPage() {
         setDialogNodeId,
         setGenerationHistoryOpen,
         getCanvasCenter,
+        keepConnectedNodeVisible,
     });
 
     const {
@@ -1772,7 +1776,6 @@ function InfiniteCanvasPage() {
         selectedNodeBounds,
         selectedVideoNodes,
         skillMentionReferences,
-        superResolveNode,
         toolbarNode,
         upscaleNode,
         versionCompareNodes,
@@ -1795,7 +1798,6 @@ function InfiniteCanvasPage() {
         annotationNodeId,
         splitNodeId: null,
         upscaleNodeId,
-        superResolveNodeId,
         angleNodeId,
         lightingNodeId,
         emotionNodeId,
@@ -2806,6 +2808,7 @@ function InfiniteCanvasPage() {
                                         onDelete={() => deleteNodes(new Set(selectedNodeIds))}
                                         onClear={() => setClearConfirmOpen(true)}
                                         onDeselect={deselectCanvas}
+                                        onExportDiagnostics={() => downloadCanvasDiagnostics(nodesRef.current.length, connectionsRef.current.length)}
                                         onAppearanceChange={applyCanvasAppearance}
                                         onSaveAppearanceDefault={saveCanvasAppearanceDefault}
                                         onBackgroundModeChange={setBackgroundMode}
@@ -2981,7 +2984,7 @@ function InfiniteCanvasPage() {
                             onCrop={(node) => node.type === CanvasNodeType.Video ? openVideoCrop(node) : setCropNodeId(node.id)}
                             onSplit={(node, params) => void splitImageNode(node, params)}
                             onUpscale={(node) => setUpscaleNodeId(node.id)}
-                            onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
+                            onSuperResolve={readOnly ? undefined : (node) => setUpscaleNodeIds([node.id])}
                             onAngle={(node) => {
                                 setDialogNodeId(null);
                                 setAngleNodeId((current) => (current === node.id ? null : node.id));
@@ -2993,6 +2996,7 @@ function InfiniteCanvasPage() {
                             onPanorama={openPanoramaConfig}
                             onViewImage={(node) => setPreviewNodeId(node.id)}
                             onExtractVideoFrames={extractVideoFrameAt}
+                            onGenerateFinalVideo={readOnly ? undefined : (node, resolution) => void generateDerivedMedia([node], { resolution })}
                             onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
                             // 视频剪辑使用视频节点下方的内嵌时间轴，不再打开旧的片段重拍弹窗。
                             onTrimVideoSegments={openInlineVideoTrim}
@@ -3069,6 +3073,15 @@ function InfiniteCanvasPage() {
                             />
                         ) : null}
 
+                        {upscaleNodeIds.length > 0 && !readOnly && <CanvasTopazDialog
+                            nodes={nodes.filter((node) => upscaleNodeIds.includes(node.id))}
+                            onClose={() => setUpscaleNodeIds([])}
+                            onConfirm={(settings) => {
+                                void generateDerivedMedia(nodesRef.current.filter((node) => upscaleNodeIds.includes(node.id)), settings);
+                                setUpscaleNodeIds([]);
+                            }}
+                        />}
+
                         <CanvasProjectContextMenu
                             menu={contextMenu}
                             node={contextMenuNode}
@@ -3113,6 +3126,7 @@ function InfiniteCanvasPage() {
                             onUploadToArkPrivateAsset={confirmUploadNodeImageToArkPrivateAsset}
                             onSetAssetCategory={(nodeId, assetCategory) => handleConfigNodeChange(nodeId, { assetCategory })}
                             onToggleFrame={(node) => handleFrameToggle(node.id)}
+                            onBatchUpscale={readOnly ? undefined : setUpscaleNodeIds}
                             onSpreadSelection={spreadSelectedNodes}
                             onCopySelection={copySelectedNodes}
                             onDeleteSelection={() => deleteNodes(selectedNodeIds)}
@@ -3344,16 +3358,11 @@ function InfiniteCanvasPage() {
                                 taskLoading: taskDetailLoading,
                                 taskError: taskDetailError,
                                 onCloseTask: () => setTaskDetail(null),
+                                onResumeTask: readOnly ? undefined : (task) => void resumeDerivedMedia(task),
                                 onCancelTask: cancelCanvasTask,
                                 onRetrieveTask: (task) => void retrieveTaskResult(task),
                                 retrievingTaskId,
                                 retrievalFeedback,
-                                superResolveNode,
-                                onCloseSuperResolve: () => setSuperResolveNodeId(null),
-                                onUseLocalUpscale: () => {
-                                    if (superResolveNode) void upscaleImageNode(superResolveNode, { targetLongEdge: 2048, algorithm: "high" });
-                                    setSuperResolveNodeId(null);
-                                },
                                 previewNode,
                                 onClosePreview: () => setPreviewNodeId(null),
                                 clearConfirmOpen,

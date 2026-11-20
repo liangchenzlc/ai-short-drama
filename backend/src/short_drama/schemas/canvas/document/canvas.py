@@ -1,6 +1,5 @@
 """Typed source-document boundary; IDs and database revisions use decimal strings."""
 
-import json
 import math
 from typing import Annotated, Literal
 
@@ -165,8 +164,6 @@ class CanvasDocument(SourceModel):
                 raise ValueError("connection endpoint is outside this canvas")
         raw = self.model_dump(by_alias=True, mode="json", exclude_unset=True)
         validate_document_json(raw)
-        if len(json.dumps(raw, ensure_ascii=False).encode()) > 32 * 1024 * 1024:
-            raise ValueError("canvas document exceeds 32 MiB")
         return self
 
 

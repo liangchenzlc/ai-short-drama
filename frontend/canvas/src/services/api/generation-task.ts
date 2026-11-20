@@ -3,13 +3,14 @@ import { resolveReferenceMediaDuration } from "@/lib/reference-media-metadata";
 import { getImageBlob } from "@/services/image-storage";
 import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { createGenerationTask, waitForGenerationTask, type GenerationTask, type CreateTaskInput } from "@/services/api/task-center";
-import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, supportsSeedanceDraft } from "@/lib/model-capabilities";
 import { isVolcengineArkVideoProtocol } from "@/lib/model-protocols";
 import { grokImagePromptLimitError } from "@/lib/grok-image-prompt-limit";
 import { resolveGenerationWorkflowExecution, type GenerationWorkflowExecution } from "@/lib/generation-workflow-execution";
 import { isArkPlanBaseUrl } from "@/lib/seedance-video";
 import { resolveVideoOperation } from "@/lib/model-selection";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import type { CanvasVideoDraft } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { buildBackendToolRequests, type ResponseFunctionTool, type ResponseInputMessage, type ToolChoice, type ToolResponseResult } from "@/services/api/image";
@@ -29,6 +30,8 @@ export type BackendGenerationResult = {
     mode?: BackendGenerationMode;
     images?: Array<{ dataUrl: string; outputIndex?: number; url?: string; storageKey?: string; width?: number; height?: number; bytes?: number; mimeType?: string }>;
     videos?: BackendGenerationVideo[];
+    videoDraft?: CanvasVideoDraft;
+    nativeLastFrameOutputIndex?: number;
     audio?: { dataUrl: string; outputIndex?: number; url?: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string };
     text?: string;
     toolCalls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string }; thoughtSignature?: string }>;
@@ -471,16 +474,21 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
     const videoProfile = ordinaryVideo ? modelCapabilityConfigFor(config, config.model).video : undefined;
     const videoChannel = ordinaryVideo ? resolveModelChannel(config, config.model) : undefined;
     const videoProtocol = videoChannel?.modelProfiles?.find((item) => item.model === modelOptionName(config.model))?.protocol || videoChannel?.interfaceType;
+    const draft = config.videoDraft === "true" && videoProfile && supportsSeedanceDraft(modelOptionName(config.model), videoProtocol, videoProfile.resolutions);
     const generationOptions = {
         size: config.size,
         quality: omittedImageQuality(config.quality),
         transparentBackground: config.transparentBackground,
         count: config.count,
         videoSeconds: config.videoSeconds,
-        vquality: config.vquality,
+        vquality: draft ? "480p" : config.vquality,
         ...(!ordinaryVideo || videoProfile?.generateAudio.supported ? { videoGenerateAudio: config.videoGenerateAudio == null ? undefined : String(config.videoGenerateAudio) } : {}),
         ...(!ordinaryVideo || videoProfile?.watermark.supported ? { videoWatermark: config.videoWatermark == null ? undefined : String(config.videoWatermark) } : {}),
-        ...(!ordinaryVideo || isVolcengineArkVideoProtocol(videoProtocol) ? { videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload == null ? undefined : String(config.videoArkPrivateAssetUpload) } : {}),
+        ...(!ordinaryVideo ? { videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload == null ? undefined : String(config.videoArkPrivateAssetUpload) } : {}),
+        ...(ordinaryVideo && isVolcengineArkVideoProtocol(videoProtocol) ? {
+            videoDraft: draft ? "true" : undefined,
+            videoReturnLastFrame: videoProfile?.generateAudio.supported && config.videoReturnLastFrame === "true" ? "true" : undefined,
+        } : {}),
         audioVoice: config.audioVoice,
         audioFormat: config.audioFormat,
         audioSpeed: config.audioSpeed,
@@ -527,7 +535,7 @@ function logicalCapabilityOptions(config: AiConfig, mode: BackendGenerationMode)
         mode === "image"
             ? { size: config.size, quality: omittedImageQuality(config.quality), transparentBackground: config.transparentBackground === "true", count: Number(config.count) }
             : mode === "video"
-              ? { size: config.size, videoSeconds: Number(config.videoSeconds), vquality: config.vquality, videoGenerateAudio: config.videoGenerateAudio === "true", videoWatermark: config.videoWatermark === "true" }
+              ? { size: config.size, videoSeconds: Number(config.videoSeconds), vquality: backendProviderConfig(config, mode).vquality, videoGenerateAudio: config.videoGenerateAudio === "true", videoWatermark: config.videoWatermark === "true" }
               : mode === "audio"
                 ? { audioVoice: config.audioVoice, audioFormat: config.audioFormat, audioSpeed: Number(config.audioSpeed), audioPitch: Number(config.audioPitch), audioVolume: Number(config.audioVolume) }
                 : {};

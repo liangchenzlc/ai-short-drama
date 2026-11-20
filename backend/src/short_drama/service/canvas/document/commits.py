@@ -79,6 +79,7 @@ class CanvasCommits(CanvasServiceBase):
             if isinstance(payload, CanvasCommitRequest)
             else payload
         )
+        self.check_document_size(request)
         with (
             self._copy_binding_lock(request.source_document),
             canvas_folder_write_lock(self.session),

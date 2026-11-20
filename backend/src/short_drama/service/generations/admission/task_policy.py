@@ -1,5 +1,6 @@
 """Task recovery decisions and safe public errors, independent of admission services."""
 
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.core.exceptions import BusinessError
 from short_drama.core.time import utcnow
 from short_drama.schemas.creation.storyboard.management.results import parse_storyboard_result
@@ -121,7 +122,7 @@ def can_retry(task, record):
         == "canvas_node"
         and record.status == "succeeded"
         and (
-            getattr(record, "adapter", None) in RUNNINGHUB_ADAPTERS
+            getattr(record, "adapter", None) in RUNNINGHUB_ADAPTERS | FAL_TOPAZ_ADAPTERS
             or (
                 getattr(task, "service_type", None) == "video"
                 and getattr(record, "adapter", None) in VIDEO_ADAPTERS
@@ -213,7 +214,7 @@ def resume_action(task, record):
     if (
         task.status == "failed"
         and record.status == "sent"
-        and getattr(record, "adapter", None) in RUNNINGHUB_ADAPTERS
+        and getattr(record, "adapter", None) in RUNNINGHUB_ADAPTERS | FAL_TOPAZ_ADAPTERS
         and record.provider_task_id
         and not task.cancel_requested
         and (

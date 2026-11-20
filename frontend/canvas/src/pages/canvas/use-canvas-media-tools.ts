@@ -53,6 +53,7 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { storeGeneratedVideo } from "@/services/api/video";
+import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
@@ -61,7 +62,7 @@ import { syncLocalCanvasSnapshot } from "@/services/local-workspace-sync";
 import { openLocalCanvasProjectFromBackend } from "@/services/local-workspace-repository";
 import { http } from "@/services/api/request";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
-import { type GenerationTask } from "@/services/api/task-center";
+import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { ownedResourceIdFromMediaRef, resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
 import {
     attachLocalExecutorResult,
@@ -680,18 +681,27 @@ export function useCanvasMediaTools({
         setFrameDialogNodeId(null);
     }, []);
 
-    const extractVideoFrames = useCallback(async (node: CanvasNodeData, params: CanvasVideoFrameParams) => {
+    const extractVideoFrames = useCallback(async (node: CanvasNodeData, params: CanvasVideoFrameParams, preferNativeLastFrame = false) => {
         const content = node.metadata?.content;
         if (!content || extractingVideoFramesNodeIdRef.current || !params.timesMs.length) return;
         const progress = startUploadStatus("关键帧截取", "读取视频资源", params.timesMs.length + 2);
         extractingVideoFramesNodeIdRef.current = node.id;
         setExtractingVideoFramesNodeId(node.id);
         setFrameDialogNodeId(null);
+        const scope = captureUserScope();
         try {
-            const storedBlob = node.metadata?.storageKey ? await getMediaBlob(node.metadata.storageKey).catch(() => null) : null;
+            const taskId = preferNativeLastFrame ? node.metadata?.taskId : undefined;
+            const result = taskId ? await queryGenerationTask(taskId, { expectedScope: scope })
+                .then(parseBackendGenerationResult).catch(() => null) : null;
+            assertUserScope(scope);
+            const frame = result?.nativeLastFrameOutputIndex !== undefined && result.videos?.some((video) => video.storageKey === node.metadata?.storageKey)
+                ? result.images?.find((image) => image.outputIndex === result.nativeLastFrameOutputIndex) : undefined;
+            const storedBlob = !frame?.storageKey && node.metadata?.storageKey ? await getMediaBlob(node.metadata.storageKey).catch(() => null) : null;
             progress.update("定位并绘制所选画面", 2);
-            const captured = await captureVideoFrames(storedBlob || content, params.timesMs);
-            const uploadedFrames = [];
+            const captured = frame?.storageKey ? { frames: [], failures: [] } : await captureVideoFrames(storedBlob || content, params.timesMs);
+            const uploadedFrames = frame?.storageKey ? [{ timeMs: params.timesMs[0], image: {
+                storageKey: frame.storageKey, url: frame.url || frame.dataUrl, width: frame.width || node.width, height: frame.height || node.height, bytes: frame.bytes || 0, mimeType: frame.mimeType || "image/png",
+            } }] : [];
             const uploadFailures: string[] = [];
             for (let index = 0; index < captured.frames.length; index += 1) {
                 const frame = captured.frames[index];
@@ -702,7 +712,9 @@ export function useCanvasMediaTools({
                     uploadFailures.push(error instanceof Error ? error.message : "画面图片上传失败");
                 }
             }
+            assertUserScope(scope);
             const frameNodes = buildVideoFrameNodes(node, uploadedFrames, nodesRef.current);
+            if (frame?.storageKey && frameNodes[0]) frameNodes[0].title = `原生尾帧 · ${node.title}`;
             if (!frameNodes.length) throw new Error(uploadFailures[0] || "画面图片保存失败");
             const links = frameNodes.map((frameNode) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: frameNode.id }));
             const nextNodes = [...nodesRef.current, ...frameNodes];
@@ -741,7 +753,7 @@ export function useCanvasMediaTools({
         const timeMs = preset === "first" ? 0 : preset === "last" ? Math.max(0, durationMs - 1) : currentMs;
         setHoveredNodeId(null);
         setToolbarNodeId(null);
-        void extractVideoFrames(node, { timesMs: [timeMs] });
+        void extractVideoFrames(node, { timesMs: [timeMs] }, preset === "last");
     }, [extractVideoFrames, message, setHoveredNodeId, setToolbarNodeId]);
 
     const openInlineVideoTrim = useCallback((node: CanvasNodeData) => {

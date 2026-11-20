@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from pydantic import ValidationError
 
 from short_drama.ai.adapters.catalog import capability_fingerprint
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.ark_images import ARK_IMAGE, ark_image_capability
 from short_drama.ai.adapters.image.selection import select_image_protocol
 from short_drama.ai.adapters.model_protocols import PROTOCOL_ADAPTERS
@@ -232,7 +233,7 @@ def refresh_runtime_model(config, channel_key: str = "") -> bool:
     identity = model_credential_identity(config)
     snapshot = {key: getattr(config, key) for key in ("base_url", "model_key", "service_type")}
     cache = {"adapter": adapter, "fingerprint": capability_fingerprint(snapshot, identity)}
-    if config.service_type == "image":
+    if config.service_type == "image" and adapter not in FAL_TOPAZ_ADAPTERS:
         selected = select_image_protocol({**snapshot, "runtime_profile": profile})
         cache["image_protocol"] = {
             "interface_type": selected.interface_type,

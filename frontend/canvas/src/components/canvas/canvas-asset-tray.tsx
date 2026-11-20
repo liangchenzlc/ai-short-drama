@@ -1,15 +1,17 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CircleUserRound, Crosshair, FileText, FolderOpen, ImageIcon, Images, Music2, PanelLeftClose, Plus, Search, X } from "lucide-react";
+import { CircleUserRound, Crosshair, FileText, FolderOpen, ImageIcon, Images, Info, Music2, PanelLeftClose, Plus, Search, X } from "lucide-react";
 
 import { FloatingDock, type FloatingDockEntry } from "@/components/ui/aceternity/floating-dock";
 import { useCanvasAssetLibrary } from "./use-canvas-asset-library";
 import { CachedResourceImage } from "@/components/cached-resource-image";
+import { CanvasAssetDetailDrawer, type CanvasAssetDetailTarget } from "@/components/canvas/canvasAssetDetailDrawer";
 import { useResourceVideoPlayback } from "@/hooks/use-resource-video-playback";
 import { useCanvasOverlayLayer } from "@/components/canvas/canvas-overlay-layer";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { captureUserScope } from "@/lib/user-scope-guard";
 import { cn } from "@/lib/utils";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { Asset } from "@/stores/use-asset-store";
@@ -60,6 +62,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
     const { bringToFront, zIndex } = useCanvasOverlayLayer("asset-tray", "var(--z-panel)");
     const rootRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
+    const [detail, setDetail] = useState<CanvasAssetDetailTarget | null>(null);
     const [tab, setTab] = useState<TrayTab>(() => showLibrary ? "library" : "canvas");
     const [keyword, setKeyword] = useState("");
     const [trayHeight, setTrayHeight] = useState(() => clampTrayHeight(TRAY_DEFAULT_HEIGHT));
@@ -237,7 +240,10 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                                 ) : filteredAssets.length ? (
                                     <div className="space-y-1.5">
                                         {filteredAssets.map((asset) => (
-                                            <AssetTrayRow key={asset.id} title={asset.title} mediaKind={asset.kind} imageUrl={asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" || asset.kind === "audio" ? asset.data.url : asset.data.content} storageKey={asset.kind === "text" ? undefined : asset.data.storageKey} draggable motionEnabled={motionEnabled} onDragStart={(event) => startAssetDrag(event, asset)} onClick={() => onInsertAssetImage(asset)} icon={<Plus className="size-3.5" />} />
+                                            <div key={asset.id} className="flex items-center gap-1">
+                                                <AssetTrayRow title={asset.title} mediaKind={asset.kind} imageUrl={asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" || asset.kind === "audio" ? asset.data.url : asset.data.content} storageKey={asset.kind === "text" ? undefined : asset.data.storageKey} draggable motionEnabled={motionEnabled} onDragStart={(event) => startAssetDrag(event, asset)} onClick={() => onInsertAssetImage(asset)} icon={<Plus className="size-3.5" />} />
+                                                <button type="button" className="grid size-7 shrink-0 place-items-center rounded-md opacity-65 hover:opacity-100" aria-label={`查看素材详情：${asset.title}`} title="素材详情" onClick={() => setDetail({ asset, scope: captureUserScope() })}><Info className="size-4" /></button>
+                                            </div>
                                         ))}
                                     </div>
                                 ) : (
@@ -272,6 +278,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                 showLabels={!libtvReadonlyDense}
                 embedded={!libtvReadonlyDense}
             />
+            <CanvasAssetDetailDrawer target={detail} onClose={() => setDetail(null)} />
         </div>
     );
 }

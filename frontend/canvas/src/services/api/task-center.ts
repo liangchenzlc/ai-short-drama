@@ -44,6 +44,7 @@ export type GenerationTask = {
     provider?: string;
     model?: string;
     providerRequestId?: string;
+    canResume?: boolean;
     providerCancelStatus?: ProviderCancelStatus;
     providerCancelError?: string;
     providerCancelAttempts?: number;
@@ -402,6 +403,10 @@ export function queryTaskTextReplay(id: string, after = 0) {
 
 export function retryGenerationTask(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`);
+}
+
+export function resumeGenerationTask(id: string, scope: CapturedUserScope) {
+    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/resume`, undefined, { expectedScope: scope });
 }
 
 export function cancelGenerationTask(id: string) {

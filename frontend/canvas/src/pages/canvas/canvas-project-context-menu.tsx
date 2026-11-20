@@ -24,6 +24,7 @@ type CanvasProjectContextMenuProps = {
     onAddNode: (type: CanvasNodeTypeId, position: Position) => void;
     onAddFolder: (position: Position) => void;
     onChooseStyle: () => void;
+    onBatchUpscale?: (ids: string[]) => void;
     onOpenDirector: (position?: Position) => void;
     onUpload: (nodeId: string | undefined, position: Position) => void;
     onOpenAssets: (position: Position) => void;
@@ -95,6 +96,8 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
         </CanvasUploadStatusToast>
     ) : null;
     if (!menu) return downloadFeedback;
+    const upscaleNodes = props.onBatchUpscale ? downloadableNodes.filter((node) =>
+        (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) && node.metadata?.storageKey?.startsWith("resource:")) : [];
     const menuPosition = () => menu.type === "canvas" ? menu.position : screenToCanvas(menu.x, menu.y);
     const downloadSelection = () => {
         void runBatchDownload(downloadableNodes.map((item, index) => ({ node: item, fileName: buildBatchDownloadFilename(item, index, downloadableNodes.length) })));
@@ -110,6 +113,8 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             canPaste={props.canPaste}
             selectedCount={props.selectedCount}
             downloadableSelectionCount={downloadableNodes.length}
+            upscaleSelectionCount={upscaleNodes.length}
+            onBatchUpscale={props.onBatchUpscale && (() => props.onBatchUpscale?.(upscaleNodes.map((node) => node.id)))}
             onClose={props.onClose}
             onAddNode={(type) => {
                 if (menu.type === "canvas") props.onAddNode(type, menu.position);

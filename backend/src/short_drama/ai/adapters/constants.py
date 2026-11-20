@@ -2,6 +2,7 @@ from short_drama.ai.adapters.audio.canvas_audio import (
     ASYNC_AUDIO,
 )
 from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
@@ -18,6 +19,7 @@ from short_drama.ai.adapters.video.video_adapters import (
 from short_drama.ai.gateway.endpoints import endpoint as endpoint
 
 ADAPTER_TYPES = {
+    **FAL_TOPAZ_ADAPTERS,
     **RUNNINGHUB_ADAPTERS,
     **dict.fromkeys(VIDEO_ADAPTERS, "video"),
     **dict.fromkeys(VOICE_DESIGN_ADAPTERS, "audio"),

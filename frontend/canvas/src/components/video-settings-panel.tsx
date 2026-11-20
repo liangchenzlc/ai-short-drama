@@ -7,7 +7,7 @@ import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceDuration, normalize
 import { isVolcengineArkVideoProtocol } from "@/lib/model-protocols";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { formatVideoResolutionLabel, isVideoResolutionMatch, normalizeVideoDuration, videoDimensionsForRatioAndResolution, VIDEO_DURATION_MIN } from "@/lib/video-generation-options";
-import { isSeedance25Model, modelCapabilityConfigFor, resolveVideoRatioValue, resolveVideoResolutionValue, videoDurationOptions, type VideoCapabilityConfig } from "@/lib/model-capabilities";
+import { isSeedance25Model, modelCapabilityConfigFor, resolveVideoRatioValue, resolveVideoResolutionValue, supportsSeedanceDraft, videoDurationOptions, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { modelOptionName, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 
 const sizeOptions = [
@@ -22,7 +22,7 @@ const sizeOptions = [
 type VideoSettingsPanelProps = {
     taskConstraints?: SeedanceSettingsConstraints;
     config: AiConfig;
-    onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoArkPrivateAssetUpload", value: string) => void;
+    onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoArkPrivateAssetUpload" | "videoDraft" | "videoReturnLastFrame", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
@@ -128,13 +128,15 @@ function JiMengVideoSettingsPanel({ config, profile, onConfigChange, theme, show
 
 function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, showTitle, className, taskConstraints }: VideoSettingsPanelProps & { profile: VideoCapabilityConfig }) {
     const model = modelOptionName(config.model || config.videoModel);
-    const resolution = normalizeSeedanceResolution(config.vquality, model);
+    const protocol = resolveModelRequestConfig(config, config.model).interfaceType;
+    const isArkSeedance = isVolcengineArkVideoProtocol(protocol);
+    const supportsDraft = supportsSeedanceDraft(model, protocol, profile.resolutions);
+    const draft = supportsDraft && config.videoDraft === "true";
+    const resolution = draft ? "480p" : normalizeSeedanceResolution(config.vquality, model);
     const ratio = taskConstraints?.ratioLabel ? "adaptive" : normalizeSeedanceRatio(config.size);
     const duration = normalizeSeedanceDuration(config.videoSeconds);
     const generateAudio = boolConfig(config.videoGenerateAudio, profile.generateAudio.default);
     const watermark = boolConfig(config.videoWatermark, profile.watermark.default);
-    const useArkPrivateAssets = boolConfig(config.videoArkPrivateAssetUpload, true);
-    const isArkSeedance = isVolcengineArkVideoProtocol(resolveModelRequestConfig(config, config.model).interfaceType);
 
     return (
         <ImageSettingsTheme theme={theme}>
@@ -150,7 +152,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                         {profile.resolutions.map((value) => {
                             const item = { value, label: value.toUpperCase() };
                             return (
-                                <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => onConfigChange("vquality", item.value)}>
+                                <OptionPill key={item.value} selected={resolution === item.value} disabled={draft} theme={theme} onClick={() => onConfigChange("vquality", item.value)}>
                                     {item.label}
                                 </OptionPill>
                             );
@@ -188,14 +190,13 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                         {profile.generateAudio.supported ? <SwitchRow label="生成声音" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
                         {profile.watermark.supported ? <SwitchRow label="添加水印" checked={watermark} theme={theme} onChange={(checked) => onConfigChange("videoWatermark", String(checked))} /> : null}
                     </div>
-                </SettingGroup>
-                {isArkSeedance ? (
-                    <SettingGroup title="参考图" color={theme.node.muted}>
-                        <div className="rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
-                            <SwitchRow label="自动同步可信素材（确认拥有使用权）" checked={useArkPrivateAssets} theme={theme} onChange={(checked) => onConfigChange("videoArkPrivateAssetUpload", String(checked))} />
+                    {isArkSeedance && profile.generateAudio.supported ? (
+                        <div className="grid grid-cols-2 gap-3 rounded-md px-2" style={{ background: theme.toolbar.itemHover }}>
+                            {supportsDraft && <SwitchRow label="生成 480P 样片" checked={draft} theme={theme} onChange={(checked) => onConfigChange("videoDraft", String(checked))} />}
+                            <SwitchRow label="返回尾帧" checked={config.videoReturnLastFrame === "true"} theme={theme} onChange={(checked) => onConfigChange("videoReturnLastFrame", String(checked))} />
                         </div>
-                    </SettingGroup>
-                ) : null}
+                    ) : null}
+                </SettingGroup>
             </div>
         </ImageSettingsTheme>
     );
@@ -389,7 +390,7 @@ function SwitchRow({ label, checked, theme, onChange }: { label: string; checked
                 {label}
             </span>
             <span className="shrink-0" onMouseDown={(event) => event.stopPropagation()}>
-                <Switch size="sm" checked={checked} onChange={onChange} />
+                <Switch size="sm" aria-label={label} checked={checked} onChange={onChange} />
             </span>
         </div>
     );

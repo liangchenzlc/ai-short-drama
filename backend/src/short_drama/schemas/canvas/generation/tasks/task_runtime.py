@@ -33,6 +33,7 @@ class CanvasTaskMetadata(CanvasGenerationProtocol):
     source_node_id: SourceKey | None = None
     client_operation_id: OperationId
     retry_of: Identifier | None = None
+    video_draft_source_task_id: Identifier | None = None
     attempt_group_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="before")

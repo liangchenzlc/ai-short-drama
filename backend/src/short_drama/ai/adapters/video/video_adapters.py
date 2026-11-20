@@ -96,6 +96,16 @@ def _media_value(item: dict) -> str:
 def build_canvas_video_submission(
     snapshot: dict, request: dict, adapter: str
 ) -> tuple[str, dict, dict]:
+    if adapter == ARK_VIDEO and (draft_id := request.get("canvas_draft_provider_task_id")):
+        from short_drama.ai.adapters.video.ark_video import build_ark_draft_final
+
+        config = request["canvas_request"]["input"]["config"]
+        return build_ark_draft_final(
+            snapshot,
+            draft_id,
+            config.get("vquality", ""),
+            return_last_frame=config.get("videoReturnLastFrame") in {True, "true"},
+        )
     value = validate_canvas_video_input(snapshot, request, adapter)
     model = snapshot["model_key"]
     if is_agnes_video(snapshot, adapter):

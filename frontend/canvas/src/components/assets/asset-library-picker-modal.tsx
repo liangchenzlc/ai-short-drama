@@ -1,7 +1,7 @@
 import { Button, Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, LoaderCircle, Music2, Puzzle, Search, Upload, UserRound, Video } from "lucide-react";
+import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LoaderCircle, Music2, Puzzle, Search, Upload, UserRound, Video } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUserStore } from "@/stores/use-user-store";
@@ -17,6 +17,7 @@ import {
 } from "@/components/assets/asset-view-session";
 import { captureUserScope, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
 import { CachedResourceImage } from "@/components/cached-resource-image";
+import { CanvasAssetDetailDrawer } from "@/components/canvas/canvasAssetDetailDrawer";
 import { PaginationBar } from "@/components/layout/workspace-page";
 import { cn } from "@/lib/utils";
 import type { ExternalAssetPickerReference } from "@/lib/plugins/plugin-types";
@@ -138,6 +139,7 @@ function AssetLibraryPickerModalSession({
     const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
     const [keyword, setKeyword] = useState("");
     const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [detailAsset, setDetailAsset] = useState<Asset | null>(null);
     const [uploadedItems, setUploadedItems] = useState<AssetLibraryPickerItem[]>([]);
     const [working, setWorking] = useState(false);
     const [uploadingCount, setUploadingCount] = useState(0);
@@ -153,6 +155,7 @@ function AssetLibraryPickerModalSession({
         return () => window.clearTimeout(timer);
     }, [keyword]);
     useEffect(() => setRemotePage(1), [category, mediaKind, remoteKeyword, open]);
+    useEffect(() => { if (!open) setDetailAsset(null); }, [open]);
     // remoteKind 是调用方写死的能力约束；媒体类型筛选只在没有该约束时参与服务端查询。
     const remoteQueryKind = remoteKind || (mediaKind === "all" ? undefined : mediaKind);
     const remoteQuery = useQuery({
@@ -485,7 +488,7 @@ function AssetLibraryPickerModalSession({
                                     <span>正在加载已保存的素材。</span>
                                 </div>
                             ) : visibleItems.length ? (
-                                visibleItems.map((item) => <PickerCard key={item.id} item={item} selected={selected.has(item.id)} onToggle={() => toggle(item)} />)
+                                visibleItems.map((item) => <PickerCard key={item.id} item={item} selected={selected.has(item.id)} onToggle={() => toggle(item)} onDetails={setDetailAsset} />)
                             ) : (
                                 <div className="asset-picker-empty">
                                     <FolderOpen />
@@ -536,6 +539,7 @@ function AssetLibraryPickerModalSession({
                     </div>
                 </footer>
             </div>
+            <CanvasAssetDetailDrawer target={open && detailAsset ? { asset: detailAsset, scope: entryScope } : null} onClose={() => setDetailAsset(null)} />
         </AppModal>
     );
 }
@@ -571,10 +575,11 @@ function resolvePickerCatalogItem(id: string, localItems: AssetLibraryPickerItem
     return remoteItems.find((item) => item.id === id) || localItems.find((item) => item.id === id);
 }
 
-function PickerCard({ item, selected, onToggle }: { item: AssetLibraryPickerItem; selected: boolean; onToggle: () => void }) {
+function PickerCard({ item, selected, onToggle, onDetails }: { item: AssetLibraryPickerItem; selected: boolean; onToggle: () => void; onDetails: (asset: Asset) => void }) {
     const disabled = Boolean(item.disabledReason);
+    const asset = item.external ? undefined : item.asset;
     return (
-        <AssetLibraryCard selected={selected} className={cn("asset-picker-card", disabled && "is-disabled")}>
+        <AssetLibraryCard selected={selected} className={cn("asset-picker-card relative", disabled && "is-disabled")}>
             <button type="button" className="asset-picker-card-action" onClick={onToggle} disabled={disabled} aria-pressed={selected} title={item.disabledReason || item.title}>
                 <div className="assets-cover asset-picker-card-media">
                     {item.imageUrl || item.imageStorageKey ? (
@@ -599,12 +604,13 @@ function PickerCard({ item, selected, onToggle }: { item: AssetLibraryPickerItem
                     </span>
                     {item.disabledReason ? <span className="asset-picker-card-lock">{item.disabledReason}</span> : null}
                 </div>
-                <div className="asset-picker-card-copy">
+                <div className="asset-picker-card-copy" style={asset ? { paddingRight: 36 } : undefined}>
                     <strong>{item.title || "未命名素材"}</strong>
                     {item.description ? <span>{item.description}</span> : null}
                     {item.asset && isUnsavedWorkspaceAsset(item.asset) ? <span>未保存</span> : null}
                 </div>
             </button>
+            {asset && <button type="button" className="absolute bottom-1.5 right-1.5 grid size-7 place-items-center rounded-md opacity-65 hover:opacity-100" aria-label={`查看素材详情：${item.title}`} title="素材详情" onClick={() => onDetails(asset)}><Info className="size-4" /></button>}
         </AssetLibraryCard>
     );
 }

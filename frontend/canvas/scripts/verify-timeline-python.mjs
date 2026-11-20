@@ -99,16 +99,34 @@ try {
     report.step = "timeline";
     await open(owner);
     await timeline();
-    await dialog().getByText("原界面中文字幕", { exact: true }).first().waitFor({ state: "visible" });
+    const subtitle = dialog().locator('[data-timeline-clip-kind="subtitle"]');
+    await subtitle.waitFor({ state: "visible" });
+    await dialog().getByRole("button", { name: "吸附开", exact: true }).click();
+    const clipBox = await subtitle.boundingBox();
+    const clipX = clipBox.x + clipBox.width / 2;
+    const clipY = clipBox.y + clipBox.height / 2;
+    await page.mouse.move(clipX, clipY);
+    await page.mouse.down();
+    await page.mouse.move(clipX + clipBox.width / 6, clipY, { steps: 4 });
+    await page.mouse.up();
     await dialog().getByRole("button", { name: /^保\s*存$/ }).click();
     await dialog().waitFor({ state: "hidden" });
-    await graph(owner, document => document.timeline?.clips?.length >= 2 && document.timeline.durationMs === 1000);
+    const savedTimeline = await graph(owner, document => document.timeline?.clips?.length >= 2 && document.timeline.durationMs === 1000);
+    const movedSubtitle = savedTimeline.timeline.clips.find(clip => clip.kind === "subtitle");
+    assert.ok(movedSubtitle.startMs > 270 && movedSubtitle.startMs < 330, "Dragging must move the subtitle by about 100 ms");
+    assert.equal(movedSubtitle.durationMs, 600);
     report.timeline_saved = true;
     await timeline();
     report.step = "download";
-    const downloadPromise = page.waitForEvent("download", { timeout: 120000 });
-    await dialog().getByRole("button", { name: "导出成片", exact: true }).click();
-    const download = await downloadPromise;
+    const [download] = await Promise.all([
+        Promise.race([
+            page.waitForEvent("download", { timeout: 120000 }),
+            page.locator(".ant-message-error").waitFor({ state: "attached", timeout: 120000 }).then(async () => {
+                assert.fail(await page.locator(".ant-message-error").textContent());
+            }),
+        ]),
+        dialog().getByRole("button", { name: "导出成片", exact: true }).click(),
+    ]);
     assert.equal(download.suggestedFilename(), "时间线来源.mp4");
     await download.saveAs(resolve(output, "timeline-download.mp4"));
     assert.equal(await download.failure(), null);

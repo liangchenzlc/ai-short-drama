@@ -105,6 +105,8 @@ def frozen_video_input(snapshot: dict, request: dict) -> dict:
         duration=duration,
         ratio=ratio,
         resolution=resolution,
+        draft=_boolean(config.get("videoDraft")),
+        return_last_frame=_boolean(config.get("videoReturnLastFrame")),
         generate_audio=_boolean(
             config.get("videoGenerateAudio")
             if config.get("videoGenerateAudio") is not None

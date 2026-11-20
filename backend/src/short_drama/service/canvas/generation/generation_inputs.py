@@ -24,8 +24,9 @@ from short_drama.service.canvas.generation.video.video_admission import VIDEO_AD
 
 OPTIONS = frozenset(
     "size quality transparentBackground count videoSeconds vquality videoGenerateAudio "
-    "videoWatermark videoArkPrivateAssetUpload audioVoice audioFormat audioSpeed audioPitch "
-    "audioVolume audioInstructions systemPrompt".split()
+    "videoWatermark videoArkPrivateAssetUpload videoDraft videoReturnLastFrame "
+    "audioVoice audioFormat audioSpeed audioPitch audioVolume audioInstructions "
+    "systemPrompt".split()
 )
 VIDEO_OPTIONS = (
     "size",
@@ -52,6 +53,8 @@ def normalize_video_request(
         )
     except GenerationError as error:
         raise GenerationRequestError(error.code) from None
+    if boolean(config.get("videoDraft"), "videoDraft"):
+        config["vquality"] = "480p"
     normalized = request.model_copy(deep=True)
     normalized.input.config = config
     options = {}
@@ -117,6 +120,12 @@ def generation_payload(
     tool = request.input.agent_requests is not None
     if tool and adapter not in CANVAS_TOOL_ADAPTERS:
         unsupported("editor tool protocol")
+    if request.operation == "upscale":
+        return {
+            "project_id": str(project_id),
+            "config_id": request.logical_model_id,
+            "input": {"prompt": request.prompt},
+        }
     config = request.input.config
     for key in config:
         if key not in OPTIONS:

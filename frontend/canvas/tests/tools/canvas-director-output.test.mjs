@@ -67,25 +67,11 @@ function setup() {
     return { hook, output, boundary, calls, nodesRef, connectionsRef, project, source, before, after };
 }
 
-test("开发期间禁止新建导演台节点或场景", () => {
+test("重开已有场景在原节点进入导演台，不重建场景", () => {
     const state = setup();
-    state.hook.createDirectorShot({ x: 100, y: 200 });
+    state.hook.openDirectorWorkbench(state.source.id);
     assert.deepEqual(state.calls, { upload: 0, ensure: 0, nodes: 0, scene: 0 });
-    assert.deepEqual(state.nodesRef.current, [state.source]);
-    assert.equal(state.project.directorScenes.length, 1);
-    assert.deepEqual(state.boundary.openedNodeIds, []);
-    assert.deepEqual(state.boundary.notices, ["正在开发"]);
-});
-
-test("开发期间已有及场景缺失的导演节点均不能打开工作台", () => {
-    for (const orphan of [false, true]) {
-        const state = setup();
-        if (orphan) state.source.metadata.directorSceneId = "missing-scene";
-        state.hook.openDirectorWorkbench(state.source.id);
-        assert.deepEqual(state.calls, { upload: 0, ensure: 0, nodes: 0, scene: 0 });
-        assert.deepEqual(state.boundary.openedNodeIds, []);
-        assert.deepEqual(state.boundary.notices, ["正在开发"]);
-    }
+    assert.deepEqual(state.boundary.openedNodeIds, [state.source.id]);
 });
 
 test("构图回填推进来源与新图片节点stamp，永久资源、素材和单向连线一并保存", async () => {

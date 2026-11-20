@@ -91,7 +91,6 @@ export type ToolbarHandlers = {
     onNodeCrop: (node: CanvasNodeData) => void;
     onNodeSplit: (node: CanvasNodeData) => void;
     onNodeUpscale: (node: CanvasNodeData) => void;
-    onNodeSuperResolve: (node: CanvasNodeData) => void;
     onNodeAngle: (node: CanvasNodeData) => void;
     onNodeViewImage: (node: CanvasNodeData) => void;
     onNodeExtractVideoFrames: (node: CanvasNodeData, preset?: "current" | "first" | "last") => void;

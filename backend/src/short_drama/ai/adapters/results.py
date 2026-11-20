@@ -11,6 +11,11 @@ from short_drama.ai.adapters.audio.voice_design import (
     VOLC_VOICE_DESIGN,
     parse_volc_voice_design,
 )
+from short_drama.ai.adapters.fal_topaz import (
+    FAL_TOPAZ_ADAPTERS,
+    fal_topaz_result_endpoint,
+    parse_fal_topaz,
+)
 from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS, get_image_adapter
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
@@ -46,6 +51,8 @@ from short_drama.ai.types import GenerationError, GenerationResult
 
 
 def poll_endpoint(snapshot, task_id, adapter):
+    if adapter in FAL_TOPAZ_ADAPTERS:
+        return fal_topaz_result_endpoint(snapshot, task_id) + "/status"
     if adapter == KLING_VIDEO:
         return kling_poll_endpoint(snapshot, task_id)
     if adapter == MINIMAX_VIDEO:
@@ -73,6 +80,8 @@ def poll_endpoint(snapshot, task_id, adapter):
 
 
 def parse_result(body, adapter, *, submitted, task_id=None):
+    if adapter in FAL_TOPAZ_ADAPTERS:
+        return parse_fal_topaz(body, adapter, submitted=submitted, task_id=task_id)
     if adapter == KLING_VIDEO:
         return parse_kling_result(body, submitted=submitted, task_id=task_id)
     if adapter == MINIMAX_VIDEO:
@@ -208,7 +217,10 @@ def parse_result(body, adapter, *, submitted, task_id=None):
                     "message": "The provider could not complete generation.",
                 }
             elif status == "succeeded":
-                result.outputs = [{"url": body["content"]["video_url"], "media_type": "video"}]
+                content = body["content"]
+                result.outputs = [{"url": content["video_url"], "media_type": "video"}]
+                if isinstance(frame := content.get("last_frame_url"), str) and frame:
+                    result.outputs.append({"url": frame, "media_type": "image"})
             else:
                 invalid()
         else:

@@ -8,8 +8,11 @@ from copy import deepcopy
 from sqlalchemy.orm import Session
 
 from short_drama.ai import GenerationError, select_adapter
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.tools.adapters import validate_canvas_tool_reply
+from short_drama.ai.adapters.video.ark_video import ark_draft_final_resolutions
+from short_drama.ai.adapters.video.config import ARK_VIDEO, is_seedance_25
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.core.exceptions import (
     BusinessError,
@@ -193,6 +196,34 @@ class CanvasGenerationService(BaseService):
         except GenerationError as error:
             raise GenerationRequestError(error.code) from None
         secret = catalog.runtime_credentials_locked(config.id, adapter)
+        draft_provider_id = None
+        if payload.operation == "draft_to_final":
+            draft_provider_id = self._draft_provider_id(canvas, payload, config, adapter, source)
+        upscale_key = None
+        if payload.operation == "upscale":
+            inputs = payload.input
+            if (
+                FAL_TOPAZ_ADAPTERS.get(adapter) != inputs.mode
+                or source_key == metadata.node_id
+                or source["type"] != inputs.mode
+                or target["type"] != inputs.mode
+                or inputs.reference_images
+                or inputs.reference_videos
+                or inputs.reference_audios
+                or inputs.mask
+                or inputs.execution
+                or inputs.agent_requests
+                or inputs.capability_options
+                or payload.provider
+            ):
+                raise GenerationRequestError("unsupported_parameters")
+            upscale_key = (source.get("metadata") or {}).get("storageKey")
+            if not isinstance(upscale_key, str) or not RESOURCE_KEY.fullmatch(upscale_key):
+                raise WorkflowError("canvas_reference_not_saved", "请先保存要超分的原素材", 422)
+            if not self.generation.settings.provider_references_enabled:
+                raise WorkflowError(
+                    "reference_media_requires_url", "请先配置供应商可访问的 HTTPS 素材地址", 422
+                )
         if adapter in VIDEO_ADAPTERS:
             payload = normalize_video_request(payload, config.capability_cache)
         frozen_request = payload.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -215,6 +246,8 @@ class CanvasGenerationService(BaseService):
             )
             if storyboard_source is not None:
                 prepared["canvas_storyboard_source"] = deepcopy(storyboard_source)
+            if draft_provider_id:
+                prepared["canvas_draft_provider_task_id"] = draft_provider_id
             if tool_submission is not None:
                 prepared["canvas_tool_submission_id"] = str(tool_submission.id)
                 prepared["canvas_tool_run_id"] = str(tool_submission.run_id)
@@ -234,6 +267,16 @@ class CanvasGenerationService(BaseService):
             freeze_text_references(
                 self.generation, prepared, canvas.project_id, adapter, config.capability_cache
             )
+            if upscale_key:
+                group = "referenceImages" if payload.input.mode == "image" else "referenceVideos"
+                frozen_source = {group: [{"storageKey": upscale_key}]}
+                freeze_video_references(
+                    self.generation,
+                    {"canvas_request": {"input": frozen_source}, "input": {}},
+                    canvas.project_id,
+                    adapter,
+                )
+                prepared["canvas_upscale"] = frozen_source
             if adapter in VIDEO_ADAPTERS:
                 capability = config.capability_cache or {}
                 freeze_video_references(
@@ -244,7 +287,7 @@ class CanvasGenerationService(BaseService):
                     channel_key=capability.get("canvas_channel_key", ""),
                     model=config.model_key,
                 )
-            parameters = frozen_canvas_parameters(payload, adapter)
+            parameters = None if upscale_key else frozen_canvas_parameters(payload, adapter)
             if parameters is not None:
                 mask_id = parameters.get("mask_media_id")
                 if mask_id:
@@ -296,6 +339,43 @@ class CanvasGenerationService(BaseService):
                 canvas, CanvasDocument.model_validate(document), reason="generation_submit"
             )
         return self._project(canvas, task, binding), fresh
+
+    def _draft_provider_id(self, canvas, payload, config, adapter, source) -> str:
+        inputs = payload.input
+        task_id = inputs.metadata.video_draft_source_task_id
+        if (
+            adapter != ARK_VIDEO
+            or not is_seedance_25(config.model_key)
+            or not task_id
+            or inputs.reference_images
+            or inputs.reference_videos
+            or inputs.reference_audios
+        ):
+            raise GenerationRequestError("unsupported_video_operation")
+        binding = self.runtime.binding(task_id, self.canvases.actor_id)
+        if binding is None or binding.canvas_id != canvas.id:
+            raise NotFound("本人画布样片任务不存在")
+        _, task, _ = self._owned(task_id)
+        records = self.runtime.records(task.id)
+        record = records[-1] if records else None
+        if (
+            task.status != "succeeded"
+            or not record
+            or record.adapter != ARK_VIDEO
+            or record.config_id != config.id
+            or record.config_snapshot.get("model_key") != config.model_key
+            or record.config_snapshot.get("base_url") != config.base_url
+            or record.config_snapshot.get("credential_identity")
+            != model_credential_identity(config)
+            or not record.provider_task_id
+            or record.request_data["canvas_request"]["input"]["config"].get("videoDraft")
+            not in {True, "true"}
+        ):
+            raise WorkflowError("canvas_draft_unavailable", "样片未成功或原模型渠道已变更", 409)
+        output = self.tasks.tasks.output(record.id, 0)
+        if not output or source.get("metadata", {}).get("storageKey") != f"resource:{output[1].id}":
+            raise WorkflowError("canvas_draft_unavailable", "样片已替换，请从原生成节点操作", 409)
+        return record.provider_task_id
 
     def _validate_emotion_original(self, metadata: dict, canvas: ProjectCanvas) -> None:
         if metadata.get("edit") != "emotion":
@@ -591,9 +671,22 @@ class CanvasGenerationService(BaseService):
             else:
                 kind = task.service_type
                 body[f"{kind}s" if kind in {"image", "video"} else kind] = (
-                    outputs if kind in {"image", "video"} else outputs[0]
+                    grouped[kind] if kind in {"image", "video"} else outputs[0]
                 )
-            if body["mode"] in {"image", "video"}:
+                if latest.adapter == ARK_VIDEO and grouped["image"]:
+                    body["images"] = grouped["image"]
+                    body["nativeLastFrameOutputIndex"] = grouped["image"][0]["outputIndex"]
+                if latest.adapter == ARK_VIDEO and request["input"]["config"].get("videoDraft") in {
+                    True,
+                    "true",
+                }:
+                    body["videoDraft"] = {
+                        "modelId": str(latest.config_id),
+                        "resolutions": ark_draft_final_resolutions(
+                            latest.config_snapshot["model_key"]
+                        ),
+                    }
+            if body["mode"] in {"image", "video"} and grouped[body["mode"]]:
                 preview = grouped[body["mode"]][0]
                 value.update(previewUrl=preview["url"], previewKind=body["mode"])
         value["resultState"] = "READY"

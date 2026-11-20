@@ -84,6 +84,40 @@ function getSortedClipsOnTrack(trackId: string, clips: TimelineClip[], excludeCl
     return clips.filter((c) => c.trackId === trackId && c.id !== excludeClipId).sort((a, b) => a.startMs - b.startMs);
 }
 
+export function moveTimelineClip(snapshot: TimelineClip[], dragged: TimelineClip, startMs: number) {
+    if (startMs === dragged.startMs) return snapshot;
+    const rightward = startMs > dragged.startMs;
+    const endMs = startMs + dragged.durationMs;
+    const center = startMs + dragged.durationMs / 2;
+    const before: TimelineClip[] = [];
+    const after: TimelineClip[] = [];
+    for (const clip of getSortedClipsOnTrack(dragged.trackId, snapshot, dragged.id)) {
+        const precedes = rightward
+            ? clip.startMs < dragged.startMs || clip.startMs + clip.durationMs / 2 <= center
+            : clip.startMs < endMs;
+        (precedes ? before : after).push(clip);
+    }
+    const spaceNeeded = before.reduce((total, clip) => total + clip.durationMs, 0);
+    if (!rightward && startMs < spaceNeeded) return null;
+    const start = Math.max(startMs, spaceNeeded);
+    const positions = new Map([[dragged.id, start]]);
+    let cursor = start;
+    for (const clip of before.reverse()) {
+        cursor = Math.min(clip.startMs, cursor - clip.durationMs);
+        positions.set(clip.id, cursor);
+    }
+    cursor = start + dragged.durationMs;
+    for (const clip of after) {
+        const next = Math.max(clip.startMs, cursor);
+        positions.set(clip.id, next);
+        cursor = next + clip.durationMs;
+    }
+    return snapshot.map(clip => {
+        const next = positions.get(clip.id);
+        return next === undefined || next === clip.startMs ? clip : { ...clip, startMs: next };
+    });
+}
+
 /** 在指定轨道上寻找离 targetStartMs 最近的可用放置位置 */
 export function findNearestAvailablePlacement(args: FindNearestArgs): PlacementResult {
     const { targetStartMs, durationMs, trackId, excludeClipId, clips } = args;

@@ -4,13 +4,16 @@ import { App } from "antd";
 import { nanoid } from "nanoid";
 
 import { persistCanvasDocument } from "@/services/local-workspace-repository";
-import { cancelGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { cancelGenerationTask, createGenerationTask, resumeGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import type { CanvasUpscaleSettings } from "@/lib/canvas/canvasTopaz";
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { captureUserScope, userScopeMatches } from "@/lib/user-scope-guard";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import type { Skill } from "@/services/api/skills";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type Position } from "@/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasVideoFinalResolution, type Position } from "@/types/canvas";
 
 import {
     createImageNodeFromTextSource,
@@ -48,6 +51,7 @@ type UseCanvasGenerationOrchestrationOptions = {
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
     setGenerationHistoryOpen: Dispatch<SetStateAction<boolean>>;
     getCanvasCenter: () => Position;
+    keepConnectedNodeVisible: (node: CanvasNodeData, sourceNodeId: string) => void;
 };
 
 export function useCanvasGenerationOrchestration({
@@ -67,6 +71,7 @@ export function useCanvasGenerationOrchestration({
     setDialogNodeId,
     setGenerationHistoryOpen,
     getCanvasCenter,
+    keepConnectedNodeVisible,
 }: UseCanvasGenerationOrchestrationOptions) {
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
@@ -201,7 +206,7 @@ export function useCanvasGenerationOrchestration({
         (task: GenerationTask) => {
             modal.confirm({
                 title: "取消生成任务？",
-                content: localOnly ? "任务会立即停止本地执行。" : "任务会立即停止本地执行；如果已经提交到上游，系统会继续核对取消结果和积分状态。",
+                content: task.operation === "upscale" ? "取消会停止本地任务；fal 已受理的请求仍可能计费。" : localOnly ? "任务会立即停止本地执行。" : "任务会立即停止本地执行；如果已经提交到上游，系统会继续核对取消结果和积分状态。",
                 okText: "取消任务",
                 okButtonProps: { danger: true },
                 cancelText: "继续等待",
@@ -212,7 +217,7 @@ export function useCanvasGenerationOrchestration({
                         if (node) bindGenerationTask(node.id, next);
                         setTaskDetail((current) => (current?.id === task.id ? next : current));
                         await queryClient.invalidateQueries({ queryKey: ["canvas-active-tasks", projectId] });
-                        message.success("任务已取消");
+                        message.success(next.status === "cancelled" ? "任务已取消" : "已请求取消");
                     } catch (error) {
                         message.error(error instanceof Error ? error.message : "取消任务失败");
                     }
@@ -221,6 +226,23 @@ export function useCanvasGenerationOrchestration({
         },
         [bindGenerationTask, localOnly, message, modal, nodesRef, projectId, queryClient, setTaskDetail],
     );
+
+    const resumeDerivedMedia = useCallback(async (task: GenerationTask) => {
+        const scope = captureUserScope();
+        const owner = lifetime.capture(projectId);
+        try {
+            const next = await resumeGenerationTask(task.id, scope);
+            if (!userScopeMatches(scope) || !lifetime.matches(owner, projectIdRef.current)) return;
+            const node = nodesRef.current.find((item) => item.metadata?.taskId === task.id);
+            if (node) bindGenerationTask(node.id, next);
+            setTaskDetail((current) => current?.id === task.id ? next : current);
+            void queryClient.invalidateQueries({ queryKey: ["canvas-active-tasks", projectId] });
+        } catch (error) {
+            if (userScopeMatches(scope) && lifetime.matches(owner, projectIdRef.current)) {
+                message.error(error instanceof Error ? error.message : "无法继续原任务");
+            }
+        }
+    }, [bindGenerationTask, lifetime, message, nodesRef, projectId, queryClient, setTaskDetail]);
 
     const insertGenerationHistoryTask = useCallback(
         async (task: GenerationTask) => {
@@ -307,6 +329,58 @@ export function useCanvasGenerationOrchestration({
         [connectionsRef, effectiveConfig, message, nodesRef, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
+    const generateDerivedMedia = useCallback(async (sources: CanvasNodeData[], options: CanvasUpscaleSettings | { resolution: CanvasVideoFinalResolution }) => {
+        const owner = lifetime.capture(projectId);
+        const scope = captureUserScope();
+        const operation = "resolution" in options ? "draft_to_final" : "upscale";
+        const items = sources.flatMap((source) => {
+            if (source.type !== CanvasNodeType.Image && source.type !== CanvasNodeType.Video) return [];
+            const mode = source.type === CanvasNodeType.Video ? CanvasNodeType.Video : CanvasNodeType.Image;
+            const modelId = "resolution" in options ? source.metadata?.videoDraftInfo?.modelId : options.modelIds[mode];
+            if (!modelId) return [];
+            const suffix = "resolution" in options ? `${options.resolution.toUpperCase()} 成片` : `${options.scale}× 超分`;
+            const config = "resolution" in options ? { vquality: options.resolution, videoReturnLastFrame: source.metadata?.videoReturnLastFrame } : {
+                scale: options.scale, outputFormat: mode === "image" ? options.imageFormat : "mp4",
+            };
+            const prompt = "resolution" in options ? source.metadata?.prompt || "样片转成片" : "AI 超分";
+            const clientOperationId = nanoid();
+            const child = createCanvasNode(mode, { x: source.position.x + source.width + 96, y: source.position.y }, {
+                prompt, derivedMediaOperation: operation, status: "loading", taskClientOperationId: clientOperationId,
+                ...("resolution" in options ? { vquality: options.resolution } : {}),
+            });
+            child.title = `${source.title} · ${suffix}`;
+            return [{ child, source, request: {
+                projectId, type: `canvas_${mode}`, operation, prompt, logicalModelId: modelId,
+                input: { mode, prompt, config, metadata: { nodeId: child.id, sourceNodeId: source.id, clientOperationId,
+                    ...("resolution" in options ? { videoDraftSourceTaskId: source.metadata?.taskId } : {}),
+                } },
+            } }];
+        });
+        if (!items.length) return;
+        nodesRef.current = [...nodesRef.current, ...items.map(({ child }) => child)];
+        connectionsRef.current = [...connectionsRef.current, ...items.map(({ source, child }) => ({ id: nanoid(), fromNodeId: source.id, toNodeId: child.id }))];
+        setNodes(nodesRef.current);
+        setConnections(connectionsRef.current);
+        setSelectedNodeIds(new Set(items.map(({ child }) => child.id)));
+        if (items.length === 1) keepConnectedNodeVisible(items[0].child, items[0].source.id);
+        setSelectedConnectionId(null);
+        setDialogNodeId(null);
+        const isCurrent = () => lifetime.matches(owner, projectIdRef.current) && userScopeMatches(scope);
+        for (const { child, request } of items) {
+            if (!isCurrent()) return;
+            try {
+                const task = await createGenerationTask(request, { expectedScope: scope });
+                if (isCurrent()) bindGenerationTask(child.id, task);
+            } catch (error) {
+                if (!isCurrent()) return;
+                const errorDetails = error instanceof Error ? error.message : "无法创建派生任务";
+                setNodes((current) => current.map((node) => node.id === child.id && !node.metadata?.taskId
+                    ? { ...node, metadata: { ...node.metadata, status: "error", taskStatus: undefined, errorDetails } } : node));
+                message.error(errorDetails);
+            }
+        }
+    }, [bindGenerationTask, connectionsRef, keepConnectedNodeVisible, lifetime, message, nodesRef, projectId, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds]);
+
     return {
         autoDownloadErrors,
         clearAutoDownloadErrors,
@@ -328,7 +402,9 @@ export function useCanvasGenerationOrchestration({
         taskDetailLogs,
         handleGenerateNode,
         handleRetryNode,
+        generateDerivedMedia,
         cancelCanvasTask,
+        resumeDerivedMedia,
         insertGenerationHistoryTask,
         enqueueGenerationBatch,
         retryFailedBatchItems,

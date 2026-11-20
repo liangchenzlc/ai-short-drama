@@ -79,6 +79,10 @@ export function useCanvasGenerationRetry({
     return useCallback(
         async (node: CanvasNodeData) => {
             const expectedScope = captureUserScope();
+            if (node.metadata?.derivedMediaOperation) {
+                message.info("请在任务详情恢复原任务，或从原素材重新发起");
+                return;
+            }
             if (isDepthCaptureResultNode(node)) {
                 message.warning("深度动作捕捉节点必须使用本地深度任务重试");
                 return;

@@ -11,6 +11,7 @@ from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO, complete_aud
 from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.capabilities import resolved_parameters, validate_request
 from short_drama.ai.adapters.catalog import select_adapter
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.aipai_images import AIPAI_ASYNC_IMAGES, NANO_BANANA_IMAGES
 from short_drama.ai.adapters.image.image_references import (
     inline_saved_image_references,
@@ -102,6 +103,14 @@ class GenerationSubmissions(GatewayBase):
                 agnes_reference_guard_writer,
             )
         url, headers, body = build_submission(snapshot, request_data, adapter)
+        if adapter in FAL_TOPAZ_ADAPTERS:
+            if canvas_reference_url_resolver is None:
+                raise GenerationError("reference_missing")
+            kind = FAL_TOPAZ_ADAPTERS[adapter]
+            limit = (20 if kind == "image" else 200) << 20
+            deadline = time.monotonic() + float(snapshot.get("budget_seconds", 180))
+            body[f"{kind}_url"] = canvas_reference_url_resolver(kind, 0, limit, deadline)
+            snapshot = {**snapshot, "budget_seconds": max(1, deadline - time.monotonic())}
         canvas_image = adapter in MULTIPART_IMAGE_ADAPTERS and is_stored_image_edit_request(
             snapshot, request_data
         )

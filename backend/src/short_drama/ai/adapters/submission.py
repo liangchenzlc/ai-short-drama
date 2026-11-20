@@ -12,6 +12,7 @@ from short_drama.ai.adapters.audio.voice_design import (
 )
 from short_drama.ai.adapters.catalog import _unsupported, select_adapter
 from short_drama.ai.adapters.constants import ADAPTER_TYPES
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS, build_fal_topaz
 from short_drama.ai.adapters.image.image_operations import (
     is_image_operation,
     operation_text_messages,
@@ -67,6 +68,8 @@ def _input(request, allowed):
 
 
 def build_submission(snapshot, request, adapter):
+    if adapter in FAL_TOPAZ_ADAPTERS:
+        return build_fal_topaz(snapshot, request, adapter)
     if adapter == KLING_VIDEO:
         return build_kling_submission(snapshot, request)
     if adapter == "dashscope_video.v1" and snapshot["model_key"].startswith("wan3"):

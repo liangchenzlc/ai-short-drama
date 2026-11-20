@@ -679,6 +679,11 @@ function isSeedance2Family(protocol: ModelProtocol | undefined, modelName: strin
     return Boolean(protocol && ["openai", "openai-videos", "newapi", "newapi-channel-2", "volcengine-ark-video", "volcengine-ark-agent-plan-video"].includes(protocol) && String(modelName).toLowerCase().includes("seedance-2"));
 }
 
+export function supportsSeedanceDraft(model: string, protocol: ModelProtocol | undefined, resolutions: readonly string[]) {
+    return isVolcengineArkVideoProtocol(protocol) && isSeedance25Model(model) &&
+        resolutions.some(value => value === "1080p" || value.toLowerCase() === "4k" || value === "2160p");
+}
+
 export function isSeedance25Model(modelName: string) {
     const base = String(modelName).trim().toLowerCase().split("/").pop() || "";
     return /^seedance-2\.5(?:-|$)/.test(base) || /^doubao-seedance-2[.-]5(?:-|$)/.test(base);

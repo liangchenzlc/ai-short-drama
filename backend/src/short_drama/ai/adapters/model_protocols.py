@@ -6,6 +6,7 @@ from short_drama.ai.adapters.audio.voice_design import (
     VOLC_VOICE_DESIGN,
     VOLC_VOICE_DESIGN_INTERFACE,
 )
+from short_drama.ai.adapters.fal_topaz import FAL_QUEUE, FAL_TOPAZ_MODELS
 from short_drama.ai.adapters.image.registry import IMAGE_PROTOCOLS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.text.chat_protocols import ARK_CHAT, COMPATIBLE_CHAT_PROTOCOLS
@@ -42,6 +43,8 @@ INTERFACES = (
         )
         for item in IMAGE_PROTOCOLS
     ),
+    ModelInterface("fal-topaz-image", "fal Topaz 图片超分", "image", "fal_topaz_image.v1"),
+    ModelInterface("fal-topaz-video", "fal Topaz 视频超分", "video", "fal_topaz_video.v1"),
     ModelInterface("volcengine-ark-video", "火山方舟 Video", "video", "ark_video.v1"),
     ModelInterface("minimax-video", "MiniMax Video", "video", "minimax_video.v2"),
     ModelInterface("kling-video", "Kling Video", "video", "kling_video.v4"),
@@ -78,6 +81,12 @@ PROTOCOL_ADAPTERS = {
     **{f"runninghub-workflow-{kind}": adapter for adapter, kind in RUNNINGHUB_ADAPTERS.items()},
 }
 PROVIDER_PRESETS = (
+    {
+        "id": "fal",
+        "label": "fal Topaz",
+        "base_url": FAL_QUEUE,
+        "types": {"image": "fal-topaz-image", "video": "fal-topaz-video"},
+    },
     {
         "id": "openai",
         "label": "OpenAI",
@@ -190,5 +199,10 @@ def interface_options(kind: str) -> dict:
             for item in PROVIDER_PRESETS
             if kind in item["types"]
         ],
-        "models": official_model_options(kind),
+        "models": official_model_options(kind)
+        + [
+            {"id": key, "interface_type": f"fal-topaz-{kind}"}
+            for key, (media, _) in FAL_TOPAZ_MODELS.items()
+            if media == kind
+        ],
     }

@@ -1,4 +1,5 @@
 import { type AxiosError, type AxiosRequestConfig } from "axios";
+import { saveAs } from "file-saver";
 
 import { appPathnameFrom } from "@/lib/app-routing";
 import { apiClient } from "@/services/api/request";
@@ -158,6 +159,16 @@ export function getDiagnosticRuntime() {
         os: typeof navigator !== "undefined" ? navigator.platform : "",
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
     };
+}
+
+export function downloadCanvasDiagnostics(nodeCount: number, connectionCount: number) {
+    const { appVersion, buildCommit, browser } = getDiagnosticRuntime();
+    // Allowlist metrics: free-form errors, routes and IDs can contain private data.
+    const events = getClientDiagnosticEvents().map(({ timestamp, level, category, durationMs, httpStatus }) => (
+        { timestamp, level, category, durationMs, httpStatus }
+    ));
+    const data = { appVersion, buildCommit, browser, nodeCount, connectionCount, events };
+    saveAs(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "canvas-diagnostics.json");
 }
 
 export function getDiagnosticTraceId() {

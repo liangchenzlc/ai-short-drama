@@ -83,6 +83,8 @@ type CanvasNodeContextMenuProps = {
     onDeleteSelection?: () => void;
     downloadableSelectionCount?: number;
     onBatchDownloadSelection?: () => void;
+    upscaleSelectionCount?: number;
+    onBatchUpscale?: () => void;
 };
 
 export function CanvasNodeContextMenu({
@@ -124,6 +126,8 @@ export function CanvasNodeContextMenu({
     onDeleteSelection,
     downloadableSelectionCount = 0,
     onBatchDownloadSelection,
+    upscaleSelectionCount = 0,
+    onBatchUpscale,
 }: CanvasNodeContextMenuProps) {
     const theme = canvasThemes[useActiveTheme()];
     const [addOpen, setAddOpen] = useState(false);
@@ -209,6 +213,7 @@ export function CanvasNodeContextMenu({
                                 <>
                                     <MenuButton icon={<LayoutTemplate className="size-4" />} label="自适应整理画布" detail="保持相对布局并加大边距" disabled={!onSpreadSelection} onClick={() => onSpreadSelection && runAction(onSpreadSelection)} />
                                     <MenuButton icon={<Download className="size-4" />} label={downloadableSelectionCount ? `批量下载素材 (${downloadableSelectionCount})` : "批量下载素材"} disabled={!downloadableSelectionCount || !onBatchDownloadSelection} onClick={() => onBatchDownloadSelection && runAction(onBatchDownloadSelection)} />
+                                    {upscaleSelectionCount > 1 && onBatchUpscale && <MenuButton icon={<Maximize2 className="size-4" />} label={`批量 AI 超分 (${upscaleSelectionCount})`} onClick={() => runAction(onBatchUpscale)} />}
                                     <MenuDivider />
                                 </>
                             ) : null}
@@ -227,6 +232,7 @@ export function CanvasNodeContextMenu({
                             <MenuSection label="选区" />
                             <MenuButton icon={<LayoutTemplate />} label="自适应整理画布" detail="保持相对布局并加大边距" disabled={!onSpreadSelection} onClick={() => onSpreadSelection && runAction(onSpreadSelection)} />
                             <MenuButton icon={<Download />} label={downloadableSelectionCount ? `批量下载素材 (${downloadableSelectionCount})` : "批量下载素材"} disabled={!downloadableSelectionCount || !onBatchDownloadSelection} onClick={() => onBatchDownloadSelection && runAction(onBatchDownloadSelection)} />
+                            {upscaleSelectionCount > 1 && onBatchUpscale && <MenuButton icon={<Maximize2 className="size-4" />} label={`批量 AI 超分 (${upscaleSelectionCount})`} onClick={() => runAction(onBatchUpscale)} />}
                             <MenuDivider />
                             <MenuButton icon={<Copy />} label={`复制 ${selectedCount} 个节点`} shortcut="⌘C" disabled={!onCopySelection} onClick={() => onCopySelection && runAction(onCopySelection)} />
                             <MenuButton icon={<Trash2 />} label={`删除 ${selectedCount} 个节点`} danger disabled={!onDeleteSelection} onClick={() => onDeleteSelection && runAction(onDeleteSelection)} />

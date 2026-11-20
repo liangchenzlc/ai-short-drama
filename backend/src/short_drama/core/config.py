@@ -7,6 +7,8 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+DEFAULT_CANVAS_DOCUMENT_MAX_MIB = 64
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -34,6 +36,7 @@ class Settings(BaseSettings):
     encryption_key: SecretStr | None = None
     snowflake_worker_id: int = Field(default=1, ge=0, le=1023)
     model_discovery_allowed_hosts: list[str] = Field(default_factory=list)
+    canvas_document_max_mib: int = Field(default=DEFAULT_CANVAS_DOCUMENT_MAX_MIB, ge=0, le=512)
     canvas_whisper_base_url: str = ""
     beeftv_depth_python: str = ""
     beeftv_depth_tool_dir: str = ""

@@ -1,5 +1,6 @@
 from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO, complete_audio_urls
 from short_drama.ai.adapters.constants import ADAPTER_TYPES
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS, fal_topaz_result_endpoint
 from short_drama.ai.adapters.image.agnes_adapters import (
     check_agnes_reference_echo,
     is_agnes_video,
@@ -46,7 +47,9 @@ class GenerationPolling(GatewayBase):
             if not isinstance(credential, CanvasCredentials):
                 raise GenerationError("invalid_credential")
         url = poll_endpoint(snapshot, provider_task_id, adapter)
-        _, headers, secrets = _authentication(snapshot, credential, {})
+        _, headers, secrets = _authentication(
+            snapshot, credential, {}, adapter=adapter if adapter in FAL_TOPAZ_ADAPTERS else None
+        )
         body = self._json_request(
             "GET",
             url,
@@ -56,6 +59,20 @@ class GenerationPolling(GatewayBase):
             canvas_video=adapter in VIDEO_ADAPTERS,
             agnes_video=is_agnes_video(snapshot, adapter),
         )
+        if (
+            adapter in FAL_TOPAZ_ADAPTERS
+            and body.get("status") == "COMPLETED"
+            and not body.get("error")
+        ):
+            if body.get("request_id", provider_task_id) != provider_task_id:
+                raise GenerationError("invalid_response")
+            body = self._json_request(
+                "GET",
+                fal_topaz_result_endpoint(snapshot, provider_task_id),
+                snapshot,
+                headers,
+                None,
+            )
         if guard is not None:
             check_agnes_reference_echo(body, guard, submitted=False, secrets=secrets)
         result = (

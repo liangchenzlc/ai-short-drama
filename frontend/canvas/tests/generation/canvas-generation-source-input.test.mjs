@@ -284,13 +284,12 @@ test("普通视频未支持的输出开关省略，支持的false和true均保�
     }
 });
 
-test("Ark素材开关仅发送给已声明的Ark视频协议", () => {
+test("普通视频不发送已退役的自动同步方舟素材参数", () => {
     for (const protocol of ["volcengine-ark-video", "volcengine-ark-agent-plan-video", "openai-videos"]) {
         for (const value of ["false", "true"]) {
             const config = hostVideoConfig(videoRuntimeProfile(protocol), { videoArkPrivateAssetUpload: value });
             const result = backendProviderConfig(config, "video");
-            if (protocol.startsWith("volcengine-ark")) assert.equal(result.videoArkPrivateAssetUpload, value);
-            else assert.equal("videoArkPrivateAssetUpload" in result, false);
+            assert.equal("videoArkPrivateAssetUpload" in result, false);
         }
     }
 });

@@ -15,7 +15,7 @@ import { GenerationFailureNotice } from "@/components/generation/generation-fail
 import { explainGenerationError } from "@/lib/generation-error";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata, type CanvasWorkspaceMode, type ViewportTransform } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoFinalResolution, type CanvasWorkspaceMode, type ViewportTransform } from "@/types/canvas";
 import { buildImageToolbarTools } from "./canvas-image-toolbar-tools";
 import { CanvasGridSplitPicker } from "./canvas-grid-split-picker";
 
@@ -41,7 +41,8 @@ type CanvasNodeToolbarProps = {
     onCrop: (node: CanvasNodeData) => void;
     onSplit: (node: CanvasNodeData, params: ImageSplitParams) => void;
     onUpscale: (node: CanvasNodeData) => void;
-    onSuperResolve: (node: CanvasNodeData) => void;
+    onSuperResolve?: (node: CanvasNodeData) => void;
+    onGenerateFinalVideo?: (node: CanvasNodeData, resolution: CanvasVideoFinalResolution) => void;
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onPanorama: (node: CanvasNodeData) => void;
@@ -104,6 +105,7 @@ export function CanvasNodeToolbar({
     onSplit,
     onUpscale,
     onSuperResolve,
+    onGenerateFinalVideo,
     onAngle,
     onLighting,
     onPanorama,
@@ -237,7 +239,6 @@ export function CanvasNodeToolbar({
         onPortraitTexture,
         onCrop,
         onUpscale,
-        onSuperResolve,
         onAngle,
         onLighting,
         onPanorama,
@@ -266,7 +267,6 @@ export function CanvasNodeToolbar({
         onNodeCrop: onCrop,
         onNodeSplit: (target) => onSplit(target, { rows: 2, columns: 2 }),
         onNodeUpscale: onUpscale,
-        onNodeSuperResolve: onSuperResolve,
         onNodeAngle: onAngle,
         onNodeViewImage: onViewImage,
         onNodeExtractVideoFrames: onExtractVideoFrames,
@@ -320,6 +320,10 @@ export function CanvasNodeToolbar({
             onClick: () => tool.run(nodeHoverCtx),
         };
     });
+    const upscaleTool: ToolbarTool | undefined = onSuperResolve && (isVideo || (hasImage && !simpleMode)) && node.metadata?.content && node.metadata.storageKey?.startsWith("resource:") ? {
+        id: "superResolve", label: "AI 超分", icon: <Maximize2 className="size-3.5" />,
+        onClick: () => onSuperResolve(node), group: "process", order: 32,
+    } : undefined;
     const allTools: ToolbarTool[] = hasImage && !simpleMode ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
     const compact = containerWidth < 640;
     const narrow = containerWidth < 420;
@@ -336,13 +340,22 @@ export function CanvasNodeToolbar({
     const processTools = compact
         ? [...inGroup("portrait"), ...inGroup("viewpoint"), ...inGroup("lighting"), ...inGroup("panorama"), ...inGroup("process")]
         : isImage
-          ? inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "split" || tool.id === "annotation")
+          ? inGroup("process").filter((tool) => tool.id === "crop" || tool.id === "upscale" || tool.id === "split" || tool.id === "annotation")
           : inGroup("process");
     const workspaceTools = narrow ? [] : inGroup("workspace");
     const utilityTools = inGroup("utility");
     const imageSettingsTools = isImage ? allTools.filter((tool) => tool.id === "replace" || tool.id === "resize" || tool.id === "node-lock") : [];
     const processMenuLabel = compact ? "工具" : isVideo ? "提取素材" : isImage ? "图片工具" : isAudio ? "音频处理" : "文本调整";
     const videoProcessingTools = [
+        ...((isVideo && onGenerateFinalVideo && node.metadata?.videoDraftInfo && node.metadata.taskId && node.metadata.content)
+            ? node.metadata.videoDraftInfo.resolutions.map((resolution): ToolbarTool => ({
+                id: `draft-final-${resolution}`,
+                label: `转 ${resolution.toUpperCase()} 成片`,
+                icon: <Maximize2 className="size-3.5" />,
+                onClick: () => onGenerateFinalVideo(node, resolution),
+                group: "process",
+                order: 1,
+            })) : []),
         ...registryToolbarTools.filter((tool) => tool.id === "trimRegenerate" || tool.id === "cropVideo" || tool.id === "depthCapture"),
         ...(narrow ? inGroup("workspace") : []),
     ];
@@ -396,6 +409,7 @@ export function CanvasNodeToolbar({
             }}
         >
             <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] px-1.5 backdrop-blur-2xl" style={{ ...dockStyle, border: 0 }}>
+                {upscaleTool ? <NodeDockToolButton tool={upscaleTool} showTooltip={false} /> : null}
                 {isVideo ? (
                     <>
                         {videoProcessingTools.length ? <NodeDockMenuButton menuId="video-processing" label="视频处理" icon={null} tools={videoProcessingTools} openMenuId={openMenuId} onOpenChange={handleMenuOpenChange} placement="bottomLeft" /> : null}

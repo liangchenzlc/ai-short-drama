@@ -17,6 +17,7 @@ from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_VIDEO,
     runninghub_output_kind,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.gateway.canvas_credentials import decode_canvas_credentials
 from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import NotFound
@@ -114,6 +115,7 @@ class GenerationArchive:
                 "asset_id": (asset_ids or {}).get(output_index) or str(next_id()),
                 "media_type": output.get("media_type", task.service_type)
                 if record.adapter in RUNNINGHUB_ADAPTERS
+                or (record.adapter == ARK_VIDEO and output_index == 2)
                 else task.service_type,
             }
             if output.get("url"):

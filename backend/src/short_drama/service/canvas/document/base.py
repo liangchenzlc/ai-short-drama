@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+from short_drama.core.config import DEFAULT_CANVAS_DOCUMENT_MAX_MIB
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.canvas.document.canvas import CanvasDAO
 from short_drama.db.scope.canvas_scope import require_canvas, require_canvas_project
@@ -26,6 +27,16 @@ class CanvasServiceBase(CanvasAuditService):
 
     def require_project(self, project_id: int, *, lock=False):
         return require_canvas_project(self.session, project_id, lock=lock)
+
+    def check_document_size(self, request):
+        limit = self.session.info.get("canvas_document_max_mib", DEFAULT_CANVAS_DOCUMENT_MAX_MIB)
+        document = (
+            request if getattr(request, "drawing_documents", None) else request.source_document
+        )
+        if limit and document is not None:
+            size = len(document.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8"))
+            if size > limit * 1024**2:
+                raise WorkflowError("canvas_document_too_large", f"画布文档超过 {limit} MiB", 413)
 
     def require_canvas(self, project_id: int, canvas_id: int, *, lock=False, refresh=False):
         return require_canvas(self.session, project_id, canvas_id, lock=lock, refresh=refresh)

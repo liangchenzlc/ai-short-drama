@@ -5,10 +5,10 @@ import { Button } from "antd";
 
 import { VideoSettingsPanel, videoResolutionLabel, videoSecondsLabel, videoSizeLabel } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { modelCapabilityConfigFor, resolveVideoRatioValue, resolveVideoResolutionValue } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, resolveVideoRatioValue, resolveVideoResolutionValue, supportsSeedanceDraft } from "@/lib/model-capabilities";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { CanvasCreationDefaultsFooter } from "./canvasCreationFeedback";
-import type { AiConfig } from "@/stores/use-config-store";
+import { modelOptionName, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { SeedanceSettingsConstraints } from "@/lib/seedance-task-constraints";
 
 type CanvasVideoSettingsPopoverProps = {
@@ -30,14 +30,17 @@ export function CanvasVideoSettingsPopover({ config, onConfigChange, buttonClass
     const videoProfile = modelCapabilityConfigFor(config, config.model).video;
     const resolutionSupported = Boolean(videoProfile?.resolutions.length);
     const sizeSupported = Boolean(videoProfile?.ratios.length);
-    const resolution = videoProfile ? resolveVideoResolutionValue(videoProfile, config.vquality) : "";
+    const draft = config.videoDraft === "true" && videoProfile && supportsSeedanceDraft(
+        modelOptionName(config.model), resolveModelRequestConfig(config, config.model).interfaceType, videoProfile.resolutions,
+    );
+    const resolution = draft ? "480p" : videoProfile ? resolveVideoResolutionValue(videoProfile, config.vquality) : "";
     const size = videoProfile ? resolveVideoRatioValue(videoProfile, config.size) : "";
     const summary = [
         ...(resolutionSupported ? [videoResolutionLabel(resolution)] : []),
         ...(sizeSupported ? [taskConstraints?.ratioLabel || videoSizeLabel(size)] : []),
         taskConstraints?.durationLocked ? "随原视频时长" : videoSecondsLabel(config.videoSeconds),
     ].join(" · ");
-    const displaySummary = summaryOverride || summary;
+    const displaySummary = draft ? `样片 · ${summary}` : summaryOverride || summary;
 
     useEffect(() => {
         if (!open) return;

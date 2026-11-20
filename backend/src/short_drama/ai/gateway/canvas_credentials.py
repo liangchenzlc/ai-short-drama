@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field, SecretStr, ValidationError, model_validator
 
 from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS, VOLC_VOICE_DESIGN
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.video.video_adapters import VIDEO_ADAPTERS
@@ -22,6 +23,7 @@ CANVAS_AUTH_SCENES = frozenset({"canvas_node", "canvas_model_test", "canvas_tool
 CANVAS_AUTH_ADAPTERS = frozenset(
     {
         *VIDEO_ADAPTERS,
+        *FAL_TOPAZ_ADAPTERS,
         *RUNNINGHUB_ADAPTERS,
         "openai_chat.v1",
         "openai_responses.v1",

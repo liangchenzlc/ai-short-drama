@@ -182,6 +182,9 @@ export type CanvasSkillSnapshot = {
     tags: string[];
 };
 
+export type CanvasVideoFinalResolution = "1080p" | "4k";
+export type CanvasVideoDraft = { modelId: string; resolutions: CanvasVideoFinalResolution[] };
+
 export type CanvasNodeMetadata = {
     /** Media interaction role. `generator` owns generation controls; `result` is an inspect/process object. */
     nodeRole?: CanvasMediaNodeRole;
@@ -264,6 +267,10 @@ export type CanvasNodeMetadata = {
     vquality?: string;
     generateAudio?: string;
     watermark?: string;
+    videoDraft?: string;
+    videoReturnLastFrame?: string;
+    videoDraftInfo?: CanvasVideoDraft;
+    derivedMediaOperation?: "draft_to_final" | "upscale";
     audioVoice?: string;
     audioFormat?: string;
     audioSpeed?: string;

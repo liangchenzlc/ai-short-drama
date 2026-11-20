@@ -6086,6 +6086,25 @@
       "previous_path": "backend/tests/integration/test_canvas_local_migration.py"
     },
     {
+      "path": "backend/tests/integration/canvas/generation/test_canvas_media_derivations.py",
+      "features": [
+        "canvas.generation",
+        "canvas.video"
+      ],
+      "runner": "mysql",
+      "level": "infra",
+      "requires": [
+        "RUN_CANVAS_RESOURCE_MINIO"
+      ],
+      "support": [
+        "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/canvas/resources/test_canvas_resources.py",
+        "backend/tests/integration/canvas/video/test_canvas_video_protocols.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/canvas/generation/test_canvas_pending_media_browser.py",
       "features": [
         "canvas.generation"
@@ -12689,6 +12708,17 @@
       "support": []
     },
     {
+      "path": "frontend/canvas/tests/generation/canvasAssetGeneration.test.mjs",
+      "features": [
+        "canvas.resources",
+        "canvas.generation"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
       "path": "frontend/canvas/tests/generation/canvasAutoDownload.test.mjs",
       "features": [
         "canvas.generation"
@@ -13016,6 +13046,16 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/canvas/tests/canvas-director-math.test.mjs"
+    },
+    {
+      "path": "frontend/canvas/tests/timeline/timelinePlacement.test.mjs",
+      "features": [
+        "canvas.timeline"
+      ],
+      "runner": "canvas-node",
+      "level": "fast",
+      "requires": [],
+      "support": []
     },
     {
       "path": "frontend/canvas/tests/tools/canvas-director-output.test.mjs",

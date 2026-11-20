@@ -86,6 +86,7 @@ class CanvasCreation(CanvasServiceBase):
             if isinstance(payload, CanvasCreateRequest)
             else payload
         )
+        self.check_document_size(request)
         with (
             self._copy_binding_lock(request.source_document),
             canvas_folder_write_lock(self.session),
@@ -95,6 +96,7 @@ class CanvasCreation(CanvasServiceBase):
 
     def create_workspace(self, payload: CanvasCreateRequest, key: str) -> dict:
         """Source new-project / duplicate actions atomically create their host owner."""
+        self.check_document_size(payload)
         with (
             self._copy_binding_lock(payload.source_document),
             canvas_folder_write_lock(self.session),

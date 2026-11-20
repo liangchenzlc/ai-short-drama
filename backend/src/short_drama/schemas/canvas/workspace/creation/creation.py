@@ -1,7 +1,5 @@
 """首次发布画布时可携带完整绘图子文档。"""
 
-import json
-
 from pydantic import Field, model_validator
 
 from short_drama.schemas.canvas.document.canvas import CanvasCreateRequest
@@ -39,12 +37,6 @@ class CanvasCreationRequest(CanvasCreateRequest):
                 "drawingShapeCount"
             ):
                 raise ValueError("canvas creation is missing a drawing document")
-        if (
-            drawings
-            and len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False).encode())
-            > 32 * 1024**2
-        ):
-            raise ValueError("complete canvas creation exceeds 32 MiB")
         return self
 
 

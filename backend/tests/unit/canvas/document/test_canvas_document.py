@@ -2,10 +2,31 @@ from copy import deepcopy
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
+from short_drama.core.config import Settings
 from short_drama.core.exceptions import WorkflowError
-from short_drama.schemas.canvas.document.canvas import CanvasDocument
+from short_drama.schemas.canvas.document.canvas import CanvasCommitRequest, CanvasDocument
+from short_drama.service.canvas.document.base import CanvasServiceBase
 from short_drama.service.canvas.document.document import project_document, split_document
+
+
+def test_canvas_document_limit_counts_utf8_bytes_and_accepts_bypass():
+    source = document()
+    source["nodes"][0]["metadata"] = {"content": "画" * 350_000}
+    request = CanvasCommitRequest(expected_row_version=1, source_document=source)
+    with Session() as session:
+        service = CanvasServiceBase(session)
+        assert Settings(_env_file=None).canvas_document_max_mib == 64
+        session.info["canvas_document_max_mib"] = 1
+        with pytest.raises(WorkflowError) as error:
+            service.check_document_size(request)
+        assert error.value.code == "canvas_document_too_large"
+        for limit in (0, 512):
+            session.info["canvas_document_max_mib"] = Settings(
+                _env_file=None, canvas_document_max_mib=limit
+            ).canvas_document_max_mib
+            service.check_document_size(request)
 
 
 @pytest.mark.parametrize("three_view", [False, True], ids=["character_cards", "three_view"])

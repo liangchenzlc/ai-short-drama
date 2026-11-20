@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from short_drama.ai import GenerationError, select_adapter
 from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO
+from short_drama.ai.adapters.fal_topaz import FAL_TOPAZ_ADAPTERS
 from short_drama.ai.adapters.image.agnes_adapters import (
     agnes_has_stored_references,
     is_agnes_video,
@@ -104,7 +105,10 @@ class ProviderExecution(ExecutionServiceBase):
 
     def _input(self, record):
         request = deepcopy(record.request_data)
-        if uses_canvas_video(record.adapter, request) or record.adapter in RUNNINGHUB_ADAPTERS:
+        if (
+            uses_canvas_video(record.adapter, request)
+            or record.adapter in RUNNINGHUB_ADAPTERS | FAL_TOPAZ_ADAPTERS
+        ):
             return request
         data = request.setdefault("input", {})
         storage = StorageService(self.storage, self.settings)
@@ -308,6 +312,14 @@ class ProviderExecution(ExecutionServiceBase):
             ):
                 snapshot["submission_key"] = str(
                     uuid.uuid5(uuid.NAMESPACE_OID, f"{task.id}:{record.id}")
+                )
+            if adapter in FAL_TOPAZ_ADAPTERS:
+                from short_drama.service.canvas.generation.video.video_references import (
+                    StoredCanvasVideoReferenceURLs,
+                )
+
+                options["canvas_reference_url_resolver"] = StoredCanvasVideoReferenceURLs(
+                    self.factory, self.storage, self.settings, request, task.project_id
                 )
             if uses_canvas_video(adapter, request) or adapter in RUNNINGHUB_ADAPTERS:
                 from short_drama.service.canvas.generation.video.video_references import (

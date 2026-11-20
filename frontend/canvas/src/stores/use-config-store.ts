@@ -1,3 +1,4 @@
+import { isCanvasTopazModel } from "@/lib/canvas/canvasTopaz";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -417,6 +418,8 @@ export type AiConfig = {
     vquality: string;
     videoGenerateAudio: string;
     videoWatermark: string;
+    videoDraft?: string;
+    videoReturnLastFrame?: string;
     videoArkPrivateAssetUpload: string;
     systemPrompt: string;
     models: string[];
@@ -600,7 +603,7 @@ export function filterModelsByCapability(models: string[], capability?: ModelCap
 export function selectableModelsByCapability(config: AiConfig, capability?: ModelCapability) {
     // 选项目录只从当前有效渠道重建，不能信任旧快照里残留的 config.models。
     // 这样旧版本内置模型、未绑定渠道的裸模型不会再次进入创作端。
-    const models = modelOptionsFromChannels(config.hostModelDirectory ? config.channels.filter(channel => channel.enabled !== false) : config.channels);
+    const models = modelOptionsFromChannels(config.hostModelDirectory ? config.channels.filter(channel => channel.enabled !== false) : config.channels).filter((value) => !isCanvasTopazModel(modelOptionName(value)));
     if (!capability) return models;
     return filterModelsByCapability(models, capability, config.channels);
 }
