@@ -4,18 +4,22 @@ from short_drama.ai.prompts import load_prompt, system_prompt
 from short_drama.ai.prompts.registry import asset_image_system_prompt, shot_image_system_prompt
 
 
-def test_asset_prompt_composes_only_requested_category_rules():
-    prompt = system_prompt("script_assets", kinds=["prop"])
+def test_single_assistant_prompt_has_no_forced_review_and_supports_user_instructions():
+    from short_drama.ai.prompts.registry import assistant_prompt
 
-    assert "删除测试" in prompt
-    assert "桌椅、花瓶" in prompt
-    assert "角色规则" not in prompt
-    assert "场景规则" not in prompt
-
-
-def test_asset_prompt_rejects_unknown_category():
-    with pytest.raises(ValueError, match="Unsupported asset kind"):
-        system_prompt("script_assets", kinds=["costume"])
+    prompt = assistant_prompt("先给对白，再给场面调度。")
+    assert "先给对白，再给场面调度。" in prompt
+    assert "提交不等于交付" in prompt
+    assert "需要结果" in prompt
+    assert "普通讨论" in prompt
+    for removed in (
+        "confirm_requirements",
+        "submit_completion_review",
+        "completion_feedback",
+        "enable_tool_group",
+        "独立验收",
+    ):
+        assert removed not in prompt
 
 
 def test_storyboard_prompt_defines_beat_segmentation_and_duration_target():
@@ -44,44 +48,18 @@ def test_storyboard_prompt_describes_the_full_parser_contract():
     assert "逐字" in prompt
 
 
-def test_asset_prompt_describes_the_full_parser_contract():
-    prompt = system_prompt("script_assets", kinds=["scene"])
-
-    for field in (
-        "schema_version",
-        "items",
-        "kind",
-        "name",
-        "description",
-        "prompt",
-        "importance",
-        "story_function",
-        "aliases",
-        "tags",
-        "label",
-        "scene_time",
-    ):
-        assert field in prompt
-    assert "source.max_candidates" in prompt
-    assert "不要输出 `model_id`" in prompt
-
-
 def test_prompt_loader_fails_explicitly_for_missing_template():
     with pytest.raises(RuntimeError, match="Prompt template not found"):
         load_prompt("missing/template.md")
 
 
 @pytest.mark.parametrize("kind", ["character", "prop", "scene"])
-def test_asset_extraction_and_generation_share_only_the_selected_view_contract(kind):
-    extraction = system_prompt("script_assets", kinds=[kind])
+def test_asset_generation_uses_only_the_selected_view_contract(kind):
     generation = asset_image_system_prompt(kind)
     view = load_prompt(f"asset_views/{kind}.md")
-    assert view in extraction and view in generation
+    assert view in generation
     for other in {"character", "prop", "scene"} - {kind}:
-        assert load_prompt(f"asset_views/{other}.md") not in extraction
         assert load_prompt(f"asset_views/{other}.md") not in generation
-    assert "剧本没有写明的普通视觉细节由你直接补全" in extraction
-    assert "不得补写原文没有支持的身份、年龄、外貌、材质、地点或情节" not in extraction
 
 
 @pytest.mark.parametrize("layout", ["single", "four", "five", "nine"])

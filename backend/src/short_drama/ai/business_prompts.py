@@ -6,9 +6,8 @@ from short_drama.ai.prompts import system_prompt
 
 
 def text_messages(scene, snapshot, instructions=""):
-    kinds = snapshot.get("extraction", {}).get("kinds", ())
     return [
-        {"role": "system", "content": system_prompt(scene, kinds=kinds)},
+        {"role": "system", "content": system_prompt(scene)},
         {
             "role": "user",
             "content": json.dumps(
@@ -66,10 +65,11 @@ def video_prompt_parts(snapshot, user_prompt):
     for asset in snapshot["assets"]:
         label = kinds.get(asset["kind"], "素材")
         # Image-generation prompts contain layout instructions, not motion constraints.
-        parts.append(f"{label} {asset['name']}：{asset['description']}")
-        profile = {key: value for key, value in asset.get("profile", {}).items() if value}
-        if profile:
-            parts.append(f"{label}资料：{json.dumps(profile, ensure_ascii=False)}")
+        parts.append(f"{label} {asset['name']}")
+        subject = asset["subject"]
+        if subject:
+            facts = {key: value for key, value in subject.items() if key != "id" and value}
+            parts.append(f"{label}资料：{json.dumps(facts, ensure_ascii=False)}")
     aspect = (snapshot.get("output") or {}).get("aspect")
     if aspect:
         parts.append(

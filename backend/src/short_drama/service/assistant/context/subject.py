@@ -9,6 +9,7 @@ from sqlalchemy import select
 from short_drama.agent.context.subjects import snapshot_subjects, subject_catalog, subject_key
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.context.context import AssistantContextDAO
+from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
 from short_drama.dao.media.image_groups.groups import ImageGroupDAO
 from short_drama.domain import ShotDialogue
 from short_drama.domain.canvas.document.canvas import CanvasNodeUserState
@@ -17,6 +18,7 @@ from short_drama.service.assistant.context.context import _asset, _freeze_node_m
 from short_drama.service.assistant.operations.dialogue import sound_line_state
 from short_drama.service.assistant.operations.image import freeze_image_catalog
 from short_drama.service.assistant.operations.voice import voice_binding_state
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.utils.json_digest import digest
 
 NODE_FIELDS = frozenset(
@@ -24,6 +26,18 @@ NODE_FIELDS = frozenset(
     "characterDefinition workflowTitle workflowDescription".split()
 )
 MAX_SNAPSHOT_BYTES = 1024 * 1024
+NATIVE_FIELDS = {
+    "workspace": (
+        "origin source_text format planned_episode_count target_episode_duration_seconds "
+        "aspect_ratio genre visual_style audience_gender audience_age"
+    ).split(),
+    "story": "logline synopsis world_background global_outline".split(),
+    "episode": "position title outline script shots_version".split(),
+    "subject": "kind name summary description profile archived_at".split(),
+    "generation_settings": (
+        "model_config_id input_text image_settings reference_media_ids source_version"
+    ).split(),
+}
 
 
 def _project(dao, owner, project_id, source_kind):
@@ -57,19 +71,54 @@ def _slot_fields(row):
     }
 
 
-def _current(dao, owner, reference):
+def _current(dao, owner, reference, *, sound_binding=None):
     """Read only the selected object; layout and unrelated objects are not content versions."""
     project = _project(dao, owner, reference.project_id, reference.source_kind)
     project_id = project.id
+    if reference.source_kind == "project":
+        require_workspace(dao.session, project_id, reference.workspace_id)
     content_revision, media_ids, write_versions, voice_binding = None, [], None, None
-    sound_binding = None
     location = {
         "project_id": str(project_id),
         "kind": reference.kind,
         "id": reference.id,
+        **({"workspace_id": str(reference.workspace_id)} if reference.workspace_id else {}),
+        **({"episode_id": str(reference.episode_id)} if reference.episode_id else {}),
+        **({"purpose": reference.purpose} if reference.purpose else {}),
         **({"canvas_id": reference.source_id} if reference.kind == "node" else {}),
     }
-    if reference.kind == "node":
+    if reference.kind in NATIVE_FIELDS:
+        row = dao.native_subject(
+            reference.workspace_id, reference.kind, int(reference.id), owner, reference.purpose
+        )
+        if row is None:
+            raise NotFound("已选对象不存在或不属于此工作台")
+        if reference.kind == "generation_settings":
+            parent = UserCreationDraftDAO(dao.session).object_for_scope(
+                project_id, reference.workspace_id, int(reference.id), reference.purpose
+            )
+            if parent is None or reference.episode_id != getattr(parent, "episode_id", None):
+                raise NotFound("生成设置的父对象不属于此工作台或剧集")
+        fields = {field: deepcopy(getattr(row, field)) for field in NATIVE_FIELDS[reference.kind]}
+        if reference.kind == "subject":
+            fields["archived"] = fields.pop("archived_at") is not None
+        if reference.kind == "generation_settings":
+            fields.update(
+                row_version=str(row.row_version),
+                settings_version=str(row.draft_version),
+                source_version=str(row.source_version) if row.source_version else None,
+            )
+        revision = row.row_version
+        name = (
+            getattr(row, "name", None)
+            or getattr(row, "title", None)
+            or {
+                "workspace": "作品设置",
+                "story": "故事文档",
+                "generation_settings": "生成设置",
+            }.get(reference.kind, "分集")
+        )
+    elif reference.kind == "node":
         canvas = dao.canvas(project_id, reference.source_id)
         row = dao.canvas_node(canvas.id, reference.id) if canvas else None
         if row is None:
@@ -102,13 +151,24 @@ def _current(dao, owner, reference):
         }
         name = fields["title"] or row.node_key
     elif reference.kind == "sound_line":
-        fields, sound_binding = sound_line_state(dao.session, project.id, reference.id, lock=True)
+        fields, sound_binding = sound_line_state(
+            dao.session, project.id, (sound_binding or {}).get("assembly_id"), reference.id
+        )
         revision = int(sound_binding["row_version"])
         name = f"{fields['character']} · {reference.id}"
+        location.update(
+            workspace_id=sound_binding["workspace_id"], assembly_id=sound_binding["assembly_id"]
+        )
+        if str(reference.workspace_id) != sound_binding["workspace_id"]:
+            raise NotFound("声音台词不属于此工作台")
     elif reference.kind in {"asset", "shot"}:
         row = (dao.asset if reference.kind == "asset" else dao.shot)(project_id, int(reference.id))
         if row is None:
             raise NotFound("已选主体已删除或不再可访问")
+        if row.workspace_id != reference.workspace_id or reference.episode_id != getattr(
+            row, "episode_id", None
+        ):
+            raise NotFound("已选主体不属于此工作台或剧集")
         fields = (_asset if reference.kind == "asset" else _shot)(row)
         for key in ("kind", "id", "revision"):
             fields.pop(key)
@@ -132,6 +192,13 @@ def _current(dao, owner, reference):
         if group is None or reference.kind == "image_slot" and slot is None:
             raise NotFound("已选图片组或图位不存在或无权访问")
         _group_target(dao, project_id, group)
+        parent = (dao.asset if group.asset_id else dao.shot)(
+            project_id, group.asset_id or group.shot_id
+        )
+        if parent.workspace_id != reference.workspace_id or reference.episode_id != getattr(
+            parent, "episode_id", None
+        ):
+            raise NotFound("图片组不属于此工作台或剧集")
         location.update(
             kind="asset" if group.asset_id is not None else "shot",
             id=str(group.asset_id or group.shot_id),
@@ -205,7 +272,12 @@ def freeze_subject(dao, owner, reference):
         mode="json", exclude={"revision", "content_revision", "checksum"}
     )
     key = subject_key(
-        project.id, reference.source_kind, reference.source_id, reference.kind, reference.id
+        project.id,
+        reference.source_kind,
+        reference.source_id,
+        reference.kind,
+        reference.id,
+        workspace_id=reference.workspace_id,
     )
     media = []
     if node is not None:
@@ -248,7 +320,8 @@ def freeze_selection(session, owner, selection, previous):
     result = [deepcopy(existing[key]) for key in selection.retain_keys]
     dao = AssistantContextDAO(session)
     for reference in sorted(
-        selection.subjects, key=lambda r: (r.project_id, r.source_id, r.kind, r.id)
+        selection.subjects,
+        key=lambda r: (r.project_id, r.source_id, r.workspace_id or 0, r.kind, r.id),
     ):
         result.append(freeze_subject(dao, owner, reference))
     if len({item["subject_key"] for item in result}) != len(result):
@@ -265,10 +338,18 @@ def selection_references(snapshot):
     return [{"type": "subject", **item} for item in subject_catalog(snapshot)]
 
 
-def subject_directory(session, owner, project_id, kind, query, offset, limit):
+def subject_directory(
+    session, owner, project_id, kind, query, offset, limit, *, workspace_id=None, episode_id=None
+):
     dao = AssistantContextDAO(session)
     project = _project(dao, owner, project_id, "canvas" if kind == "node" else "project")
-    rows, total = dao.subject_directory(project.id, kind, query, offset, limit)
+    if kind != "node":
+        if workspace_id is None:
+            raise WorkflowError("assistant_target_incomplete", "主体目录需要明确工作台", 422)
+        require_workspace(session, project.id, workspace_id)
+    rows, total = dao.subject_directory(
+        project.id, kind, query, offset, limit, workspace_id=workspace_id, episode_id=episode_id
+    )
     items = []
     for row in rows:
         item = dict(row)
@@ -332,12 +413,11 @@ def selection_metadata(session, owner, snapshot):
         }
         try:
             reference = TaskSubjectReference.model_validate(
-                {
-                    key: subject[key]
-                    for key in ("project_id", "source_kind", "source_id", "kind", "id", "revision")
-                }
+                {key: subject[key] for key in TaskSubjectReference.model_fields if key in subject}
             )
-            _project_row, _node, current, _media_ids = _current(dao, owner, reference)
+            _project_row, _node, current, _media_ids = _current(
+                dao, owner, reference, sound_binding=subject.get("sound_binding")
+            )
             item.update(
                 availability="current" if current["checksum"] == subject["checksum"] else "changed",
                 current_revision=current["revision"],

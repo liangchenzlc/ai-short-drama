@@ -38,7 +38,6 @@ QUESTION = {
             ],
         }
     ],
-    "allow_skip": True,
 }
 
 
@@ -63,7 +62,10 @@ def wait_question(workspace, request=None):
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("question", "runtime__ask_user", request or QUESTION))]),
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", request or QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
         operation = session.scalar(
@@ -128,7 +130,9 @@ def test_multi_question_answers_resume_with_choices_and_other_without_a_resolved
         assert snapshot.pending_questions[0].request is None
         message = session.get(AgentMessage, receipt.answer_message_id)
         assert message.content == "结尾：保留开放式悬念\n画面氛围：雨夜、暗影、铜钥匙"
-    resumed = RuntimeTransport([{"text": "按所选方向继续"}])
+    resumed = RuntimeTransport(
+        [{"text": "按所选方向继续"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     result = next(item for item in resumed.main_requests[0]["messages"] if item["role"] == "tool")
     assert json.loads(result["content"])["values"] == values
@@ -137,7 +141,10 @@ def test_multi_question_answers_resume_with_choices_and_other_without_a_resolved
 def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(task_workspace):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
-    transport = RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))])
+    transport = RuntimeTransport(
+        [calls(("question", "runtime__ask_user", QUESTION))],
+        title_reply={"text": "Controlled conversation"},
+    )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     assert {"runtime__ask_user", "runtime__wait_generation"}.issubset(
         item["function"]["name"] for item in transport.main_requests[0]["tools"]
@@ -152,7 +159,9 @@ def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(t
     receipt = answer(factory, settings, operation_id)
     with factory() as session:
         version = session.get(AgentRun, accepted.run.id).message_version
-    resumed = RuntimeTransport([{"text": "将采用开放结尾"}])
+    resumed = RuntimeTransport(
+        [{"text": "将采用开放结尾"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, resumed).execute(accepted.run.id, version)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
@@ -174,7 +183,7 @@ def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(t
 
 
 @pytest.mark.parametrize("outcome", ["answered", "skipped"])
-def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
+def test_question_resume_keeps_frozen_prompt_and_tools_and_saves_requested_canvas_scene(
     task_workspace, monkeypatch, tmp_path, outcome
 ):
     from dataclasses import replace
@@ -183,39 +192,47 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
 
     from short_drama.agent.tools import registry as catalog
     from short_drama.ai.prompts import registry
-    from short_drama.domain import ProjectScript, ShotScript
+    from short_drama.domain.canvas.document.canvas import CanvasNode
     from short_drama.service.projects.management.project import ProjectService
-    from tests.support.agent_runtime_live import acceptance_api, model_diagnostic
+    from tests.integration.standard.assistant.test_global_assistant_tasks import (
+        canvas_patch_workspace,
+    )
+    from tests.support.agent_runtime_live import acceptance_api
 
     factory, settings, model_id = task_workspace
+    project_id, canvas_id, canvas = canvas_patch_workspace(task_workspace)
+    target = {
+        "mode": "infinite_canvas",
+        "project_id": str(project_id),
+        "canvas_id": canvas["source_key"],
+    }
     descriptions = {
         name: catalog.get_spec(name).description
         for name in (
             "task",
             "runtime__ask_user",
             "runtime__describe_creation_target",
-            "workbench__read_current_script",
-            "workbench__apply_standard_patch",
+            "workbench__apply_canvas_patch",
         )
     }
     goal = "请先向我确认结尾，取得回答后实际保存一幕结尾；若跳过，保存待确认的开放结尾。"
     with factory() as session:
         service = task_service(session, settings)
-        project = ProjectService(session).create_project({"name": "问答后实际保存"})
+        project = ProjectService(session).get(project_id)
         conversation = service.create_global_conversation({}, uuid4().hex)
         accepted = service.send_task_message(
             conversation.id,
             {
                 "content": goal,
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": target,
             },
             uuid4().hex,
         )
         frozen = (
             session.get(AgentRun, accepted.run.id)
             .config_snapshot["assistant_settings"]
-            .get("tool_selector_prompt")
+            .get("system_prompt")
         )
     with factory() as session:
         service = task_service(session, settings)
@@ -225,20 +242,34 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
             {
                 "content": "讨论结尾的写作取向",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": target,
             },
             uuid4().hex,
         )
-    assert frozen, "选择提示词必须随同一Run冻结，跨Worker恢复不得读取部署后的新词"
+    assert frozen, "系统提示词必须随同一Run冻结，跨Worker恢复不得读取部署后的新词"
     initial = RuntimeTransport(
-        [calls(("question", "runtime__ask_user", QUESTION))],
-        selections=[["workbench__read_current_script", "workbench__apply_standard_patch"]],
+        [
+            calls(
+                (
+                    "enable-canvas",
+                    "runtime__enable_tools",
+                    {"names": ["workbench__apply_canvas_patch"]},
+                )
+            ),
+            calls(("question", "runtime__ask_user", QUESTION)),
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "waiting_input", run.error
-        question = session.scalar(select(AgentOperation).where(AgentOperation.run_id == run.id))
+        question = session.scalar(
+            select(AgentOperation).where(
+                AgentOperation.run_id == run.id,
+                AgentOperation.tool_name == "runtime__ask_user",
+            )
+        )
     with acceptance_api(factory, settings) as client:
         receipt = client.post(
             f"/assistant/operations/{question.id}/answer",
@@ -250,15 +281,13 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
             headers={"idempotency-key": "answer"},
         )
         assert receipt.status_code == 200, receipt.text
-    # 模拟部署后模板变化；恢复仍必须使用数据库中的原选择提示词。
+    # 模拟部署后模板变化；恢复仍必须使用数据库中的原系统提示词和工具描述。
     original = registry.load_prompt
     monkeypatch.setattr(
         registry,
         "load_prompt",
         lambda path: (
-            "CHANGED_DEPLOYMENT_SELECTOR"
-            if path == "assistant/tool_selection.md"
-            else original(path)
+            "CHANGED_DEPLOYMENT_SYSTEM" if path == "assistant/system.md" else original(path)
         ),
     )
     deployed = {}
@@ -277,29 +306,26 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
     )
     ending = "雨夜团圆" if outcome == "answered" else "待确认"
 
-    def after_unreferenced_read(body):
-        rejected = tool_result(body, "read-unreferenced-manuscript")
-        assert rejected["error"]["code"] == "assistant_script_scope"
-        return calls(("describe-target", "runtime__describe_creation_target", {}))
-
     def save_ending(body):
         target = tool_result(body, "describe-target")
         assert target["write_authorized"] is True
         return calls(
             (
                 "save-ending",
-                "workbench__apply_standard_patch",
+                "workbench__apply_canvas_patch",
                 {
                     "project_id": str(project.id),
+                    "canvas_id": canvas["source_key"],
                     "patch": {
-                        "storyboard_version": target["storyboard_version"],
+                        "expected_revision": target["canvas_revision"],
                         "actions": [
                             {
-                                "action": "create_shot",
+                                "action": "create_node",
                                 "key": "ending",
                                 "values": {
+                                    "type": "text",
                                     "title": ending,
-                                    "script": ending + "，父亲平安归来。",
+                                    "content": ending + "，父亲平安归来。",
                                 },
                             }
                         ],
@@ -312,16 +338,12 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
         [
             calls(
                 (
-                    "read-unreferenced-manuscript",
-                    "workbench__read_current_script",
-                    {
-                        "project_id": str(project.id),
-                        "script_id": None,
-                        "content_version": str(project.content_version),
-                    },
+                    "enable-target",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__describe_creation_target"]},
                 )
             ),
-            after_unreferenced_read,
+            calls(("describe-target", "runtime__describe_creation_target", {})),
             save_ending,
             calls(
                 (
@@ -333,17 +355,22 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
                     },
                 )
             ),
+            calls(
+                (
+                    "enable-child-tools",
+                    "runtime__enable_tools",
+                    {
+                        "names": [
+                            "runtime__describe_creation_target",
+                            "workbench__apply_canvas_patch",
+                        ]
+                    },
+                )
+            ),
             {"text": "结尾让人物的选择形成呼应。"},
             {"text": "已实际保存一幕结尾"},
         ],
-        selections=[
-            [
-                "workbench__read_current_script",
-                "runtime__describe_creation_target",
-                "workbench__apply_standard_patch",
-            ]
-        ]
-        * 6,
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, resumed)
     evidence = {
@@ -352,19 +379,12 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
         "requests": [],
     }
     for phase, transport in (("initial", initial), ("resumed", resumed)):
-        for request in transport.selection_requests:
-            items = request["tools"][0]["function"]["parameters"]["properties"]["tools"]["items"]
-            candidates = {item["const"]: item["description"] for item in items["anyOf"]}
-            evidence["requests"].append(
-                {
-                    "phase": phase,
-                    "kind": "selector",
-                    "descriptions": {
-                        name: value for name, value in candidates.items() if name in descriptions
-                    },
-                }
-            )
         for request in transport.main_requests:
+            if not request.get("tools"):
+                continue
+            system = request["messages"][0]["content"]
+            assert system.startswith(frozen)
+            assert "CHANGED_DEPLOYMENT_SYSTEM" not in system
             bound = {
                 tool["function"]["name"]: tool["function"]["description"]
                 for tool in request["tools"]
@@ -376,17 +396,16 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
                     "descriptions": {
                         name: value for name, value in bound.items() if name in descriptions
                     },
+                    "directory": {
+                        name: line.removeprefix(f"- {name}: ")
+                        for name in descriptions
+                        for line in system.splitlines()
+                        if line.startswith(f"- {name}: ")
+                    },
                 }
             )
     evidence_path = tmp_path / "tool-description-evidence.json"
     evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    for request in [*initial.selection_requests, *resumed.selection_requests]:
-        assert request["messages"][0]["content"].startswith(frozen)
-        assert (
-            goal in request["messages"][-1]["content"]
-            or "简短说明一幕结尾的写作取向" in request["messages"][-1]["content"]
-        )
-        assert "workbench__apply_standard_patch" in json.dumps(request["tools"])
     for request in evidence["requests"]:
         for name, actual in request["descriptions"].items():
             assert actual == descriptions[name], (
@@ -395,9 +414,24 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
                 name,
                 evidence_path,
             )
+        for name, actual in request["directory"].items():
+            assert actual == descriptions[name].splitlines()[0].removeprefix("用途："), (
+                request["phase"],
+                request["kind"],
+                name,
+                evidence_path,
+            )
+    assert "workbench__apply_canvas_patch" in evidence["requests"][0]["directory"]
+    assert "workbench__apply_canvas_patch" not in evidence["requests"][0]["descriptions"]
+    assert "workbench__apply_canvas_patch" in evidence["requests"][1]["descriptions"]
+    assert "workbench__apply_canvas_patch" in evidence["requests"][2]["descriptions"]
+    assert "runtime__describe_creation_target" in evidence["requests"][2]["directory"]
+    assert "runtime__describe_creation_target" in evidence["requests"][3]["descriptions"]
     assert any(
-        "task" not in {tool["function"]["name"] for tool in request["tools"]}
-        for request in resumed.main_requests
+        request["kind"] == "child"
+        and {"runtime__describe_creation_target", "workbench__apply_canvas_patch"}
+        <= request["descriptions"].keys()
+        for request in evidence["requests"]
     )
     assert (
         catalog.get_spec("runtime__ask_user").handler.description
@@ -405,11 +439,15 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
     )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
-        saved = session.scalars(select(ShotScript).where(ShotScript.project_id == project.id)).all()
-        assert len(saved) == 1 and saved[0].title == ending and ending in saved[0].script
-        assert not session.scalars(
-            select(ProjectScript).where(ProjectScript.project_id == project.id)
+        saved = session.scalars(
+            select(CanvasNode).where(
+                CanvasNode.canvas_id == canvas_id,
+                CanvasNode.archived_at.is_(None),
+                CanvasNode.node_key.not_in(["original-a", "original-b"]),
+            )
         ).all()
+        assert len(saved) == 1 and saved[0].content_json["title"] == ending
+        assert ending in saved[0].content_json["metadata"]["content"]
         assert (
             session.get(AgentTask, accepted.task.id).effective_state.get("script_reference") is None
         )
@@ -425,23 +463,45 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_scene(
         from short_drama.domain.assistant.execution.models import AgentTurn
 
         turn = session.scalar(
-            select(AgentTurn).where(AgentTurn.usage["source"].as_string() == "tool_selection")
+            select(AgentTurn)
+            .where(
+                AgentTurn.run_id == accepted.run.id,
+                AgentTurn.usage["source"].as_string() == "assistant",
+            )
+            .order_by(AgentTurn.id)
         )
-        diagnostic = model_diagnostic(turn, "fixture-secret")
-        assert "workbench__apply_standard_patch" in diagnostic["candidate_tool_names"]
+        assert turn.request_messages[0]["body"] == initial.main_requests[0]
     current = RuntimeTransport(
-        [{"text": "已说明结尾的写作取向。"}],
-        selections=[["workbench__apply_standard_patch"]],
+        [
+            calls(
+                (
+                    "enable-current-tools",
+                    "runtime__enable_tools",
+                    {
+                        "names": [
+                            "runtime__describe_creation_target",
+                            "workbench__apply_canvas_patch",
+                        ]
+                    },
+                )
+            ),
+            {"text": "已说明结尾的写作取向。"},
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, current).execute(fresh.run.id, 1)
-    assert current.selection_requests[0]["messages"][0]["content"].startswith(frozen)
+    assert current.main_requests[0]["messages"][0]["content"].startswith(frozen)
+    current_system = current.main_requests[0]["messages"][0]["content"]
+    for name in ("runtime__describe_creation_target", "workbench__apply_canvas_patch"):
+        assert f"- {name}: {deployed[name].description}" in current_system
+    current_request = current.main_requests[1]
     evidence["new_run"] = {
         tool["function"]["name"]: tool["function"]["description"]
-        for tool in current.main_requests[0]["tools"]
+        for tool in current_request["tools"]
         if tool["function"]["name"] in deployed
     }
     evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    for tool in current.main_requests[0]["tools"]:
+    for tool in current_request["tools"]:
         function = tool["function"]
         if function["name"] in deployed:
             assert function["description"] == deployed[function["name"]].description
@@ -468,19 +528,22 @@ def test_invalid_or_foreign_answers_do_not_create_messages(task_workspace, chang
         ).all()
 
 
-@pytest.mark.parametrize("allow_skip", [True, False])
-def test_skip_is_explicit_and_never_fills_required_fields(task_workspace, allow_skip):
-    _, accepted, operation_id = wait_question(
-        task_workspace, {**QUESTION, "allow_skip": allow_skip}
-    )
+def test_declining_question_resumes_without_defaulting_required_fields(task_workspace):
+    _, accepted, operation_id = wait_question(task_workspace)
     factory, settings, _ = task_workspace
-    if not allow_skip:
+    for changes in ({"values": {"ending": "开放结尾"}}, {"additional_text": "开放结尾"}):
         with pytest.raises(BusinessError) as raised:
-            answer(factory, settings, operation_id, outcome="skipped", values={})
+            answer(factory, settings, operation_id, outcome="skipped", **{"values": {}, **changes})
         assert raised.value.status_code == 422
-        return
-    answer(factory, settings, operation_id, outcome="skipped", values={})
-    resumed = RuntimeTransport([{"text": "用户选择跳过"}])
+
+    receipt = answer(factory, settings, operation_id, outcome="skipped", values={})
+    assert receipt.run_id == accepted.run.id
+    with factory() as session:
+        assert session.get(AgentMessage, receipt.answer_message_id).content == "不回答：选择结尾"
+
+    resumed = RuntimeTransport(
+        [{"text": "用户选择不回答"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     content = next(
         item["content"] for item in resumed.main_requests[0]["messages"] if item["role"] == "tool"
@@ -581,7 +644,10 @@ def test_delete_keeps_persistent_wait_bound_until_live_worker_exits(task_workspa
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))]),
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     assert deleting == ["deleting"]
     with factory() as session:
@@ -605,7 +671,11 @@ def test_purge_removes_answer_and_question_body_from_durable_wait(task_workspace
         values={"ending": secrets[1]},
         additional_text=secrets[2],
     )
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "完成"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport([{"text": "完成"}], title_reply={"text": "Controlled conversation"}),
+    )
     with factory() as session:
         operation = session.get(AgentOperation, operation_id)
         assert operation.wait_state["consumed"]
@@ -674,7 +744,8 @@ def test_two_parallel_questions_resume_only_the_answered_tool(task_workspace):
                     ("first", "runtime__ask_user", QUESTION),
                     ("second", "runtime__ask_user", {**QUESTION, "title": "第二个问题"}),
                 )
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -685,13 +756,19 @@ def test_two_parallel_questions_resume_only_the_answered_tool(task_workspace):
         ).all()
         assert len({item.wait_state["interrupt_id"] for item in operations}) == 2
     answer(factory, settings, operations[0].id)
-    execute_next(task_workspace, accepted, RuntimeTransport([]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+    )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "waiting_input"
         assert session.get(AgentOperation, operations[0].id).wait_state["consumed"]
         assert not session.get(AgentOperation, operations[1].id).wait_state["consumed"]
     answer(factory, settings, operations[1].id)
-    resumed = RuntimeTransport([{"text": "两个回答都已收到"}])
+    resumed = RuntimeTransport(
+        [{"text": "两个回答都已收到"}], title_reply={"text": "Controlled conversation"}
+    )
     execute_next(task_workspace, accepted, resumed)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
@@ -744,10 +821,21 @@ def test_answer_before_worker_releases_lease_is_scheduled_once(
 
     monkeypatch.setattr(GenerationWaitService, "bind_snapshot", bind)
     runtime_for(
-        factory, settings, RuntimeTransport([calls(("question", "runtime__ask_user", QUESTION))])
+        factory,
+        settings,
+        RuntimeTransport(
+            [calls(("question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     assert len(answered) == 1
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "收到先到的答案"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport(
+            [{"text": "收到先到的答案"}], title_reply={"text": "Controlled conversation"}
+        ),
+    )
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
 
@@ -764,14 +852,20 @@ def test_crash_after_answer_read_before_graph_write_remains_resumable(task_works
 
     monkeypatch.setattr(QuestionService, "read_answer", crash)
     with pytest.raises(WorkerLost):
-        execute_next(task_workspace, accepted, RuntimeTransport([]))
+        execute_next(
+            task_workspace,
+            accepted,
+            RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+        )
     with factory() as session:
         assert not session.get(AgentOperation, operation_id).wait_state["consumed"]
     monkeypatch.setattr(QuestionService, "read_answer", original)
     version = expire(task_workspace, accepted)
-    runtime_for(factory, settings, RuntimeTransport([{"text": "恢复成功"}])).execute(
-        accepted.run.id, version
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([{"text": "恢复成功"}], title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, version)
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
 
@@ -809,7 +903,8 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
                     ),
                     ("question", "runtime__ask_user", QUESTION),
                 )
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -836,12 +931,23 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
 
     transport = RuntimeTransport(
         [
+            calls(
+                (
+                    "enable-policy",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy"]},
+                )
+            ),
             calls(("policy", "runtime__get_generation_policy", {})),
             {"text": "按活动方法继续"},
         ],
         before_reply=forget,
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, transport)
+    assert "runtime__get_generation_policy" in {
+        tool["function"]["name"] for tool in transport.main_requests[1]["tools"]
+    }
     latest = transport.main_requests[-1]["messages"]
     assert "FORGOTTEN_ANSWER_SECRET" not in json.dumps(latest)
     assert "ACTIVE_SKILL_BODY" in json.dumps(latest)

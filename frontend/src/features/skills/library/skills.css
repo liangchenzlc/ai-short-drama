@@ -316,6 +316,10 @@
   margin: 0;
   color: var(--ink);
 }
+.skill-import-drop .skillImportChoices {
+  display: flex;
+  gap: 10px;
+}
 .skill-import-drop details {
   margin-top: 10px;
   max-width: 60ch;
@@ -350,4 +354,136 @@
 }
 .skill-footer-spacer {
   flex: 1;
+}
+.skillImportCollection {
+  display: flex;
+  min-width: 0;
+}
+.skillUnitList {
+  display: flex;
+  flex: 0 0 240px;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--hair);
+  background: var(--surface-muted);
+}
+.skillUnitToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 16px;
+  border-bottom: 1px solid var(--hair);
+  color: var(--sub);
+  font-size: 12px;
+}
+.skillUnitRows {
+  flex: 1;
+  min-height: 0;
+  max-height: min(65dvh, 650px);
+  padding: 8px;
+  overflow: auto;
+}
+.skillUnitRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 10px;
+  border-radius: 7px;
+}
+.skillUnitRow:hover {
+  background: var(--surface);
+}
+.skillUnitRow.isSelected {
+  background: var(--pale);
+}
+.skillUnitRow > .ant-checkbox-wrapper {
+  margin-top: 2px;
+}
+.skillUnitButton {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.skillUnitButton:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 4px;
+}
+.skillUnitButton:disabled {
+  cursor: default;
+}
+.skillUnitName,
+.skillUnitPath {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skillUnitName {
+  font-size: 13px;
+  font-weight: 600;
+}
+.skillUnitPath,
+.skillUnitStatus {
+  color: var(--sub);
+  font-size: 11px;
+}
+.skillUnitStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.skillUnitStatus.isSaved {
+  color: var(--success);
+}
+.skillUnitStatus.isIssue {
+  color: var(--warning);
+}
+.skillUnitPreview {
+  flex: 1;
+  min-width: 0;
+}
+.skillUnitPreview .skillIgnoredPaths {
+  margin: 16px 24px 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.skillUnitPreview .skillIgnoredPaths summary {
+  cursor: pointer;
+}
+.skillUnitPreview .skillIgnoredPaths ul {
+  max-height: 140px;
+  margin: 10px 0 0;
+  padding-left: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.skillImportCount {
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .skillImportCollection.isCollection {
+    flex-direction: column;
+  }
+  .skillUnitList {
+    flex-basis: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .skillUnitRows {
+    max-height: 180px;
+  }
 }

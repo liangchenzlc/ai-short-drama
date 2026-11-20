@@ -1,5 +1,8 @@
+import { Bubble } from '@ant-design/x';
+import { errorMessage } from '@host/api/http';
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantModels } from '@host/features/assistant/composer/useAssistantModels';
+import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { Button, Select } from 'antd';
@@ -7,30 +10,44 @@ import { useState } from 'react';
 /** 尚未建立会话时的首屏：直接可输入，发送后才创建会话。 */
 export function AssistantStart({
   projectId,
+  layout,
   readOnly,
   submitting,
   onOpenModelSettings,
   onStart,
 }: {
   projectId: string;
+  layout?: 'standard';
   readOnly: boolean;
   submitting: boolean;
   onOpenModelSettings: () => void;
-  onStart: (text: string, modelId: string) => void;
+  onStart: (text: string, modelId: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState('');
+  const [localMessage, setLocalMessage] = useState<{ text: string; error?: string } | null>(null);
   const { models, modelId, setModelId, modelsLoading, modelsError, setModelRevision } = useAssistantModels();
   const ready = !!modelId && !modelsLoading;
-  function submit() {
+  async function submit() {
     const text = draft.trim();
     if (!text || !modelId || readOnly || submitting) return;
-    onStart(text, modelId);
+    setLocalMessage({ text });
+    try {
+      await onStart(text, modelId);
+    } catch (cause) {
+      setLocalMessage({ text, error: errorMessage(cause) });
+    }
   }
   const openSettings = modelsError || (!modelsLoading && !models.length);
   return (
     <div className="ai-assistant-runtime">
-      <div className="ai-assistant-log">
-        <AssistantWelcome readOnly={readOnly} onPick={setDraft} />
+      <div className="ai-assistant-log" aria-label="助手消息">
+        {localMessage ? <Bubble.List className="ai-assistant-bubbles" items={[{
+          key: 'local-send', role: 'user', placement: 'end', variant: 'borderless',
+          className: 'ai-assistant-bubble-user',
+          content: <AssistantLocalMessage message={localMessage}
+            retry={localMessage.text === draft.trim() ? () => void submit() : undefined}
+            dismiss={() => setLocalMessage(null)} />,
+        }]} /> : <AssistantWelcome readOnly={readOnly} onPick={setDraft} />}
       </div>
       <footer className="ai-assistant-composer">
         {openSettings ? (
@@ -56,10 +73,10 @@ export function AssistantStart({
         ) : null}
         <div className="ai-assistant-input">
           <AssistantMentionTextarea
-            layout="standard"
+            layout={layout}
             projectId={projectId}
-            value={draft}
-            disabled={readOnly}
+            value={submitting && localMessage?.text === draft.trim() ? '' : draft}
+            disabled={readOnly || submitting}
             onChange={setDraft}
             onSubmit={submit}
             onReference={async () => true}
@@ -84,7 +101,7 @@ export function AssistantStart({
               generating: false,
               stopping: false,
               submitting,
-              disabled: readOnly || !ready || !draft.trim(),
+              disabled: readOnly || submitting || !ready || !draft.trim(),
               onStop: () => {},
             }}
           />

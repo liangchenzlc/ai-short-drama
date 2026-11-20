@@ -6,6 +6,11 @@ from short_drama.ai.adapters.audio.canvas_audio import (
     canvas_audio_poll_endpoint,
     parse_canvas_audio_result,
 )
+from short_drama.ai.adapters.audio.voice_design import (
+    DASHSCOPE_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN,
+    parse_volc_voice_design,
+)
 from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS, get_image_adapter
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
@@ -20,6 +25,7 @@ from short_drama.ai.adapters.text.gemini_adapters import (
     GEMINI_GENERATE_CONTENT,
     parse_gemini_text_result,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.kling_video import (
     KLING_VIDEO,
     kling_poll_endpoint,
@@ -55,9 +61,7 @@ def poll_endpoint(snapshot, task_id, adapter):
     if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,512}", task_id):
         raise GenerationError("invalid_provider_task")
     encoded = quote(task_id, safe="")
-    if adapter == "ark_video.v1":
-        suffix = f"/contents/generations/tasks/{encoded}"
-    elif adapter == "modelhub_video.v1":
+    if adapter == "modelhub_video.v1":
         suffix = f"/videos/tasks/{encoded}"
     elif adapter in ("dashscope_video.v1", "dashscope_images.v1"):
         suffix = f"/tasks/{encoded}"
@@ -79,11 +83,13 @@ def parse_result(body, adapter, *, submitted, task_id=None):
         return parse_runninghub_result(body, adapter, submitted=submitted, task_id=task_id)
     if adapter == ASYNC_AUDIO:
         return parse_canvas_audio_result(body, submitted=submitted, task_id=task_id)
+    if adapter == VOLC_VOICE_DESIGN:
+        return parse_volc_voice_design(body, submitted=submitted)
     if adapter == CLAUDE_MESSAGES:
         return parse_claude_text_result(body, submitted=submitted)
     if adapter == GEMINI_GENERATE_CONTENT:
         return parse_gemini_text_result(body, submitted=submitted)
-    if adapter in VIDEO_ADAPTERS:
+    if adapter in VIDEO_ADAPTERS and adapter != ARK_VIDEO:
         return parse_canvas_video_result(body, adapter, submitted=submitted, task_id=task_id)
 
     def invalid():
@@ -100,7 +106,7 @@ def parse_result(body, adapter, *, submitted, task_id=None):
         result.error = {"code": "provider_rejected", "message": "The provider rejected generation."}
         return result
     try:
-        if adapter == "dashscope_voice_design.v1":
+        if adapter == DASHSCOPE_VOICE_DESIGN:
             output = body["output"]
             preview = output["preview_audio"]
             voice_id = output["voice_id"]
@@ -190,7 +196,7 @@ def parse_result(body, adapter, *, submitted, task_id=None):
                 ]
             else:
                 invalid()
-        elif adapter == "ark_video.v1":
+        elif adapter == ARK_VIDEO:
             status = body.get("status")
             result.provider_task_id = body.get("id", task_id)
             if status in ("queued", "running") or (status is None and submitted):

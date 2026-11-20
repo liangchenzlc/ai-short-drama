@@ -1,5 +1,6 @@
 from short_drama.ai import GenerationError, capability_fingerprint
 from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO, ASYNC_AUDIO_POLL_SECONDS
+from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.image.agnes_adapters import (
     agnes_has_stored_references,
     check_agnes_reference_echo,
@@ -12,9 +13,10 @@ from short_drama.ai.adapters.runninghub.adapters import (
 )
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.dao.generations.runtime.lifecycle import owned_task
-from short_drama.domain import AIGenerationRecord, AIModelConfig
+from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask
 from short_drama.service.base import utcnow
 from short_drama.service.generations.execution.base import ExecutionServiceBase
+from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 
 
@@ -44,6 +46,7 @@ class ResultArchiving(ExecutionServiceBase):
         if result.status == "succeeded" and task.service_type != "text":
             manifest = self.archive.prepare(task, record, result.outputs)
         with self.factory.begin() as session:
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             now = utcnow()
@@ -51,7 +54,7 @@ class ResultArchiving(ExecutionServiceBase):
             call.updated_at = now
             if result.status in {"submitted", "succeeded"}:
                 config = session.get(AIModelConfig, call.config_id)
-                if config and result.adapter != "dashscope_voice_design.v1":
+                if config and result.adapter not in VOICE_DESIGN_ADAPTERS:
                     current_snapshot = {
                         field: getattr(config, field)
                         for field in (

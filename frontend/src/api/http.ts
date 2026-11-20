@@ -72,6 +72,7 @@ const discoveryMessages: Record<string, string> = {
   model_discovery_too_large: '模型列表响应过大，请手动填写模型标识。',
 };
 const workflowMessages: Record<string, string> = {
+  agent_disabled: '创作助手尚未启用，请联系维护人员。',
   assistant_context_changed: '作品版本已变化，消息草稿已保留，请重新读取后发送。',
   assistant_node_media_unavailable: '引用的节点媒体尚未完整保存，请核对媒体与上传状态后发送。',
   unsupported_assistant_protocol: '此模型协议尚不支持 AI 创作助手，请选择已接通的文本模型。',
@@ -166,7 +167,7 @@ http.interceptors.request.use((config) => {
   }
   return config;
 });
-// Never propagate AxiosError: its config can contain credentials. Do not reflect server input.
+// Never propagate AxiosError: its config can contain credentials.
 http.interceptors.response.use(
   (response) => response,
   (cause: unknown) => {
@@ -194,6 +195,7 @@ http.interceptors.response.use(
     // 服务端业务错误自带面向用户的中文说明；校验失败与 5xx 的 detail 不回显，避免泄露内部信息。
     const serverMessage = typeof envelope?.message === 'string' ? envelope.message.trim() : '';
     const usableServerMessage =
+      /^\/(?:assistant|agent)(?:\/|$)/.test(cause.config?.url ?? '') &&
       status &&
       status >= 400 &&
       status < 500 &&

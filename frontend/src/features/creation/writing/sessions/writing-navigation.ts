@@ -1,10 +1,8 @@
-import type { WritingSession } from '@host/features/creation/writing/sessions/writing-session';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import type { WritingSnapshot } from '@host/types/creation/writing/sessions/writing-session';
 import type { Navigator } from 'react-router-dom';
 // An uncertain save can have committed even when the current draft equals our stale
 // acknowledged snapshot. Errors therefore remain a discard risk until reconciled.
-export function hasUnsettledWriting(state: WritingSnapshot) {
+export function hasUnsettledWriting(state: { loaded: boolean; dirty?: boolean; busy?: boolean; recoverable?: boolean; recoveryBlocked?: boolean; status: string }) {
   return (
     state.loaded &&
     (state.dirty ||
@@ -19,7 +17,7 @@ export function hasUnsettledWriting(state: WritingSnapshot) {
 /** Queues are retained outside routes. Only a genuine document exit can lose memory-only input. */
 export function installWritingNavigationGuard(
   _navigator: Navigator,
-  session: WritingSession,
+  session: { getSnapshot(): Parameters<typeof hasUnsettledWriting>[0]; hasMemoryOnlyChanges?(): boolean },
   browser: Window = window,
   extraBarrier?: () => NavigationBarrier | null,
   _confirmLeave?: (message: string) => Promise<boolean>,

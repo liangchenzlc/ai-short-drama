@@ -23,6 +23,7 @@ export function createSkillDraft(detail?: AgentSkillDetail, imported?: AgentSkil
       slug: detail?.slug ?? `skill-${key.slice(0, 8)}`,
       description: detail?.description ?? '',
       instructions: detail?.instructions ?? '',
+      source_markdown: detail?.source_markdown ?? null,
       tags: detail?.tags ?? [],
       modes: detail?.modes ?? ['standard', 'infinite_canvas'],
       exclusions: detail?.exclusions ?? '',
@@ -52,9 +53,9 @@ export function skillResourcePathIssue(path: string): string {
     parts.length > 6 ||
     parts.some((part) => !part || part === '.' || part === '..' || /[. ]$/.test(part)) ||
     /[\u0000-\u001f\\:%?#]/.test(path) ||
-    /^skill\.md$/i.test(path) ||
-    parts.some((part) => part.toLowerCase() === 'scripts') ||
-    !/\.(md|txt|json|csv|ya?ml|png|jpe?g|webp)$/i.test(path)
+    parts.some((part) => part.toLowerCase() === 'skill.md') ||
+    (!/\.(md|txt|jsonl?|csv|ya?ml|html|css|ts|tsx|sh|py|js|mjs|png|jpe?g|webp)$/i.test(path) &&
+      !/^(license|licence|notice)$/i.test(parts.at(-1)!))
     ? '文件路径不受支持，请在本地修正后重新导入。'
     : '';
 }
@@ -67,14 +68,17 @@ export function skillDraftIssue(values: SkillFormValues): string {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug) || values.slug.length > 64)
     return '格式标识只使用小写字母、数字和连字符，最多 64 字符。';
   if (!values.modes.length) return '至少选择一种适用模式。';
-  if (values.instructions.includes('\0') || bytes(values.instructions.trim()) > 65536)
+  if (values.instructions.includes('\0') || bytes(values.instructions) > 65536 ||
+      (values.source_markdown && (values.source_markdown.includes('\0') || bytes(values.source_markdown) > 65536)))
     return '主指令最多 64 KiB，不能包含 NUL 字符。';
-  if (values.resources.length > 31) return '最多添加 31 份资料与模板。';
+  if (values.resources.length > 63) return '每个单元最多 63 份资料，含主文件共 64 个文件。';
   const paths = new Set<string>();
-  let size = bytes(values.instructions.trim());
+  let size = Math.max(bytes(values.instructions), bytes(values.source_markdown ?? ''));
   for (const resource of values.resources) {
     const issue = skillResourcePathIssue(resource.path);
     if (issue) return issue;
+    if (resource.kind === 'script' && !/^scripts\/.+\.(py|js|mjs)$/i.test(resource.path))
+      return `脚本 ${resource.path} 须位于 scripts/ 下并使用 .py、.js 或 .mjs。`;
     const path = resource.path.normalize('NFC').toLowerCase();
     if (paths.has(path)) return '资料路径不能重复，大小写不同也视为相同路径。';
     paths.add(path);
@@ -86,8 +90,8 @@ export function skillDraftIssue(values: SkillFormValues): string {
         return `图片 ${resource.path} 的内容无效，请重新导入。`;
       }
       size += length;
-      if (length > 131072 || resource.content.includes('\0'))
-        return `资料 ${resource.path} 超过 128 KiB 或包含 NUL 字符。`;
+      if (length > 262144 || resource.content.includes('\0'))
+        return `资料 ${resource.path} 超过 256 KiB 或包含 NUL 字符。`;
     }
   }
   if (size > 1048576) return '主指令和资料合计不能超过 1 MiB。';
@@ -114,10 +118,11 @@ export function skillContent(values: SkillFormValues): AgentSkillContent {
     exclusions,
     required_tools,
     source,
+    ...(values.source_markdown != null ? { source_markdown: values.source_markdown } : {}),
     enabled,
     name: name.trim(),
     description: description.trim(),
-    instructions: instructions.trim(),
+    instructions,
     resources: values.resources.map((item) => ({
       path: item.path.normalize('NFC'),
       kind: item.kind,
@@ -127,7 +132,7 @@ export function skillContent(values: SkillFormValues): AgentSkillContent {
   };
 }
 
-function validValues(value: unknown, allowUnloaded: boolean): value is SkillFormValues {
+export function validValues(value: unknown, allowUnloaded: boolean): value is SkillFormValues {
   if (
     !record(value) ||
     !['name', 'slug', 'description', 'instructions', 'exclusions', 'source'].every(
@@ -139,14 +144,15 @@ function validValues(value: unknown, allowUnloaded: boolean): value is SkillForm
     value.modes.some((mode) => !['standard', 'infinite_canvas'].includes(mode)) ||
     !strings(value.required_tools) ||
     !Array.isArray(value.resources) ||
-    value.resources.length > 31
+    value.resources.length > 63 ||
+    (value.source_markdown !== undefined && value.source_markdown !== null && typeof value.source_markdown !== 'string')
   )
     return false;
   return value.resources.every(
     (item) =>
       record(item) &&
       typeof item.path === 'string' &&
-      ['reference', 'template', 'image'].includes(String(item.kind)) &&
+      ['reference', 'template', 'image', 'script'].includes(String(item.kind)) &&
       (item.encoding === undefined || ['utf-8', 'base64'].includes(String(item.encoding))) &&
       (typeof item.content === 'string' ||
         (allowUnloaded &&
@@ -156,7 +162,7 @@ function validValues(value: unknown, allowUnloaded: boolean): value is SkillForm
           /^[a-f0-9]{64}$/.test(item.checksum_sha256))),
   );
 }
-function validItem(value: unknown): value is AgentSkill {
+export function validItem(value: unknown): value is AgentSkill {
   return (
     record(value) &&
     typeof value.id === 'string' &&
@@ -183,7 +189,7 @@ function validItem(value: unknown): value is AgentSkill {
     (value.filename === null || typeof value.filename === 'string')
   );
 }
-function validDraft(value: unknown): value is SkillDraft {
+export function validDraft(value: unknown): value is SkillDraft {
   if (
     !record(value) ||
     value.schema_version !== 1 ||

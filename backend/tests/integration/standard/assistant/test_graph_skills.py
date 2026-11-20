@@ -4,7 +4,13 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    RemoveMessage,
+    ToolMessage,
+    message_to_dict,
+)
 from sqlalchemy import select
 
 from short_drama.agent.runtime.agent import build_agent
@@ -12,11 +18,12 @@ from short_drama.agent.runtime.middleware import ContextMiddleware
 from short_drama.agent.skill.contracts import ReadSkillResource
 from short_drama.agent.skill.runtime import resource_manifest_locked
 from short_drama.agent.task.state import apply_inputs_locked
+from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
 from short_drama.core.exceptions import NotFound
 from short_drama.core.time import utcnow
 from short_drama.domain.assistant.conversations.models import AgentConversation
-from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
+from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall, AgentTurn
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from tests.integration.standard.assistant.test_agent_context_compaction import runtime
 from tests.integration.standard.assistant.test_assistant_skills import (
@@ -38,7 +45,6 @@ def skill_graph(workspace, accepted, replies, *, required=()):
     from short_drama.agent.resources.graph import GraphResources
     from short_drama.agent.runtime.middleware import ExecutionMiddleware, SkillToolsMiddleware
     from short_drama.agent.runtime.model_ledger import RunModelLedger
-    from short_drama.agent.tools.langchain import create_langchain_tool
     from tests.support.assistant_runtime import RuntimeTransport
 
     saver, context = runtime(workspace, accepted)
@@ -52,7 +58,10 @@ def skill_graph(workspace, accepted, replies, *, required=()):
         callbacks=RunModelLedger(context).callbacks(hydrate=resources.hydrate),
         transport=transport,
     )
-    tools = [get_spec(name).handler for name in ("runtime__load_skill", "runtime__release_skill")]
+    tools = [
+        create_langchain_tool(get_spec(name))
+        for name in ("runtime__load_skill", "runtime__release_skill")
+    ]
     available = [*tools, *[create_langchain_tool(get_spec(name)) for name in required]]
     graph = build_agent(
         model=model,
@@ -446,7 +455,7 @@ def test_parallel_duplicate_load_and_release_preserve_activation_identity(
 def test_skill_admission_rollback_and_retry_keep_durable_receipt_identity(harness_workspace):
     from copy import deepcopy
 
-    from short_drama.agent.tools.runtime import invoke_runtime_tool
+    from short_drama.agent.tools.runtime import ToolExecution, execute_tool
     from short_drama.core.exceptions import WorkflowError
 
     factory, settings, model_id = harness_workspace
@@ -464,24 +473,24 @@ def test_skill_admission_rollback_and_retry_keep_durable_receipt_identity(harnes
         )
     arguments = {"name": skill.id, "content_version": "1", "purpose": "回执恢复验证"}
     call = register(context, accepted, "runtime__load_skill", arguments)
-    tool = get_spec("runtime__load_skill").handler
-    values = tool.input_model.model_validate(arguments)
+    spec = get_spec("runtime__load_skill")
+    values = spec.args_schema.model_validate(arguments)
     initial = {"scope_id": str(context.scope_id), "permitted_tool_names": [], "selected_skills": []}
 
     def fail_after_load(*args, **kwargs):
-        tool.locked_handler(*args, **kwargs)
+        spec.handler(*args, **kwargs)
         raise WorkflowError("fixture_rollback", "事务回滚验证", 409)
 
     with pytest.raises(WorkflowError, match="事务回滚验证"):
-        invoke_runtime_tool(fail_after_load, values, context, call["id"], state=deepcopy(initial))
+        execute_tool(fail_after_load, ToolExecution(context, call["id"], values, deepcopy(initial)))
     with factory() as session:
         operation = session.scalar(
             select(AgentOperation).where(AgentOperation.run_id == context.run_id)
         )
         assert operation.result is None
     first_state, retry_state = deepcopy(initial), deepcopy(initial)
-    first = invoke_runtime_tool(tool.locked_handler, values, context, call["id"], state=first_state)
-    retry = invoke_runtime_tool(tool.locked_handler, values, context, call["id"], state=retry_state)
+    first = execute_tool(spec.handler, ToolExecution(context, call["id"], values, first_state))
+    retry = execute_tool(spec.handler, ToolExecution(context, call["id"], values, retry_state))
     assert first == retry and first["instructions"] == "RECOVERABLE_BODY"
     assert first_state["skill_activations"] == retry_state["skill_activations"]
     with factory() as session:
@@ -547,6 +556,69 @@ def test_explicit_skill_load_rechecks_target_and_scope_tools(harness_workspace, 
         assert loaded.result["content_version"] == str(skill.content_version)
 
 
+def test_dollar_text_method_keeps_runtime_declarations_without_granting_execute(harness_workspace):
+    from dataclasses import replace
+
+    from tests.support.assistant_runtime import tool_result
+    from tests.support.assistant_tools import scope_graph
+
+    factory, settings, model = harness_workspace
+    settings.minio_image_bucket = "fixture-step-10-text"
+    workspace = factory, settings, model, _Storage(factory)
+    source = (
+        "---\nname: copy-method\ndescription: Copy\nallowed-tools: Bash Read\n"
+        "compatibility: Optional scripts need proprietary-render and missing_python_package\n"
+        "---\nWrite copy without the optional script."
+    )
+    skill = create_skill(
+        workspace,
+        name="copy-method",
+        slug="copy-method",
+        description="Copy",
+        source_markdown=source,
+        instructions="Write copy without the optional script.",
+        resources=[
+            {
+                "path": "scripts/optional.py",
+                "kind": "script",
+                "content": "import missing_python_package\n",
+            }
+        ],
+    )
+    _, accepted = new_skill_task(workspace)
+    _saver, context = runtime(harness_workspace, accepted)
+    context = replace(
+        context,
+        root_tool_names=tuple(name for name in context.root_tool_names if name != "execute"),
+    )
+    _, transport, operations = scope_graph(
+        harness_workspace,
+        accepted,
+        [
+            (
+                "load-copy",
+                "runtime__load_skill",
+                {
+                    "name": "$copy-method",
+                    "content_version": "1",
+                    "purpose": "Write copy",
+                },
+            ),
+            ("enable-execute", "runtime__enable_tools", {"names": ["execute"]}),
+        ],
+        context=context,
+    )
+    loaded = next(item for item in operations if item.tool_name == "runtime__load_skill")
+    assert loaded.status == "succeeded"
+    assert loaded.result["skill_id"] == skill.id
+    assert loaded.result["allowed_tools"] == "Bash Read"
+    assert "missing_python_package" in loaded.result["compatibility"]
+    assert loaded.result["activation_record"]["skill"]["required_tools"] == []
+    assert tool_result(transport.main_requests[-1], "enable-execute")["error"]["code"] == (
+        "agent_tools_unavailable"
+    )
+
+
 def test_canonical_skill_group_requires_every_original_call_to_settle(harness_workspace):
     from short_drama.dao.assistant.execution.transcript import AgentTranscriptDAO
     from short_drama.utils.snowflake import next_id
@@ -595,6 +667,33 @@ def register(context, accepted, name, arguments):
         return {"id": call.provider_call_id, "name": name, "args": arguments}
 
 
+def persist_graph_message(session, call, state):
+    message = next(
+        message
+        for message in state["messages"]
+        if isinstance(message, AIMessage)
+        and any(item["id"] == call.provider_call_id for item in message.tool_calls)
+    )
+    session.get(AgentTurn, call.turn_id).response = {"graph_message": message_to_dict(message)}
+    previous = state["messages"][: state["messages"].index(message)]
+    call.result = {
+        **(call.result or {}),
+        "source_context": {
+            "memory_epoch": state.get("memory_epoch", 0),
+            **{
+                key: sorted(
+                    {
+                        identifier
+                        for item in previous
+                        for identifier in item.additional_kwargs.get(key, [])
+                    }
+                )
+                for key in ("subject_keys", "source_message_ids", "skill_activation_ids")
+            },
+        },
+    }
+
+
 def test_parallel_loads_canonical_restore_and_forgetting_keep_scope_sources(harness_workspace):
     factory, settings, model_id = harness_workspace
     settings.minio_image_bucket = "fixture-graph-skill-text"
@@ -624,12 +723,20 @@ def test_parallel_loads_canonical_restore_and_forgetting_keep_scope_sources(harn
         )
         for skill in (first, second)
     ]
+    with factory.begin() as session:
+        registered = [
+            session.scalar(
+                select(AgentToolCall).where(AgentToolCall.provider_call_id == item["id"])
+            )
+            for item in calls
+        ]
+        registered[1].turn_id, registered[1].call_index = registered[0].turn_id, 2
     model = ScriptedModel(
         replies=[AIMessage(content="", tool_calls=calls), AIMessage(content="完成讨论")]
     )
     graph = build_agent(
         model=model,
-        tools=[get_spec("runtime__load_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__load_skill"))],
         middleware=[],
         checkpointer=saver,
         system_prompt="讨论",
@@ -709,6 +816,7 @@ def test_parallel_loads_canonical_restore_and_forgetting_keep_scope_sources(harn
                 "succeeded",
                 utcnow(),
             )
+            persist_graph_message(session, call, result)
     config = {"configurable": {"thread_id": saver.thread_id}}
     restored_model = ScriptedModel(
         replies=[AIMessage(content="已恢复正文"), AIMessage(content="已遗忘")]
@@ -835,7 +943,7 @@ def test_one_withdrawn_skill_in_same_canonical_turn_never_returns(harness_worksp
                 AIMessage(content="两项已加载"),
             ]
         ),
-        tools=[get_spec("runtime__load_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__load_skill"))],
         middleware=[],
         checkpointer=saver,
         system_prompt="讨论",
@@ -878,6 +986,7 @@ def test_one_withdrawn_skill_in_same_canonical_turn_never_returns(harness_worksp
                     "succeeded",
                     utcnow(),
                 )
+                persist_graph_message(session, call, loaded)
     if withdrawal == "release":
         arguments = {"activation_id": records[first.id]["id"]}
         release = register(context, accepted, "runtime__release_skill", arguments)
@@ -906,7 +1015,7 @@ def test_one_withdrawn_skill_in_same_canonical_turn_never_returns(harness_worksp
     model = ScriptedModel(replies=replies)
     restored = build_agent(
         model=model,
-        tools=[get_spec("runtime__release_skill").handler],
+        tools=[create_langchain_tool(get_spec("runtime__release_skill"))],
         middleware=[ContextMiddleware()],
         checkpointer=saver,
         system_prompt="讨论",

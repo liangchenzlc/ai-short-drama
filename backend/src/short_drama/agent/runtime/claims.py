@@ -1,7 +1,8 @@
 import math
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import aliased
 
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import LeaseLost as LeaseLost
@@ -20,35 +21,40 @@ from short_drama.service.base import utcnow
 
 def preceding_execution(session, run):
     """Conversation lock serializes execution; review waits allow supplementary chat."""
-    blockers = AgentRun.status.in_(("running", "waiting_generation", "waiting_input"))
-    if run.status == "queued":
-        blockers = blockers | ((AgentRun.status == "queued") & (AgentRun.id < run.id))
-    return session.scalar(
-        select(AgentRun.id)
+    return session.scalar(preceding_execution_query(run).with_for_update())
+
+
+def preceding_execution_query(run):
+    preceding = aliased(AgentRun)
+    # A global ID scan can wait on another conversation's Run lock.
+    return (
+        select(preceding.id)
+        .with_hint(preceding, "FORCE INDEX (idx_agent_runs_active)", dialect_name="mysql")
         .where(
-            AgentRun.conversation_id == run.conversation_id,
-            AgentRun.id != run.id,
-            blockers,
+            preceding.active_conversation_id == run.conversation_id,
+            preceding.id != run.id,
+            or_(
+                preceding.status.in_(("running", "waiting_generation", "waiting_input")),
+                and_(
+                    run.status == "queued",
+                    preceding.status == "queued",
+                    preceding.id < run.id,
+                ),
+            ),
         )
-        .order_by(AgentRun.id)
+        .order_by(preceding.id)
         .limit(1)
-        .with_for_update()
     )
 
 
 def checked_budget(run):
-    authorization = (run.checkpoint or {}).get("authorization") or {}
     assistant = (run.checkpoint or {}).get("purpose") == "assistant_chat"
     mode = (
         "harness"
         if (run.checkpoint or {}).get("engine") == ENGINE_VERSION
-        else (
-            "assistant"
-            if assistant
-            else "workflow"
-            if authorization.get("approved_plan")
-            else "discuss"
-        )
+        else "assistant"
+        if assistant
+        else "discuss"
     )
     maximum = budget_limits(mode)
     budget = run.budget or {}

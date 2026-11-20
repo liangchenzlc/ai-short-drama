@@ -134,9 +134,9 @@ def process_import(factory, storage, settings):
     from short_drama.service.generations.runtime.access import lock_resource_project, may_submit
 
     now = utcnow()
-    with factory.begin() as session:
+    with factory() as reading:
         eligible = (
-            select(ResourceImport.id)
+            select(ResourceImport.id, ResourceImport.project_id)
             .where(
                 or_(
                     ResourceImport.status == "pending",
@@ -146,10 +146,12 @@ def process_import(factory, storage, settings):
             .order_by(ResourceImport.id)
             .limit(1)
         )
-        identifier = session.scalar(eligible)
-        if identifier is None:
-            return False
-        lock_resource_project(session, ResourceImport, identifier)
+        candidate = reading.execute(eligible).first()
+    if candidate is None:
+        return False
+    identifier, project_id = candidate
+    with factory.begin() as session:
+        lock_resource_project(session, ResourceImport, identifier, project_id=project_id)
         job = session.scalar(
             select(ResourceImport)
             .where(ResourceImport.id == identifier)
@@ -186,7 +188,7 @@ def process_import(factory, storage, settings):
             values["video_metadata"] = None
             copied[entry["id"]] = (entry["copy_id"], stored.storage_locator, values)
         with factory.begin() as session:
-            lock_resource_project(session, ResourceImport, identifier)
+            lock_resource_project(session, ResourceImport, identifier, project_id=project_id)
             job = session.scalar(
                 select(ResourceImport).where(ResourceImport.id == identifier).with_for_update()
             )

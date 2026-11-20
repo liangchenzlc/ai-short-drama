@@ -34,9 +34,11 @@ class CanvasImageParameters(InputModel):
         default="1:1",
         strict=True,
         max_length=64,
-        pattern=r"^(?:auto|[124]k|[1-9][0-9]{0,4}:[1-9][0-9]{0,4}|[1-9][0-9]{0,4}x[1-9][0-9]{0,4})?$",
+        pattern=r"^(?:auto|[1234]k|1\.5k|[1-9][0-9]{0,4}:[1-9][0-9]{0,4}|[1-9][0-9]{0,4}x[1-9][0-9]{0,4})?$",
     )
-    quality: Literal["auto", "low", "medium", "high", "1k", "2k", "4k", "standard", "hd"] = "auto"
+    quality: Literal[
+        "auto", "low", "medium", "high", "1k", "1.5k", "2k", "3k", "4k", "standard", "hd"
+    ] = "auto"
     transparent_background: bool = Field(default=False, strict=True)
     mask_media_id: Identifier | None = None
 

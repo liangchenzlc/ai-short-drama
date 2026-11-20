@@ -54,6 +54,31 @@ def test_every_registered_tool_has_a_sibling_description_and_described_wire_sche
         assert not missing_descriptions(schema), (spec.name, missing_descriptions(schema))
 
 
+@pytest.mark.parametrize(
+    "native,delivery",
+    [
+        ("queued", "submitted"),
+        ("running", "running"),
+        ("succeeded", "candidate_available"),
+        ("failed", "failed"),
+        ("cancelled", "cancelled"),
+    ],
+)
+def test_generation_status_does_not_claim_adoption_from_a_successful_native_task(native, delivery):
+    from short_drama.service.assistant.operations.media import _generation_status
+
+    record = SimpleNamespace(
+        config_snapshot={},
+        request_data={"source": {"scene": "asset_image", "asset_id": "7", "workspace_id": "3"}},
+        response_data={"business_adoption": {"adopted": True}},
+    )
+    result = _generation_status(
+        None, SimpleNamespace(id=5, status=native, error=None), record, None, []
+    )
+    assert result["generation_status"] == native and result["status"] == delivery
+    assert result["result_refs"] == []
+
+
 def test_task_conversation_accepts_project_scope_and_preserves_legacy_creation():
     assert GlobalConversationCreate(title="  创作讨论  ").title == "创作讨论"
     assert GlobalConversationCreate().project_id is None
@@ -133,14 +158,11 @@ def test_media_tool_schema_keeps_versions_and_rejects_private_or_unbounded_param
     item = {
         "target_kind": "asset",
         "target_id": "9007199254740993",
-        "row_version": "1",
-        "model_config_id": "9007199254740995",
-        "model_version": "1",
-        "prompt": "人物设定",
+        "expected_settings_version": "1",
     }
     body = {"project_id": "3", "requests": [item]}
     assert get_spec("workbench__submit_generation_batch").args_schema is SubmitGenerationBatch
-    assert SubmitGenerationBatch.model_validate(body).requests[0].count == 1
+    assert SubmitGenerationBatch.model_validate(body).requests[0].expected_settings_version == 1
     for invalid in (
         {**body, "owner_user_id": "2"},
         {**body, "requests": [item, item]},
@@ -150,6 +172,51 @@ def test_media_tool_schema_keeps_versions_and_rejects_private_or_unbounded_param
     ):
         with pytest.raises(ValidationError):
             SubmitGenerationBatch.model_validate(invalid)
+
+
+def test_native_standard_image_sources_require_saved_settings_but_canvas_keeps_its_contract():
+    from short_drama.schemas.assistant.operations.media import AssistantCanvasMediaRequest
+    from short_drama.schemas.generations.admission.generation import (
+        AssetImageSource,
+        ShotImageSource,
+    )
+
+    for schema, source in (
+        (AssetImageSource, {"scene": "asset_image", "asset_id": "4"}),
+        (
+            ShotImageSource,
+            {
+                "scene": "shot_image",
+                "shot_id": "4",
+                "episode_id": "5",
+                "layout": "single",
+                "context_mode": "saved",
+                "context_hash": "a" * 64,
+            },
+        ),
+    ):
+        source.update(project_id="1", workspace_id="2", row_version="3")
+        with pytest.raises(ValidationError):
+            schema.model_validate(source)
+        assert (
+            schema.model_validate({**source, "draft_id": "6", "draft_version": "7"}).draft_version
+            == 7
+        )
+    assert (
+        AssistantCanvasMediaRequest.model_validate(
+            {
+                "target_kind": "node",
+                "target_id": "node",
+                "row_version": "1",
+                "private_revision": "0",
+                "model_config_id": "2",
+                "model_version": "1",
+                "prompt": "画布输入",
+                "media_kind": "video",
+            }
+        ).prompt
+        == "画布输入"
+    )
 
 
 def test_image_tools_keep_real_identifiers_and_reject_unbounded_or_untrusted_inputs():
@@ -211,6 +278,7 @@ def test_multi_source_selection_is_explicit_versioned_and_cannot_expand_source_k
 
     reference = {
         "project_id": "9007199254740993",
+        "workspace_id": "2",
         "source_kind": "project",
         "source_id": "9007199254740993",
         "kind": "asset",
@@ -252,72 +320,25 @@ def test_attachment_selection_is_independent_and_requires_a_known_input_revision
             AssistantTaskMessage(content="讨论", attachment_selection=invalid)
 
 
-def test_standard_patch_resolves_typed_earlier_references_and_preserves_large_ids():
-    from short_drama.schemas.assistant.operations.standard import StandardPatch
+def test_standard_patch_preserves_native_decimal_identity_and_versions():
+    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
 
-    payload = {
-        "storyboard_version": "9007199254740993",
-        "actions": [
-            {
-                "action": "create_asset",
-                "key": "hero",
-                "values": {"kind": "character", "name": "林晚"},
-            },
-            {
-                "action": "create_shot",
-                "key": "opening",
-                "values": {"script": "林晚走进车站"},
-                "assets": ["$hero", "9007199254740995"],
-            },
-            {
-                "action": "update_shot",
-                "shot": "$opening",
-                "patch": {"row_version": "1", "shot_size": "wide_shot"},
-            },
-        ],
-    }
-    batch = StandardPatch.model_validate(payload)
-    assert batch.model_dump(mode="json")["storyboard_version"] == "9007199254740993"
-    assert batch.actions[1].assets[-1] == "9007199254740995"
-    for invalid in (
-        {**payload, "storyboard_version": None},
-        {**payload, "actions": payload["actions"][1:]},
-        {**payload, "actions": [payload["actions"][0], payload["actions"][0]]},
-        {**payload, "actions": [payload["actions"][0], {**payload["actions"][2], "shot": "$hero"}]},
+    values = ApplyStandardPatch.model_validate(
         {
+            "project_id": "9007199254740993",
+            "workspace_id": "9007199254740995",
             "actions": [
                 {
-                    "action": "create_asset",
-                    "key": "hero",
-                    "values": {"kind": "character", "name": "林晚", "media_id": "1"},
-                }
-            ]
-        },
-        {
-            **payload,
-            "actions": [
-                {
-                    "action": "update_shot",
-                    "shot": "1",
-                    "patch": {"row_version": "1", "asset_ids": []},
+                    "action": "update_episode",
+                    "episode_id": "9007199254740997",
+                    "patch": {"row_version": "9007199254740999", "script": "??"},
                 }
             ],
-        },
-        {
-            **payload,
-            "actions": [
-                {
-                    "action": "update_shot",
-                    "shot": "1",
-                    "patch": {"row_version": "1", "script": None},
-                }
-            ],
-        },
-        {"actions": []},
-        {"actions": [{"action": "delete_project", "id": "1"}]},
-    ):
-        with pytest.raises(ValidationError):
-            StandardPatch.model_validate(invalid)
+        }
+    ).model_dump(mode="json")
+    assert values["project_id"] == "9007199254740993"
+    assert values["actions"][0]["episode_id"] == "9007199254740997"
+    assert values["actions"][0]["patch"]["row_version"] == "9007199254740999"
 
 
 def test_created_result_reader_uses_receipt_identity_and_bounded_ranges():
@@ -539,6 +560,103 @@ def test_canvas_target_is_explicit_and_ids_keep_full_precision():
         TaskExecutionTarget(mode="standard", project_id="1", canvas_id="canvas-key")
 
 
+def test_standard_target_requires_frozen_workspace_and_native_subject_location():
+    from short_drama.schemas.assistant.tasks.task import TaskSubjectReference
+
+    with pytest.raises(ValidationError):
+        TaskExecutionTarget(mode="standard", project_id="1")
+    target = TaskExecutionTarget(mode="standard", project_id="1", workspace_id="2", episode_id="3")
+    assert target.model_dump(mode="json")["episode_id"] == "3"
+    for kind in ("workspace", "story", "episode", "subject", "generation_settings"):
+        reference = TaskSubjectReference(
+            project_id="1",
+            source_kind="project",
+            source_id="1",
+            workspace_id="2",
+            episode_id="3" if kind == "episode" else None,
+            kind=kind,
+            id="3" if kind == "episode" else "2",
+            revision="1",
+            purpose="asset_image" if kind == "generation_settings" else None,
+        )
+        assert reference.workspace_id == 2
+    with pytest.raises(ValidationError):
+        TaskSubjectReference(
+            project_id="1",
+            source_kind="project",
+            source_id="1",
+            kind="subject",
+            id="2",
+            revision="1",
+        )
+
+
+def test_native_scope_admits_only_selected_and_committed_workspace_results():
+    from short_drama.agent.context.business_scope import selected_scope_subjects
+
+    target = {"mode": "standard", "project_id": "1", "workspace_id": "2", "episode_id": "3"}
+    selected = {
+        "project_id": "1",
+        "workspace_id": "2",
+        "kind": "subject",
+        "id": "4",
+        "revision": "1",
+        "fields": {"name": "已选"},
+    }
+    created = SimpleNamespace(
+        result={"project_id": "1", "workspace_id": "2"},
+        changes=[
+            {
+                "kind": "episode",
+                "id": "5",
+                "before": None,
+                "after": {"row_version": "1", "workspace_id": "2", "title": "新集"},
+            }
+        ],
+    )
+    foreign = SimpleNamespace(
+        result={"project_id": "1", "workspace_id": "9"},
+        changes=[{"kind": "subject", "id": "6", "before": None, "after": {"row_version": "1"}}],
+    )
+    allowed, _catalogs, snapshots = selected_scope_subjects(
+        [selected, {**selected, "id": "7", "workspace_id": "9"}],
+        "1",
+        [created, foreign],
+        execution_target=target,
+    )
+    assert allowed["subject"] == {"4"}
+    assert allowed["episode"] == {"5"}
+    assert snapshots["episode:5"]["workspace_id"] == "2"
+    assert snapshots["episode:5"]["episode_id"] == "5"
+    assert not allowed["workspace"]
+
+
+def test_deleted_selected_image_target_is_revoked_without_reading_deleted_version():
+    from short_drama.agent.context.business_scope import selected_scope_subjects
+
+    subject = {
+        "project_id": "1",
+        "workspace_id": "2",
+        "kind": "asset",
+        "id": "3",
+        "image_catalog": {
+            "target_kind": "asset",
+            "target_id": "3",
+            "target_version": "1",
+            "groups": [],
+        },
+    }
+    deleted = SimpleNamespace(
+        result={"project_id": "1", "workspace_id": "2"},
+        changes=[{"kind": "asset", "id": "3", "before": {"row_version": "1"}, "after": None}],
+    )
+    allowed, _catalogs, snapshots = selected_scope_subjects(
+        [subject], "1", [deleted], execution_target={"mode": "standard", "workspace_id": "2"}
+    )
+    assert not allowed["asset"]
+    assert "asset:3" not in snapshots
+
+
 def test_control_contract_accepts_only_stop_without_retired_fields():
     assert TaskControlRequest(kind="stop").model_dump(mode="json") == {"kind": "stop"}
     for values in (
@@ -756,86 +874,6 @@ def test_phase_summary_replays_legacy_citations_but_sends_only_indexed_prior_tex
     ]
 
 
-@pytest.mark.parametrize(
-    "text,action,body,target",
-    [
-        ("请帮我记住：对白简短", "remember", "对白简短", None),
-        ("记住：对白简短\n转折明确", "remember", "对白简短\n转折明确", None),
-        ("记住账号是角色遗失的线索", "remember", "账号是角色遗失的线索", None),
-        ("记住账号偏好：对白简短", "remember", "对白简短", None),
-        ("修改记忆“对白节奏”为：长短按场景", "update", "长短按场景", "对白节奏"),
-        ("忘掉账号记忆“对白节奏”", "forget", None, "对白节奏"),
-    ],
-)
-def test_direct_memory_commands_keep_original_body_for_account_memory(text, action, body, target):
-    from short_drama.agent.tools.memory_ops import parse_memory_directive
-
-    value = parse_memory_directive(text)
-    assert value is not None
-    assert (value.action, value.content, value.target) == (
-        action,
-        body,
-        target,
-    )
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "不要记住这条",
-        "记住是什么意思？",
-        "请翻译：记住对白简短",
-        "他说：记住对白简短",
-        "“记住：对白简短”",
-        "```\n记住：对白简短\n```",
-        "> 记住：对白简短",
-        "举例\n记住：对白简短",
-        "忘掉所有记忆",
-        "重新记住",
-        "修改记忆为：无对象",
-        "记住：甲\n忘掉记忆乙",
-        "在当前作品记忆里记住：林晚来自南城",
-        "重新记住本会话记忆“对白节奏”",
-    ],
-)
-def test_memory_commands_cannot_be_authorized_by_quoted_negated_or_ambiguous_data(text):
-    from short_drama.agent.tools.memory_ops import parse_memory_directive
-
-    assert parse_memory_directive(text) is None
-
-
-def test_standard_dialogue_uses_typed_temporary_characters_and_native_document_rules():
-    from short_drama.schemas.assistant.operations.standard import StandardPatch
-
-    prefix = [
-        {"action": "create_asset", "key": "hero", "values": {"kind": "character", "name": "林晚"}},
-        {"action": "create_shot", "key": "opening", "values": {}, "assets": ["$hero"]},
-    ]
-    action = {
-        "action": "edit_dialogue",
-        "shot": "$opening",
-        "row_version": "1",
-        "dialogue_version": "0",
-        "document": {"lines": [{"character_id": "$hero", "text": "车来了。"}]},
-    }
-    batch = StandardPatch(storyboard_version="1", actions=[*prefix, action])
-    assert batch.model_dump(mode="json")["actions"][2]["dialogue_version"] == "0"
-    assert batch.actions[2].document.lines[0].character_id == "$hero"
-    for invalid in (
-        {**action, "dialogue_version": "-1"},
-        {**action, "document": {"lines": [{"character_id": "$opening", "text": "错误类型"}]}},
-        {**action, "document": {"lines": [{"character_id": "$hero", "text": "  "}]}},
-        {
-            **action,
-            "document": {
-                "lines": [{"character_id": str(index), "text": "三位角色"} for index in (1, 2, 3)]
-            },
-        },
-    ):
-        with pytest.raises(ValidationError):
-            StandardPatch(storyboard_version="1", actions=[*prefix, invalid])
-
-
 def test_canvas_media_schema_preserves_string_keys_and_rejects_untrusted_transport():
     from short_drama.schemas.assistant.operations.media import SubmitGenerationBatch
 
@@ -960,10 +998,12 @@ def test_native_video_source_refresh_keeps_newer_voice_than_earlier_task_adoptio
 
 
 def test_sound_line_reference_preserves_real_string_identity():
+    from short_drama.agent.context.subjects import subject_key, subject_memory_keys
     from short_drama.schemas.assistant.tasks.task import TaskSubjectReference
 
     values = {
         "project_id": "9007199254740993",
+        "workspace_id": "2",
         "source_kind": "project",
         "source_id": "9007199254740993",
         "kind": "sound_line",
@@ -971,6 +1011,12 @@ def test_sound_line_reference_preserves_real_string_identity():
         "revision": "2",
     }
     assert TaskSubjectReference.model_validate(values).id == "line_a-9"
+    assert subject_key("1", "project", "1", "sound_line", "same", workspace_id="2") != subject_key(
+        "1", "project", "1", "sound_line", "same", workspace_id="3"
+    )
+    assert subject_memory_keys({"subjects": [values]}) != subject_memory_keys(
+        {"subjects": [{**values, "workspace_id": "3"}]}
+    )
     for patch in (
         {"id": "../line"},
         {"id": "台词"},
@@ -1013,6 +1059,7 @@ def test_dialogue_audio_adoptions_follow_committed_versions_instead_of_item_orde
     from short_drama.service.assistant.operations.dialogue import advance_sound_binding
 
     original = {
+        "workspace_id": "2",
         "assembly_id": "1",
         "assembly_version": "4",
         "row_version": "3",
@@ -1031,36 +1078,11 @@ def test_dialogue_audio_adoptions_follow_committed_versions_instead_of_item_orde
     assert advance_sound_binding(original, "line", changes[:1]) == original
 
 
-def test_sound_text_patch_is_incremental_and_requires_both_saved_versions():
-    from short_drama.schemas.assistant.operations.standard import StandardPatch
-
-    revision = {"row_version": "0", "assembly_version": "2", "timeline_hash": "a" * 64}
-    create = {
-        "action": "create_sound_line",
-        "key": "opening",
-        "values": {"text": "门外有人。", "character": "旁白", "voice": "calm", "config_id": "3"},
-    }
-    update = {"action": "update_sound_line", "line": "$opening", "patch": {"text": "请开门。"}}
-    value = {"sound_revision": revision, "actions": [create, update]}
-    assert StandardPatch.model_validate(value).sound_revision.row_version == 0
-    for invalid in (
-        {"actions": [create]},
-        {**value, "sound_revision": {**revision, "assembly_version": "0"}},
-        {**value, "actions": [{**create, "values": {**create["values"], "media_id": "5"}}]},
-        {**value, "actions": [{**update, "line": "$missing"}]},
-        {**value, "actions": [{**update, "line": "line_a-9", "patch": {"start_ms": 40}}]},
-        {**value, "actions": [{**update, "line": "line_a-9", "patch": {"text": "  "}}]},
-        {**value, "actions": [{**update, "line": "line_a-9", "patch": {}}]},
-        {**value, "actions": [{**update, "line": "line_a-9", "patch": {"text": None}}]},
-    ):
-        with pytest.raises(ValidationError):
-            StandardPatch.model_validate(invalid)
-
-
 def test_sound_text_batch_transitions_advance_all_lines_without_reading_neighbours():
     from short_drama.service.assistant.operations.dialogue import advance_sound_binding
 
     original = {
+        "workspace_id": "2",
         "assembly_id": "1",
         "assembly_version": "4",
         "row_version": "3",

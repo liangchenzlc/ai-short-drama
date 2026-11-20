@@ -3,6 +3,7 @@
 from short_drama.agent.runtime.trace_content import display_safe, utf8_preview
 
 _LABELS = {
+    "workbench__read_standard_workspace": "读取工作台内容",
     "workbench__read_current_script": "读取当前剧本",
     "runtime__propose_script_patch": "准备剧本修改建议",
     "runtime__load_skill": "读取创作方法",

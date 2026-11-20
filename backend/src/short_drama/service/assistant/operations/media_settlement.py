@@ -6,7 +6,8 @@ from copy import deepcopy
 from sqlalchemy import select
 
 from short_drama.agent.context.media_receipts import batch_receipt_locked
-from short_drama.agent.task.state import task_event
+from short_drama.agent.task.events import task_event
+from short_drama.core.exceptions import BusinessError
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
@@ -27,7 +28,7 @@ from short_drama.service.assistant.operations.dialogue import (
     dialogue_audio_changes_locked,
     settle_dialogue_audio_locked,
 )
-from short_drama.service.assistant.operations.image import image_adoption_state
+from short_drama.service.assistant.operations.image import image_adoption_state, image_target
 from short_drama.service.assistant.operations.shot_video import (
     settle_shot_video_locked,
     shot_video_changes_locked,
@@ -37,6 +38,7 @@ from short_drama.service.assistant.operations.voice import (
     voice_design_changes_locked,
 )
 from short_drama.service.base import utcnow
+from short_drama.service.media.image_tools.adoption import media_target_identity
 from short_drama.utils.json_digest import digest
 
 logger = logging.getLogger(__name__)
@@ -156,6 +158,40 @@ def _settle_media(session, owner, task, intent, settings):
         task.media_usage = usage
         intent.updated_at = utcnow()
         return
+    target = intent.frozen_target
+    try:
+        _project, row = image_target(
+            session, owner, target["project_id"], target["kind"], target["id"], lock=True
+        )
+        identity = media_target_identity(row, target["kind"])
+        if any(target["before"].get(key) != value for key, value in identity.items()):
+            raise BusinessError("媒体回执缺少稳定工作台目标")
+    except BusinessError:
+        outputs = list(session.scalars(select(MediaAsset).where(MediaAsset.record_id == record.id)))
+        intent.result = {
+            "adopted": False,
+            "target_available": False,
+            "target_version": target["row_version"],
+            "items": [
+                {
+                    "id": str(output.id),
+                    "media_id": str(output.media_id),
+                    "output_index": output.output_index,
+                    "status": "ready",
+                }
+                for output in outputs
+            ],
+        }
+        usage = deepcopy(task.media_usage)
+        usage["images"]["succeeded"] += len(outputs)
+        task.media_usage = usage
+        intent.status = "conflict"
+        intent.error = {
+            "code": "assistant_media_adoption_conflict",
+            "message": "原媒体目标已不可采用，成功产物已保留",
+        }
+        intent.updated_at = utcnow()
+        return
     group = session.scalar(
         select(ImageGroup).where(ImageGroup.task_id == native.id).with_for_update()
     )
@@ -174,29 +210,31 @@ def _settle_media(session, owner, task, intent, settings):
         output.output_index: str(output.media_id)
         for output in session.scalars(select(MediaAsset).where(MediaAsset.record_id == record.id))
     }
+    snapshot = (group.source_context or {}).get("assistant_adoption_snapshot")
+    before = (group.source_context or {}).get("assistant_adoption_before")
     adopted = (
         primary is not None
         and group.primary_mode == "auto"
         and str(primary.media_id) == outputs.get(primary.output_index)
+        and before is not None
+        and image_adoption_state(session, row, target["kind"]) == snapshot
     )
     ready = [item for item in items if item.output_index in outputs]
-    target = intent.frozen_target
-    row = session.get(Asset if target["kind"] == "asset" else ShotScript, int(target["id"]))
     intent.result = {
         "image_group_id": str(group.id),
         "group_status": group.status,
         "adopted": adopted,
         "primary_index": group.primary_index,
         "primary_version": str(group.primary_version),
-        "target_version": str(int(target["row_version"]) + 1) if adopted else target["row_version"],
+        "target_version": snapshot["row_version"] if adopted else target["row_version"],
         "current_target_version": str(row.row_version) if row else None,
         **(
             {
-                "storyboard_transition": deepcopy(
-                    group.source_context["assistant_storyboard_transition"]
+                "assistant_shot_transition": deepcopy(
+                    group.source_context["assistant_shot_transition"]
                 )
             }
-            if adopted and group.source_context.get("assistant_storyboard_transition")
+            if adopted and group.source_context.get("assistant_shot_transition")
             else {}
         ),
         "items": [
@@ -257,6 +295,11 @@ def _result_refs(intents):
             "kind": item.frozen_target["kind"],
             "id": item.frozen_target["id"],
             "project_id": item.frozen_target["project_id"],
+            **{
+                key: item.frozen_target[key]
+                for key in ("workspace_id", "episode_id")
+                if key in item.frozen_target
+            },
             "name": f"图片组 {item.result['image_group_id']}",
             "status": "adopted"
             if item.result["adopted"]
@@ -265,6 +308,7 @@ def _result_refs(intents):
             else "generation_failed",
             "row_version": item.result["target_version"],
             "image_group_id": item.result["image_group_id"],
+            "items": [entry for entry in item.result["items"] if entry.get("media_id")],
             "primary_version": item.result["primary_version"],
             "generation_id": str(item.generation_task_id),
             "generated_count": sum(entry["status"] == "ready" for entry in item.result["items"]),
@@ -389,24 +433,47 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
     historical = (operation.result or {}).get("historical_runtime_audit")
     if historical:
         result["historical_runtime_audit"] = historical
-    shot_adoptions = [
-        item.result
-        for item in intents
-        if item.frozen_target["kind"] == "shot" and (item.result or {}).get("adopted")
-    ]
-    if shot_adoptions and all(item.get("storyboard_transition") for item in shot_adoptions):
-        transitions = sorted(
-            (item["storyboard_transition"] for item in shot_adoptions),
-            key=lambda item: int(item["before"]),
-        )
-        if all(
-            left["after"] == right["before"]
-            for left, right in zip(transitions, transitions[1:], strict=False)
-        ):
-            result["before_storyboard_version"] = transitions[0]["before"]
-            result["storyboard_version"] = transitions[-1]["after"]
     if intents:
         result["project_id"] = intents[0].frozen_target["project_id"]
+        native = [
+            item
+            for item in intents
+            if item.frozen_target.get("workspace_id")
+            and item.frozen_target["kind"] in {"asset", "shot"}
+            and item.media_kind == "image"
+        ]
+        if native:
+            from short_drama.service.creation.workspaces.changes import workbench_change
+
+            result["workspace_id"] = native[0].frozen_target["workspace_id"]
+            adopted = [
+                {
+                    "kind": item.frozen_target["kind"],
+                    "id": item.frozen_target["id"],
+                    "episode_id": item.frozen_target.get("episode_id"),
+                    "before": item.frozen_target["before"],
+                    "after": {"row_version": item.result["target_version"]},
+                }
+                for item in native
+                if item.result and item.result.get("adopted")
+            ]
+            result["workbench_change"] = workbench_change(
+                conversation.owner_user_id,
+                result["project_id"],
+                result["workspace_id"],
+                operation.business_invocation_id or operation.id,
+                adopted,
+                generations=[
+                    {
+                        "generation_id": str(item.generation_task_id),
+                        "target_kind": item.frozen_target["kind"],
+                        "target_id": item.frozen_target["id"],
+                    }
+                    for item in native
+                    if item.generation_task_id
+                ],
+                version=str(operation.row_version + 1),
+            )
         if intents[0].frozen_target["kind"] == "node":
             result["canvas_id"] = intents[0].frozen_target["canvas_id"]
             result["before_canvas_revision"] = intents[0].frozen_target.get("canvas_revision")
@@ -436,6 +503,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
                 phase=phase,
                 trace_version=str(operation.row_version),
                 result_refs=refs,
+                workbench_change=result.get("workbench_change"),
             )
         return False
     operation.changes = []
@@ -469,7 +537,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
                         "kind": target["kind"],
                         "id": target["id"],
                         "media_role": "image",
-                        "before": target["before"],
+                        "before": deepcopy(group.source_context["assistant_adoption_before"]),
                         "after": deepcopy(snapshot),
                     }
                 )
@@ -518,6 +586,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
         outcome=operation.status,
         trace_version=str(operation.row_version),
         result_refs=operation.result_refs,
+        workbench_change=result.get("workbench_change"),
         error=operation.error,
     )
     return True

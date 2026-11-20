@@ -83,6 +83,7 @@ def test_original_result_survives_offloading_replay_and_authorized_paged_read(ha
                     character_offset=offset,
                     character_limit=6000,
                 ),
+                tool_lookup=context.tool_lookup,
                 state=state,
             )
             pages.append(result["result_page"])
@@ -95,7 +96,15 @@ def test_original_result_survives_offloading_replay_and_authorized_paged_read(ha
         run = session.get(AgentRun, accepted.run.id)
         run.checkpoint = {**run.checkpoint, "memory_epoch": 1}
         with pytest.raises(NotFound):
-            read_receipt_locked(session, conversation, task, operation, values, state=state)
+            read_receipt_locked(
+                session,
+                conversation,
+                task,
+                operation,
+                values,
+                tool_lookup=context.tool_lookup,
+                state=state,
+            )
         run.checkpoint = {**run.checkpoint, "memory_epoch": 0}
         call.result = {
             **call.result,
@@ -105,11 +114,27 @@ def test_original_result_survives_offloading_replay_and_authorized_paged_read(ha
             },
         }
         with pytest.raises(NotFound):
-            read_receipt_locked(session, conversation, task, operation, values, state=state)
+            read_receipt_locked(
+                session,
+                conversation,
+                task,
+                operation,
+                values,
+                tool_lookup=context.tool_lookup,
+                state=state,
+            )
         call.result = {
             **call.result,
             "source_context": {**call.result["source_context"], "skill_activation_ids": []},
         }
         operation.tool_name = "runtime__load_skill"
         with pytest.raises(NotFound):
-            read_receipt_locked(session, conversation, task, operation, values, state=state)
+            read_receipt_locked(
+                session,
+                conversation,
+                task,
+                operation,
+                values,
+                tool_lookup=context.tool_lookup,
+                state=state,
+            )

@@ -202,7 +202,6 @@ class AgentToolCall(Base):
         VARCHAR(24, collation="utf8mb4_0900_bin"), server_default=text("'prepared'")
     )
     result: Mapped[dict | None] = _json(nullable=True)
-    generation_task_id: Mapped[int | None] = _number(nullable=True)
     error: Mapped[dict | None] = _json(nullable=True)
     created_at: Mapped[datetime] = _time()
     updated_at: Mapped[datetime] = _time()
@@ -219,11 +218,9 @@ class AgentToolCall(Base):
         _fk(
             ["turn_id", "run_id"], "agent_turns", ["id", "run_id"], name="fk_agent_tool_calls_turn"
         ),
-        _fk(["generation_task_id"], "async_tasks", name="fk_agent_tool_calls_generation"),
         UniqueConstraint("turn_id", "provider_call_id", name="uk_agent_tool_calls_provider"),
         UniqueConstraint("turn_id", "call_index", name="uk_agent_tool_calls_order"),
         UniqueConstraint("idempotency_key", name="uk_agent_tool_calls_request"),
-        UniqueConstraint("generation_task_id", name="uk_agent_tool_calls_generation"),
         Index("idx_agent_tool_calls_run_status", "run_id", "status", "id"),
         CheckConstraint("call_index > 0", name="ck_agent_tool_calls_numbers"),
         CheckConstraint(

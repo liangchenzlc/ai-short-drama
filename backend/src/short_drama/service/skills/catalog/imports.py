@@ -8,6 +8,8 @@ from short_drama.db.access.identity import scoped_key
 from short_drama.domain.assistant.context.context import AgentSkill
 from short_drama.schemas.assistant.context.context import SkillRead
 from short_drama.schemas.skills.catalog.skill import (
+    MAX_IMPORT_BYTES,
+    MAX_IMPORT_FILES,
     MAX_SKILL_BYTES,
 )
 from short_drama.service.skills.catalog.base import SkillServiceBase
@@ -15,7 +17,8 @@ from short_drama.service.skills.catalog.versions import (
     markdown_content,
 )
 from short_drama.service.skills.packages.skill_package import (
-    MAX_IMPORT_BYTES,
+    invalid_package,
+    parse_skill_directory,
     parse_skill_import,
 )
 
@@ -25,7 +28,10 @@ class SkillImports(SkillServiceBase):
         self._actor()
         data = stream.read(MAX_SKILL_BYTES + 1)
         name, _instructions = markdown_content(data, filename)
-        draft = parse_skill_import(data, name, tool_lookup=self.tool_lookup).draft.model_dump()
+        (unit,) = parse_skill_import(data, name, tool_lookup=self.tool_lookup).units
+        if unit.draft is None:
+            raise invalid_package("；".join(unit.issues))
+        draft = unit.draft.model_dump()
         draft["modes"] = ["standard", "infinite_canvas"]
         return self.create(draft, filename=name)
 
@@ -34,6 +40,19 @@ class SkillImports(SkillServiceBase):
         return parse_skill_import(
             stream.read(MAX_IMPORT_BYTES + 1), filename, tool_lookup=self.tool_lookup
         )
+
+    def preview_directory(self, files):
+        self._actor()
+        if not 1 <= len(files) <= MAX_IMPORT_FILES:
+            raise invalid_package("文件夹须包含 1–512 个文件")
+        entries, total = [], 0
+        for path, stream in files:
+            content = stream.read(MAX_IMPORT_BYTES - total + 1)
+            total += len(content)
+            if total > MAX_IMPORT_BYTES:
+                raise invalid_package("文件集合不能超过 8 MiB")
+            entries.append((path, content))
+        return parse_skill_directory(entries, tool_lookup=self.tool_lookup)
 
     def request_receipt(self, key: str) -> SkillRead:
         """Read an account-scoped create receipt without replaying a retired payload."""

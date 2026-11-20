@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
-from sqlalchemy.dialects.mysql import MEDIUMTEXT, VARCHAR
+from sqlalchemy.dialects.mysql import JSON, MEDIUMTEXT, VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from short_drama.domain.assistant.columns import _fk, _hash, _id, _json, _number, _time
@@ -21,6 +21,11 @@ class AgentTask(Base):
     phase: Mapped[str] = mapped_column(VARCHAR(24), server_default=text("'at_boundary'"))
     row_version: Mapped[int] = _number(1)
     plan_revision: Mapped[int] = _number(1)
+    plan: Mapped[dict] = mapped_column(
+        JSON(none_as_null=False),
+        nullable=False,
+        server_default=text("(JSON_OBJECT('steps', JSON_ARRAY()))"),
+    )
     input_revision: Mapped[int] = _number(0)
     applied_input_revision: Mapped[int] = _number(0)
     control_seq: Mapped[int] = _number(0)
@@ -61,7 +66,7 @@ class AgentTask(Base):
         CheckConstraint("CHAR_LENGTH(TRIM(goal)) > 0", name="ck_agent_tasks_goal"),
         CheckConstraint(
             "JSON_TYPE(selected_skills) = 'ARRAY' AND JSON_TYPE(effective_state) = 'OBJECT' "
-            "AND JSON_TYPE(media_usage) = 'OBJECT'",
+            "AND JSON_TYPE(media_usage) = 'OBJECT' AND JSON_TYPE(plan) = 'OBJECT'",
             name="ck_agent_tasks_objects",
         ),
         OPTIONS,

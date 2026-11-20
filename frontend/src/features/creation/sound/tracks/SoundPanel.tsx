@@ -26,6 +26,8 @@ import { useSearchParams } from 'react-router-dom';
 import './sound.css';
 export function SoundPanel({
   projectId,
+  workspaceId,
+  assemblyRowVersion,
   disabled,
   readOnly = disabled,
   flushVideo,
@@ -39,7 +41,7 @@ export function SoundPanel({
   const panelId = useId();
   const railSurface = useRef<HTMLElement>(null);
   const drawerSurface = useRef<HTMLDivElement>(null);
-  const api = useMemo(() => soundApi(projectId), [projectId]);
+  const api = useMemo(() => soundApi(projectId, workspaceId), [projectId, workspaceId]);
   const [enabled, setEnabled] = useState(false),
     [open, setOpen] = useState(false);
   useLayoutEffect(() => {
@@ -49,7 +51,7 @@ export function SoundPanel({
   const [capabilityStatus, setCapabilityStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [capabilityError, setCapabilityError] = useState('');
   const [audioError, setAudioError] = useState('');
-  const { session, recoveryScope } = useSoundSession(projectId, api);
+  const { session, recoveryScope } = useSoundSession(projectId, workspaceId, api);
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const state = snapshot.value,
     doc = state?.document ?? null,
@@ -143,7 +145,7 @@ export function SoundPanel({
   }, [inline, open, panelContainer]);
   const dirty = snapshot.dirty;
   const live = useRef({ dirty, busy, save: async () => false });
-  const scope = `sound:${projectId}`;
+  const scope = `sound:${projectId}:${workspaceId}`;
   const line = doc?.dialogue.find((l) => l.id === selected);
   const capabilityEpoch = useRef(0);
   const loadCapability = useCallback(async () => {
@@ -285,17 +287,17 @@ export function SoundPanel({
       !requestedLine ||
       !/^[a-zA-Z0-9_-]{1,64}$/.test(requestedLine) ||
       !enabled ||
-      locatedSource.current === `${projectId}:${requestedLine}`
+      locatedSource.current === `${projectId}:${workspaceId}:${requestedLine}`
     )
       return;
-    locatedSource.current = `${projectId}:${requestedLine}`;
+    locatedSource.current = `${projectId}:${workspaceId}:${requestedLine}`;
     void begin().then(() => {
       const current = session.getSnapshot().value;
       if (!mounted.current || !current) return;
       if (current.document.dialogue.some((item) => item.id === requestedLine)) setSelected(requestedLine);
       else setNotice('来源台词已删除或不再可用，请核对声音草稿。');
     });
-  }, [projectId, requestedLine, enabled, session]);
+  }, [projectId, workspaceId, requestedLine, enabled, session]);
   async function close() {
     try {
       if (!readOnly && !(await session.flush())) {
@@ -376,6 +378,7 @@ export function SoundPanel({
         source: {
           scene: 'dialogue_audio' as const,
           project_id: projectId,
+          workspace_id: workspaceId,
           row_version: String(saved.row_version),
           line_id: line.id,
         },
@@ -678,9 +681,11 @@ export function SoundPanel({
                       extractId,
                       onExtract: (textConfig) =>
                         action(async () => {
+                          const rowVersion = await assemblyRowVersion();
+                          if (!rowVersion) return;
                           const body = {
                             ...(textConfig ? { config_id: textConfig } : {}),
-                            source: { scene: 'dialogue_extract' as const, project_id: projectId },
+                            source: { scene: 'dialogue_extract' as const, project_id: projectId, workspace_id: workspaceId, row_version: rowVersion },
                             parameters: {},
                           };
                           // 受理结果不明时必须沿用原请求键；拿到回执后才清除本机记录。

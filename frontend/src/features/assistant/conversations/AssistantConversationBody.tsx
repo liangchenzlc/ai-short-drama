@@ -4,17 +4,16 @@ import { AssistantComposerTools } from '@host/features/assistant/composer/Assist
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantComposer } from '@host/features/assistant/composer/useAssistantComposer';
 import { AssistantDiscussionHistory } from '@host/features/assistant/history/AssistantDiscussionHistory';
+import { AssistantPlanCard } from '@host/features/assistant/plan/assistantPlanCard';
 import { AssistantTranscript } from '@host/features/assistant/messages/AssistantTranscript';
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
-import { AssistantBatchUndo } from '@host/features/assistant/operations/AssistantBatchUndo';
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
-import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { AssistantComposerToolsController } from '@host/types/assistant/composer/tools';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
 import { Button, Checkbox, Select, Tooltip } from 'antd';
 import { LockKeyhole } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 export function AssistantConversationBody(props: AssistantConversationProps) {
   const {
     conversation,
@@ -22,6 +21,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     projectId,
     executionTarget,
     layout,
+    discussionHistory,
     readOnly,
     mentionReferences,
     onOpenModelSettings,
@@ -36,18 +36,11 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     pinned,
     historyRequest,
     setHistoryRequest,
-    historyBusy,
     setHistoryBusy,
-    historyPending,
     setHistoryPending,
-    undoRequest,
-    setUndoRequest,
-    undoBusy,
-    setUndoBusy,
-    undoPending,
-    setUndoPending,
     restored,
     draft,
+    visibleDraft,
     setDraft,
     skills,
     setSkills,
@@ -68,11 +61,12 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setMaterials,
     restoreMaterials,
     setRestoreMaterials,
-    restoringMaterials,
     materialsError,
     setMaterialsError,
     setMaterialsRevision,
     task,
+    planTask,
+    acceptHistory,
     selectedSkills,
     composerVersion,
     pendingControl,
@@ -80,18 +74,22 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     actionError,
     setActionError,
     uncertain,
+    sendLookup,
+    checkSend,
+    localMessage,
+    dismissLocalMessage,
     inputContext,
     active,
     send,
     control,
-    interject,
-    stop,
     addMaterials,
     newTask,
     changeDraft,
     changeSkills,
     contextDisabled,
     stopTaskId,
+    canStop,
+    controlsBlocked,
     stopping,
     blocked,
     taskModelName,
@@ -161,105 +159,65 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       changeSkills={changeSkills}
     /></>
   );
+  // A single action slot: clearing the highest-priority blocker reveals the next one.
+  const notice = (message: string, actions: ReactNode) => (
+    <div className="ai-assistant-notice" data-assistant-notice role="group" aria-label="需要处理">
+      <span role="status">{message}</span>{actions}
+    </div>
+  );
+  const recoveryNotice = runtime.accessEnded
+    ? notice(runtime.error || '无法访问此对话。', null)
+    : recoveryError || acceptedSend || acceptedControl
+      ? notice(actionError || (recoveryError ? '本机记录无法读取，原输入已保留。' : '请求已受理，请清理本机记录。'),
+        <>
+          {recoveryError && <Button size="small" disabled={!!busy} onClick={rereadRecovery}>重新读取</Button>}
+          <Button size="small" disabled={!!busy} onClick={cleanupRecovery}>清理本机记录</Button>
+        </>)
+      : uncertain && (sendLookup === 'missing' || sendLookup === 'error')
+        ? notice('还不能确认上一条消息是否送达。', sendLookup === 'missing' && !readOnly
+          ? <Button size="small" disabled={!!busy} onClick={() => void send(uncertain)}
+              title="沿原请求提交，不会为同一条消息新建任务">继续提交原消息</Button>
+          : <Button size="small" disabled={!!busy} onClick={() => void checkSend(uncertain)}>核对发送结果</Button>)
+        : pendingControl && !busy
+          ? notice('还不能确认上次操作是否生效。',
+            <Button size="small" disabled={readOnly} onClick={() => void control(pendingControl.targetId, pendingControl.body, pendingControl)}>
+              按原请求核对
+            </Button>)
+          : null;
+  const question = runtime.pendingQuestions.some((item) => item.status === 'pending' && item.request !== null)
+    ? <AssistantQuestionDock key={conversation.id} accountId={accountId} conversationId={conversation.id}
+        questions={runtime.pendingQuestions} runs={runtime.runs} tasks={runtime.tasks}
+        disabled={readOnly || runtime.accessEnded || stopping} refresh={runtime.refreshQuestion} />
+    : null;
+  const nextAction = question ?? (materialsError
+    ? notice(materialsError, <>
+        {!!restoreMaterials.length && <Button size="small" onClick={() => setMaterialsRevision((value) => value + 1)}>
+          重试恢复引用
+        </Button>}
+        <Button size="small" onClick={() => {
+          setRestoreMaterials([]);
+          setMaterials([]);
+          setMaterialsError('');
+        }}>移除旧引用</Button>
+      </>)
+    : needsUnknownConfirmation && !readOnly
+      ? notice('再次调用模型可能产生额外费用。',
+        <Checkbox checked={confirmUnknown} disabled={!!busy}
+          onChange={(event) => setConfirmUnknown(event.target.checked)}>已核对，允许再次计费</Checkbox>)
+      : runtime.error
+        ? notice(runtime.error, <Button size="small" onClick={runtime.reconnect}>重新连接</Button>)
+        : actionError || draftError
+          ? notice(actionError || draftError, actionError
+            ? <Button size="small" onClick={() => setActionError('')}>知道了</Button>
+            : <Button size="small" onClick={() => setDraftError('')}>知道了</Button>)
+          : !readOnly && (!task || canChangeModel) && (modelsError || (!modelsLoading && !models.length))
+            ? notice(modelsError || '请先添加并启用文本模型。', modelsError
+              ? <Button size="small" onClick={() => setModelRevision((value) => value + 1)}>重新读取</Button>
+              : <Button size="small" onClick={onOpenModelSettings}>模型配置</Button>)
+            : null);
+
   return (
     <div className="ai-assistant-runtime">
-      {runtime.error ? (
-        layout === 'standard' ? (
-          <StudioFeedback
-            scope="chat"
-            type="error"
-            quiet
-            title="AI 创作助手"
-            message={runtime.error}
-            noticeKey={`assistant-connection:${conversation.id}`}
-            actions={
-              <Button size="small" onClick={() => runtime.reconnect()}>
-                重新连接
-              </Button>
-            }
-          />
-        ) : (
-          <div className="ai-assistant-notice" role="alert">
-            <span>{runtime.error}</span>
-            <Button
-              size="small"
-              onClick={() => {
-                runtime.reconnect();
-              }}
-            >
-              重新连接
-            </Button>
-          </div>
-        )
-      ) : null}
-      {actionError || draftError ? (
-        layout === 'standard' ? (
-          <StudioFeedback
-            scope="chat"
-            type="error"
-            title="AI 创作助手"
-            message={actionError || draftError}
-            noticeKey={`assistant-error:${conversation.id}`}
-            actions={
-              <Button
-                size="small"
-                onClick={() => {
-                  setActionError('');
-                  setDraftError('');
-                }}
-              >
-                知道了
-              </Button>
-            }
-          />
-        ) : (
-          <div className="ai-assistant-notice" role="alert">
-            <span>{actionError || draftError}</span>
-            <Button
-              size="small"
-              onClick={() => {
-                setActionError('');
-                setDraftError('');
-              }}
-            >
-              知道了
-            </Button>
-          </div>
-        )
-      ) : null}
-      {modelsError || (!modelsLoading && !models.length) ? (
-        layout === 'standard' ? (
-          <StudioFeedback
-            scope="chat"
-            type={modelsError ? 'error' : 'warning'}
-            quiet={!modelsError}
-            persistent
-            title="助手模型"
-            message={modelsError || '请先添加并启用文本模型。'}
-            noticeKey={`assistant-model:${conversation.id}`}
-            actions={
-              <>
-                <Button size="small" onClick={onOpenModelSettings}>
-                  模型配置
-                </Button>
-                <Button size="small" onClick={() => setModelRevision((value) => value + 1)}>
-                  重新读取
-                </Button>
-              </>
-            }
-          />
-        ) : (
-          <div className="ai-assistant-notice" role="status">
-            <span>{modelsError || '请先添加并启用文本模型。'}</span>
-            <Button size="small" onClick={onOpenModelSettings}>
-              模型配置
-            </Button>
-            <Button size="small" onClick={() => setModelRevision((value) => value + 1)}>
-              重新读取
-            </Button>
-          </div>
-        )
-      ) : null}
       <AssistantTranscript
         accountId={accountId}
         conversationId={conversation.id}
@@ -268,73 +226,19 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         layout={layout}
         active={active}
         stopping={stopping}
-        uncertain={!!uncertain}
         contextDisabled={contextDisabled}
         readOnly={readOnly}
-        busy={!!busy}
+        controlsBlocked={controlsBlocked}
         setDraft={setDraft}
-        setUndoRequest={setUndoRequest}
-        setHistoryRequest={setHistoryRequest}
-        stop={stop}
+        setHistoryRequest={discussionHistory ? setHistoryRequest : undefined}
+        onCancelQueued={(run) => { if (run.task_id) void control(run.task_id, { kind: 'stop', queued_run_id: run.id }); }}
+        localMessage={localMessage}
+        onRetryMessage={localMessage?.text === draft.trim() && !blocked ? () => void send() : undefined}
+        onDismissMessage={dismissLocalMessage}
       />
+      {planTask && <AssistantPlanCard key={planTask.id} task={planTask}
+        run={runtime.run?.task_id === planTask.id ? runtime.run : null} />}
       <footer className="ai-assistant-composer">
-        {restoringMaterials && (
-          <p className="ai-assistant-meta" role="status">
-            正在核对草稿引用…
-          </p>
-        )}
-        {materialsError && (
-          <StudioFeedback
-            scope="chat"
-            type="error"
-            persistent
-            title="引用恢复"
-            message={materialsError}
-            actions={
-              <>
-                {!!restoreMaterials.length && (
-                  <Button
-                    size="small"
-                    disabled={restoringMaterials}
-                    onClick={() => setMaterialsRevision((value) => value + 1)}
-                  >
-                    重试恢复引用
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  disabled={restoringMaterials}
-                  onClick={() => {
-                    setRestoreMaterials([]);
-                    setMaterials([]);
-                    setMaterialsError('');
-                  }}
-                >
-                  移除恢复引用
-                </Button>
-              </>
-            }
-          />
-        )}
-        {task && task.input_revision !== task.applied_input_revision && (
-          <p className="ai-assistant-meta" role="status">
-            补充要求已排队，将在当前步骤结束后生效。
-          </p>
-        )}
-        {contextBlockReason ? (
-          <p className="ai-assistant-meta" role="status">
-            {contextBlockReason}
-          </p>
-        ) : null}
-        {needsUnknownConfirmation && (
-          <Checkbox checked={confirmUnknown} onChange={(event) => setConfirmUnknown(event.target.checked)}
-            disabled={readOnly || runtime.accessEnded || !!busy}>
-            原请求结果不明。我已核对原调用，确认继续可能产生新的模型费用。
-          </Checkbox>
-        )}
-        <AssistantQuestionDock key={conversation.id} accountId={accountId} conversationId={conversation.id}
-          questions={runtime.pendingQuestions} runs={runtime.runs} tasks={runtime.tasks}
-          disabled={readOnly || runtime.accessEnded || stopping} refresh={runtime.refreshQuestion} />
         <AgentContextComposer
           key={composerVersion}
           ref={inputContext}
@@ -357,6 +261,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           disabled={readOnly || runtime.accessEnded || !!busy || !!uncertain}
           onBusy={setContextBusy}
           onBlockReason={setContextBlockReason}
+          feedback={(message, actions) => recoveryNotice ?? (message ? notice(message, actions) : nextAction)}
           input={
             <div className="ai-assistant-input">
               <AssistantMentionTextarea
@@ -364,30 +269,19 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
                 projectId={projectId}
                 references={mentionReferences}
                 highlights={[...skills.map(skillToken), ...materials.map((item) => `@${item.name}`)]}
-                value={draft}
+                value={visibleDraft}
                 disabled={readOnly || runtime.accessEnded}
                 modelControl={modelControl}
                 toolControl={toolControl}
                 onChange={changeDraft}
-                onSubmit={() => {
-                  if (!blocked) void send();
-                }}
+                onSubmit={() => void send()}
                 action={{
                   generating: !!stopTaskId,
                   stopping,
-                  submitting: busy === 'send' || busy === 'save',
-                  disabled: stopTaskId
-                    ? contextDisabled || runtime.loading || runtime.accessEnded || stopping
-                    : blocked,
-                  canStop: task?.interruptions?.stop ?? true,
-                  canInterject: !!stopTaskId && !blocked,
-                  interjecting: busy === 'send' || busy === 'save',
-                  onInterject: () => {
-                    void interject();
-                  },
-                  onStop: () => {
-                    if (stopTaskId) void stop(stopTaskId);
-                  },
+                  submitting: !!busy,
+                  disabled: stopTaskId ? controlsBlocked || stopping : blocked,
+                  canStop,
+                  onStop: () => { if (stopTaskId) void control(stopTaskId, { kind: 'stop' }); },
                 }}
                 skillMode={task?.execution_target?.mode ?? executionTarget?.mode}
                 onBrowseSkills={() => {
@@ -419,120 +313,24 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           modelControl={null}
           sendControl={null}
         />
-        {readOnly ? (
-          <span className={layout === 'standard' ? 'sr-only' : 'ai-assistant-meta'}>
-            当前项目只读，可以查看已有对话。
-          </span>
-        ) : null}
-        {recoveryError ? (
-          <StudioFeedback scope="chat" type="warning" persistent quiet title="本机恢复记录无法读取"
-            message="当前输入可复制保存。重新读取并核对服务端消息与任务；清理损坏记录只影响本机，不会删除服务端历史。"
-            noticeKey={`assistant-recovery:${conversation.id}`}
-            description={<div className="ai-assistant-uncertain">
-              <Button size="small" disabled={!!busy} onClick={rereadRecovery}>重新读取本机记录</Button>
-              <Button size="small" disabled={!!busy} onClick={cleanupRecovery}>清理损坏的本机记录</Button>
-            </div>} />
-        ) : null}
-        {(acceptedSend || acceptedControl) && !busy ? (
-          <Button size="small" onClick={cleanupRecovery}>清理已受理的本机记录</Button>
-        ) : null}
-        {pendingControl && !acceptedControl && !busy && (
-          <StudioFeedback
-            scope="chat"
-            type="warning"
-            persistent
-            title="操作结果待确认"
-            message="这次操作可能已生效，结果暂时无法确认。为避免重复执行，请先刷新状态。"
-            noticeKey={`assistant-control:${pendingControl.targetId}`}
-            actions={
-              <Button
-                size="small"
-                disabled={readOnly || runtime.accessEnded}
-                onClick={() => void control(pendingControl.targetId, pendingControl.body, pendingControl)}
-              >
-                重发这次操作
-              </Button>
-            }
-          />
-        )}
-        {busy === 'save' ? (
-          <span className={layout === 'standard' ? 'sr-only' : 'ai-assistant-meta'} role="status">
-            正在保存…
-          </span>
-        ) : null}
-        {uncertain && !acceptedSend ? (
-          layout === 'standard' ? (
-            <StudioFeedback
-              scope="chat"
-              type="warning"
-              persistent
-              title="发送结果待确认"
-              message="消息可能已提交，但结果暂时无法确认。为避免重复生成和计费，请先刷新状态。"
-              noticeKey={`assistant-pending:${conversation.id}`}
-              actions={
-                <div className="ai-assistant-uncertain">
-                  <Button size="small" disabled={!!busy} onClick={() => void runtime.reload()}>
-                    刷新状态
-                  </Button>
-                  <Button
-                    size="small"
-                    disabled={readOnly || runtime.accessEnded || !!busy || contextBusy}
-                    onClick={() => void send(uncertain)}
-                  >
-                    重发原消息
-                  </Button>
-                </div>
-              }
-            />
-          ) : (
-            <div className="ai-assistant-uncertain" role="status">
-              <p>消息可能已提交，但结果暂时无法确认。为避免重复生成和计费，请先刷新状态。</p>
-              <Button size="small" disabled={!!busy} onClick={() => void runtime.reload()}>
-                刷新状态
-              </Button>
-              <Button
-                size="small"
-                disabled={readOnly || runtime.accessEnded || !!busy || contextBusy}
-                onClick={() => void send(uncertain)}
-              >
-                重发原消息
-              </Button>
-            </div>
-          )
-        ) : null}
+        {readOnly && <span className="sr-only">当前项目只读，可以查看已有对话。</span>}
       </footer>
-      {layout === 'standard' && (
+      {discussionHistory && (
         <AssistantDiscussionHistory
           accountId={accountId}
           conversationId={conversation.id}
           request={historyRequest}
-          disabled={
-            readOnly || !!busy || undoBusy || (undoPending && !historyPending) || !!uncertain || !!pendingControl
-          }
+          disabled={readOnly || !!busy}
+          newRequestBlocked={!!uncertain || !!pendingControl || !!recoveryError}
           accessEnded={runtime.accessEnded}
           onClose={() => setHistoryRequest(null)}
-          onAccepted={runtime.accept}
+          onAccepted={acceptHistory}
           onBlocked={setHistoryPending}
           onBusy={setHistoryBusy}
           onCorrect={(content) => {
             newTask();
             setDraft(`纠正此前讨论：${content}`);
           }}
-        />
-      )}
-      {layout === 'standard' && (
-        <AssistantBatchUndo
-          accountId={accountId}
-          conversationId={conversation.id}
-          operationId={undoRequest}
-          disabled={
-            readOnly || !!busy || historyBusy || (historyPending && !undoPending) || !!uncertain || !!pendingControl
-          }
-          accessEnded={runtime.accessEnded}
-          onClose={() => setUndoRequest(null)}
-          onBusy={setUndoBusy}
-          onBlocked={setUndoPending}
-          onUpdated={() => void runtime.reload()}
         />
       )}
     </div>

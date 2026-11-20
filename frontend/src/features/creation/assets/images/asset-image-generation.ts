@@ -1,32 +1,31 @@
+import type { AiModelCapabilitiesDto } from '@host/types/ai-config/api';
 import type { AssetImageOptions } from '@host/types/creation/assets/images/asset-image-generation';
 import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { GenerationSummary, ImageGenerationRequest } from '@host/types/generations/api';
+export function imageResolutionForModel(resolution: string | null | undefined, caps?: AiModelCapabilitiesDto | null) {
+  return resolution && (!caps?.image_input || caps.image_input.resolutions.includes(resolution)) ? resolution : null;
+}
+
 export function buildAssetImageRequest(
   asset: Pick<LibraryAssetRead, 'id' | 'row_version'>,
   options: AssetImageOptions,
 ): ImageGenerationRequest {
   return {
-    ...(options.configId ? { config_id: options.configId } : {}),
     source: {
       scene: 'asset_image',
       asset_id: asset.id,
       row_version: asset.row_version,
-      ...(options.scope ? { project_id: options.scope.projectId } : {}),
-      ...(options.draft
-        ? {
-            draft_id: options.draft.id,
-            draft_version: options.draft.draft_version,
-          }
-        : {}),
+      project_id: options.scope.projectId,
+      workspace_id: options.scope.workspaceId,
+      draft_id: options.draft.id,
+      draft_version: options.draft.draft_version,
     },
     input: {
-      prompt: options.draft ? '' : options.supplement,
+      prompt: '',
       reference_media_ids: [],
     },
     parameters: {
-      count: options.count,
-      ...(options.aspect ? { aspect: options.aspect } : {}),
-      ...(options.resolution?.trim() ? { resolution: options.resolution.trim() } : {}),
+      count: options.draft.image_settings?.count ?? 1,
     },
   };
 }
@@ -71,11 +70,9 @@ export function missingActiveTaskIds(
     .map((task) => task.generation_id);
 }
 export function assetImageGenerationBlockReason(
-  asset: Pick<LibraryAssetRead, 'name' | 'description' | 'prompt'>,
   configId?: string,
 ): string | null {
   if (!configId) return '请选择可用的生图模型。';
-  if (!asset.name.trim()) return '请先填写素材名称。';
   return null;
 }
 
@@ -84,10 +81,19 @@ export function assetPrivateInputBlockReason(
   sharedReferences: readonly string[],
   privateReferences: readonly string[],
   acceptsReferences: boolean,
+  maxReferences = 16,
 ): string | null {
   if (prompt.length > 4000) return '画面要求最多 4000 字符。';
   const count = new Set([...sharedReferences, ...privateReferences]).size;
-  if (count > 16) return '共享与个人参考图片合计最多 16 张。';
+  if (count > maxReferences) return `当前模型最多支持 ${maxReferences} 张参考图。`;
   if (count && !acceptsReferences) return '当前模型不支持参考图片，请选择兼容模型或移除个人参考图片。';
   return null;
+}
+
+export function hasAssetImageContent(asset: Pick<LibraryAssetRead, 'name' | 'subject'>): boolean {
+  const defaultNames = ['未命名资产', '未命名素材', '未命名分镜', '未命名镜头'];
+  return !!(asset.name.trim() && !defaultNames.includes(asset.name.trim()) ||
+    asset.subject && (asset.subject.name.trim() && !defaultNames.includes(asset.subject.name.trim()) ||
+      asset.subject.summary?.trim() || asset.subject.description?.trim() ||
+      Object.values(asset.subject.profile).some((value) => value?.trim())));
 }

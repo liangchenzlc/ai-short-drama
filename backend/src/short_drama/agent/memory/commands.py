@@ -96,7 +96,9 @@ def execute_memory_locked(session, conversation, task, operation, values, settin
             "content_version": str(row.content_version),
             "state": row.state,
         }
-        apply_memory_command_locked(session, row, action, values.content, sources)
+        apply_memory_command_locked(
+            session, row, action, values.content if action == "update" else None, sources
+        )
     session.flush()
     reference = {
         "kind": "memory",

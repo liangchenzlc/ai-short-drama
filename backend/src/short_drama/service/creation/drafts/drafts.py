@@ -16,18 +16,20 @@ from short_drama.domain import (
     Project,
     ShotAsset,
     ShotImage,
-    ShotScript,
     UserCreationDraft,
 )
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
 from short_drama.schemas.creation.drafts.drafts import (
+    DraftImageSettings,
     DraftPurpose,
     UserCreationDraftCreate,
     UserCreationDraftRead,
-    UserCreationDraftUpdate,
+    UserCreationDraftSave,
     draft_prompt_limit,
 )
+from short_drama.schemas.generations.admission.generation import ImageParameters
 from short_drama.service.base import BaseService, utcnow
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.media.files.storage import StorageService
 
 PURPOSE_KIND = {
@@ -53,49 +55,28 @@ class UserCreationDraftService(BaseService):
             StorageService(storage, settings) if storage is not None and settings else None
         )
 
-    def _scope(self, project_id, object_id=None, purpose=None, *, lock=False):
+    def _scope(self, project_id, workspace_id, purpose, object_id, *, writable=False):
         actor = require_actor(self.session)
-        project_id = parse_identifier(project_id)
-        project_query = (
-            select(Project)
-            .where(
-                Project.id == project_id,
-            )
-            .execution_options(populate_existing=True)
+        project_id, workspace_id, object_id = map(
+            parse_identifier, (project_id, workspace_id, object_id)
         )
-        creation = self.session.scalar(project_query.with_for_update() if lock else project_query)
-        if creation is None:
-            raise NotFound("项目不存在")
-        if object_id is None:
-            return actor, creation, None
+        creation = self._require(Project, project_id, for_update=writable)
+        workspace = require_workspace(self.session, creation.id, workspace_id)
         purpose = TypeAdapter(DraftPurpose).validate_python(purpose)
-        object_id = parse_identifier(object_id)
-        model = Asset if purpose == "asset_image" else ShotScript
-        query = select(model).where(model.id == object_id).execution_options(populate_existing=True)
-        row = self.session.scalar(query.with_for_update() if lock else query)
-        if row is None:
-            raise NotFound("创作对象不存在")
-        if model is Asset:
-            if (
-                self.session.scalar(
-                    select(Asset.id).where(
-                        Asset.project_id == creation.id,
-                        Asset.id == object_id,
-                        Asset.deleted_at.is_(None),
-                    )
-                )
-                is None
-            ):
-                raise NotFound("素材不属于当前项目")
-        elif row.project_id != creation.id or row.deleted_at is not None:
-            raise NotFound("镜头不存在于当前项目")
-        return actor, creation, row
+        obj = self.dao.object_for_scope(
+            creation.id, workspace.id, object_id, purpose, for_update=writable
+        )
+        if obj is None:
+            raise NotFound("Creation object does not exist in this workspace")
+        if writable:
+            require_workspace(self.session, creation.id, workspace.id, writable=True)
+        return actor, creation, obj
 
     @staticmethod
     def _source_version(obj, purpose):
         return obj.row_version
 
-    def _validate_content(self, purpose, values, project_id, user_id):
+    def _validate_content(self, purpose, values, project_id, workspace_id, user_id):
         maximum = draft_prompt_limit(purpose)
         if len(values.get("input_text", "")) > maximum:
             raise WorkflowError(
@@ -131,8 +112,10 @@ class UserCreationDraftService(BaseService):
             key = "asset_id" if item["type"] == "asset" else "media_id"
             identifier = int(item[key])
             if key == "asset_id":
-                asset = self.session.get(Asset, identifier)
-                if asset is None or asset.project_id != project_id or asset.deleted_at is not None:
+                asset = self.dao.object_for_scope(
+                    project_id, workspace_id, identifier, "asset_image"
+                )
+                if asset is None:
                     raise NotFound("视频参考素材不属于当前项目")
             else:
                 media = self._validate_media(identifier, "image")
@@ -174,133 +157,117 @@ class UserCreationDraftService(BaseService):
             for identifier in ids
             if (m := media.get(identifier)) is not None
         ]
-        return self.read_schema.model_validate(values).model_dump(mode="json")
+        return self.read_schema.model_validate(values)
 
-    def get_for_scope(self, project_id, object_id, purpose):
+    def get_for_scope(self, project_id, workspace_id, purpose, object_id):
         with self._transaction(read_only=True):
-            actor, creation, _ = self._scope(project_id, object_id, purpose)
-            row = self.dao.scoped(actor.user_id, creation.id, parse_identifier(object_id), purpose)
-            return self._read(row) if row else None
+            return self.get_for_scope_locked(project_id, workspace_id, purpose, object_id)
 
-    def list_for_project(self, project_id):
-        with self._transaction(read_only=True):
-            actor, creation, _ = self._scope(project_id)
-            return [
-                self._read(row)
-                for row in self.dao.list_for_project(
-                    actor.user_id,
-                    creation.id,
-                )
-            ]
+    def get_for_scope_locked(self, project_id, workspace_id, purpose, object_id):
+        actor, _creation, obj = self._scope(project_id, workspace_id, purpose, object_id)
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose)
+        return self._read(row) if row else None
 
-    def create_for_scope(self, project_id, payload):
-        raw = (
-            payload.model_dump(exclude_unset=True)
-            if isinstance(payload, UserCreationDraftCreate)
-            else payload
+    def summaries_locked(self, workspace_id, purpose, object_ids):
+        actor = self.session.info.get("actor")
+        return self.dao.summaries(actor.user_id, workspace_id, purpose, object_ids) if actor else {}
+
+    def generation_settings_locked(self, project_id, workspace_id, purpose, object_id):
+        row = self.get_for_scope_locked(project_id, workspace_id, purpose, object_id)
+        if row is not None:
+            values = row.model_dump(mode="json")
+            values["settings_version"] = values.pop("draft_version")
+            return values
+        values = UserCreationDraftCreate(
+            object_id=object_id, purpose=purpose, image_settings=DraftImageSettings()
+        ).model_dump(mode="json")
+        return {
+            **values,
+            "id": None,
+            "project_id": str(project_id),
+            "workspace_id": str(workspace_id),
+            "row_version": None,
+            "settings_version": None,
+            "source_version": None,
+        }
+
+    def save_for_scope(self, project_id, workspace_id, purpose, object_id, payload):
+        with self._transaction():
+            return self.save_for_scope_locked(project_id, workspace_id, purpose, object_id, payload)
+
+    def remove_for_scope_locked(self, project_id, workspace_id, purpose, object_id):
+        actor, _creation, obj = self._scope(
+            project_id, workspace_id, purpose, object_id, writable=True
         )
-        parsed = UserCreationDraftCreate.model_validate(raw)
-        values = parsed.model_dump()
-        with self._transaction():
-            purpose, object_id = values["purpose"], values["object_id"]
-            actor, creation, obj = self._scope(project_id, object_id, purpose, lock=True)
-            existing = self.dao.scoped(
-                actor.user_id, creation.id, object_id, purpose, for_update=True
-            )
-            if existing:
-                raise WorkflowError("draft_version_conflict", "草稿已存在，请读取当前版本后保存")
-            if purpose == "storyboard_video" and "video_references" not in parsed.model_fields_set:
-                assets = self.session.scalars(
-                    select(Asset)
-                    .join(ShotAsset, ShotAsset.asset_id == Asset.id)
-                    .where(
-                        ShotAsset.shot_id == obj.id,
-                        Asset.kind.in_(("character", "scene")),
-                        Asset.media_id.is_not(None),
-                        Asset.deleted_at.is_(None),
-                    )
-                    .order_by(Asset.id)
-                )
-                values["video_references"] = [
-                    {"type": "asset", "asset_id": str(asset.id)} for asset in assets
-                ]
-            self._validate_content(purpose, values, creation.id, actor.user_id)
-            values.update(
-                user_id=actor.user_id,
-                project_id=creation.id,
-                source_version=self._source_version(obj, purpose),
-                row_version=1,
-                draft_version=1,
-            )
-            return self._read(self.dao.create(self._creation_audit(values)))
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose, for_update=True)
+        if row is not None:
+            self.dao.delete(row)
 
-    def update_for_scope(self, project_id, object_id, purpose, payload):
-        values = self._payload(UserCreationDraftUpdate, payload)
-        expected = values.pop("row_version")
-        with self._transaction():
-            actor, creation, obj = self._scope(project_id, object_id, purpose, lock=True)
-            row = self.dao.scoped(
-                actor.user_id,
-                creation.id,
-                parse_identifier(object_id),
-                purpose,
-                for_update=True,
-            )
-            if row is None:
-                raise NotFound("私人草稿不存在")
+    def save_for_scope_locked(self, project_id, workspace_id, purpose, object_id, payload):
+        values = self._payload(UserCreationDraftSave, payload)
+        expected = values.pop("row_version", None)
+        actor, creation, obj = self._scope(
+            project_id, workspace_id, purpose, object_id, writable=True
+        )
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose, for_update=True)
+        if row is None:
+            if expected is not None:
+                raise WorkflowError(
+                    "draft_version_conflict", "Draft does not exist; reload before saving"
+                )
+            merged = {"object_id": obj.id, "purpose": purpose, **values}
+        else:
             if row.row_version != expected:
                 raise WorkflowError(
                     "draft_version_conflict",
-                    "草稿已变化，请保留输入并核对",
-                    details={
-                        "current_version": str(row.row_version),
-                    },
+                    "Draft changed; preserve input and reload",
+                    details={"current_version": str(row.row_version)},
                 )
-            merged = {key: getattr(row, key) for key in UserCreationDraftCreate.model_fields}
+            merged = {
+                key: deepcopy(getattr(row, key)) for key in UserCreationDraftCreate.model_fields
+            }
             merged.update(values)
-            self._validate_content(purpose, merged, creation.id, actor.user_id)
-            parsed = UserCreationDraftCreate.model_validate(merged)
-            merged = parsed.model_dump()
-            merged["video_references"] = parsed.model_dump(mode="json")["video_references"]
-            merged["source_version"] = self._source_version(obj, purpose)
-            changed = {key: value for key, value in merged.items() if getattr(row, key) != value}
-            if row.row_version >= UINT64_MAX or changed and row.draft_version >= UINT64_MAX:
-                raise Conflict("私人草稿版本已耗尽")
-            draft_version = row.draft_version + 1 if changed else row.draft_version
-            changed.update(
-                row_version=row.row_version + 1,
-                draft_version=draft_version,
-                updated_at=utcnow(),
+        parsed = UserCreationDraftCreate.model_validate(merged)
+        merged = parsed.model_dump()
+        merged["video_references"] = parsed.model_dump(mode="json")["video_references"]
+        if row is None and purpose == "storyboard_video" and "video_references" not in values:
+            assets = self.session.scalars(
+                select(Asset)
+                .join(ShotAsset, ShotAsset.asset_id == Asset.id)
+                .where(ShotAsset.shot_id == obj.id, Asset.media_id.is_not(None))
+                .order_by(Asset.id)
             )
-            self.dao.update(row, changed)
-            return self._read(row)
-
-    def delete_for_scope(self, project_id, object_id, purpose):
-        with self._transaction():
-            actor, creation, _ = self._scope(project_id, object_id, purpose, lock=True)
-            row = self.dao.scoped(
-                actor.user_id,
-                creation.id,
-                parse_identifier(object_id),
-                purpose,
-                for_update=True,
+            merged["video_references"] = [
+                {"type": "asset", "asset_id": str(asset.id)} for asset in assets
+            ]
+        self._validate_content(purpose, merged, creation.id, obj.workspace_id, actor.user_id)
+        merged["source_version"] = self._source_version(obj, purpose)
+        if row is None:
+            merged.update(
+                user_id=actor.user_id,
+                project_id=creation.id,
+                workspace_id=obj.workspace_id,
+                row_version=1,
+                draft_version=1,
             )
-            if row:
-                self.dao.delete(row)
+            return self._read(self.dao.create(self._creation_audit(merged)))
+        changed = {key: value for key, value in merged.items() if getattr(row, key) != value}
+        if row.row_version >= UINT64_MAX or changed and row.draft_version >= UINT64_MAX:
+            raise Conflict("Draft version exhausted")
+        changed.update(
+            row_version=row.row_version + 1,
+            draft_version=row.draft_version + int(bool(changed)),
+            updated_at=utcnow(),
+        )
+        self.dao.update(row, changed)
+        return self._read(row)
 
     def freeze_for_generation(self, request, *, model_override=None):
         source = request.get("source") or {}
         if not source.get("draft_id"):
             return request
         actor = require_actor(self.session)
-        row = self.session.scalar(
-            select(UserCreationDraft)
-            .where(
-                UserCreationDraft.id == int(source["draft_id"]),
-                UserCreationDraft.user_id == actor.user_id,
-            )
-            .execution_options(populate_existing=True)
-        )
+        row = self.dao.owned(actor.user_id, int(source["draft_id"]))
         if row is None:
             raise NotFound("私人生成草稿不存在")
         purpose = SCENE_PURPOSE.get(source["scene"])
@@ -310,21 +277,16 @@ class UserCreationDraftService(BaseService):
             or str(object_id) != str(row.object_id)
             or source.get("project_id")
             and str(source["project_id"]) != str(row.project_id)
+            or str(source.get("workspace_id")) != str(row.workspace_id)
         ):
             raise WorkflowError(
                 "creation_draft_scope_mismatch", "私人草稿不属于此对象和生成用途", 422
             )
-        _, creation, obj = self._scope(row.project_id, row.object_id, purpose, lock=True)
-        # 保存与生成统一按项目、对象、草稿加锁，避免两条路径交叉等待。
-        row = self.session.scalar(
-            select(UserCreationDraft)
-            .where(
-                UserCreationDraft.id == int(source["draft_id"]),
-                UserCreationDraft.user_id == actor.user_id,
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        _, creation, obj = self._scope(
+            row.project_id, row.workspace_id, purpose, row.object_id, writable=True
         )
+        # 保存与生成统一按项目、对象、草稿加锁，避免两条路径交叉等待。
+        row = self.dao.owned(actor.user_id, int(source["draft_id"]), for_update=True)
         if row is None:
             raise NotFound("私人生成草稿不存在")
         if row.draft_version != int(source["draft_version"]):
@@ -333,7 +295,7 @@ class UserCreationDraftService(BaseService):
             raise NotFound("私人草稿不属于请求项目")
         selected_model = model_override or row.model_config_id
         if selected_model is None:
-            raise WorkflowError("creation_draft_model_required", "请在私人草稿中选择生成模型", 422)
+            raise WorkflowError("creation_draft_model_required", "请选择可用的生成模型", 422)
         if (
             model_override is None
             and request.get("config_id")
@@ -344,12 +306,13 @@ class UserCreationDraftService(BaseService):
             )
         values = {key: deepcopy(getattr(row, key)) for key in UserCreationDraftCreate.model_fields}
         values["model_config_id"] = int(selected_model)
-        self._validate_content(purpose, values, creation.id, actor.user_id)
+        self._validate_content(purpose, values, creation.id, obj.workspace_id, actor.user_id)
         request["config_id"] = str(selected_model)
         request["creation_draft_snapshot"] = {
             **values,
             "id": str(row.id),
             "object_id": str(row.object_id),
+            "workspace_id": str(row.workspace_id),
             "model_config_id": str(selected_model),
             "draft_version": str(row.draft_version),
             "source_version": str(row.source_version) if row.source_version is not None else None,
@@ -360,5 +323,11 @@ class UserCreationDraftService(BaseService):
                 "prompt": row.input_text,
                 "reference_media_ids": values["reference_media_ids"],
             }
-            request["parameters"].update(row.image_settings or {})
+            request["parameters"] = ImageParameters(
+                **{
+                    key: value
+                    for key, value in (row.image_settings or {}).items()
+                    if key != "layout"
+                }
+            ).model_dump(mode="json")
         return request

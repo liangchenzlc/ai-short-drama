@@ -39,54 +39,6 @@
   align-items: center;
   gap: 8px;
 }
-.ai-assistant-result-list {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-.ai-assistant-result-list:empty {
-  display: none;
-}
-.ai-assistant-result-card {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--assistant-border, var(--hair));
-  border-radius: var(--assistant-small-radius, 5px);
-  background: var(--assistant-card, var(--surface));
-  overflow-wrap: anywhere;
-}
-.ai-assistant-result-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--assistant-secondary, var(--sub));
-}
-.ai-assistant-result-card strong {
-  font-size: 13px;
-  font-weight: 500;
-}
-.ai-assistant-result-card a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ai-assistant-result-card a:focus-visible {
-  outline: 2px solid var(--assistant-ring, var(--accent-border));
-  outline-offset: 3px;
-}
-.ai-assistant-result-version,
-.ai-assistant-result-batch {
-  color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
-}
-.ai-assistant-result-batch {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .ai-assistant-chip > span,
 .ai-assistant-chip > a {
   min-width: 0;
@@ -513,5 +465,13 @@
   width: 32px;
   height: 32px;
   padding: 0;
+  box-shadow: none;
+}
+.ai-assistant-sender-footer .ai-assistant-interject.ant-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
   box-shadow: none;
 }

@@ -4,10 +4,88 @@ from types import SimpleNamespace
 
 import pytest
 
-from short_drama.agent.coordinator import publisher
 from short_drama.agent.coordinator.recovery import recover
 from short_drama.agent.runtime.delta_buffer import _DeltaBuffer
 from short_drama.tasks.celery_app import agent_queue, make_celery, topology
+
+
+def test_title_recovery_uses_one_total_timeout():
+    from short_drama.agent.gateway.contracts import AgentGatewayError
+    from short_drama.agent.runtime.executor import title_response
+
+    class Model:
+        calls = 0
+
+        async def ainvoke(self, *args, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise AgentGatewayError("agent_response_truncated")
+            await asyncio.Event().wait()
+
+    model = Model()
+
+    async def check():
+        with pytest.raises(TimeoutError):
+            await title_response(model, {}, "Title", timeout_seconds=0.01)
+        return model.calls
+
+    async def bounded_check():
+        return await asyncio.wait_for(check(), timeout=0.5)
+
+    assert asyncio.run(bounded_check()) == 2
+
+
+def test_fixed_context_capacity_failure_identifies_system_input():
+    from short_drama.agent.core.state import failure_message
+
+    message = failure_message("agent_context_budget_exhausted", context_budget={"phase": "fixed"})
+    assert "系统必需上下文" in message and "历史压缩无法解决" in message
+    assert "缩小范围" not in message
+
+
+@pytest.mark.parametrize("failure", [ValueError, TypeError])
+def test_internal_execution_failure_has_a_safe_public_run_error(monkeypatch, failure):
+    from short_drama.agent.runtime import executor
+    from short_drama.core.time import utcnow
+    from short_drama.service.assistant.execution.run import read_run
+
+    now = utcnow()
+    run = SimpleNamespace(
+        id=1,
+        conversation_id=2,
+        status="running",
+        phase="model",
+        row_version=1,
+        checkpoint={},
+        model_config_id=3,
+        config_snapshot={},
+        error=None,
+        usage={},
+        budget={},
+        created_at=now,
+        updated_at=now,
+        finished_at=None,
+    )
+    runtime = executor.AgentRuntime(None, None)
+
+    def service(method, *args, **kwargs):
+        if method == "claim":
+            return SimpleNamespace(run_id=run.id)
+        assert method == "finish"
+        run.status, run.error = kwargs["status"], kwargs["error"]
+
+    async def execute(claim):
+        raise failure("PRIVATE_PROVIDER_CANARY internal validation")
+
+    monkeypatch.setattr(runtime, "_service", service)
+    monkeypatch.setattr(runtime, "_execute", execute)
+    monkeypatch.setattr(executor, "cleanup_run", lambda *args: None)
+    runtime.execute(run.id, 1)
+    public = read_run(None, run, queue_position=0, stopping=False, waits={})
+    assert public.status == "failed"
+    assert public.error["code"] == "agent_execution_error"
+    assert "PRIVATE_PROVIDER_CANARY" not in str(public.error)
+    assert "系统错误" in public.error["message"]
 
 
 @pytest.mark.parametrize(
@@ -172,68 +250,6 @@ def test_already_expired_claim_never_starts_local_execution():
     assert started == []
 
 
-@pytest.mark.parametrize("task_status", ["succeeded", "failed", "cancelled"])
-@pytest.mark.parametrize("tool_status", ["waiting_generation", "cancelled"])
-def test_native_collector_selects_finished_tasks_past_active_prefix(
-    monkeypatch, task_status, tool_status
-):
-    from sqlalchemy import JSON, Column, Integer, MetaData, String, Table, create_engine
-    from sqlalchemy.orm import sessionmaker
-
-    from short_drama.agent.native import tasks as native_tasks
-
-    engine = create_engine("sqlite://")
-    metadata = MetaData()
-    tasks = Table(
-        "async_tasks", metadata, Column("id", Integer, primary_key=True), Column("status", String)
-    )
-    tools = Table(
-        "agent_tool_calls",
-        metadata,
-        Column("id", Integer, primary_key=True),
-        Column("run_id", Integer),
-        Column("generation_task_id", Integer),
-        Column("status", String),
-        Column("result", JSON),
-    )
-    metadata.create_all(engine)
-    factory = sessionmaker(bind=engine)
-    selected_runs = []
-
-    def skip_locked_run(_session, run_id, *, skip_locked):
-        assert skip_locked
-        selected_runs.append(run_id)
-        return None
-
-    monkeypatch.setattr(native_tasks, "lock_run", skip_locked_run)
-    try:
-        with engine.begin() as connection:
-            connection.execute(
-                tasks.insert(),
-                [
-                    {"id": identifier, "status": "running" if identifier <= 100 else task_status}
-                    for identifier in range(1, 102)
-                ],
-            )
-            connection.execute(
-                tools.insert(),
-                [
-                    {
-                        "id": identifier,
-                        "run_id": identifier,
-                        "generation_task_id": identifier,
-                        "status": tool_status,
-                        "result": {"settled": False},
-                    }
-                    for identifier in range(1, 102)
-                ],
-            )
-        assert native_tasks.collect_native_results(factory, SimpleNamespace(), limit=100) == 0
-        assert selected_runs == [101]
-    finally:
-        engine.dispose()
-
-
 def test_agent_disabled_keeps_workspace_maintenance_and_skips_new_decisions(monkeypatch):
     from short_drama.agent.sandbox import workspace
 
@@ -298,66 +314,3 @@ def test_stream_display_preserves_gateway_redaction_without_a_second_replace():
         buffer.add(chunk)
     buffer.add("", final=True)
     assert "".join(item[0] for item in store.parts) == "A [redacted] is safe."
-
-
-@pytest.mark.parametrize(
-    "task_name", ["short_drama.execute_agent", "short_drama.maintain_agent_memory"]
-)
-def test_unroutable_agent_publication_is_reported_and_contains_only_stable_ids(
-    monkeypatch, task_name
-):
-    callbacks, sent = {}, []
-
-    class Connection:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def ensure_connection(self, max_retries):
-            assert max_retries == 0
-
-        def channel(self):
-            return "channel"
-
-    class DeclaredQueue:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __call__(self, channel):
-            return self
-
-        def declare(self):
-            pass
-
-    def producer(channel, on_return):
-        callbacks["on_return"] = on_return
-        return "producer"
-
-    def create_message(task_id, name, args, kwargs):
-        assert args == ["12", "4"] and kwargs == {}
-        assert name == task_name
-        return {"args": args}
-
-    def send_message(producer, name, message, **kwargs):
-        sent.append(kwargs)
-        callbacks["on_return"]()
-
-    monkeypatch.setattr(publisher, "Queue", DeclaredQueue)
-    monkeypatch.setattr(publisher, "Producer", producer)
-    sender = object.__new__(publisher.AgentRabbitSender)
-    sender.task_name = task_name
-    sender.app = SimpleNamespace(
-        connection_for_write=Connection,
-        amqp=SimpleNamespace(create_task_message=create_message, send_task_message=send_message),
-    )
-    sender.exchange, sender.dead_exchange = (
-        SimpleNamespace(name="tasks"),
-        SimpleNamespace(name="dead"),
-    )
-    sender.queue = SimpleNamespace(name="agent")
-    with pytest.raises(RuntimeError, match="Unroutable Agent"):
-        sender(12, 4)
-    assert sent[0]["mandatory"] and sent[0]["retry"] is False
-    assert sent[0]["routing_key"] == "agent"

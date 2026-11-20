@@ -16,20 +16,20 @@ export interface VoiceCandidate {
 }
 
 export interface CharacterVoice {
-  row_version: number;
+  row_version: string;
   record_id: string | null;
   candidates: VoiceCandidate[];
   current_voice?: {
     media_id: string;
     url: string | null;
     duration_ms: number | null;
-    row_version: number;
+    row_version: string;
   } | null;
 }
 
 export interface SoundMode {
   mode: 'legacy' | 'native';
-  row_version: number;
+  row_version: string;
 }
 
 export interface NativeLine {
@@ -40,14 +40,14 @@ export interface NativeLine {
 }
 
 export interface NativeDialogue {
-  row_version: number;
+  row_version: string;
   mode: SoundMode['mode'];
   document: { lines: NativeLine[]; reviewed: boolean };
   characters: { id: string; name: string }[];
   voices: {
     character_id: string;
     name: string;
-    version: number;
+    version: string;
     media_id: string | null;
     duration_ms: number | null;
     url: string | null;

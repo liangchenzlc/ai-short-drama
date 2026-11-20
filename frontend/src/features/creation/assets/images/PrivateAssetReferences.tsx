@@ -1,5 +1,5 @@
 import { creationDraftsApi } from '@host/api/creation/drafts/requests';
-import { generationReferences, uploadTaskReference } from '@host/api/generations/references/requests';
+import { uploadTaskReference } from '@host/api/generations/references/requests';
 import { errorMessage } from '@host/api/http';
 import { combineAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
 import { ImagePicker } from '@host/features/media/selection/ImagePicker';
@@ -11,11 +11,12 @@ import type { AssetReferenceChange } from '@host/types/creation/assets/images/Pr
 import type { UserCreationDraft } from '@host/types/creation/drafts/requests';
 import type { ReferenceImage } from '@host/types/generations/references/requests';
 import { Button, Dropdown, Skeleton } from 'antd';
-import { Plus, X } from 'lucide-react';
+import { ImagePlus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 export function PrivateAssetReferences({
   assetId,
   projectId,
+  workspaceId,
   privateIds,
   saved,
   disabled,
@@ -23,9 +24,11 @@ export function PrivateAssetReferences({
   onState,
   onBusyChange,
   onImagesChange,
+  presentation,
 }: {
   assetId: string;
   projectId: string;
+  workspaceId: string;
   privateIds: string[];
   saved: UserCreationDraft | null;
   disabled: boolean;
@@ -33,13 +36,13 @@ export function PrivateAssetReferences({
   onState: (state: { blocked: boolean; sharedIds: string[] }) => void;
   onBusyChange?: (busy: boolean) => void;
   onImagesChange?: (images: AssetPromptReference[]) => void;
+  presentation?: 'composer';
 }) {
-  const [shared, setShared] = useState<ReferenceImage[]>([]);
+  const shared = useMemo<ReferenceImage[]>(() => [], []);
   const [privateImages, setPrivateImages] = useState<Record<string, { media_id: string; url: string | null }>>({});
-  const [loading, setLoading] = useState(true);
+  const loading = false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const alive = useRef(true);
@@ -48,62 +51,12 @@ export function PrivateAssetReferences({
   ids.current = privateIds;
   const change = useRef(onChange);
   change.current = onChange;
-  const loadedSharedFor = useRef<string | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  const temporary = assetId.startsWith('draft:');
-  useEffect(() => {
-    if (temporary) {
-      setLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    generationReferences('asset', assetId)
-      .list(controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          const current = currentReferences.current;
-          const nextShared = result.items.map((item) => ({
-            media_id: item.media_id,
-            url: item.url,
-            name: item.name || '作品参考',
-          }));
-          if (
-            loadedSharedFor.current === assetId &&
-            current.shared.map((item) => item.media_id).join(',') !== nextShared.map((item) => item.media_id).join(',')
-          ) {
-            const known = new Map(current.images.map((item) => [item.media_id, item]));
-            const after = combineAssetPromptReferences(
-              nextShared,
-              ids.current.map(
-                (id) =>
-                  known.get(id) ?? {
-                    media_id: id,
-                    url: null,
-                    name: '个人参考',
-                  },
-              ),
-            );
-            change.current(ids.current, { before: current.images, after });
-          }
-          loadedSharedFor.current = assetId;
-          setShared(result.items);
-          setError('');
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(`读取共享参考图失败：${errorMessage(cause)}`);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [assetId, revision, temporary]);
   useEffect(() => {
     if (saved?.reference_images)
       setPrivateImages((current) => ({
@@ -190,10 +143,9 @@ export function PrivateAssetReferences({
   }
   async function refreshImages() {
     setError('');
-    setRevision((value) => value + 1);
-    if (temporary || !privateIds.length) return;
+    if (!privateIds.length) return;
     try {
-      const remote = await creationDraftsApi(projectId, assetId, 'asset_image').get();
+      const remote = await creationDraftsApi(projectId, workspaceId, assetId, 'asset_image').get();
       if (remote?.reference_images)
         setPrivateImages((current) => ({
           ...current,
@@ -226,21 +178,21 @@ export function PrivateAssetReferences({
     >
       <Button
         type="text"
-        className="standard-reference-add-tile"
+        className={presentation === 'composer' ? 'assetReferenceTrigger' : 'standard-reference-add-tile'}
         aria-label="添加个人参考图片"
         title="添加参考图片"
-        icon={<Plus size={16} />}
+        icon={presentation === 'composer' ? <ImagePlus size={15} /> : <Plus size={16} />}
         loading={busy}
         disabled={!canAdd}
-      />
+      >{presentation === 'composer' && <><span>参考图</span>{count > 0 && <small>{count}</small>}</>}</Button>
     </Dropdown>
   );
   return (
-    <section className="standard-asset-references" aria-label="参考图片">
-      <header>
+    <section className={'standard-asset-references' + (presentation === 'composer' ? ' assetComposerReferences' : '')} aria-label="参考图片">
+      {presentation !== 'composer' && <header>
         <span>参考图片</span>
         <small>{count} / 16</small>
-      </header>
+      </header>}
       <input
         ref={fileInput}
         type="file"

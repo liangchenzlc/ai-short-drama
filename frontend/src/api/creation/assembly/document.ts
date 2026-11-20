@@ -11,8 +11,8 @@ export const renderBody = (value: AssemblyState, acknowledge: boolean): RenderBo
   source_hash: value.source_hash,
   acknowledge_stale_source: acknowledge,
 });
-export function assemblyApi(projectId: string) {
-  const root = `/projects/${encodeURIComponent(projectId)}/assembly`;
+export function assemblyApi(projectId: string, workspaceId: string) {
+  const root = `/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/assembly`;
   let saveRequest: { fingerprint: string; request_id: string } | null = null;
   return {
     mediaScope: root,

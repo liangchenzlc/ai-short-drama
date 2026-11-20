@@ -5,6 +5,8 @@ from copy import deepcopy
 
 from sqlalchemy import or_, select, tuple_
 
+from short_drama.agent.context.delegation import scope_snapshot_locked
+from short_drama.agent.context.tool_results import eligible_scope_keys
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.contracts import HydrationIntent, ResourceRef
 from short_drama.agent.resources.resolver import ResourceResolver
@@ -92,16 +94,19 @@ def catalog_locked(
     search=False,
 ):
     frozen = run.config_snapshot["skill_catalog"]
+    method_name = query.removeprefix("$") if query.startswith("$") else None
     excluded = set(state.get("excluded_skill_ids", []))
     candidates = [
         item
         for item in frozen
         if item["id"] not in excluded
         and (
-            not query
+            method_name in {item.get(key) for key in ("id", "name", "slug")}
+            if method_name is not None
+            else not query
             or query.casefold()
             in " ".join(
-                str(item.get(key, "")) for key in ("name", "description", "exclusions")
+                str(item.get(key, "")) for key in ("name", "slug", "description", "exclusions")
             ).casefold()
         )
     ]
@@ -133,15 +138,52 @@ def catalog_locked(
         "next_offset": offset + consumed if offset + consumed < total else None,
         "total": total,
         "estimated_tokens": used,
+        "issues": (
+            [f"目录中没有方法：{query}"]
+            if method_name is not None and total == 0
+            else [f"方法名称存在歧义：{query}，请使用目录中的唯一 id"]
+            if method_name is not None and total > 1
+            else []
+        ),
     }
 
 
 def _matches(item, name, version):
-    return name.removeprefix("skill://") in {
+    return name.removeprefix("skill://").removeprefix("$") in {
         item.get("id"),
         item.get("name"),
         item.get("slug"),
     } and str(item["content_version"]) == str(version)
+
+
+def eligible_skill_group_sources(group, state, restricted, scope_keys):
+    """A canonical model turn may only return while its original sources remain eligible."""
+    contexts = [
+        (call.result or {}).get("source_context")
+        for call, operation in group
+        if operation is not None
+    ]
+    if not contexts or any(context is None for context in contexts):
+        return None
+    produced = {
+        operation.result["activation_record"]["id"]
+        for _call, operation in group
+        if operation is not None and (operation.result or {}).get("activation_record")
+    }
+    sources = {
+        key: sorted({identifier for context in contexts for identifier in context[key]})
+        for key in ("source_message_ids", "subject_keys", "skill_activation_ids")
+    }
+    sources["skill_activation_ids"] = sorted(set(sources["skill_activation_ids"]) - produced)
+    active = {item["id"] for item in activations(state) if item.get("active")}
+    invalid = {str(identifier) for identifier in restricted}
+    if (
+        invalid.intersection(sources["source_message_ids"])
+        or not set(sources["subject_keys"]).issubset(scope_keys)
+        or not set(sources["skill_activation_ids"]).issubset(active)
+    ):
+        return None
+    return sources
 
 
 def load_locked(
@@ -192,7 +234,7 @@ def load_locked(
     if indexed is None:
         if any(
             item.get("active")
-            and values.name.removeprefix("skill://")
+            and values.name.removeprefix("skill://").removeprefix("$")
             in {item["skill"].get(key) for key in ("id", "name", "slug")}
             for item in records
         ):
@@ -200,7 +242,9 @@ def load_locked(
                 "assistant_skill_version_frozen", "方法版本已冻结；更换版本须由用户明确选择", 409
             )
         raise WorkflowError(
-            "assistant_skill_not_discovered", "请从索引或检索目录选择真实方法版本", 409
+            "assistant_skill_not_discovered",
+            f"目录中没有方法版本：{values.name}；请从索引或检索目录选择真实方法版本",
+            409,
         )
     manual = next(
         (item for item in state.get("selected_skills", []) if item["id"] == indexed["id"]),
@@ -246,7 +290,10 @@ def load_locked(
         "instructions": version.instructions,
         "resources": version.resources,
     }
-    from short_drama.service.skills.packages.skill_package import platform_tool_issues
+    from short_drama.service.skills.packages.skill_package import (
+        markdown_parts,
+        platform_tool_issues,
+    )
 
     issues = platform_tool_issues(skill.get("required_tools", []), tool_lookup)
     if issues:
@@ -257,6 +304,8 @@ def load_locked(
     missing = set(skill.get("required_tools", [])) - set(state.get("permitted_tool_names", []))
     if missing:
         raise Conflict("当前范围缺少方法所需工具：" + "、".join(sorted(missing)))
+    source = skill.get("source_markdown")
+    declarations = markdown_parts(source)[0] if source else {}
     cost = (len(skill["instructions"].encode()) + 2) // 3
     active = [item for item in records if item["active"]]
     committed_active = active[:]
@@ -333,11 +382,22 @@ def load_locked(
     canonical_id = str(operation.id)
     if previous and previous.get("reference") == reference.model_dump(mode="json"):
         restricted, _ = restricted_messages(session, conversation.id)
-        prior = AgentTranscriptDAO(session).evidence(task.id, [int(previous["body_operation_id"])])
+        transcript = AgentTranscriptDAO(session)
+        prior = transcript.evidence(task.id, [int(previous["body_operation_id"])])
+        group = transcript.scope_skill_group(
+            task.id, run.id, operation.scope_id, int(previous["body_operation_id"])
+        )
+        scope_keys = eligible_scope_keys(
+            session,
+            conversation.owner_user_id,
+            scope_snapshot_locked(session, task),
+            restricted,
+        )
         if (
             prior
             and prior[0].turn_id > run.checkpoint.get("history_floor_turn_id", 0)
             and int(previous["source_message_id"]) not in restricted
+            and eligible_skill_group_sources(group, state, restricted, scope_keys) is not None
         ):
             canonical_id = previous["body_operation_id"]
     hydrated = ResourceResolver(None).hydrate(
@@ -394,6 +454,8 @@ def load_locked(
         "activation_record": item,
         "resources": skill.get("resources", []),
         "exclusions": skill.get("exclusions", ""),
+        "allowed_tools": declarations.get("allowed-tools", []),
+        "compatibility": declarations.get("compatibility", ""),
         "already_loaded": False,
     }
 

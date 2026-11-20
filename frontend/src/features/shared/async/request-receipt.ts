@@ -33,6 +33,21 @@ export function attemptStorage(): AttemptStorage | null {
     return null;
   }
 }
+export function hasAttempt(scope: string, storage: AttemptStorage | null): boolean {
+  const slot = attemptSlot(scope);
+  let previous = fallback.get(slot);
+  try {
+    previous = storage?.getItem(slot) ?? previous;
+  } catch {
+    /* In-memory recovery remains available. */
+  }
+  try {
+    const saved = JSON.parse(previous ?? 'null');
+    return typeof saved?.key === 'string' && typeof saved?.fingerprint === 'string';
+  } catch {
+    return false;
+  }
+}
 export async function requestAttempt(scope: string, payload: unknown, storage: AttemptStorage | null): Promise<string> {
   const slot = attemptSlot(scope);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload)));

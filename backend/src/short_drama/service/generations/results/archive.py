@@ -20,9 +20,8 @@ from short_drama.ai.adapters.runninghub.adapters import (
 from short_drama.ai.gateway.canvas_credentials import decode_canvas_credentials
 from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import NotFound
-from short_drama.dao.creation.assets.images.image_candidate import AssetImageCandidateDAO
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost, owned_task
-from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset, MediaFile
+from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset, MediaFile
 from short_drama.service.base import utcnow
 from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.storage.models import ObjectLocation
@@ -284,32 +283,11 @@ class GenerationArchive:
                 raise ValueError("Existing archive object does not match output")
         return meta
 
-    def _link_asset_candidate(
-        self, session, request: dict, media_id: int, created_by: int | None
-    ) -> str | None:
-        source = request.get("source") or {}
-        if request.get("image_group_id") or source.get("scene") == "image_operation":
-            return None
-        if source.get("scene") != "asset_image":
-            return None
-        asset = session.get(Asset, int(source["asset_id"]), with_for_update=True)
-        if asset is None:
-            return "source_missing"
-        candidates = AssetImageCandidateDAO(session)
-        candidate = candidates.get_for_asset(
-            asset.id, media_id, for_update=True, created_by=created_by
-        )
-        if candidate is None:
-            candidates.create(
-                {"asset_id": asset.id, "media_id": media_id, "created_by": created_by}
-            )
-        return "linked"
-
     def save_one(self, task, record, entry, version, token, *, ownership_check=owned_task):
         if entry.get("ignored"):
             return False
         with self.factory.begin() as session:
-            lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             ownership_check(session, task.id, version, token)
             current_record = session.get(AIGenerationRecord, record.id)
             existing = session.scalar(
@@ -321,9 +299,6 @@ class GenerationArchive:
             if existing is not None:
                 if existing.id != int(entry["asset_id"]):
                     raise ValueError("Output identity conflict")
-                candidate_status = self._link_asset_candidate(
-                    session, current_record.request_data, existing.media_id, task.initiated_by
-                )
                 self._attach_image_result(
                     session, task, current_record, existing.media_id, entry["output_index"]
                 )
@@ -338,8 +313,6 @@ class GenerationArchive:
                             == "image_operation"
                         ):
                             item["image_group_saved"] = True
-                        if candidate_status is not None:
-                            item["candidate_status"] = candidate_status
                 data["media_manifest"] = manifest
                 current_record.response_data = data
                 current_record.updated_at = utcnow()
@@ -457,7 +430,7 @@ class GenerationArchive:
             raise ValueError("Stored media size changed")
         with self.factory.begin() as session:
             # 新媒体的项目外键也会加锁；先锁项目，再锁任务，与任务读取事务一致。
-            lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             ownership_check(session, task.id, version, token)
             current_record = session.get(AIGenerationRecord, record.id)
             asset = session.scalar(
@@ -516,9 +489,6 @@ class GenerationArchive:
                 session.flush()
             elif asset.media_id != media.id:
                 raise ValueError("Output media identity conflict")
-            candidate_status = self._link_asset_candidate(
-                session, current_record.request_data, media.id, task.initiated_by
-            )
             self._attach_image_result(
                 session, task, current_record, media.id, entry["output_index"]
             )
@@ -539,8 +509,6 @@ class GenerationArchive:
                         == "image_operation"
                     ):
                         item["image_group_saved"] = True
-                    if candidate_status is not None:
-                        item["candidate_status"] = candidate_status
             data["media_manifest"] = manifest
             if task.service_type == "audio":
                 data["usage"] = {

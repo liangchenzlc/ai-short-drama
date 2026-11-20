@@ -11,6 +11,7 @@ from short_drama.agent.context.delegation import parse_inputs
 from short_drama.agent.resources.catalog import authorized_reference_locked
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import source_projection
+from short_drama.agent.tools.delegation.task import TaskToolSchema
 from short_drama.core.exceptions import Conflict, NotFound
 from short_drama.dao.assistant.execution.run import AgentRunDAO
 from short_drama.dao.assistant.execution.scope import AgentExecutionScopeDAO
@@ -139,7 +140,6 @@ class AgentExecutionScopeService:
             return scope.id
 
     def _freeze_inputs(self, session, operation, call):
-        from deepagents.middleware.subagents import TaskToolSchema
         from pydantic import ValidationError
 
         from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
@@ -185,6 +185,9 @@ class AgentExecutionScopeService:
         elif declared.subjects or declared.generation_ids or declared.script:
             raise WorkflowError("assistant_delegation_scope", "父任务没有所声明的业务范围", 403)
         return {
+            "execution_target": deepcopy(authority.execution_target)
+            if task.execution_target
+            else None,
             "task_sources": source_projection(
                 [{"id": str(call.id), "seq": 0, "content": request.description}], set()
             ),
@@ -205,7 +208,10 @@ class AgentExecutionScopeService:
             kind = source.get("kind") or key.split(":", 1)[0]
             kind = "node" if kind == "canvas_node" else kind
             reference = TaskSubjectReference(
-                project_id=target["project_id"],
+                project_id=source.get("project_id", target["project_id"]),
+                workspace_id=source.get("workspace_id"),
+                episode_id=source.get("episode_id"),
+                purpose=source.get("purpose"),
                 source_kind="canvas" if kind == "node" else "project",
                 source_id=target.get("canvas_id") or target["project_id"],
                 kind=kind,

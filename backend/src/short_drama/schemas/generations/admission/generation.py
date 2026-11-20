@@ -6,7 +6,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, nonblank
 from short_drama.schemas.creation.sound.voices.voices import VoiceDesignSource
-from short_drama.schemas.creation.writing.script.documents import WritingText, WritingVersion
+from short_drama.schemas.creation.writing.text import WritingText
 from short_drama.schemas.media.image_groups.groups import ImageOperationSource
 
 Prompt = Annotated[str, Field(min_length=1, max_length=1048576), AfterValidator(nonblank)]
@@ -24,12 +24,23 @@ class CreationDraftSource(InputModel):
         return self
 
 
-class ShotImageSource(CreationDraftSource):
+class WorkspaceSource(InputModel):
+    project_id: Identifier
+    workspace_id: Identifier
+    row_version: Identifier
+
+
+class EpisodeSource(WorkspaceSource):
+    episode_id: Identifier
+
+
+class ShotImageSource(CreationDraftSource, EpisodeSource):
+    draft_id: Identifier
+    draft_version: Identifier
     scene: Literal["shot_image"]
     shot_id: Identifier
     layout: Literal["single", "four", "five", "nine"]
     context_mode: Literal["saved"] | None = None
-    row_version: Identifier | None = None
     context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
 
     @model_validator(mode="after")
@@ -39,28 +50,20 @@ class ShotImageSource(CreationDraftSource):
         if self.context_mode == "saved":
             if self.row_version is None or self.context_hash is None:
                 raise ValueError("Saved context requires version and hash")
-        elif self.row_version is not None or self.context_hash is not None:
+        elif self.context_hash is not None:
             raise ValueError("Context tokens require saved mode")
         return self
 
 
-class AssetImageSource(CreationDraftSource):
+class AssetImageSource(CreationDraftSource, WorkspaceSource):
+    draft_id: Identifier
+    draft_version: Identifier
     scene: Literal["asset_image"]
     asset_id: Identifier
-    row_version: Identifier
-    project_id: Identifier | None = None
-
-    @model_validator(mode="after")
-    def scoped_draft(self):
-        if self.draft_id is not None and self.project_id is None:
-            raise ValueError("私人素材草稿生成须指定项目")
-        return self
 
 
-class ScriptRewriteSource(WritingVersion):
+class ScriptRewriteSource(EpisodeSource):
     scene: Literal["script_rewrite"]
-    project_id: Identifier
-    script_id: Identifier
     start: int = Field(strict=True, ge=0)
     end: int = Field(strict=True, gt=0)
     selected_text: WritingText
@@ -72,25 +75,8 @@ class ScriptRewriteSource(WritingVersion):
         return self
 
 
-class ScriptShotsSource(InputModel):
+class ScriptShotsSource(EpisodeSource):
     scene: Literal["script_shots"]
-    project_id: Identifier
-    script_id: Identifier
-    content_version: Identifier
-
-
-class ScriptAssetsSource(ScriptShotsSource):
-    scene: Literal["script_assets"]
-
-
-class ExtractionOptions(InputModel):
-    kinds: list[Literal["character", "scene", "prop"]] = Field(min_length=1, max_length=3)
-
-    @model_validator(mode="after")
-    def unique_kinds(self):
-        if len(set(self.kinds)) != len(self.kinds):
-            raise ValueError("Extraction kinds must be unique")
-        return self
 
 
 class StoryboardOptions(InputModel):
@@ -111,9 +97,8 @@ class TextParameters(InputModel):
     max_output_tokens: int | None = Field(default=None, strict=True, ge=1, le=1000000)
 
 
-class DialogueExtractSource(InputModel):
+class DialogueExtractSource(WorkspaceSource):
     scene: Literal["dialogue_extract"]
-    project_id: Identifier
 
 
 class TextGenerationCreate(InputModel):
@@ -123,17 +108,12 @@ class TextGenerationCreate(InputModel):
     parameters: TextParameters = Field(default_factory=TextParameters)
     source: (
         Annotated[
-            ScriptRewriteSource
-            | ScriptShotsSource
-            | ScriptAssetsSource
-            | DialogueExtractSource
-            | ImageOperationSource,
+            ScriptRewriteSource | ScriptShotsSource | DialogueExtractSource | ImageOperationSource,
             Field(discriminator="scene"),
         ]
         | None
     ) = None
     instructions: str = Field(default="", max_length=4000)
-    extraction: ExtractionOptions | None = None
     storyboard: StoryboardOptions | None = None
 
     @model_validator(mode="after")
@@ -144,11 +124,6 @@ class TextGenerationCreate(InputModel):
             and not self.instructions.strip()
         ):
             raise ValueError("请填写修改要求")
-        if self.source is not None and self.source.scene == "script_assets":
-            if self.extraction is None:
-                self.extraction = ExtractionOptions(kinds=["character", "scene", "prop"])
-        elif self.extraction is not None:
-            raise ValueError("Extraction options require script_assets source")
         if self.source is not None and self.source.scene == "script_shots":
             if self.storyboard is None:
                 self.storyboard = StoryboardOptions(average_shot_duration_ms=3000)
@@ -205,10 +180,9 @@ class VideoInput(InputModel):
     last_frame_media_id: Identifier | None = None
 
 
-class ShotVideoSource(CreationDraftSource):
+class ShotVideoSource(CreationDraftSource, EpisodeSource):
     scene: Literal["shot_video"]
     shot_id: Identifier
-    row_version: Identifier
     context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     reference_media_id: Identifier | None = None
 
@@ -247,10 +221,8 @@ class AudioParameters(InputModel):
     voice: Annotated[str, Field(min_length=1, max_length=128), AfterValidator(nonblank)]
 
 
-class DialogueAudioSource(InputModel):
+class DialogueAudioSource(WorkspaceSource):
     scene: Literal["dialogue_audio"]
-    project_id: Identifier
-    row_version: Identifier
     line_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
 
 

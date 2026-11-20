@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +27,7 @@ def test_sse_drains_full_pages_then_backs_off_idle_and_ends_on_revoked_access(mo
 
     from short_drama.api.v1.assistant.conversations import events
     from short_drama.core.exceptions import WorkflowError
+    from short_drama.schemas.assistant.operations.runtime import EventRead
 
     cursors, waits, sessions = [], [], []
 
@@ -42,7 +44,13 @@ def test_sse_drains_full_pages_then_backs_off_idle_and_ends_on_revoked_access(mo
         if len(cursors) <= 3:
             end = min(cursor + 100, 250)
             return [
-                SimpleNamespace(seq=seq, model_dump_json=lambda: "{}")
+                EventRead(
+                    seq=seq,
+                    event_type="task.updated",
+                    run_id="12",
+                    payload={},
+                    created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                )
                 for seq in range(cursor + 1, end + 1)
             ]
         if len(cursors) <= 8:

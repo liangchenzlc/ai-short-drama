@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import logging
 from io import BytesIO
 
 from sqlalchemy import select
@@ -10,12 +9,15 @@ from sqlalchemy import select
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import require_actor
 from short_drama.dao.base import BaseDAO
+from short_drama.db.scope.resource_scope import scope_of
 from short_drama.domain import ImageGroup, ImageGroupItem, ImageOperation, MediaFile
+from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.media.image_groups.groups import ImageOperationCreate
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.images.image import inspect_image_upload
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.image_upload import inspect_image_upload
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
+from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.media.processing.image import (
     composite_emotion,
@@ -25,26 +27,30 @@ from short_drama.service.media.processing.image import (
 )
 
 AI_OPERATIONS = {"mask", "emotion", "texture", "angle", "lighting", "reverse_prompt"}
-logger = logging.getLogger(__name__)
 
 
 class ImageOperationService(ImageGroupService):
     model = ImageOperation
 
     def _source(self, item_id, *, lock=True, allow_archived=False):
+        if lock and self.groups.lock_project_for(ImageGroupItem, parse_identifier(item_id)) is None:
+            raise NotFound("图片图位不存在")
         item = self._require(ImageGroupItem, item_id, for_update=False)
         group = self._require(ImageGroup, item.group_id, for_update=False)
         kind = "asset" if group.asset_id else "shot"
         row, scope = self.target(
             kind, group.asset_id or group.shot_id, lock=lock, allow_archived=allow_archived
         )
-        if lock and not (group.shot_id and row.deleted_at is not None):
-            self.sync_current(kind, row, scope)
         group = self._require(ImageGroup, group.id, for_update=lock)
         item = self._require(ImageGroupItem, item.id, for_update=lock)
         return row, scope, group, item
 
     def _operation(self, identifier, *, lock=True, allow_archived=False):
+        if (
+            lock
+            and self.groups.lock_project_for(ImageOperation, parse_identifier(identifier)) is None
+        ):
+            raise NotFound("图片处理记录不存在")
         operation = self._require(ImageOperation, identifier, for_update=False)
         values = self._source(operation.item_id, lock=lock, allow_archived=allow_archived)
         operation = self._require(ImageOperation, identifier, for_update=lock)
@@ -98,6 +104,8 @@ class ImageOperationService(ImageGroupService):
         key = validate_idempotency_key(key)
         digest = self._digest(parsed)
         with self._transaction():
+            if self.groups.lock_project_for(ImageGroupItem, parsed.item_id) is None:
+                raise NotFound("图片图位不存在")
             existing = self.session.scalar(
                 select(ImageOperation).where(
                     ImageOperation.created_by == actor.user_id, ImageOperation.request_key == key
@@ -160,12 +168,14 @@ class ImageOperationService(ImageGroupService):
                 chunks.append(chunk)
         return b"".join(chunks)
 
-    def _upload(self, data):
+    def _upload(self, data, *, uploads=None):
         inspected = inspect_image_upload(BytesIO(data))
         try:
             stored = StorageService(self.storage, self.settings).upload(
                 inspected.stream, length=inspected.byte_size, content_type=inspected.content_type
             )
+            if uploads is not None:
+                uploads.append(stored)
             return {
                 "format_code": inspected.content_type,
                 "storage_locator": stored.storage_locator,
@@ -201,13 +211,13 @@ class ImageOperationService(ImageGroupService):
                 dict(operation.parameters),
             )
             restore_id = parameters.get("restore_media_id")
-        created, prepared = [], {}
+        created, prepared, uploads = [], {}, []
         try:
             source = self._bytes(locator)
             if kind == "emotion":
                 artifacts, prepared = emotion_artifacts(source, parameters)
                 for data in artifacts:
-                    created.append(self._upload(data))
+                    created.append(self._upload(data, uploads=uploads))
             elif kind == "mask":
                 if uploaded is None:
                     raise WorkflowError("mask_required", "请先绘制需要重绘的区域", 422)
@@ -223,7 +233,7 @@ class ImageOperationService(ImageGroupService):
                         raise WorkflowError(
                             "invalid_mask_image", "蒙版须为与源图同尺寸且带透明编辑区域的 PNG", 422
                         )
-                created = [self._upload(uploaded)]
+                created = [self._upload(uploaded, uploads=uploads)]
             elif kind in {"replace", "annotation"}:
                 if not restore_id:
                     if uploaded is None:
@@ -232,10 +242,10 @@ class ImageOperationService(ImageGroupService):
                         raise WorkflowError(
                             "invalid_annotation_size", "标注结果须与原图尺寸一致", 422
                         )
-                    created = [self._upload(uploaded)]
+                    created = [self._upload(uploaded, uploads=uploads)]
             elif kind not in AI_OPERATIONS:
                 for data in process(source, kind, parameters):
-                    created.append(self._upload(data))
+                    created.append(self._upload(data, uploads=uploads))
             with self._transaction():
                 operation, row, scope, group, item = self._operation(identifier)
                 if operation.status in {"completed", "conflict", "prepared", "running"}:
@@ -291,24 +301,9 @@ class ImageOperationService(ImageGroupService):
                     self.replace_locked(operation, row, scope, group, item, media)
                 return self.read_operation(operation)
         finally:
-            # 尚未入库的对象仅属于本次操作；并发重放产生的临时对象可安全清理。
-            locators = [values["storage_locator"] for values in created]
-            if locators:
-                with self._transaction(read_only=True):
-                    used = set(
-                        self.session.scalars(
-                            select(MediaFile.storage_locator).where(
-                                MediaFile.storage_locator.in_(locators)
-                            )
-                        )
-                    )
-                for locator in set(locators) - used:
-                    try:
-                        StorageService(self.storage, self.settings).delete(locator)
-                    except Exception:
-                        logger.exception(
-                            "清理图片处理临时对象失败：operation=%s locator=%s", identifier, locator
-                        )
+            cleanup_unreferenced_uploads(
+                self.session, StorageService(self.storage, self.settings), uploads
+            )
 
     def _media(self, values, scope, creator):
         return BaseDAO(self.session, MediaFile).create(
@@ -335,6 +330,8 @@ class ImageOperationService(ImageGroupService):
             )
 
     def replace_locked(self, operation, row, scope, group, item, media):
+        if scope_of(self.session, media) != scope:
+            raise NotFound("图片不属于目标作品")
         publish(media)
         if (
             (group.shot_id is not None and row.deleted_at is not None)

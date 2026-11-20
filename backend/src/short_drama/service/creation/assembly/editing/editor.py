@@ -20,7 +20,7 @@ from short_drama.service.base import utcnow
 from short_drama.service.canvas.resources.resource_io import inspect_resource
 from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
 from short_drama.utils.json_digest import digest
@@ -86,12 +86,12 @@ class AssemblyEditorService(ProjectAssemblyService):
                 return True
         return False
 
-    def sync(self, project_id, payload):
+    def sync(self, project_id, workspace_id, payload):
         data = AssemblyVersion.model_validate(payload)
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             self._version(assembly, data.row_version)
-            sources = self._sources(creation)
+            sources = self._sources(creation, workspace_id)
             self._source_version(creation, sources, data.source_hash)
             before = self._video_snapshot(assembly, self._clips(assembly))
             self._sync(assembly, sources)
@@ -101,8 +101,8 @@ class AssemblyEditorService(ProjectAssemblyService):
             self._probe(assembly)
             return self._editor_read(creation, assembly)
 
-    def _editor_read(self, creation, assembly, *, for_update=True, material_ids=()):
-        state = self._read(creation, assembly, for_update=for_update)
+    def _editor_read(self, creation, assembly, *, sources=None, for_update=True, material_ids=()):
+        state = self._read(creation, assembly, sources, for_update=for_update)
         if assembly is None:
             return state
         sound = self.session.get(ProjectSound, assembly.id)
@@ -137,7 +137,7 @@ class AssemblyEditorService(ProjectAssemblyService):
                 }
         return state
 
-    def get_editor(self, project_id, *, material_ids=()):
+    def get_editor(self, project_id, workspace_id, *, material_ids=()):
         try:
             if len(material_ids) > 900:
                 raise ValueError("too many materials")
@@ -147,15 +147,21 @@ class AssemblyEditorService(ProjectAssemblyService):
                 "assembly_material_id", "素材标识须为有效的十进制 ID，单次最多 900 个", 422
             ) from exc
         with self._transaction(read_only=True):
-            creation, assembly = self._scope(project_id, required=False, for_update=False)
+            creation, assembly = self._scope(
+                project_id, workspace_id, required=False, for_update=False
+            )
             return self._editor_read(
-                creation, assembly, for_update=False, material_ids=material_ids
+                creation,
+                assembly,
+                sources=self._sources(creation, workspace_id),
+                for_update=False,
+                material_ids=material_ids,
             )
 
-    def save_editor(self, project_id, payload):
+    def save_editor(self, project_id, workspace_id, payload):
         data = AssemblyEditorEdit.model_validate(payload)
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             fingerprint = digest(data.model_dump(mode="json"))
             receipt = assembly.last_edit_receipt or {}
             if receipt.get("key") == data.request_id:
@@ -207,9 +213,9 @@ class AssemblyEditorService(ProjectAssemblyService):
             }
         ).model_dump(mode="json")
 
-    def materials(self, project_id):
+    def materials(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            creation, _ = self._scope(project_id, required=False, for_update=False)
+            creation, _ = self._scope(project_id, workspace_id, required=False, for_update=False)
             return {"items": self._project_materials(creation.id)}
 
     def _project_materials(self, project_id):
@@ -228,9 +234,9 @@ class AssemblyEditorService(ProjectAssemblyService):
             if m.format_code.startswith(("audio/", "video/", "image/"))
         ]
 
-    def import_material(self, project_id, mid):
+    def import_material(self, project_id, workspace_id, mid):
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             source = self._require(MediaFile, mid)
             actor = self.session.info.get("actor")
             if source.project_id != creation.id and not (
@@ -272,12 +278,12 @@ class AssemblyEditorService(ProjectAssemblyService):
                 content.write(chunk)
             content.seek(0)
             return self.upload_material(
-                project_id, content, values["original_name"], values["format_code"]
+                project_id, workspace_id, content, values["original_name"], values["format_code"]
             )
 
-    def upload_material(self, project_id, stream, filename, mime):
+    def upload_material(self, project_id, workspace_id, stream, filename, mime):
         with self._transaction(read_only=True):
-            self._scope(project_id)
+            self._scope(project_id, workspace_id)
         kind = (mime or "").split("/")[0]
         if kind not in {"video", "image", "audio"} or mime == "image/svg+xml":
             raise WorkflowError("assembly_material_type", "请选择视频、位图图片或音频", 422)
@@ -293,7 +299,7 @@ class AssemblyEditorService(ProjectAssemblyService):
         stored = storage.upload(stream, length=size, content_type=inspected.mime_type)
         try:
             with self._transaction():
-                creation, assembly = self._scope(project_id)
+                creation, assembly = self._scope(project_id, workspace_id)
                 media = MediaFile(
                     id=next_id(),
                     project_id=creation.id,

@@ -25,6 +25,7 @@ from short_drama.service.creation.storyboard.videos.video_admission import (
 )
 from short_drama.service.creation.storyboard.videos.video_context import DEFAULT_VIDEO_SETTINGS
 from short_drama.service.identity.authentication.actor import business_actor_locked
+from short_drama.service.media.image_tools.adoption import media_target_identity
 from short_drama.service.media.library.assets import MediaAssetService
 
 
@@ -119,13 +120,16 @@ def prepare_shot_video_locked(
         raise WorkflowError("assistant_model_unavailable", "本人视频模型已停用或不可用", 409)
     if model.row_version != values.model_version:
         raise Conflict("视频模型配置已变化，请重新核对")
-    saved = shot.video_settings or DEFAULT_VIDEO_SETTINGS
+    saved = DEFAULT_VIDEO_SETTINGS
     before = _video_state(session, shot)
     return {
         "project_id": str(project.id),
         "config_id": str(model.id),
         "source": {
             "scene": "shot_video",
+            "project_id": str(project.id),
+            "workspace_id": str(shot.workspace_id),
+            "episode_id": str(shot.episode_id),
             "shot_id": str(shot.id),
             "row_version": str(shot.row_version),
             "context_hash": context,
@@ -137,6 +141,7 @@ def prepare_shot_video_locked(
         },
     }, {
         "project_id": str(project.id),
+        **media_target_identity(shot, "shot"),
         "kind": "shot",
         "id": str(shot.id),
         "name": shot.title or f"分镜 {shot.position} 视频",
@@ -231,8 +236,6 @@ def settle_shot_video_locked(
     try:
         try:
             with session.begin_nested():
-                project = session.get(Project, int(target["project_id"]))
-                storyboard_before = str(project.storyboard_version)
                 receipt = MediaAssetService(session, None, None).apply_locked(
                     outputs[0].id,
                     {
@@ -249,10 +252,9 @@ def settle_shot_video_locked(
                 **result,
                 "adopted": True,
                 "target_version": receipt["row_version"],
-                "storyboard_transition": {
-                    "before": storyboard_before,
-                    "after": str(project.storyboard_version),
-                },
+                "assistant_shot_transition": receipt["assistant_shot_transition"],
+                "assistant_adoption_before": receipt["assistant_adoption_before"],
+                "assistant_adoption_snapshot": receipt["assistant_adoption_snapshot"],
             },
             "succeeded",
             None,
@@ -273,14 +275,14 @@ def shot_video_changes_locked(session: Session, intent: AgentMediaRequest) -> li
     if shot is None or str(shot.row_version) != intent.result["target_version"]:
         return []
     after = _video_state(session, shot)
-    if (after["video"] or {}).get("media_id") != intent.result["items"][0]["media_id"]:
+    if after != intent.result.get("assistant_adoption_snapshot"):
         return []
     return [
         {
             "kind": "shot",
             "id": target["id"],
             "media_role": "video",
-            "before": deepcopy(target["before"]),
+            "before": deepcopy(intent.result["assistant_adoption_before"]),
             "after": after,
         }
     ]

@@ -9,6 +9,8 @@ from short_drama.schemas.generations.admission.generation import ImageParameters
 class BatchScope(InputModel):
     library: Literal["project"] = "project"
     project_id: Identifier
+    workspace_id: Identifier
+    episode_id: Identifier | None = None
     asset_kind: Literal["character", "scene", "prop"] | None = None
     search: str = Field(default="", max_length=255)
 
@@ -24,6 +26,8 @@ class BatchPreflight(InputModel):
 
     @model_validator(mode="after")
     def unique_sources(self):
+        if self.scene in {"shot_image", "shot_video"} and self.scope.episode_id is None:
+            raise ValueError("Shot batches require the original Episode")
         if self.source_ids is not None and len(set(self.source_ids)) != len(self.source_ids):
             raise ValueError("Duplicate sources")
         if self.scene == "shot_video" and self.count != 1:

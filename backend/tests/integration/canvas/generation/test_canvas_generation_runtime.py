@@ -39,7 +39,9 @@ TASKS = "/api/v1/canvas-runtime/tasks"
 WORKSPACE = "/api/v1/canvas-runtime/workspace/model-config"
 
 
-def seed(identity_app, username, *, client=None, user=None, project=None, kind="text"):
+def seed(
+    identity_app, username, *, client=None, user=None, project=None, kind="text", model_options=None
+):
     if client is None:
         client, user = account(identity_app, username)
     client.headers["X-Canvas-Actor"] = user["id"]
@@ -105,6 +107,7 @@ def seed(identity_app, username, *, client=None, user=None, project=None, kind="
                 }
             ],
             "runtime_profile": {"version": 1, "api_format": "openai", "protocol": protocols[kind]},
+            **(model_options or {}),
         },
     )
     assert model.status_code == 201, model.text

@@ -6,11 +6,13 @@ import { PrivateAssetReferences } from '@host/features/creation/assets/images/Pr
 import {
   assetImageGenerationBlockReason,
   assetPrivateInputBlockReason,
+  hasAssetImageContent,
+  imageResolutionForModel,
 } from '@host/features/creation/assets/images/asset-image-generation';
 import { remapAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
 import { useAssetImageGeneration } from '@host/features/creation/assets/images/useAssetImageGeneration';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
-import { dateLabel, statusLabels, taskLabel } from '@host/features/generations/presentation/presentation';
+import { dateLabel, taskLabel } from '@host/features/generations/presentation/presentation';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
@@ -19,9 +21,11 @@ import type { PrivateDraft } from '@host/types/creation/assets/images/StandardAs
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
 import type { AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
-import { Alert, Button, Popover, Select, Skeleton, Tag } from 'antd';
-import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import type { GenerationSummary } from '@host/types/generations/api';
+import { Button, Popover, Select, Skeleton, Tabs, Tag } from 'antd';
+import { ChevronDown, History, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import './assetGenerationHistory.css';
 export const emptyAssetGeneration: CreationDraftValue = {
   model_config_id: null,
   input_text: '',
@@ -44,6 +48,7 @@ export function AssetGenerationParameters({
   countPlacement?: 'inline' | 'options';
 }) {
   const settings = value.image_settings ?? { count: 1 };
+  const selectedResolution = imageResolutionForModel(settings.resolution, capabilities);
   const set = (patch: Partial<NonNullable<CreationDraftValue['image_settings']>>) =>
     onChange({ image_settings: { ...settings, ...patch } });
   const supports = (key: string) => !capabilities?.known || capabilities.parameters.includes(key);
@@ -156,11 +161,11 @@ export function AssetGenerationParameters({
             <fieldset>
               <legend>分辨率</legend>
               <div className="standard-image-resolutions">
-                {['1K', '2K', '4K'].map((resolution) => (
+                {(capabilities?.image_input?.resolutions ?? ['1K', '2K', '4K']).map((resolution) => (
                   <button
                     key={resolution}
                     type="button"
-                    aria-pressed={settings.resolution === resolution}
+                    aria-pressed={selectedResolution === resolution}
                     title={!supports('resolution') ? '当前模型不支持分辨率设置' : undefined}
                     disabled={disabled || !supports('resolution')}
                     onClick={() => set({ resolution })}
@@ -174,7 +179,7 @@ export function AssetGenerationParameters({
                 size="small"
                 className="standard-image-default standard-image-resolution-default"
                 aria-label="使用模型默认分辨率"
-                aria-pressed={settings.resolution == null}
+                aria-pressed={selectedResolution == null}
                 disabled={disabled || !supports('resolution')}
                 onClick={() => set({ resolution: null })}
               >
@@ -225,7 +230,7 @@ export function AssetGenerationParameters({
         >
           <span>{settings.aspect || '比例'}</span>
           <span className="standard-image-output-separator" aria-hidden="true" />
-          <span>{settings.resolution || '默认'}</span>
+          <span>{selectedResolution || '默认'}</span>
           {countPlacement === 'options' && (
             <>
               <span className="standard-image-output-separator" aria-hidden="true" />
@@ -256,6 +261,7 @@ export function StandardAssetGeneration({
   draft,
   readOnly,
   disabled,
+  currentGroupTaskId,
   historyOpen,
   onCloseHistory,
   onSaveBeforeGenerate,
@@ -270,6 +276,7 @@ export function StandardAssetGeneration({
   draft: PrivateDraft;
   readOnly: boolean;
   disabled: boolean;
+  currentGroupTaskId: string | null;
   historyOpen: boolean;
   onCloseHistory: () => void;
   onSaveBeforeGenerate: () => Promise<LibraryAssetRead | null>;
@@ -280,6 +287,8 @@ export function StandardAssetGeneration({
   historyActions?: ReactNode;
 }) {
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
+  const promptId = useRef('');
+  const [inputError, setInputError] = useState('');
   const generation = useAssetImageGeneration(
     asset,
     onSaveBeforeGenerate,
@@ -298,6 +307,7 @@ export function StandardAssetGeneration({
   const [capabilityError, setCapabilityError] = useState('');
   const [capabilityLoading, setCapabilityLoading] = useState(false);
   const [capabilityRevision, setCapabilityRevision] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const configId = draft.value.model_config_id ?? undefined;
   useEffect(() => {
     const controller = new AbortController();
@@ -329,76 +339,78 @@ export function StandardAssetGeneration({
     [draft.loaded, draft.edit, readOnly],
   );
   const privateBlocked = !draft.loaded || ['error', 'conflict', 'loading'].includes(draft.status);
-  const blocked = disabled || submitting || privateBlocked;
+  const activeTasks = tasks.filter((task) => task.status === 'queued' || task.status === 'running');
+  const activeTask = activeTasks.find((task) => task.generation_id === currentGroupTaskId) ??
+    (activeTasks.length === 1 ? activeTasks[0] : undefined);
+  const currentGroupTask = tasks.find((task) => task.generation_id === currentGroupTaskId);
+  const failedTask = currentGroupTask?.status === 'failed' ? currentGroupTask : undefined;
+  const generating = submitting || activeTasks.length > 0;
+  const taskError = !generating && failedTask?.config?.id === configId ? failedTask?.error?.message : undefined;
+  const generationError = submitError || refreshError || taskError;
+  const blocked = readOnly || disabled || generating || !!actionTaskId || privateBlocked;
+  const protocolIssue = capabilities?.known === false ? '当前模型接口不可用，请在模型配置中选择正确的接口类型。' : '';
   const reason =
-    assetImageGenerationBlockReason(asset, configId) ??
+    assetImageGenerationBlockReason(configId) ??
     assetPrivateInputBlockReason(
       draft.value.input_text,
       references.sharedIds,
       draft.value.reference_media_ids,
       !!capabilities?.reference_images,
+      capabilities?.image_input?.max_references,
     );
   const blockMessage =
+    (readOnly ? '只读，无法生成' : '') ||
     capabilityError ||
+    protocolIssue ||
     (generation.uncertain ? '上次生成的受理结果待确认，请先核对原请求。' : '') ||
     (privateBlocked ? draft.message || '生成设置尚未就绪，请检查保存状态。' : '') ||
     (references.blocked ? '参考图片尚未就绪，请在参考图片区域重试读取或完成上传。' : '') ||
     (disabled ? '素材存在未解决的编辑或保存状态，请先核对。' : '') ||
     reason ||
     '';
-  const recoveryActions = capabilityError ? (
-    <Button size="small" onClick={() => setCapabilityRevision((value) => value + 1)}>
-      重试读取能力
-    </Button>
-  ) : generation.uncertain ? (
-    <Button size="small" loading={generation.reconciling} onClick={() => void generation.reconcileSubmission()}>
-      核对原生成请求
-    </Button>
-  ) : privateBlocked && draft.status === 'error' ? (
-    <Button size="small" onClick={() => void draft.retry()}>
-      重试保存设置
-    </Button>
-  ) : privateBlocked && draft.status === 'conflict' ? (
-    <Button size="small" onClick={() => void draft.reload()}>
-      核对服务端设置
-    </Button>
-  ) : undefined;
+  const retry = async (task: GenerationSummary) => {
+    if (await confirmAction('将按原输入重新生成本组，可能再次计费。确定重试？', {
+      className: 'standard-creation-dialog',
+    })) void generation.perform(task, 'retry');
+  };
   return (
     <>
-      <PrivateAssetReferences
-        assetId={asset.id}
-        projectId={scope.projectId}
-        privateIds={draft.value.reference_media_ids}
-        saved={draft.saved}
-        disabled={readOnly || blocked}
-        onChange={(ids, mapping) =>
-          draft.edit({
-            reference_media_ids: ids,
-            input_text: remapAssetPromptReferences(
-              draft.session.getSnapshot().value.input_text,
-              mapping.before,
-              mapping.after,
-            ),
-          })
-        }
-        onState={onReferenceState}
-        onImagesChange={setReferenceImages}
-        onBusyChange={onSubmissionBusyChange}
-      />
-      {!readOnly && (
-        <GenerationComposer
+      <GenerationComposer
+          header={
+            <div className="assetGenerationHeading">
+              <PrivateAssetReferences
+                presentation="composer"
+                assetId={asset.id}
+                projectId={scope.projectId}
+                workspaceId={scope.workspaceId}
+                privateIds={draft.value.reference_media_ids}
+                saved={draft.saved}
+                disabled={blocked}
+                onChange={(ids, mapping) => draft.edit({
+                  reference_media_ids: ids,
+                  input_text: remapAssetPromptReferences(draft.session.getSnapshot().value.input_text, mapping.before, mapping.after),
+                })}
+                onState={onReferenceState}
+                onImagesChange={setReferenceImages}
+                onBusyChange={onSubmissionBusyChange}
+              />
+              {!generating && failedTask?.can_retry && !readOnly && <Button type="text" size="small"
+                disabled={disabled || !!actionTaskId} onClick={() => void retry(failedTask)}>重试本组</Button>}
+            </div>
+          }
           feedbackRef={setModelFeedback}
           prompt={draft.value.input_text}
-          onPrompt={(input_text) => draft.edit({ input_text })}
-          promptInput={(id) => (
+          onPrompt={(input_text) => { setInputError(''); draft.edit({ input_text }); }}
+          promptInput={(id) => { promptId.current = id; return (
             <AssetPromptInput
               id={id}
+              ariaLabel="资产图片提示词"
               value={draft.value.input_text}
-              onChange={(input_text) => draft.edit({ input_text })}
+              onChange={(input_text) => { setInputError(''); draft.edit({ input_text }); }}
               references={referenceImages}
-              disabled={!draft.loaded}
+              disabled={blocked}
             />
-          )}
+          ); }}
           model={
             <ConfigSelect
               presentation="standard-creation"
@@ -414,34 +426,45 @@ export function StandardAssetGeneration({
           }
           parameters={
             <AssetGenerationParameters
-              countPlacement="options"
+              countPlacement="inline"
               value={draft.value}
               disabled={blocked}
               onChange={draft.edit}
               capabilities={capabilities}
             />
           }
-          sendTitle={capabilityLoading ? '正在核对模型能力…' : blockMessage || undefined}
-          blocker={
-            blockMessage && !submitting && !capabilityLoading
-              ? { message: blockMessage, actions: recoveryActions }
-              : undefined
-          }
+          sendTitle={generating ? undefined : (capabilityLoading ? '正在核对模型能力…' : blockMessage || undefined)}
           sendDisabled={
-            blocked || generation.uncertain || references.blocked || capabilityLoading || !!capabilityError || !!reason
+            blocked || generation.uncertain || references.blocked || capabilityLoading || !!(capabilityError || protocolIssue || reason)
           }
-          busy={submitting}
-          disabled={!draft.loaded}
-          onSend={() =>
-            void generation.submit({
-              configId,
-              supplement: draft.value.input_text,
-              count: draft.value.image_settings?.count ?? 1,
-              scope,
-            })
-          }
+          blocker={protocolIssue ? {
+            message: protocolIssue,
+            actions: <Button size="small" href="/settings/models/media/image">图片模型配置</Button>,
+          } : undefined}
+          busy={generating}
+          stop={activeTask && !readOnly ? {
+            onClick: () => void generation.perform(activeTask, 'cancel'),
+            disabled: !activeTask.can_cancel || !!actionTaskId,
+          } : undefined}
+          disabled={blocked}
+          label="图片提示词"
+          sendLabel="生成"
+          onSend={() => {
+            if (!draft.value.input_text.trim() && !hasAssetImageContent(asset) &&
+              !references.sharedIds.length && !draft.value.reference_media_ids.length) {
+              setInputError('请填写画面要求、主体内容或添加参考图片。');
+              document.getElementById(promptId.current)?.focus();
+              return;
+            }
+            setInputError('');
+            const settings = draft.value.image_settings;
+            if (settings?.resolution && !imageResolutionForModel(settings.resolution, capabilities)) {
+              draft.edit({ image_settings: { ...settings, resolution: null } });
+            }
+            void generation.submit(scope);
+          }}
         />
-      )}
+      {inputError && <StudioFeedback type="warning" message={inputError} title="图片生成" noticeKey={`asset-image-input:${asset.id}`} />}
       {capabilityError && (
         <StudioFeedback
           type="error"
@@ -475,12 +498,12 @@ export function StandardAssetGeneration({
           }
         />
       )}
-      {(submitError || refreshError) && (
+      {generationError && (
         <StudioFeedback
           type={generation.uncertain ? 'warning' : 'error'}
           title={`图片生成 · ${asset.name}`}
-          noticeKey={`asset-generation:${asset.id}`}
-          message={submitError || refreshError}
+          noticeKey={`asset-generation:${submitError || refreshError ? asset.id : failedTask?.generation_id}`}
+          message={generationError}
           actions={
             generation.uncertain ? (
               <Button
@@ -501,44 +524,33 @@ export function StandardAssetGeneration({
       {historyOpen && (
         <Dialog
           title={`${asset.name} · 生成记录`}
-          className="asset-generation-history-dialog standard-creation-dialog"
+          className="asset-generation-history-dialog assetGenerationHistoryDialog standard-creation-dialog"
           onClose={onCloseHistory}
         >
-          {candidateHistory}
-          {refreshError && (
-            <Alert
-              type="error"
-              message={refreshError}
-              action={
-                <Button size="small" onClick={() => void generation.load()}>
-                  重新读取生成记录
-                </Button>
-              }
-            />
-          )}
-          <div className="asset-generation-history-heading">
-            <Button loading={historyLoading} onClick={() => void generation.load()}>
-              刷新
-            </Button>
-          </div>
+          <Tabs className="assetHistoryTabs" defaultActiveKey="images" tabBarExtraContent={
+            <Button type="text" size="small" icon={<RefreshCw size={14} />} loading={historyLoading}
+              onClick={() => { setHistoryRevision((value) => value + 1); void generation.load(); }}>刷新</Button>
+          } items={[
+            { key: 'images', label: '图片历史', children: <div key={historyRevision}>{candidateHistory}</div> },
+            { key: 'tasks', label: '生成任务', children: <>
+          {refreshError && <StudioFeedback type="error" title="生成任务" noticeKey={`asset-history:${asset.id}`}
+            message={refreshError} actions={<Button onClick={() => void generation.load()}>重新读取生成记录</Button>} />}
           {historyLoading && !historyLoaded ? (
-            <div role="status">
+            <div className="assetHistoryLoading" role="status" aria-label="正在读取生成任务">
               <Skeleton active paragraph={{ rows: 4 }} />
-              <p className="creation-help">正在读取生成记录…</p>
             </div>
           ) : !tasks.length && !refreshError ? (
-            <p className="creation-help">暂无生成记录。</p>
+            <div className="assetHistoryEmpty"><History size={30} strokeWidth={1.4} aria-hidden="true" /><span>暂无生成任务</span></div>
           ) : (
             <div className="asset-generation-tasks">
               {tasks.map((task) => (
-                <article key={task.generation_id} className="asset-generation-task">
-                  <div>
-                    <Tag className={'generation-status status-' + task.status}>{taskLabel(task)}</Tag>
-                    <span>{dateLabel(task.created_at)}</span>
-                    <small>任务 {task.generation_id}</small>
+                <article key={task.generation_id} className="assetHistoryTask" title={`任务 ${task.generation_id}`}>
+                  <div className="assetHistoryTaskInfo">
+                    <strong>{task.config?.name || '图片生成'}</strong>
+                    <time>{dateLabel(task.created_at)}</time>
                   </div>
-                  {task.error && <p className="asset-generation-task-error">{task.error.message}</p>}
-                  <div className="asset-generation-task-actions">
+                    <Tag className={'generation-status status-' + task.status}>{taskLabel(task)}</Tag>
+                  <div className="assetHistoryTaskActions">
                     {task.can_cancel && !readOnly && (
                       <Button
                         type="link"
@@ -578,28 +590,20 @@ export function StandardAssetGeneration({
                         type="link"
                         loading={actionTaskId === task.generation_id}
                         disabled={!!actionTaskId}
-                        onClick={async () => {
-                          if (
-                            await confirmAction('将使用原任务的旧输入重新生成，可能再次产生费用。确定继续？', {
-                              className: 'standard-creation-dialog',
-                            })
-                          )
-                            void generation.perform(task, 'retry');
-                        }}
+                        onClick={() => void retry(task)}
                       >
                         按旧输入重新生成
                       </Button>
                     )}
-                    {(task.status === 'running' || task.status === 'queued') && (
-                      <span>{statusLabels[task.status]}</span>
-                    )}
                   </div>
+                  {task.error && <p className="assetHistoryTaskError">{task.error.message}</p>}
                 </article>
               ))}
             </div>
           )}
           {generation.hasMore && (
             <Button
+              className="assetHistoryLoadMore"
               loading={generation.loadingMore}
               disabled={historyLoading}
               onClick={() => void generation.loadMore()}
@@ -607,6 +611,8 @@ export function StandardAssetGeneration({
               加载更多生成记录
             </Button>
           )}
+          </> },
+          ]} />
           <div className="production-dialog-footer">
             {historyActions}
             <Button onClick={onCloseHistory}>关闭</Button>

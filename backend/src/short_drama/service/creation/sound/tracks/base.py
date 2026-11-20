@@ -32,10 +32,10 @@ class ProjectSoundServiceBase(BaseService):
         self.settings, self.storage = settings, storage
         self.assembly = ProjectAssemblyService(session, settings, storage)
 
-    def _scope(self, project_id, *, for_update=True):
+    def _scope(self, project_id, workspace_id, *, for_update=True):
         if not getattr(self.settings, "audio_production_enabled", False):
             raise NotFound("声音制作功能尚未启用")
-        creation, assembly = self.assembly._scope(project_id, for_update=for_update)
+        creation, assembly = self.assembly._scope(project_id, workspace_id, for_update=for_update)
         sound = self.session.get(ProjectSound, assembly.id, with_for_update=for_update)
         video = self.assembly._video_snapshot(assembly, self.assembly._clips(assembly))
         return creation, assembly, sound, video

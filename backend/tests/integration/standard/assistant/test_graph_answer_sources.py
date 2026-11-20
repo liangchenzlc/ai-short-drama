@@ -109,7 +109,11 @@ def test_reload_exposes_current_activation_without_rewriting_its_historical_rece
         identities["new"] = tool_result(body, "reload")["activation_id"]
         return {"text": "已区分历史加载回执与当前方法状态。"}
 
-    runtime_for(factory, settings, RuntimeTransport([reply] * 4)).execute(accepted.run.id, 1)
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([reply] * 4, title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
@@ -139,7 +143,8 @@ def test_reload_exposes_current_activation_without_rewriting_its_historical_rece
     }, "current state disappeared while the historical canonical receipt remained active=true"
     assert all(row["body_operation_id"] == identities["body"] for row in states)
     assert all(
-        set(row) == {"activation_id", "skill_id", "content_version", "body_operation_id", "active"}
+        set(row)
+        == {"activation_id", "skill_id", "content_version", "body_operation_id", "active", "issue"}
         for row in states
     )
 
@@ -163,7 +168,13 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
@@ -174,7 +185,8 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
     )
     question = ("question", "runtime__ask_user", {**QUESTION, "title": PROMPT})
     initial = RuntimeTransport(
-        [calls(load, question)] if same_group else [calls(load), calls(question)]
+        [calls(load, question)] if same_group else [calls(load), calls(question)],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
@@ -199,7 +211,7 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
             return {"text": "已归纳策略，摘要不复述答案或方法正文。"}
         mains.append(body)
         step = len(mains)
-        facts[step] = next(row for row in reversed(observed) if row["source"] == "tool_selection")
+        facts[step] = next(row for row in reversed(observed) if row["source"] == "assistant")
         assert source_payload(body)["current_run"] == {
             "run_id": str(accepted.run.id),
             "trigger_message_id": str(accepted.message.id),
@@ -238,13 +250,13 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
         activations["new"] = tool_result(body, "reload")["activation_id"]
         return {"text": "已依据当前合格来源完成核对。"}
 
-    resumed = RuntimeTransport([reply] * 8)
+    resumed = RuntimeTransport([reply] * 8, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, resumed)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
     assert len(mains) == 5 and summaries
-    for body in resumed.selection_requests:
+    for body in mains:
         assert source_payload(body)["current_run"] == {
             "run_id": str(accepted.run.id),
             "trigger_message_id": str(accepted.message.id),
@@ -253,7 +265,7 @@ def test_release_keeps_only_eligible_answer_sources_through_summary_and_reload(
     assert ANSWER in wire_text(mains[0])
     for step in (2, 4, 5):
         assert (ANSWER in wire_text(mains[step - 1])) is (not forgotten), f"main step {step}"
-        assert (ANSWER in facts[step]["text"]) is (not forgotten), f"selector step {step}"
+        assert (ANSWER in facts[step]["text"]) is (not forgotten), f"assistant step {step}"
         assert GOAL in facts[step]["text"]
         assert_complete_groups(mains[step - 1])
     assert BODY not in wire_text(mains[1]) and INFERENCE not in wire_text(mains[1])
@@ -309,16 +321,23 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = ChildSummary(
-            model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1)
-        )
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = ChildSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
     runtime_for(
         factory,
         settings,
-        RuntimeTransport([calls(("root-question", "runtime__ask_user", QUESTION))]),
+        RuntimeTransport(
+            [calls(("root-question", "runtime__ask_user", QUESTION))],
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
         root_question = session.scalar(
@@ -365,7 +384,7 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
         assert step == 5
         return {"text": "完成:" + name}
 
-    waiting = RuntimeTransport([reply] * 12)
+    waiting = RuntimeTransport([reply] * 12, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, waiting)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -399,7 +418,7 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
             assert not AgentTranscriptDAO(session).scope_answer_messages(
                 accepted.task.id, accepted.run.id, int(scope_id), set()
             )
-    resumed = RuntimeTransport([reply] * 20)
+    resumed = RuntimeTransport([reply] * 20, title_reply={"text": "Controlled conversation"})
     execute_next(task_workspace, accepted, resumed)
     for name in names:
         assert rounds[name] == 5
@@ -429,13 +448,11 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
         assert [row["active"] for row in current_activations(mains[name][2])] == [False]
         assert [row["active"] for row in current_activations(mains[name][-1])] == [False, True]
     for scope_id, name in scopes.items():
-        selectors = [
-            row
-            for row in observed
-            if row["scope_id"] == scope_id and row["source"] == "tool_selection"
+        admissions = [
+            row for row in observed if row["scope_id"] == scope_id and row["source"] == "assistant"
         ]
-        assert len(selectors) == 5
-        for row in selectors[2:]:
+        assert len(admissions) == 5
+        for row in admissions[2:]:
             assert "子任务:" + name in row["text"]
             assert "CHILD_ANSWER_PRIVATE_" + name in row["text"]
             assert "ROOT_ANSWER_PRIVATE" not in row["text"]
@@ -444,7 +461,9 @@ def test_real_child_answer_sources_keep_frozen_goal_and_do_not_reach_parent_or_s
                 not in row["text"]
             )
         assert scope_id in summaries
-    for body in [*waiting.selection_requests, *resumed.selection_requests]:
+    for body in [
+        row for row in [*waiting.main_requests, *resumed.main_requests] if row.get("tools")
+    ]:
         payload = source_payload(body)
         if "task_delegation_sources" in payload:
             assert not {"current_run", "trigger_message_id", "trigger_seq"}.intersection(payload)
@@ -495,7 +514,13 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
 
     def middleware(**kwargs):
         items = original(**kwargs)
-        items[1] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
+        items[
+            next(
+                index
+                for index, item in enumerate(items)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = OneSummary(model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1))
         return items
 
     monkeypatch.setattr(executor, "assistant_middleware", middleware)
@@ -527,7 +552,7 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
         assert len(mains) == 3
         return calls(("question", "runtime__ask_user", QUESTION))
 
-    initial = RuntimeTransport([reply] * 8)
+    initial = RuntimeTransport([reply] * 8, title_reply={"text": "Controlled conversation"})
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -539,10 +564,7 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
         assert sum(bool((turn.response or {}).get("graph_compaction")) for turn in turns) == 1
     assert len(summaries) == 1
-    for body in [
-        *initial.selection_requests,
-        *[row for row in initial.main_requests if row.get("tools")],
-    ]:
+    for body in [row for row in initial.main_requests if row.get("tools")]:
         assert source_payload(body)["current_run"] == expected
     before_resume = len(observed)
     receipt = answer(factory, settings, question_id, values={"ending": ANSWER})
@@ -566,11 +588,12 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
         [
             calls(("resumed-policy", "runtime__get_generation_policy", {})),
             {"text": "已按合格补充和真实答案完成只读核对。"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, resumed)
-    assert len(resumed.selection_requests) == len(resumed.main_requests) == 2
-    for body in [*resumed.selection_requests, *resumed.main_requests]:
+    assert len(resumed.main_requests) == 2
+    for body in resumed.main_requests:
         payload = source_payload(body)
         assert payload["current_run"] == (
             {"run_id": str(accepted.run.id), "trigger_source_withheld": True}
@@ -600,7 +623,9 @@ def test_current_run_sources_survive_summary_and_worker_rebuild_without_reviving
 
 
 def test_current_activation_projection_filters_eligibility_and_bounds_identity_only():
-    from short_drama.agent.context.graph import _current_skill_activations
+    from types import SimpleNamespace
+
+    from short_drama.agent.context.graph import ContextBuild, _current_skill_activations
 
     original = {
         "id": "101",
@@ -623,18 +648,33 @@ def test_current_activation_projection_filters_eligibility_and_bounds_identity_o
             {**original, "id": "105", "skill": {"id": "excluded", "content_version": "1"}},
         ],
     }
-    assert _current_skill_activations(10, 20, state, {31}) == [
+    build = ContextBuild(
+        None,
+        None,
+        None,
+        SimpleNamespace(id=10),
+        None,
+        None,
+        SimpleNamespace(id=20),
+        state,
+        {},
+        {31},
+        set(),
+    )
+    assert _current_skill_activations(build) == [
         {
             "activation_id": "101",
             "skill_id": "skill",
             "content_version": "1",
             "body_operation_id": "40",
             "active": False,
+            "issue": "PRIVATE_ISSUE",
         }
     ]
     bounded = {
         "skill_activations": [{**original, "id": str(identifier)} for identifier in range(101, 141)]
     }
-    result = _current_skill_activations(10, 20, bounded, set())
+    build.state, build.restricted = bounded, set()
+    result = _current_skill_activations(build)
     assert len(result) == 32
     assert result[0]["activation_id"] == "109" and result[-1]["activation_id"] == "140"

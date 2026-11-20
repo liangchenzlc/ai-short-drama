@@ -1,11 +1,13 @@
 """Real MySQL task methods; model responses and immutable storage are explicit substitutes."""
 
+import hashlib
 import io
 import json
 from contextlib import contextmanager
 from threading import get_ident
 from types import SimpleNamespace
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from sqlalchemy import event, select
@@ -245,6 +247,175 @@ def create_skill(workspace, *, owner=1, **changes):
         )
 
 
+def test_skill_collection_receipts_survive_partial_failure_and_exports_keep_original_files(
+    skill_workspace,
+):
+    from short_drama.domain.assistant.context.context import AgentSkill
+
+    factory, settings, _model, storage = skill_workspace
+    files = {}
+    for index in range(2):
+        root = f"methods/method-{index}"
+        files[f"{root}/SKILL.md"] = (
+            f"\ufeff---\r\nname: method-{index}\r\ndescription: 核对原文\r\n"
+            "license: MIT\r\ncustom: {preserve: true}\r\n---\r\n\r\n原始正文。  \r\n"
+        ).encode()
+        files[f"{root}/LICENSE.txt"] = b"Original license\r\n"
+    files["methods/method-0/scripts/check.py"] = b"# inert\n" + b"x" * 200000
+    files.update(
+        {f"methods/method-0/references/{index}.jsonl": b'{"x":1}\r\n' for index in range(61)}
+    )
+    archive = io.BytesIO()
+    with ZipFile(archive, "w", ZIP_DEFLATED) as package:
+        for path, data in files.items():
+            package.writestr(path, data)
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        service = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+        preview = service.preview_import(io.BytesIO(archive.getvalue()), "methods.zip")
+    keys = [uuid4().hex for _unit in preview.units]
+    first, second = preview.units
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        service = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+        saved = service.create(first.draft.model_dump(), keys[0])
+    storage.fail = True
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        with pytest.raises(WorkflowError, match="读取 Skill 资料"):
+            AgentSkillService(session, settings, storage, tool_lookup=get_spec).create(
+                second.draft.model_dump(), keys[1]
+            )
+    storage.fail = False
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        service = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+        receipt = service.request_receipt(keys[0])
+        assert receipt.id == saved.id
+        assert service.create(first.draft.model_dump(), keys[0]).id == saved.id
+        with pytest.raises(NotFound):
+            service.request_receipt(keys[1])
+        retry = service.create(second.draft.model_dump(), keys[1])
+    for unit, detail in [(first, saved), (second, retry)]:
+        with factory() as session:
+            session.info["actor"] = task_actor()
+            service = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+            restored = service.detail(detail.id)
+            assert restored.source_markdown.encode() == files[f"{unit.relative_root}/SKILL.md"]
+            exported, _filename = service.export(detail.id, detail.content_version)
+        with ZipFile(io.BytesIO(exported)) as package:
+            actual = {
+                path: hashlib.sha256(package.read(path)).hexdigest() for path in package.namelist()
+            }
+        expected = {
+            path[len(unit.relative_root) + 1 :]: hashlib.sha256(data).hexdigest()
+            for path, data in files.items()
+            if path.startswith(unit.relative_root + "/")
+        }
+        assert actual == expected
+    with factory() as session:
+        assert len(session.scalars(select(AgentSkill)).all()) == 2
+
+
+def test_skill_source_edits_keep_unknown_frontmatter_and_large_http_resource_pages(skill_workspace):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from short_drama.api.dependencies.assistant import skill_service
+    from short_drama.api.v1.skills.catalog.router import router
+    from short_drama.service.skills.packages.skill_package import package_markdown
+
+    factory, settings, _model, storage = skill_workspace
+    original = (
+        "---\nname: raw-method\ndescription: original\nlicense: MIT\n"
+        "custom: retained\n---\n\nOriginal body.\n"
+    )
+    data = "x" * 262144
+    skill = create_skill(
+        skill_workspace,
+        name="raw-method",
+        slug="raw-method",
+        description="original",
+        instructions="Original body.\n",
+        source="MIT",
+        source_markdown=original,
+        resources=[{"path": "scripts/check.py", "kind": "script", "content": data}],
+    )
+
+    def service():
+        with factory() as session:
+            session.info["actor"] = task_actor()
+            yield AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[skill_service] = service
+    with TestClient(app) as client:
+        response = client.get(
+            f"/agent/skills/{skill.id}/versions/{skill.content_version}/resources",
+            params={"path": "scripts/check.py", "offset": 200000, "limit": 6000},
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["content"] == data[200000:206000] and page["next_offset"] == 206000
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        library = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+        changed = library.patch(
+            skill.id, {"row_version": skill.row_version, "instructions": "Edited body.\n"}
+        )
+        exported, _name = library.export(changed.id, changed.content_version)
+    with ZipFile(io.BytesIO(exported)) as package:
+        main = package.read("SKILL.md").decode()
+        assert "custom: retained" in main and "license: MIT" in main
+        assert "Edited body.\n" in main and "Original body." not in main
+    assert changed.package_checksum != skill.package_checksum
+    other = create_skill(
+        skill_workspace,
+        name="raw-method",
+        slug="raw-method",
+        description="original",
+        instructions="Original body.\n",
+        source="MIT",
+        source_markdown=original.replace("retained", "different"),
+        resources=[],
+    )
+    unchanged = create_skill(
+        skill_workspace,
+        name="raw-method",
+        slug="raw-method",
+        description="original",
+        instructions="Original body.\n",
+        source="MIT",
+        source_markdown=original,
+        resources=[],
+    )
+    assert other.package_checksum != unchanged.package_checksum
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        library = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
+        renamed = library.patch(
+            unchanged.id, {"row_version": unchanged.row_version, "slug": "renamed-method"}
+        )
+        detail = library.detail(renamed.id)
+        exported, _name = library.export(detail.id, detail.content_version)
+        version = session.scalar(
+            select(AgentSkillVersion).where(
+                AgentSkillVersion.skill_key == detail.id,
+                AgentSkillVersion.content_version == int(detail.content_version),
+            )
+        )
+        metadata = dict(version.package_metadata)
+    with ZipFile(io.BytesIO(exported)) as package:
+        main = package.read("SKILL.md")
+    assert detail.slug == "renamed-method" and detail.name == unchanged.name == "raw-method"
+    assert detail.source_markdown.encode() == main
+    assert "custom: retained" in detail.source_markdown
+    assert "license: MIT" in detail.source_markdown
+    assert metadata["source_checksum_sha256"] == hashlib.sha256(main).hexdigest()
+    assert package_markdown(metadata, detail.instructions, []) == detail.source_markdown
+
+
 def test_old_script_resource_is_rejected_by_catalog_and_resource_read(skill_workspace):
     factory, settings, _model, storage = skill_workspace
     skill = create_skill(skill_workspace)
@@ -393,7 +564,8 @@ def test_frozen_skill_reload_and_resources_use_durable_graph_scope(skill_workspa
             calls(("reload", "runtime__load_skill", load)),
             second_resource,
             {"text": "按原版本方法完成讨论"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     reads_before = storage.reads
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
@@ -459,7 +631,8 @@ def test_resource_failure_retains_activation_but_another_task_cannot_guess_it(sk
                 read,
                 after_failure,
                 {"text": "成功读回原资料"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     _, other = new_skill_task(skill_workspace)
@@ -476,7 +649,8 @@ def test_resource_failure_retains_activation_but_another_task_cannot_guess_it(sk
                     )
                 ),
                 {"text": "另一任务没有该激活权限"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(other.run.id, 1)
     with factory() as session:

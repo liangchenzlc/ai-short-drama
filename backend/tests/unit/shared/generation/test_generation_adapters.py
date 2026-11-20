@@ -946,6 +946,334 @@ def test_ark_image_single_generation_still_uses_inline_bytes(gateway, provider):
     assert result.outputs == [{"base64": "aGVsbG8=", "media_type": "image", "mime": "image/png"}]
 
 
+@pytest.mark.parametrize(
+    "model",
+    [
+        "doubao-seedream-5-5-261028",
+        "doubao-seedream-5-0-pro-260628",
+        "doubao-seedream-5-0-flash-260915",
+    ],
+)
+def test_seedream_single_image_models_never_send_group_options(gateway, provider, model):
+    base, state, calls = provider
+    state["body"] = {"data": [{"b64_json": "aGVsbG8="}]}
+    result = gateway.submit(
+        snapshot(base + "/api/v3/images/generations", "image", model),
+        {
+            "input": {
+                "prompt": "studio",
+                "reference_media_ids": ["12"],
+                "reference_urls": ["https://reference.invalid/0"],
+            },
+            "parameters": {"count": 1, "resolution": "1.5K"},
+        },
+        "test-secret",
+        "ark_images.v1",
+        reference_loader=lambda *_: _test_png(),
+    )
+    assert len(result.outputs) == len(calls) == 1
+    assert calls[0][1] == "/api/v3/images/generations"
+    assert calls[0][3]["image"].startswith("data:image/png;base64,")
+    assert calls[0][3]["size"] == "1.5K"
+    assert calls[0][3]["output_format"] == "png"
+    assert (
+        not {"n", "sequential_image_generation", "sequential_image_generation_options"}
+        & calls[0][3].keys()
+    )
+
+
+def _test_png(mode="RGB"):
+    from io import BytesIO
+
+    from PIL import Image
+
+    with BytesIO() as buffer:
+        Image.new(mode, (32, 32)).save(buffer, "PNG")
+        return buffer.getvalue()
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA"])
+def test_seedream_50_transparent_edit_requires_alpha_before_submission(gateway, provider, mode):
+    from short_drama.ai import GenerationError
+
+    base, state, calls = provider
+    state["body"] = {"data": [{"b64_json": "aGVsbG8="}]}
+    snap = snapshot(base, "image", "doubao-seedream-5-0-pro-260628")
+    req = {
+        "input": {
+            "prompt": "scene",
+            "reference_media_ids": ["12"],
+            "reference_urls": ["https://reference.invalid/0"],
+        },
+        "source": {"scene": "canvas_node"},
+        "parameters": {"count": 1},
+        "canvas_request": {"input": {"mode": "image"}},
+        "canvas_parameters": {"mode": "image", "transparent_background": True},
+    }
+    if mode == "RGB":
+        with pytest.raises(GenerationError, match="reference_alpha_required"):
+            gateway.submit(
+                snap,
+                req,
+                "test-secret",
+                "ark_images.v1",
+                reference_loader=lambda *_: _test_png(mode),
+            )
+        assert not calls
+    else:
+        result = gateway.submit(
+            snap, req, "test-secret", "ark_images.v1", reference_loader=lambda *_: _test_png(mode)
+        )
+        assert result.status == "succeeded" and len(calls) == 1
+        assert calls[0][3]["background"] == "transparent"
+
+
+def test_seedance_25_flash_reference_submission_keeps_task_and_presigned_url_ephemeral(
+    gateway, provider
+):
+    from copy import deepcopy
+
+    from short_drama.ai import GenerationError
+    from short_drama.ai.gateway.canvas_credentials import CanvasCredentials
+
+    base, state, calls = provider
+    adapter = "ark_video.v1"
+    snap = {
+        **snapshot(base, "video", "doubao-seedance-2-5-flash-261115"),
+        "canvas_auth_version": 1,
+        "canvas_auth_scene": "canvas_node",
+    }
+    credentials = CanvasCredentials(apiKey="ark-fixture")
+    request = {
+        "input": {"prompt": "continue the video"},
+        "source": {"scene": "canvas_node"},
+        "canvas_parameters": {"mode": "video"},
+        "canvas_request": {
+            "operation": "extend",
+            "input": {
+                "mode": "video",
+                "prompt": "continue the video",
+                "config": {"size": "16:9", "videoSeconds": "5", "vquality": "720p"},
+                "referenceVideos": [{"storageKey": "resource:4", "durationMs": 6000}],
+                "referenceImages": [{"storageKey": "resource:5"}],
+            },
+        },
+    }
+    original = deepcopy(request)
+    reference = "https://cdn.example/input.mp4?signature=short-lived"
+    state["body"] = {"id": "seedance-task"}
+    submitted = gateway.submit(
+        snap,
+        request,
+        credentials,
+        adapter,
+        canvas_reference_loader=lambda *_: _test_png(),
+        canvas_reference_url_resolver=lambda *_: reference,
+    )
+    assert request == original
+    assert submitted.status == "submitted" and submitted.provider_task_id == "seedance-task"
+    assert reference not in repr(submitted.resolved_parameters)
+    body = calls[0][3]
+    assert body["omni_reference_task_type"] == "extend" and body["ratio"] == "adaptive"
+    assert body["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert body["content"][2] == {
+        "type": "video_url",
+        "role": "reference_video",
+        "video_url": {"url": reference},
+    }
+    state["body"] = {
+        "id": "seedance-task",
+        "status": "succeeded",
+        "content": {"video_url": "https://cdn.example/result.mp4"},
+    }
+    result = gateway.poll(snap, submitted.provider_task_id, credentials, adapter)
+    assert result.outputs == [{"media_type": "video", "url": "https://cdn.example/result.mp4"}]
+    assert [call[:2] for call in calls] == [
+        ("POST", "/api/v3/contents/generations/tasks"),
+        ("GET", "/api/v3/contents/generations/tasks/seedance-task"),
+    ]
+    request["canvas_request"]["input"]["config"]["vquality"] = "1080p"
+    with pytest.raises(GenerationError, match="unsupported_parameters"):
+        gateway.submit(snap, request, credentials, adapter)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("series25", [False, True])
+def test_standard_seedance_native_voice_uses_archived_wav(gateway, provider, series25):
+    from wave import open as wave_open
+
+    from short_drama.ai import GenerationError
+    from short_drama.ai.adapters.capabilities import validate_request
+    from short_drama.core.config import Settings
+
+    base, state, calls = provider
+    gateway.settings.render_ffmpeg_path = Settings(_env_file=None).render_ffmpeg_path
+    model = "doubao-seedance-2-5-260628" if series25 else "doubao-seedance-2-0-mini-260615"
+    snap = snapshot(base, "video", model)
+    inputs = {
+        "prompt": "角色说话",
+        "audio_reference_media_ids": ["7"],
+        "audio_reference_urls": ["https://reference.invalid/audio/0"],
+    }
+    request = {
+        "input": inputs,
+        "source": {"scene": "shot_video"},
+        "parameters": {"duration_ms": 5000, "generate_audio": True},
+    }
+    adapter = "ark_video.v1"
+    if not series25:
+        with pytest.raises(GenerationError, match="unsupported_parameters"):
+            validate_request(snap, request, adapter)
+        inputs.update(reference_media_ids=["8"], reference_urls=["https://reference.invalid/0"])
+    validate_request(snap, request, adapter)
+    audio = BytesIO()
+    with wave_open(audio, "wb") as stream:
+        stream.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        stream.writeframes(b"\0\0" * 8000 * 4)
+    state["body"] = {"id": "native-voice-task"}
+    result = gateway.submit(
+        snap,
+        request,
+        "test-secret",
+        adapter,
+        audio_reference_loader=lambda *_: audio.getvalue(),
+        reference_loader=None if series25 else lambda *_: _test_png(),
+    )
+    assert result.provider_task_id == "native-voice-task" and len(calls) == 1
+    sent = calls[0][3]
+    assert sent["generate_audio"] is True
+    assert sent["content"][-1]["role"] == "reference_audio"
+    assert sent["content"][-1]["audio_url"]["url"].startswith("data:audio/wav;base64,")
+    assert "reference.invalid" not in json.dumps(sent)
+    assert sent.get("omni_reference_task_type") == ("reference" if series25 else None)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_ark_text_chat_returns_reasoning_and_answer(gateway, provider, stream):
+    base, state, calls = provider
+    model = "doubao-seed-2-1-pro-260915"
+    snap = snapshot(
+        base + "/api/v3/chat/completions", "text", model, protocol="volcengine-ark-chat"
+    )
+    request = {
+        "input": {
+            "messages": [
+                {"role": "developer", "content": "brief"},
+                {"role": "user", "content": "hello"},
+            ]
+        },
+        "source": {"scene": "canvas_node"},
+        "canvas_request": {
+            "type": "canvas_text",
+            "operation": "text",
+            "input": {"textOptions": {"stream": stream, "thinking": True}},
+        },
+    }
+    state["body"] = {
+        "choices": [
+            {
+                "message": {"content": "answer", "reasoning_content": "reasoning"},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"total_tokens": 7},
+    }
+    if stream:
+        state["headers"] = {"Content-Type": "text/event-stream"}
+        events = [
+            {"choices": [{"delta": {"reasoning_content": "reasoning"}}]},
+            {"choices": [{"delta": {"content": "answer"}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": {"total_tokens": 7}},
+        ]
+        state["raw"] = (
+            "".join("data: " + json.dumps(event) + "\n\n" for event in events) + "data: [DONE]\n\n"
+        ).encode()
+    result = gateway.submit(snap, request, "test-secret", "openai_chat.v1")
+    assert (
+        result.text == "answer"
+        and result.reasoning == "reasoning"
+        and result.usage["total_tokens"] == 7
+    )
+    assert calls[0][1] == "/api/v3/chat/completions"
+    assert calls[0][3]["thinking"] == {"type": "enabled"}
+    assert calls[0][3]["messages"][0]["role"] == "system"
+
+
+@pytest.mark.parametrize(
+    "status, preview", [(2, True), (4, True), (3, False), (1, False), (4, False)]
+)
+def test_doubao_voice_design_uses_one_post_and_only_accepts_a_finished_preview(
+    gateway, provider, status, preview
+):
+    from uuid import UUID
+
+    from short_drama.ai import GenerationError
+    from short_drama.ai.adapters.audio.voice_design import (
+        VOLC_VOICE_DESIGN_INTERFACE,
+        VOLC_VOICE_DESIGN_MODEL,
+    )
+    from short_drama.ai.gateway.canvas_credentials import CanvasCredentials
+
+    base, state, calls = provider
+    scene = "character_voice_design"
+    snap = {
+        **snapshot(
+            base + "/api/v3/tts/voice_design",
+            "audio",
+            VOLC_VOICE_DESIGN_MODEL,
+            protocol=VOLC_VOICE_DESIGN_INTERFACE,
+        ),
+        "model_auth_version": 1,
+        "model_auth_scope": "generation",
+        "model_auth_scene": scene,
+        "model_auth_kind": "audio",
+    }
+    credentials = CanvasCredentials(
+        apiKey="speech-fixture", headers=[{"name": "X-Api-Request-Id", "value": "stale"}]
+    )
+    audio_url = "https://media.example/preview.mp3?signature=short-lived"
+    state["body"] = {
+        "status": status,
+        "speaker_id": "S_Fixture",
+        **({"demo_audio": audio_url} if preview else {}),
+    }
+    req = {
+        "source": {"scene": scene},
+        "input": {
+            "speaker_id": "S_Fixture",
+            "voice_prompt": "沉稳自然",
+            "preview_text": "清晨的风吹过窗前，今天又是新的开始。",
+        },
+    }
+    with pytest.raises(GenerationError, match="unsupported_voice_design"):
+        gateway.submit(
+            snap, {"input": {"text": "普通配音"}, "parameters": {"voice": "S_Fixture"}}, credentials
+        )
+    assert not calls
+    if status != 3 and not preview:
+        with pytest.raises(GenerationError, match="voice_design_preview_pending") as error:
+            gateway.submit(snap, req, credentials)
+        assert error.value.accepted_unknown and not error.value.retryable
+    else:
+        result = gateway.submit(snap, req, credentials)
+        if preview:
+            assert result.status == "succeeded"
+            assert result.voice["voice_id"] == "S_Fixture"
+            assert result.outputs == [{"url": audio_url, "media_type": "audio"}]
+            assert result.resolved_parameters == {"speaker_id": "S_Fixture"}
+        else:
+            assert result.status == "failed" and result.error == {"code": "voice_design_failed"}
+    assert len(calls) == 1 and calls[0][:2] == ("POST", "/api/v3/tts/voice_design")
+    headers, body = calls[0][2:]
+    assert headers["X-Api-Key"] == "speech-fixture" and "Authorization" not in headers
+    assert UUID(headers["X-Api-Request-Id"]).version == 4
+    assert body == {
+        "speaker_id": "S_Fixture",
+        "text": req["input"]["preview_text"],
+        "prompt": {"text_prompt": "沉稳自然"},
+    }
+
+
 def test_ark_image_reference_and_parallel_images(gateway, provider):
     base, state, calls = provider
     references = [
@@ -1175,7 +1503,8 @@ def test_admission_validates_media_ids_without_resolving_or_mutating():
         "parameters": {"count": 2},
     }
     result = validate_request(
-        snapshot("https://ark.cn-beijing.volces.com/api/v3", "image", "seedream"), request
+        snapshot("https://ark.cn-beijing.volces.com/api/v3", "image", "doubao-seedream-4-5-251128"),
+        request,
     )
     assert result["adapter"] == "ark_images.v1"
     assert result["resolved_parameters"]["sequential_image_generation_options"] == {"max_images": 2}
@@ -1543,3 +1872,222 @@ def test_interrupted_upload_is_unknown_and_never_resent(monkeypatch, cause, code
     assert not caught.value.retryable and len(calls) == 1
     assert "private" not in str(caught.value)
     assert "未自动重发" in safe_error({"code": code})["message"]
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_aipai_async_images_use_matching_task_endpoints(gateway, provider, edit):
+    base, state, calls = provider
+    snap = {
+        **snapshot(base, "image", "gpt-image-2", protocol="aipai-image-async"),
+        "submission_key": "repeatable-key",
+    }
+    png = reference_image()
+    inputs = {"prompt": "A quiet room"}
+    if edit:
+        inputs.update(reference_media_ids=["11"], reference_urls=["https://reference.invalid/0"])
+    state["body"] = {
+        "task_id": "img_123",
+        "status": "queued",
+        "query_endpoint": "https://untrusted.invalid/query",
+    }
+    accepted = gateway.submit(
+        snap,
+        {"input": inputs, "parameters": {"count": 1, "aspect": "16:9", "resolution": "2K"}},
+        "test-secret",
+        reference_loader=(lambda *_: png) if edit else None,
+    )
+    path = "/v1/images/edits/tasks" if edit else "/v1/images/generations/tasks"
+    assert accepted.status == "submitted" and accepted.provider_task_id == "img_123"
+    assert calls[0][:2] == ("POST", path)
+    assert calls[0][2]["Idempotency-Key"] == "repeatable-key"
+    if edit:
+        fields = calls[0][3]
+        assert [(key, data) for key, name, _, data in fields if name] == [("image[]", png)]
+        sent = {key: data.decode() for key, name, _, data in fields if not name}
+    else:
+        sent = calls[0][3]
+    assert sent["size"] == "1536x864" and sent["quality"] == "2K"
+
+    poll = {**snap, "image_task_is_edit": edit}
+    state["body"] = {"task_id": "img_123", "status": "terminated"}
+    assert gateway.poll(poll, "img_123", "test-secret", accepted.adapter).status == "submitted"
+    state["body"] = {
+        "task_id": "img_123",
+        "status": "completed",
+        "response": {"data": [{"url": "https://cdn.example/image.png"}]},
+    }
+    result = gateway.poll(poll, "img_123", "test-secret", accepted.adapter)
+    assert result.status == "succeeded" and result.outputs[0]["url"].endswith("/image.png")
+    assert [call[:2] for call in calls] == [
+        ("POST", path),
+        ("GET", path + "/img_123"),
+        ("GET", path + "/img_123"),
+    ]
+    assert all(call[2]["Authorization"] == "Bearer test-secret" for call in calls)
+
+
+def test_nano_banana_uses_ratio_resolution_and_inline_saved_references(gateway, provider):
+    import base64
+
+    base, state, calls = provider
+    snap = snapshot(base, "image", "Nano Banana 2", protocol="nano-banana-image")
+    settings = {"aspect": "16:9", "resolution": "4K"}
+    state["body"] = {"data": [{"url": "https://cdn.example/image.png"}]}
+    text = gateway.submit(
+        snap, {"input": {"prompt": "Room"}, "parameters": settings}, "test-secret"
+    )
+    assert text.outputs[0]["url"].endswith("/image.png")
+    assert calls[0][:2] == ("POST", "/v1/images/generations")
+    assert calls[0][3] == {
+        "model": "Nano Banana 2",
+        "prompt": "Room",
+        "n": 1,
+        "response_format": "url",
+        "aspect_ratio": "16:9",
+        "output_resolution": "4K",
+    }
+    pics = [reference_image(), reference_image("JPEG", "blue")]
+    encoded = base64.b64encode(pics[0]).decode()
+    state["body"] = {"data": [{"b64_json": encoded}]}
+    edited = gateway.submit(
+        snap,
+        {
+            "input": {
+                "prompt": "Edit",
+                "reference_media_ids": ["11", "12"],
+                "reference_urls": ["https://reference.invalid/0", "https://reference.invalid/1"],
+            },
+            "parameters": {**settings, "count": 2},
+        },
+        "test-secret",
+        reference_loader=lambda index, *_: pics[index],
+    )
+    assert len(edited.outputs) == 2 and edited.outputs[0]["base64"] == encoded
+    assert [call[:2] for call in calls[1:]] == [("POST", "/v1/images/edits")] * 2
+    for _, _, headers, body in calls[1:]:
+        assert headers["Content-Type"] == "application/json"
+        assert body["n"] == 1
+        assert body["image"] == [
+            f"data:image/{kind};base64,{base64.b64encode(pic).decode()}"
+            for kind, pic in zip(("png", "jpeg"), pics, strict=True)
+        ]
+    assert "image" not in edited.resolved_parameters
+
+
+@pytest.mark.parametrize(
+    "speed,suffix,expected",
+    [("relax", "", "--relax"), ("fast", "", "--fast"), ("relax", " --fast", "--fast")],
+)
+def test_midjourney_uses_configured_speed_unless_prompt_specifies_it(speed, suffix, expected):
+    from short_drama.ai.adapters.image.midjourney import MidjourneyImagesAdapter
+
+    snap = snapshot(
+        "https://provider.example", "image", "Midjourney-v8.2", protocol="midjourney-image"
+    )
+    snap["runtime_profile"]["default_options"] = {"speed": speed}
+    _, _, body = MidjourneyImagesAdapter().build_submission(
+        snap, {"input": {"prompt": f"Scene\nAsset context{suffix}"}}
+    )
+    flags = [flag for flag in body["prompt"].split() if flag in {"--fast", "--relax"}]
+    assert flags == [expected]
+    if not suffix:
+        assert body["prompt"].endswith(expected)
+
+
+def test_midjourney_http_rejection_retains_safe_status_without_resubmitting(gateway, provider):
+    from short_drama.ai import GenerationError
+    from short_drama.service.generations.admission.task_policy import safe_error
+
+    base, state, calls = provider
+    state.update(status=400, raw=b"private-provider-error")
+    with pytest.raises(GenerationError) as caught:
+        gateway.submit(
+            snapshot(base, "image", "Midjourney-v8.2", protocol="midjourney-image"),
+            {"input": {"prompt": "Scene --relax"}},
+            "test-secret",
+        )
+    error = caught.value
+    assert error.code == "provider_rejected" and error.http_status == 400
+    assert not error.accepted_unknown and not error.retryable
+    assert [call[:2] for call in calls] == [("POST", "/mj/submit/imagine")]
+    public = safe_error({"code": error.code, "http_status": error.http_status})
+    assert "HTTP 400" in public["message"] and "令牌分组" in public["message"]
+    assert "private-provider-error" not in str(error)
+    assert "private-provider-error" not in str(public)
+
+
+def test_midjourney_uses_proxy_paths_and_waits_for_sorted_split_images(gateway, provider):
+    import base64
+
+    base, state, calls = provider
+    pic = reference_image()
+    snap = snapshot(base + "/v1", "image", "Midjourney-v8.2", protocol="midjourney-image")
+    state["body"] = {"code": 21, "result": "mj_123"}
+    accepted = gateway.submit(
+        snap,
+        {
+            "input": {
+                "prompt": "A drawing --aspect 3:2 --relax",
+                "reference_media_ids": ["11"],
+                "reference_urls": ["https://reference.invalid/0"],
+            },
+            "parameters": {"count": 4, "aspect": "16:9", "resolution": "2K"},
+        },
+        "test-secret",
+        reference_loader=lambda *_: pic,
+    )
+    assert accepted.status == "submitted" and accepted.provider_task_id == "mj_123"
+    assert accepted.resolved_parameters == {}
+    assert calls[0][:2] == ("POST", "/mj/submit/imagine")
+    assert calls[0][3] == {
+        "model": "Midjourney-v8.2",
+        "prompt": "A drawing --aspect 3:2 --relax --v 8.2 --hd",
+        "base64Array": ["data:image/png;base64," + base64.b64encode(pic).decode()],
+    }
+    state["body"] = {
+        "status": "SUCCESS",
+        "splitStatus": "polling",
+        "imageUrl": "https://cdn.example/grid.png",
+    }
+    waiting = gateway.poll(snap, "mj_123", "test-secret", accepted.adapter)
+    assert waiting.status == "submitted" and not waiting.outputs
+    state["body"].update(
+        splitStatus="succeeded",
+        images=[
+            {"index": index, "url": f"https://cdn.example/{index}.png"} for index in (4, 2, 1, 3)
+        ],
+    )
+    result = gateway.poll(snap, "mj_123", "test-secret", accepted.adapter)
+    assert result.status == "succeeded"
+    assert [item["url"] for item in result.outputs] == [
+        f"https://cdn.example/{i}.png" for i in range(1, 5)
+    ]
+    assert [call[:2] for call in calls[1:]] == [("GET", "/mj/task/mj_123/fetch")] * 2
+
+
+@pytest.mark.parametrize(
+    "status,code", [("failed", "midjourney_split_failed"), ("expired", "midjourney_output_expired")]
+)
+def test_midjourney_distinguishes_split_failure_and_expiry(status, code):
+    from short_drama.ai.adapters.results import parse_result
+
+    result = parse_result(
+        {"id": "mj_123", "status": "SUCCESS", "splitStatus": status, "splitError": "private"},
+        "midjourney_images.v1",
+        submitted=False,
+        task_id="mj_123",
+    )
+    assert result.status == "failed" and result.error == {"code": code}
+
+
+def test_midjourney_is_not_submitted_for_single_image_processing(gateway, provider):
+    from short_drama.ai import GenerationError
+
+    base, _, calls = provider
+    with pytest.raises(GenerationError, match="unsupported_parameters"):
+        gateway.submit(
+            snapshot(base, "image", "Midjourney-v8.2", protocol="midjourney-image"),
+            {"source": {"scene": "image_operation"}, "input": {"prompt": "Edit"}},
+            "test-secret",
+        )
+    assert not calls

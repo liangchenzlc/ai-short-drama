@@ -79,6 +79,7 @@ class MessageTextPart(ReadModel):
 
 
 class MessageRead(ReadModel):
+    send_receipt: str | None = None
     id: Identifier
     task_id: Identifier | None = None
     run_id: Identifier | None = None
@@ -91,6 +92,7 @@ class MessageRead(ReadModel):
     kind: Literal["reply", "narration", "notice", "tool_answer"] = "reply"
     content: str
     interrupted: bool = False
+    interruption_reason: Literal["stopped", "failed", "server_interrupted"] | None = None
     references: list[dict]
     artifacts: list[dict]
     created_at: datetime

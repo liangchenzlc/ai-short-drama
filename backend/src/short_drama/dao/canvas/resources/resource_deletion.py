@@ -87,7 +87,7 @@ class CanvasResourceDeletionDAO:
                 continue
             queries.append(self._reference(table, predicate))
         if resource.__tablename__ == "media_files" and not history:
-            for name in ("assets", "shot_scripts"):
+            for name in ("user_creation_drafts",):
                 table = Base.metadata.tables[name].alias()
                 queries.append(
                     self._reference(

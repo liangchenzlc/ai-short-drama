@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 def owning_project(session):
     if "asset_test_project_id" not in session.info:
         session.info["asset_test_project_id"] = int(
-            ProjectService(session).create({"name": "Asset versions"}).id
+            ProjectService(session).create_project({"name": "Asset versions"}).id
         )
     return session.info["asset_test_project_id"]
 
@@ -47,7 +47,7 @@ def image(session):
 
 def character(session, name="Hero"):
     return AssetService(session).create(
-        {"kind": "character", "name": name, "prompt": "portrait"},
+        {"kind": "character", "name": name},
         project_id=owning_project(session),
     )
 
@@ -93,20 +93,18 @@ def test_concurrent_character_patch_has_one_winner_and_one_new_version(db_sessio
     item = character(db_session)
     barrier = Barrier(2)
 
-    def patch(description):
+    def patch(name):
         with AppSession(mysql_engine, expire_on_commit=False, autoflush=False) as session:
             session.info["actor"] = fixture_actor()
             barrier.wait(timeout=10)
             try:
-                AssetService(session).update(
-                    item.id, {"row_version": "1", "description": description}
-                )
+                AssetService(session).update(item.id, {"row_version": "1", "name": name})
                 return "succeeded"
             except WorkflowError as error:
                 return error.code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(patch, description) for description in ("first", "second")]
+        futures = [pool.submit(patch, name) for name in ("first", "second")]
         outcomes = [future.result(timeout=30) for future in futures]
     assert sorted(outcomes) == ["asset_version_conflict", "succeeded"]
     with db_session.begin():
@@ -120,7 +118,7 @@ def test_concurrent_character_patch_has_one_winner_and_one_new_version(db_sessio
         assert [row.version for row in history] == [1, 2]
         asset = db_session.get(Asset, int(item.id))
         assert asset.current_version_id == history[-1].id
-        assert asset.description == history[-1].snapshot_json["asset"]["description"]
+        assert asset.name == history[-1].snapshot_json["asset"]["name"]
 
 
 def test_system_bulk_and_media_slot_orm_writes_cannot_mutate_history(db_session, mysql_engine):

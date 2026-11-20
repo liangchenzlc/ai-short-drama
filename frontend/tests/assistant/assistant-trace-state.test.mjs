@@ -34,11 +34,12 @@ test('operation history only requests missing pages while snapshots refresh cach
 });
 
 test('tail operations keep live terminal and undo updates beyond the snapshot prefix', () => {
+  const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: '250' }, resources: [{ kind: 'asset', id: '11', action: 'updated' }], collections: [] };
   let state = { ...projection.emptyTaskProjection('3'), operations: { '250': { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'workbench__apply_standard_patch', state_version: '1', outcome: 'running', undo_receipts: [], result_refs: [] } } };
   const snapshot = { conversation_id: '3', snapshot_cursor: 10, tasks: [{ id: '501', row_version: '2', active_operation: null }], operations: [{ id: '200', task_id: '501', state_version: '1', outcome: 'succeeded' }], has_more_operations: true, trace_blocks: [] };
   state = projection.mergeTaskSnapshot(state, snapshot);
   assert.equal(projection.operationPageStart(snapshot, '501', { afterId: '250', complete: true }), null);
-  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'step.finished', created_at: '', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '2', phase: 'terminal', outcome: 'succeeded', result_refs: [{ kind: 'asset', id: '11' }] } });
+  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'step.finished', created_at: '', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '2', phase: 'terminal', outcome: 'succeeded', workbench_change: change } });
   assert.equal(state.operations['250'].outcome, 'succeeded');
   const receipt = { id: '900', operation_id: '250', selected_keys: ['asset:11'], result_refs: [{ kind: 'asset', id: '11', status: 'deleted' }] };
   const undo = { seq: 10, run_id: '101', event_type: 'operation.undo.completed', payload: { operation_id: '250', receipt } };
@@ -49,7 +50,7 @@ test('tail operations keep live terminal and undo updates beyond the snapshot pr
   state = projection.applyTaskEvent(state, { seq: 12, run_id: '101', event_type: 'step.started', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '3' } });
   assert.equal(state.operations['250'].state_version, '2');
   assert.equal(state.operations['250'].outcome, 'succeeded');
-  assert.deepEqual(state.operations['250'].result_refs, [{ kind: 'asset', id: '11' }]);
+  assert.deepEqual(state.operations['250'].workbench_change, change);
   assert.deepEqual(state.operations['250'].undo_receipts, [receipt]);
 });
 
@@ -231,14 +232,14 @@ test('hidden activities stay out of the process while their business results rem
     { id: '2', role: 'assistant', seq: 2, run_id: '101', event_seq: 9, content: '历史答复' },
   ];
   const ordinary = { id: '201', run_id: '101', event_seq: 3, result_seq: 8, trace_visibility: 'hidden', label: '内部记忆', target: null, outcome: 'succeeded', result_refs: [{ kind: 'asset', id: '11' }] };
-  const visible = { ...ordinary, id: '202', event_seq: 5, trace_visibility: 'visible', label: '读取作品', result_seq: 7, result_refs: [] };
+  const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: '202' }, resources: [{ kind: 'asset', id: '11', action: 'updated' }], collections: [] };
+  const visible = { ...ordinary, id: '202', event_seq: 5, trace_visibility: 'visible', label: '保存作品', workbench_change: change };
   const entries = timeline.buildTimeline(messages, [ordinary, visible], []);
   assert.equal(entries[0].message.content, '历史要求');
   const turn = entries.find(item => item.kind === 'assistant_turn');
   assert.deepEqual(turn.parts.filter(item => item.kind === 'activity').map(item => item.operation?.id), ['202']);
-  assert.deepEqual(turn.results.map(item => item.id), ['201']);
   assert.equal(turn.parts.find(item => item.operation)?.seq, 5);
-  assert.equal(turn.results[0].result_seq, 8);
+  assert.deepEqual(turn.parts.find(item => item.operation)?.operation.workbench_change, change);
 });
 
 test('assistant turn parts preserve streamed text, tool start and final message event order', () => {
@@ -254,4 +255,19 @@ test('assistant turn parts preserve streamed text, tool start and final message 
   assert.deepEqual(turn.parts.map(item => item.seq), [2, 4, 6]);
   const completed = timeline.buildTimeline([finalMessage], [], [activity], [{ id: '101', status: 'succeeded' }]);
   assert.deepEqual(completed[0].parts.map(item => item.seq), [4, 6]);
+});
+
+
+test('one persisted reply retires every continuation fragment by turn identity', () => {
+  const parts = [{ turn: 'a', seq: 2, text: '先写一段' }, { turn: 'b', seq: 5, text: '再写一段' }];
+  const reply = { id: '2', role: 'assistant', run_id: '101', event_seq: 8, content: '先写一段再写一段',
+    text_parts: parts.map(part => ({ turn_id: part.turn, event_seq: part.seq, content: part.text })) };
+  const entries = timeline.buildTimeline([reply], [], [], [], parts, '101');
+  assert.deepEqual(entries[0].parts.map(part => part.text), [reply.content]);
+  assert.equal(entries[0].parts[0].seq, 2);
+});
+
+test('reply text hides only explicitly labelled internal identifiers', () => {
+  const text = timeline.assistantReplyText('第 3 集第 12 镜，run_id=9007199254740993；项目编号：20261120。');
+  assert.equal(text, '第 3 集第 12 镜，（内部编号已省略）；项目编号：20261120。');
 });

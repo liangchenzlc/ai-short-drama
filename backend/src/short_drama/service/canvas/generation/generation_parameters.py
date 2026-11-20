@@ -5,6 +5,7 @@ import re
 
 from pydantic import ValidationError
 
+from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS
 from short_drama.core.exceptions import WorkflowError
 from short_drama.schemas.canvas.generation.generation_parameters import (
     CanvasAudioParameters,
@@ -66,14 +67,7 @@ def frozen_canvas_parameters(
     """准入 transform 在设置 canvas_node 来源后保存此闭合 envelope。"""
     config = request.input.config
     if request.input.mode == "image":
-        if adapter not in {
-            None,
-            "openai_images.v1",
-            "ark_images.v1",
-            "dashscope_images.v1",
-            "gemini_images.v1",
-            "grok_images.v1",
-        }:
+        if adapter is not None and adapter not in IMAGE_ADAPTERS:
             unsupported("image options")
         values = {"mode": "image"}
         for field, default in (("size", "1:1"), ("quality", "auto")):
@@ -84,7 +78,7 @@ def frozen_canvas_parameters(
             if not values[field]:
                 values[field] = default
         transparent = boolean(config.get("transparentBackground"), "transparentBackground") is True
-        if transparent and adapter != "openai_images.v1":
+        if transparent and adapter not in {"openai_images.v1", "ark_images.v1"}:
             unsupported("transparentBackground")
         values["transparent_background"] = transparent
         values["mask_media_id"] = mask_media_id(request, adapter)
@@ -119,11 +113,12 @@ def frozen_canvas_parameters(
             }
             unsupported(option.get(error.errors()[0]["loc"][0], "audio options"))
     if request.input.mode == "video":
+        from short_drama.ai.adapters.video.config import ARK_VIDEO
         from short_drama.service.canvas.generation.video.video_admission import VIDEO_ADAPTERS
 
         if (
             boolean(config.get("videoArkPrivateAssetUpload"), "videoArkPrivateAssetUpload") is True
-            and adapter not in VIDEO_ADAPTERS
+            and (adapter not in VIDEO_ADAPTERS or adapter == ARK_VIDEO)
         ):
             unsupported("videoArkPrivateAssetUpload")
         generate_audio = boolean(config.get("videoGenerateAudio"), "videoGenerateAudio")
@@ -131,10 +126,10 @@ def frozen_canvas_parameters(
 
         if (
             generate_audio is not None
-            and adapter not in {"ark_video.v1", "modelhub_video.v1"} | VIDEO_ADAPTERS
+            and adapter not in {"modelhub_video.v1"} | VIDEO_ADAPTERS
         ):
             unsupported("videoGenerateAudio")
-        if watermark is not None and adapter != "ark_video.v1" and adapter not in VIDEO_ADAPTERS:
+        if watermark is not None and adapter not in VIDEO_ADAPTERS:
             unsupported("videoWatermark")
         return CanvasVideoParameters(
             mode="video", generate_audio=generate_audio, watermark=watermark

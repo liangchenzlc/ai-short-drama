@@ -137,9 +137,7 @@ def main():
                     memory_store.recover()
                 if agent_schema_available and time.monotonic() >= next_agent_poll:
                     from short_drama.agent.coordinator.media_runtime import collect_media_results
-                    from short_drama.agent.native.tasks import collect_native_results
 
-                    collect_native_results(factory, settings)
                     collect_media_results(factory, settings)
                     next_agent_poll = time.monotonic() + settings.agent_poll_seconds
                 if time.monotonic() >= next_cleanup:

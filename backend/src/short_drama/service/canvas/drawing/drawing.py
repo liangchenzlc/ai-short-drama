@@ -17,7 +17,7 @@ from short_drama.service.canvas.drawing.drawing_document import (
     drawing_resource_ids,
     stored_drawing_document,
 )
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 
 
 class CanvasDrawingService(CanvasAuditService):

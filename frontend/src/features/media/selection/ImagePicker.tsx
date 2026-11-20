@@ -67,7 +67,7 @@ export function ImagePicker({
     setError('');
     try {
       let mediaId = item.media_id;
-      if (auth.enabled && projectId && item.project_id !== projectId) {
+      if (purpose !== 'artwork' && auth.enabled && projectId && item.project_id !== projectId) {
         const payload = { source_type: 'media', source_id: item.media_id };
         const slot = `media-import:${projectId}:${item.media_id}`;
         const key = await requestAttempt(slot, payload, attemptStorage());
@@ -120,7 +120,7 @@ export function ImagePicker({
     >
       <div className="media-picker-body">
         <p>{purposeText}</p>
-        {auth.enabled && projectId && <p>其他范围的图片会先复制成独立项目文件；本项目内的图片可直接引用。</p>}
+        {purpose !== 'artwork' && auth.enabled && projectId && <p>其他范围的图片会先复制成独立项目文件；本项目内的图片可直接引用。</p>}
         <Input.Search
           aria-label="搜索图片名称"
           placeholder="搜索图片名称"

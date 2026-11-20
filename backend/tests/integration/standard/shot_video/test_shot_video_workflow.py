@@ -4,13 +4,11 @@ import asyncio
 import base64
 from copy import deepcopy
 from io import BytesIO
-from pathlib import Path
 from time import monotonic
 
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import inspect
 
 from short_drama.ai import GenerationResult
 from short_drama.api.dependencies.session import get_session
@@ -23,6 +21,7 @@ from short_drama.service.generations.execution.execution import GenerationExecut
 from tests.integration.standard.assets.test_asset_image_generation import drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.support.integration.identity import actor as fixture_actor
+from tests.support.workbench_fixtures import new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -73,16 +72,15 @@ def test_text_video_worker_applies_after_an_unselected_image_is_added(flow):
         }
     )
     storyboard = ProjectStoryboardService(flow.session)
-    shot = storyboard.create(
+    shot = new_shot(
+        flow.session, flow.project, flow.episode, script="镜头缓慢推进。", duration_ms=5000
+    ).model_dump(mode="json")
+    draft = UserCreationDraftService(flow.session).save_for_scope(
         flow.project.id,
-        {"storyboard_version": "1", "script": "镜头缓慢推进。", "duration_ms": 5000},
-        "text-video-fixture",
-    )["shot"]
-    draft = UserCreationDraftService(flow.session).create_for_scope(
-        flow.project.id,
+        flow.project.active_workspace_id,
+        "storyboard_video",
+        shot["id"],
         {
-            "object_id": shot["id"],
-            "purpose": "storyboard_video",
             "model_config_id": str(model.id),
             "video_references": [],
         },
@@ -93,11 +91,12 @@ def test_text_video_worker_applies_after_an_unselected_image_is_added(flow):
             "config_id": str(model.id),
             "source": {
                 "scene": "shot_video",
+                **{key: shot[key] for key in ("project_id", "workspace_id", "episode_id")},
                 "shot_id": shot["id"],
                 "row_version": shot["row_version"],
                 "context_hash": shot["video_context_hash"],
-                "draft_id": draft["id"],
-                "draft_version": draft["draft_version"],
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
             },
         },
         "text-video-before-image",
@@ -127,7 +126,12 @@ def test_text_video_worker_applies_after_an_unselected_image_is_added(flow):
     )
     assert drain(flow, task["generation_id"]) == "succeeded"
     flow.session.expire_all()
-    assert storyboard.get(flow.project.id, shot["id"])["shot"]["video"] is not None
+    assert (
+        storyboard.get(
+            flow.project.id, flow.project.active_workspace_id, flow.episode.id, shot["id"]
+        ).video
+        is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -144,16 +148,13 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             "base_url": "https://api.modelhub.cc",
         }
     )
-    service = ProjectStoryboardService(flow.session)
-    shot = service.create(
-        flow.project.id,
-        {
-            "storyboard_version": "1",
-            "script": "人物右手拿起桌上的伞，机位保持固定。",
-            "duration_ms": 5000,
-        },
-        "video-fixture",
-    )["shot"]
+    shot = new_shot(
+        flow.session,
+        flow.project,
+        flow.episode,
+        script="人物右手拿起桌上的伞，机位保持固定。",
+        duration_ms=5000,
+    ).model_dump(mode="json")
     stream = BytesIO()
     Image.new("RGB", (16, 9), "blue").save(stream, "PNG")
     frame = stream.getvalue()
@@ -198,15 +199,17 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
                 yield database
 
         app.dependency_overrides[get_session] = session
-        root = f"/api/v1/projects/{flow.project.id}/shots/{shot['id']}"
+        scope = f"/api/v1/projects/{flow.project.id}/workspaces/{flow.project.active_workspace_id}"
+        root = f"{scope}/episodes/{flow.episode.id}/shots/{shot['id']}"
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
-            latest = (await client.get(root)).json()["shot"]
+            latest = (await client.get(root)).json()
             body = {
                 "config_id": str(model.id),
                 "source": {
                     "scene": "shot_video",
+                    **{key: shot[key] for key in ("project_id", "workspace_id", "episode_id")},
                     "shot_id": shot["id"],
                     "row_version": latest["row_version"],
                     "context_hash": latest["video_context_hash"],
@@ -232,7 +235,7 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             )
             assert candidates.status_code == 200, candidates.text
             candidate = candidates.json()["items"][0]
-            before = (await client.get(root)).json()["shot"]
+            before = (await client.get(root)).json()
             # 生成成功即写入视频槽，不需要再手动采用。
             assert before["video"]["media_id"] == candidate["media_id"]
             assert not before["image"]["is_stale"]
@@ -248,52 +251,19 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
                 },
             )
             assert adopted.status_code == 200, adopted.text
-            reloaded = (await client.get(root)).json()["shot"]
+            reloaded = (await client.get(root)).json()
             assert reloaded["video"]["media_id"] == candidate["media_id"]
-            changed = await client.patch(
-                root,
-                json={
-                    "row_version": reloaded["row_version"],
-                    "video_prompt": "拿伞时镜头缓慢推近。",
-                },
-            )
+            draft_path = f"{scope}/creation-drafts/storyboard_video/{shot['id']}"
+            changed = await client.put(draft_path, json={"input_text": "拿伞时镜头缓慢推近。"})
             assert changed.status_code == 200, changed.text
-            after = changed.json()["shot"]
+            assert changed.json()["input_text"] == "拿伞时镜头缓慢推近。"
+            assert (await client.get(draft_path)).json() == changed.json()
+            after = (await client.get(root)).json()
             assert not after["video"]["is_stale"] and not after["image"]["is_stale"]
             assert after["video"]["media_id"] == candidate["media_id"]
-            assert after["video_prompt"] == "拿伞时镜头缓慢推近。"
+            assert after == reloaded
+            assert (await client.get(f"/api/v1/ai/generations/{task_id}")).json()[
+                "source_snapshot"
+            ] == detail["source_snapshot"]
 
     asyncio.run(run())
-
-
-def test_video_migration_upgrades_previous_schema(migration_mysql_engine):
-    engine = migration_mysql_engine
-    # Recreate the pre-video schema on a disposable database, then apply migration.
-    with engine.begin() as connection:
-        connection.exec_driver_sql(
-            "ALTER TABLE shot_videos DROP FOREIGN KEY fk_shot_videos_first_frame, "
-            "DROP KEY idx_shot_videos_first_frame, DROP COLUMN first_frame_media_id, "
-            "DROP COLUMN context_hash"
-        )
-        connection.exec_driver_sql(
-            "ALTER TABLE shot_scripts DROP CHECK ck_shot_scripts_video_settings, "
-            "DROP COLUMN video_prompt, DROP COLUMN video_settings"
-        )
-        migration = (
-            Path(__file__).resolve().parents[5]
-            / "docs/database/migrations/2026-09-28-shot-video/001_shot_video.sql"
-        )
-        source = "\n".join(
-            line
-            for line in migration.read_text(encoding="utf-8").splitlines()
-            if not line.startswith("--")
-        )
-        for statement in source.split(";"):
-            if statement.strip():
-                connection.exec_driver_sql(statement)
-        assert {"video_prompt", "video_settings"} <= {
-            item["name"] for item in inspect(connection).get_columns("shot_scripts")
-        }
-        assert {"context_hash", "first_frame_media_id"} <= {
-            item["name"] for item in inspect(connection).get_columns("shot_videos")
-        }

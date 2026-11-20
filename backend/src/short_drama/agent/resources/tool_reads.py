@@ -48,6 +48,7 @@ def read_resource_locked(session, conversation, task, operation, values, setting
             or reference.kind in {"image", "video"}
             and not capabilities["image"]
             or reference.kind == "video"
+            and reference.metadata.get("has_audio", True)
             and intent["video_audio"] != "visual_only"
             and not capabilities["audio"]
         ):

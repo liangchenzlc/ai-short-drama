@@ -1,4 +1,4 @@
-import { serviceLabels } from '@host/features/ai-config/editor/config-model';
+import { serviceLabels, VOLC_VOICE_DESIGN_INTERFACE } from '@host/features/ai-config/editor/config-model';
 import { Icon } from '@host/shared/ui/Icon';
 import type { AiConfig, ServiceType } from '@host/types/ai-config/editor/config-model';
 import { Button, Dropdown, Switch, Tooltip } from 'antd';
@@ -70,7 +70,7 @@ export function ConfigTable({
                 <div className="config-actions">
                   <Tooltip title="编辑"><Button type="text" aria-label={`编辑模型：${item.name}`} disabled={!!busyId}
                     onClick={() => onEdit(item)} icon={<Pencil size={16} />} /></Tooltip>
-                  <Tooltip title="测试"><Button type="text" aria-label={`测试模型：${item.name}`} disabled={!!busyId || !item.enabled}
+                  <Tooltip title={item.interfaceType === VOLC_VOICE_DESIGN_INTERFACE ? '在角色声音中设计并试听' : '测试'}><Button type="text" aria-label={`测试模型：${item.name}`} disabled={!!busyId || !item.enabled || item.interfaceType === VOLC_VOICE_DESIGN_INTERFACE}
                     onClick={() => onTest(item)} icon={<FlaskConical size={16} />} /></Tooltip>
                   <Dropdown
                     trigger={['click']}
@@ -79,7 +79,7 @@ export function ConfigTable({
                         {
                           key: 'default',
                           label: item.isDefault ? '已是默认模型' : '设为默认',
-                          disabled: item.isDefault || !item.enabled,
+                          disabled: item.isDefault || !item.enabled || item.interfaceType === VOLC_VOICE_DESIGN_INTERFACE,
                         },
                         { key: 'delete', label: '删除配置', danger: true },
                       ],

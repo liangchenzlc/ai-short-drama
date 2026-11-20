@@ -24,7 +24,7 @@ from short_drama.agent.core.access import LeaseLost
 from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
-from short_drama.agent.tools.runtime import invoke_runtime_tool
+from short_drama.agent.tools.runtime import ToolExecution, execute_tool
 from short_drama.ai import GenerationResult
 from short_drama.core.exceptions import NotFound
 from short_drama.core.time import utcnow
@@ -56,6 +56,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     task_service,
 )
 from tests.integration.standard.assistant.test_graph_checkpointer import bound
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -121,10 +122,12 @@ def test_public_runtime_entry_requires_current_nonempty_lease(
         return operation.result
 
     if permitted:
-        assert invoke_runtime_tool(save_marker, None, context, call_id) == {"executed": True}
+        assert execute_tool(save_marker, ToolExecution(context, call_id, None)) == {
+            "executed": True
+        }
     else:
         with pytest.raises(LeaseLost):
-            invoke_runtime_tool(save_marker, None, context, call_id)
+            execute_tool(save_marker, ToolExecution(context, call_id, None))
     with factory() as session:
         assert session.get(AgentOperation, operation_id).result == (
             {"executed": True} if permitted else None
@@ -154,15 +157,19 @@ def admit_business_image(flow, request_id="business-image", *, source="mcp"):
     values = SubmitGenerationBatch(
         project_id=flow.project.id,
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "受控图片提示词",
-                "count": 1,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "受控图片提示词",
+                    "count": 1,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -321,10 +328,42 @@ def test_business_media_already_sent_writes_results_without_manual_adoption(
     assert len(provider.calls) == 1 and provider.polls == 1
 
 
+def image_primary_write(flow):
+    """A ready retained image slot on the same Project as the competing native task."""
+    from short_drama.schemas.assistant.operations.image import SetImageGroupPrimary
+    from tests.integration.standard.assets.test_asset_image_generation import groups, submit
+
+    asset = create_asset(flow)
+    assert drain(flow, submit(flow, asset, 2)) == "succeeded"
+    current = groups(flow).current("asset", asset.id)
+    item = current["items"][1]
+    values = SetImageGroupPrimary(
+        project_id=flow.project.id,
+        target_kind="asset",
+        target_id=asset.id,
+        group_id=current["id"],
+        item_id=item["id"],
+        expected_primary_version=current["primary_version"],
+        expected_item_version=item["item_version"],
+        expected_target_version=current["target_version"],
+    )
+    reference = {
+        "project_id": str(flow.project.id),
+        "workspace_id": str(asset.workspace_id),
+        "source_kind": "project",
+        "source_id": str(flow.project.id),
+        "kind": "asset",
+        "id": str(asset.id),
+        "revision": str(current["target_version"]),
+    }
+    return values, reference, int(item["media_id"])
+
+
 @pytest.mark.parametrize("origin", ["external", "global-tool-node"])
 def test_business_write_and_native_claim_share_project_first_lock_order(flow, origin):
-    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
-    from short_drama.service.assistant.operations.standard import apply_standard_patch_locked
+    from short_drama.service.assistant.operations.image import (
+        set_image_group_primary_business_locked,
+    )
 
     task_id, _identity, _admitted = admit_business_image(flow)
     with flow.factory() as session:
@@ -333,17 +372,10 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
     identity = business_identity(
         api, flow.factory, flow.session.info["actor"], flow.project.id, "concurrent-write"
     )
-    values = ApplyStandardPatch(
-        project_id=flow.project.id,
-        patch={
-            "actions": [
-                {
-                    "action": "create_asset",
-                    "key": "concurrent",
-                    "values": {"name": "并发业务保存", "kind": "prop"},
-                }
-            ]
-        },
+    values, reference, adopted_media_id = image_primary_write(flow)
+    identity = replace(
+        identity,
+        scope=replace(identity.scope, tool_names=frozenset({"workbench__set_image_group_primary"})),
     )
     if origin == "global-tool-node":
         from tests.integration.standard.assistant.test_global_assistant_tasks import _workspace
@@ -359,7 +391,12 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
                 {
                     "content": "创建一个并发保存的道具",
                     "model_config_id": model,
-                    "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                    "execution_target": {
+                        "mode": "standard",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(flow.project.active_workspace_id),
+                    },
+                    "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
                 },
                 uuid4().hex,
             )
@@ -373,7 +410,7 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
             )
         arguments = values.model_dump(mode="json")
         operation_id = scope_operation(
-            factory, accepted, root.id, "workbench__apply_standard_patch", arguments
+            factory, accepted, root.id, "workbench__set_image_group_primary", arguments
         )
         with factory() as session:
             operation = session.get(AgentOperation, operation_id)
@@ -386,7 +423,7 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
         builder.add_node(
             "tools",
             ToolNode(
-                [create_langchain_tool(get_spec("workbench__apply_standard_patch"))],
+                [create_langchain_tool(get_spec("workbench__set_image_group_primary"))],
                 handle_tool_errors=False,
             ),
         )
@@ -399,7 +436,7 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
                     content="",
                     tool_calls=[
                         {
-                            "name": "workbench__apply_standard_patch",
+                            "name": "workbench__set_image_group_primary",
                             "args": arguments,
                             "id": call_id,
                         }
@@ -435,9 +472,9 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
         with flow.factory() as session:
             return api.BusinessInvocationService(session).execute(
                 identity,
-                "workbench__apply_standard_patch",
+                "workbench__set_image_group_primary",
                 values,
-                apply_standard_patch_locked,
+                set_image_group_primary_business_locked,
                 mutating=True,
             )
 
@@ -491,34 +528,28 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
                     identity,
                     token_id=issued_mcp_token(flow.factory, flow.session.info["actor"]),
                 ),
-                "workbench__apply_standard_patch",
+                "workbench__set_image_group_primary",
                 values,
-                apply_standard_patch_locked,
+                set_image_group_primary_business_locked,
                 mutating=True,
             )
             assert replay == results[1]
-        assert (
-            session.scalar(
-                select(func.count()).select_from(Asset).where(Asset.name == "并发业务保存")
-            )
-            == 1
-        )
+        selected = session.get(Asset, int(reference["id"]))
+        assert selected.media_id == adopted_media_id
+        assert selected.row_version == int(reference["revision"]) + 1
 
 
 @pytest.mark.parametrize(
     "binding",
     [
         "execution_target",
-        "script_reference",
         "subject_selection",
         "asset_attachment",
         "media_attachment",
     ],
 )
 def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
-    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
     from short_drama.service.assistant.context.attachment import AgentAttachmentService
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
     from short_drama.service.media.files.storage import StorageService
     from short_drama.service.media.image_groups.groups import ImageGroupService
     from tests.integration.standard.assistant.test_global_assistant_tasks import _workspace
@@ -526,38 +557,31 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
     workspace = _workspace(flow.session)
     factory, settings, model = workspace
     actor = flow.session.info["actor"]
-    target = {"mode": "standard", "project_id": str(flow.project.id), "canvas_id": None}
+    values, reference, adopted_media_id = image_primary_write(flow)
+    target = {
+        "mode": "standard",
+        "project_id": str(flow.project.id),
+        "canvas_id": None,
+        "workspace_id": str(flow.project.active_workspace_id),
+    }
     references = {"execution_target": target}
     attachment_source = None
-    if binding == "script_reference":
-        saved = ProjectWritingService(flow.session).save_script(
-            flow.project.id,
-            {
-                "content_version": "1",
-                "script_id": None,
-                "content": "雨夜车站里，主角发现了一封信。",
-            },
-        )
-        references[binding] = {
-            "project_id": str(flow.project.id),
-            "script_id": saved["script"]["id"],
-            "content_version": saved["content_version"],
-            "start": 2,
-            "end": 8,
-        }
-    elif binding == "subject_selection":
+    if binding == "subject_selection":
         asset = create_asset(flow)
         references[binding] = {
+            "retain_keys": [],
             "subjects": [
+                reference,
                 {
                     "project_id": str(flow.project.id),
+                    "workspace_id": str(asset.workspace_id),
                     "source_kind": "project",
                     "source_id": str(flow.project.id),
                     "kind": "asset",
                     "id": str(asset.id),
                     "revision": str(asset.row_version),
-                }
-            ]
+                },
+            ],
         }
     elif binding == "asset_attachment":
         attachment_source = {"source_type": "asset", "source_id": str(create_asset(flow).id)}
@@ -572,7 +596,12 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
         assert conversation.project_id is None
         accepted = service.send_task_message(
             conversation.id,
-            {"content": "保存一个道具", "model_config_id": model, "execution_target": target},
+            {
+                "content": "保存一个道具",
+                "model_config_id": model,
+                "execution_target": target,
+                "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
+            },
             uuid4().hex,
         )
         if binding == "media_attachment":
@@ -588,7 +617,7 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
             }
             if binding == "subject_selection":
                 supplement[binding]["expected_input_revision"] = str(accepted.task.input_revision)
-            if binding in {"script_reference", "subject_selection"}:
+            if binding == "subject_selection":
                 # 先真实接受同类引用，确保并发失败不是无效输入造成的。
                 accepted = service.send_task_message(conversation.id, supplement, uuid4().hex)
                 assert int(accepted.task.input_revision) == 2
@@ -604,23 +633,12 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
             session.get(AgentTask, accepted.task.id),
             session.get(AgentRun, accepted.run.id),
         )
-    arguments = ApplyStandardPatch(
-        project_id=flow.project.id,
-        patch={
-            "actions": [
-                {
-                    "action": "create_asset",
-                    "key": "prop",
-                    "values": {"kind": "prop", "name": "补充消息并发道具"},
-                }
-            ]
-        },
-    ).model_dump(mode="json")
+    arguments = values.model_dump(mode="json")
     operation_id = scope_operation(
         factory,
         accepted,
         root.id,
-        "workbench__apply_standard_patch",
+        "workbench__set_image_group_primary",
         arguments,
         input_revision=int(accepted.task.input_revision),
     )
@@ -634,7 +652,7 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
     builder.add_node(
         "tools",
         ToolNode(
-            [create_langchain_tool(get_spec("workbench__apply_standard_patch"))],
+            [create_langchain_tool(get_spec("workbench__set_image_group_primary"))],
             handle_tool_errors=False,
         ),
     )
@@ -647,7 +665,7 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
                 content="",
                 tool_calls=[
                     {
-                        "name": "workbench__apply_standard_patch",
+                        "name": "workbench__set_image_group_primary",
                         "args": arguments,
                         "id": call_id,
                     }
@@ -769,20 +787,19 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
             )
             if binding == "subject_selection":
                 selected = pending.payload["context_snapshot"]["subjects"]
-                requested = supplement[binding]["subjects"][0]
-                assert len(selected) == 1 and selected[0]["id"] == requested["id"]
-                assert selected[0]["revision"] == requested["revision"]
-                assert selected[0]["image_catalog"]["target_id"] == requested["id"]
-                assert selected[0]["image_catalog"]["target_version"] == requested["revision"]
+                requested = {item["id"]: item for item in supplement[binding]["subjects"]}
+                assert {item["id"] for item in selected} == set(requested)
+                for item in selected:
+                    requested_item = requested[item["id"]]
+                    assert item["revision"] == requested_item["revision"]
+                    assert item["image_catalog"]["target_id"] == requested_item["id"]
+                    assert item["image_catalog"]["target_version"] == requested_item["revision"]
             else:
                 assert pending.payload[binding] == supplement[binding]
             assert pending.applied_plan_revision is None
-        assert (
-            session.scalar(
-                select(func.count()).select_from(Asset).where(Asset.name == "补充消息并发道具")
-            )
-            == 1
-        )
+        selected = session.get(Asset, int(reference["id"]))
+        assert selected.media_id == adopted_media_id
+        assert selected.row_version == int(reference["revision"]) + 1
 
 
 def test_persisted_image_read_survives_model_projection_and_new_session(flow):
@@ -816,12 +833,17 @@ def test_persisted_image_read_survives_model_projection_and_new_session(flow):
             {
                 "content": "保留已核对的图片并继续创作",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                },
                 "subject_selection": {
                     "expected_input_revision": "0",
                     "subjects": [
                         {
                             "project_id": str(flow.project.id),
+                            "workspace_id": str(flow.project.active_workspace_id),
                             "source_kind": "project",
                             "source_id": str(flow.project.id),
                             "kind": "asset",
@@ -858,7 +880,8 @@ def test_persisted_image_read_survives_model_projection_and_new_session(flow):
             ),
             pixels,
             {"text": "已依据已保存图片完成讨论"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(
         factory,

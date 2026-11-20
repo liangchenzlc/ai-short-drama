@@ -15,10 +15,10 @@ from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
 from short_drama.service.creation.assembly.rendering.renderer import executable
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.tasks.rendering.render import RenderExecutor
 from tests.integration.standard.assets.test_asset_image_generation import drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -48,11 +48,10 @@ def setup(flow, tmp_path):
     flow.storage.put(
         flow.settings.minio_video_bucket, "sound-test.mp4", BytesIO(data), len(data), "video/mp4"
     )
-    shot = ProjectStoryboardService(flow.session).create(
-        flow.project.id,
-        {"storyboard_version": "1", "script": "甲：你好，世界。", "duration_ms": 2000},
-        "sound-shot",
-    )["shot"]
+    flow.episode = new_episode(flow.session, flow.project)
+    shot = new_shot(
+        flow.session, flow.project, flow.episode, script="甲：你好，世界。", duration_ms=2000
+    )
     flow.session.add(
         MediaFile(
             id=301,
@@ -75,23 +74,21 @@ def setup(flow, tmp_path):
         ShotVideo(
             id=401,
             project_id=flow.project.id,
-            shot_id=int(shot["id"]),
+            shot_id=shot.id,
             media_id=301,
-            duration=2000,
-            resolution="720p",
-            context_hash=shot["video_context_hash"],
+            active_slot=1,
         )
     )
     flow.session.commit()
     assembly = ProjectAssemblyService(flow.session, flow.settings, flow.storage)
-    assembly.initialize(flow.project.id)
+    assembly.initialize(flow.project.id, flow.project.active_workspace_id)
     audio_config = AIModelConfigService(flow.session).create(
         {
             "service_type": "audio",
             "name": "speech-fixture",
             "model_key": "speech",
             "provider": "fixture",
-            "base_url": "https://speech.example/v1",
+            "base_url": "https://api.openai.com/v1",
         }
     )
     speech = tmp_path / "speech.wav"
@@ -132,14 +129,16 @@ def save(flow, sound, state, document, reviewed=False):
         "reviewed": reviewed,
         "request_id": str(uuid4()),
     }
-    result = sound.save(flow.project.id, body)
-    assert sound.save(flow.project.id, body) == result  # receipt lost after commit
+    result = sound.save(flow.project.id, flow.project.active_workspace_id, body)
+    assert (
+        sound.save(flow.project.id, flow.project.active_workspace_id, body) == result
+    )  # receipt lost after commit
     return result
 
 
 def test_adopted_speech_enters_multitrack_dialogue_with_a_stable_link(flow, tmp_path):
     _, sound, config, _ = setup(flow, tmp_path)
-    state = sound.get(flow.project.id)
+    state = sound.get(flow.project.id, flow.project.active_workspace_id)
     doc = copy.deepcopy(state["document"])
     doc["schema_version"] = 2
     doc["dialogue"] = [
@@ -158,30 +157,41 @@ def test_adopted_speech_enters_multitrack_dialogue_with_a_stable_link(flow, tmp_
         "source": {
             "scene": "dialogue_audio",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
             "line_id": "line1",
             "row_version": state["row_version"],
         },
     }
     task, _ = flow.generations.create("audio", body, "multitrack-speech-once")
     assert drain(flow, task["generation_id"]) == "succeeded"
-    candidate = sound.candidates(flow.project.id, "line1")[0]["outputs"][0]
-    assert sound.get(flow.project.id)["document"]["audio_clips"] == []
+    candidate = sound.candidates(flow.project.id, flow.project.active_workspace_id, "line1")[0][
+        "outputs"
+    ][0]
+    assert (
+        sound.get(flow.project.id, flow.project.active_workspace_id)["document"]["audio_clips"]
+        == []
+    )
     adoption = {
         "row_version": state["row_version"],
         "line_id": "line1",
         "media_id": candidate["media_id"],
     }
-    adopted = sound.adopt(flow.project.id, adoption)
+    adopted = sound.adopt(flow.project.id, flow.project.active_workspace_id, adoption)
     audio = adopted["document"]["audio_clips"]
     assert len(audio) == 1 and audio[0]["kind"] == "dialogue"
     assert audio[0]["dialogue_id"] == "line1" and audio[0]["anchor_clip_id"]
     assert audio[0]["start_ms"] == 250 and audio[0]["duration_ms"] == 500
-    assert sound.adopt(flow.project.id, adoption)["document"]["audio_clips"] == audio
+    assert (
+        sound.adopt(flow.project.id, flow.project.active_workspace_id, adoption)["document"][
+            "audio_clips"
+        ]
+        == audio
+    )
 
 
 def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_path):
     assembly, sound, config, speech = setup(flow, tmp_path)
-    state = sound.get(flow.project.id)
+    state = sound.get(flow.project.id, flow.project.active_workspace_id)
     doc = state["document"]
     doc["dialogue"] = [
         {
@@ -201,6 +211,7 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
         "source": {
             "scene": "dialogue_audio",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
             "row_version": str(state["row_version"]),
             "line_id": "line1",
         },
@@ -213,16 +224,22 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
     assert len(flow.provider.calls) == 1
     again, created = flow.generations.create("audio", body, "speech-once")
     assert not created and again["generation_id"] == task["generation_id"]
-    candidates = sound.candidates(flow.project.id, "line1")
+    candidates = sound.candidates(flow.project.id, flow.project.active_workspace_id, "line1")
     assert len(candidates) == 1 and len(candidates[0]["outputs"]) == 1
-    assert sound.get(flow.project.id)["document"]["dialogue"][0]["media_id"] is None
+    assert (
+        sound.get(flow.project.id, flow.project.active_workspace_id)["document"]["dialogue"][0][
+            "media_id"
+        ]
+        is None
+    )
     mid = candidates[0]["outputs"][0]["media_id"]
     adoption = {"row_version": state["row_version"], "line_id": "line1", "media_id": mid}
     state = sound.adopt(
         flow.project.id,
+        flow.project.active_workspace_id,
         adoption,
     )
-    assert sound.adopt(flow.project.id, adoption) == state
+    assert sound.adopt(flow.project.id, flow.project.active_workspace_id, adoption) == state
     body["source"]["row_version"] = str(state["row_version"])
     cancelled, _ = flow.generations.create("audio", body, "speech-cancelled")
     cancelled_state = flow.generations.cancel(cancelled["generation_id"])
@@ -237,10 +254,13 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
     with pytest.raises(Conflict):
         sound.adopt(
             flow.project.id,
+            flow.project.active_workspace_id,
             {"row_version": stale["row_version"], "line_id": "line1", "media_id": mid},
         )
     restored = save(flow, sound, stale, state["document"])
-    uploaded = sound.upload(flow.project.id, BytesIO(speech.read_bytes()), "配乐.wav")
+    uploaded = sound.upload(
+        flow.project.id, flow.project.active_workspace_id, BytesIO(speech.read_bytes()), "配乐.wav"
+    )
     assert uploaded["media_id"] != uploaded["proxy_media_id"]
     doc = copy.deepcopy(restored["document"])
     doc["music"] = {
@@ -251,15 +271,19 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
     }
     doc["subtitles"] = [{"start_ms": 250, "end_ms": 750, "text": "你好，世界"}]
     reviewed = save(flow, sound, restored, doc, True)
-    video = assembly.get(flow.project.id)
+    video = assembly.get(flow.project.id, flow.project.active_workspace_id)
     request = {
         "row_version": video["assembly"]["row_version"],
         "source_hash": video["source_hash"],
         "acknowledge_stale_source": True,
     }
-    job = assembly.export(flow.project.id, request, "sound-export")
+    job = assembly.export(
+        flow.project.id, flow.project.active_workspace_id, request, "sound-export"
+    )
     RenderExecutor(flow.factory, flow.settings, flow.storage).execute(job["id"], 1)
-    result = assembly.job_action(flow.project.id, job["id"], "get")
+    result = assembly.job_action(
+        flow.project.id, flow.project.active_workspace_id, job["id"], "get"
+    )
     assert result["status"] == "succeeded", result
     assert abs(result["duration_ms"] - 2000) <= 34
     # A new probe can change source timing without a sound edit.
@@ -267,12 +291,13 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
     source.video_metadata = {**source.video_metadata, "duration_ms": 1000}
     source.duration_ms = 1000
     flow.session.commit()
-    assert sound.get(flow.project.id)["needs_review"]
+    assert sound.get(flow.project.id, flow.project.active_workspace_id)["needs_review"]
     assert reviewed["document"]["dialogue"][0]["start_ms"] == 250
-    video = assembly.get(flow.project.id)
+    video = assembly.get(flow.project.id, flow.project.active_workspace_id)
     with pytest.raises(WorkflowError) as error:
         assembly.export(
             flow.project.id,
+            flow.project.active_workspace_id,
             {
                 "row_version": video["assembly"]["row_version"],
                 "source_hash": video["source_hash"],
@@ -281,18 +306,6 @@ def test_speech_candidates_staleness_music_export_and_video_review(flow, tmp_pat
             "review-required",
         )
     assert error.value.code == "sound_review_required"
-
-
-def test_audio_migration_can_be_repeated(migration_mysql_engine):
-    from sqlalchemy import inspect
-
-    from scripts.sound_ddl import apply
-
-    apply(migration_mysql_engine)
-    apply(migration_mysql_engine)
-    assert {"project_sounds", "project_voice_defaults", "sound_media_references"} <= set(
-        inspect(migration_mysql_engine).get_table_names()
-    )
 
 
 def test_extracted_dialogue_remains_a_review_candidate(flow, tmp_path):
@@ -320,18 +333,28 @@ def test_extracted_dialogue_remains_a_review_candidate(flow, tmp_path):
             "config_id": str(config.id),
             "source": {
                 "scene": "dialogue_extract",
+                "row_version": str(
+                    sound.assembly.get(flow.project.id, flow.project.active_workspace_id)[
+                        "assembly"
+                    ]["row_version"]
+                ),
                 "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
             },
             "parameters": {},
         },
         "extract-dialogue",
     )
     assert drain(flow, task["generation_id"]) == "succeeded"
-    candidate = sound.extraction(flow.project.id, task["generation_id"])
+    candidate = sound.extraction(
+        flow.project.id, flow.project.active_workspace_id, task["generation_id"]
+    )
     assert candidate["raw_text"] == raw
     assert candidate["dialogue"][0]["text"] == "你好，世界。"
     assert candidate["dialogue"][0]["media_id"] is None
-    assert sound.get(flow.project.id)["document"]["dialogue"] == []
+    assert (
+        sound.get(flow.project.id, flow.project.active_workspace_id)["document"]["dialogue"] == []
+    )
 
 
 def test_sound_http_scope_schema_conflict_and_extraction_review(flow, tmp_path):
@@ -346,7 +369,7 @@ def test_sound_http_scope_schema_conflict_and_extraction_review(flow, tmp_path):
     app = create_app(flow.settings)
     app.state.settings, app.state.storage = flow.settings, flow.storage
     app.dependency_overrides[get_session] = lambda: flow.session
-    root = f"/api/v1/projects/{flow.project.id}/sound"
+    root = f"/api/v1/projects/{flow.project.id}/workspaces/{flow.project.active_workspace_id}/sound"
 
     async def scenario():
         async with httpx.AsyncClient(

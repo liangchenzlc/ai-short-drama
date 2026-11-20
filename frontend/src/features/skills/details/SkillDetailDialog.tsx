@@ -148,6 +148,7 @@ export function SkillDetailDialog({
           identity={`${accountId}:${detail.id}:${detail.content_version}`}
           skillId={detail.id}
           instructions={detail.instructions}
+          sourceMarkdown={detail.source_markdown}
           resources={detail.resources.map((resource) => ({
             ...resource,
             content: null,

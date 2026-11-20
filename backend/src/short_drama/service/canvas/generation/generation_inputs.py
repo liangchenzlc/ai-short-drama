@@ -8,7 +8,8 @@ from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.text.text_adapters import TEXT_IMAGE_ADAPTERS, TEXT_VIDEO_ADAPTERS
 from short_drama.ai.adapters.text.text_thinking import thinking_parameters
 from short_drama.ai.adapters.tools.adapters import CANVAS_TOOL_ADAPTERS
-from short_drama.ai.adapters.video.video_adapters import normalize_canvas_video_config
+from short_drama.ai.adapters.video.config import ARK_VIDEO, normalize_canvas_video_config
+from short_drama.ai.adapters.video.inputs import frame_indexes
 from short_drama.ai.types import GenerationError
 from short_drama.core.exceptions import GenerationRequestError, WorkflowError
 from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRuntimeTaskCreate
@@ -69,7 +70,9 @@ def normalize_video_request(
     return normalized
 
 
-def _video_input(request: CanvasRuntimeTaskCreate, references: list[str], adapter: str) -> dict:
+def _video_input(
+    request: CanvasRuntimeTaskCreate, references: list[str | None], adapter: str
+) -> dict:
     inputs = {"prompt": request.prompt, "reference_media_ids": []}
     if request.operation == "reference_to_video":
         if adapter not in {"modelhub_video.v1", "minimax_video.v2"}:
@@ -91,29 +94,17 @@ def _video_input(request: CanvasRuntimeTaskCreate, references: list[str], adapte
     }:
         unsupported("image_to_video referenceImages")
     metadata = request.input.metadata.model_dump(mode="json", by_alias=True)
-    start, end = metadata.get("videoStartFrameNodeId"), metadata.get("videoEndFrameNodeId")
-    if start or end:
-        selected = []
-        for role, node_id in (("first", start), ("last", end)):
-            if not node_id:
-                continue
-            matches = [
-                index
-                for index, reference in enumerate(request.input.reference_images)
-                if reference.id == node_id
-            ]
-            if len(matches) != 1 or matches[0] in selected:
-                unsupported(f"video{role.title()}FrameNodeId")
-            selected.append(matches[0])
-            inputs[f"{role}_frame_media_id"] = references[matches[0]]
-        if "first_frame_media_id" not in inputs or len(selected) != len(references):
-            unsupported("video frame/referenceImages roles")
-    else:
-        if len(references) > 2:
-            unsupported("image_to_video referenceImages")
-        inputs["first_frame_media_id"] = references[0]
-        if len(references) == 2:
-            inputs["last_frame_media_id"] = references[1]
+    try:
+        indexes = frame_indexes(
+            [reference.id for reference in request.input.reference_images],
+            metadata.get("videoStartFrameNodeId"),
+            metadata.get("videoEndFrameNodeId"),
+        )
+    except GenerationError:
+        unsupported("video frame/referenceImages roles")
+    for role, index in zip(("first", "last"), indexes, strict=False):
+        if references[index]:
+            inputs[f"{role}_frame_media_id"] = references[index]
     return inputs
 
 
@@ -164,15 +155,25 @@ def generation_payload(
             unsupported("provider/mask/thinking")
         request = normalize_video_request(request)
         frozen_canvas_parameters(request, adapter)
-        # The trusted transform freezes canvas references after standard preparation.
-        # This placeholder keeps the public standard VideoInput contract unchanged.
+        inputs = {"prompt": request.prompt}
+        if adapter == ARK_VIDEO and request.operation == "image_to_video":
+            if request.input.reference_videos or request.input.reference_audios:
+                unsupported("video frame/referenceImages roles")
+            references = [
+                match.group(1)
+                if (match := re.fullmatch(r"resource:([1-9][0-9]*)", item.storage_key or ""))
+                else None
+                for item in request.input.reference_images
+            ]
+            inputs = _video_input(request, references, adapter)
+        # Other canvas references are authorized and frozen by the trusted transform.
         return (
             GENERATION_SCHEMAS["video"]
             .model_validate(
                 {
                     "project_id": str(project_id),
                     "config_id": request.logical_model_id,
-                    "input": {"prompt": request.prompt},
+                    "input": inputs,
                 }
             )
             .model_dump(mode="json", exclude_none=True)

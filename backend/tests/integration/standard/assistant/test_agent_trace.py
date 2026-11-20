@@ -110,7 +110,8 @@ def test_formal_runtime_streams_root_text_and_keeps_hidden_tool_trace(task_works
             [
                 calls(("policy", "runtime__get_generation_policy", {})),
                 {"text": "雨🙂声"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -234,7 +235,8 @@ def test_reasoning_archive_outage_preserves_successful_model_receipt(
                     )
                 ),
                 {"text": "正文正常交付"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         )
 
     def unavailable(*_args, **_kwargs):
@@ -259,10 +261,13 @@ def test_reasoning_archive_outage_preserves_successful_model_receipt(
 
 @pytest.mark.parametrize("control", ["stop", "delete"])
 def test_cancelled_formal_stream_restores_complete_interrupted_text(
-    task_workspace, control, monkeypatch
+    task_workspace, control, monkeypatch, tmp_path
 ):
     from short_drama.agent.runtime.model_ledger import RunModelLedger
     from short_drama.domain.assistant.execution.graph import AgentGraphCheckpoint
+    from short_drama.domain.assistant.execution.models import AgentTurn
+    from short_drama.domain.assistant.tasks.task import AgentTask, AgentTaskInput
+    from tests.support.assistant_http import response
 
     factory, settings, _ = task_workspace
     conversation, accepted = new_task(task_workspace)
@@ -280,9 +285,14 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
     text = "长正文雨🙂" * 1500
 
     class PartialTransport(TraceWireTransport):
-        def request(self, _method, _url, *, body, on_send, on_headers, on_chunk, **_kwargs):
+        def request(
+            self, _method, _url, *, body, on_send, on_headers=None, on_chunk=None, **_kwargs
+        ):
             on_send()
             self.requests.append(body)
+            if not body.get("stream"):
+                content = json.dumps(response("responses", text="Controlled conversation")).encode()
+                return 200, {"Content-Type": "application/json"}, content
             on_headers(200, {"Content-Type": "text/event-stream"})
             for data in self.parts:
                 if b"response.output_item.done" in data and b"message" in data:
@@ -331,6 +341,31 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "cancelled"
+        turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
+        receipts = [
+            {
+                "id": str(turn.id),
+                "source": turn.usage["source"],
+                "status": turn.status,
+                "error": turn.error,
+                "has_raw": bool((turn.response or {}).get("raw")),
+                "settled": bool(turn.usage.get("settled")),
+            }
+            for turn in turns
+        ]
+        (tmp_path / "cancelled-model-receipts.json").write_text(
+            json.dumps(receipts, indent=2), encoding="utf-8"
+        )
+        main = [turn for turn in turns if turn.usage["source"] == "assistant"]
+        title = [turn for turn in turns if turn.usage["source"] == "conversation_title"]
+        assert len(main) == len(title) == 1, receipts
+        assert main[0].status == "unknown" and main[0].error["code"] == "agent_model_cancelled"
+        assert main[0].error["accepted_unknown"] and main[0].error["requests"] == 1
+        assert main[0].error["not_accepted"] is False
+        assert not (main[0].response or {}).get("raw") and not main[0].usage.get("settled")
+        assert title[0].status == "succeeded" and title[0].error is None, receipts
+        assert title[0].usage["settled"] and title[0].response["raw"], receipts
+        assert run.error["accepted_unknown"] is True
         assert (
             session.scalar(
                 select(AgentGraphCheckpoint).where(AgentGraphCheckpoint.run_id == run.id)
@@ -343,6 +378,7 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
             interrupted = [m for m in snapshot.messages.items if m.role == "assistant"]
             assert len(interrupted) == 1 and interrupted[0].content == text
             assert interrupted[0].interrupted is True
+            assert interrupted[0].interruption_reason == "stopped"
             assert interrupted[0].text_parts[0].content == text
             assert len(interrupted[0].text_parts) == 1
             from short_drama.agent.memory.sources import message_sources
@@ -369,13 +405,35 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
             assert len(messages) == 1 and messages[0].content == text
     if control == "stop":
         with factory() as session:
-            newer = task_service(session, settings).send_task_message(
+            service = task_service(session, settings)
+            before = {
+                "inputs": set(session.scalars(select(AgentTaskInput.id))),
+                "messages": set(session.scalars(select(AgentMessage.id))),
+                "runs": set(session.scalars(select(AgentRun.id))),
+                "input_revision": session.get(AgentTask, accepted.task.id).input_revision,
+            }
+            session.rollback()
+            body = {"task_id": accepted.task.id, "content": "仅回复当前状态"}
+            with pytest.raises(WorkflowError) as caught:
+                service.send_task_message(conversation.id, body, uuid4().hex)
+            assert caught.value.code == "assistant_acceptance_check_required"
+            assert {
+                "inputs": set(session.scalars(select(AgentTaskInput.id))),
+                "messages": set(session.scalars(select(AgentMessage.id))),
+                "runs": set(session.scalars(select(AgentRun.id))),
+                "input_revision": session.get(AgentTask, accepted.task.id).input_revision,
+            } == before
+            session.rollback()
+            newer = service.send_task_message(
                 conversation.id,
-                {"task_id": accepted.task.id, "content": "仅回复当前状态"},
+                {**body, "confirm_unknown": True},
                 uuid4().hex,
             )
-        next_transport = RuntimeTransport([{"text": "新轮次完成"}])
+        freeze_responses(factory, newer.run.id)
+        next_transport = TraceWireTransport(thoughts=(), texts=("新轮次完成",))
         runtime_for(factory, settings, next_transport).execute(newer.run.id, 1)
+        with factory() as session:
+            assert session.get(AgentRun, newer.run.id).status == "succeeded"
         assert next_transport.requests and text not in json.dumps(
             next_transport.requests, ensure_ascii=False
         )
@@ -404,7 +462,8 @@ def test_failure_after_display_keeps_full_text_and_existing_narration_is_not_dup
             [
                 {**calls(("policy", "runtime__get_generation_policy", {})), "text": "已核对🙂"},
                 {"text": text},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -412,7 +471,66 @@ def test_failure_after_display_keeps_full_text_and_existing_narration_is_not_dup
         messages = [m for m in snapshot.messages.items if m.role == "assistant"]
         assert [m.content for m in messages if m.kind == "narration"] == ["已核对🙂", text]
         assert [m.interrupted for m in messages if m.kind == "narration"] == [False, True]
+        assert next(m for m in messages if m.interrupted).interruption_reason == "failed"
         assert next(run for run in snapshot.runs if run.id == accepted.run.id).status == "failed"
+
+
+def test_expired_worker_settles_trace_and_marks_the_partial_reply(task_workspace, monkeypatch):
+    from short_drama.agent.coordinator import recovery
+    from short_drama.agent.runtime.events import AgentEventAdapter
+    from short_drama.domain.assistant.conversations.models import AgentConversation
+    from short_drama.service.assistant.execution.tools import AgentToolExecutionService
+    from tests.support.assistant_runtime import WorkerLost
+
+    conversation, accepted = new_task(task_workspace)
+    factory, settings, _ = task_workspace
+    freeze_responses(factory, accepted.run.id)
+    with factory.begin() as session:
+        session.get(AgentConversation, int(conversation.id)).title = "故障注入对话"
+
+    def lose_worker(*_):
+        raise WorkerLost()
+
+    # 模拟正文已提交、模型终态和图确认尚未落库的退出窗口。
+    monkeypatch.setattr(AgentEventAdapter, "_finish_model", lambda *_: None)
+    monkeypatch.setattr(AgentToolExecutionService, "model_result", lose_worker)
+    transport = TraceWireTransport(thoughts=("处理中的轨迹",), texts=("服务失联前的回复",))
+    with pytest.raises(WorkerLost):
+        runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
+    with factory.begin() as session:
+        session.get(AgentRun, accepted.run.id).lease_until = utcnow() - timedelta(seconds=1)
+    with factory() as session:
+        before = task_service(session, settings).task_runtime_state(conversation.id)
+        trace = next(block for block in before.trace_blocks if block.kind == "reasoning")
+        assert trace.status == "running"
+
+    def lose_reclaimer(*_):
+        raise WorkerLost()
+
+    with monkeypatch.context() as crash:
+        crash.setattr(recovery, "finish_trace_locked", lose_reclaimer)
+        with pytest.raises(WorkerLost):
+            recovery.recover(factory, settings)
+    with factory() as session:
+        rolled_back = task_service(session, settings).task_runtime_state(conversation.id)
+        assert rolled_back.snapshot_cursor == before.snapshot_cursor
+        assert rolled_back.runs[0].status == before.runs[0].status == "running"
+
+    assert recovery.recover(factory, settings) >= 1
+    with factory() as session:
+        snapshot = task_service(session, settings).task_runtime_state(conversation.id)
+        partial = next(message for message in snapshot.messages.items if message.interrupted)
+        assert (
+            partial.content == "服务失联前的回复"
+            and partial.interruption_reason == "server_interrupted"
+        )
+        assert (
+            next(
+                block for block in snapshot.trace_blocks if block.block_id == trace.block_id
+            ).status
+            == "interrupted"
+        )
+        assert snapshot.runs[0].error["accepted_unknown"] is True
 
 
 @pytest.mark.parametrize(
@@ -452,7 +570,13 @@ def test_public_timeout_error_retains_unknown_acceptance_warning(task_workspace)
         raise GenerationError("timeout", accepted_unknown=True)
 
     runtime_for(
-        factory, settings, RuntimeTransport([{"text": "unused"}], before_reply=timeout)
+        factory,
+        settings,
+        RuntimeTransport(
+            [{"text": "unused"}],
+            before_reply=timeout,
+            title_reply={"text": "Controlled conversation"},
+        ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
         error = task_service(session, settings).get_run(accepted.run.id).error
@@ -557,7 +681,8 @@ def test_skill_titles_frozen_versions_resources_and_failure_targets(resources):
                 ),
                 reads,
                 {"text": "已读取冻结版本"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -751,7 +876,8 @@ def test_large_detail_is_bounded_authorized_and_purged(resources):
                     )
                 ),
                 {"text": "归档完成"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -802,7 +928,8 @@ def test_paging_uses_latest_snapshot_with_bounded_default_and_terminal_versions(
             [
                 calls(("policy", "runtime__get_generation_policy", {})),
                 {"text": "分页"},
-            ]
+            ],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory.begin() as session:
@@ -839,9 +966,11 @@ def test_sse_replay_real_authority_gap_and_deletion(task_workspace):
 
     conversation, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
-    runtime_for(factory, settings, RuntimeTransport([{"text": "雨🙂声"}])).execute(
-        accepted.run.id, 1
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([{"text": "雨🙂声"}], title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, 1)
     with factory.begin() as session:
         session.add(
             UserSession(
@@ -907,7 +1036,11 @@ def test_wait_resume_keeps_one_operation_and_records_boundary_states(task_worksp
         page = trace_service(session, settings).page(conversation.id, accepted.run.id)
         assert any(item.kind == "wait" and item.status == "waiting_input" for item in page.items)
     answer(factory, settings, operation_id)
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "继续完成"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport([{"text": "继续完成"}], title_reply={"text": "Controlled conversation"}),
+    )
     with factory() as session:
         service = trace_service(session, settings)
         page = service.page(conversation.id, accepted.run.id)
@@ -992,7 +1125,8 @@ def test_native_sdk_command_trace_separates_stdout_stderr_and_archives(resources
                         )
                     ),
                     {"text": "日志已检查"},
-                ]
+                ],
+                title_reply={"text": "Controlled conversation"},
             ),
         ).execute(accepted.run.id, 1)
         with factory() as session:
@@ -1079,7 +1213,8 @@ def test_trace_http_uses_cookie_authority_and_effective_skill_resource_slice(res
             ),
             reads,
             {"text": "HTTP轨迹"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(
         factory,

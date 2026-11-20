@@ -40,13 +40,13 @@
     "upstream_sha256": "dc56c06a6b17c49fee90fbd5ddedb94650db08e2917cf6ecf7a8d744691a6f82"
   },
   "src/styles/workspace-product.css": {
-    "reason": "按用户共同依赖采用宿主 AntD 5，更新日志弹窗同时识别源 modal-container 和宿主 modal-content，原尺寸、布局、颜色、阴影和交互样式值保持。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。",
-    "sha256": "5dea2883f90f9ef0e1b99013cf270c4c3626fa85c01d2113aad6d5cfc21617bd",
+    "reason": "按用户共同依赖采用宿主 AntD 5，更新日志弹窗同时识别源 modal-container 和宿主 modal-content，原尺寸、布局、颜色、阴影和交互样式值保持。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。 2026-11-20：同步 main 移除双列模型选择器的布局样式。",
+    "sha256": "9046b76a95e626b22000861ff6e94e5cd0ce8670302bb610591b3cd9ce0e01b9",
     "upstream_sha256": "36bda99ef73f3758fb91486104d3811fd0c9d742f184dbc654cdfe8ed33fa53b"
   },
   "src/styles/globals.css": {
-    "reason": "???????? AntD 5 ? X1???????/Drawer/Select/Bubble???????????????????loading mask?????????????????? 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。",
-    "sha256": "a058cb5f863bb3044e157a3ed80b90a1421f82fe52b2fac1b2ed0736d73d2ad9",
+    "reason": "???????? AntD 5 ? X1???????/Drawer/Select/Bubble???????????????????loading mask?????????????????? 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。 2026-11-20：同步 main 的模型选择样式清理及宿主工作台样式变更。",
+    "sha256": "4ed40a3e037bf07323b507af63eaf44492b0637f4e16a6899c780e72ca81a982",
     "upstream_sha256": "70ad31bac3489486d71bac3f50b617eb53ec22fcebe74fb92060a6232b0082ce"
   },
   "src/pages/canvas/index.tsx": {
@@ -350,8 +350,8 @@
     "upstream_sha256": "cac287a6ce8bdd15fbeac236e65fa1b09022f5ca4b73e6b83bbaa23fd3676cd1"
   },
   "src/components/model-picker.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 宿主目录显式模型失效时显示已选模型不可用，不随机改成其他模型。 清理历史兼容逻辑，保留现行保存与交互。",
-    "sha256": "478ab6a6f85e073caa412e89f9e94eac088d5ceb12650c419be1884568f4ad71",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 宿主目录显式模型失效时显示已选模型不可用，不随机改成其他模型。 清理历史兼容逻辑，保留现行保存与交互。 2026-11-20：同步 main 的按模型展示名称归组与单列选择交互。",
+    "sha256": "48a70d42930c10cc87fe5cf88604e4f6527fbfaabc4225441ff78ed408160256",
     "upstream_sha256": "af50aaf82431558b5ffd74fd366bdb2655600a06d0ec7016ea943b3a58c4b12d"
   },
   "src/components/ui/product/app-modal/app-modal.tsx": {

@@ -4,37 +4,44 @@ import asyncio
 import json
 from collections.abc import Callable
 from copy import deepcopy
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from langchain.tools import ToolRuntime
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.types import Command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.runtime.context import merge_activations
 from short_drama.agent.task.queries import task_for_run
+from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.agent.tools.scope import task_tool_scope
 from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import Project
-from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
-from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
+from short_drama.domain.assistant.execution.models import AgentToolCall
+from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.service.assistant.operations.authorization import (
     require_assistant_capability_locked,
 )
 from short_drama.service.identity.authentication.actor import business_actor_locked
 
-
-class RuntimeTool(StructuredTool):
-    locked_handler: Callable[..., dict] = Field(exclude=True, repr=False)
-    input_model: type[BaseModel] = Field(exclude=True, repr=False)
-    skill_state: bool = False
+if TYPE_CHECKING:
+    from short_drama.agent.runtime.context import RuntimeContext
 
 
-def create_runtime_tool(
+@dataclass(frozen=True)
+class ToolExecution:
+    context: "RuntimeContext"
+    tool_call_id: str
+    values: BaseModel
+    state: dict | None = None
+    resource_prepared: dict | None = None
+
+
+def runtime_spec(
     name: str,
     description: str,
     args_schema: type[BaseModel],
@@ -42,39 +49,41 @@ def create_runtime_tool(
     *,
     prepare: Callable[..., dict] | None = None,
     skill_state: bool = False,
-) -> RuntimeTool:
+    **metadata,
+) -> ToolSpec:
+    return ToolSpec(
+        name,
+        description,
+        args_schema,
+        handler,
+        source="runtime",
+        prepare=prepare,
+        skill_state=skill_state,
+        **metadata,
+    )
+
+
+def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
     async def invoke(runtime: ToolRuntime, **kwargs: Any) -> dict:
-        values = args_schema.model_validate(kwargs)
-        state = deepcopy(runtime.state) if skill_state else None
-        if skill_state and state.get("scope_id") != str(runtime.context.scope_id):
+        values = spec.args_schema.model_validate(kwargs)
+        state = deepcopy(runtime.state) if spec.skill_state else None
+        if spec.skill_state and state.get("scope_id") != str(runtime.context.scope_id):
             raise WorkflowError("assistant_skill_scope", "方法状态与当前执行范围不匹配", 409)
-        if prepare is not None:
+        prepared = None
+        if spec.prepare is not None:
             prepared = await asyncio.to_thread(
-                prepare,
+                spec.prepare,
                 values,
                 runtime.context,
                 runtime.tool_call_id,
-                **({"state": state} if skill_state else {}),
+                **({"state": state} if spec.skill_state else {}),
             )
-            result = await asyncio.to_thread(
-                invoke_runtime_tool,
-                handler,
-                values,
-                runtime.context,
-                runtime.tool_call_id,
-                resource_prepared=prepared,
-                state=state,
-            )
-        else:
-            result = await asyncio.to_thread(
-                invoke_runtime_tool,
-                handler,
-                values,
-                runtime.context,
-                runtime.tool_call_id,
-                state=state,
-            )
-        if not skill_state:
+        result = await asyncio.to_thread(
+            execute_tool,
+            spec.handler,
+            ToolExecution(runtime.context, runtime.tool_call_id, values, state, prepared),
+        )
+        if not spec.skill_state:
             return result
         previous = {item["id"]: item for item in runtime.state.get("skill_activations", [])}
         return Command(
@@ -87,7 +96,7 @@ def create_runtime_tool(
                 "messages": [
                     ToolMessage(
                         content=json.dumps(result, ensure_ascii=False),
-                        name=name,
+                        name=spec.name,
                         tool_call_id=runtime.tool_call_id,
                         additional_kwargs={
                             "skill_activation_ids": [result["activation_id"]]
@@ -104,31 +113,15 @@ def create_runtime_tool(
             }
         )
 
-    return RuntimeTool.from_function(
+    return StructuredTool.from_function(
         coroutine=invoke,
-        name=name,
+        name=spec.name,
         description=description,
-        args_schema=args_schema.model_json_schema(),
-        locked_handler=handler,
-        input_model=args_schema,
-        skill_state=skill_state,
+        args_schema=spec.args_schema.model_json_schema(),
     )
 
 
 def execution_locked(session, context, tool_call_id):
-    target = (
-        session.scalar(
-            select(AgentTask.execution_target)
-            .join(AgentRun, AgentRun.task_id == AgentTask.id)
-            .where(AgentRun.id == context.run_id)
-        )
-        or {}
-    )
-    if target.get("project_id"):
-        # 全局会话没有 project_id，仍须先锁可信任务目标，再锁 Run 与账号。
-        session.scalar(
-            select(Project.id).where(Project.id == int(target["project_id"])).with_for_update()
-        )
     rows = lock_run(session, context.run_id)
     if rows is None:
         raise WorkflowError("assistant_execution_scope", "执行范围不存在", 403)
@@ -174,9 +167,9 @@ def execution_locked(session, context, tool_call_id):
     return conversation, task, run, operation
 
 
-def invoke_runtime_tool(
-    handler, values, context, tool_call_id, *, resource_prepared=None, state=None
-):
+def execute_tool(handler, execution: ToolExecution) -> dict:
+    context, tool_call_id, values = execution.context, execution.tool_call_id, execution.values
+    state, resource_prepared = execution.state, execution.resource_prepared
     with context.factory.begin() as session:
         conversation, task, _run, operation = execution_locked(session, context, tool_call_id)
         if resource_prepared is not None and resource_prepared["fence"] != context.fence:

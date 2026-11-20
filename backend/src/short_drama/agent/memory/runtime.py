@@ -28,6 +28,7 @@ from short_drama.schemas.assistant.memory.memory import MemoryMaintenanceResult
 from short_drama.service.ai_config.management.assistant_models import model_credentials
 from short_drama.service.assistant.memory.memory_store import extraction_generation_matches
 from short_drama.service.base import utcnow
+from short_drama.tasks.runtime.publisher import publish_tick
 
 OPEN = ("pending", "running")
 
@@ -442,24 +443,15 @@ class AgentMemoryStore:
 
 class AgentMemoryPublisher:
     def __init__(self, factory, settings, send=None):
-        from short_drama.agent.coordinator.publisher import AgentRabbitSender
+        from short_drama.agent.coordinator.publisher import agent_sender
 
         self.store = AgentMemoryStore(factory, settings)
-        self.send = send or AgentRabbitSender(
-            settings, task_name="short_drama.maintain_agent_memory"
+        self.send = send or agent_sender(
+            settings, task_name="short_drama.maintain_agent_memory", id_key="job_id"
         )
 
     def tick(self):
-        publication = self.store.claim_publish()
-        if publication is None:
-            return False
-        try:
-            self.send(publication["job_id"], publication["version"])
-        except Exception:
-            self.store.publish_result(**publication, success=False)
-        else:
-            self.store.publish_result(**publication, success=True)
-        return True
+        return publish_tick(self.store, self.send)
 
 
 class AgentMemoryRuntime:

@@ -5,7 +5,7 @@ import type { AssemblyClip } from '@host/types/creation/assembly/document';
 import type { AssemblyPlayerHandle } from '@host/types/creation/assembly/player/AssemblyPlayer';
 import type { TimelineEntry } from '@host/types/creation/assembly/sessions/assembly-editing';
 import { Button } from 'antd';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 function ready(video: HTMLVideoElement, signal: AbortSignal, test: () => boolean) {
   return new Promise<void>((resolve, reject) => {
     const events = ['loadedmetadata', 'loadeddata', 'canplay', 'seeked', 'error'];
@@ -44,11 +44,13 @@ export const AssemblyPlayer = forwardRef<
   {
     clips: AssemblyClip[];
     aspect: string;
+    ariaLabel?: string;
+    emptyContent?: ReactNode;
     onFrame: (frame: number) => void;
     onPlaying: (playing: boolean) => void;
     onRefresh: () => Promise<void>;
   }
->(function AssemblyPlayer({ clips, aspect, onFrame, onPlaying, onRefresh }, ref) {
+>(function AssemblyPlayer({ clips, aspect, ariaLabel = '时间轴成片预览', emptyContent = '还没有添加视频', onFrame, onPlaying, onRefresh }, ref) {
   const videos = useRef<(HTMLVideoElement | null)[]>([]);
   const surface = useRef<HTMLElement>(null);
   const controllers = useRef<(AbortController | null)[]>([null, null]);
@@ -189,7 +191,7 @@ export const AssemblyPlayer = forwardRef<
       // media ID has not changed and the previous URL merely expired.
       setRetryEpoch((value) => value + 1);
     } catch {
-      if (generation === sequence.current) setError('刷新视频失败，剪辑已保留。请检查网络后重试。');
+      if (generation === sequence.current) setError('刷新视频失败，已保留播放位置。请检查网络后重试。');
       setRetrying(false);
     } finally {
       refreshPending.current = false;
@@ -250,7 +252,7 @@ export const AssemblyPlayer = forwardRef<
     };
   }, []);
   return (
-    <section className="assembly-player" aria-label="时间轴成片预览" ref={surface}>
+    <section className="assembly-player" aria-label={ariaLabel} ref={surface}>
       <div
         style={{ aspectRatio: aspectRatio(aspect) }}
         className={`assembly-screen${aspectRatio(aspect) < 1 ? ' is-portrait' : ''}`}
@@ -283,7 +285,7 @@ export const AssemblyPlayer = forwardRef<
             }}
           />
         ))}
-        {!total && <div className="assembly-no-video">还没有添加视频</div>}
+        {!total && <div className="assembly-no-video">{emptyContent}</div>}
         {!!total && buffering && !error && (
           <div className="assembly-player-message" role="status">
             正在准备画面…

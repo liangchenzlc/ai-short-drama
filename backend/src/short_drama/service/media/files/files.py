@@ -12,7 +12,7 @@ class MediaFileService(BaseService):
     update_schema = MediaFileUpdate
     read_schema = MediaFileRead
 
-    def record_upload_locked(self, stored, *, name, checksum, metadata):
+    def record_upload_locked(self, stored, *, name, checksum, metadata, scope=None):
         """Join the caller's authorized transaction after upload and content inspection."""
         values = self._payload(
             self.create_schema,
@@ -29,6 +29,8 @@ class MediaFileService(BaseService):
         )
         if stored.content_type.startswith("video/"):
             values["video_metadata"] = metadata
+        if scope is not None:
+            values.update(scope_user_id=scope[0], project_id=scope[1])
         return self.dao.create(self._creation_audit(values))
 
     def _validate_update(self, entity, values):

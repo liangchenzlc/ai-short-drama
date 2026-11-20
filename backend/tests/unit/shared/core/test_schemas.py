@@ -4,21 +4,21 @@ import pytest
 from pydantic import ValidationError
 
 from short_drama import schemas
-from short_drama.schemas.creation.writing.script.documents import ScriptSave, WritingScript
+from short_drama.schemas.creation.writing.episodes.episode import EpisodeCreate, EpisodePatch
 
 
 @pytest.mark.parametrize("value", [True, False, 1.5, 1.0, "1.5", "-1", "1e3", " 1", 0, 2**64])
 def test_ids_reject_non_decimal_or_out_of_range_inputs(value):
     with pytest.raises(ValidationError):
-        ScriptSave(script_id=value, content_version=1, content="text")
+        EpisodePatch(row_version=value, script="text")
 
 
 @pytest.mark.parametrize("value", [1, "1", 2**64 - 1, str(2**64 - 1)])
 def test_ids_accept_ints_and_decimal_strings(value):
-    script = ScriptSave(script_id=value, content_version=1, content="text")
-    assert script.script_id == int(value)
-    assert script.model_dump()["script_id"] == int(value)
-    assert json.loads(script.model_dump_json())["script_id"] == str(value)
+    script = EpisodePatch(row_version=value, script="text")
+    assert script.row_version == int(value)
+    assert script.model_dump()["row_version"] == int(value)
+    assert json.loads(script.model_dump_json())["row_version"] == str(value)
 
 
 def test_patch_distinguishes_omitted_nullable_and_invalid_null():
@@ -29,16 +29,20 @@ def test_patch_distinguishes_omitted_nullable_and_invalid_null():
     with pytest.raises(ValidationError):
         schemas.ProjectUpdate(last_opened_at=None)
     with pytest.raises(ValidationError):
-        ScriptSave(script_id=None, content_version=1, content="text", state="confirmed")
+        EpisodePatch(row_version=1, script=None)
 
 
-def test_writing_read_handles_nullable_times_and_large_identifiers():
-    from short_drama.domain import ProjectScript
+def test_media_read_handles_nullable_times_and_large_identifiers():
+    from short_drama.domain import MediaFile
 
-    item = ProjectScript(
-        id=2**63, project_id=2**63 + 1, position=1, state="unconfirmed", content="text"
+    item = MediaFile(
+        id=2**63,
+        project_id=2**63 + 1,
+        format_code="image/png",
+        storage_locator="a",
+        original_name="",
     )
-    result = WritingScript.model_validate(item)
+    result = schemas.MediaFileRead.model_validate(item)
     assert result.updated_at is None
     assert result.model_dump(mode="json")["id"] == str(2**63)
 
@@ -74,9 +78,9 @@ def test_project_bounds(values):
 
 def test_writing_text_limit_counts_utf8_bytes():
     text = "a" * (2**20)
-    assert ScriptSave(script_id=None, content_version=1, content=text).content == text
+    assert EpisodeCreate(episodes_version=1, script=text).script == text
     with pytest.raises(ValidationError):
-        ScriptSave(script_id=None, content_version=1, content="😀" * (2**18 + 1))
+        EpisodeCreate(episodes_version=1, script="😀" * (2**18 + 1))
 
 
 def test_media_metadata_constraints_and_immutable_identity():
@@ -155,22 +159,12 @@ def test_media_mime_and_hex_checksum_accept_canonical_values(format_code, schema
     assert schemas.MediaFileUpdate(checksum_sha256=checksum).checksum_sha256 == checksum
 
 
-def test_recycle_requires_exactly_image_or_video_parameter_shape():
-    base = {"shot_id": 1, "media_id": 2, "resolution": "2K", "reason": "discarded"}
-    for values in ({}, {"aspect": "1:1"}, {"layout": "single", "aspect": "1:1", "duration": 5}):
-        with pytest.raises(ValidationError):
-            schemas.MediaRecycleBinCreate(**(base | values))
-    assert schemas.MediaRecycleBinCreate(**base, duration=1).duration == 1
-    assert schemas.MediaRecycleBinCreate(**base, layout="single", aspect=None).aspect is None
-    assert schemas.MediaRecycleBinCreate(**base, layout="single", aspect="1:1").aspect == "1:1"
-
-
 def test_records_are_immutable_and_creation_rejects_system_fields():
-    for name in ("ScriptShotRecord", "MediaRecycleBin"):
+    for name in ("ScriptShotRecord",):
         assert not hasattr(schemas, name + "Update")
     for values in ({"id": 1}, {"created_at": None}, {"updated_by": 2}):
         with pytest.raises(ValidationError):
-            ScriptSave(script_id=None, content_version=1, content="text", **values)
+            EpisodeCreate(episodes_version=1, script="text", **values)
 
 
 @pytest.mark.parametrize(
@@ -201,8 +195,39 @@ def test_every_update_rejects_system_fields_and_null_for_nonnullable_columns(cla
 def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
     from short_drama import domain
 
-    model = getattr(domain, class_name.removesuffix("Read"))
+    if class_name == "EpisodeMutationRead":
+        assert set(schemas.EpisodeMutationRead.model_fields) == {"episode", "episodes_version"}
+        return
+    if class_name == "WorkspaceSwitchRead":
+        assert set(schemas.WorkspaceSwitchRead.model_fields) == {"project", "workspace"}
+        assert schemas.WorkspaceSwitchRead.model_fields["project"].annotation is schemas.ProjectRead
+        assert (
+            schemas.WorkspaceSwitchRead.model_fields["workspace"].annotation
+            is schemas.WorkspaceRead
+        )
+        return
+    model_name = {
+        "WorkspaceRead": "ProjectWorkspace",
+        "WorkspaceArchiveRead": "ProjectWorkspace",
+        "EpisodeRevisionRead": "EpisodeScriptRevision",
+    }.get(class_name, class_name.removesuffix("Read"))
+    model = getattr(domain, model_name)
     expected = set(model.__table__.columns.keys())
+    if class_name in {"WorkspaceRead", "WorkspaceArchiveRead"}:
+        expected -= {"creation_key", "creation_hash"}
+    if class_name == "WorkspaceArchiveRead":
+        expected |= {"episode_count", "subject_count", "asset_count", "shot_count"}
+    if class_name == "ShotVideoRead":
+        expected -= {"active_slot"}
+        expected |= {"is_current", "media", "url", "record_id", "request_duration_ms"}
+        assert schemas.ShotVideoRead.model_fields["media"].annotation is schemas.MediaFileRead
+    if class_name == "SubjectRead":
+        expected -= {"name_key", "creation_key", "creation_hash", "archived_at"}
+        expected.add("archived")
+    if class_name == "EpisodeRead":
+        expected -= {"active_position", "deleted_at", "creation_key", "creation_hash"}
+    if class_name == "EpisodeRevisionRead":
+        expected -= {"before_content", "after_content", "created_by"}
     if class_name == "ProjectRead":
         expected.remove("archived_at")
         expected.update({"capabilities", "primary_canvas_id", "canvas_count", "cover_url"})
@@ -219,18 +244,12 @@ def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
     if class_name == "AssetRead":
         expected -= {
             "scope_user_id",
-            "project_id",
             "creation_key",
             "creation_hash",
             "model_id",
-            "created_by",
-            "updated_by",
-            "current_version_id",  # 内部历史指针不属于 AssetRead 的公开合同。
             "position",
             "deleted_at",
         }
         expected -= {"reference_media_ids"}  # Exposed by the dedicated input-image endpoint.
-        expected |= {"image", "reference_count"}
-    if class_name == "ShotScriptRead":
-        expected -= {"active_position", "creation_key", "creation_hash", "reference_media_ids"}
+        expected |= {"image", "reference_count", "subject"}
     assert set(getattr(schemas, class_name).model_fields) == expected

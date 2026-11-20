@@ -72,7 +72,7 @@ def resource_manifest_locked(session, conversation, task, operation, values, *, 
     resource = next((dict(item) for item in version.resources if item["path"] == values.path), None)
     if resource is None:
         raise NotFound("方法的冻结目录中没有此资料")
-    return resource
+    return {**resource, "package_checksum": version.checksum_sha256}
 
 
 def finish_resource_locked(session, conversation, task, operation, values, prepared, *, state):

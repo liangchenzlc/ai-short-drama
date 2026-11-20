@@ -1,6 +1,6 @@
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import func, select
 
-from short_drama.domain import Asset, MediaFile, Project, ShotAsset, ShotScript
+from short_drama.domain import Asset, Episode, MediaFile, Project, ShotAsset, ShotScript
 
 
 class AssetLibraryDAO:
@@ -9,36 +9,45 @@ class AssetLibraryDAO:
     def __init__(self, session):
         self.session = session
 
-    def scope_conditions(self, kind, parent_id):
-        if kind != "project":
-            raise ValueError("Only project assets are supported")
-        return [Asset.project_id == int(parent_id), Asset.deleted_at.is_(None)]
+    def scope_conditions(self, project_id, workspace_id):
+        return [
+            Asset.project_id == int(project_id),
+            Asset.workspace_id == int(workspace_id),
+            Asset.deleted_at.is_(None),
+        ]
 
-    def link(self, kind, parent_id, asset_id, *, for_update=False):
+    def link(self, project_id, workspace_id, asset_id, *, for_update=False):
         statement = select(Asset).where(
-            *self.scope_conditions(kind, parent_id), Asset.id == asset_id
+            *self.scope_conditions(project_id, workspace_id), Asset.id == asset_id
         )
         if for_update:
             statement = statement.with_for_update().execution_options(populate_existing=True)
         return self.session.scalar(statement)
 
-    def links(self, kind, parent_id, *, asset_kind=None, query="", offset=0, limit=20):
-        conditions = self.scope_conditions(kind, parent_id)
+    def links(
+        self,
+        project_id,
+        workspace_id,
+        *,
+        asset_kind=None,
+        subject_id=None,
+        query="",
+        offset=0,
+        limit=20,
+        identifiers=None,
+    ):
+        conditions = self.scope_conditions(project_id, workspace_id)
+        if identifiers is not None:
+            conditions.append(Asset.id.in_(identifiers))
         if asset_kind:
             conditions.append(Asset.kind == asset_kind)
+        if subject_id is not None:
+            conditions.append(Asset.subject_id == subject_id)
         if query:
-            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = f"%{escaped}%"
-            conditions.append(
-                or_(
-                    Asset.name.like(pattern, escape="\\"),
-                    Asset.description.like(pattern, escape="\\"),
-                    Asset.label.like(pattern, escape="\\"),
-                    cast(Asset.tags, String).like(pattern, escape="\\"),
-                )
-            )
+            conditions.append(Asset.name.contains(query, autoescape=True))
         statement = (
             select(Asset, MediaFile)
+            .execution_options(populate_existing=True)
             .outerjoin(MediaFile, MediaFile.id == Asset.media_id)
             .where(*conditions)
         )
@@ -48,10 +57,13 @@ class AssetLibraryDAO:
         ).all()
         return [(asset, asset, media) for asset, media in rows], total
 
-    def next_position(self, kind, parent_id):
-        self.scope_conditions(kind, parent_id)
+    def next_position(self, workspace_id):
+        assets = Asset.__table__.alias("asset_position")
         value = self.session.scalar(
-            select(func.max(Asset.position)).where(Asset.project_id == int(parent_id))
+            select(func.max(assets.c.position))
+            .select_from(Project)
+            .join(assets, assets.c.project_id == Project.id)
+            .where(assets.c.workspace_id == int(workspace_id))
         )
         return (value or 0) + 1
 
@@ -64,7 +76,12 @@ class AssetLibraryDAO:
             for asset_id, count in self.session.execute(
                 select(ShotAsset.asset_id, func.count())
                 .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
-                .where(ShotAsset.asset_id.in_(counts), ShotScript.deleted_at.is_(None))
+                .join(Episode, Episode.id == ShotScript.episode_id)
+                .where(
+                    ShotAsset.asset_id.in_(counts),
+                    ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
+                )
                 .group_by(ShotAsset.asset_id)
             ):
                 counts[asset_id] = count
@@ -75,14 +92,34 @@ class AssetLibraryDAO:
             self.session.scalars(
                 select(ShotAsset.shot_id)
                 .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
+                .join(Episode, Episode.id == ShotScript.episode_id)
                 .where(
                     ShotScript.project_id == project_id,
                     ShotAsset.asset_id == asset_id,
                     ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
                 )
                 .order_by(ShotAsset.shot_id)
             )
         )
+
+    def active_shot_links(self, asset):
+        return self.session.execute(
+            select(ShotAsset, ShotScript)
+            .join(ShotScript, ShotScript.id == ShotAsset.shot_id)
+            .join(Episode, Episode.id == ShotScript.episode_id)
+            .where(
+                ShotAsset.asset_id == asset.id,
+                ShotAsset.workspace_id == asset.workspace_id,
+                ShotScript.workspace_id == asset.workspace_id,
+                ShotScript.project_id == asset.project_id,
+                ShotScript.deleted_at.is_(None),
+                Episode.deleted_at.is_(None),
+            )
+            .order_by(ShotScript.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
 
     def creation(self, key, *, for_update=False):
         statement = select(Asset).where(Asset.creation_key == key)

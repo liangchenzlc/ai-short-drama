@@ -36,16 +36,17 @@ class ProjectSound(Base):
 
 class ProjectVoiceDefaults(Base):
     __tablename__ = "project_voice_defaults"
-    project_id: Mapped[int] = mapped_column(
+    workspace_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), primary_key=True, autoincrement=False
     )
+    project_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     row_version: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     voices: Mapped[dict] = mapped_column(JSON, nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name="fk_voice_defaults_project",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_voice_defaults_workspace_project",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),

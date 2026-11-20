@@ -153,72 +153,9 @@ def test_constraints_indexes_and_mysql_compilation_match_sql():
 
 
 def test_creation_only_tables_do_not_gain_update_audit():
-    for name in (
-        "script_shot_records",
-        "media_recycle_bin",
-    ):
+    for name in ("script_shot_records",):
         assert "updated_at" not in Base.metadata.tables[name].c
         assert "updated_by" not in Base.metadata.tables[name].c
-
-
-def test_generation_constraints_and_columns_match_incremental_sql():
-    migrations = (
-        Path(__file__).resolve().parents[5] / "docs/database/migrations/2026-09-20-ai-generation"
-    )
-    for number in range(1, 4):
-        source = next(migrations.glob(f"00{number}_*.sql")).read_text(encoding="utf-8")
-        table_name, body = re.search(
-            r"CREATE TABLE (\w+) \((.*?)\n\) ENGINE", source, re.S
-        ).groups()
-        table = Base.metadata.tables[table_name]
-        fields = dict(
-            re.findall(
-                r"^  (\w+) ((?:BIGINT|INT|TINYINT|VARCHAR|CHAR|DATETIME|JSON|"
-                r"MEDIUMTEXT|TEXT)\b.*),$",
-                body,
-                re.M,
-            )
-        )
-        assert set(fields) <= set(table.c.keys())
-        for name, declaration in fields.items():
-            column = table.c[name]
-            assert column.nullable == ("NOT NULL" not in declaration)
-            expected = re.sub(
-                r"^INT\b",
-                "INTEGER",
-                declaration.split(" NOT NULL")[0]
-                .split(" NULL")[0]
-                .split(" COLLATE")[0]
-                .split(" CHARACTER SET")[0],
-            )
-            assert str(column.type.compile(dialect=dialect())).startswith(expected)
-        names = set(re.findall(r"(?:CONSTRAINT|(?:UNIQUE )?KEY) (\w+)", body))
-        assert names <= {item.name for item in table.constraints | table.indexes if item.name}
-        normalized = " ".join(body.split())
-        for constraint in table.constraints:
-            if isinstance(constraint, CheckConstraint):
-                if constraint.name not in names:
-                    continue
-                # The audio upgrade expands these checks without rewriting historical DDL.
-                if constraint.name in {"ck_async_tasks_type", "ck_media_assets_type"}:
-                    from scripts.sound_ddl import CHECKS
-
-                    assert (table_name, constraint.name, str(constraint.sqltext)) in CHECKS
-                else:
-                    assert " ".join(str(constraint.sqltext).split()) in normalized
-            if isinstance(constraint, ForeignKeyConstraint):
-                revision_owned = (
-                    name
-                    in {
-                        "canvas_revision_user_states",
-                        "canvas_revision_media_references",
-                        "canvas_user_media_references",
-                    }
-                    and constraint.referred_table.name == "canvas_revisions"
-                )
-                expected_delete = "CASCADE" if revision_owned else "RESTRICT"
-                assert constraint.ondelete == expected_delete
-                assert constraint.onupdate == "RESTRICT"
 
 
 def test_full_schema_creates_tables_then_declared_deferred_foreign_keys():

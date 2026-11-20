@@ -21,6 +21,7 @@ from short_drama.service.generations.batches.batch import GenerationBatchService
 from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.sound.test_project_sound import setup as setup_sound
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -34,7 +35,12 @@ def setup(flow, tmp_path, monkeypatch):
     flow.settings.native_video_enabled = flow.settings.audio_production_enabled = True
     flow.settings.encryption_key = SecretStr(base64.b64encode(b"n" * 32).decode())
     service = NativeVoiceService(flow.session, flow.settings, flow.storage)
-    service.set_mode(flow.project.id, {"row_version": 0, "mode": "native"})
+    mode = service.mode(flow.project.id, flow.project.active_workspace_id)
+    service.set_mode(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        {"row_version": mode["row_version"], "mode": "native"},
+    )
     config = AIModelConfigService(flow.session).create(
         {
             "service_type": "audio",
@@ -83,7 +89,9 @@ def design(flow, service, config, asset, key=None):
         "source": {
             "scene": "character_voice_design",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
             "asset_id": str(asset.id),
+            "row_version": str(asset.row_version),
             "voice_prompt": "沉稳自然的男声",
             "preview_text": "清晨的风吹过窗前，今天又是新的开始。",
         },
@@ -123,7 +131,7 @@ def test_voice_design_save_failure_recovers_same_sample_without_another_post(
         }
         session.get(AsyncTask, int(task["generation_id"])).next_run_at = utcnow()
     assert drain(flow, task["generation_id"]) == "failed"
-    candidates = svc.voices(flow.project.id, asset.id)
+    candidates = svc.voices(flow.project.id, flow.project.active_workspace_id, asset.id)
     assert candidates["candidates"][0]["can_resume"]
     with flow.factory() as session:
         record = session.scalar(
@@ -140,14 +148,16 @@ def test_voice_design_save_failure_recovers_same_sample_without_another_post(
     flow.generations.resume(task["generation_id"])
     assert drain(flow, task["generation_id"]) == "succeeded"
     assert len(flow.provider.calls) == 1
-    state = svc.voices(flow.project.id, asset.id)
+    state = svc.voices(flow.project.id, flow.project.active_workspace_id, asset.id)
     candidate = state["candidates"][0]
     assert candidate["adoptable"] and state["record_id"] is None
     adoption = {"row_version": 0, "record_id": candidate["record_id"]}
-    adopted = svc.adopt(flow.project.id, asset.id, adoption)
-    assert svc.adopt(flow.project.id, asset.id, adoption) == adopted
+    adopted = svc.adopt(flow.project.id, flow.project.active_workspace_id, asset.id, adoption)
+    assert (
+        svc.adopt(flow.project.id, flow.project.active_workspace_id, asset.id, adoption) == adopted
+    )
     with pytest.raises(NotFound):
-        svc.voices(99999, asset.id)
+        svc.voices(99999, flow.project.active_workspace_id, asset.id)
 
 
 def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
@@ -158,18 +168,29 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
     for asset in assets:
         task, _ = design(flow, svc, config, asset)
         assert drain(flow, task["generation_id"]) == "succeeded"
-        record = svc.voices(flow.project.id, asset.id)["candidates"][0]["record_id"]
-        svc.adopt(flow.project.id, asset.id, {"row_version": 0, "record_id": record})
-    storyboard = ProjectStoryboardService(flow.session)
-    shot = storyboard.create(
-        flow.project.id,
-        {"storyboard_version": "1", "script": "两人轮流交谈", "duration_ms": 4000},
-        "native-shot",
-    )["shot"]
-    for asset in assets:
-        ShotAssetService(flow.session).create(
-            {"project_id": flow.project.id, "shot_id": shot["id"], "asset_id": asset.id}
+        record = svc.voices(flow.project.id, flow.project.active_workspace_id, asset.id)[
+            "candidates"
+        ][0]["record_id"]
+        svc.adopt(
+            flow.project.id,
+            flow.project.active_workspace_id,
+            asset.id,
+            {"row_version": 0, "record_id": record},
         )
+    storyboard = ProjectStoryboardService(flow.session)
+    episode = new_episode(flow.session, flow.project)
+    shot = new_shot(flow.session, flow.project, episode, script="两人轮流交谈", duration_ms=4000)
+    shot = (
+        ShotAssetService(flow.session)
+        .replace(
+            flow.project.id,
+            flow.project.active_workspace_id,
+            episode.id,
+            shot.id,
+            {"row_version": shot.row_version, "asset_ids": [asset.id for asset in assets]},
+        )
+        .model_dump(mode="json")
+    )
     doc = {
         "reviewed": True,
         "lines": [
@@ -178,14 +199,25 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
         ],
     }
     body = {"row_version": 0, "request_id": "dialogue-once", "document": doc}
-    saved = svc.save_dialogue(flow.project.id, shot["id"], body)
-    assert svc.save_dialogue(flow.project.id, shot["id"], body) == saved
+    saved = svc.save_dialogue(flow.project.id, flow.project.active_workspace_id, shot["id"], body)
+    assert (
+        svc.save_dialogue(flow.project.id, flow.project.active_workspace_id, shot["id"], body)
+        == saved
+    )
     with pytest.raises(Conflict):
-        svc.save_dialogue(flow.project.id, shot["id"], {**body, "request_id": "stale"})
-    shot = storyboard.get(flow.project.id, shot["id"])["shot"]
+        svc.save_dialogue(
+            flow.project.id,
+            flow.project.active_workspace_id,
+            shot["id"],
+            {**body, "request_id": "stale"},
+        )
+    shot = storyboard.get(
+        flow.project.id, flow.project.active_workspace_id, episode.id, shot["id"]
+    ).model_dump(mode="json")
     flow.session.add(
         MediaFile(
             id=303,
+            project_id=flow.project.id,
             format_code="image/png",
             storage_locator=f"minio://{flow.settings.minio_image_bucket}/reference.png",
         )
@@ -217,8 +249,9 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
         "scene": "shot_video",
         "config_id": str(video_config.id),
         "scope": {
-            "library": "project",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
+            "episode_id": str(episode.id),
         },
         "source_ids": [shot["id"]],
     }
@@ -294,13 +327,18 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
         flow.provider.submit = video_submit
         flow.provider.download_media = lambda *args, data=data: (data, "video/mp4")
         flow.session.expire_all()
-        current = storyboard.get(flow.project.id, shot["id"])["shot"]
+        current = storyboard.get(
+            flow.project.id, flow.project.active_workspace_id, episode.id, shot["id"]
+        ).model_dump(mode="json")
         task, _ = flow.generations.create(
             "video",
             {
                 "config_id": str(video_config.id),
                 "source": {
                     "scene": "shot_video",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                    "episode_id": str(episode.id),
                     "shot_id": shot["id"],
                     "row_version": current["row_version"],
                     "context_hash": current["video_context_hash"],
@@ -319,11 +357,20 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
             media = session.get(MediaFile, candidate.media_id)
             assert media.video_metadata["native_quality"]["technical_pass"] is audible
             asset_id = candidate.id
+        flow.session.expire_all()
+        latest = storyboard.get(
+            flow.project.id, flow.project.active_workspace_id, episode.id, shot["id"]
+        ).model_dump(mode="json")
+        if audible:
+            assert latest["video"]["media_id"] == str(candidate.media_id)
+            assert int(latest["row_version"]) > int(current["row_version"])
+        else:
+            assert latest["video"] is None
         body = {
             "target": {"type": "shot_video", "id": shot["id"]},
-            "expected_media_id": None,
-            "expected_row_version": current["row_version"],
-            "expected_context_hash": current["video_context_hash"],
+            "expected_media_id": latest["video"]["media_id"] if latest["video"] else None,
+            "expected_row_version": latest["row_version"],
+            "expected_context_hash": latest["video_context_hash"],
         }
         if audible:
             assert flow.media.apply(asset_id, body)["media_id"] == str(candidate.media_id)
@@ -336,10 +383,11 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
     from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
 
     assembly = ProjectAssemblyService(flow.session, flow.settings, flow.storage)
-    assembly.initialize(flow.project.id)
+    assembly.initialize(flow.project.id, flow.project.active_workspace_id)
     sound = ProjectSoundService(flow.session, flow.settings, flow.storage)
     svc.save_dialogue(
         flow.project.id,
+        flow.project.active_workspace_id,
         shot["id"],
         {
             "row_version": 1,
@@ -350,7 +398,7 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
             },
         },
     )
-    draft = sound.native_subtitles(flow.project.id)
+    draft = sound.native_subtitles(flow.project.id, flow.project.active_workspace_id)
     assert [s["text"] for s in draft["subtitles"]] == ["第1句", "第2句"]
     assert draft["subtitles"][-1]["end_ms"] == 4000 and draft["reviewed"] is False
     original_scope = sound._scope
@@ -361,7 +409,12 @@ def test_two_speakers_frozen_video_inputs_voice_change_pauses_waiting_batch(
         return episode, assembly, document, {**video, "clips": [clip] * 3}
 
     monkeypatch.setattr(sound, "_scope", split_scope)
-    assert sound.native_subtitles(flow.project.id)["subtitles"][-1]["end_ms"] == 100
+    assert (
+        sound.native_subtitles(flow.project.id, flow.project.active_workspace_id)["subtitles"][-1][
+            "end_ms"
+        ]
+        == 100
+    )
 
 
 def test_mode_switch_preserves_legacy_dialogue_and_blocks_post_dubbing(flow, tmp_path, monkeypatch):
@@ -369,13 +422,14 @@ def test_mode_switch_preserves_legacy_dialogue_and_blocks_post_dubbing(flow, tmp
     monkeypatch.setenv("NATIVE_VIDEO_ENABLED", "true")
     flow.settings.native_video_enabled = True
     svc = NativeVoiceService(flow.session, flow.settings, flow.storage)
-    state = sound.get(flow.project.id)
+    state = sound.get(flow.project.id, flow.project.active_workspace_id)
     doc = state["document"]
     doc["dialogue"] = [
         {"id": "legacy", "text": "原配音", "voice": "v", "character": "甲", "start_ms": 0}
     ]
     sound.save(
         flow.project.id,
+        flow.project.active_workspace_id,
         {
             "row_version": state["row_version"],
             "timeline_hash": state["timeline_hash"],
@@ -384,16 +438,20 @@ def test_mode_switch_preserves_legacy_dialogue_and_blocks_post_dubbing(flow, tmp
             "request_id": "legacy",
         },
     )
-    svc.set_mode(flow.project.id, {"row_version": 0, "mode": "native"})
-    native = sound.get(flow.project.id)
+    svc.set_mode(
+        flow.project.id, flow.project.active_workspace_id, {"row_version": 0, "mode": "native"}
+    )
+    native = sound.get(flow.project.id, flow.project.active_workspace_id)
     assert native["mode"] == "native" and native["document"]["dialogue"] == []
     with pytest.raises(Conflict):
         sound.adopt(
             flow.project.id,
+            flow.project.active_workspace_id,
             {"row_version": native["row_version"], "line_id": "legacy", "media_id": "301"},
         )
     sound.save(
         flow.project.id,
+        flow.project.active_workspace_id,
         {
             "row_version": native["row_version"],
             "timeline_hash": native["timeline_hash"],
@@ -402,19 +460,14 @@ def test_mode_switch_preserves_legacy_dialogue_and_blocks_post_dubbing(flow, tmp
             "request_id": "native",
         },
     )
-    svc.set_mode(flow.project.id, {"row_version": 1, "mode": "legacy"})
-    assert sound.get(flow.project.id)["document"]["dialogue"][0]["text"] == "原配音"
-
-
-def test_native_voice_migration_repeatable(migration_mysql_engine):
-    from sqlalchemy import inspect
-
-    from scripts.native_voice_ddl import apply
-
-    apply(migration_mysql_engine)
-    apply(migration_mysql_engine)
-    assert {"character_voices", "project_sound_modes", "shot_dialogues"} <= set(
-        inspect(migration_mysql_engine).get_table_names()
+    svc.set_mode(
+        flow.project.id, flow.project.active_workspace_id, {"row_version": 1, "mode": "legacy"}
+    )
+    assert (
+        sound.get(flow.project.id, flow.project.active_workspace_id)["document"]["dialogue"][0][
+            "text"
+        ]
+        == "原配音"
     )
 
 
@@ -431,13 +484,15 @@ def test_native_http_capability_scope_schema_and_creation_replay(flow, tmp_path,
     app = create_app(flow.settings)
     app.state.settings, app.state.storage = flow.settings, flow.storage
     app.dependency_overrides[get_session] = lambda: flow.session
-    root = f"/api/v1/projects/{flow.project.id}"
+    root = f"/api/v1/projects/{flow.project.id}/workspaces/{flow.project.active_workspace_id}"
     body = {
         "config_id": str(config.id),
         "source": {
             "scene": "character_voice_design",
             "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
             "asset_id": str(asset.id),
+            "row_version": str(asset.row_version),
             "voice_prompt": "自然青年男声",
             "preview_text": "清晨的风吹过窗前，今天又是新的开始。",
         },

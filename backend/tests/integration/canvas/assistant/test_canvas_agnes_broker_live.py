@@ -22,7 +22,7 @@ from short_drama.domain import (
     MediaFile,
 )
 from short_drama.storage.models import ObjectLocation
-from short_drama.tasks.runtime.publisher import RabbitSender
+from short_drama.tasks.runtime.publisher import generation_sender
 from tests.integration.canvas.assistant.test_canvas_agnes_live import (
     MODELS,
     PROMPTS,
@@ -328,11 +328,11 @@ def test_original_canvas_real_agnes_through_formal_generation_worker(
             assert [int(row["message_version"]) for row in normal_deliveries] == list(
                 range(1, task.message_version)
             )
-        sender = RabbitSender(settings)
+        sender = generation_sender(settings)
         try:
             version = int(normal_deliveries[0]["message_version"])
-            sender(task_id, version, kind)
-            sender(task_id, version - 1, kind)
+            sender({"task_id": task_id, "version": version, "kind": kind})
+            sender({"task_id": task_id, "version": version - 1, "kind": kind})
         finally:
             sender.app.close()
         deliveries = eventually(

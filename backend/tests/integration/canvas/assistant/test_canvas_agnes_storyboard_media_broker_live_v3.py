@@ -27,7 +27,7 @@ from short_drama.domain import (
 )
 from short_drama.service.creation.assembly.rendering.renderer import executable
 from short_drama.storage.models import ObjectLocation
-from short_drama.tasks.runtime.publisher import RabbitSender
+from short_drama.tasks.runtime.publisher import generation_sender
 from tests.integration.canvas.assistant.test_canvas_agnes_live import (
     MODELS,
     PROTOCOLS,
@@ -994,7 +994,7 @@ def test_original_table_geometry_media_and_one_explicit_rate_limit_retry(
                     report["worker_pid"] == delivery_reports[kind]["pid"]
                     for report in provider_before[kind].values()
                 )
-            sender = RabbitSender(settings)
+            sender = generation_sender(settings)
             try:
                 for kind in ("image", "video"):
                     for task_id in all_stage_task_ids(browser["stages"][kind]):
@@ -1003,8 +1003,20 @@ def test_original_table_geometry_media_and_one_explicit_rate_limit_retry(
                             for row in delivery_reports[kind]["deliveries"]
                             if row["task_id"] == task_id
                         )
-                        sender(int(task_id), int(first["message_version"]), kind)
-                        sender(int(task_id), int(first["message_version"]) - 1, kind)
+                        sender(
+                            {
+                                "task_id": int(task_id),
+                                "version": int(first["message_version"]),
+                                "kind": kind,
+                            }
+                        )
+                        sender(
+                            {
+                                "task_id": int(task_id),
+                                "version": int(first["message_version"]) - 1,
+                                "kind": kind,
+                            }
+                        )
             finally:
                 sender.app.close()
             duplicates = {}

@@ -37,7 +37,7 @@ from short_drama.service.canvas.workspace.folders.folder_state import (
     assign_canvas_folder,
     canvas_folder_write_lock,
 )
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 
 
 class CanvasCommits(CanvasServiceBase):

@@ -33,10 +33,9 @@ class ShotImage(Base):
         BIGINT(unsigned=True), nullable=False, comment="所属项目，与镜头一致"
     )
     shot_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False, comment="所属镜头")
-    layout: Mapped[str] = mapped_column(
+    layout: Mapped[str | None] = mapped_column(
         VARCHAR(16, collation="utf8mb4_0900_bin"),
-        nullable=False,
-        server_default=text("'single'"),
+        nullable=True,
         comment="单图 / 四格 / 五格 / 九格",
     )
     aspect: Mapped[str | None] = mapped_column(
@@ -44,23 +43,16 @@ class ShotImage(Base):
         nullable=True,
         comment="具体画幅：16:9、9:16、1:1、4:3或3:4",
     )
-    resolution: Mapped[str] = mapped_column(
+    resolution: Mapped[str | None] = mapped_column(
         VARCHAR(32, collation="utf8mb4_0900_bin"),
-        nullable=False,
-        server_default=text("'2K'"),
+        nullable=True,
         comment="请求清晰度，如1K、2K、4K",
     )
-    prompt: Mapped[str] = mapped_column(
-        MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="本次生图提示词"
+    prompt: Mapped[str | None] = mapped_column(
+        MEDIUMTEXT(), nullable=True, comment="本次生图提示词；手工上传为空"
     )
     media_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="用户确认采用的图片，不能为空"
-    )
-    state: Mapped[str] = mapped_column(
-        VARCHAR(16, collation="utf8mb4_0900_bin"),
-        nullable=False,
-        server_default=text("'confirmed'"),
-        comment="仅保存已确认采用的结果",
     )
     model_id: Mapped[int | None] = mapped_column(
         BIGINT(unsigned=True),
@@ -130,10 +122,13 @@ class ShotImage(Base):
             "`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`",
             name="ck_shot_images_audit_time",
         ),
-        CheckConstraint("`state` = 'confirmed'", name="ck_shot_images_state"),
-        CheckConstraint("CHAR_LENGTH(TRIM(`resolution`)) > 0", name="ck_shot_images_resolution"),
         CheckConstraint(
-            "`layout` IN ('single', 'four', 'five', 'nine')", name="ck_shot_images_layout"
+            "`resolution` IS NULL OR CHAR_LENGTH(TRIM(`resolution`)) > 0",
+            name="ck_shot_images_resolution",
+        ),
+        CheckConstraint(
+            "`layout` IS NULL OR `layout` IN ('single', 'four', 'five', 'nine')",
+            name="ck_shot_images_layout",
         ),
         CheckConstraint(
             "`aspect` IN ('16:9', '9:16', '1:1', '4:3', '3:4')", name="ck_shot_images_aspect"

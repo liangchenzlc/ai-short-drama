@@ -18,9 +18,9 @@ from short_drama.ai.adapters.tools.submission import (
     canvas_tool_resolved_parameters,
     is_canvas_tool_request,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO, uses_canvas_video
 from short_drama.ai.adapters.video.input_capabilities import video_input_capabilities
 from short_drama.ai.adapters.video.video_adapters import (
-    VIDEO_ADAPTERS,
     canvas_video_resolved_parameters,
 )
 from short_drama.ai.gateway.endpoints import endpoint as endpoint
@@ -44,12 +44,14 @@ def resolved_parameters(body):
         not in {
             "model",
             "prompt",
+            "text",
             "messages",
             "input",
             "content",
             "contents",
             "image",
             "mask",
+            "base64Array",
         }
     }
 
@@ -93,7 +95,7 @@ def validate_request(snapshot, request_data, adapter=None):
         return {"adapter": adapter, "resolved_parameters": canvas_tool_resolved_parameters(body)}
     if adapter in RUNNINGHUB_ADAPTERS:
         return {"adapter": adapter, "resolved_parameters": copy.deepcopy(body)}
-    if adapter in VIDEO_ADAPTERS:
+    if uses_canvas_video(adapter, request):
         return {"adapter": adapter, "resolved_parameters": canvas_video_resolved_parameters(body)}
     return {"adapter": adapter, "resolved_parameters": resolved_parameters(body)}
 
@@ -118,6 +120,7 @@ def capabilities(snapshot):
     if adapter in IMAGE_ADAPTERS:
         return get_image_adapter(adapter).capabilities(snapshot)
     edit = model.startswith("qwen-image-edit") or model == "wan2.6-image"
+    video = video_input_capabilities(snapshot, adapter) if kind == "video" else {}
     return {
         "known": True,
         "mask": adapter == "openai_images.v1" and _openai_image_references(model),
@@ -128,13 +131,15 @@ def capabilities(snapshot):
             "image": ["aspect", "resolution", "count"],
             "video": ["aspect", "resolution", "duration_ms"],
         }[kind],
-        "reference_images": adapter in {"ark_images.v1", "minimax_video.v2"}
+        "reference_images": video.get("reference_images", False)
+        or adapter in {"ark_images.v1", "minimax_video.v2"}
         or (adapter == "modelhub_video.v1" and model in {"seedance-2.0-mini", "minimax-h3"})
         or (adapter == "dashscope_images.v1" and edit)
         or (adapter == "openai_images.v1" and _openai_image_references(model)),
         "first_frame": kind == "video",
-        "last_frame": adapter in {"ark_video.v1", "minimax_video.v2", "kling_video.v4"}
+        "last_frame": (adapter == ARK_VIDEO and video["last_frame"])
+        or adapter in {"minimax_video.v2", "kling_video.v4"}
         or (adapter == "modelhub_video.v1" and model in {"seedance-2.0-mini", "minimax-h3"})
         or (adapter == "dashscope_video.v1" and "kf2v" in snapshot.get("model_key", "")),
-        **({"video_input": video_input_capabilities(snapshot, adapter)} if kind == "video" else {}),
+        **({"video_input": video} if kind == "video" else {}),
     }

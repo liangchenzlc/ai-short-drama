@@ -5,6 +5,7 @@ import re
 from short_drama.agent.context.media import MAX_DURATION_MS, MAX_INPUT_BYTES
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.service.canvas.document.document import resource_identifier
+from short_drama.service.creation.assets.images.image_context import subject_content
 
 
 def _freeze_node_media(dao, project_id, row):
@@ -63,8 +64,8 @@ def _asset(row):
         "id": str(row.id),
         "revision": str(row.row_version),
         "name": row.name,
-        "description": row.description,
-        "prompt": row.prompt,
+        "subject_id": str(row.subject_id) if row.subject_id is not None else None,
+        "subject": subject_content(row.subject),
     }
 
 
@@ -77,5 +78,4 @@ def _shot(row):
         "script": row.script,
         "duration_ms": row.duration_ms,
         "source_excerpt": row.source_excerpt,
-        "video_prompt": row.video_prompt,
     }

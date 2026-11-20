@@ -25,8 +25,6 @@ test('corrupt local recovery can be cleared, but valid unknown requests and unre
 });
 const historyDraftSource = readFileSync(new URL('../../src/features/assistant/recovery/assistant-history-draft.ts', import.meta.url), 'utf8');
 const historyDrafts = await import(`data:text/javascript;base64,${Buffer.from(compile(historyDraftSource)).toString('base64')}`);
-const undoSource = readFileSync(new URL('../../src/features/assistant/recovery/assistant-undo-draft.ts', import.meta.url), 'utf8');
-const undoDrafts = await import(`data:text/javascript;base64,${Buffer.from(compile(undoSource)).toString('base64')}`);
 const projectionCode = readFileSync(new URL('../../src/features/assistant/runtime/assistant-task-state.ts', import.meta.url), 'utf8');
 const traceCode = readFileSync(new URL('../../src/features/assistant/runtime/assistant-trace.ts', import.meta.url), 'utf8');
 const traceTypesCode = readFileSync(new URL('../../src/types/assistant/trace.ts', import.meta.url), 'utf8');
@@ -73,7 +71,7 @@ test('run recovery survives an older snapshot and yields to a covering snapshot'
 });
 
 test('only definite admission failures release a frozen send after transport uncertainty', () => {
-  for (const [status, code] of [[422, 'validation_error'], [422, 'unsupported_assistant_protocol'], [409, 'assistant_script_changed'], [409, 'assistant_task_stopping'], [409, 'assistant_control_changed']]) {
+  for (const [status, code] of [[422, 'validation_error'], [422, 'agent_model_required'], [422, 'agent_model_unavailable'], [422, 'unsupported_assistant_protocol'], [409, 'assistant_script_changed'], [409, 'assistant_task_stopping'], [409, 'assistant_control_changed'], [409, 'assistant_queue_changed']]) {
     assert.equal(receipts.isAssistantAdmissionRejection({ status, code }), true);
   }
   for (const value of [{}, { status: 401, code: 'unauthorized' }, { status: 409, code: 'conflict' }, { status: 503 }, { status: 422, code: 'unknown' }]) assert.equal(receipts.isAssistantAdmissionRejection(value), false);
@@ -81,7 +79,7 @@ test('only definite admission failures release a frozen send after transport unc
 
 test('draft reference recovery keeps only minimal identities and detects corrupt records', () => {
   const local = storage();
-  const material = { project_id: '9', source_kind: 'project', source_id: '9', kind: 'shot', id: '13', revision: '7', checksum: 'a'.repeat(64), name: '夜色', content: '正文不保存', url: 'temporary-secret' };
+  const material = { project_id: '9', workspace_id: '14', episode_id: '15', source_kind: 'project', source_id: '9', kind: 'shot', id: '13', revision: '7', checksum: 'a'.repeat(64), name: '夜色', content: '正文不保存', url: 'temporary-secret' };
   drafts.saveAssistantDraft('1', '20', { version: 1, text: '@夜色 继续', skills: [], materials: [material] }, local);
   const restored = drafts.readAssistantDraft('1', '20', local);
   assert.equal(restored.materials[0].name, '夜色'); assert.equal(restored.materials[0].revision, '7');
@@ -115,29 +113,6 @@ function storage() {
   return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
 }
 
-test('uncertain batch undo retains its exact operation, preview and explicit selection across accounts', () => {
-  const local = storage();
-  const original = { version: 1, operationId: '9007199254740993', key: 'original-undo', pending: true, body: { preview_hash: 'a'.repeat(64), selected_keys: ['asset:9007199254740995'] } };
-  assert.equal(undoDrafts.saveUndoDraft('1', '3', original, local), true);
-  assert.deepEqual(undoDrafts.readUndoDraft('1', '3', local).draft, original);
-  assert.equal(undoDrafts.readUndoDraft('2', '3', local).draft, null);
-  for (const change of [{ key: 'replacement' }, { operationId: '4' }, { body: { ...original.body, preview_hash: 'b'.repeat(64) } }, { body: { ...original.body, selected_keys: ['shot:6'] } }]) {
-    assert.equal(undoDrafts.saveUndoDraft('1', '3', { ...original, ...change }, local), false);
-  }
-  assert.equal(undoDrafts.clearUndoDraft('1', '3', local, 'replacement'), false);
-  assert.equal(undoDrafts.clearUndoDraft('1', '3', local, original.key), true);
-});
-
-test('batch undo cannot overwrite damaged records or proceed without reliable local storage', () => {
-  const local = storage(); local.values.set('short-drama:user:1:assistant-undo:v1:3', '{damaged');
-  const draft = { version: 1, operationId: '5', key: 'new', pending: false, body: { preview_hash: 'a'.repeat(64), selected_keys: ['asset:6'] } };
-  assert.ok(undoDrafts.readUndoDraft('1', '3', local).error);
-  assert.equal(undoDrafts.saveUndoDraft('1', '3', draft, local), false);
-  assert.equal(local.values.get('short-drama:user:1:assistant-undo:v1:3'), '{damaged');
-  assert.equal(undoDrafts.clearUndoDraft('1', '3', local), true);
-  assert.equal(undoDrafts.saveUndoDraft('1', '3', { ...draft, body: { ...draft.body, selected_keys: ['asset:6', 'asset:6'] } }, local), false);
-  assert.equal(undoDrafts.saveUndoDraft('1', '3', draft, { ...local, setItem() { throw new Error('blocked'); } }), false);
-});
 const pending = () => ({ version: 1, key: 'original-request', draft: '分析当前作品', body: {
   content: '分析当前作品', model_config_id: '9007199254740993',
   subject_selection: { expected_input_revision: '0', retain_keys: [], subjects: [{ project_id: '1', source_kind: 'canvas', source_id: 'canvas-source-key', kind: 'node', id: 'stable-node-uuid', revision: '4' }] },
@@ -243,7 +218,7 @@ test('materials stay message scoped: drafts never persist the subject draft or i
 });
 
 test('uncertain multi-source requests preserve the original selection revision and reject expanded scope', () => {
-  const subject = { project_id: '9007199254740993', source_kind: 'project', source_id: '9007199254740993', kind: 'image_slot', id: '9007199254740997', revision: '4' };
+  const subject = { project_id: '9007199254740993', workspace_id: '9007199254740994', source_kind: 'project', source_id: '9007199254740993', kind: 'image_slot', id: '9007199254740997', revision: '4' };
   const request = { version: 1, key: 'multi-source', draft: '用这些参考', body: { content: '用这些参考', task_id: '9007199254740999', subject_selection: { expected_input_revision: '3', retain_keys: ['subject:' + 'a'.repeat(64)], subjects: [subject] } } };
   const local = storage();
   assert.equal(drafts.saveAssistantPendingSend('1', '20', request, local), true);
@@ -277,7 +252,7 @@ test('attachment selection lives in the send body and drafts no longer keep a ta
 
 test('saved sound line requests keep string identities and reject injected bodies', () => {
   const local = storage(); const request = pending();
-  const reference = { project_id: '9007199254740993', source_kind: 'project', source_id: '9007199254740993', kind: 'sound_line', id: 'line_a-9', revision: '9007199254740995' };
+  const reference = { project_id: '9007199254740993', workspace_id: '9007199254740994', source_kind: 'project', source_id: '9007199254740993', kind: 'sound_line', id: 'line_a-9', revision: '9007199254740995' };
   request.body = { content: '为已选台词生成配音', model_config_id: '71', subject_selection: { expected_input_revision: '0', retain_keys: [], subjects: [reference] } };
   assert.equal(drafts.saveAssistantPendingSend('1', 'other', request, local), true);
   assert.deepEqual(drafts.readAssistantPendingSend('1', 'other', local).pending.body.subject_selection.subjects, [reference]);
@@ -289,7 +264,7 @@ test('saved sound line requests keep string identities and reject injected bodie
 test('control and deletion recovery preserve the original payload, account and request identity', () => {
   const local = storage();
   for (const request of [
-    { version: 1, kind: 'control', targetId: '9007199254740993', key: 'stop-original', body: { kind: 'stop' } },
+    { version: 1, kind: 'control', targetId: '9007199254740993', key: 'stop-original', body: { kind: 'stop', queued_run_id: '9007199254740996' } },
     { version: 1, kind: 'delete', targetId: '9007199254740993', key: 'delete-original', body: { row_version: '7' } },
   ]) {
     assert.equal(drafts.saveAssistantPendingAction('1', '20', request, local), true);
@@ -526,7 +501,8 @@ test('unified trace does not rewind terminal versions or mix execution scopes af
 
 test('undo receipts survive duplicate events, stale pages and terminal operation replay', () => {
   const receipt = { id: '9007199254741001', operation_id: op().id, selected_keys: ['asset:17'], result_refs: [{ kind: 'asset', id: '17', status: 'deleted' }], created_at: '2026-10-22' };
-  const original = op('3', 'succeeded');
+  const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: op().id }, resources: [{ kind: 'asset', id: '17', action: 'updated' }], collections: [] };
+  const original = { ...op('3', 'succeeded'), workbench_change: change };
   let state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), snapshot(10, [original]));
   const event = { seq: 11, event_type: 'operation.undo.completed', payload: { operation_id: original.id, receipt } };
   state = projection.applyTaskEvent(state, event);
@@ -534,7 +510,7 @@ test('undo receipts survive duplicate events, stale pages and terminal operation
   state = projection.mergeTaskSnapshot(state, snapshot(12, [original]));
   state = projection.applyTaskEvent(state, step(13, 'step.finished', '3', 'succeeded'));
   assert.deepEqual(state.operations[original.id].undo_receipts, [receipt]);
-  assert.deepEqual(state.operations[original.id].result_refs, original.result_refs);
+  assert.deepEqual(state.operations[original.id].workbench_change, change);
   const invalid = projection.applyTaskEvent(state, { ...event, seq: 14, payload: { ...event.payload, receipt: { ...receipt, operation_id: 'unrelated' } } });
   assert.equal(invalid, state);
 });
@@ -588,7 +564,7 @@ test('older task pages merge their entities without lowering the live snapshot w
 test('global task recovery retains reference and execution scopes with the original request identity', () => {
   const local = storage(); const request = pending();
   request.body = { content: '补充一个条件', task_id: '9007199254740993',
-    subject_selection: { expected_input_revision: '0', retain_keys: [], subjects: [{ project_id: '11', source_kind: 'project', source_id: '11', kind: 'asset', id: '16', revision: '7' }] },
+    subject_selection: { expected_input_revision: '0', retain_keys: [], subjects: [{ project_id: '11', workspace_id: '22', source_kind: 'project', source_id: '11', kind: 'asset', id: '16', revision: '7' }] },
     execution_target: { mode: 'infinite_canvas', project_id: '12', canvas_id: 'canvas-uuid' },
   };
   assert.equal(drafts.saveAssistantPendingSend('1', '3', request, local), true);

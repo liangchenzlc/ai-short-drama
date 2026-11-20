@@ -6,6 +6,7 @@ from short_drama.core.exceptions import (
 )
 from short_drama.domain import (
     AsyncTask,
+    Project,
 )
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.generations.admission.generation import GenerationRetry
@@ -29,6 +30,10 @@ from short_drama.service.generations.admission.task_policy import (
 
 
 class GenerationActions(GenerationServiceBase):
+    def _task_project(self, identifier):
+        with self._transaction(read_only=True):
+            return self._require(AsyncTask, identifier, for_update=False).project_id
+
     def _authorize_task_action(self, task, action):
         actor = self.session.info.get("actor")
         if not actor or task.initiated_by == actor.user_id:
@@ -43,7 +48,10 @@ class GenerationActions(GenerationServiceBase):
         )
 
     def cancel(self, identifier):
+        project_id = self._task_project(identifier)
         with self._transaction():
+            if project_id is not None:
+                self._require(Project, project_id)
             task = self._require(AsyncTask, identifier)
             self._authorize_task_action(task, "cancel")
             record = self.record_dao.for_task(task.id)[-1]
@@ -63,7 +71,10 @@ class GenerationActions(GenerationServiceBase):
             return self._summary(task, record)
 
     def resume(self, identifier):
+        project_id = self._task_project(identifier)
         with self._transaction():
+            if project_id is not None:
+                self._require(Project, project_id)
             # Writing completion always takes project -> task -> document locks.
             preview = self._require(AsyncTask, identifier, for_update=False)
             preview_record = self.record_dao.for_task(preview.id)[-1]
@@ -73,9 +84,7 @@ class GenerationActions(GenerationServiceBase):
             )
 
             if (preview_record.request_data.get("source") or {}).get("scene") in WRITING_SCENES:
-                WritingGenerationService(self.session).validate_target(
-                    preview_record.request_data, excluding_task=preview.id
-                )
+                WritingGenerationService(self.session).validate_target(preview_record.request_data)
             task = self._require(AsyncTask, identifier)
             self._authorize_task_action(task, "resume")
             record = self.record_dao.for_task(task.id)[-1]
@@ -133,7 +142,10 @@ class GenerationActions(GenerationServiceBase):
             },
             "retry",
         )
+        project_id = self._task_project(identifier)
         with self._transaction():
+            if project_id is not None:
+                self._require(Project, project_id)
             existing = self._existing(key, digest)
             if existing:
                 return existing
@@ -143,6 +155,11 @@ class GenerationActions(GenerationServiceBase):
             if not can_retry(task, records[-1]):
                 raise Conflict("This task cannot safely be regenerated")
             record = records[0]
+            from short_drama.service.generations.admission.context import GenerationContextService
+
+            GenerationContextService(self.session, self.settings).validate_dependencies(
+                record.request_data
+            )
             if record.config_snapshot.get("agent_managed"):
                 raise WorkflowError("agent_retry_requires_plan", "请在创作对话中重新授权生成", 409)
             if (record.request_data.get("source") or {}).get("scene") in {

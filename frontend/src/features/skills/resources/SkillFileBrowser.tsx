@@ -11,16 +11,18 @@ export function SkillFileBrowser({
   identity,
   skillId,
   instructions,
+  sourceMarkdown,
   resources,
 }: {
   identity: string;
   skillId?: string;
   instructions: string;
+  sourceMarkdown?: string | null;
   resources: SkillResourceDraft[];
 }) {
-  return <FileBrowser key={identity} skillId={skillId} instructions={instructions} resources={resources} />;
+  return <FileBrowser key={identity} skillId={skillId} instructions={instructions} sourceMarkdown={sourceMarkdown} resources={resources} />;
 }
-function FileBrowser({ skillId, instructions, resources }: Omit<Parameters<typeof SkillFileBrowser>[0], 'identity'>) {
+function FileBrowser({ skillId, instructions, sourceMarkdown, resources }: Omit<Parameters<typeof SkillFileBrowser>[0], 'identity'>) {
   const [selected, setSelected] = useState('SKILL.md');
   const [expanded, setExpanded] = useState<React.Key[]>([]);
   const [result, setResult] = useState<{
@@ -34,7 +36,7 @@ function FileBrowser({ skillId, instructions, resources }: Omit<Parameters<typeo
   const message = useStudioMessage();
   const tree = useMemo(() => skillFileTree(['SKILL.md', ...resources.map((item) => item.path)]), [resources]);
   const resource = resources.find((item) => item.path === selected);
-  const immediate = selected === 'SKILL.md' ? instructionBody(instructions) : resource?.content;
+  const immediate = selected === 'SKILL.md' ? sourceMarkdown ?? instructionBody(instructions) : resource?.content;
   const content = immediate ?? (result?.path === selected ? result.content : null);
   useEffect(() => {
     setIssue('');

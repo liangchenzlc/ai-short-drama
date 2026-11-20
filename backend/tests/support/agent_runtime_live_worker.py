@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import sys
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -104,7 +105,7 @@ def install_boundary(stack, factory, settings, accepted_run_id, fault, facts):
             result = original(service, operation_id, output)
             with factory() as session:
                 operation = session.get(AgentOperation, operation_id)
-                selected = operation.tool_name == "workbench__apply_standard_patch"
+                selected = operation.tool_name == "workbench__set_image_group_primary"
                 if selected and fault == "business_committed":
                     receipt = (
                         session.get(BusinessToolInvocation, operation.business_invocation_id)
@@ -203,7 +204,10 @@ def controlled_transport(replies):
 
     if isinstance(replies, list):
         iterator = iter(replies)
-        return RuntimeTransport([lambda body: resolve(next(iterator), body)] * len(replies))
+        return RuntimeTransport(
+            [lambda body: resolve(next(iterator), body)] * len(replies),
+            title_reply={"text": "受控验收"},
+        )
     routes = {name: iter(items) for name, items in replies["routes"].items()}
 
     def route(body):
@@ -219,7 +223,10 @@ def controlled_transport(replies):
         )
         return resolve(next(routes[name]), body)
 
-    return RuntimeTransport([route] * sum(len(items) for items in replies["routes"].values()))
+    return RuntimeTransport(
+        [route] * sum(len(items) for items in replies["routes"].values()),
+        title_reply={"text": "受控验收"},
+    )
 
 
 def deliver(payload):
@@ -231,9 +238,9 @@ def deliver(payload):
     ):
         raise RuntimeError("真实文本验收尚未启用")
     database = make_url(payload["database_url"])
-    assert database.host in {"127.0.0.1", "localhost"} and database.port == 13307
-    assert (database.database or "").startswith("short_drama_")
-    assert (database.database or "").endswith("_test")
+    assert database.drivername == "mysql+pymysql"
+    assert database.host in {"127.0.0.1", "localhost"}
+    assert re.fullmatch(r"short_drama_[a-f0-9]{32}_test", database.database or "")
     settings = Settings(_env_file=None, **payload["settings"])
     engine = configure_mysql(create_engine(database, hide_parameters=True, pool_pre_ping=True))
     factory = sessionmaker(engine, class_=AppSession, expire_on_commit=False, autoflush=False)
@@ -269,6 +276,14 @@ def deliver(payload):
             if payload.get("controlled_objects") is not None:
                 from short_drama.service.skills.catalog.skill import AgentSkillService
 
+                adapter = executor.AgentEventAdapter
+                stack.enter_context(
+                    patch.object(
+                        executor,
+                        "AgentEventAdapter",
+                        lambda context: adapter(context, storage=StorageService(objects, settings)),
+                    )
+                )
                 stack.enter_context(
                     patch(
                         "short_drama.agent.skill.runtime.read_resource_bytes",

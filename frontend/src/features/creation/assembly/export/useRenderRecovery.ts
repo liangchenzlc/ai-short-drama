@@ -11,15 +11,16 @@ import { creationScope } from '@host/features/creation/shared/recovery/creation-
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { RenderJob } from '@host/types/creation/assembly/document';
 import type { RenderAttempt } from '@host/types/creation/assembly/sessions/render-recovery';
-import { useCallback,useEffect,useRef,useState } from 'react';
+import { useCallback,useEffect,useMemo,useState } from 'react';
 
 import type { AssemblySubmitRender } from '@host/types/creation/assembly/export/recovery';
 export function useRenderRecovery(
   projectId: string,
+  workspaceId: string,
   submit: AssemblySubmitRender,
   setNotice: (message: string) => void,
 ) {
-  const renderScope = useRef(creationScope(`assembly:${projectId}:render`)).current;
+  const renderScope = useMemo(() => creationScope(`assembly:${projectId}:${workspaceId}:render`), [projectId, workspaceId]);
   const [pendingRender, setPendingRender] = useState<RenderAttempt | null>(null);
   const [damagedRender, setDamagedRender] = useState<string | null>(null);
   const [renderRecoveryError, setRenderRecoveryError] = useState('');

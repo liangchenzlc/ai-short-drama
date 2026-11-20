@@ -14,7 +14,7 @@ ToolEffect = Literal[
     "read", "write", "submit", "context", "wait", "ask_user", "execute", "delegate"
 ]
 ToolCapability = Literal["none", "workbench_write", "media_generate", "memory_read", "memory_write"]
-TOOL_VERSION = 5
+TOOL_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,15 @@ class ToolSpec:
     modes: frozenset[str] = frozenset()
     presentation: Callable[..., Any] = project_display
     trace_kind: Literal["tool", "skill", "sandbox", "subtask", "wait"] = "tool"
-    trace_visibility: ToolTraceVisibility = ToolTraceVisibility.VISIBLE
+    fixed: bool = False
+    child_allowed: bool = True
+    hidden: bool = False
+    prepare: Callable[..., dict] | None = None
+    skill_state: bool = False
+
+    @property
+    def trace_visibility(self) -> ToolTraceVisibility:
+        return ToolTraceVisibility.HIDDEN if self.hidden else ToolTraceVisibility.VISIBLE
 
 
 CANVAS_TOOL = "workbench__apply_canvas_patch"
@@ -101,11 +109,3 @@ MEDIA_STATUS_TOOL = "workbench__get_generation_status"
 STANDARD_TOOL = "workbench__apply_standard_patch"
 STANDARD_READ_TOOL = "runtime__read_task_results"
 MEMORY_READ_LIMIT = 20000
-MEMORY_WRITE_TOOLS = frozenset(
-    {
-        "runtime__remember_memory",
-        "runtime__update_memory",
-        "runtime__forget_memory",
-        "runtime__restore_memory",
-    }
-)

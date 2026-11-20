@@ -18,7 +18,7 @@ from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
     RUNNINGHUB_VIDEO,
 )
-from short_drama.ai.adapters.text.chat_protocols import is_compatible_chat
+from short_drama.ai.adapters.text.chat_protocols import is_ark_chat, is_compatible_chat
 from short_drama.ai.adapters.text.claude_stream import (
     ClaudeTextStreamObserver,
     decode_claude_text_stream,
@@ -115,29 +115,34 @@ class GatewayTransport(GatewayBase):
             fields.append(("mask", ("mask.png", data, "image/png")))
             remaining -= len(data)
         for index, key in enumerate(audio_keys):
-            if audio_reference_loader is None:
-                raise GenerationError("unresolved_audio_reference")
-            data = audio_reference_loader(index, 10 * 1024**2, deadline)
-            if len(data) > 10 * 1024**2 or len(data) > remaining:
+            data, meta = self._native_audio_file(audio_reference_loader, index, deadline)
+            if len(data) > remaining:
                 raise GenerationError("reference_audio_too_large")
-            # Only worker-bound persisted audio can enter this path; decode before submission.
-            from pathlib import Path
-            from tempfile import TemporaryDirectory
-
-            from short_drama.service.media.processing.audio import inspect_audio
-
-            with TemporaryDirectory() as temp:
-                path = Path(temp) / "reference.wav"
-                path.write_bytes(data)
-                try:
-                    meta = inspect_audio(path, self.settings)
-                except (ValueError, RuntimeError):
-                    raise GenerationError("invalid_audio_reference") from None
-            if not 3000 <= meta["duration_ms"] <= 7500:
-                raise GenerationError("invalid_audio_reference")
             fields.append((key, (f"voice-{index + 1}.{meta['ext']}", data, meta["mime"])))
             remaining -= len(data)
         return MultipartBody(fields)
+
+    def _native_audio_file(self, loader, index, deadline):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from short_drama.service.media.processing.audio import inspect_audio
+
+        if loader is None:
+            raise GenerationError("unresolved_audio_reference")
+        data = loader(index, 10 * 1024**2, deadline)
+        if len(data) > 10 * 1024**2:
+            raise GenerationError("reference_audio_too_large")
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "reference.wav"
+            path.write_bytes(data)
+            try:
+                meta = inspect_audio(path, self.settings)
+            except (ValueError, RuntimeError):
+                raise GenerationError("invalid_audio_reference") from None
+        if not 3000 <= meta["duration_ms"] <= 7500:
+            raise GenerationError("invalid_audio_reference")
+        return data, meta
 
     def _json_request(
         self,
@@ -322,7 +327,7 @@ class GatewayTransport(GatewayBase):
                 http_status=status,
             )
         if status < 200 or status >= 300:
-            raise GenerationError("provider_rejected")
+            raise GenerationError("provider_rejected", http_status=status)
         content_type = next(
             (value for key, value in response_headers.items() if key.lower() == "content-type"), ""
         )
@@ -338,7 +343,9 @@ class GatewayTransport(GatewayBase):
             if claude_text:
                 return decode_claude_text_stream(data)
             return decode_text_stream(
-                data, responses="input" in body, include_reasoning=is_compatible_chat(snapshot)
+                data,
+                responses="input" in body,
+                include_reasoning=is_compatible_chat(snapshot) or is_ark_chat(snapshot),
             )
         if submitting and binary_audio:
             return data

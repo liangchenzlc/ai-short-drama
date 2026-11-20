@@ -9,14 +9,20 @@ from langchain.agents.middleware import AgentMiddleware, SummarizationMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 from langchain_core.messages.utils import convert_to_openai_messages
-from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
 
-from short_drama.agent.context.budget import estimate_input_tokens, input_limit, wire_tool_counts
+from short_drama.agent.context.budget import (
+    MIN_ASSISTANT_OUTPUT_TOKENS,
+    SAFETY_TOKENS,
+    estimate_input_tokens,
+    input_limit,
+    wire_tool_counts,
+)
 from short_drama.agent.context.capabilities import context_profile, request_output_tokens
 from short_drama.agent.context.graph import scope_context
 from short_drama.agent.gateway.contracts import AgentGatewayError
+from short_drama.agent.gateway.requests import project_model_input
 from short_drama.agent.runtime.context import execution_scope, model_compaction
 from short_drama.agent.runtime.summarization import BoundedSummary
 from short_drama.core.exceptions import Conflict
@@ -138,12 +144,24 @@ class TaskScopeMiddleware(AgentMiddleware):
                 execution_scope.reset(token)
 
 
+def _pinned_context(messages):
+    pinned = [
+        message for message in messages if message.additional_kwargs.get("task_context_pinned")
+    ]
+    return sorted(
+        pinned,
+        key=lambda message: (
+            isinstance(message, HumanMessage) and (message.id or "").startswith("task-sources:")
+        ),
+    )
+
+
 class ContextMiddleware(AgentMiddleware):
     def __init__(self, *, child=False):
         self.child = child
 
     async def awrap_model_call(self, request, handler):
-        # 同ID更新保留旧位置；selector须在摘要前看到末尾的规范目标Human。
+        # 同ID更新保留旧位置；规范目标上下文在摘要前移至末尾。
         return await handler(
             request.override(
                 messages=[
@@ -152,11 +170,7 @@ class ContextMiddleware(AgentMiddleware):
                         for message in request.messages
                         if not message.additional_kwargs.get("task_context_pinned")
                     ],
-                    *[
-                        message
-                        for message in request.messages
-                        if message.additional_kwargs.get("task_context_pinned")
-                    ],
+                    *_pinned_context(request.messages),
                 ]
             )
         )
@@ -189,7 +203,11 @@ def _pinned_pairs(messages, activations):
     }
     call_ids = set()
     for message in messages:
-        if isinstance(message, ToolMessage) and message.name == "runtime__load_skill":
+        if (
+            isinstance(message, ToolMessage)
+            and message.name == "runtime__load_skill"
+            and message.status != "error"
+        ):
             result = json.loads(message.content)
             if result.get("instructions") and result.get("body_operation_id") in operations:
                 call_ids.add(message.tool_call_id)
@@ -220,13 +238,25 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         callbacks = getattr(request.model, "model_callbacks", None)
         scope = getattr(callbacks, "input_scope", None)
         with scope(request.messages) if scope is not None else nullcontext():
-            return await self._summarize(request, handler)
+            try:
+                return await self._summarize(request, handler)
+            except AgentGatewayError as error:
+                facts = error.context_budget or {}
+                if not (
+                    error.code == "agent_context_budget_exhausted"
+                    and error.requests == 0
+                    and not error.accepted_unknown
+                    and facts.get("phase") == "main"
+                    and facts.get("source") == "assistant"
+                ):
+                    raise
+                limit = facts["input_limit_tokens"]
+                ceiling = limit - max(0, facts["estimated_input_tokens"] - limit) - SAFETY_TOKENS
+                return await self._summarize(request, handler, input_ceiling=ceiling)
 
-    async def _summarize(self, request, handler):
+    async def _summarize(self, request, handler, *, input_ceiling=None):
         state, messages = request.state, request.messages
-        context_messages = [
-            message for message in messages if message.additional_kwargs.get("task_context_pinned")
-        ]
+        context_messages = _pinned_context(messages)
         pinned = [
             *_pinned_pairs(messages, state.get("skill_activations", [])),
             *context_messages,
@@ -244,12 +274,17 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         )
         window = context_profile(snapshot)["context_window_tokens"]
         limit = input_limit(output, context_window=window)
-        envelope = {
-            "model": snapshot.get("model_key", ""),
-            "tools": [convert_to_openai_tool(tool) for tool in request.tools],
-            "max_tokens": output,
-        }
-        project = getattr(callbacks, "project_input", None) or convert_to_openai_messages
+        if input_ceiling is not None:
+            limit = min(limit, input_ceiling)
+
+        def project(retained):
+            return project_model_input(
+                request.model,
+                retained,
+                tools=request.tools,
+                settings=request.model_settings,
+                output_tokens=output,
+            )
 
         original_ids = {message.id for message in messages}
 
@@ -277,10 +312,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 *retained_messages(history),
             ]
             return estimate_input_tokens(
-                {
-                    **envelope,
-                    "messages": project(retained),
-                },
+                project(retained),
                 references=True,
             )
 
@@ -303,9 +335,31 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 },
             )
 
+        if output < MIN_ASSISTANT_OUTPUT_TOKENS:
+            raise reject("fixed", fixed)
+        if fixed >= input_limit(MIN_ASSISTANT_OUTPUT_TOKENS, context_window=window):
+            raise reject("fixed", fixed)
+        if fixed >= limit and input_ceiling is None:
+            # Keep the fixed input intact; only reduce the output cap when it would crowd it out.
+            available = input_limit(0, context_window=window) - max(fixed + 1, count(unpinned))
+            reduced = max(MIN_ASSISTANT_OUTPUT_TOKENS, available)
+            if reduced < output:
+                if (state.get("output_recovery") or {}).get("next_output_tokens") is not None:
+                    raise AgentGatewayError("agent_reasoning_output_limit")
+                output = reduced
+                request = request.override(
+                    model_settings={**request.model_settings, "agent_output_tokens": output}
+                )
+                limit = input_limit(output, context_window=window)
+                if fixed < limit and count(unpinned) <= limit:
+                    return await handler(request)
         if fixed >= limit:
             raise reject("fixed", fixed)
-        keep = self.keep or ("tokens", fixed + int((limit - fixed) * 0.25))
+        keep = (
+            ("messages", 1)
+            if input_ceiling is not None
+            else self.keep or ("tokens", fixed + int((limit - fixed) * 0.25))
+        )
         summary_input = unpinned
         last_group = next(
             (
@@ -325,7 +379,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         )
         retention_limit = keep[1] if keep[0] == "tokens" else limit
         if boundary is not None and count(unpinned[last_group:]) > retention_limit:
-            projected = {"messages": project(unpinned[last_group:])}
+            projected = project(unpinned[last_group:])
             # 当前待交付像素须保留真实组；仅纯文本大组可由已有目标Human划公开边界。
             if estimate_input_tokens(projected, references=True) == estimate_input_tokens(
                 projected
@@ -337,7 +391,9 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         summarizer = SummarizationMiddleware(
             model=self.model,
             token_counter=count,
-            trigger=self.trigger or ("tokens", fixed + int((limit - fixed) * 0.7)),
+            trigger=("tokens", 1)
+            if input_ceiling is not None
+            else self.trigger or ("tokens", fixed + int((limit - fixed) * 0.7)),
             keep=keep,
             trim_tokens_to_summarize=self.trim_tokens_to_summarize,
             summarizer=helper.summarize,
@@ -346,13 +402,13 @@ class SkillSummarizationMiddleware(AgentMiddleware):
             {**state, "messages": summary_input}, request.runtime
         )
         if result is None:
-            if count(unpinned) > limit:
+            if input_ceiling is not None or count(unpinned) > limit:
                 raise reject("post_summary", count(unpinned))
             return await handler(request)
         estimated = count(result["messages"])
         if estimated > limit:
             recent = unpinned[last_group:]
-            projected = {"messages": project(recent)}
+            projected = project(recent)
             media_group = (
                 recent
                 if estimate_input_tokens(projected, references=True)
@@ -401,12 +457,16 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                     subject_keys=sorted(subjects),
                     summary_helper_calls=helper.calls,
                 )
-        # 真实调用组保持原顺序；内部上下文放末尾，使目标Human仍是selector输入。
+        # 真实调用组保持原顺序，内部上下文统一放末尾。
         compacted = [
             RemoveMessage(id=REMOVE_ALL_MESSAGES),
             *retained_messages(result["messages"]),
         ]
         retained = [message for message in compacted if not isinstance(message, RemoveMessage)]
+        if input_ceiling is not None and count(
+            [message for message in retained if message.id not in pinned_ids]
+        ) >= count(unpinned):
+            raise reject("post_summary", count(unpinned))
         if count([message for message in retained if message.id not in pinned_ids]) > limit:
             raise reject(
                 "post_summary",
@@ -427,6 +487,15 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         )
 
 
+def required_skill_tools(state):
+    return {
+        name
+        for item in state.get("skill_activations", [])
+        if item.get("active")
+        for name in item["skill"].get("required_tools", [])
+    }
+
+
 class SkillToolsMiddleware(AgentMiddleware):
     def __init__(self, tools):
         self.available_tools = {tool.name: tool for tool in tools}
@@ -434,12 +503,7 @@ class SkillToolsMiddleware(AgentMiddleware):
     async def awrap_model_call(self, request, handler):
         context = request.runtime.context
         permitted = set(request.state.get("permitted_tool_names", []))
-        required = {
-            name
-            for item in request.state.get("skill_activations", [])
-            if item.get("active")
-            for name in item["skill"].get("required_tools", [])
-        }
+        required = required_skill_tools(request.state)
         chosen = {tool.name for tool in request.tools}
         extra = []
         for name in sorted(required - chosen):

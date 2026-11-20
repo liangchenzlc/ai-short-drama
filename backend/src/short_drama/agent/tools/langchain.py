@@ -9,7 +9,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 
 from short_drama.agent.context.business_scope import assistant_invocation_locked
 from short_drama.agent.tools.contracts import ToolSpec
-from short_drama.agent.tools.runtime import execution_locked
+from short_drama.agent.tools.runtime import create_runtime_tool, execution_locked
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.service.assistant.operations.invocation import BusinessInvocationService
 
@@ -18,6 +18,8 @@ def create_langchain_tool(spec: ToolSpec, *, description: str | None = None) -> 
     description = spec.description if description is None else description
     if isinstance(spec.handler, BaseTool):
         return spec.handler.model_copy(update={"description": description})
+    if spec.source == "runtime":
+        return create_runtime_tool(spec, description=description)
 
     async def invoke(runtime: ToolRuntime, **kwargs: Any) -> dict:
         return await invoke_business_tool(spec, kwargs, runtime.context, runtime.tool_call_id)

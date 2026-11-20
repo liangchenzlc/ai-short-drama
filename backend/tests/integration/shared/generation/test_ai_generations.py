@@ -1,106 +1,96 @@
 """MySQL service transactions and JSON source filtering in an isolated database."""
 
-from types import SimpleNamespace
-
 import pytest
 from sqlalchemy import select
 
 from short_drama.core.exceptions import Conflict, WorkflowError
-from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile, ShotImage
-from short_drama.service.ai_config.management.models import AIModelConfigService
-from short_drama.service.base import utcnow
-from short_drama.service.creation.storyboard.management.script import ShotScriptService
+from short_drama.domain import AIGenerationRecord, ShotImage
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
-from short_drama.service.generations.admission.generation import AIGenerationService
-from short_drama.service.media.library.assets import MediaAssetService
-from short_drama.service.projects.management.project import ProjectService
+from tests.integration.standard.assets.test_asset_image_generation import choose, drain, groups
+from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import new_shot, saved_image_request
 
 pytestmark = pytest.mark.integration
 
 
-def test_generation_source_history_candidates_and_explicit_adoption(db_session):
-    settings = SimpleNamespace(generation_archive_budget_seconds=86400)
-    model = AIModelConfigService(db_session).create(
-        {
-            "service_type": "image",
-            "name": "Ark fixture",
-            "model_key": "doubao-seedream",
-            "provider": "ark",
-            "base_url": "https://ark.cn-beijing.volces.com/api/v3",
-        }
-    )
-    project = ProjectService(db_session).create_project({"name": "Source"})
-    shot = ShotScriptService(db_session).create(
-        {"project_id": project.id, "position": 1, "script": "Original script"}
-    )
-    service = AIGenerationService(db_session, settings)
+def test_generation_source_history_candidates_and_explicit_adoption(flow):
+    shot = new_shot(flow.session, flow.project, flow.episode, script="Original script")
+    scope = (flow.project.id, flow.project.active_workspace_id, flow.episode.id)
+    board = ProjectStoryboardService(flow.session)
     request = {
-        "config_id": str(model.id),
+        "config_id": str(flow.config.id),
         "input": {"prompt": "Rain"},
         "parameters": {"aspect": "16:9", "resolution": "2K", "count": 4},
-        "source": {"scene": "shot_image", "shot_id": str(shot.id), "layout": "single"},
+        "source": {
+            "scene": "shot_image",
+            "project_id": str(scope[0]),
+            "workspace_id": str(scope[1]),
+            "episode_id": str(scope[2]),
+            "shot_id": str(shot.id),
+            "layout": "single",
+            "context_mode": "saved",
+            "row_version": str(shot.row_version),
+            "context_hash": shot.context_hash,
+        },
     }
-    created, is_new = service.create("image", request, "mysql-generation")
+    service = flow.generations
+    created, is_new = service.create(
+        "image", saved_image_request(service, request), "mysql-generation"
+    )
     assert is_new
-    assert service.create("image", request, "mysql-generation")[1] is False
+    assert (
+        service.create("image", saved_image_request(service, request), "mysql-generation")[1]
+        is False
+    )
     with pytest.raises(Conflict):
-        service.create("image", {**request, "input": {"prompt": "Sun"}}, "mysql-generation")
-    filters = {"source_scene": "shot_image", "source_id": shot.id}
+        service.create(
+            "image",
+            saved_image_request(service, request | {"input": {"prompt": "Sun"}}),
+            "mysql-generation",
+        )
+    filters = {
+        "project_id": scope[0],
+        "workspace_id": scope[1],
+        "episode_id": scope[2],
+        "source_scene": "shot_image",
+        "source_id": shot.id,
+    }
     assert service.list(filters=filters)["total"] == 1
-    assert service.list(filters={**filters, "source_id": shot.id + 1})["total"] == 0
-    with db_session.begin():
-        record = db_session.scalar(select(AIGenerationRecord))
-        assert record.request_data["source_snapshot"]["script"] == "Original script"
-        record_id = record.id
-        now = utcnow()
-        for index in range(1, 5):
-            db_session.add(
-                MediaFile(
-                    id=100 + index,
-                    format_code="image/png",
-                    storage_locator=f"minio://images/{index}.png",
-                    original_name="",
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-        db_session.flush()
-        for index in range(1, 5):
-            db_session.add(
-                MediaAsset(
-                    id=200 + index,
-                    record_id=record_id,
-                    output_index=index,
-                    media_id=100 + index,
-                    media_type="image",
-                    name=f"Image{index}",
-                    row_version=1,
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-    assert len(service.detail(created["generation_id"])["result"]["assets"]) == 4
-    with db_session.begin():
-        assert db_session.scalar(select(ShotImage)) is None
-    assets = MediaAssetService(db_session, settings, None)
-    assert assets.list(filters=filters)["total"] == 4
-    context = ProjectStoryboardService(db_session).get_shot_context(project.id, shot.id)
+    assert service.list(filters=filters | {"source_id": shot.id + 1})["total"] == 0
+    with flow.session.begin():
+        record = flow.session.scalar(select(AIGenerationRecord))
+        frozen = record.request_data
+        assert frozen["source_snapshot"]["shot"]["script"] == "Original script"
+        assert flow.session.scalar(select(ShotImage)) is None
+    assert drain(flow, created["generation_id"]) == "succeeded"
+    flow.session.expire_all()
+    detail = service.detail(created["generation_id"])
+    assert len(detail["result"]["assets"]) == 4
+    assert flow.media.list(filters=filters)["total"] == 4
+    assert detail["source_snapshot"] == frozen["source_snapshot"]
+    group = groups(flow).current("shot", shot.id)
+    assert len(group["items"]) == 4 and group["primary_index"] == 1
     target = {
         "target": {"type": "shot_image", "id": str(shot.id)},
         "expected_media_id": None,
         "expected_row_version": str(shot.row_version),
-        "expected_context_hash": context["context_hash"],
-        "acknowledge_stale_source": True,
+        "expected_context_hash": shot.context_hash,
     }
-    applied = assets.apply(201, target)
-    assert applied["media_id"] == "101"
-    assert assets.apply(201, target)["media_id"] == "101"
-    with pytest.raises(WorkflowError, match="分镜内容已变化"):
-        assets.apply(202, target)
-    assert (
-        assets.apply(
-            202,
-            {**target, "expected_media_id": "101", "expected_row_version": applied["row_version"]},
-        )["media_id"]
-        == "102"
-    )
+    with pytest.raises(WorkflowError) as retired:
+        flow.media.apply(detail["result"]["assets"][0]["asset_id"], target)
+    assert retired.value.code == "image_group_adoption_required"
+    selected = choose(flow, group, 2)
+    current = board.get(*scope, shot.id)
+    assert current.image.media_id == int(selected["items"][1]["media_id"])
+    assert current.context_hash == shot.context_hash
+    with pytest.raises(WorkflowError) as stale:
+        choose(flow, group, 3)
+    assert stale.value.code == "image_version_conflict"
+    assert board.get(*scope, shot.id) == current
+    same = choose(flow, selected, 2)
+    assert board.get(*scope, shot.id) == current
+    assert same["primary_version"] == str(int(selected["primary_version"]) + 1)
+    changed = choose(flow, same, 3)
+    assert board.get(*scope, shot.id).image.media_id == int(changed["items"][2]["media_id"])
+    assert len(service.detail(created["generation_id"])["result"]["assets"]) == 4
+    assert len(flow.provider.calls) == 1

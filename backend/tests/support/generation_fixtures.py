@@ -20,11 +20,11 @@ from short_drama.domain import AIModelConfig, Base
 from tests.support.integration.identity import actor
 
 
-def generation_session():
+def generation_session(**engine_options):
     """Local behavior fixture; MySQL constraint/concurrency tests stay integration tests."""
     import short_drama.db.access as access  # noqa: F401
 
-    engine = create_engine("sqlite://")
+    engine = create_engine("sqlite://", **engine_options)
 
     def sqlite_functions(db, _):
         db.create_function("CHAR_LENGTH", 1, len)
@@ -42,6 +42,13 @@ def generation_session():
             ),
         )
         db.create_function("JSON_LENGTH", 1, lambda value: len(json.loads(value)))
+        db.create_function(
+            "JSON_CONTAINS",
+            3,
+            lambda value, candidate, path: int(
+                json.loads(candidate) in (json.loads(value).get(path.removeprefix("$.")) or [])
+            ),
+        )
         # SQLite JSON_EXTRACT 已将字符串标量解码；只适配该原生返回值。
         db.create_function("JSON_UNQUOTE", 1, lambda value: value)
 

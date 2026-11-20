@@ -1,1 +1,1 @@
-export type Kind = 'asset' | 'image' | 'video' | 'audio';
+export type Kind = 'image' | 'video' | 'audio';

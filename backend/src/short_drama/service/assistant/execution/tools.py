@@ -20,12 +20,12 @@ from short_drama.agent.core.items import allocate_item_seq
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.events import operation_block_locked, text_parts_for_turn
 from short_drama.agent.runtime.trace_content import display_safe
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import READ_TOOLS, WRITE_TOOLS, result_source_ids
-from short_drama.agent.task.state import apply_inputs_locked, task_event
+from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.agent.tools.contracts import TOOL_VERSION
 from short_drama.agent.tools.presentation import label
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 from short_drama.core.exceptions import WorkflowError
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
@@ -166,8 +166,6 @@ class AgentToolExecutionService:
                 )
             now = utcnow()
             for index, call in enumerate(message.tool_calls, 1):
-                if call["name"] not in self.context.permitted_tool_names:
-                    raise WorkflowError("unknown_tool", "模型请求了当前范围之外的工具", 422)
                 session.add(
                     AgentToolCall(
                         id=next_id(),
@@ -204,27 +202,31 @@ class AgentToolExecutionService:
     def model_output(self, state, message):
         fragments = (state.get("output_recovery") or {}).get("fragments", [])
         if not fragments:
-            return message.text
+            return message.text, []
         with self.context.factory.begin() as session:
             self._bound(session)
             turns = AgentModelLedgerDAO(session, self.context.run_id).graph_fragments(
                 self.context.scope_id, fragments
             )
             texts = {
-                turn.usage["model_call_id"]: messages_from_dict([turn.response["graph_message"]])[
-                    0
-                ].text
+                turn.usage["model_call_id"]: (
+                    turn.id,
+                    messages_from_dict([turn.response["graph_message"]])[0].text,
+                )
                 for turn in turns
             }
             if set(texts) != set(fragments):
                 raise WorkflowError("agent_response_not_durable", "接续片段尚未持久保存", 500)
-            return "".join(texts[identifier] for identifier in fragments) + message.text
+            return (
+                "".join(texts[identifier][1] for identifier in fragments) + message.text,
+                [texts[identifier][0] for identifier in fragments],
+            )
 
     def start_tool(self, call, state):
+        from short_drama.agent.tools.registry import get_spec
+
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session)
-            if call["name"] not in state.get("permitted_tool_names", []):
-                raise WorkflowError("assistant_tool_scope", "工具不属于当前执行范围", 403)
             stored = AgentRunDAO(session).tool_call(run.id, self.context.scope_id, call["id"])
             if (
                 stored is None
@@ -232,6 +234,25 @@ class AgentToolExecutionService:
                 or stored.arguments["parsed"] != call["args"]
             ):
                 raise WorkflowError("assistant_tool_call_scope", "工具调用尚未由模型边界登记", 409)
+            if call["name"] not in state.get("permitted_tool_names", []):
+                error = {
+                    "code": "unknown_tool",
+                    "message": "当前范围没有此工具，请使用已提供定义或目录中的准确名称",
+                    "details": {"available_tool_names": state.get("permitted_tool_names", [])},
+                }
+                message = ToolMessage(
+                    content=json.dumps({"error": error}, ensure_ascii=False),
+                    name=call["name"],
+                    tool_call_id=call["id"],
+                    status="error",
+                )
+                stored.status, stored.error, stored.updated_at = "rejected", error, utcnow()
+                stored.result = {
+                    "codec": "agent.graph-tool-result",
+                    "message": message_to_dict(message),
+                    "update": None,
+                }
+                return None, message
             operation = session.scalar(
                 select(AgentOperation)
                 .where(AgentOperation.tool_call_id == stored.id)
@@ -281,7 +302,21 @@ class AgentToolExecutionService:
             stored.result = {
                 "source_context": {
                     "memory_epoch": state.get("memory_epoch", 0),
+                    "permitted_tool_names": sorted(
+                        set(state.get("permitted_tool_names", []))
+                        & set(self.context.permitted_tool_names)
+                    ),
                     "subject_keys": sorted(subject_memory_keys(snapshot)),
+                    **{
+                        key: sorted(
+                            {
+                                identifier
+                                for message in state.get("messages", [])
+                                for identifier in message.additional_kwargs.get(key, [])
+                            }
+                        )
+                        for key in ("source_message_ids", "skill_activation_ids")
+                    },
                 }
             }
             stored.status, stored.updated_at = "running", utcnow()
@@ -307,7 +342,7 @@ class AgentToolExecutionService:
                 turn_id=str(stored.turn_id),
                 scope_id=str(operation.scope_id),
                 item_seq=operation.item_seq,
-                trace_visibility=tool_trace_visibility(stored.tool_name),
+                trace_visibility=get_spec(stored.tool_name).trace_visibility,
                 label=label(stored.tool_name),
                 phase=operation.phase,
                 trace_version=str(operation.row_version),
@@ -315,6 +350,8 @@ class AgentToolExecutionService:
             return operation.id, None
 
     def finish_tool(self, operation_id, output):
+        from short_drama.agent.tools.registry import get_spec
+
         message = (
             next(item for item in output.update["messages"] if isinstance(item, ToolMessage))
             if isinstance(output, Command)
@@ -326,6 +363,9 @@ class AgentToolExecutionService:
             result = {"content": message.content}
         if not isinstance(result, dict):
             result = {"value": result}
+        if message.status == "error" and not result.get("error"):
+            result = {"error": {"code": "invalid_tool_arguments", "message": message.text}}
+            message.content = json.dumps(result, ensure_ascii=False)
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session, admission=False)
             operation = session.get(AgentOperation, operation_id)
@@ -466,12 +506,13 @@ class AgentToolExecutionService:
                 turn_id=str(stored.turn_id),
                 scope_id=str(operation.scope_id),
                 item_seq=operation.item_seq,
-                trace_visibility=tool_trace_visibility(stored.tool_name),
+                trace_visibility=get_spec(stored.tool_name).trace_visibility,
                 label=label(stored.tool_name),
                 phase="terminal",
                 outcome=operation.status,
                 trace_version=str(operation.row_version),
                 result_refs=operation.result_refs,
+                workbench_change=operation.result.get("workbench_change"),
                 error=operation.error,
             )
             snapshot, wait_state = run.config_snapshot, operation.wait_state

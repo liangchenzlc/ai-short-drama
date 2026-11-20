@@ -5,13 +5,10 @@ import { workflowStorage } from '@host/features/identity/storage/account-storage
 import { SkillDetailDialog } from '@host/features/skills/details/SkillDetailDialog';
 import { SkillImportDialog } from '@host/features/skills/imports/SkillImportDialog';
 import {
-  clearSkillDraft,
   downloadSkillText,
   rawSkillAction,
-  rawSkillDraft,
-  readSkillDraft,
-  saveSkillDraft,
 } from '@host/features/skills/imports/skill-draft';
+import { clearSkillImportSession, rawSkillImportSession, readSkillImportSession, saveSkillImportSession } from '@host/features/skills/imports/importSession';
 import { modeLabel } from '@host/features/skills/library/skill-model';
 import { useSkillActions } from '@host/features/skills/library/useSkillActions';
 import { SkillFileBrowser } from '@host/features/skills/resources/SkillFileBrowser';
@@ -20,7 +17,7 @@ import { StudioFeedback, StudioMessageProvider, useStudioMessage } from '@host/s
 import { PageHeader } from '@host/shared/ui/Workspace';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AgentSkill, AgentSkillDetail, AgentSkillFilters } from '@host/types/assistant/engine';
-import type { SkillDraft } from '@host/types/skills/imports/skill-draft';
+import type { SkillImportSession } from '@host/types/skills/imports/skill-draft';
 import { Button, Input, Select, Skeleton, Switch, Tabs } from 'antd';
 import { Search, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -55,9 +52,10 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<AgentSkill | null>(null);
   const [storage] = useState(workflowStorage);
-  const [restored] = useState(() => readSkillDraft(accountId, storage));
-  const [draft, setDraft] = useState(restored.draft);
-  const [storageIssue, setStorageIssue] = useState(restored.error);
+  const [draft, setDraft] = useState<SkillImportSession | null>(null);
+  const [storageIssue, setStorageIssue] = useState('');
+  const [recovering, setRecovering] = useState(true);
+  const writes = useRef<Promise<boolean>>(Promise.resolve(true));
   const [importing, setImporting] = useState(false);
   const [target, setTarget] = useState<AgentSkillDetail | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,7 +70,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     else if (action.kind === 'delete') setSelected(null);
     message.success(action.kind === 'delete' ? '已删除 Skill' : action.kind === 'copy' ? '已复制 Skill' : '设置已保存');
   });
-  const blocked = busy || actions.busy || !!actions.pending || !!actions.storageError;
+  const blocked = busy || recovering || actions.busy || !!actions.pending || !!actions.storageError;
   const returnTo = safeCanvasReturn(params.get('return_to'));
   const filtersActive = !!search || status !== 'all' || mode !== 'all';
   useEffect(() => {
@@ -81,6 +79,16 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
       live.current = false;
     };
   }, []);
+  useEffect(() => {
+    let active = true;
+    void readSkillImportSession(accountId, storage).then((result) => {
+      if (!active) return;
+      setDraft(result.draft);
+      setStorageIssue(result.error);
+      setRecovering(false);
+    });
+    return () => { active = false; };
+  }, [accountId, storage]);
   useEffect(() => {
     setQuery(search);
   }, [search]);
@@ -178,27 +186,20 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     setImporting(true);
     setIssue('');
   }
-  function persist(value: SkillDraft, settled = false) {
-    const saved = saveSkillDraft(accountId, value, storage, settled);
+  function persist(value: SkillImportSession, settled = false) {
     setDraft(value);
-    setStorageIssue(saved ? '' : '导入记录未能保存，请下载记录或恢复浏览器存储');
+    const saved = writes.current.then(() => saveSkillImportSession(accountId, value, settled));
+    writes.current = saved;
+    void saved.then((ok) => {
+      if (live.current) setStorageIssue(ok ? '' : '导入记录未能保存，请下载记录或恢复浏览器存储');
+    });
     return saved;
   }
   function saved(detail: AgentSkillDetail) {
-    if (!clearSkillDraft(accountId, storage)) {
-      setStorageIssue('已收到成功回执，本机记录未清除，请继续核对原请求');
-      return;
-    }
-    setDraft(null);
-    setImporting(false);
-    setBusy(false);
-    setTarget(null);
-    setStorageIssue('');
     setRevision((value) => value + 1);
     setQuery('');
     updateParams({ tab: null, q: null, status: null, mode: null, page: null });
     setHighlight(detail.id);
-    message.success(`已${target || draft?.base ? '更新' : '导入'}「${detail.name}」`);
   }
   async function discardDraft() {
     if (
@@ -209,11 +210,19 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
       }))
     )
       return;
-    if (clearSkillDraft(accountId, storage)) {
+    await writes.current;
+    if (await clearSkillImportSession(accountId)) {
       setDraft(null);
       setStorageIssue('');
       setImporting(false);
     } else setStorageIssue('记录未能清除，请恢复浏览器存储后重试');
+  }
+  async function downloadRecovery() {
+    try {
+      downloadSkillText('skill-recovery.json', await rawSkillImportSession(accountId, storage));
+    } catch (cause) {
+      setStorageIssue(errorMessage(cause));
+    }
   }
   async function exportItem(item: AgentSkill) {
     if (exportLock.current || blocked) return;
@@ -266,11 +275,11 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
               size="small"
               disabled={busy}
               onClick={() => {
-                setTarget(draft?.base ?? null);
+                setTarget(draft?.units.find((unit) => unit.draft?.base)?.draft?.base ?? null);
                 setImporting(true);
               }}
             >
-              恢复{draft?.imported ? '导入' : '旧 Skill'}记录
+              恢复导入记录
             </Button>
           )}
           {(actions.pending || actions.storageError) && (
@@ -378,7 +387,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
                 aria-label={`启用 ${item.name}`}
                 checked={item.enabled}
                 loading={actions.busy && actions.pending?.kind === 'settings' && actions.pending.item.id === item.id}
-                disabled={blocked || !!draft?.pending || (!item.enabled && !item.compatible)}
+                disabled={blocked || !!draft?.units.some((unit) => unit.draft?.pending) || (!item.enabled && !item.compatible)}
                 onChange={(value) => actions.start({ kind: 'settings', item, enabled: value })}
               />
             </article>
@@ -409,7 +418,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           key={selected.id}
           accountId={accountId}
           item={selected}
-          disabled={blocked || !!draft?.pending}
+          disabled={blocked || !!draft?.units.some((unit) => unit.draft?.pending)}
           onClose={() => setSelected(null)}
           onLoaded={loaded}
           onUpdate={beginImport}
@@ -437,7 +446,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
         <Dialog title="恢复 Skill 记录" onClose={() => setImporting(false)}>
           <p>{storageIssue}</p>
           <footer className="skill-dialog-footer">
-            <Button onClick={() => downloadSkillText('skill-recovery.json', rawSkillDraft(accountId, storage))}>
+            <Button onClick={() => void downloadRecovery()}>
               下载原记录
             </Button>
             <Button danger onClick={() => void discardDraft()}>
@@ -467,6 +476,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
               identity={`${accountId}:${actions.latest.id}:${actions.latest.content_version}:recovery`}
               skillId={actions.latest.id}
               instructions={actions.latest.instructions}
+              sourceMarkdown={actions.latest.source_markdown}
               resources={actions.latest.resources.map((item) => ({
                 ...item,
                 content: null,

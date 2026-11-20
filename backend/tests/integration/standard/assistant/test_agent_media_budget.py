@@ -36,7 +36,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(
     "detail,instruction_chars,history_chars,admitted",
-    [("high", 5000, 6600, True), ("low", 5000, 6600, True), ("high", 7900, 0, False)],
+    [("high", 800, 12000, True), ("low", 800, 12000, True), ("high", 7900, 0, False)],
     ids=["high-reclaimable", "low-reclaimable", "high-irreducible"],
 )
 def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
@@ -66,7 +66,7 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
                 "row_version": str(version),
                 "image": True,
                 "audio": False,
-                "context_window_tokens": 32768,
+                "context_window_tokens": 36864,
             },
         )
         update(session, settings, custom_instructions="核" * instruction_chars)
@@ -77,7 +77,11 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
             {
                 "content": "先核对策略，再核对此图位像素，保留原目标。",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": reference["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
             },
             uuid4().hex,
@@ -92,17 +96,32 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
         "purpose": "核对图像",
         "detail": detail,
     }
-    transport = RuntimeTransport(
+    assistant_replies = iter(
         [
+            calls(
+                (
+                    "enable-media",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy", "workbench__read_image_content"]},
+                )
+            ),
             {
                 **calls(("policy", "runtime__get_generation_policy", {})),
                 "text": "h" * history_chars,
             },
             calls(("pixels", "workbench__read_image_content", arguments)),
-            {"text": "旧排演过程已压缩，保留核对图像的完整调用与结果。"},
             {"text": "已核对真实图位像素并保留原目标。"},
-        ],
-        selections=[["runtime__get_generation_policy", "workbench__read_image_content"]] * 4,
+        ]
+    )
+
+    def reply(body):
+        if not body.get("tools"):
+            return {"text": "旧排演过程已压缩，保留核对图像的完整调用与结果。"}
+        return next(assistant_replies)
+
+    transport = RuntimeTransport(
+        [reply] * 8,
+        title_reply={"text": "Controlled conversation"},
     )
     admissions, original = [], RunModelLedger.before_send
 
@@ -137,7 +156,13 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
         assert len(reads) == 1 and len(reads[0].result["resource_deliveries"]) == 1
         delivered = reads[0].result["resource_deliveries"][0]["resource"]
     mains = [body for body in transport.main_requests if body.get("tools")]
-    assert len(mains) == 3
+    assert len(mains) == 4
+    assert "workbench__read_image_content" not in {
+        item["function"]["name"] for item in mains[0]["tools"]
+    }
+    assert "workbench__read_image_content" in {
+        item["function"]["name"] for item in mains[1]["tools"]
+    }
     wire = json.dumps(mains[-1], ensure_ascii=False)
     assert "h" * history_chars not in wire and "先核对策略，再核对此图位像素" in wire
     image = next(
@@ -151,7 +176,7 @@ def test_runtime_accounts_for_current_image_when_summarizing_or_rejecting(
     assert hashlib.sha256(data).hexdigest() == delivered["checksum"]
     with Image.open(io.BytesIO(data)) as result:
         assert result.size == (8, 8) and result.getpixel((0, 0)) == (0, 0, 0)
-    assert all(amount <= 18432 for source, amount in admissions if source == "assistant")
+    assert all(amount <= 22528 for source, amount in admissions if source == "assistant")
 
 
 def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
@@ -184,7 +209,11 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
             {
                 "content": "核对图片后再读取最新策略。",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": reference["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
             },
             uuid4().hex,
@@ -203,13 +232,19 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
 
     def compact(**kwargs):
         middleware = original(**kwargs)
-        middleware[1] = SkillSummarizationMiddleware(
-            model=kwargs["model"], trigger=("messages", 3), keep=("messages", 1)
+        middleware[
+            next(
+                index
+                for index, item in enumerate(middleware)
+                if isinstance(item, SkillSummarizationMiddleware)
+            )
+        ] = SkillSummarizationMiddleware(
+            model=kwargs["model"], trigger=("messages", 5), keep=("messages", 1)
         )
         return middleware
 
-    def supplement(_body, number):
-        if number == 2:
+    def supplement(body, _number):
+        if body.get("tools") and len(mains) == 2:
             after_pixels.append(storage.reads)
             with factory() as session:
                 task_service(session, settings).send_task_message(
@@ -227,20 +262,28 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
         if len(mains) == 1:
             return calls(
                 (
+                    "enable-media",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy", "workbench__read_image_content"]},
+                )
+            )
+        if len(mains) == 2:
+            return calls(
+                (
                     "load",
                     "runtime__load_skill",
                     {"name": skill.name, "content_version": "1", "purpose": "核对图片和策略"},
                 ),
                 ("pixels", "workbench__read_image_content", arguments),
             )
-        if len(mains) == 2:
+        if len(mains) == 3:
             return calls(("policy", "runtime__get_generation_policy", {}))
         return {"text": "已保留当前策略并完成原目标。"}
 
     transport = RuntimeTransport(
         [reply] * 8,
         before_reply=supplement,
-        selections=[["runtime__get_generation_policy", "workbench__read_image_content"]] * 4,
+        title_reply={"text": "Controlled conversation"},
     )
     monkeypatch.setattr(executor, "assistant_middleware", compact)
     executor.AgentRuntime(
@@ -254,8 +297,8 @@ def test_runtime_summary_does_not_rehydrate_the_old_pinned_parallel_image_group(
         assert run.usage["decision_calls"] == len(turns) == len(transport.requests)
         for turn in turns:
             assert_reference_payload(turn.request_messages)
-    assert len(mains) == 3
-    assert "data:image/" in json.dumps(mains[1])
+    assert len(mains) == 4
+    assert "data:image/" in json.dumps(mains[2])
     assert not any(
         call["id"] == "policy"
         for message in mains[-1]["messages"]
@@ -298,7 +341,7 @@ def test_current_media_budget_triggers_native_summary_through_each_sdk(
         factory, settings, _ = harness_workspace
         with factory() as session:
             session.info["actor"] = task_actor()
-            update(session, settings, custom_instructions="核" * 9000)
+            update(session, settings, custom_instructions="核" * 5000)
     _, accepted = new_task(harness_workspace)
     saver, context = runtime(harness_workspace, accepted)
     base, wire = provider
@@ -379,7 +422,7 @@ def test_current_media_budget_triggers_native_summary_through_each_sdk(
         tools=tools,
         middleware=[middleware],
         checkpointer=saver,
-        system_prompt=assistant_prompt("核" * (6576 if scenario == "current" else 9000)),
+        system_prompt=assistant_prompt("核" * (1000 if scenario == "current" else 5000)),
     )
     args = {
         "project_id": "1",

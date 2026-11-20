@@ -11,7 +11,8 @@ import urllib3
 from urllib3.exceptions import HTTPError, TimeoutError
 
 from short_drama.ai.adapters.model_protocols import INTERFACE_BY_ID
-from short_drama.ai.official_models import builtin_catalog
+from short_drama.ai.gateway.endpoints import is_ark_host
+from short_drama.ai.official_models import builtin_catalog, protocol_models
 from short_drama.core.exceptions import BusinessError
 from short_drama.schemas.ai_config.discovery.catalog import (
     DiscoveredModel,
@@ -65,10 +66,18 @@ def model_paths(base_url, *, api_format="openai"):
     path = parts.path.rstrip("/")
     if path.endswith("/models"):
         return [path]
-    for suffix in ("/chat/completions", "/responses", "/messages"):
+    for suffix in (
+        "/chat/completions",
+        "/responses",
+        "/messages",
+        "/images/generations",
+        "/contents/generations/tasks",
+    ):
         if path.endswith(suffix):
             path = path[: -len(suffix)]
             break
+    if is_ark_host(parts.hostname or ""):
+        return [f"{path or '/api/v3'}/models"]
     if parts.hostname == "generativelanguage.googleapis.com" or api_format == "gemini":
         if not re.search(r"/v\d+(?:beta\d*)?$", path):
             path += "/v1beta"
@@ -163,6 +172,7 @@ class ModelDiscoveryService:
                     headers,
                     key,
                     deadline,
+                    ark_kind=payload.service_type if is_ark_host(host) else None,
                 )
             except TimeoutError:
                 last_timeout = True
@@ -175,7 +185,7 @@ class ModelDiscoveryService:
         )
 
 
-def fetch_catalog(pool, paths, headers, key, deadline):
+def fetch_catalog(pool, paths, headers, key, deadline, *, ark_kind=None):
     for path in paths:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -212,14 +222,33 @@ def fetch_catalog(pool, paths, headers, key, deadline):
                 data.extend(chunk)
                 if len(data) > MAX_BYTES:
                     raise ModelDiscoveryError("too_large")
-            return parse_models(data, key)
+            return parse_models(data, key, ark_kind=ark_kind)
         finally:
             response.close()
             response.release_conn()
     return ModelDiscoveryRead(items=[], status="unavailable")
 
 
-def parse_models(data, secret=""):
+def _ark_model_matches(entry, identifier, kind):
+    if entry.get("status") not in (None, "", "Published", "Retiring"):
+        return False
+    domain = entry.get("domain")
+    if domain:
+        if kind == "text":
+            return domain in {"LLM", "VLM"} and "TextGeneration" in entry.get(
+                "task_type", ["TextGeneration"]
+            )
+        return domain == {"image": "ImageGeneration", "video": "VideoGeneration"}.get(kind)
+    # Older versions of the same endpoint may omit the domain.
+    protocol = {
+        "text": "volcengine-ark-chat",
+        "image": "volcengine-ark-image",
+        "video": "volcengine-ark-video",
+    }.get(kind)
+    return identifier in protocol_models(protocol) if protocol else False
+
+
+def parse_models(data, secret="", *, ark_kind=None):
     try:
         body = json.loads(data)
         entries = body.get("data", body.get("models"))
@@ -237,6 +266,8 @@ def parse_models(data, secret=""):
             if len(identifier) > 255 or any(ord(c) < 32 or ord(c) == 127 for c in identifier):
                 continue
             if secret and secret in identifier:
+                continue
+            if ark_kind and not _ark_model_matches(entry, identifier, ark_kind):
                 continue
             identifiers.add(identifier)
         return ModelDiscoveryRead(

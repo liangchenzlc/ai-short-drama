@@ -304,6 +304,13 @@ def test_inline_manifest_is_committed_before_object_upload(mysql_engine, db_sess
 
     factory = session_factory(mysql_engine)
     task_id, record_id = seeded(factory, "image")
+    with factory.begin() as session:
+        record = session.get(AIGenerationRecord, record_id)
+        record.config_snapshot = {
+            **record.config_snapshot,
+            "runtime_profile": {"protocol": "openai-image"},
+        }
+        record.request_data = {"input": {"prompt": "红色画面"}, "parameters": {}}
     output = BytesIO()
     Image.new("RGB", (2, 2), "red").save(output, "PNG")
     observations = []

@@ -16,7 +16,8 @@ export interface ImageGroupPreviewProps {
   emptyAction?: React.ReactNode;
   emptyCount?: number;
   historical?: boolean;
+  hideRefresh?: boolean;
   primaryStale?: boolean;
-  currentImage?: { media_id: string; url: string } | null;
+  currentImage?: { media_id: string; url: string | null } | null;
   presentation?: 'asset-creation';
 }

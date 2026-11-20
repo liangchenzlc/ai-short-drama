@@ -11,7 +11,9 @@ from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.core.exceptions import WorkflowError
 
 
-def resource_spec(name, description: str, schema, method, argument, *, skill_state=False):
+def resource_spec(
+    name, description: str, schema, method, argument, *, skill_state=False, fixed=False
+):
     async def invoke(runtime: ToolRuntime, **kwargs):
         values = schema.model_validate(kwargs)
         state = deepcopy(runtime.state) if skill_state else None
@@ -41,4 +43,5 @@ def resource_spec(name, description: str, schema, method, argument, *, skill_sta
         handler=tool,
         effect="write",
         source="runtime",
+        fixed=fixed,
     )

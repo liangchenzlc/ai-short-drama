@@ -7,42 +7,22 @@ import type {
 export const assetFields = (asset: AssetDraft): AssetDraft => ({
   kind: asset.kind,
   name: asset.name,
-  label: asset.label,
-  description: asset.description,
-  profile: { ...asset.profile },
-  prompt: asset.prompt,
-  tags: [...asset.tags],
-  scene_time: asset.scene_time,
+  subject_id: asset.subject_id ?? null,
 });
 const same = (left: AssetDraft, right: AssetDraft) =>
   JSON.stringify(assetFields(left)) === JSON.stringify(assetFields(right));
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 function validFields(value: unknown): value is AssetDraft {
-  return (
-    record(value) &&
-    typeof value.kind === 'string' &&
-    ['character', 'scene', 'prop'].includes(value.kind) &&
-    ['name', 'label', 'description', 'prompt', 'scene_time'].every((key) => typeof value[key] === 'string') &&
-    Array.isArray(value.tags) &&
-    value.tags.every((tag) => typeof tag === 'string')
-  );
+  return record(value) && ['character', 'scene', 'prop'].includes(value.kind as string) &&
+    typeof value.name === 'string' &&
+    (value.subject_id == null || (typeof value.subject_id === 'string' && /^\d+$/.test(value.subject_id)));
 }
 function validRecovery(value: unknown): value is AssetRecovery {
-  if (!record(value) || !record(value.base) || !record(value.fields)) return false;
-  const { base, fields } = value;
-  return (
-    typeof base.id === 'string' &&
-    /^\d+$/.test(base.id) &&
-    typeof base.row_version === 'string' &&
-    /^\d+$/.test(base.row_version) &&
-    typeof fields.kind === 'string' &&
-    ['character', 'scene', 'prop'].includes(fields.kind) &&
-    ['name', 'label', 'description', 'prompt', 'scene_time'].every((key) => typeof fields[key] === 'string') &&
-    Array.isArray(fields.tags) &&
-    fields.tags.every((tag) => typeof tag === 'string') &&
-    (value.pending == null || validFields(value.pending))
-  );
+  return record(value) && record(value.base) &&
+    typeof value.base.id === 'string' && /^\d+$/.test(value.base.id) &&
+    typeof value.base.row_version === 'string' && /^\d+$/.test(value.base.row_version) &&
+    validFields(value.fields) && (value.pending == null || validFields(value.pending));
 }
 
 /** Owns the shared artwork fields; private generation input has a separate session. */
@@ -354,10 +334,19 @@ export class AssetEditingSession {
   observe(latest: AssetRead) {
     if (
       latest.id !== this.snapshot.asset.id ||
-      BigInt(latest.row_version) <= BigInt(this.snapshot.saved.row_version) ||
+      BigInt(latest.row_version) < BigInt(this.snapshot.saved.row_version) ||
       this.pending
     )
       return;
+    if (latest.row_version === this.snapshot.saved.row_version) {
+      if (JSON.stringify(latest.subject) !== JSON.stringify(this.snapshot.saved.subject) || JSON.stringify(latest.generation_settings) !== JSON.stringify(this.snapshot.saved.generation_settings)) {
+        this.publish({
+          saved: { ...this.snapshot.saved, subject: latest.subject, generation_settings: latest.generation_settings },
+          asset: { ...this.snapshot.asset, subject: latest.subject, generation_settings: latest.generation_settings },
+        });
+      }
+      return;
+    }
     if (this.hasUnsettled()) this.conflict();
     else this.reconcile(latest, false);
   }
@@ -390,26 +379,17 @@ export class AssetEditingSession {
   }
 }
 
-export function assetRecoveryKey(actorId: string, projectId: string, assetId: string) {
-  return `short-drama:asset-editor:v2:${actorId}:${projectId}:${assetId}`;
+export function assetRecoveryKey(actorId: string, projectId: string, workspaceId: string, assetId: string) {
+  return `short-drama:asset-editor:${actorId}:${projectId}:${workspaceId}:${assetId}`;
 }
-
-export function assetRecoveryStorage(key: string, legacyKey?: string): AssetRecoveryStorage {
+export function assetRecoveryStorage(key: string): AssetRecoveryStorage {
   return {
     read() {
-      const value = localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
+      const value = localStorage.getItem(key);
       return value ? (JSON.parse(value) as AssetRecovery) : null;
     },
-    save(value) {
-      localStorage.setItem(key, JSON.stringify(value));
-      if (legacyKey) localStorage.removeItem(legacyKey);
-    },
-    clear() {
-      localStorage.removeItem(key);
-      if (legacyKey) localStorage.removeItem(legacyKey);
-    },
-    backup(value) {
-      localStorage.setItem(`${key}:previous`, JSON.stringify(value));
-    },
+    save(value) { localStorage.setItem(key, JSON.stringify(value)); },
+    clear() { localStorage.removeItem(key); },
+    backup(value) { localStorage.setItem(`${key}:previous`, JSON.stringify(value)); },
   };
 }

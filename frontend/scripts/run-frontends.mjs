@@ -116,7 +116,7 @@ try {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'dev') await startFrontends(args);
   else if (command === 'build' && args.length === 0) await buildFrontends();
-  else throw new Error('用法：node scripts/run-frontends.mjs dev [--port 8080] 或 build');
+  else throw new Error('用法：node scripts/run-frontends.mjs dev [--port 9090] 或 build');
 } catch (error) {
   process.stderr.write(`${error.stack ?? error}\n`);
   process.exitCode = 1;

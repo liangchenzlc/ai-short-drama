@@ -5,8 +5,8 @@ import { generationBatches } from '@host/api/generations/batches/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import { TaskDetail } from '@host/features/generations/tasks/TaskDetail';
-import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
-import { projectPath } from '@host/shared/navigation/paths';
+import { attemptStorage, clearAttempt, isServerId, requestAttempt } from '@host/features/shared/async/request-receipt';
+import { creationSourcePath } from '@host/shared/navigation/paths';
 import { confirmAction } from '@host/shared/ui/confirm';
 import { StudioFeedback, StudioFeedbackIndicator, StudioMessageProvider } from '@host/shared/ui/StudioFeedback';
 import type {
@@ -728,6 +728,10 @@ export function BatchProgress({
     }
   }
   const scope = data?.scope.scope;
+  const sourceHref = scope && isServerId(scope.project_id) && isServerId(scope.workspace_id) &&
+    (data?.scene === 'asset_image' || isServerId(scope.episode_id ?? ''))
+    ? creationSourcePath(scope.project_id, scope.workspace_id, data?.scene === 'asset_image' ? 'assets' : 'storyboard',
+      scope.episode_id ? { episode: scope.episode_id } : {}) : null;
   return (
     <Drawer
       rootClassName={presentation ? 'standard-creation-drawer' : undefined}
@@ -836,8 +840,8 @@ export function BatchProgress({
             </Button>
             <Button onClick={() => setRevision((v) => v + 1)}>刷新进度</Button>
           </div>
-          {scope?.project_id && (
-            <Link to={projectPath(scope.project_id, data.scene === 'asset_image' ? 'assets' : 'storyboard')}>
+          {sourceHref && (
+            <Link to={sourceHref}>
               {data.scene === 'shot_video' ? '打开来源作品审核视频' : '打开来源作品核对图片'}
             </Link>
           )}

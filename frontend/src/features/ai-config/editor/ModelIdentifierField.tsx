@@ -1,20 +1,26 @@
 import { errorMessage, isCancelled } from '@host/api/http';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
+import type { ModelConfigurationOptionsDto } from '@host/types/ai-config/api';
 import type { AiConfig, ConfigDraft } from '@host/types/ai-config/editor/config-model';
 import { AutoComplete, Input } from 'antd';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 export function ModelIdentifierField({
   form,
   existing,
+  officialModels,
   disabled,
   onChange,
 }: {
   form: ConfigDraft;
   existing: AiConfig | null;
+  officialModels: ModelConfigurationOptionsDto['models'];
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  const [models, setModels] = useState<{ value: string }[]>([]);
+  const [discovered, setDiscovered] = useState<{ value: string }[] | null>(null);
+  const models = discovered ?? officialModels
+    .filter((model) => model.interface_type === form.runtime.protocol)
+    .map((model) => ({ value: model.id }));
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [failed, setFailed] = useState(false);
@@ -39,7 +45,7 @@ export function ModelIdentifierField({
   latest.current = signature;
   useEffect(() => {
     active.current?.abort();
-    setModels([]);
+    setDiscovered(null);
     setLoading(false);
     setFeedback('');
     setFailed(false);
@@ -62,7 +68,7 @@ export function ModelIdentifierField({
     setLoading(true);
     setFailed(false);
     setFeedback('');
-    setModels([]);
+    setDiscovered(null);
     setOpen(false);
     setSearch('');
     try {
@@ -77,13 +83,13 @@ export function ModelIdentifierField({
             controller.signal,
           );
       if (controller.signal.aborted || latest.current !== requestedSignature) return;
-      setModels(result.items.map((model) => ({ value: model.id })));
+      setDiscovered(result.items.map((model) => ({ value: model.id })));
       setSearch('');
       setOpen(result.items.length > 0);
       if (result.items.length) input.current?.focus();
       setFeedback(
         result.items.length
-          ? `${result.items.length} 个可用模型`
+          ? `${result.items.length} 个${result.source === 'builtin' ? '官方目录模型' : '账号可见模型'}`
           : '暂无模型目录，请手动填写模型标识。',
       );
     } catch (cause) {
@@ -163,7 +169,7 @@ export function ModelIdentifierField({
               </button>
             )}
             aria-describedby="model-discovery-feedback"
-            placeholder={models.length ? '选择或输入模型标识' : '输入模型标识'}
+            placeholder={discovered == null && models.length ? '选择官方型号或手动输入' : models.length ? '选择或输入模型标识' : '输入模型标识'}
           />
         </AutoComplete>
         <button type="button" onClick={discover} disabled={disabled || loading} aria-busy={loading}>

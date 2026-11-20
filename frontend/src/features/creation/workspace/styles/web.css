@@ -1,4 +1,7 @@
 /* Each production step owns the available canvas; there are no empty stacked stages. */
+@media (max-width: 1279px) {
+  html:has(.creation-page.web-episode), body:has(.creation-page.web-episode), #root:has(.creation-page.web-episode) { min-width: 1200px; }
+}
 .web-episode {
   --creation-header-height: 65px;
   min-height: 100dvh;

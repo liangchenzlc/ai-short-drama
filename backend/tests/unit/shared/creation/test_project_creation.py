@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from short_drama.api.dependencies.projects import get_project_service
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import Project, ProjectScript
+from short_drama.domain import Episode, Project, ProjectWorkspace
 from short_drama.main import create_app
 from short_drama.schemas.projects.management.creation import (
     ProjectCreateRequest,
@@ -25,13 +25,13 @@ def test_creation_is_one_work_without_child_episode_or_visual_defaults():
         service = ProjectService(session)
         created = service.create_project({"name": "  story  "})
         assert created.name == "story" and created.workspace_mode == "standard"
-        assert created.content_version == created.storyboard_version == 1
-        assert created.editing_script_id is None
+        assert created.active_workspace_id is not None
         assert created.last_opened_at == created.created_at == created.updated_at
         assert service.get(created.id).id == created.id
         assert service.list_projects().total == 1
         with session.begin():
-            for model in (ProjectScript,):
+            assert session.scalar(select(func.count()).select_from(ProjectWorkspace)) == 1
+            for model in (Episode,):
                 assert session.scalar(select(func.count()).select_from(model)) == 0
         assert (
             not {"aspect", "style", "synopsis", "episode_count"} & type(created).model_fields.keys()
@@ -123,7 +123,7 @@ def test_http_contract_closes_episode_and_archive_routes():
 def test_project_deletion_fences_old_version_and_hides_owned_content():
     from short_drama.core.exceptions import NotFound
     from short_drama.core.identity import SessionActorContext
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
+    from tests.support.workbench_fixtures import new_episode
 
     with generation_session() as session:
         session.info["actor"] = SessionActorContext(
@@ -137,9 +137,7 @@ def test_project_deletion_fences_old_version_and_hides_owned_content():
         )
         service = ProjectService(session)
         created = service.create_project({"name": "original"})
-        ProjectWritingService(session).save_script(
-            created.id, {"content": "preserved script", "content_version": "1", "script_id": None}
-        )
+        episode = new_episode(session, created, script="preserved script")
         renamed = service.update_project(created.id, {"name": "renamed", "row_version": "1"})
         with pytest.raises(WorkflowError) as stale:
             service.delete_project(created.id, "1")
@@ -177,7 +175,7 @@ def test_project_deletion_fences_old_version_and_hides_owned_content():
         with session.begin():
             stored = session.get(Project, created.id)
             assert stored.archived_at is not None and stored.row_version == 3
-            assert session.scalar(select(ProjectScript)).content == "preserved script"
+            assert session.get(Episode, episode.id).script == "preserved script"
 
 
 def test_deleting_canvas_project_invalidates_all_prior_recycle_receipts():

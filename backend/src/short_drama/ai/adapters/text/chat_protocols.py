@@ -5,7 +5,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from short_drama.ai.gateway.endpoints import is_ark_host
 from short_drama.ai.gateway.transport import validated_url
+from short_drama.ai.official_models import protocol_models
 from short_drama.ai.types import GenerationError, GenerationResult
 from short_drama.schemas.canvas.models.model_catalog import validate_public_json
 
@@ -31,6 +33,22 @@ COMPATIBLE_CHAT_PROTOCOLS = frozenset(
         "zhipu-glm-chat",
     }
 )
+
+
+ARK_CHAT = "volcengine-ark-chat"
+
+
+def is_ark_chat(snapshot: dict) -> bool:
+    return (snapshot.get("runtime_profile") or {}).get("protocol") == ARK_CHAT or is_ark_host(
+        urlsplit(snapshot.get("base_url", "")).hostname or ""
+    )
+
+
+def ark_supports_thinking(snapshot: dict) -> bool:
+    model = protocol_models(ARK_CHAT).get(snapshot.get("model_key", ""))
+    if model is not None:
+        return model["thinking"]
+    return (snapshot.get("canvas_text_capability") or {}).get("thinking") is True
 
 
 class CompatibleChatOptions(BaseModel):

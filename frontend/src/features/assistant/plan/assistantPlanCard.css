@@ -1,0 +1,103 @@
+.assistantPlanCard {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 0 12px 8px;
+  overflow: hidden;
+  border: 1px solid var(--assistant-border);
+  border-radius: var(--assistant-medium-radius);
+  background: var(--assistant-card);
+  font-size: var(--assistant-caption-size);
+  animation: assistantPlanEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  .planTop { display: flex; align-items: center; padding-right: 6px; }
+
+  .planHeader {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--assistant-foreground);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 160ms ease;
+
+    &:hover { background: var(--assistant-muted); }
+    &:focus-visible { outline: 2px solid var(--assistant-ring); outline-offset: -3px; }
+    .planTitle { flex: 1; font-weight: 550; }
+    .planCount { color: var(--assistant-secondary); font-variant-numeric: tabular-nums; }
+    .planChevron { color: var(--assistant-secondary); transition: transform 160ms ease; }
+    &[aria-expanded='true'] .planChevron { transform: rotate(180deg); }
+  }
+
+  .planProgress {
+    height: 2px;
+    background: var(--assistant-border);
+
+    > span {
+      display: block;
+      height: 100%;
+      background: var(--success);
+      transform-origin: left;
+      transition: transform 160ms ease;
+    }
+  }
+
+  .planDisclosure {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 160ms cubic-bezier(0.16, 1, 0.3, 1);
+
+    &[data-expanded='true'] { grid-template-rows: 1fr; }
+    .planClip { min-height: 0; overflow: hidden; }
+    .planSteps {
+      max-height: 240px;
+      margin: 0;
+      padding: 6px 10px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--assistant-border) transparent;
+      list-style: none;
+
+      &:focus-visible { outline: 2px solid var(--assistant-ring); outline-offset: -3px; }
+    }
+    .planStep {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding-block: 5px;
+      color: var(--assistant-secondary);
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+
+      .planStepIcon { flex: 0 0 auto; align-self: flex-start; margin-top: 3px; }
+      &[data-status='in_progress'] {
+        color: var(--assistant-foreground);
+        .planStepIcon { animation: assistantPlanSpin 1s linear infinite; }
+      }
+      &[data-status='done'] .planStepIcon { color: var(--success); }
+      &[data-status='failed'] .planStepIcon { color: var(--assistant-danger); }
+      &[data-status='skipped'] .planStepIcon { opacity: 0.65; }
+    }
+  }
+}
+
+@keyframes assistantPlanEnter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes assistantPlanSpin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .assistantPlanCard {
+    animation: none;
+    .planHeader, .planHeader .planChevron, .planProgress > span, .planDisclosure { transition: none; }
+    .planDisclosure .planStep[data-status='in_progress'] .planStepIcon { animation: none; }
+  }
+}

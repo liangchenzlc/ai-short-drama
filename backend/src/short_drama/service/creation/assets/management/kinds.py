@@ -6,19 +6,27 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from short_drama.core.exceptions import WorkflowError
+from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.dao.creation.subjects.subject import SubjectDAO
 from short_drama.domain import Asset, AssetVersion, CharacterVoice, ShotDialogue
-from short_drama.schemas.creation.assets.management.assets import PROFILE_FIELDS
+
+
+def validate_subject_binding_locked(
+    session, workspace_id, kind, subject_id, *, current_subject_id=None
+):
+    if subject_id is None:
+        return
+    subject = SubjectDAO(session).for_workspace(workspace_id, subject_id, for_update=True)
+    if subject is None:
+        raise NotFound("Subject does not exist in this workspace")
+    if subject.kind != kind:
+        raise WorkflowError("subject_kind_mismatch", "Subject kind must match the asset", 422)
+    if subject.archived_at is not None and subject.id != current_subject_id:
+        raise WorkflowError("subject_archived", "Restore the subject before binding", 409)
 
 
 def validate_asset_kind_change(session: Session, asset: Asset, values: Mapping[str, Any]) -> None:
     kind = values.get("kind", asset.kind)
-    scene_time = values.get("scene_time", asset.scene_time)
-    profile = values.get("profile", asset.profile) or {}
-    if set(profile) - PROFILE_FIELDS[kind]:
-        raise WorkflowError("invalid_asset", "素材资料与素材类型不匹配", 422)
-    if kind != "scene" and scene_time:
-        raise WorkflowError("invalid_asset", "仅场景可保存场景时间，请先明确修改场景时间", 422)
     if kind == asset.kind:
         return
     if asset.kind == "character":

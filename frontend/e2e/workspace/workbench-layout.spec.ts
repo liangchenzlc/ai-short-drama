@@ -1,3 +1,4 @@
+import { startWriting } from '../support/writingSetup';
 import { expect, test } from '@playwright/test';
 import { fixture, root } from '../support/studio-fixture';
 
@@ -12,27 +13,31 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }, 
     await expect(nav.getByRole('button')).toHaveCount(4);
     await nav.getByRole('button', { name: '剧本创作', exact: true }).focus();
     await expect(page.getByRole('tooltip', { name: '剧本创作', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '剧本', exact: true })).toBeVisible();
-    await expect(page.locator('.sd-doc-foot')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /导入剧本|导出剧本/ })).toHaveCount(0);
-    await page.getByRole('tab', { name: '故事设定', exact: true }).click();
-    for (const [label, text] of [['一句话卖点', '她发现每次重拍都会改变现实。'], ['故事梗概', '一名剪辑师试图找回被改写的记忆。'], ['故事类型', '悬疑'], ['人物小传', '林晚：克制，执着于真相。']]) await page.getByRole('textbox', { name: label, exact: true }).fill(text);
-    await expect.poll(() => data.requests.filter(request => request.path.endsWith('/story-settings') && request.method === 'PUT').at(-1)?.body.character_bios).toBe('林晚：克制，执着于真相。');
+    await expect(page.getByRole('heading', { name: '作品设置', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '悬疑', exact: true }).click();
+    await startWriting(page);
+    await page.getByRole('textbox', { name: '一句话故事', exact: true }).fill('她发现每次重拍都会改变现实。');
+    const synopsis = '一名剪辑师在整理旧胶片时，发现画面里出现了尚未发生的事故。她试着重剪片段，却让身边人的记忆随之改变。为了找回失踪的搭档，她不断回到同一场戏，逐渐发现每一次修改都在抹去自己的过去。最终，她必须在保留共同的记忆与阻止事故之间作出选择。';
+    await page.getByRole('textbox', { name: '故事梗概', exact: true }).fill(synopsis);
+    const world = page.getByRole('textbox', { name: '世界观设定/背景', exact: true });
+    await world.fill('当代城市，一座即将拆除的老电影厂。留存的胶片能够改变现实，但只有剪辑的人记得修改前的世界。每次重剪都会失去一段个人记忆，已经消失的胶片无法复原。');
     const field = page.getByRole('textbox', { name: '故事梗概', exact: true });
     await field.focus();
     await expect(field).toHaveCSS('border-top-width', '0px');
+    await expect(field).toHaveCSS('outline-style', 'none');
     await expect(field).toHaveCSS('box-shadow', 'none');
+    await page.locator('.writingDocumentScroll').evaluate(element => { element.scrollTop = 0; });
+    await expect(world).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath(`story-settings-${size.width}.png`), animations: 'disabled' });
     await page.reload();
-    await expect(page.getByRole('textbox', { name: '故事类型', exact: true })).toHaveValue('悬疑');
-    await page.getByRole('tab', { name: '故事设定', exact: true }).focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(page.getByRole('tab', { name: '剧本正文', exact: true })).toBeFocused();
+    await expect(page.getByRole('textbox', { name: '故事梗概', exact: true })).toHaveValue(synopsis);
+    await expect(world).toHaveValue('当代城市，一座即将拆除的老电影厂。留存的胶片能够改变现实，但只有剪辑的人记得修改前的世界。每次重剪都会失去一段个人记忆，已经消失的胶片无法复原。');
+    await page.getByRole('button', { name: '剧本正文', exact: true }).click();
     const editor = page.getByRole('textbox', { name: '剧本正文', exact: true });
     await editor.fill('新的剧本正文。');
-    await expect.poll(() => data.writing.editing_script.content).toBe('新的剧本正文。');
+    await expect(editor).toContainText('新的剧本正文。');
     await editor.press('Control+z');
-    await expect(editor).toHaveValue('林晚走进车站，抬头寻找站台。');
+    await expect(editor).not.toContainText('新的剧本正文。');
     await page.screenshot({ path: info.outputPath(`script-${size.width}.png`), animations: 'disabled' });
     for (const [stage, title, panelSelector, rowSelector, createLabel] of [
       ['资产生成', '资产库', '.standard-assets-list', '.standard-asset-card', '创建资产'],
@@ -160,44 +165,25 @@ test('正式分镜页保存机位、运镜与声音设想', async ({ page }) => 
   await expect(page.locator('.standard-storyboard-list')).toBeVisible();
 });
 
-test('story settings retain local input on conflict until explicit reconciliation', async ({ page }) => {
+test('local synopsis remains independent of server story-settings conflicts', async ({ page }) => {
   const data = await fixture(page, true);
-  let server = { row_version: '0', logline: '', synopsis: '', genre: '', character_bios: '' };
-  const writes: typeof server[] = [];
-  let conflict = true;
-  await page.route('**/api/v1/projects/10/story-settings', async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: server });
-    const body: typeof server = route.request().postDataJSON(); writes.push(body);
-    if (conflict) {
-      conflict = false; server = { ...server, row_version: '1', logline: '另一窗口的设定' };
-      return route.fulfill({ status: 409, json: { error: { code: 'story_settings_version_conflict', message: '故事设定已变化' } } });
-    }
-    expect(body.row_version).toBe(server.row_version);
-    server = { ...body, row_version: String(BigInt(server.row_version) + 1n) };
-    return route.fulfill({ json: server });
-  });
-  await page.goto(`${root}/source?writing=settings`);
-  const logline = page.getByRole('textbox', { name: '一句话卖点', exact: true });
+  await page.goto(`${root}/source`);
+  await page.getByRole('button', { name: '都市', exact: true }).click();
+  await startWriting(page);
+  const logline = page.getByRole('textbox', { name: '一句话故事', exact: true });
   await logline.fill('本机保留的卖点');
-  const reconcile = page.getByRole('button', { name: '核对后保留本机设定', exact: true });
-  await expect.poll(() => writes.length).toBe(1);
-  await page.getByRole('button', { name: /^保存状态：/ }).click();
-  await expect(reconcile).toBeVisible();
-  await expect(logline).toHaveValue('本机保留的卖点');
-  expect(writes).toHaveLength(1);
-  expect(server.logline).toBe('另一窗口的设定');
-  await reconcile.click();
-  await expect.poll(() => server.logline).toBe('本机保留的卖点');
   await page.reload();
   await expect(logline).toHaveValue('本机保留的卖点');
-  expect(server.row_version).toBe('2');
+  expect(data.requests.filter(request => request.path.endsWith('/story-settings') && request.method !== 'GET')).toEqual([]);
   expect(data.errors).toEqual([]);
 });
 
 test('story settings defer Chinese composition and restore unsent input after reload', async ({ page }) => {
   await page.clock.install();
   const data = await fixture(page, true);
-  await page.goto(`${root}/source?writing=settings`);
+  await page.goto(`${root}/source`);
+  await page.getByRole('button', { name: '都市', exact: true }).click();
+  await startWriting(page);
   const synopsis = page.getByRole('textbox', { name: '故事梗概', exact: true });
   await synopsis.focus(); await synopsis.dispatchEvent('compositionstart', { data: '' });
   await synopsis.fill('合成中的中文梗概');
@@ -207,6 +193,6 @@ test('story settings defer Chinese composition and restore unsent input after re
   await page.reload();
   await expect(synopsis).toHaveValue('合成中的中文梗概');
   await page.clock.runFor(1500);
-  await expect.poll(() => data.requests.filter(request => request.path.endsWith('/story-settings') && request.method === 'PUT').at(-1)?.body.synopsis).toBe('合成中的中文梗概');
+  expect(data.requests.filter(request => request.path.endsWith('/story-settings') && request.method !== 'GET')).toEqual([]);
   expect(data.errors).toEqual([]);
 });

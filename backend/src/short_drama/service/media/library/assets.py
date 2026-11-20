@@ -6,59 +6,21 @@ from short_drama.core.exceptions import BusinessError, Conflict, WorkflowError
 from short_drama.dao.media.library.assets import MediaAssetDAO
 from short_drama.domain import (
     AIGenerationRecord,
-    Asset,
     AsyncTask,
     MediaAsset,
     MediaFile,
+    Project,
     ShotImage,
+    ShotScript,
     ShotVideo,
-    UserCreationDraft,
 )
 from short_drama.schemas.media.library.assets import MediaAssetApply, MediaAssetRename
 from short_drama.service.base import BaseService, utcnow
-from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.videos.video import ShotVideoService
-from short_drama.service.creation.writing.script.publication import public_voice_context
+from short_drama.service.creation.storyboard.videos.video_context import video_source_changed
+from short_drama.service.media.files.publication import public_voice_context
 from short_drama.service.media.files.storage import StorageService
-
-
-def video_references_changed(session, captured, project_id):
-    for reference in captured.get("video_reference_assets", []):
-        asset = session.scalar(
-            select(Asset).where(Asset.id == int(reference["asset_id"])).with_for_update()
-        )
-        if (
-            asset is None
-            or asset.deleted_at is not None
-            or asset.project_id != project_id
-            or str(asset.media_id) != reference["media_id"]
-        ):
-            return True
-    return False
-
-
-def video_source_changed(session, captured, shot_hash, shot, image, project_id):
-    from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
-
-    if "generation_context_hash" not in captured:
-        return True
-    reference = captured["reference_media_id"]
-    if captured["reference_tracks_primary"]:
-        reference = image.media_id if image else None
-    current = video_context_hash(
-        shot_hash, reference, shot.video_prompt, shot.video_settings, session=session, shot=shot
-    )
-    draft = captured.get("creation_draft")
-    if draft:
-        saved = session.get(UserCreationDraft, int(draft["id"]))
-        if saved is None or any(
-            getattr(saved, key) != draft[key]
-            for key in ("input_text", "video_settings", "video_references")
-        ):
-            return True
-    return captured["generation_context_hash"] != current or video_references_changed(
-        session, captured, project_id
-    )
+from short_drama.service.media.image_tools.adoption import shot_transition
 
 
 class MediaAssetService(BaseService):
@@ -71,7 +33,10 @@ class MediaAssetService(BaseService):
         self.dao = MediaAssetDAO(session)
 
     def _dto(self, asset, record=None, media=None):
-        record = record or self._require(AIGenerationRecord, asset.record_id, for_update=False)
+        if record is None and asset.record_id is not None:
+            record = self.session.scalar(
+                select(AIGenerationRecord).where(AIGenerationRecord.id == asset.record_id)
+            )
         media = media or self._require(MediaFile, asset.media_id, for_update=False)
         url = (
             StorageService(self.storage, self.settings).download_url(media.storage_locator)
@@ -81,8 +46,8 @@ class MediaAssetService(BaseService):
         return {
             "asset_id": str(asset.id),
             "id": str(asset.id),
-            "record_id": str(record.id),
-            "generation_id": str(record.task_id),
+            "record_id": str(record.id) if record else None,
+            "generation_id": str(record.task_id) if record else None,
             "media_id": str(media.id),
             "project_id": str(media.project_id) if media.project_id else None,
             "scope_user_id": str(media.scope_user_id) if media.scope_user_id else None,
@@ -90,7 +55,7 @@ class MediaAssetService(BaseService):
             "name": asset.name,
             "row_version": str(asset.row_version),
             "url": url,
-            "source": record.request_data.get("source"),
+            "source": record.request_data.get("source") if record else None,
             "width": media.width,
             "height": media.height,
             "duration_ms": media.duration_ms,
@@ -134,8 +99,20 @@ class MediaAssetService(BaseService):
             return self._dto(asset)
 
     def apply(self, identifier, payload):
+        parsed = MediaAssetApply.model_validate(payload)
+        # Resolve only immutable ownership, then start the mutation with Project locked.
+        # The second transaction rechecks the actual target and all mutable source state.
+        with self._transaction(read_only=True):
+            target = (
+                self._require(ShotScript, parsed.target.id, for_update=False)
+                if parsed.target.type == "shot_video"
+                else None
+            )
+            project_id = target.project_id if target else None
         with self._transaction():
-            return self.apply_locked(identifier, payload)
+            if project_id is not None:
+                self._require(Project, project_id)
+            return self.apply_locked(identifier, parsed)
 
     def apply_locked(self, identifier, payload):
         """Caller owns the project lock and transaction; adoption and receipt are atomic."""
@@ -144,15 +121,19 @@ class MediaAssetService(BaseService):
         if not self.session.in_transaction():
             raise BusinessError("Native adoption requires an active transaction")
         parsed = MediaAssetApply.model_validate(payload)
-        asset = self._require(MediaAsset, identifier, for_update=False)
-        record = self._require(AIGenerationRecord, asset.record_id, for_update=False)
+        if parsed.target.type in {"asset_image", "shot_image"}:
+            raise WorkflowError(
+                "image_group_adoption_required", "请通过图片组和图位的版本统一采用图片", 422
+            )
+        asset = self._require(MediaAsset, identifier)
+        record = (
+            self._require(AIGenerationRecord, asset.record_id)
+            if asset.record_id is not None
+            else None
+        )
         kind = "video" if parsed.target.type == "shot_video" else "image"
         if asset.media_type != kind:
             raise BusinessError("Asset type does not match the target")
-        if parsed.target.type == "shot_image":
-            return self._apply_shot_image(asset, record, parsed)
-        if parsed.target.type == "asset_image":
-            return self._apply_asset_image(asset, parsed)
         if parsed.target.type == "shot_video":
             return self._apply_shot_video(asset, record, parsed)
 
@@ -184,12 +165,16 @@ class MediaAssetService(BaseService):
         ):
             return None
         try:
+            # Preserve a valid target's result even if freshness subsequently prevents
+            # automatic selection. Archived/discarded/deleted owners receive no write.
+            with self.session.begin_nested():
+                self._register_generated_video(task, record)
             with self.session.begin_nested():
                 result = self._confirm_generated_shot_video(task, record)
             receipt = {
                 "status": "applied",
                 **result,
-                "source_row_version": request["source_snapshot"]["row_version"],
+                "source_row_version": request["source_snapshot"]["source_row_version"],
             }
         except BusinessError as error:
             # 业务来源失效不丢弃已付费产物；数据库异常继续由任务恢复处理。
@@ -198,6 +183,31 @@ class MediaAssetService(BaseService):
         record.updated_at = utcnow()
         self.session.flush()
         return receipt
+
+    def _register_generated_video(self, task, record):
+        from short_drama.service.generations.runtime.access import may_submit
+
+        if not may_submit(self.session, task, required_capability="workbench_write"):
+            raise WorkflowError("generation_access_revoked", "生成者已无权更新此分镜")
+        source = record.request_data.get("source") or {}
+        if record.task_id != task.id or str(task.project_id) != str(source.get("project_id")):
+            raise WorkflowError("source_mismatch", "视频结果与任务不属于同一项目", 422)
+        if not all(
+            source.get(key) is not None for key in ("workspace_id", "episode_id", "shot_id")
+        ):
+            raise WorkflowError("source_mismatch", "视频来源缺少稳定工作台或分集身份", 422)
+        videos = ShotVideoService(self.session, self.settings, self.storage)
+        _project, shot = videos.scoped_target(
+            task.project_id,
+            source["workspace_id"],
+            source["episode_id"],
+            source["shot_id"],
+            writable=True,
+        )
+        asset = self.dao.for_record_output(record.id, 1)
+        if asset is None or asset.media_type != "video":
+            raise WorkflowError("video_not_ready", "生成视频尚未完整保存")
+        return videos.record_result_locked(shot, asset.media_id)
 
     def _confirm_generated_shot_video(
         self, task: AsyncTask, record: AIGenerationRecord
@@ -225,13 +235,13 @@ class MediaAssetService(BaseService):
             select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
         )
         current = self.session.scalar(
-            select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
+            select(ShotVideo)
+            .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+            .with_for_update()
         )
         digest = video_context_hash(
             shot_hash,
             image.media_id if image else None,
-            shot.video_prompt,
-            shot.video_settings,
             session=self.session,
             shot=shot,
         )
@@ -239,7 +249,7 @@ class MediaAssetService(BaseService):
             self.session, captured, shot_hash, shot, image, creation.id
         ):
             raise WorkflowError("shot_version_conflict", "分镜、参考图或声音已变化，保留原确定视频")
-        if source.get("row_version") != captured.get("row_version"):
+        if source.get("row_version") != captured.get("source_row_version"):
             raise WorkflowError("shot_version_conflict", "分镜版本已变化，保留原确定视频")
         previous_record = (
             self.session.scalar(
@@ -303,15 +313,15 @@ class MediaAssetService(BaseService):
                 "expected_context_hash": digest,
             }
         )
-        before_storyboard_version = str(creation.storyboard_version)
-        result = self._apply_shot_video(asset, record, parsed)
-        return {"before_storyboard_version": before_storyboard_version, **result}
+        return self._apply_shot_video(asset, record, parsed)
 
     def _apply_shot_video(self, asset, record, parsed):
+        from short_drama.service.creation.storyboard.videos.video_admission import _video_state
         from short_drama.service.creation.storyboard.videos.video_context import video_context_hash
         from short_drama.service.generations.admission.context import GenerationContextService
 
-        native = (record.request_data.get("source_snapshot") or {}).get("native_speech")
+        request = record.request_data if record else {}
+        native = (request.get("source_snapshot") or {}).get("native_speech")
         if native is not None:
             media = self._require(MediaFile, asset.media_id, for_update=False)
             if not (media.video_metadata or {}).get("native_quality", {}).get("technical_pass"):
@@ -319,6 +329,11 @@ class MediaAssetService(BaseService):
                     "native_audio_invalid", "原生视频缺少有效对白音轨，不能采用；请核对候选", 422
                 )
 
+        target = self._require(ShotScript, parsed.target.id)
+        videos = ShotVideoService(self.session, self.settings, self.storage)
+        videos.scoped_target(
+            target.project_id, target.workspace_id, target.episode_id, target.id, writable=True
+        )
         creation, shot, _assets, _snapshot, shot_hash = GenerationContextService(
             self.session
         ).locked_shot_context(parsed.target.id)
@@ -326,28 +341,17 @@ class MediaAssetService(BaseService):
             select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
         )
         current = self.session.scalar(
-            select(ShotVideo).where(ShotVideo.shot_id == shot.id).with_for_update()
+            select(ShotVideo)
+            .where(ShotVideo.shot_id == shot.id, ShotVideo.active_slot == 1)
+            .with_for_update()
         )
         digest = video_context_hash(
             shot_hash,
             image.media_id if image else None,
-            shot.video_prompt,
-            shot.video_settings,
             session=self.session,
             shot=shot,
         )
 
-        def response():
-            return {
-                "target": parsed.target.model_dump(mode="json"),
-                "media_id": str(asset.media_id),
-                "row_version": str(shot.row_version),
-                "storyboard_version": str(creation.storyboard_version),
-                "context_hash": digest,
-            }
-
-        if current and current.media_id == asset.media_id and current.context_hash == digest:
-            return response()
         # Legacy generic adoption also uses this path; context tokens are now required
         # at all entry points, rather than silently bypassing source/version checks.
         if (
@@ -359,131 +363,39 @@ class MediaAssetService(BaseService):
             )
         if (current.media_id if current else None) != parsed.expected_media_id:
             raise WorkflowError("shot_version_conflict", "当前视频已变化，请重新选择")
-        request = record.request_data
         source, captured = request.get("source") or {}, request.get("source_snapshot") or {}
         if source.get("scene") == "shot_video":
-            if str(source.get("shot_id")) != str(shot.id):
+            if any(
+                str(source.get(key)) != str(value)
+                for key, value in (
+                    ("shot_id", shot.id),
+                    ("workspace_id", shot.workspace_id),
+                    ("episode_id", shot.episode_id),
+                    ("project_id", shot.project_id),
+                )
+            ):
                 raise WorkflowError("source_mismatch", "视频候选不属于当前分镜", 422)
             if not parsed.acknowledge_stale_source and video_source_changed(
                 self.session, captured, shot_hash, shot, image, creation.id
             ):
                 raise WorkflowError("shot_video_source_changed", "视频来源已变化，请核对后再采用")
-        original = request.get("parameters", {})
-        provided = parsed.parameters.model_dump(exclude_none=True)
-        for name, key in (
-            (("resolution", "resolution"), ("duration", "duration_ms"))
-            if source.get("scene") == "shot_video"
-            else ()
-        ):
-            if original.get(key) and provided.get(name) and original[key] != provided[name]:
-                raise WorkflowError(
-                    "generation_parameters_conflict", "采用参数必须与生成记录一致", 422
-                )
         media = self._require(MediaFile, asset.media_id, for_update=False)
-        resolution = provided.get("resolution") or original.get("resolution")
-        duration = provided.get("duration") or media.duration_ms or original.get("duration_ms")
-        if not resolution or not duration:
-            raise WorkflowError("missing_adoption_parameters", "请补全视频清晰度和实际时长", 422)
-        values = ShotVideoService.create_schema.model_validate(
-            {
-                "project_id": shot.project_id,
-                "shot_id": shot.id,
-                "media_id": asset.media_id,
-                "model_id": record.config_id,
-                "prompt": request.get("input", {}).get("prompt", ""),
-                "resolution": resolution,
-                "duration": duration,
-                "context_hash": captured.get("context_hash"),
-                "first_frame_media_id": request.get("input", {}).get("first_frame_media_id"),
-            }
-        ).model_dump()
-        ShotVideoService(self.session)._write_confirmed(
-            values, shot, existing=current, historical=True
-        )
+        before = _video_state(self.session, shot)
+        video = videos.record_result_locked(shot, asset.media_id)
+        videos.select_current_locked(shot, video.id, row_version=parsed.expected_row_version)
         if captured.get("native_speech") is not None:
             media.video_metadata = {
                 **(media.video_metadata or {}),
                 "adopted_native_speech": public_voice_context(captured["native_speech"]),
             }
         self.session.flush()
-        return response()
-
-    def _apply_shot_image(self, asset, record, parsed):
-        from short_drama.service.generations.admission.context import GenerationContextService
-
-        creation, shot, _assets, _snapshot, digest = GenerationContextService(
-            self.session
-        ).locked_shot_context(parsed.target.id)
-        current = self.session.scalar(
-            select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
-        )
-
-        def response():
-            return {
-                "target": parsed.target.model_dump(mode="json"),
-                "media_id": str(asset.media_id),
-                "row_version": str(shot.row_version),
-                "storyboard_version": str(creation.storyboard_version),
-                "context_hash": digest,
-            }
-
-        if current and current.media_id == asset.media_id and current.context_hash == digest:
-            return response()
-        if (
-            shot.row_version != parsed.expected_row_version
-            or digest != parsed.expected_context_hash
-        ):
-            raise WorkflowError("shot_version_conflict", "分镜内容已变化，请重新核对后采用")
-        if (current.media_id if current else None) != parsed.expected_media_id:
-            raise WorkflowError("shot_version_conflict", "当前图片已变化，请重新选择")
-        request = record.request_data
-        source = request.get("source") or {}
-        original = {**request.get("parameters", {})}
-        if source.get("layout"):
-            original["layout"] = source["layout"]
-        provided = parsed.parameters.model_dump(exclude_none=True)
-        for key in ("layout", "aspect", "resolution"):
-            if original.get(key) and provided.get(key) and original[key] != provided[key]:
-                raise WorkflowError(
-                    "generation_parameters_conflict", "采用参数必须与生成记录一致", 422
-                )
-        parameters = {**provided, **{k: v for k, v in original.items() if v is not None}}
-        if not all(parameters.get(k) for k in ("layout", "resolution")):
-            raise WorkflowError("missing_adoption_parameters", "请补全图片布局、画幅和分辨率", 422)
-        service = ShotImageService(self.session)
-        values = service.create_schema.model_validate(
-            {
-                "project_id": shot.project_id,
-                "shot_id": shot.id,
-                "media_id": asset.media_id,
-                "model_id": record.config_id,
-                "prompt": request.get("input", {}).get("prompt", ""),
-                "layout": parameters["layout"],
-                "aspect": parameters.get("aspect"),
-                "resolution": parameters["resolution"],
-                "context_hash": digest,
-            }
-        ).model_dump()
-        service._write_confirmed(values, shot, existing=current, historical=True)
-        self.session.flush()
-        return response()
-
-    def _apply_asset_image(self, asset, parsed):
-        from short_drama.service.creation.assets.images.image import AssetImageService
-
-        service = AssetImageService(self.session, self.settings, self.storage)
-        target, _media = service.confirm_locked(
-            parsed.target.id,
-            {
-                "row_version": parsed.expected_row_version,
-                "media_id": asset.media_id,
-                "expected_media_id": parsed.expected_media_id,
-                "acknowledge_stale_source": parsed.acknowledge_stale_source,
-            },
-            add_generated_candidate=True,
-        )
         return {
             "target": parsed.target.model_dump(mode="json"),
             "media_id": str(asset.media_id),
-            "row_version": str(target.row_version),
+            "video_id": str(video.id),
+            "row_version": str(shot.row_version),
+            "context_hash": digest,
+            "assistant_adoption_before": before,
+            "assistant_adoption_snapshot": _video_state(self.session, shot),
+            "assistant_shot_transition": shot_transition(shot, before["row_version"]),
         }

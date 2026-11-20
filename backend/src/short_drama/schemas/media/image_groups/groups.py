@@ -33,6 +33,10 @@ class ImagePrimarySet(InputModel):
     )
 
 
+class CurrentImageSet(ImagePrimarySet):
+    group_id: Identifier
+
+
 class ImageToolParameters(InputModel):
     x: float = Field(default=0, ge=0, le=1)
     y: float = Field(default=0, ge=0, le=1)

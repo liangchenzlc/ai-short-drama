@@ -73,7 +73,13 @@ def test_cookie_csrf_strict_answer_and_terminal_replay_over_http(task_workspace)
     assert receipt["run_id"] == str(accepted.run.id) and receipt["operation_id"] == str(
         operation_id
     )
-    execute_next(task_workspace, accepted, RuntimeTransport([{"text": "已读取定向答案"}]))
+    execute_next(
+        task_workspace,
+        accepted,
+        RuntimeTransport(
+            [{"text": "已读取定向答案"}], title_reply={"text": "Controlled conversation"}
+        ),
+    )
     assert client.post(path, json=payload, headers=headers).json() == receipt
     assert (
         client.post(

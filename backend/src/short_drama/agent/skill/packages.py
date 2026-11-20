@@ -39,14 +39,17 @@ def builtin_skill_packages(*, tool_lookup=get_spec) -> list[BuiltinSkillPackage]
         preview = parse_skill_import(
             output.getvalue(), item["directory"] + ".zip", tool_lookup=tool_lookup
         )
-        if not preview.compatible:
-            raise ValueError(f"Builtin Skill {item['key']} is incompatible: {preview.issues}")
+        if len(preview.units) != 1:
+            raise ValueError(f"Builtin Skill {item['key']} must contain exactly one unit")
+        (unit,) = preview.units
+        if not unit.compatible:
+            raise ValueError(f"Builtin Skill {item['key']} is incompatible: {unit.issues}")
         result.append(
             BuiltinSkillPackage(
                 key=item["key"],
                 content_version=item["content_version"],
                 capability=item["capability"],
-                content=SkillCreate.model_validate(preview.draft.model_dump()),
+                content=SkillCreate.model_validate(unit.draft.model_dump()),
             )
         )
     if len({item.key for item in result}) != len(result):

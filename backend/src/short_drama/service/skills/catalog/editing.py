@@ -127,6 +127,7 @@ class SkillEditing(SkillServiceBase):
             "instructions",
             "resources",
             "enabled",
+            "source_markdown",
         }
         basis = {key: value for key, value in original.model_dump().items() if key in fields}
         basis["resources"] = []
@@ -152,7 +153,7 @@ class SkillEditing(SkillServiceBase):
             raise WorkflowError(
                 "agent_skill_package_too_large", "Skill 文本与资料合计不能超过 1 MiB", 422
             )
-        metadata = self._metadata(content)
+        metadata = self._metadata(content, resources=manifest)
         if "resources" not in values:
             metadata["issues"] = list(
                 dict.fromkeys(
@@ -273,6 +274,7 @@ class SkillEditing(SkillServiceBase):
             source=f"复制自 {original.id} 版本 {original.content_version}。{original.source}"[
                 :4000
             ],
+            source_markdown=original.source_markdown,
         )
         return self.create(
             content,

@@ -2,6 +2,7 @@
 
 from urllib.parse import urlsplit
 
+from short_drama.agent.context.budget import input_limit
 from short_drama.agent.gateway.inputs import select_protocol
 from short_drama.ai.types import GenerationError
 
@@ -44,21 +45,20 @@ def context_profile(snapshot):
 
 def request_output_tokens(snapshot, source, requested=None):
     profile = context_profile(snapshot)
-    capacity = profile["max_output_tokens"]
+    # 声明的输出上限也要为工具、安全预留和实际输入留出空间。
+    ceiling = input_limit(0, context_window=profile["context_window_tokens"]) - 1024
+    capacity = min(profile["max_output_tokens"], ceiling)
     auxiliary_limit = {
-        "tool_selection": 2048,
         "summarization": 8192,
-        "conversation_title": 64,
+        "conversation_title": 1024,
     }.get(source)
     if auxiliary_limit is not None:
-        return min(
-            capacity, auxiliary_limit, requested if requested is not None else auxiliary_limit
-        )
+        return min(capacity, 8192, requested if requested is not None else auxiliary_limit)
     if requested is None:
         return capacity
     if profile["output_capacity_evidence"] == "platform_default":
-        # 未知模型的 8192 是初值；恢复可逐步放大，同时给固定输入与历史留出空间。
-        capacity = profile["context_window_tokens"] - 6144 - 1024
+        # 未知模型的 8192 是初值；恢复可逐步放大。
+        capacity = ceiling
     return min(capacity, requested)
 
 

@@ -6,143 +6,6 @@ from sqlalchemy import select
 from tests.support.generation_fixtures import config, generation_session, settings
 
 
-@pytest.mark.parametrize("provider", ["ark", "openai"])
-def test_four_candidates_require_explicit_apply_with_current_target_tokens(provider):
-    from short_drama.core.exceptions import WorkflowError
-    from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile, ShotImage
-    from short_drama.service.base import utcnow
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
-    from short_drama.service.generations.admission.generation import AIGenerationService
-    from short_drama.service.media.library.assets import MediaAssetService
-    from short_drama.service.projects.management.project import ProjectService
-
-    with generation_session() as session:
-        model = config(session)
-        if provider == "openai":
-            model.base_url = "https://relay.example/v1"
-            model.model_key = "gpt-image-2.5-flare"
-            session.commit()
-        project = ProjectService(session).create_project({"name": "P"})
-        shot = ShotScriptService(session).create({"project_id": project.id, "position": 1})
-        generation, _ = AIGenerationService(session, settings).create(
-            "image",
-            {
-                "input": {"prompt": "rain"},
-                "parameters": {"count": 4, "aspect": "16:9", "resolution": "2K"},
-                "source": {"scene": "shot_image", "shot_id": str(shot.id), "layout": "single"},
-            },
-            "candidates",
-        )
-        record = session.scalar(select(AIGenerationRecord))
-        now = utcnow()
-        for index in range(1, 5):
-            session.add(
-                MediaFile(
-                    id=100 + index,
-                    format_code="image/png",
-                    storage_locator=f"minio://images/{index}.png",
-                    original_name="",
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-            session.add(
-                MediaAsset(
-                    id=200 + index,
-                    record_id=record.id,
-                    output_index=index,
-                    media_id=100 + index,
-                    media_type="image",
-                    name=f"Image{index}",
-                    row_version=1,
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-        model.enabled = 0
-        model.is_default = 0
-        session.commit()
-        detail = AIGenerationService(session, settings).detail(generation["generation_id"])
-        assert detail["result"]["assets"]
-        assert detail["source"]["shot_id"] == str(shot.id)
-        assert detail["source"]["layout"] == "single"
-        assert detail["parameters"] == {"count": 4, "aspect": "16:9", "resolution": "2K"}
-        assert detail["resolved_parameters"] != detail["parameters"]
-        assert session.scalar(select(ShotImage)) is None
-        session.rollback()
-        assets = MediaAssetService(session, settings, None)
-        board = ProjectStoryboardService(session)
-        current = board.update(
-            project.id,
-            shot.id,
-            {
-                "row_version": str(shot.row_version),
-                "image_settings": {"layout": "single", "aspect": None, "resolution": "4K"},
-            },
-        )["shot"]
-        body = {
-            "target": {"type": "shot_image", "id": str(shot.id)},
-            "expected_media_id": None,
-            "expected_row_version": current["row_version"],
-            "expected_context_hash": current["context_hash"],
-            "acknowledge_stale_source": True,
-        }
-        for stale_token in (
-            {"expected_row_version": str(int(current["row_version"]) - 1)},
-            {"expected_context_hash": "0" * 64},
-            {"expected_media_id": "104"},
-        ):
-            with pytest.raises(WorkflowError) as conflict:
-                assets.apply(201, {**body, **stale_token})
-            assert conflict.value.code == "shot_version_conflict"
-        with pytest.raises(WorkflowError) as parameters:
-            assets.apply(201, {**body, "parameters": {"resolution": "4K"}})
-        assert parameters.value.code == "generation_parameters_conflict"
-        applied = assets.apply(201, {**body, "acknowledge_stale_source": False})
-        assert applied["media_id"] == "101"
-        assert assets.apply(201, body) == applied
-        saved = board.get(project.id, shot.id)["shot"]
-        assert saved["image"]["resolution"] == "2K"
-        assert saved["image"]["layout"] == "single"
-        assert saved["image"]["aspect"] == "16:9"
-        assert saved["image_settings"]["resolution"] == "4K"
-        with pytest.raises(WorkflowError, match="分镜内容已变化"):
-            assets.apply(202, body)
-        assert (
-            assets.apply(
-                202,
-                {
-                    **body,
-                    "expected_media_id": "101",
-                    "expected_row_version": applied["row_version"],
-                },
-            )["media_id"]
-            == "102"
-        )
-        from short_drama.domain import MediaRecycleBin
-
-        with session.begin():
-            assert len(list(session.scalars(select(MediaRecycleBin)))) == 1
-            assert session.get(MediaFile, 101) is not None
-
-        replacement_body = {
-            **body,
-            "expected_media_id": "101",
-            "expected_row_version": applied["row_version"],
-        }
-        repeated = assets.apply(202, replacement_body)
-        saved = board.get(project.id, shot.id)["shot"]
-        assert saved["row_version"] == repeated["row_version"]
-        assert saved["image"]["media_id"] == "102"
-        assert saved["image"]["resolution"] == "2K"
-        assert saved["image_settings"]["resolution"] == "4K"
-        with session.begin():
-            assert len(list(session.scalars(select(MediaRecycleBin)))) == 1
-
-
 def test_rename_requires_current_version():
     from short_drama.core.exceptions import Conflict
     from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile
@@ -193,22 +56,19 @@ def test_rename_requires_current_version():
         assert assets.detail(201)["name"] == "New"
 
 
-@pytest.mark.parametrize(
-    ("actual_ms", "explicit_ms", "expected_ms"),
-    [(None, None, 6000), (6500, None, 6500), (6500, 7000, 7000)],
-)
-def test_video_apply_uses_milliseconds_and_business_parameters(actual_ms, explicit_ms, expected_ms):
+@pytest.mark.parametrize("actual_ms", [None, 6500])
+def test_video_apply_preserves_file_milliseconds_without_copying_provider_parameters(actual_ms):
     from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile, ShotVideo
     from short_drama.service.base import utcnow
-    from short_drama.service.creation.storyboard.management.script import ShotScriptService
     from short_drama.service.generations.admission.generation import AIGenerationService
     from short_drama.service.media.library.assets import MediaAssetService
-    from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode, new_shot, new_workbench
 
     with generation_session() as session:
         config(session, "video")
-        project = ProjectService(session).create_project({"name": "P"})
-        shot = ShotScriptService(session).create({"project_id": project.id, "position": 1})
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        shot = new_shot(session, project, episode)
         AIGenerationService(session, settings).create(
             "video",
             {
@@ -253,7 +113,11 @@ def test_video_apply_uses_milliseconds_and_business_parameters(actual_ms, explic
             ProjectStoryboardService,
         )
 
-        current = ProjectStoryboardService(session).get(project.id, shot.id)["shot"]
+        current = (
+            ProjectStoryboardService(session)
+            .get(project.id, project.active_workspace_id, episode.id, shot.id)
+            .model_dump(mode="json")
+        )
         body = {
             "target": {"type": "shot_video", "id": str(shot.id)},
             "expected_media_id": None,
@@ -261,9 +125,9 @@ def test_video_apply_uses_milliseconds_and_business_parameters(actual_ms, explic
             "expected_context_hash": current["video_context_hash"],
             "acknowledge_stale_source": True,
         }
-        if explicit_ms is not None:
-            body["parameters"] = {"duration": explicit_ms}
         MediaAssetService(session, settings, None).apply(201, body)
         confirmed = session.scalar(select(ShotVideo))
-        assert confirmed.duration == expected_ms
-        assert confirmed.resolution == "720p"
+        assert confirmed.media_id == 101 and confirmed.active_slot == 1
+        assert session.get(MediaFile, 101).duration_ms == actual_ms
+        assert record.request_data["parameters"]["duration_ms"] == 6000
+        assert record.request_data["resolved_parameters"]["duration"] == 6

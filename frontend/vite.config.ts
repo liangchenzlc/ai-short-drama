@@ -35,12 +35,12 @@ export default defineConfig(({ mode }) => {
   if (!Number.isInteger(canvasPort) || canvasPort < 1 || canvasPort > 65535) {
     throw new Error('CANVAS_DEV_PORT 必须为 1–65535 的整数。');
   }
-  const apiProxy = { '/api': { target: env.API_PROXY_TARGET || 'http://127.0.0.1:8000', changeOrigin: true } };
+  const apiProxy = { '/api': { target: env.API_PROXY_TARGET || 'http://127.0.0.1:8888', changeOrigin: true } };
   return {
     plugins: [react(), brandPlugin('app'), canvasPreview],
     base: '/',
     resolve: { alias: { '@host': resolve(root, 'src') } },
-    server: { port: 8080, strictPort: true, fs: { allow: [root] }, watch: { ignored: ['**/.runtime/**', '**/canvas/**'] }, proxy: {
+    server: { port: 9090, strictPort: true, fs: { allow: [root] }, watch: { ignored: ['**/.runtime/**', '**/canvas/**'] }, proxy: {
       '/canvas-app': { target: `http://127.0.0.1:${canvasPort}`, changeOrigin: true, ws: true },
       ...apiProxy,
     } },

@@ -13,7 +13,7 @@ from short_drama.service.generations.admission.task_policy import resume_action
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from short_drama.service.generations.runtime.lifecycle import finish
 from tests.support.generation_fixtures import config, generation_session, settings
-from tests.unit.standard.writing.test_project_writing import setup
+from tests.support.workbench_fixtures import new_episode, new_workbench
 
 SOURCE = "九月，阴天。\n\n灰白色的宿舍楼被暮色笼罩，一扇扇窗户像排列整齐的眼睛。"
 SHOT = {
@@ -80,21 +80,18 @@ def test_still_invalid_storyboard_is_not_offered_as_recoverable(invalid_content)
 def test_failed_storyboard_recovers_saved_text_without_another_model_call():
     with generation_session() as session:
         config(session, "text")
-        project_id, writing = setup(session)
-        saved = writing.save_script(
-            project_id,
-            {"content_version": "1", "script_id": None, "content": SOURCE},
-        )
-        script_id = saved["script"]["id"]
+        project = new_workbench(session)
+        episode = new_episode(session, project, script=SOURCE)
         service = AIGenerationService(session, settings)
         created, _ = service.create(
             "text",
             {
                 "source": {
                     "scene": "script_shots",
-                    "project_id": str(project_id),
-                    "script_id": script_id,
-                    "content_version": "2",
+                    "project_id": str(project.id),
+                    "workspace_id": str(project.active_workspace_id),
+                    "episode_id": str(episode.id),
+                    "row_version": str(episode.row_version),
                 },
                 "storyboard": {"average_shot_duration_ms": 5000},
             },

@@ -18,6 +18,7 @@ from short_drama.schemas.assistant.context.context import AttachmentRead, Attach
 from short_drama.schemas.base import parse_identifier
 from short_drama.service.assistant.conversations.conversation import AgentConversationService
 from short_drama.service.base import Page, utcnow
+from short_drama.service.creation.assets.images.image_context import subject_content
 from short_drama.service.media.files.storage import StorageService
 from short_drama.storage.minio import MinioStorage
 from short_drama.utils.snowflake import next_id
@@ -81,6 +82,7 @@ def freeze_attachments(session, conversation, identifiers, snapshot, video_audio
                 "text_content": row.text_content,
                 "storage_locator": media.storage_locator if media else None,
                 "checksum_sha256": row.checksum_sha256,
+                "metadata": row.input_metadata,
             }
         )
         references.append(
@@ -285,8 +287,7 @@ class AgentAttachmentService(AgentConversationService):
                 text_content = json.dumps(
                     {
                         "name": asset.name,
-                        "description": asset.description,
-                        "prompt": asset.prompt,
+                        "subject": subject_content(asset.subject),
                         "row_version": str(asset.row_version),
                     },
                     ensure_ascii=False,

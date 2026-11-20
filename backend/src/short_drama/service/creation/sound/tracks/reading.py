@@ -37,12 +37,12 @@ class ReadingOperations(ProjectSoundServiceBase):
         document = deepcopy(sound.document) if sound else SoundDocument().model_dump(mode="json")
         from short_drama.service.creation.sound.voices.context import project_mode
 
-        mode = project_mode(self.session, creation.id, self.settings)
+        mode = project_mode(self.session, assembly.workspace_id, self.settings)
         if mode == "native":
             document["dialogue"] = []
         document.setdefault("native_ducking", [])
         document = SoundDocument.model_validate(document).model_dump(mode="json")
-        voices = self.session.get(ProjectVoiceDefaults, creation.id)
+        voices = self.session.get(ProjectVoiceDefaults, assembly.workspace_id)
         stale_lines = [
             line["id"]
             for line in document["dialogue"]
@@ -132,16 +132,18 @@ class ReadingOperations(ProjectSoundServiceBase):
             },
         }
 
-    def get(self, project_id):
+    def get(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            return self._read(*self._scope(project_id, for_update=False), for_update=False)
+            return self._read(
+                *self._scope(project_id, workspace_id, for_update=False), for_update=False
+            )
 
-    def native_subtitles(self, project_id):
+    def native_subtitles(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            creation, _, _, video = self._scope(project_id, for_update=False)
+            _, assembly, _, video = self._scope(project_id, workspace_id, for_update=False)
             from short_drama.service.creation.sound.voices.context import project_mode
 
-            if project_mode(self.session, creation.id, self.settings) != "native":
+            if project_mode(self.session, assembly.workspace_id, self.settings) != "native":
                 raise WorkflowError("native_mode_required", "请先切换为原生有声视频模式", 422)
             subtitles, offset_frames = [], 0
             for clip in video["clips"]:
@@ -171,34 +173,43 @@ class ReadingOperations(ProjectSoundServiceBase):
                 "裁剪可能截断台词；请逐句试听校对。",
             }
 
-    def voices(self, project_id, data):
+    def voices(self, project_id, workspace_id, data):
         with self._transaction():
-            creation, _, _, _ = self._scope(project_id)
-            row = self.session.get(ProjectVoiceDefaults, creation.id, with_for_update=True)
+            creation, assembly, _, _ = self._scope(project_id, workspace_id)
+            row = self.session.get(
+                ProjectVoiceDefaults, assembly.workspace_id, with_for_update=True
+            )
             if data.row_version != (row.row_version if row else 0):
                 raise Conflict("角色音色设置已变化，请刷新")
             if not row:
-                row = ProjectVoiceDefaults(project_id=creation.id, row_version=0, voices={})
+                row = ProjectVoiceDefaults(
+                    project_id=creation.id,
+                    workspace_id=assembly.workspace_id,
+                    row_version=0,
+                    voices={},
+                )
                 self.session.add(row)
             row.row_version += 1
             row.voices = data.voices
             return {"row_version": str(row.row_version), "voices": row.voices}
 
-    def extraction(self, project_id, task_id):
+    def extraction(self, project_id, workspace_id, task_id):
         import json
 
         from short_drama.schemas.creation.sound.tracks.sound import Dialogue
 
         with self._transaction():
-            self._scope(project_id)
+            self._scope(project_id, workspace_id, for_update=False)
             record = self.session.scalar(
                 select(AIGenerationRecord)
                 .where(AIGenerationRecord.task_id == task_id)
                 .order_by(AIGenerationRecord.call_no.desc())
             )
             source = record.request_data.get("source", {}) if record else {}
-            if source.get("scene") != "dialogue_extract" or source.get("project_id") != str(
-                project_id
+            if (
+                source.get("scene") != "dialogue_extract"
+                or source.get("project_id") != str(project_id)
+                or source.get("workspace_id") != str(workspace_id)
             ):
                 raise NotFound("台词提取任务不存在")
             task = self.session.get(AsyncTask, task_id)
@@ -228,9 +239,9 @@ class ReadingOperations(ProjectSoundServiceBase):
                     result["error"] = "返回内容未通过台词格式校验，原文已保留，可人工整理。"
             return result
 
-    def candidates(self, project_id, line_id):
-        with self._transaction():
-            self._scope(project_id)
+    def candidates(self, project_id, workspace_id, line_id):
+        with self._transaction(read_only=True):
+            self._scope(project_id, workspace_id, for_update=False)
             rows = self.session.execute(
                 select(AIGenerationRecord, AsyncTask)
                 .join(AsyncTask, AsyncTask.id == AIGenerationRecord.task_id)
@@ -239,6 +250,8 @@ class ReadingOperations(ProjectSoundServiceBase):
                     == "dialogue_audio",
                     AIGenerationRecord.request_data["source"]["project_id"].as_string()
                     == str(project_id),
+                    AIGenerationRecord.request_data["source"]["workspace_id"].as_string()
+                    == str(workspace_id),
                     AIGenerationRecord.request_data["source"]["line_id"].as_string() == line_id,
                 )
                 .order_by(AIGenerationRecord.id.desc())

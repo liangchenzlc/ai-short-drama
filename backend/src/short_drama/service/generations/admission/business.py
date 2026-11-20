@@ -4,20 +4,19 @@ from copy import deepcopy
 
 from sqlalchemy import select
 
-from short_drama.core.exceptions import WorkflowError
-from short_drama.dao.base import BaseDAO
+from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
     AsyncTask,
-    ProjectScript,
-    ScriptShotRecord,
+    Project,
 )
 from short_drama.schemas.base import parse_identifier
-from short_drama.schemas.creation.assets.extraction.extraction import parse_extraction_result
-from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
 from short_drama.schemas.creation.storyboard.management.results import parse_storyboard_result
-from short_drama.schemas.creation.storyboard.management.storyboard import StoryboardResultPage
+from short_drama.schemas.creation.storyboard.management.storyboard import (
+    StoryboardResultAdoption,
+    StoryboardResultPage,
+)
 from short_drama.service.base import BaseService, utcnow
 
 
@@ -44,37 +43,38 @@ class GenerationBusinessService(BaseService):
         )
 
         if source.get("scene") in WRITING_SCENES:
-            result = WritingGenerationService(self.session).apply(record, content)
+            try:
+                with self.session.begin_nested():
+                    result = WritingGenerationService(self.session).apply(record, content)
+            except BusinessError as error:
+                result = {
+                    "kind": source["scene"],
+                    "schema_version": 1,
+                    "status": "skipped",
+                    "code": error.code,
+                }
             response["business_result"] = result
             record.response_data = response
             record.updated_at = utcnow()
             self.session.flush()
             return result
-        if source.get("scene") not in {"script_shots", "script_assets"}:
+        if source.get("scene") != "script_shots":
             return None
         snapshot = record.request_data["source_snapshot"]
-        if source["scene"] == "script_assets":
-            try:
-                result = parse_extraction_result(content, snapshot)
-            except ValueError:
-                raise WorkflowError(
-                    "invalid_structured_output", "素材提取格式不正确，原始文本已保留", 422
-                ) from None
-        elif source["scene"] == "script_shots":
-            try:
-                parsed = parse_storyboard_result(
-                    content,
-                    {int(a["id"]) for a in snapshot["assets"]},
-                    snapshot["content"],
-                )
-            except ValueError as error:
-                code = (
-                    "unknown_asset_reference"
-                    if str(error) == "unknown_asset_reference"
-                    else "invalid_structured_output"
-                )
-                raise WorkflowError(code, "分镜结果格式不正确，原始文本已保留", 422) from None
-            result = {"kind": "script_shots", "schema_version": 1, **parsed, "applied": None}
+        try:
+            parsed = parse_storyboard_result(
+                content,
+                {int(a["id"]) for a in snapshot["assets"]},
+                snapshot["content"],
+            )
+        except ValueError as error:
+            code = (
+                "unknown_asset_reference"
+                if str(error) == "unknown_asset_reference"
+                else "invalid_structured_output"
+            )
+            raise WorkflowError(code, "分镜结果格式不正确，原始文本已保留", 422) from None
+        result = {"kind": "script_shots", "schema_version": 1, **parsed, "applied": None}
         response["business_result"] = result
         record.response_data = response
         record.updated_at = utcnow()
@@ -101,6 +101,13 @@ class GenerationBusinessService(BaseService):
             if task.status != "succeeded" or result.get("kind") != "script_shots":
                 raise WorkflowError("result_not_ready", "分镜结果尚不可用")
             shots = result.get("shots", [])
+            applied = result.get("applied")
+            if applied is not None:
+                applied = {
+                    name: applied[name]
+                    for name in StoryboardResultAdoption.model_fields
+                    if name in applied
+                }
             snapshot_assets = {
                 str(asset["id"]): asset
                 for asset in (record.request_data.get("source_snapshot") or {}).get("assets", [])
@@ -144,28 +151,41 @@ class GenerationBusinessService(BaseService):
                     "total_duration_ms": sum(shot.get("duration_ms", 3000) for shot in shots),
                     "offset": offset,
                     "limit": limit,
-                    "applied": result.get("applied"),
+                    "applied": applied,
                     "items": items,
                 }
             ).model_dump(mode="json")
 
     def apply_storyboard(self, project_id, generation_id, payload):
+        from short_drama.schemas.creation.storyboard.management.adoption import StoryboardApply
+
+        payload = StoryboardApply.model_validate(payload)
         with self._transaction():
             return self.apply_storyboard_locked(project_id, generation_id, payload)
 
     def apply_storyboard_locked(self, project_id, generation_id, payload):
         """Caller owns the project lock and transaction; adoption and receipt are atomic."""
-        from short_drama.core.exceptions import BusinessError
-
-        if not self.session.in_transaction():
-            raise BusinessError("Native adoption requires an active transaction")
+        from short_drama.dao.creation.storyboard.management.storyboard import require_shots_version
+        from short_drama.schemas.creation.storyboard.management.adoption import (
+            StoryboardApplied,
+            StoryboardApply,
+        )
+        from short_drama.service.creation.storyboard.management.records import (
+            ScriptShotRecordService,
+        )
         from short_drama.service.creation.storyboard.management.storyboard import (
             ProjectStoryboardService,
         )
-        from short_drama.service.generations.admission.context import script_source_is_current
+        from short_drama.service.generations.admission.context import GenerationContextService
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
 
-        parsed = StoryboardApply.model_validate(payload)
+        if not self.session.in_transaction():
+            raise BusinessError("Native adoption requires an active transaction")
+        payload = StoryboardApply.model_validate(payload)
         project_id, generation_id = map(parse_identifier, (project_id, generation_id))
+        self._require(Project, project_id)
         task = self._require(AsyncTask, generation_id)
         record = self.session.scalar(
             select(AIGenerationRecord)
@@ -177,70 +197,63 @@ class GenerationBusinessService(BaseService):
         if source.get("scene") != "script_shots" or str(source.get("project_id")) != str(
             project_id
         ):
-            raise WorkflowError("not_found", "此生成结果不属于当前作品", 404)
-        storyboard = ProjectStoryboardService(self.session)
-        creation = storyboard.lock_project(project_id)
-        data = deepcopy(record.response_data or {})
-        result = data.get("business_result") or {}
+            raise WorkflowError("not_found", "This result does not belong to the project", 404)
+        creation, episode = require_generation_source(self.session, source)
+        if task.project_id != creation.id or task.initiated_by != creation.owner_user_id:
+            raise WorkflowError("source_mismatch", "生成任务与原始目标不一致", 409)
+        response = deepcopy(record.response_data or {})
+        result = response.get("business_result") or {}
         if task.status != "succeeded" or result.get("kind") != "script_shots":
-            raise WorkflowError("result_not_ready", "分镜结果尚不可采用")
+            raise WorkflowError("result_not_ready", "分镜结果尚不可用", 409)
         applied = result.get("applied")
         if applied:
-            if applied["mode"] != parsed.mode:
-                raise WorkflowError("result_already_applied", "该结果已经采用，不能换模式重复应用")
-            return {
-                "generation_id": str(generation_id),
-                "mode": applied["mode"],
-                "shot_ids": applied["shot_ids"],
-                "storyboard_version": str(creation.storyboard_version),
-                "already_applied": True,
-            }
-        if creation.content_version != parsed.content_version:
-            raise WorkflowError("writing_version_conflict", "剧本版本已变化，请重新核对")
-        storyboard.lock_project(project_id, parsed.storyboard_version)
-        script = self.session.scalar(
-            select(ProjectScript)
-            .where(
-                ProjectScript.id == int(source["script_id"]),
-                ProjectScript.project_id == project_id,
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if not script_source_is_current(
-            self.session, creation, script, record.request_data["source_snapshot"]
-        ):
-            raise WorkflowError("source_changed", "来源剧本已变化，请基于当前剧本重新生成")
-        if parsed.mode == "replace":
-            storyboard.archive_active_locked(storyboard.list_active_for_update(creation.id))
-        rows = storyboard.create_generated_locked(creation, result["shots"])
-        records = BaseDAO(self.session, ScriptShotRecord)
-        now = utcnow()
-        for row in rows:
-            records.create(
+            if applied["mode"] != payload.mode:
+                raise WorkflowError("storyboard_already_applied", "此结果已按其他方式采用", 409)
+            return StoryboardApplied.model_validate(
                 {
-                    "script_id": script.id,
-                    "shot_id": row.id,
-                    "batch_id": task.id,
-                    "model_id": record.config_id,
-                    "created_at": now,
-                    "created_by": task.initiated_by,
+                    "generation_id": generation_id,
+                    **{key: value for key, value in applied.items() if key != "applied_at"},
+                    "already_applied": True,
                 }
+            ).model_dump(mode="json")
+        GenerationContextService(self.session).validate_dependencies(record.request_data)
+        if episode.row_version != payload.row_version:
+            raise WorkflowError("episode_version_conflict", "分集正文已变化，请刷新", 409)
+        require_shots_version(episode, payload.shots_version)
+        before = episode.shots_version
+        storyboard = ProjectStoryboardService(self.session)
+        if payload.mode == "replace":
+            storyboard.archive_active_locked(
+                storyboard.list_active_for_update(creation.id, episode.id)
             )
-        storyboard.advance_storyboard_version(creation)
-        result["applied"] = {
-            "mode": parsed.mode,
+        rows = storyboard.create_generated_locked(
+            creation, episode.workspace_id, episode.id, result["shots"]
+        )
+        ScriptShotRecordService(self.session).record_locked(
+            episode,
+            rows,
+            batch_id=task.id,
+            model_id=record.config_id,
+            source_row_version=int(record.request_data["source_snapshot"]["source_row_version"]),
+            created_by=task.initiated_by,
+        )
+        applied = {
+            "workspace_id": str(episode.workspace_id),
+            "episode_id": str(episode.id),
+            "mode": payload.mode,
             "shot_ids": [str(row.id) for row in rows],
-            "applied_at": now.isoformat() + "Z",
-            "storyboard_version": str(creation.storyboard_version),
+            "before_shots_version": str(before),
+            "after_shots_version": str(episode.shots_version),
+            "applied_at": utcnow().isoformat(),
         }
-        data["business_result"] = result
-        record.response_data = data
+        result["applied"] = applied
+        response["business_result"] = result
+        record.response_data, record.updated_at = response, utcnow()
         self.session.flush()
-        return {
-            "generation_id": str(generation_id),
-            "mode": parsed.mode,
-            "shot_ids": result["applied"]["shot_ids"],
-            "storyboard_version": str(creation.storyboard_version),
-            "already_applied": False,
-        }
+        return StoryboardApplied.model_validate(
+            {
+                "generation_id": generation_id,
+                **{key: value for key, value in applied.items() if key != "applied_at"},
+                "already_applied": False,
+            }
+        ).model_dump(mode="json")

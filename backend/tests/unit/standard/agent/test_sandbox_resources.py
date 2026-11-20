@@ -34,6 +34,108 @@ def test_skill_materialization_paths_separate_scope_activation_and_frozen_versio
     assert len({first, other, version}) == 3
 
 
+def test_materialized_siblings_share_verified_package_root_but_keep_individual_checksums(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    module = resources()
+    files = {
+        "scripts/run.py": b"from helper import value\nprint(value)\n",
+        "scripts/helper.py": b"value = 'frozen'\n",
+        "assets/template.json": b'{"version":1}',
+    }
+    manifest = [
+        {
+            "path": path,
+            "kind": "script" if path.endswith(".py") else "template",
+            "byte_size": len(data),
+            "checksum_sha256": hashlib.sha256(data).hexdigest(),
+            "bucket": "skills",
+            "object_name": path,
+        }
+        for path, data in files.items()
+    ]
+    version = SimpleNamespace(
+        owner_user_id=1,
+        skill_key="method",
+        content_version=1,
+        checksum_sha256="a" * 64,
+        resources=manifest,
+    )
+    state = {
+        "skill_activations": [
+            {
+                "id": "active",
+                "active": True,
+                "task_id": "3",
+                "scope_id": "71",
+                "skill": {
+                    "id": "method",
+                    "version_id": "9",
+                    "content_version": "1",
+                    "package_checksum": "a" * 64,
+                },
+            }
+        ]
+    }
+
+    @contextmanager
+    def transaction():
+        yield SimpleNamespace(get=lambda *_: version)
+
+    class Storage:
+        def __init__(self, *_):
+            pass
+
+        @contextmanager
+        def open(self, locator):
+            yield io.BytesIO(files[locator.removeprefix("minio://skills/")])
+
+        def close(self):
+            pass
+
+    @contextmanager
+    def lock(_scope):
+        yield
+
+    context = SimpleNamespace(
+        scope_id=71,
+        settings=None,
+        fence=(1, "lease"),
+        factory=SimpleNamespace(begin=transaction),
+        sandbox=SimpleNamespace(backend=lambda *_a, **_kw: object(), lock=lock),
+    )
+    monkeypatch.setattr(
+        module,
+        "execution_locked",
+        lambda *_: (
+            SimpleNamespace(scope_version=3, id=2, owner_user_id=1),
+            SimpleNamespace(id=3, conversation_id=2, execution_target=None),
+            None,
+            SimpleNamespace(task_id=3, scope_id=71),
+        ),
+    )
+    monkeypatch.setattr(module, "MinioStorage", Storage)
+    monkeypatch.setattr(module, "StorageService", lambda storage, _settings: storage)
+    uploaded = {}
+
+    def upload(_backend, relative, data, checksum):
+        assert hashlib.sha256(data).hexdigest() == checksum
+        uploaded[relative] = data
+        return "/workspace/" + relative
+
+    monkeypatch.setattr(module, "_upload", upload)
+    service = module.SandboxResourceService(context, "call", state=state)
+    for path in files:
+        result = service.materialize_skill_resource(
+            module.MaterializeSkillResource(activation_id="active", path=path)
+        )
+        assert result["path"] == f"/workspace/.skills/71/active/{'a' * 64}/{path}"
+        assert result["resource_ref"]["checksum"] == hashlib.sha256(files[path]).hexdigest()
+    assert list(uploaded.values()) == list(files.values())
+
+
 class Objects:
     def __init__(self):
         self.objects = {}

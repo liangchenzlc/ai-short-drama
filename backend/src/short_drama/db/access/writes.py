@@ -7,6 +7,7 @@ from short_drama.core.time import utcnow
 from short_drama.db.access.agent_writes import _guard_agent_write
 from short_drama.db.access.canvas_writes import _canvas_snapshot_reads, _guard_canvas_write
 from short_drama.db.access.policies.canvas_recycle_access import recycle_scope
+from short_drama.db.access.policies.image_adoption_access import permits_proof_update
 from short_drama.db.scope.canvas_resource_scope import copy_ancestors
 from short_drama.db.scope.resource_scope import (
     _agent_parent,
@@ -91,7 +92,7 @@ def guard_writes(session, _context, _instances):
                 raise NotFound("私人创作草稿不存在")
             if not new and any(
                 inspect(entity).attrs[field].history.has_changes()
-                for field in ("user_id", "project_id", "object_id", "purpose")
+                for field in ("user_id", "project_id", "workspace_id", "object_id", "purpose")
             ):
                 raise WorkflowError("ownership_immutable", "私人草稿所属和用途不可修改", 403)
         if name in {"agent_skills", "agent_attachments"}:
@@ -141,8 +142,6 @@ def guard_writes(session, _context, _instances):
             "ai_generation_records",
             "media_assets",
             "script_shot_records",
-            "asset_image_candidates",
-            "project_scripts",
             "media_files",
             "agent_artifacts",
             "canvas_binary_resources",
@@ -155,13 +154,30 @@ def guard_writes(session, _context, _instances):
                 query = query.with_for_update()
             if session.scalar(query) is None:
                 raise NotFound("Resource does not exist")
-        if name in {"project_scripts", "media_files", "canvas_binary_resources"} and not new:
+        if name in {"media_files", "canvas_binary_resources"} and not new:
             publication = inspect(entity).attrs.published_at.history
             if publication.has_changes() and publication.deleted and publication.deleted[0]:
                 raise WorkflowError(
                     "publication_immutable", "Published works cannot be unpublished", 403
                 )
         entity_scope = scope_of(session, entity)
+        if (
+            "workspace_id" in table.c
+            and not (name == "agent_artifacts" and entity.workspace_id is None)
+        ) or name == "episode_script_revisions":
+            from short_drama.service.creation.workspaces.access import require_workspace
+
+            workspace_id = (
+                entity.workspace_id
+                if "workspace_id" in table.c
+                else _agent_parent(session, "episodes", entity.episode_id).workspace_id
+            )
+            require_workspace(
+                session,
+                getattr(entity, "project_id", entity_scope[1]),
+                workspace_id,
+                writable=True,
+            )
         if entity_scope[1] and not (new and name == "projects"):
             recycle = recycle_scope(session)
             disposal = (
@@ -182,7 +198,15 @@ def guard_writes(session, _context, _instances):
         if name == "projects" and entity in session.deleted:
             require_project(session, entity.id, owner=True)
         # Ownership is immutable through normal edits.
-        for field in ("owner_user_id", "scope_user_id", "project_id", "initiated_by", "created_by"):
+        for field in (
+            "owner_user_id",
+            "scope_user_id",
+            "project_id",
+            "workspace_id",
+            "episode_id",
+            "initiated_by",
+            "created_by",
+        ):
             if not new and field in table.c and inspect(entity).attrs[field].history.has_changes():
                 raise WorkflowError(
                     "ownership_immutable", "Resource ownership cannot be changed", 403
@@ -200,6 +224,8 @@ def guard_writes(session, _context, _instances):
                 "request_hash",
             },
         }.get(name, set())
+        if name == "image_groups" and permits_proof_update(session, entity):
+            frozen = frozen - {"source_context"}
         if not new and any(inspect(entity).attrs[field].history.has_changes() for field in frozen):
             raise WorkflowError("image_source_immutable", "图片处理来源不可改写", 403)
         for field, target_name in [
@@ -315,10 +341,7 @@ def guard_writes(session, _context, _instances):
         }:
             continue
         action = "create" if new else "delete" if entity in session.deleted else "update"
-        if (
-            name in {"project_scripts", "media_files", "canvas_binary_resources"}
-            and entity.published_at is not None
-        ):
+        if name in {"media_files", "canvas_binary_resources"} and entity.published_at is not None:
             action = (
                 "publish"
                 if inspect(entity).attrs.published_at.history.has_changes()
@@ -330,7 +353,13 @@ def guard_writes(session, _context, _instances):
                 actor_user_id=actor.user_id,
                 project_id=entity_scope[1],
                 object_type=name,
-                object_id=str(getattr(entity, "id", getattr(entity, "project_id", ""))),
+                object_id=str(
+                    getattr(
+                        entity,
+                        "id",
+                        getattr(entity, "workspace_id", getattr(entity, "project_id", "")),
+                    )
+                ),
                 action=action,
                 request_id=actor.request_id,
                 source=(

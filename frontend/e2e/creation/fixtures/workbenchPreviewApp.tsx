@@ -27,6 +27,7 @@ import { WorkbenchPreviewShotRail } from './workbenchPreviewShotRail';
 export function WorkbenchPreviewApp() {
   const state = useWorkbenchPreviewState();
   const [stage, setStage] = useState<CreationStage>('source');
+  const [writingTab, setWritingTab] = useState<'settings' | 'script'>('script');
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assetMode, setAssetMode] = useState<ResourceView>('single');
   const [shotMode, setShotMode] = useState<ResourceView>('single');
@@ -88,12 +89,16 @@ export function WorkbenchPreviewApp() {
         <CreationWorkspace stage={stage} assistantOpen={assistantOpen} workRequest={0} subject={null} onSubject={() => {}}
           assistantPanel={<CreativeAssistantPanel layout="standard" projectId="1" projectTitle="未寄出的信" open={assistantOpen}
             readOnly onClose={() => setAssistantOpen(false)} onOpenModelSettings={() => {}} prepareContext={async () => null} />}>
-          {stage === 'source' && <ScriptDesk projectId="1"
+          {stage === 'source' && <ScriptDesk
             writing={{ script: state.script, loaded: true, activeWritingTasks: [] }}
             session={{ edit: (_field, content) => state.setScript(content) }} readOnly={false}
             onRewrite={() => {}} selection={null} submitting={false} rewriteDisabled onStop={() => {}} stopping={null}
-            feedback={null} registerSettings={() => {}}
-            settingsEditor={<div className="sd-settings-scroll"><StorySettingsFields value={state.story} readOnly={false}
+            feedback={null} showScript={writingTab === 'script'}
+            views={<div className="sd-tabs" role="tablist" aria-label="剧本内容">
+              <button type="button" role="tab" aria-selected={writingTab === 'settings'} onClick={() => setWritingTab('settings')}>故事设定</button>
+              <button type="button" role="tab" aria-selected={writingTab === 'script'} onClick={() => setWritingTab('script')}>剧本正文</button>
+            </div>}
+            panel={<div className="sd-settings-scroll"><StorySettingsFields value={state.story} readOnly={false}
               onChange={(field, text) => state.setStory((current) => ({ ...current, [field]: text }))} /></div>} />}
           {stage === 'assets' && <>
             <WorkbenchPreviewAssetRail assets={state.assets} visible={filteredAssets} selectedId={asset?.id ?? ''}

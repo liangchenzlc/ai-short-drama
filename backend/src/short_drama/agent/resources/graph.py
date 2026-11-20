@@ -7,15 +7,17 @@ from contextvars import ContextVar
 from copy import deepcopy
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.messages.utils import convert_to_openai_messages
 from langgraph.types import Command
+from pydantic import ValidationError
 
 from short_drama.agent.context.business_scope import assistant_invocation_locked
-from short_drama.agent.gateway.deepseek import with_reasoning_content
+from short_drama.agent.context.capabilities import request_output_tokens
 from short_drama.agent.gateway.inputs import select_protocol
+from short_drama.agent.gateway.requests import native_model, project_request
 from short_drama.agent.resources.catalog import attachments_locked
 from short_drama.agent.resources.contracts import HydrationIntent, ResourceRef
 from short_drama.agent.resources.resolver import (
+    MAX_HYDRATED_BYTES,
     HydratedResource,
     ResourceResolver,
     image_block,
@@ -34,7 +36,8 @@ from short_drama.service.assistant.operations.image import authorized_business_i
 class GraphResources:
     def __init__(self, context, snapshot, resolver_factory):
         self.context, self.protocol = context, select_protocol(snapshot)
-        self.provider = snapshot.get("provider")
+        self.snapshot = snapshot
+        self._projection_models = {}
         self.resolver_factory = resolver_factory
         self.model_state = ContextVar("resource_model_state", default=None)
         self.model_group = ContextVar("resource_model_group", default=None)
@@ -98,12 +101,14 @@ class GraphResources:
                     )
             views = self.resolver().freeze(intent)
             result["hydration_intents"] = [item.model_dump(mode="json") for item in views]
-        except BusinessError as error:
+        except (BusinessError, ValidationError) as error:
             result.update(
                 pixels_delivered=False,
                 error={
-                    "code": error.code,
-                    "message": error.message,
+                    "code": error.code
+                    if isinstance(error, BusinessError)
+                    else "invalid_tool_arguments",
+                    "message": error.message if isinstance(error, BusinessError) else str(error),
                     "details": getattr(error, "details", {}),
                 },
             )
@@ -123,12 +128,33 @@ class GraphResources:
         finally:
             self.model_group.reset(token)
 
-    def project_input(self, messages):
+    def project_input(
+        self,
+        messages,
+        *,
+        tools=(),
+        settings=None,
+        source="assistant",
+        output_tokens=None,
+        stream=False,
+    ):
         projected, resources, tool_results = self._hydrate(messages, references_only=True)
-        serialized = convert_to_openai_messages(projected)
-        if self.provider == "deepseek" and self.protocol == "openai_chat.v1":
-            serialized = with_reasoning_content(projected, serialized)
-        return request_template({"messages": serialized}, resources, tool_results)["messages"]
+        amount = request_output_tokens(
+            self.snapshot, source, (settings or {}).get("agent_output_tokens", output_tokens)
+        )
+        if amount not in self._projection_models:
+            self._projection_models[amount] = native_model(self.snapshot, output_tokens=amount)
+        payload = project_request(
+            self.snapshot,
+            projected,
+            tools=tools,
+            settings=settings,
+            source=source,
+            output_tokens=output_tokens,
+            stream=stream,
+            model=self._projection_models[amount],
+        )
+        return request_template(payload, resources, tool_results)
 
     def _current_group(self, messages):
         latest = next(
@@ -151,8 +177,12 @@ class GraphResources:
         group = self.model_group.get()
         if group is None:
             group = self._current_group(messages)
-        resources, delivered = [], []
+        resources, delivered, media = [], [], []
+        media_bytes = 0
         for message in messages:
+            if not isinstance(message, ToolMessage) and media:
+                delivered.extend(media)
+                media = []
             delivered.append(message)
             if (
                 not isinstance(message, ToolMessage)
@@ -169,6 +199,23 @@ class GraphResources:
             intents = [
                 HydrationIntent.model_validate(value) for value in result["hydration_intents"]
             ]
+            requested_bytes = sum(intent.resource.metadata["byte_size"] for intent in intents)
+            if media_bytes + requested_bytes > MAX_HYDRATED_BYTES:
+                result.update(
+                    pixels_delivered=False,
+                    error={
+                        "code": "agent_resource_too_large",
+                        "message": "本次媒体总量超过 4 MiB，请分批读取或降低图片细节级别后重试",
+                        "details": {
+                            "requested_bytes": requested_bytes,
+                            "remaining_bytes": MAX_HYDRATED_BYTES - media_bytes,
+                        },
+                    },
+                )
+                message.content = json.dumps(result, ensure_ascii=False)
+                message.status = "error"
+                continue
+            media_bytes += requested_bytes
             if references_only:
                 # 仅计量已冻结引用；真正发送仍须实时验权并校验存储字节。
                 hydrated = [
@@ -187,13 +234,12 @@ class GraphResources:
                     self.resolver().hydrate(intent, protocol=self.protocol) for intent in intents
                 ]
             resources.extend(hydrated)
-            if sum(item.reference.metadata["byte_size"] for item in resources) > 4 * 1024**2:
-                raise WorkflowError("agent_resource_too_large", "本次媒体总量超过 4 MiB", 422)
             blocks = [image_block(item, self.protocol) for item in hydrated]
             if self.protocol in {"claude_messages.v1", "openai_responses.v1"}:
                 message.content = [{"type": "text", "text": message.content}, *blocks]
             else:
-                delivered.append(
+                # Chat media uses the user channel, after every result in this tool group.
+                media.append(
                     HumanMessage(
                         content=[
                             {"type": "text", "text": f"工具 {message.tool_call_id} 请求的媒体："},
@@ -201,7 +247,7 @@ class GraphResources:
                         ]
                     )
                 )
-        return delivered, resources, {}
+        return [*delivered, *media], resources, {}
 
     def _authorize(self, message, result):
         with self.context.factory.begin() as session:

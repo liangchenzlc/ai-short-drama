@@ -1,20 +1,23 @@
 """批量请求的来源权限、能力与预算预检。"""
 
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import or_, select
 
 from short_drama.ai import GenerationError, validate_request
+from short_drama.ai.adapters.image.registry import FIXED_IMAGE_OUTPUT_COUNTS
 from short_drama.core.exceptions import (
     BusinessError,
     Conflict,
     GenerationRequestError,
     WorkflowError,
 )
+from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
 from short_drama.dao.generations.runtime.tasks import source_conditions
 from short_drama.domain import (
     AIGenerationRecord,
     Asset,
-    AssetImageCandidate,
     AsyncTask,
+    ImageGroup,
+    ImageGroupItem,
     MediaAsset,
     Project,
     ShotImage,
@@ -23,9 +26,9 @@ from short_drama.domain import (
 )
 from short_drama.schemas.generations.batches.batch import BatchPreflight
 from short_drama.service.creation.storyboard.videos.video_context import (
-    DEFAULT_VIDEO_SETTINGS,
     video_context_hash,
 )
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.batches.base import GenerationBatchServiceBase, digest
 
@@ -35,26 +38,34 @@ class PreflightOperations(GenerationBatchServiceBase):
         scope = request.scope
         if scope.project_id:
             self._require(Project, scope.project_id)
+        require_workspace(self.session, scope.project_id, scope.workspace_id)
+        if (
+            request.scene != "asset_image"
+            and EpisodeDAO(self.session).for_workspace(
+                scope.workspace_id, scope.episode_id, for_update=True, with_text=False
+            )
+            is None
+        ):
+            raise WorkflowError("not_found", "批次分集不存在", 404)
+        require_workspace(self.session, scope.project_id, scope.workspace_id, writable=True)
         if request.scene == "asset_image":
             query = select(Asset).where(
-                Asset.project_id == int(scope.project_id), Asset.deleted_at.is_(None)
+                Asset.project_id == int(scope.project_id),
+                Asset.workspace_id == scope.workspace_id,
+                Asset.deleted_at.is_(None),
             )
             if scope.asset_kind:
                 query = query.where(Asset.kind == scope.asset_kind)
             if scope.search:
-                query = query.where(
-                    or_(
-                        Asset.name.contains(scope.search, autoescape=True),
-                        Asset.description.contains(scope.search, autoescape=True),
-                        Asset.label.contains(scope.search, autoescape=True),
-                        cast(Asset.tags, String).contains(scope.search, autoescape=True),
-                    )
-                )
+                query = query.where(Asset.name.contains(scope.search, autoescape=True))
             model = Asset
         else:
             model = ShotScript
             query = select(model).where(
-                model.project_id == int(scope.project_id), model.deleted_at.is_(None)
+                model.project_id == int(scope.project_id),
+                model.workspace_id == scope.workspace_id,
+                model.episode_id == scope.episode_id,
+                model.deleted_at.is_(None),
             )
             if scope.search:
                 query = query.where(model.script.contains(scope.search, autoescape=True))
@@ -86,6 +97,7 @@ class PreflightOperations(GenerationBatchServiceBase):
                     "scene": request.scene,
                     "asset_id": str(row.id),
                     "row_version": str(row.row_version),
+                    "workspace_id": str(row.workspace_id),
                     **{
                         k: v
                         for k, v in request.scope.model_dump().items()
@@ -100,16 +112,16 @@ class PreflightOperations(GenerationBatchServiceBase):
             "scene": request.scene,
             "shot_id": str(row.id),
             "row_version": str(row.row_version),
+            "project_id": str(row.project_id),
+            "workspace_id": str(row.workspace_id),
+            "episode_id": str(row.episode_id),
         }
         if request.scene == "shot_video":
             image = self.session.scalar(select(ShotImage).where(ShotImage.shot_id == row.id))
-            settings = shot.video_settings or DEFAULT_VIDEO_SETTINGS
             source.update(
                 context_hash=video_context_hash(
                     context_hash,
                     image.media_id if image else None,
-                    shot.video_prompt,
-                    settings,
                     session=self.session,
                     shot=shot,
                 ),
@@ -121,10 +133,10 @@ class PreflightOperations(GenerationBatchServiceBase):
                 "default_video_references": [
                     {"type": "asset", "asset_id": str(asset.id)}
                     for asset in assets
-                    if asset.kind in {"character", "scene"} and asset.media_id
+                    if asset.kind in {"character", "scene", "prop"} and asset.media_id
                 ],
             }
-        settings = shot.image_settings or {
+        settings = {
             "aspect": None,
             "resolution": "2K",
             "layout": "single",
@@ -173,8 +185,9 @@ class PreflightOperations(GenerationBatchServiceBase):
         if request.scene == "asset_image":
             adopted = row.media_id
             candidate = self.session.scalar(
-                select(AssetImageCandidate.id)
-                .where(AssetImageCandidate.asset_id == row.id)
+                select(ImageGroupItem.id)
+                .join(ImageGroup, ImageGroup.id == ImageGroupItem.group_id)
+                .where(ImageGroup.asset_id == row.id, ImageGroupItem.media_id.is_not(None))
                 .limit(1)
             )
             if candidate is None:
@@ -183,7 +196,10 @@ class PreflightOperations(GenerationBatchServiceBase):
                 )
         else:
             model = ShotImage if request.scene == "shot_image" else ShotVideo
-            adopted = self.session.scalar(select(model.id).where(model.shot_id == row.id).limit(1))
+            current = select(model.id).where(model.shot_id == row.id)
+            if model is ShotVideo:
+                current = current.where(ShotVideo.active_slot == 1)
+            adopted = self.session.scalar(current.limit(1))
             candidate = self.session.scalar(
                 select(MediaAsset.id).join(AIGenerationRecord).where(*conditions).limit(1)
             )
@@ -194,6 +210,7 @@ class PreflightOperations(GenerationBatchServiceBase):
         return "ready", "", None
 
     def _preflight(self, request):
+        self._require(Project, request.scope.project_id)
         if self.session.info.get("actor") and request.scope.project_id:
             from short_drama.db.access.identity import set_scope
             from short_drama.db.scope.resource_scope import require_project
@@ -221,6 +238,10 @@ class PreflightOperations(GenerationBatchServiceBase):
             try:
                 payload = self._request(request, row)
                 actor = self.session.info.get("actor")
+                if kind == "image" and actor is None:
+                    raise WorkflowError(
+                        "generation_settings_required", "图片批次需要本人的已保存生成设置", 422
+                    )
                 if actor:
                     from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
                     from short_drama.service.creation.drafts.drafts import (
@@ -229,9 +250,17 @@ class PreflightOperations(GenerationBatchServiceBase):
                     )
 
                     draft = UserCreationDraftDAO(self.session).scoped(
-                        actor.user_id, row.project_id, row.id, SCENE_PURPOSE[request.scene]
+                        actor.user_id, row.workspace_id, row.id, SCENE_PURPOSE[request.scene]
                     )
+                    if kind == "image" and draft is None:
+                        raise WorkflowError(
+                            "generation_settings_required", "请先保存此项图片生成设置", 422
+                        )
                     if draft:
+                        if request.scene == "shot_image":
+                            payload["source"]["layout"] = (draft.image_settings or {}).get(
+                                "layout", "single"
+                            )
                         payload["source"].update(
                             draft_id=str(draft.id), draft_version=str(draft.draft_version)
                         )
@@ -256,6 +285,8 @@ class PreflightOperations(GenerationBatchServiceBase):
                 if snapshot is None:
                     snapshot = self.generations._model_snapshot(config, preflight=True)
                 validated = validate_request(snapshot, payload)
+                if count := FIXED_IMAGE_OUTPUT_COUNTS.get(validated["adapter"]):
+                    payload["parameters"]["count"] = count
                 item["context_hash"] = digest({"payload": payload, "model": validated})
                 item["parameters"] = payload["parameters"]
                 if state == "ready":
@@ -272,7 +303,9 @@ class PreflightOperations(GenerationBatchServiceBase):
             "items": items,
             "config_version": str(config.row_version),
             "task_count": len(prepared),
-            "output_count": len(prepared) * request.count,
+            "output_count": sum(
+                payload["parameters"].get("count", 1) for payload in prepared.values()
+            ),
             "concurrency": getattr(self.settings, f"generation_batch_{kind}_concurrency"),
         }
         result["preflight_hash"] = digest(

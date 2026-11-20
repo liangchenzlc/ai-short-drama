@@ -43,7 +43,7 @@ def cleanup_test_runs(harness_workspace):
     from short_drama.storage.minio import MinioStorage
 
     factory, _, _ = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     with factory() as session:
         runs = session.scalars(select(AgentRun)).all()
     for run in runs:
@@ -92,7 +92,7 @@ def test_trusted_recovery_reclaims_deleted_run_and_rejects_wrong_scope_directory
     from short_drama.service.assistant.execution.run import AgentRunService
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     conversation, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -206,7 +206,7 @@ def test_real_workspace_media_export_has_media_identity_and_private_purge(
     from short_drama.storage.minio import MinioStorage
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     image = io.BytesIO()
     Image.new("RGB", (2, 3), "red").save(image, "PNG")
     audio = io.BytesIO()
@@ -267,7 +267,8 @@ def test_real_workspace_media_export_has_media_identity_and_private_purge(
                 )
             ),
             complete,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
     assert observed and "resources" in observed[0], observed
@@ -329,7 +330,7 @@ def media_export_context(harness_workspace):
     from tests.integration.standard.assistant.test_business_invocations import scope_operation
 
     factory, _, model = harness_workspace
-    configured = factory, Settings(), model
+    configured = factory, Settings(agent_enabled=True, auth_enabled=True), model
     conversation, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
     with factory.begin() as session:
@@ -446,8 +447,8 @@ def test_exported_media_authorization_and_purge_keep_independent_business_refere
     from short_drama.service.assistant.execution.run import AgentRunService
     from short_drama.service.base import utcnow
     from short_drama.service.canvas.styles.style import CanvasStyleService
-    from short_drama.service.creation.writing.script.publication import publish
     from short_drama.service.media.files.files import MediaFileService
+    from short_drama.service.media.files.publication import publish
     from short_drama.service.media.files.storage import StorageService
     from short_drama.storage.minio import MinioStorage
     from short_drama.utils.snowflake import next_id
@@ -607,7 +608,7 @@ def test_create_response_loss_recovers_same_sandbox_and_reconnect_keeps_fence(
     from short_drama.agent.core.access import LeaseLost
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -681,7 +682,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
     from short_drama.agent.sandbox.resources import MaterializeSkillResource, SandboxResourceService
     from short_drama.agent.task.state import apply_inputs_locked
     from short_drama.agent.tools.registry import get_spec
-    from short_drama.agent.tools.runtime import invoke_runtime_tool
+    from short_drama.agent.tools.runtime import ToolExecution, execute_tool
     from short_drama.core.exceptions import NotFound
     from short_drama.domain.assistant.execution.models import AgentToolCall
     from short_drama.domain.assistant.tasks.task import AgentTask
@@ -693,7 +694,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     storage = MinioStorage(settings)
     locators = []
     try:
@@ -737,12 +738,9 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
             ).provider_call_id
         state = {"scope_id": str(context.scope_id), "permitted_tool_names": []}
         spec = get_spec("runtime__load_skill")
-        loaded = invoke_runtime_tool(
-            spec.handler.locked_handler,
-            spec.args_schema.model_validate(arguments),
-            context,
-            call_id,
-            state=state,
+        loaded = execute_tool(
+            spec.handler,
+            ToolExecution(context, call_id, spec.args_schema.model_validate(arguments), state),
         )
         operation_id = scope_operation(
             factory, accepted, child.id, "runtime__materialize_skill_resource"
@@ -777,7 +775,7 @@ def test_child_scope_cannot_materialize_parent_skill_activation(harness_workspac
 
 def test_lazy_scope_reuse_isolation_wait_restore_and_terminal_cleanup(harness_workspace):
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -837,7 +835,7 @@ def test_real_tool_node_online_packages_wait_resume_export_and_deleted_purge(
     )
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     conversation, accepted = new_task(configured)
     probe = """import json,os,pathlib,sys,urllib.request
@@ -861,7 +859,8 @@ print(json.dumps({'uid':os.getuid(),'cwd':os.getcwd(),'venv':sys.prefix,'downloa
         [
             calls(("online", "execute", {"command": command})),
             calls(("question", "runtime__ask_user", QUESTION)),
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     AgentRuntime(factory, settings, transport=first).execute(accepted.run.id, 1)
     with factory() as session:
@@ -912,7 +911,8 @@ print(json.dumps({'uid':os.getuid(),'cwd':os.getcwd(),'venv':sys.prefix,'downloa
             calls(("restore", "execute", {"command": restored})),
             calls(("export", "runtime__export_artifacts", {"paths": ["result.csv"]})),
             complete,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     execute_next(configured, accepted, resumed)
     storage = MinioStorage(settings)
@@ -973,7 +973,7 @@ def test_sdk_timeout_kills_remote_command_and_stop_cancels_real_execute(
     from short_drama.agent.runtime.executor import AgentRuntime
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     _, context = runtime(configured, accepted)
@@ -1010,7 +1010,8 @@ def test_sdk_timeout_kills_remote_command_and_stop_cancels_real_execute(
                     },
                 )
             )
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(
@@ -1064,17 +1065,24 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
 ):
     from short_drama.agent.runtime.executor import AgentRuntime
     from short_drama.agent.tools.registry import get_spec
+    from short_drama.domain.assistant.execution.models import AgentToolCall
     from short_drama.service.media.files.storage import StorageService
     from short_drama.service.skills.catalog.skill import AgentSkillService
     from short_drama.storage.minio import MinioStorage
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     storage = MinioStorage(settings)
     managed = StorageService(storage, settings)
     skills = []
+    resource_paths = [
+        "scripts/run.py",
+        "scripts/helper.py",
+        "assets/template.json",
+        "scripts/optional.py",
+    ]
     for index in (1, 2):
         with factory() as session:
             session.info["actor"] = task_actor()
@@ -1087,15 +1095,65 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
                         "instructions": "显式物化后执行脚本，输出写工作目录。",
                         "resources": [
                             {
-                                "path": "scripts/check.py",
+                                "path": "scripts/run.py",
                                 "kind": "script",
-                                "content": f"print('SKILL_{index}')\n",
-                            }
+                                "content": (
+                                    "import json\nfrom pathlib import Path\n"
+                                    "from helper import value\n"
+                                    "template = json.loads((Path(__file__).parent / "
+                                    "'../assets/template.json').read_text())\n"
+                                    "print(value, template['version'])\n"
+                                ),
+                            },
+                            {
+                                "path": "scripts/helper.py",
+                                "kind": "script",
+                                "content": f"value = 'SKILL_{index}'\n",
+                            },
+                            {
+                                "path": "assets/template.json",
+                                "kind": "template",
+                                "content": '{"version":1}',
+                            },
+                            {
+                                "path": "scripts/optional.py",
+                                "kind": "script",
+                                "content": "import short_drama_missing_test_package\n",
+                            },
                         ],
                     },
                     uuid4().hex,
                 )
             )
+    conversation, accepted = new_task(configured)
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        changed = AgentSkillService(session, settings, storage, tool_lookup=get_spec).patch(
+            skills[0].id,
+            {
+                "row_version": skills[0].row_version,
+                "resources": [
+                    {
+                        "path": "scripts/run.py",
+                        "kind": "script",
+                        "content": "print('NEW_VERSION')\n",
+                    },
+                    {"path": "scripts/helper.py", "kind": "script", "content": "value = 'NEW'\n"},
+                    {
+                        "path": "assets/template.json",
+                        "kind": "template",
+                        "content": '{"version":2}',
+                    },
+                    {
+                        "path": "scripts/optional.py",
+                        "kind": "script",
+                        "content": "import short_drama_missing_test_package\n",
+                    },
+                ],
+            },
+        )
+        assert changed.content_version == 2
+        assert changed.package_checksum != skills[0].package_checksum
     with factory() as session:
         from short_drama.domain.skills.catalog.skill import AgentSkillVersion
 
@@ -1104,7 +1162,6 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             for version in session.scalars(select(AgentSkillVersion))
             for item in version.resources
         ]
-    conversation, accepted = new_task(configured)
     captured = {}
 
     def materialize(body):
@@ -1114,24 +1171,31 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
         return calls(
             *[
                 (
-                    f"materialize-{index}",
+                    f"materialize-{index}-{path}",
                     "runtime__materialize_skill_resource",
-                    {"activation_id": activation, "path": "scripts/check.py"},
+                    {"activation_id": activation, "path": path},
                 )
                 for index, activation in enumerate(captured["activations"], 1)
+                for path in resource_paths
             ]
         )
 
     def repeat(body):
         captured["paths"] = [
-            tool_result(body, key)["path"] for key in ("materialize-1", "materialize-2")
+            tool_result(body, f"materialize-{index}-scripts/run.py")["path"] for index in (1, 2)
         ]
         assert len(set(captured["paths"])) == 2
+        for index, skill in enumerate(skills, 1):
+            root = captured["paths"][index - 1].removesuffix("scripts/run.py")
+            assert root.endswith(skill.package_checksum + "/")
+            for path in resource_paths:
+                assert tool_result(body, f"materialize-{index}-{path}")["path"] == root + path
+        captured["optional_path"] = tool_result(body, "materialize-1-scripts/optional.py")["path"]
         return calls(
             (
                 "repeat",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             )
         )
 
@@ -1153,12 +1217,28 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
         )
         return calls(("run-script", "execute", {"command": command}))
 
-    def conflicts(_body):
+    def missing_dependencies(_body):
+        return calls(
+            ("missing-command", "execute", {"command": "short_drama_missing_vendor_tool"}),
+            (
+                "missing-package",
+                "execute",
+                {"command": "python " + shlex.quote(captured["optional_path"])},
+            ),
+        )
+
+    def conflicts(body):
+        captured["dependency_errors"] = [
+            next(item["content"] for item in body["messages"] if item.get("tool_call_id") == key)
+            for key in ("missing-command", "missing-package")
+        ]
+        assert "short_drama_missing_vendor_tool" in captured["dependency_errors"][0]
+        assert "short_drama_missing_test_package" in captured["dependency_errors"][1]
         return calls(
             (
                 "conflict",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             ),
             ("escape", "runtime__export_artifacts", {"paths": ["escape"]}),
             ("binary-read", "read_file", {"file_path": "/workspace/binary.bin"}),
@@ -1206,12 +1286,11 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             (
                 "released",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             )
         )
 
-    def done(body):
-        assert tool_result(body, "released")["error"]
+    def done(_body):
         return {"text": "资源导入导出、物化与冲突边界验证完成"}
 
     transport = RuntimeTransport(
@@ -1233,18 +1312,29 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             materialize,
             repeat,
             execute_resources,
+            missing_dependencies,
             conflicts,
             import_again,
             release,
             disallowed,
             done,
-        ]
+        ],
+        title_reply={"text": "沙箱生命周期验收"},
     )
     locators = []
     try:
         AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
         with factory() as session:
             assert session.get(AgentRun, accepted.run.id).status == "succeeded"
+            released = session.scalar(
+                select(AgentOperation)
+                .join(AgentToolCall, AgentToolCall.id == AgentOperation.tool_call_id)
+                .where(
+                    AgentOperation.run_id == accepted.run.id,
+                    AgentToolCall.provider_call_id == "released",
+                )
+            )
+            assert released.status == "failed" and released.error["code"] == "not_found"
             operation = session.scalar(
                 select(AgentOperation)
                 .where(
@@ -1263,11 +1353,31 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
                 )
             ).all()
             assert sum(len(row.payload["content"].encode()) for row in logs) <= 65536
+            finished = session.scalars(
+                select(AgentEvent)
+                .where(
+                    AgentEvent.run_id == accepted.run.id,
+                    AgentEvent.event_type == "sandbox.finished",
+                )
+                .order_by(AgentEvent.id)
+            ).all()
+            assert finished[0].payload["exit_code"] == 0
+            assert all(event.payload["exit_code"] != 0 for event in finished[1:3])
         with managed.open(log["uri"]) as stream:
-            assert b"SKILL_1" in stream.read()
+            output = stream.read()
+            assert b"SKILL_1 1" in output and b"SKILL_2 1" in output
+            assert b"NEW_VERSION" not in output
         tmp_path.joinpath("resource-evidence.json").write_text(
             json.dumps(
-                {"paths": captured["paths"], "references": captured["references"], "log": log}
+                {
+                    "paths": captured["paths"],
+                    "references": captured["references"],
+                    "log": log,
+                    "frozen_checksums": [skill.package_checksum for skill in skills],
+                    "new_checksum": changed.package_checksum,
+                    "dependency_errors": captured["dependency_errors"],
+                    "exit_codes": [event.payload["exit_code"] for event in finished],
+                }
             ),
             encoding="utf-8",
         )
@@ -1309,7 +1419,7 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
     )
 
     factory, _, model = harness_workspace
-    settings = Settings()
+    settings = Settings(agent_enabled=True, auth_enabled=True)
     configured = (factory, settings, model)
     _, accepted = new_task(configured)
     references = {}
@@ -1333,9 +1443,9 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
         )
 
     def child(name, body):
-        last = body["messages"][-1]
+        last = next((item for item in reversed(body["messages"]) if item["role"] == "tool"), None)
         if name == "stranger":
-            if last["role"] != "tool":
+            if last is None:
                 return calls(
                     (
                         "unshared",
@@ -1345,7 +1455,7 @@ def test_native_task_isolates_real_workspaces_and_restores_explicit_file_handoff
                 )
             assert tool_result(body, "unshared")["error"]
             return {"text": "未交接文件不可导入"}
-        if last["role"] != "tool":
+        if last is None:
             return calls(("child-empty", "execute", {"command": "test ! -e parent.csv"}))
         identifier = last["tool_call_id"]
         if identifier == "child-empty":

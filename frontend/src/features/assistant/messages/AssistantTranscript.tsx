@@ -1,10 +1,26 @@
 import { Bubble } from '@ant-design/x';
 import { timelineBubbles } from '@host/features/assistant/messages/AgentTimeline';
 import { AssistantLoading } from '@host/features/assistant/messages/AssistantLoading';
+import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
 import type { AssistantTranscriptProps } from '@host/types/assistant/messages/transcript';
 import { Button, Skeleton } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+/** 过程状态默认静默；只有持续到阈值才占用一行，避免短动作反复闪现。 */
+function useDelayed(active: boolean, delay: number) {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setElapsed(false);
+      return;
+    }
+    const timer = setTimeout(() => setElapsed(true), delay);
+    return () => clearTimeout(timer);
+  }, [active, delay]);
+  return active && elapsed;
+}
+
 export function AssistantTranscript({
   conversationId,
   pinned,
@@ -12,28 +28,16 @@ export function AssistantTranscript({
   layout,
   active,
   stopping,
-  uncertain,
   contextDisabled,
   readOnly,
-  busy,
+  controlsBlocked,
   setDraft,
-  setUndoRequest,
   setHistoryRequest,
-  stop,
+  onCancelQueued,
+  localMessage,
+  onRetryMessage,
+  onDismissMessage,
 }: AssistantTranscriptProps) {
-  const [queuedStalled, setQueuedStalled] = useState(false);
-  const queuedRunId = runtime.run?.status === 'queued' ? runtime.run.id : null;
-  useEffect(() => {
-    if (!queuedRunId) {
-      setQueuedStalled(false);
-      return;
-    }
-    const timer = setTimeout(() => setQueuedStalled(true), 20_000);
-    return () => {
-      clearTimeout(timer);
-      setQueuedStalled(false);
-    };
-  }, [queuedRunId]);
   const [expandedItems, setExpandedItems] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => setExpandedItems(new Set()), [conversationId, runtime.accessEnded]);
   const onExpandedChange = useCallback((ids: readonly string[], expanded: boolean) => {
@@ -48,7 +52,21 @@ export function AssistantTranscript({
     });
   }, []);
   const [newContent, setNewContent] = useState(false);
+  const running = runtime.run?.status === 'running';
+  const continuing = useDelayed(!!(running && (runtime.run?.recovery_states?.length ?? 0) > 0), 8000);
+  const waiting = useDelayed(!!runtime.run?.wait_summary, 8000);
+  const stalled = useDelayed(runtime.run?.status === 'queued', 20000);
+  const reconnecting = useDelayed(runtime.connection === 'reconnecting' && !runtime.error, 3000);
   const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = transcript.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [pinned]);
   const prepend = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const node = transcript.current;
@@ -58,14 +76,7 @@ export function AssistantTranscript({
       prepend.current = null;
     } else if (pinned.current) node.scrollTop = node.scrollHeight;
     else setNewContent(true);
-  }, [runtime.messages, runtime.streamingParts, runtime.traceBlocks, runtime.pendingQuestions, runtime.run?.status, runtime.run?.recovery_states]);
-  const queuedRuns = runtime.queuedRuns.filter((run) => run.id !== runtime.run?.id);
-  // 会话连接仍监听其他标签页，但终态任务不再显示持续加载，避免误示成果尚未完成。
-  const reconnecting =
-    (active || queuedRuns.length > 0) &&
-    runtime.connection === 'reconnecting' &&
-    !uncertain &&
-    !runtime.error;
+  }, [localMessage?.text, runtime.messages, runtime.streamingParts, runtime.traceBlocks, runtime.pendingQuestions, runtime.run?.status, runtime.run?.recovery_states]);
   return (
     <>
       <div
@@ -98,12 +109,12 @@ export function AssistantTranscript({
             载入更早
           </Button>
         ) : null}
-        {runtime.loading ? (
+        {runtime.loading && !localMessage ? (
           <Skeleton active title={false} paragraph={{ rows: 5 }} />
-        ) : !runtime.messages.length && !active && !runtime.traceBlocks.length ? (
+        ) : !runtime.messages.length && !localMessage && !active && !runtime.traceBlocks.length ? (
           <AssistantWelcome accessEnded={runtime.accessEnded} readOnly={readOnly} onPick={setDraft} />
         ) : null}
-        {!runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0) ? (
+        {(localMessage || (!runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0))) ? (
           <Bubble.List
             className="ai-assistant-bubbles"
             autoScroll={false}
@@ -119,41 +130,36 @@ export function AssistantTranscript({
                 streamingRunId: runtime.run?.id,
                 conversationId,
                 layout,
-                onUndo: setUndoRequest,
-                undoDisabled: contextDisabled || runtime.accessEnded,
                 historyDisabled: contextDisabled || runtime.loading || runtime.accessEnded,
                 onHistory:
-                  layout === 'standard'
+                  setHistoryRequest
                     ? (message, mode) => {
                         if (message.task_id) setHistoryRequest({ message, mode });
                       }
                     : undefined,
               }),
+              ...(localMessage ? [{
+                key: 'local-send', role: 'user', placement: 'end' as const, variant: 'borderless' as const,
+                className: 'ai-assistant-bubble-user',
+                content: <AssistantLocalMessage message={localMessage} retry={onRetryMessage} dismiss={onDismissMessage} />,
+              }] : []),
             ]}
           />
         ) : null}
-        {queuedStalled && runtime.connection === 'live' && (
-          <div className="ai-assistant-connection ai-assistant-stalled" role="status">
-            <span>消息已提交，但迟迟未被调度。请确认后端调度进程正在运行。</span>
-            <Button size="small" onClick={() => runtime.reconnect()}>
-              重新连接
-            </Button>
-          </div>
-        )}
-        {runtime.run?.status === 'running' && runtime.run.connection_retries?.map((retry) => (
+        {active && runtime.run?.status !== 'waiting_input' && !runtime.streamingParts.length && <AssistantLoading />}
+        {!stopping && running && runtime.run?.connection_retries?.map((retry) => (
           <div className="ai-assistant-meta" role="status" key={retry.model_call_id}>
             连接超时，正在重试 {retry.retry_no}/{retry.max_retries}
           </div>
         ))}
-        {runtime.run?.status === 'running' && runtime.run.recovery_states.map((state) => (
+        {continuing && runtime.run?.recovery_states.map((state) => (
           <div className="ai-assistant-meta" role="status" key={state.scope_id}>
             {state.kind === 'output_continuation' ? '正在继续生成' : '正在整理上下文'}
           </div>
         ))}
-        {runtime.run?.wait_summary ? (
-          <p className="ai-assistant-meta" role="status">{runtime.run.wait_summary.message} · 已等待 {Math.floor(runtime.run.wait_summary.elapsed_seconds)} 秒</p>
-        ) : runtime.run?.waiting_reason ? <p className="ai-assistant-meta" role="status">{runtime.run.waiting_reason}</p> : null}
-        {stopping && <AssistantLoading label="正在收尾，已提交的生成任务将继续保存结果" />}
+        {waiting && runtime.run?.wait_summary ? (
+          <p className="ai-assistant-meta" role="status">{runtime.run.wait_summary.message}</p>
+        ) : null}
         {reconnecting && (
           <div className="ai-assistant-connection">
             <AssistantLoading label="正在恢复连接" />
@@ -162,21 +168,32 @@ export function AssistantTranscript({
             </Button>
           </div>
         )}
-        {queuedRuns.length > 0 && (
-          <div className="ai-assistant-queued" aria-label="排队消息">
-            {queuedRuns.map((run) => (
-              <div key={run.id}>
-                <span>排队位置 {run.queue_position ?? '等待中'}{run.waiting_reason ? ` · ${run.waiting_reason}` : ''}</span>
-                <Button type="text" size="small" disabled={readOnly || !!busy} onClick={() => void stop(run.id)}>
-                  取消排队
-                </Button>
-              </div>
-            ))}
+        {stalled && runtime.connection === 'live' && (
+          <div className="ai-assistant-connection ai-assistant-stalled" role="status">
+            <span>消息已提交，但迟迟未被调度。请确认后端调度进程正在运行。</span>
+            <Button size="small" onClick={() => runtime.reconnect()}>
+              重新连接
+            </Button>
           </div>
         )}
-        {runtime.run?.status === 'cancelled' ? (
-          <p className="ai-assistant-meta">助手已停止，已提交的生成任务仍会继续并保存结果；可以补充要求继续。</p>
-        ) : null}
+        {runtime.run?.status === 'cancelled' && runtime.run.error?.code === 'agent_stopped' &&
+          !runtime.messages.some((message) => message.run_id === runtime.run?.id && message.interrupted) && (
+          <p className="ai-assistant-meta" role="status">已停止。已提交的生成仍会保存结果。</p>
+        )}
+        {runtime.queuedRuns.length > 0 && (
+          <div className="ai-assistant-queued" aria-label="排队中的请求">
+            {runtime.queuedRuns.map((run) => {
+              const goal = runtime.tasks.find((task) => task.id === run.task_id)?.goal;
+              return <div key={run.id}>
+                <span className="ai-assistant-queue-goal" title={goal}>{goal}</span>
+                <Button type="text" size="small" disabled={controlsBlocked || !run.task_id}
+                  aria-label={goal ? `取消排队：${goal}` : '取消排队'} onClick={() => onCancelQueued(run)}>
+                  取消排队
+                </Button>
+              </div>;
+            })}
+          </div>
+        )}
       </div>
       {newContent ? (
         <Button

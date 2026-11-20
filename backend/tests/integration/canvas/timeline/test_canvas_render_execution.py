@@ -17,6 +17,7 @@ from short_drama.dao.canvas.resources.resource_deletion import CanvasResourceDel
 from short_drama.domain import CanvasRenderJob, CanvasResourceUpload, MediaFile, ProjectCanvas
 from short_drama.domain.identity.accounts.user import User
 from short_drama.service.base import utcnow
+from short_drama.service.canvas.timeline.rendering.render_archive import CanvasRenderArchiveService
 from short_drama.service.canvas.timeline.timeline_renderer import CanvasTimelineRenderer
 from short_drama.storage.models import ObjectLocation
 from short_drama.tasks.rendering.canvas_render import CanvasRenderExecutor, CanvasRenderPublisher
@@ -136,6 +137,17 @@ def resume(runtime):
 
 def forbid_render(*_args, **_kwargs):
     raise AssertionError("A recovered/duplicate/stale task must not encode again")
+
+
+def test_archive_first_recovery_owns_transaction_after_identity_lookup(runtime):
+    token = "archive-identity-transaction"
+    job, _canvas_key = runtime[5]._claim(int(runtime[4]["id"]), 1, token)
+    with runtime[6][1]() as session:
+        archive = CanvasRenderArchiveService(
+            session, runtime[5].settings, runtime[5].storage, job, token
+        )
+        assert archive.recover() is None
+        assert not session.in_transaction()
 
 
 def test_real_render_archive_is_private_and_duplicate_messages_do_not_encode(runtime, monkeypatch):

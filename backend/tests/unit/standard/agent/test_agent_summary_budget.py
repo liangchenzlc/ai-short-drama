@@ -32,7 +32,6 @@ from short_drama.agent.gateway.contracts import AgentGatewayError, ModelCallback
 from short_drama.agent.gateway.langchain import build_chat_model
 from short_drama.agent.resources.graph import GraphResources
 from short_drama.agent.runtime.agent import (
-    FIXED_TOOLS,
     assistant_middleware,
     bound_model_middleware,
     delegation_middleware,
@@ -41,7 +40,7 @@ from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
 from short_drama.agent.tools.langchain import create_langchain_tool
-from short_drama.agent.tools.registry import get_spec
+from short_drama.agent.tools.registry import fixed_tool_names, get_spec
 from short_drama.ai.prompts.registry import assistant_prompt
 from short_drama.service.assistant.settings.preferences import DEFAULT_INSTRUCTIONS
 from tests.integration.standard.assistant.test_agent_runtime_live import long_materials
@@ -62,9 +61,7 @@ def test_retry_commits_only_successful_summary_for_replay(record_property):
             for item in assistant_middleware(
                 model=model,
                 tools=[],
-                snapshot={
-                    "assistant_settings": {"tool_selector_prompt": "unused", "model_call_limit": 9}
-                },
+                snapshot={"assistant_settings": {"model_call_limit": 9}},
             )
             if isinstance(item, ModelRetryMiddleware)
         )
@@ -153,10 +150,10 @@ def summary_fixture():
         "runtime__materialize_skill_resource",
         "runtime__read_resource",
         "runtime__read_operation_receipt",
-        "workbench__read_current_script",
-        "workbench__apply_standard_patch",
-        "workbench__read_storyboard",
-        "runtime__propose_script_patch",
+        "runtime__read_selected_subjects",
+        "runtime__read_conversation_history",
+        "workbench__read_image_group",
+        "workbench__read_image_content",
         "execute",
         "write_file",
         "read_file",
@@ -285,7 +282,12 @@ async def exercise(
     )
     if scenario == "fixed":
         goal.content += "固定内容" * 15000
-    messages = [*pinned, *history, goal]
+    plan = HumanMessage(
+        content='{"task_plan":{"revision":"2","steps":[]}}',
+        id="task-plan:42",
+        additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+    )
+    messages = [*pinned, *history, goal, plan]
     admissions, retained = [], []
     transport = transport or RuntimeTransport([{"text": summary_text}] * 100)
 
@@ -337,6 +339,8 @@ async def exercise(
 
     async def handler(actual):
         retained.extend(actual.messages)
+        if scenario != "small":
+            assert actual.messages[-1] is goal
         return await main.bind_tools(actual.tools).ainvoke(
             [actual.system_message, *actual.messages]
         )
@@ -351,6 +355,57 @@ async def exercise(
         goal=goal,
         transport=transport,
     )
+
+
+@pytest.mark.parametrize("requests,unknown", [(0, False), (1, False), (0, True)])
+def test_final_budget_recovery_only_compacts_a_proven_unsent_request(requests, unknown):
+    from langchain.agents.middleware.types import ModelResponse
+    from langgraph.runtime import Runtime
+
+    from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
+    from tests.support.assistant_model import ScriptedModel
+
+    history = [
+        HumanMessage(content="历史" * 3000, id="old"),
+        AIMessage(content="旧结果", id="old-result"),
+        HumanMessage(content="继续", id="goal"),
+    ]
+    model = ScriptedModel(replies=[AIMessage(content="已保存结果及当前目标")])
+    request = ModelRequest(
+        model=model, messages=history, state={"messages": history}, runtime=Runtime()
+    )
+    attempts = []
+
+    async def handler(actual):
+        attempts.append(actual.messages)
+        if len(attempts) == 1:
+            raise AgentGatewayError(
+                "agent_context_budget_exhausted",
+                requests=requests,
+                accepted_unknown=unknown,
+                context_budget={
+                    "phase": "main",
+                    "source": "assistant",
+                    "input_limit_tokens": 50000,
+                    "estimated_input_tokens": 51000,
+                },
+            )
+        return ModelResponse(result=[AIMessage(content="Complete")])
+
+    async def exercise():
+        return await SkillSummarizationMiddleware(model=model).awrap_model_call(request, handler)
+
+    if requests or unknown:
+        with pytest.raises(AgentGatewayError):
+            asyncio.run(exercise())
+        assert len(attempts) == 1 and model.requests == []
+    else:
+        asyncio.run(exercise())
+        assert len(attempts) == 2
+        assert len(model.requests) == 1
+        assert sum(len(message.text) for message in attempts[1]) < sum(
+            len(message.text) for message in history
+        )
 
 
 def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
@@ -392,7 +447,10 @@ def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
         }
         if payload["source"] == "assistant":
             record["projection_estimate"] = estimate_input_tokens(
-                {**body, "messages": resources.project_input(main_inputs[-1])}, references=True
+                resources.project_input(
+                    main_inputs[-1], tools=tools, stream=False, output_tokens=8192
+                ),
+                references=True,
             )
         admissions.append(record)
         assert body["max_tokens"] == 8192
@@ -679,8 +737,8 @@ def test_sdk_pre_send_rejection_keeps_phase_source_and_numeric_facts(source, pha
 @pytest.mark.parametrize("same_group", [False, True], ids=["independent", "canonical_sibling"])
 def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_group):
     body = "CANONICAL_BODY：逐字核对资料证据，保留动作因果。"
-    description = "雨夜取证方法：" + "先检查动作因果与证据来源。" * 100 + "尾部唯一检索词"
-    exclusions = "不适用于真实媒体生成。" * 90
+    description = "雨夜取证方法：" + "先检查动作因果与证据来源。" * 80 + "尾部唯一检索词"
+    exclusions = "不适用于真实媒体生成。" * 70
     groups = []
     for name, activation in [("canonical", "101"), ("reload", "103"), ("already", "103")]:
         result = {
@@ -792,7 +850,8 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
         "runtime__record_task_observation",
     }
     tools = [
-        create_langchain_tool(get_spec(name)) for name in sorted((FIXED_TOOLS - {"task"}) | extra)
+        create_langchain_tool(get_spec(name))
+        for name in sorted((fixed_tool_names() - {"task"}) | extra)
     ] + list(delegation.tools)
     request = ModelRequest(
         model=model,

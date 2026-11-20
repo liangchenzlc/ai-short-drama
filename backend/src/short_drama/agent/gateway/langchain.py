@@ -9,14 +9,12 @@ import base64
 import json
 import logging
 import time
-from functools import cached_property
 from importlib.metadata import version
 from typing import Any
 from uuid import uuid4
 
 import anthropic
 import httpx2
-from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models.chat_models import BaseChatModel, LangSmithParams
 from langchain_core.messages import (
     AIMessage,
@@ -24,7 +22,6 @@ from langchain_core.messages import (
     message_chunk_to_message,
 )
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
 from openai._streaming import SSEDecoder
 from pydantic import Field
@@ -35,15 +32,16 @@ from short_drama.agent.gateway.contracts import (
     AgentGatewayError,
     ModelCallbacks,
 )
-from short_drama.agent.gateway.deepseek import DeepSeekChatModel
 from short_drama.agent.gateway.http import AgentHTTPTransport
 from short_drama.agent.gateway.inputs import _credentials, is_deepseek, select_protocol
+from short_drama.agent.gateway.requests import bind_request, native_model
 from short_drama.agent.gateway.transport import (
     _ProtectedHTTPTransport,
     _ReplaySafeTransport,
     _TextRedactor,
     _usage_evidence,
 )
+from short_drama.agent.gateway.validation import validate_request
 from short_drama.agent.resources.contracts import assert_reference_payload
 from short_drama.agent.resources.resolver import request_template
 from short_drama.agent.runtime.trace_content import reasoning_texts
@@ -71,16 +69,6 @@ def _endpoints(snapshot, protocol):
     )
 
 
-class _ProtectedAnthropic(ChatAnthropic):
-    # LangChain currently exposes no public HTTP client injection for Anthropic.
-    # Keep this single SDK adaptation covered by the native tool-result test.
-    protected_client: object = Field(exclude=True)
-
-    @cached_property
-    def _async_client(self):
-        return self.protected_client
-
-
 class _HarnessHTTPTransport(_ProtectedHTTPTransport):
     def __init__(self, *args, resources=(), tool_results=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -96,6 +84,7 @@ class _HarnessHTTPTransport(_ProtectedHTTPTransport):
                 "body": request_template(payload["body"], self.resources, self.tool_results),
             }
             assert_reference_payload(payload)
+            validate_request(self.protocol, payload["body"])
         elif code == "agent_response_checkpoint_failed":
             # Text models have no reason to return media bodies. Do not let an
             # echoed request smuggle image bytes through the opaque raw receipt.
@@ -315,15 +304,6 @@ class ProtectedChatModel(BaseChatModel):
                         max_retries=0,
                         timeout=callbacks.timeout_seconds,
                     )
-                    model = _ProtectedAnthropic(
-                        model=self.snapshot["model_key"],
-                        api_key=secret or "not-configured",
-                        base_url=root,
-                        max_tokens=output_tokens,
-                        max_retries=0,
-                        protected_client=provider,
-                        timeout=callbacks.timeout_seconds,
-                    )
                 else:
                     provider = AsyncOpenAI(
                         api_key=secret or "not-configured",
@@ -332,45 +312,18 @@ class ProtectedChatModel(BaseChatModel):
                         max_retries=0,
                         timeout=callbacks.timeout_seconds,
                     )
-                    model_class = (
-                        DeepSeekChatModel
-                        if protocol == "openai_chat.v1" and is_deepseek(self.snapshot)
-                        else ChatOpenAI
-                    )
-                    model = model_class(
-                        model=self.snapshot["model_key"],
-                        api_key=secret or "not-configured",
-                        base_url=root,
-                        root_async_client=provider,
-                        async_client=provider.chat.completions,
-                        http_async_client=client,
-                        max_retries=0,
-                        max_tokens=output_tokens,
-                        use_responses_api=protocol == "openai_responses.v1",
-                        use_previous_response_id=False,
-                        store=False,
-                        stream_usage=True,
-                    )
-                if (
-                    protocol == "openai_chat.v1"
-                    and is_deepseek(self.snapshot)
-                    and source in {"summarization", "conversation_title"}
-                ):
-                    kwargs["extra_body"] = {
-                        **kwargs.get("extra_body", {}),
-                        "thinking": {"type": "disabled"},
-                    }
+                model = native_model(
+                    self.snapshot,
+                    provider=provider,
+                    secret=secret,
+                    output_tokens=output_tokens,
+                    timeout=callbacks.timeout_seconds,
+                )
                 tools = kwargs.pop("tools", ())
-                if is_deepseek(self.snapshot) and protocol == "openai_responses.v1":
-                    choice = kwargs.get("tool_choice")
-                    if choice and choice not in ("auto", "none"):
-                        kwargs["extra_body"] = {
-                            **kwargs.get("extra_body", {}),
-                            "thinking": {"type": "disabled"},
-                        }
-                runnable = model.bind_tools(tools, **kwargs) if tools else model.bind(**kwargs)
+                runnable = bind_request(model, self.snapshot, source=source, tools=tools, **kwargs)
                 if callbacks.stream:
                     aggregate = None
+                    finish_reason = None
                     async for chunk in runnable.astream(messages, stop=stop):
                         if (
                             native_http
@@ -381,6 +334,8 @@ class ProtectedChatModel(BaseChatModel):
                                 asyncio.get_running_loop().time() + callbacks.timeout_seconds
                             )
                         aggregate = chunk if aggregate is None else aggregate + chunk
+                        if chunk.response_metadata.get("finish_reason"):
+                            finish_reason = chunk.response_metadata["finish_reason"]
                         if not replay:
                             for reasoning in reasoning_texts(chunk):
                                 await visible_content("reasoning", reasoning)
@@ -389,6 +344,9 @@ class ProtectedChatModel(BaseChatModel):
                     if aggregate is None:
                         raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
                     result = message_chunk_to_message(aggregate)
+                    if finish_reason:
+                        # Chunk addition concatenates metadata strings, including finish reasons.
+                        result.response_metadata["finish_reason"] = finish_reason
                     if not replay:
                         await visible_content("text", "", final=True)
                         await visible_content("reasoning", "", final=True)
@@ -544,6 +502,7 @@ class ProtectedChatModel(BaseChatModel):
                     accepted_unknown=cause.accepted_unknown,
                     http_status=cause.http_status,
                     context_budget=getattr(cause, "context_budget", None),
+                    retry_after=getattr(cause, "retry_after", None),
                 )
             elif model_timeout.expired() and isinstance(error, TimeoutError):
                 failure = AgentGatewayError(
@@ -566,6 +525,11 @@ class ProtectedChatModel(BaseChatModel):
                         "model_call_id": call_id,
                         "source": source,
                         "code": failure.code,
+                        **(
+                            {"http_status": failure.http_status}
+                            if failure.http_status is not None
+                            else {}
+                        ),
                         **(
                             {"context_budget": failure.context_budget}
                             if failure.context_budget is not None

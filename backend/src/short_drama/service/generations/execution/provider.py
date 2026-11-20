@@ -13,13 +13,16 @@ from short_drama.ai.adapters.image.agnes_adapters import (
     is_agnes_video,
     validate_agnes_reference_guard,
 )
+from short_drama.ai.adapters.image.aipai_images import AIPAI_ASYNC_IMAGES
 from short_drama.ai.adapters.image.image_references import (
     is_stored_image_edit_request,
-    uses_canvas_inline_images,
+    uses_inline_image_references,
 )
+from short_drama.ai.adapters.image.registry import ASYNC_IMAGE_ADAPTERS, MULTIPART_IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO, uses_canvas_video
 from short_drama.ai.gateway.canvas_credentials import decode_canvas_credentials
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.core.crypto import KeyCipher
@@ -31,6 +34,11 @@ from short_drama.service.generations.execution.support import log
 from short_drama.service.generations.references.references import (
     StoredAudioReferences,
     StoredImageReferences,
+)
+from short_drama.service.generations.runtime.access import (
+    lock_resource_project,
+    may_submit,
+    submission_error,
 )
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 from short_drama.service.media.files.storage import StorageService
@@ -96,9 +104,7 @@ class ProviderExecution(ExecutionServiceBase):
 
     def _input(self, record):
         request = deepcopy(record.request_data)
-        from short_drama.service.canvas.generation.video.video_admission import VIDEO_ADAPTERS
-
-        if record.adapter in VIDEO_ADAPTERS or record.adapter in RUNNINGHUB_ADAPTERS:
+        if uses_canvas_video(record.adapter, request) or record.adapter in RUNNINGHUB_ADAPTERS:
             return request
         data = request.setdefault("input", {})
         storage = StorageService(self.storage, self.settings)
@@ -112,8 +118,8 @@ class ProviderExecution(ExecutionServiceBase):
 
             if data.get("reference_media_ids"):
                 adapter = record.adapter or select_adapter(record.config_snapshot)
-                if uses_canvas_inline_images(record.config_snapshot, request, adapter) or (
-                    adapter == "openai_images.v1"
+                if uses_inline_image_references(record.config_snapshot, request, adapter) or (
+                    adapter in MULTIPART_IMAGE_ADAPTERS
                     and is_stored_image_edit_request(record.config_snapshot, request)
                 ):
                     data["reference_urls"] = [
@@ -172,10 +178,12 @@ class ProviderExecution(ExecutionServiceBase):
                 record.adapter in VIDEO_ADAPTERS
                 or record.adapter == ASYNC_AUDIO
                 or record.adapter in RUNNINGHUB_ADAPTERS
+                or record.adapter in ASYNC_IMAGE_ADAPTERS
             )
             and elapsed >= budget
         ):
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 call = session.get(AIGenerationRecord, record.id)
                 call.error = {
@@ -188,6 +196,7 @@ class ProviderExecution(ExecutionServiceBase):
         if task.next_action == "submit":
             if record.status != "prepared":
                 with self.factory.begin() as session:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                     current = owned_task(session, task.id, version, token)
                     action = recovery_action(record)
                     if action and action != "submit":
@@ -201,6 +210,7 @@ class ProviderExecution(ExecutionServiceBase):
                 return
             if elapsed >= budget:
                 with self.factory.begin() as session:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                     finish(
                         owned_task(session, task.id, version, token),
                         "failed",
@@ -209,6 +219,7 @@ class ProviderExecution(ExecutionServiceBase):
                 return
         elif elapsed >= budget + 86400:
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 finish(
                     owned_task(session, task.id, version, token),
                     "failed",
@@ -225,13 +236,7 @@ class ProviderExecution(ExecutionServiceBase):
         )
         with self.factory.begin() as session:
             if task.next_action == "submit":
-                from short_drama.service.generations.runtime.access import (
-                    lock_resource_project,
-                    may_submit,
-                    submission_error,
-                )
-
-                lock_resource_project(session, AsyncTask, task.id)
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             if task.next_action == "submit":
@@ -296,22 +301,26 @@ class ProviderExecution(ExecutionServiceBase):
             options = {}
             from short_drama.service.canvas.generation.video.video_admission import VIDEO_ADAPTERS
 
-            if adapter in VIDEO_ADAPTERS or adapter in RUNNINGHUB_ADAPTERS:
-                from short_drama.service.canvas.generation.video.video_references import (
-                    StoredCanvasVideoReferences,
-                )
-
+            if (
+                adapter in VIDEO_ADAPTERS
+                or adapter in RUNNINGHUB_ADAPTERS
+                or adapter == AIPAI_ASYNC_IMAGES
+            ):
                 snapshot["submission_key"] = str(
                     uuid.uuid5(uuid.NAMESPACE_OID, f"{task.id}:{record.id}")
                 )
-                if is_agnes_video(snapshot, adapter):
-                    from short_drama.service.canvas.generation.video.video_references import (
-                        StoredCanvasVideoReferenceURLs,
-                    )
+            if uses_canvas_video(adapter, request) or adapter in RUNNINGHUB_ADAPTERS:
+                from short_drama.service.canvas.generation.video.video_references import (
+                    StoredCanvasVideoReferences,
+                    StoredCanvasVideoReferenceURLs,
+                )
 
+                agnes = is_agnes_video(snapshot, adapter)
+                if adapter == ARK_VIDEO or agnes:
                     options["canvas_reference_url_resolver"] = StoredCanvasVideoReferenceURLs(
                         self.factory, self.storage, self.settings, request, task.project_id
                     )
+                if agnes:
                     options["agnes_reference_guard_writer"] = lambda guard: (
                         self._persist_agnes_reference_guard(task, record, version, token, guard)
                     )
@@ -331,8 +340,8 @@ class ProviderExecution(ExecutionServiceBase):
                 )
             media_ids = request.get("input", {}).get("reference_media_ids")
             if media_ids and (
-                adapter in {"openai_images.v1", "modelhub_video.v1", "minimax_video.v2"}
-                or uses_canvas_inline_images(snapshot, request, adapter)
+                adapter in MULTIPART_IMAGE_ADAPTERS | {"modelhub_video.v1", "minimax_video.v2"}
+                or uses_inline_image_references(snapshot, request, adapter)
             ):
                 options["reference_loader"] = StoredImageReferences(
                     self.factory, self.storage, self.settings, media_ids
@@ -348,7 +357,7 @@ class ProviderExecution(ExecutionServiceBase):
                 options["mask_reference_loader"] = StoredImageReferences(
                     self.factory, self.storage, self.settings, [mask_id]
                 )
-            if adapter in {
+            if not uses_canvas_video(adapter, request) and adapter in {
                 "ark_video.v1",
                 "dashscope_video.v1",
                 "modelhub_video.v1",
@@ -360,6 +369,8 @@ class ProviderExecution(ExecutionServiceBase):
                     for name in ("first", "last")
                     if request["input"].get(f"{name}_frame_media_id")
                 ]
+                if adapter == ARK_VIDEO and not frames:
+                    frames = request["input"].get("reference_media_ids", [])
                 if frames:
                     options["reference_loader"] = StoredImageReferences(
                         self.factory, self.storage, self.settings, frames
@@ -389,9 +400,16 @@ class ProviderExecution(ExecutionServiceBase):
         else:
             snapshot["budget_seconds"] = (
                 min(60, budget - elapsed)
-                if adapter == ASYNC_AUDIO or adapter in RUNNINGHUB_ADAPTERS
+                if adapter == ASYNC_AUDIO
+                or adapter in RUNNINGHUB_ADAPTERS
+                or adapter in ASYNC_IMAGE_ADAPTERS
                 else min(60, budget)
             )
+            if adapter == AIPAI_ASYNC_IMAGES:
+                inputs = request["input"]
+                snapshot["image_task_is_edit"] = bool(
+                    inputs.get("reference_media_ids") or inputs.get("reference_urls")
+                )
             poll_options = {}
             if is_agnes_video(snapshot, adapter) and agnes_has_stored_references(
                 record.request_data

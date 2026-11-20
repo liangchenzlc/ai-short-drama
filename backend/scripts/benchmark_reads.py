@@ -1,7 +1,9 @@
-"""Real authenticated MySQL read benchmarks in a new disposable database.
+"""Historical-schema authenticated MySQL read benchmarks in a disposable database.
 
 Run from backend/; only local presigning is replaced. No model, broker or object
-requests occur. Use --source-root to load a frozen backend/src before imports.
+requests occur. Requires a matching frozen backend/src via --source-root; this
+fixture predates the workbench schema. Measure current workbench lists with
+measure_workbench.py.
 """
 
 from __future__ import annotations

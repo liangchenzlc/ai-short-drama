@@ -2,9 +2,9 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    ForeignKey,
     ForeignKeyConstraint,
     Index,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.mysql import (
@@ -12,11 +12,9 @@ from sqlalchemy.dialects.mysql import (
     CHAR,
     DATETIME,
     INTEGER,
-    JSON,
-    MEDIUMTEXT,
     VARCHAR,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from short_drama.domain.base import Base
 
@@ -33,44 +31,22 @@ class Asset(Base):
     )
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True),
-        ForeignKey("projects.id", ondelete="RESTRICT", onupdate="RESTRICT"),
         nullable=False,
     )
+    workspace_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    subject_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
+    subject = relationship("Subject", viewonly=True, lazy="selectin")
     position: Mapped[int] = mapped_column(INTEGER(unsigned=True), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6), nullable=True)
     kind: Mapped[str] = mapped_column(
-        VARCHAR(16, collation="utf8mb4_0900_bin"), nullable=False, comment="角色 / 场景 / 道具"
+        VARCHAR(16, collation="utf8mb4_bin"), nullable=False, comment="角色 / 场景 / 道具"
     )
     name: Mapped[str] = mapped_column(VARCHAR(255), nullable=False, comment="素材名称，允许重名")
-    label: Mapped[str] = mapped_column(
-        VARCHAR(120),
-        nullable=False,
-        server_default=text("''"),
-        comment="单个标签或分类文本，不存逗号分隔的多标签",
-    )
-    description: Mapped[str] = mapped_column(
-        MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="素材描述"
-    )
-    profile: Mapped[dict] = mapped_column(
-        JSON(), nullable=False, server_default=text("(JSON_OBJECT())"), comment="素材类型专属资料"
-    )
-    prompt: Mapped[str] = mapped_column(
-        MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="素材生成提示词"
-    )
-    model_id: Mapped[int | None] = mapped_column(
-        BIGINT(unsigned=True),
-        nullable=True,
-        server_default=text("NULL"),
-        comment="使用的模型配置；手动建立、导入时可空",
-    )
     media_id: Mapped[int | None] = mapped_column(
         BIGINT(unsigned=True),
         nullable=True,
         server_default=text("NULL"),
         comment="当前素材图片，尚未生成时可空",
-    )
-    reference_media_ids: Mapped[list] = mapped_column(
-        JSON(), nullable=False, server_default=text("(JSON_ARRAY())"), comment="持久化生成参考图片"
     )
     row_version: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, server_default=text("1"), comment="编辑并发版本"
@@ -80,18 +56,6 @@ class Asset(Base):
         nullable=True,
         server_default=text("NULL"),
         comment="角色当前不可变作品版本；非角色及未回填旧数据为空",
-    )
-    state: Mapped[str] = mapped_column(
-        VARCHAR(16, collation="utf8mb4_0900_bin"),
-        nullable=False,
-        server_default=text("'unconfirmed'"),
-        comment="素材确认状态",
-    )
-    tags: Mapped[list] = mapped_column(
-        JSON(), nullable=False, server_default=text("(JSON_ARRAY())"), comment="素材标签数组"
-    )
-    scene_time: Mapped[str] = mapped_column(
-        VARCHAR(60), nullable=False, server_default=text("''"), comment="场景时间"
     )
     creation_key: Mapped[str | None] = mapped_column(
         VARCHAR(128, collation="utf8mb4_0900_bin"), nullable=True, server_default=text("NULL")
@@ -126,19 +90,26 @@ class Asset(Base):
 
     __table_args__ = (
         CheckConstraint("position > 0", name="ck_assets_position"),
-        Index("idx_assets_project_order", "project_id", "deleted_at", "position", "id"),
-        Index("idx_assets_kind_name", "kind", "name"),
-        Index("idx_assets_model_id", "model_id"),
-        Index("idx_assets_media_id", "media_id"),
-        Index("idx_assets_current_version", "id", "current_version_id"),
-        Index("uk_assets_creation_key", "creation_key", unique=True),
+        Index("idx_assets_workspace_order", "workspace_id", "deleted_at", "position", "id"),
+        UniqueConstraint("id", "workspace_id", name="uk_assets_id_workspace"),
         ForeignKeyConstraint(
-            ["model_id"],
-            ["ai_model_configs.id"],
-            name="fk_assets_model_id",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_assets_workspace_project",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["subject_id", "workspace_id", "kind"],
+            ["subjects.id", "subjects.workspace_id", "subjects.kind"],
+            name="fk_assets_subject_workspace_kind",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        Index("idx_assets_kind_name", "kind", "name"),
+        Index("idx_assets_media_id", "media_id"),
+        Index("idx_assets_current_version", "id", "current_version_id"),
+        Index("uk_assets_creation_key", "creation_key", unique=True),
         ForeignKeyConstraint(
             ["media_id"],
             ["media_files.id"],
@@ -165,14 +136,6 @@ class Asset(Base):
         CheckConstraint("`kind` IN ('character', 'scene', 'prop')", name="ck_assets_kind"),
         CheckConstraint("CHAR_LENGTH(TRIM(`name`)) > 0", name="ck_assets_name"),
         CheckConstraint("`row_version` > 0", name="ck_assets_row_version"),
-        CheckConstraint("`state` IN ('unconfirmed', 'confirmed')", name="ck_assets_state"),
-        CheckConstraint(
-            "`state` <> 'confirmed' OR `media_id` IS NOT NULL", name="ck_assets_confirmed_media"
-        ),
-        CheckConstraint(
-            "JSON_TYPE(`tags`) = 'ARRAY' AND JSON_LENGTH(`tags`) <= 20", name="ck_assets_tags"
-        ),
-        CheckConstraint("`kind` = 'scene' OR `scene_time` = ''", name="ck_assets_scene_time"),
         CheckConstraint(
             "(`creation_key` IS NULL AND `creation_hash` IS NULL) OR "
             "(`creation_key` IS NOT NULL AND CHAR_LENGTH(TRIM(`creation_key`)) > 0 "

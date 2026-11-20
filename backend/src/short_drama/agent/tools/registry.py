@@ -1,15 +1,15 @@
 """Explicit authoritative directory. Tool definitions never import this aggregator."""
 
 from collections.abc import Iterable
-from copy import deepcopy
 from dataclasses import replace
-from functools import lru_cache
 
 from short_drama.agent.tools.ask_user.ask_user import SPEC as RUNTIME__ASK_USER
 from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH__APPLY_CANVAS_PATCH
+from short_drama.agent.tools.context.enable_tools import SPEC as RUNTIME__ENABLE_TOOLS
 from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
+from short_drama.agent.tools.context.update_plan import SPEC as RUNTIME__UPDATE_PLAN
 from short_drama.agent.tools.contracts import ToolSpec, require_tool_description
 from short_drama.agent.tools.delegation.task import SPEC as TASK
 from short_drama.agent.tools.media_generation.get_generation_policy import (
@@ -74,15 +74,10 @@ from short_drama.agent.tools.skill.search_skills import SPEC as RUNTIME__SEARCH_
 from short_drama.agent.tools.standard.apply_standard_patch import (
     SPEC as WORKBENCH__APPLY_STANDARD_PATCH,
 )
-from short_drama.agent.tools.standard.propose_script_patch import (
-    SPEC as RUNTIME__PROPOSE_SCRIPT_PATCH,
-)
 from short_drama.agent.tools.standard.read_assets import SPEC as WORKBENCH__READ_ASSETS
-from short_drama.agent.tools.standard.read_current_script import (
-    SPEC as WORKBENCH__READ_CURRENT_SCRIPT,
+from short_drama.agent.tools.standard.read_workspace import (
+    SPEC as WORKBENCH__READ_STANDARD_WORKSPACE,
 )
-from short_drama.agent.tools.standard.read_storyboard import SPEC as WORKBENCH__READ_STORYBOARD
-from short_drama.agent.tools.trace_visibility import tool_trace_visibility
 
 
 def build_catalog(specs: Iterable[ToolSpec]) -> dict[str, ToolSpec]:
@@ -99,19 +94,17 @@ TOOL_SPECS = (
     WORKBENCH__LIST_PROJECTS,
     WORKBENCH__READ_PROJECT,
     WORKBENCH__READ_ASSETS,
-    WORKBENCH__READ_STORYBOARD,
+    WORKBENCH__READ_STANDARD_WORKSPACE,
+    WORKBENCH__APPLY_STANDARD_PATCH,
     TASK,
     RUNTIME__ASK_USER,
     RUNTIME__WAIT_GENERATION,
-    WORKBENCH__READ_CURRENT_SCRIPT,
-    WORKBENCH__APPLY_STANDARD_PATCH,
     WORKBENCH__APPLY_CANVAS_PATCH,
     WORKBENCH__SUBMIT_GENERATION_BATCH,
     WORKBENCH__GET_GENERATION_STATUS,
     WORKBENCH__READ_IMAGE_GROUP,
     WORKBENCH__READ_IMAGE_CONTENT,
     WORKBENCH__SET_IMAGE_GROUP_PRIMARY,
-    RUNTIME__PROPOSE_SCRIPT_PATCH,
     RUNTIME__GET_GENERATION_POLICY,
     RUNTIME__DESCRIBE_CREATION_TARGET,
     RUNTIME__READ_SELECTED_SUBJECTS,
@@ -131,6 +124,8 @@ TOOL_SPECS = (
     RUNTIME__RESTORE_MEMORY,
     RUNTIME__READ_CONVERSATION_HISTORY,
     RUNTIME__RECORD_TASK_OBSERVATION,
+    RUNTIME__UPDATE_PLAN,
+    RUNTIME__ENABLE_TOOLS,
     EXECUTE,
     LS,
     READ_FILE,
@@ -142,19 +137,16 @@ TOOL_SPECS = (
     RUNTIME__EXPORT_ARTIFACTS,
     RUNTIME__MATERIALIZE_SKILL_RESOURCE,
 )
-TOOL_SPECS = tuple(
-    replace(
-        spec,
-        trace_kind=tool_trace_kind(spec.name),
-        trace_visibility=tool_trace_visibility(spec.name),
-    )
-    for spec in TOOL_SPECS
-)
+TOOL_SPECS = tuple(replace(spec, trace_kind=tool_trace_kind(spec.name)) for spec in TOOL_SPECS)
 _CATALOG = build_catalog(TOOL_SPECS)
 
 
 def get_spec(name: str) -> ToolSpec:
     return _CATALOG[name]
+
+
+def fixed_tool_names() -> frozenset[str]:
+    return frozenset(spec.name for spec in TOOL_SPECS if spec.fixed)
 
 
 def available_specs(
@@ -175,35 +167,6 @@ def available_specs(
         and (spec.source != "business" or bool(mode))
         and (not spec.modes or mode in spec.modes)
         and capabilities[spec.required_capability]
-    )
-
-
-@lru_cache(maxsize=64)
-def _schema_manifest(names: tuple[str, ...]) -> tuple[dict, ...]:
-    return tuple(
-        {
-            "name": name,
-            "description": get_spec(name).description,
-            "parameters": get_spec(name).args_schema
-            if isinstance(get_spec(name).args_schema, dict)
-            else get_spec(name).args_schema.model_json_schema(),
-        }
-        for name in names
-    )
-
-
-def tool_manifest(
-    task, *request_catalogs, media_enabled: bool = True, progressive: bool = False, **capabilities
-) -> list[dict]:
-    return deepcopy(
-        list(
-            _schema_manifest(
-                tuple(
-                    spec.name
-                    for spec in available_specs(task, media_enabled=media_enabled, **capabilities)
-                )
-            )
-        )
     )
 
 

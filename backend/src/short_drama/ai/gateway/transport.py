@@ -11,7 +11,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import urllib3
-from urllib3.exceptions import HTTPError, NewConnectionError, ProtocolError, TimeoutError
+from urllib3.exceptions import ConnectTimeoutError, HTTPError, ProtocolError, TimeoutError
 
 from short_drama.ai.types import GenerationError
 
@@ -230,7 +230,7 @@ class SafeTransport:
                     if collect:
                         data.extend(chunk)
                 return response.status, response_headers, bytes(data)
-            except NewConnectionError:
+            except ConnectTimeoutError:
                 last_error = GenerationError("connection_error", retryable=True)
             except TimeoutError:
                 last_error = GenerationError(

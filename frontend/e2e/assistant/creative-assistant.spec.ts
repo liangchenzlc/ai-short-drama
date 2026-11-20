@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { fixture, root } from '../support/studio-fixture';
 import { checkPrimaryButtonContrast } from '../support/button-contrast';
@@ -10,20 +11,225 @@ async function openSaveDetails(page: Page) {
 }
 
 const time = '2026-10-06T12:00:00Z';
+const assistantSurface = '/e2e/assistant/fixtures/assistant-presentation-fixture.html';
 
-test('context recovery states survive refresh and clear when a run finishes', async ({ page }) => {
+for (const layout of ['standard', 'canvas'] as const) for (const width of [1280, 1440]) {
+  test(`slow-send shows one immediate message and no process copy in ${layout} at ${width}px`, async ({ page }, info) => {
+    const state = await assistantFixture(page);
+    state.delayNextSend(2_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(layout === 'standard' ? `${assistantSurface}?layout=standard` : assistantSurface);
+    const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+    const input = panel.getByRole('textbox', { name: '给助手的消息' });
+    const log = panel.getByLabel('助手消息');
+    const text = '第 3 集第 12 镜：把动作描述改得更克制。';
+    await input.fill(text);
+    const button = panel.getByRole('button', { name: '发送', exact: true });
+    await expect(button).toBeEnabled();
+    const posted = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/messages'));
+    const elapsed = await button.evaluate(button => new Promise<number>(resolve => {
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('[data-assistant-local-message="pending"]')) return;
+        observer.disconnect();
+        resolve(performance.now() - start);
+      });
+      observer.observe(document.querySelector('.ai-assistant-log')!, { childList: true, subtree: true });
+      button.click(); button.click();
+    }));
+    expect(elapsed).toBeLessThanOrEqual(100);
+    await expect(log.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('pending.png') });
+    // The durable snapshot can arrive before the POST acknowledgement.
+    await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
+    await expect(log.locator('[data-message-id="1001"]')).toBeVisible();
+    await expect(log.getByText(text, { exact: true })).toHaveCount(1);
+    await posted;
+    await expect(log.locator('[data-assistant-local-message]')).toHaveCount(0);
+    await expect(log.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(log).not.toContainText(/正在(?:保存|核对|继续生成|整理上下文|处理 \d+ 项|收尾|恢复连接)|已等待 \d+ 秒/);
+    await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('settled.png') });
+    expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  });
+}
+
+test('queue cancel does not take the stop button off the running task', async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.beginReply('正在创作的 A');
+  state.queue('502', '排队中的 B');
+  state.queue('503', '排队中的 C');
+  // The last send target and the actual running stop target need not match.
+  state.tasks[1].interruptions.stop = false;
+  await page.addInitScript(() => localStorage.setItem(
+    'short-drama:user:9007199254740993:assistant-draft:v1:301',
+    JSON.stringify({ version: 1, text: '下一个方向', skills: [], taskId: '502' }),
+  ));
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const main = page.locator('.ai-assistant-sender .ai-assistant-send');
+  await expect(main).toHaveCount(1);
+  await expect(main).toHaveAccessibleName('停止当前回复');
+  await expect(main).toBeEnabled();
+  await page.getByRole('button', { name: '取消排队：排队中的 B', exact: true }).click();
+  await expect(page.getByRole('button', { name: '取消排队：排队中的 B', exact: true })).toHaveCount(0);
+  await expect(main).toHaveAccessibleName('停止当前回复');
+  await main.click();
+  await expect(main).toHaveAccessibleName('发送');
+  await expect(page.getByRole('button', { name: '取消排队：排队中的 C', exact: true })).toBeVisible();
+  expect(state.calls.filter(call => call.path.endsWith('/control')).map(call => [call.path, call.body])).toEqual([
+    ['/tasks/502/control', { kind: 'stop', queued_run_id: '902' }], ['/tasks/501/control', { kind: 'stop' }],
+  ]);
+});
+
+test('a lost send response recovers with one read and does not overwrite a newer draft', async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.abortNextSend();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/messages/receipt', async route => { await held; return route.fallback(); });
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const input = page.getByRole('textbox', { name: '给助手的消息' });
+  await input.fill('已受理但响应丢失');
+  const checking = page.waitForRequest('**/messages/receipt');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const query = await checking;
+  try {
+    await expect(page.locator('[data-assistant-local-message="pending"]')).toBeVisible();
+    await expect(page.locator('[data-assistant-notice]')).toHaveCount(0);
+    await input.fill('稍后发送的另外一条');
+  } finally { release(); }
+  await expect(page.locator('[data-assistant-local-message]')).toHaveCount(0);
+  await expect(input).toHaveValue('稍后发送的另外一条');
+  const sends = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
+  expect(sends).toHaveLength(1);
+  expect(query.method()).toBe('GET');
+  expect(query.headers()['idempotency-key']).toBe(sends[0].key);
+  expect(state.calls.filter(call => call.path.endsWith('/messages/receipt'))).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('a definitive model rejection leaves a failed bubble and a reusable draft', async ({ page }) => {
+  const state = await assistantFixture(page);
+  await page.route('**/messages', route => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({
+    status: 422, json: { error: { code: 'agent_model_unavailable', message: '文本模型已不可用，请选择其他模型后发送' } },
+  }));
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const input = page.getByRole('textbox', { name: '给助手的消息' });
+  await input.fill('保留这条草稿');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const failed = page.locator('[data-assistant-local-message="failed"]');
+  await expect(failed).toContainText('文本模型已不可用');
+  await expect(failed.getByRole('button', { name: '重试', exact: true })).toBeEnabled();
+  await input.fill('另一条新草稿');
+  await failed.getByRole('button', { name: '收回', exact: true }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(input).toHaveValue('保留这条草稿\n\n另一条新草稿');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
+  expect(state.calls.filter(call => call.path.endsWith('/messages/receipt'))).toHaveLength(0);
+});
+
+test('sending before attachments load shows one action and leaves the original draft untouched', async ({ page }) => {
+  const state = await assistantFixture(page);
+  let stalled = true;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/assistant/conversations/301/attachments?**', async route => {
+    if (stalled) await held;
+    return route.fallback();
+  });
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const input = page.getByRole('textbox', { name: '给助手的消息' });
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  const writes = () => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
+  try {
+    await input.fill('等引用可用再发送');
+    await send.click();
+    await expect(page.locator('[data-assistant-notice]')).toHaveCount(1);
+    await expect(input).toHaveValue('等引用可用再发送');
+    expect(writes()).toHaveLength(0);
+    stalled = false;
+    await page.getByRole('button', { name: '重新载入附件', exact: true }).click();
+    await expect(page.locator('[data-assistant-notice]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '添加附件', exact: true })).toBeEnabled();
+    await send.click();
+    await expect(page.getByLabel('助手消息')).toContainText('等引用可用再发送');
+    expect(writes()).toHaveLength(1);
+  } finally { release(); }
+});
+
+for (const sendFirst of [true, false]) test(`missing receipt and pending history reconcile independently (send first: ${sendFirst})`, async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.beginReply(); state.finishReply('上一轮的回复');
+  state.messages['301'].unshift({ id: '1001', task_id: '501', seq: 0, role: 'user', content: '上一轮的讨论', references: [], artifacts: [], created_at: time });
+  const historyBody = { kind: 'edit', row_version: '1', content: '保留的讨论修订' };
+  const sendBody = { content: '保留的发送', new_task: true, model_config_id: '71' };
+  const prefix = 'short-drama:user:9007199254740993:assistant-';
+  const sendKey = `${prefix}pending-send:v1:301`;
+  const historyKey = `${prefix}history:v1:301`;
+  await page.addInitScript(({ sendKey, historyKey, historyBody, sendBody }) => {
+    localStorage.setItem(sendKey, JSON.stringify({ version: 1, key: 'original-send', body: sendBody, draft: sendBody.content }));
+    localStorage.setItem(historyKey, JSON.stringify({ version: 1, key: 'original-history', body: historyBody, messageId: '1001', pending: true }));
+  }, { sendKey, historyKey, historyBody, sendBody });
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const dialog = page.getByRole('dialog', { name: '编辑讨论', exact: true });
+  const continueSend = page.getByRole('button', { name: '继续提交原消息', exact: true });
+  const verifyHistory = dialog.getByRole('button', { name: '使用原请求核对', exact: true });
+  const writes = () => state.calls.filter(call => call.method === 'POST' && /\/(messages|revisions)$/.test(call.path));
+  await expect(verifyHistory).toBeEnabled();
+  expect(writes()).toHaveLength(0);
+  if (sendFirst) {
+    await dialog.getByRole('button', { name: '关闭并保留', exact: true }).click();
+    await expect(page.locator('[data-assistant-notice]')).toHaveCount(1);
+    await continueSend.click();
+    await expect(continueSend).toHaveCount(0);
+    await page.getByRole('button', { name: '核对历史修订', exact: true }).click();
+    await verifyHistory.click();
+  } else {
+    await verifyHistory.click();
+    await expect(dialog).not.toBeVisible();
+    await continueSend.click();
+  }
+  await expect(dialog).not.toBeVisible();
+  await expect(continueSend).toHaveCount(0);
+  await expect.poll(() => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), [sendKey, historyKey])).toEqual([null, null]);
+  expect(writes().find(call => call.key === 'original-send')?.body).toEqual(sendBody);
+  expect(writes().find(call => call.key === 'original-history')?.body).toEqual(historyBody);
+  expect(writes()).toHaveLength(2);
+});
+
+test('the first message is visible before the conversation has been created', async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.conversations[0].status = 'deleted';
+  await page.route('**/assistant/global/conversations', async route => {
+    if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 2_000));
+    return route.fallback();
+  });
+  await page.goto(assistantSurface);
+  const input = page.getByRole('textbox', { name: '给助手的消息' });
+  await input.fill('新对话的第一条消息');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const pending = page.locator('[data-assistant-local-message="pending"]');
+  await expect(pending).toContainText('新对话的第一条消息', { timeout: 1_000 });
+  await expect(input).toHaveValue('');
+  await expect(pending).toHaveCount(0);
+  await expect(page.locator('[data-message-id="1001"]')).toHaveText('新对话的第一条消息');
+});
+
+test('ordinary recovery is silent before and after refresh', async ({ page }) => {
   const state = await assistantFixture(page);
   const run = state.beginReply('');
   Object.assign(run, { recovery_states: [
     { scope_id: 'root', model_call_id: 'continued', kind: 'output_continuation' },
     { scope_id: 'child', model_call_id: 'summary', kind: 'context_compaction' },
   ] });
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
-  await expect(panel.getByText('正在继续生成', { exact: true })).toBeVisible();
-  await expect(panel.getByText('正在整理上下文', { exact: true })).toBeVisible();
+  await expect(panel.getByText('正在继续生成', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('正在整理上下文', { exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(panel.getByText('正在继续生成', { exact: true })).toBeVisible();
+  await expect(panel.getByText('正在继续生成', { exact: true })).toHaveCount(0);
   state.finishReply('完整接续结果');
   state.emit('run.finished', { status: 'succeeded' });
   await expect(panel.getByText('正在继续生成', { exact: true })).toHaveCount(0);
@@ -32,7 +238,7 @@ test('context recovery states survive refresh and clear when a run finishes', as
 });
 
 async function expandAssistantProcesses(page: Page) {
-  const summaries = page.getByRole('region', { name: '执行步骤', exact: true }).locator('.assistant-process-summary');
+  const summaries = page.getByRole('region', { name: '执行详情', exact: true }).locator('.assistant-process-summary');
   await expect(summaries.first()).toBeVisible();
   for (const summary of await summaries.all()) {
     if (await summary.getAttribute('aria-expanded') === 'false') await summary.click();
@@ -46,17 +252,17 @@ test('Task5 corrupt recovery records can be reread and cleared while the copyabl
     localStorage.setItem('short-drama:user:9007199254740993:assistant-pending-control:v1:301', '{broken');
     localStorage.setItem('short-drama:user:9007199254740993:assistant-draft:v1:301', JSON.stringify({ version: 1, text: '可复制的草稿', skills: [] }));
   });
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   const input = page.getByRole('textbox', { name: '给助手的消息' });
   await expect(input).toHaveValue('可复制的草稿');
   for (const width of [1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({ path: info.outputPath(`recovery-${width}.png`) });
   }
-  await page.getByRole('button', { name: '重新读取本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理损坏的本机记录', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理损坏的本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重新读取本机记录', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '重新读取', exact: true }).click();
+  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新读取', exact: true })).toHaveCount(0);
   await expect(input).toHaveValue('可复制的草稿');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 });
@@ -70,15 +276,15 @@ test('Task5 accepted sends report local cleanup failure and recover without crea
       return remove.call(this, key);
     };
   });
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   await page.getByRole('textbox', { name: '给助手的消息' }).fill('确认一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('消息已受理，本机记录清理失败；清理完成后才能发送下一条。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理已受理的本机记录', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('请求已受理，请清理本机记录。', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
   await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-cleanup', '1'));
-  await page.getByRole('button', { name: '清理已受理的本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理已受理的本机记录', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toHaveCount(0);
   expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(1);
 });
 
@@ -101,49 +307,47 @@ test('Task5 accepted controls clean a failed local removal without repeating the
     };
   });
   await page.goto(`${root}/source?assistant=open`);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
   await expect(panel.getByText('操作已受理，本机记录清理失败；清理完成后才能继续。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理已受理的本机记录', exact: true }).click();
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
   await expect(panel.getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-control-cleanup', '1'));
-  await page.getByRole('button', { name: '清理已受理的本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理已受理的本机记录', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toHaveCount(0);
   expect(state.calls.filter(call => call.path.endsWith('/control'))).toHaveLength(1);
 });
 
 test('Task5 interrupted text and safe failed-run message survive refresh with safe external links', async ({ page }) => {
   const state = await assistantFixture(page);
   const run = state.beginReply(''); Object.assign(run, { status: 'failed', error: { code: 'agent_checkpoint_corrupt', message: '运行记录无法恢复，请开启新任务。' } });
-  state.messages['301'].push({ id: '5001', run_id: '901', seq: 1, event_seq: 2, role: 'assistant', kind: 'narration', interrupted: true, content: '完整保留的中断正文 [来源](https://example.test/story) [定位](#story)', references: [{ type: 'interrupted_response', turn_id: 'a' }], artifacts: [], created_at: time });
+  state.messages['301'].push({ id: '5001', run_id: '901', seq: 1, event_seq: 2, role: 'assistant', kind: 'narration', interrupted: true, interruption_reason: 'failed', content: '完整保留的中断正文 [来源](https://example.test/story) [定位](#story)', references: [{ type: 'interrupted_response', turn_id: 'a' }], artifacts: [], created_at: time });
   state.messages['301'].push({ id: '5002', run_id: '901', seq: 2, event_seq: 3, role: 'assistant', kind: 'notice', content: '运行记录无法恢复，请开启新任务。', references: [], artifacts: [], created_at: time });
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   const log = page.getByLabel('助手消息', { exact: true });
-  await expect(log.getByText('已中断', { exact: true })).toBeVisible();
+  await expect(log.getByText('回复因执行失败未写完', { exact: true })).toBeVisible();
   await expect(log).toContainText('完整保留的中断正文');
   await expect(log).toContainText('运行记录无法恢复，请开启新任务。');
   await expect(log.getByLabel('消息引用资料')).toHaveCount(0);
   await expect(log.getByRole('link', { name: '来源', exact: true })).toHaveAttribute('target', '_blank');
   await expect(log.getByRole('link', { name: '来源', exact: true })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(log.getByRole('link', { name: '定位', exact: true })).not.toHaveAttribute('target', '_blank');
-  await page.reload(); await expect(log.getByText('已中断', { exact: true })).toBeVisible();
+  await page.reload(); await expect(log.getByText('回复因执行失败未写完', { exact: true })).toBeVisible();
   const delayed = state.delaySnapshot();
-  state.emit('message.created', { id: '5003', role: 'assistant', seq: 3, kind: 'narration', interrupted: true, content: '增量中断正文', references: [{ type: 'interrupted_response', turn_id: 'b' }], text_parts: [{ turn_id: 'b', event_seq: 4, content: '增量中断正文' }] });
-  try { await expect(log.getByText('增量中断正文', { exact: true })).toBeVisible(); await expect(log.getByText('已中断', { exact: true })).toHaveCount(2); }
+  state.emit('message.created', { id: '5003', role: 'assistant', seq: 3, kind: 'narration', interrupted: true, interruption_reason: 'server_interrupted', content: '增量中断正文', references: [{ type: 'interrupted_response', turn_id: 'b' }], text_parts: [{ turn_id: 'b', event_seq: 4, content: '增量中断正文' }] });
+  try { await expect(log.getByText('增量中断正文', { exact: true })).toBeVisible(); await expect(log.getByText('服务中断，回复未写完', { exact: true })).toHaveCount(1); }
   finally { delayed.release(); }
 });
 
-test('Task5 mixed waits and stopping facts use the server summary without hiding queue position zero', async ({ page }) => {
+test('wait counters and stopping chatter stay silent while queue cancel remains available', async ({ page }) => {
   const state = await assistantFixture(page);
   const run = state.beginReply('正在处理');
   Object.assign(run, { status: 'waiting_input', wait_summary: { pending_questions: 2, media_batches: 1, generation_tasks: 3, since: time, elapsed_seconds: 83, message: '等待 2 组回答及 1 批媒体（3 项生成任务）' }, stopping: true });
   await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', snapshot_cursor: 1, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run, { ...run, id: '902', task_id: '502', status: 'queued', queue_position: 0, wait_summary: null, stopping: false, waiting_reason: '等待前序任务“保存分镜”完成' }], operations: [], inputs: [], trace_blocks: [], pending_questions: [], has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: false } }));
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   const log = page.getByLabel('助手消息', { exact: true });
-  await expect(log).toContainText('等待 2 组回答及 1 批媒体（3 项生成任务）');
-  await expect(log).toContainText('已等待 83 秒');
-  await expect(log).toContainText('正在收尾');
-  await expect(log).toContainText('排队位置 0 · 等待前序任务“保存分镜”完成');
+  await expect(log.getByRole('button', { name: /^取消排队/ })).toHaveCount(1);
+  for (const text of ['等待 2 组回答', '已等待 83 秒', '正在收尾', '排队位置']) await expect(log).not.toContainText(text);
 });
 
 test('Task5 rereading a storage failure protects a valid unknown original request', async ({ page }) => {
@@ -157,13 +361,13 @@ test('Task5 rereading a storage failure protects a valid unknown original reques
       return get.call(this, item);
     };
   });
-  await page.goto(`${root}/source?assistant=open`);
-  await expect(page.getByRole('button', { name: '清理损坏的本机记录', exact: true })).toBeVisible();
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-read', '1'));
-  await page.getByRole('button', { name: '清理损坏的本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重发原消息', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.getByRole('button', { name: '继续提交原消息', exact: true })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('short-drama:user:9007199254740993:assistant-pending-send:v1:301')!).key)).toBe('original-unknown');
-  await page.getByRole('button', { name: '重发原消息', exact: true }).click();
+  await page.getByRole('button', { name: '继续提交原消息', exact: true }).click();
   await expect.poll(() => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).length).toBe(1);
   expect(state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!.key).toBe('original-unknown');
 });
@@ -238,7 +442,7 @@ for (const firstRole of ['user', 'assistant']) test(`Task5 prepend preserves exp
     channels: { stdout: { preview: '历史输出应保留', offset: 0, total_bytes: 21, truncated: false } } }));
   await page.goto(`${root}/source?assistant=open`);
   const log = page.getByLabel('助手消息', { exact: true });
-  const process = log.getByRole('region', { name: '执行步骤', exact: true });
+  const process = log.getByRole('region', { name: '执行详情', exact: true });
   const summary = process.locator('.assistant-process-summary');
   await expect(summary).toHaveAttribute('aria-expanded', 'false'); await summary.click();
   const details = process.locator('.assistant-sandbox-activity');
@@ -339,7 +543,7 @@ test('docked questions retain single multi other and question switching across r
   expect(answers[1].body).toEqual({ question_version: '9007199254740993', outcome: 'skipped', values: {}, additional_text: '' });
   state.pendingQuestions.push(question('213', choiceFields().slice(0, 1))); await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
   const third = dock.getByRole('region', { name: '子任务问题213', exact: true }); await expect(third).toBeVisible();
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(third.getByRole('button', { name: '提交回答', exact: true })).toBeDisabled(); expect(answers).toHaveLength(2);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -523,22 +727,22 @@ test('Task11 fix1 resync discovers a new run in an already loaded older task', a
 });
 
 test('移除媒体数量后，活动补充和停止续聊仍保持原请求身份', async ({ page }) => {
-  const state = await assistantFixture(page); state.holdNextReply(); await page.goto(`${root}/source?assistant=open`);
+  const state = await assistantFixture(page); state.holdNextReply(); await page.goto(`${assistantSurface}?layout=standard`);
   await expect(page.getByRole('button', { name: '媒体数量', exact: true })).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true }); await input.fill('按角色动机创作'); await page.reload();
   state.abortNextSend(); await page.getByRole('button', { name: '发送', exact: true }).click();
-  const retry = page.getByRole('button', { name: '重发原消息', exact: true }); await expect(retry).toBeEnabled(); await page.reload(); await retry.click(); await expect(input).toHaveValue('');
+  await expect(input).toHaveValue('');
   const sends = () => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
-  expect(sends()).toHaveLength(2); expect(sends()[0].body).not.toHaveProperty('media_limits');
-  expect(sends()[1].body).toEqual(sends()[0].body); expect(sends()[1].key).toBe(sends()[0].key); expect(state.tasks).toHaveLength(1);
-  await input.fill('补充当前任务的角色动机'); await page.getByRole('button', { name: '发送补充要求', exact: true }).click();
-  await expect.poll(() => sends().length).toBe(3); expect(sends()[2].body.task_id).toBe('501'); expect(sends()[2].body).not.toHaveProperty('media_limits'); await expect(input).toHaveValue('');
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click(); await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible(); await page.reload();
+  expect(sends()).toHaveLength(1); expect(sends()[0].body).not.toHaveProperty('media_limits');
+  expect(state.calls.find(call => call.path.endsWith('/messages/receipt'))?.key).toBe(sends()[0].key); expect(state.tasks).toHaveLength(1);
+  await input.fill('补充当前任务的角色动机'); await input.press('Enter');
+  await expect.poll(() => sends().length).toBe(2); expect(sends()[1].body.task_id).toBe('501'); expect(sends()[1].body).not.toHaveProperty('media_limits'); await expect(input).toHaveValue('');
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click(); await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible(); await page.reload();
   await input.fill('停止后继续这个任务'); await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect.poll(() => sends().length).toBe(4); expect(sends()[3].body.task_id).toBe('501'); expect(sends()[3].body).not.toHaveProperty('media_limits'); await expect(input).toHaveValue('');
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click(); await page.getByRole('button', { name: '新对话', exact: true }).click();
+  await expect.poll(() => sends().length).toBe(3); expect(sends()[2].body.task_id).toBe('501'); expect(sends()[2].body).not.toHaveProperty('media_limits'); await expect(input).toHaveValue('');
+  await page.getByRole('button', { name: '取消排队', exact: false }).click(); await page.getByRole('button', { name: '新对话', exact: true }).click();
   await input.fill('新任务使用三张图片'); await page.getByRole('button', { name: '发送', exact: true }).click(); await expect(input).toHaveValue('');
-  expect(sends()[4].body).toMatchObject({ new_task: true }); expect(sends()[4].body).not.toHaveProperty('media_limits'); expect(sends()[4].body).not.toHaveProperty('task_id');
+  expect(sends()[3].body).toMatchObject({ new_task: true }); expect(sends()[3].body).not.toHaveProperty('media_limits'); expect(sends()[3].body).not.toHaveProperty('task_id');
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -607,7 +811,7 @@ test('Task11 canonical saved receipts notify the open project once across snapsh
   await page.goto(`${root}/source?assistant=open`);
   await expect.poll(() => page.evaluate(() => (window as any).__businessChanges)).toEqual([{ projectId: '10', kinds: ['asset'] }]);
   await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-  await expect(page.getByText('助手已停止，已提交的生成任务仍会继续并保存结果；可以补充要求继续。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__businessChanges)).toEqual([{ projectId: '10', kinds: ['asset'] }]);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -645,6 +849,10 @@ async function assistantFixture(page: Page) {
   const deletionMemories: any[] = [];
   const calls: { path: string; method: string; body: any; key: string }[] = [];
   const receipts = new Map<string, any>();
+  const sendReceipt = (id: string, key: string) => {
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    return hash(`assistant-send:${id}:${hash(key)}`);
+  };
   const discussionRevisions: any[] = [];
   let abortRevision = false; let conflictRevision = false; let historyDenied = false;
   let abortSend = false; let abortControl = false; let abortDeletion = false; let holdReply = false; let activeRun: any = null; let latestRun: any = null;
@@ -654,8 +862,9 @@ async function assistantFixture(page: Page) {
   let nextStreamFrames: string | null = null;
   let nextStreamStatus = 200;
   let snapshotGate: { started: () => void; wait: Promise<void> } | null = null;
+  let sendDelay = 0;
   const run = (id: string, status: string, task_id = '501', queue_position = 0) => ({ id, task_id, conversation_id: '301', status, phase: status === 'succeeded' ? 'finished' : 'model', row_version: '1', mode: 'discuss', model_config_id: '71', model_name: '对话模型', error: null, usage: {}, budget: {}, recovery_states: [], awaiting_artifact_ids: [], created_at: time, updated_at: time, finished_at: status === 'succeeded' ? time : null, queue_position, waiting_reason: null });
-  const task = (id = '501', goal = '讨论故事', status = 'running', conversation_id = '301') => ({ id, conversation_id, goal, status, phase: status === 'succeeded' ? 'terminal' : 'deciding', row_version: '1', plan_revision: '1', input_revision: '1', applied_input_revision: '1', control_seq: '0', applied_control_seq: '0', control_state: 'none', execution_target: { mode: 'standard', project_id: '10' }, source_context: null, selected_subjects: [], skills: [], media_usage: {}, active_operation: null, error: null, created_at: time, updated_at: time });
+  const task = (id = '501', goal = '讨论故事', status = 'running', conversation_id = '301') => ({ id, conversation_id, goal, status, phase: status === 'succeeded' ? 'terminal' : 'deciding', row_version: '1', plan_revision: '1', input_revision: '1', applied_input_revision: '1', control_seq: '0', applied_control_seq: '0', control_state: 'none', interruptions: { stop: true, redirect: false, resume: false }, plan: { revision: '1', steps: [] }, execution_target: { mode: 'standard', project_id: '10', workspace_id: '10' }, source_context: null, selected_subjects: [], skills: [], media_usage: {}, active_operation: null, error: null, created_at: time, updated_at: time });
   const skills = [{ id: 'builtin:continuity', name: '人物连续性', builtin: true, content_version: '1', row_version: null, enabled: true, filename: null, checksum_sha256: 'a'.repeat(64), package_checksum: 'b'.repeat(64), slug: 'continuity', description: '核对人物动机与连续性。', tags: [], modes: ['standard', 'infinite_canvas'], exclusions: '', required_tools: [], source: '', settings_version: '0', compatible: true, issues: [], resource_count: 0, updated_at: time }];
   const emit = (event_type: string, payload: any, run_id = '901') => events.push({ seq: events.length + 1, event_type, run_id, payload, created_at: time });
   await page.route('**/api/v1/agent/**', route => {
@@ -753,9 +962,19 @@ async function assistantFixture(page: Page) {
       if (receipts.has(key)) return reply(receipts.get(key));
       const item = tasks.find(item => item.id === id)!;
       if (body.kind !== 'stop') return reply({ error: { code: 'assistant_control_unavailable' } }, 409);
+      if (body.queued_run_id) {
+        const index = queuedRuns.findIndex(run => run.id === body.queued_run_id && run.task_id === id && run.status === 'queued');
+        if (index < 0) return reply({ error: { code: 'assistant_queue_changed', message: '此请求已不在队列中' } }, 409);
+        const cancelled = queuedRuns.splice(index, 1)[0];
+        Object.assign(cancelled, { status: 'cancelled', error: { code: 'agent_queue_cancelled' } });
+        item.status = 'stopped'; pastRuns.push(cancelled);
+        const result = { task: item, run: cancelled, control_id: '1102', cursor: events.length };
+        receipts.set(key, result);
+        return reply(result);
+      }
       item.control_seq = String(BigInt(item.control_seq) + 1n); item.row_version = String(BigInt(item.row_version) + 1n);
       const started = operations.find(op => op.task_id === id && ['running', 'waiting_media', 'reconciling'].includes(op.outcome));
-      item.control_state = started ? 'stop_pending' : 'none'; item.status = started ? item.status : 'stopped'; item.can_change_model = !started; if (!started) { latestRun = run(activeRun?.id ?? '901', 'cancelled', id); activeRun = null; }
+      item.control_state = started ? 'stop_pending' : 'none'; item.status = started ? item.status : 'stopped'; item.can_change_model = !started; if (!started) { latestRun = { ...run(activeRun?.id ?? '901', 'cancelled', id), error: { code: 'agent_stopped' } }; activeRun = null; }
       const result = { task: item, run: latestRun ?? activeRun, control_id: '1101', cursor: events.length }; receipts.set(key, result);
       if (abortControl) { abortControl = false; return route.abort('failed'); }
       return reply(result);
@@ -763,6 +982,9 @@ async function assistantFixture(page: Page) {
     if (path.endsWith('/attachments') && method === 'GET') return reply({ items: attachments.filter(item => item.pending), total: attachments.filter(item => item.pending).length, offset: 0, limit: 50 });
     if (path.endsWith('/attachments/references')) {
       const item = { id: '7001', name: '林晚', kind: 'text', mime_type: 'text/plain', byte_size: 20, media_id: null, url: null, text_preview: '角色参考', checksum_sha256: 'b'.repeat(64), pending: true, metadata: { source_id: body.source_id } }; attachments.push(item); return reply(item, 201);
+    }
+    if (path.endsWith('/messages/receipt')) {
+      return reply((messages[id] ?? []).find(message => message.send_receipt === sendReceipt(id, key)) ?? null);
     }
     if (path.endsWith('/messages') && method === 'GET') {
       const all = messages[id] ?? []; const offset = Number(url.searchParams.get('offset') ?? 0);
@@ -785,7 +1007,7 @@ async function assistantFixture(page: Page) {
         ...current.selected_subjects.filter((item: any) => body.subject_selection.retain_keys.includes(item.subject_key)),
         ...body.subject_selection.subjects.map((item: any) => subject({ ...subjectOptions.find(candidate => candidate.id === item.id), ...item })),
       ];
-      const message = { id: String(1001 + messages[id].length), task_id: current.id, seq: messages[id].length + 1, role: 'user', content: body.content, references: [], artifacts: [], created_at: time };
+      const message = { id: String(1001 + messages[id].length), send_receipt: sendReceipt(id, key), task_id: current.id, seq: messages[id].length + 1, role: 'user', content: body.content, references: [], artifacts: [], created_at: time };
       messages[id].push(message); inputs.push({ task_id: current.id, message_id: message.id, input_revision: current.input_revision, applied_plan_revision: activeRun ? null : '1' });
       if (!activeRun && ['stopped', 'paused_error', 'paused_budget'].includes(current.status)) {
         current.status = 'queued'; current.phase = 'at_boundary'; current.can_change_model = false;
@@ -800,11 +1022,12 @@ async function assistantFixture(page: Page) {
         if (abortSend) { abortSend = false; return route.abort('failed'); }
         return reply(result, 201);
       }
-      const replyMessage = { ...message, id: String(1002 + messages[id].length), seq: message.seq + 1, role: 'assistant', content: '## 创作建议\n\n保留人物的 **克制**。\n\n<script>window.__unsafe = true</script>\n\n[不安全链接](javascript:alert(1))', references: [], artifacts: [] };
+      const replyMessage = { ...message, send_receipt: null, id: String(1002 + messages[id].length), seq: message.seq + 1, role: 'assistant', content: '## 创作建议\n\n保留人物的 **克制**。\n\n<script>window.__unsafe = true</script>\n\n[不安全链接](javascript:alert(1))', references: [], artifacts: [] };
       messages[id].push(replyMessage); attachments.forEach(item => { item.pending = false; }); current.status = 'succeeded';
       latestRun = run('901', 'succeeded', current.id);
       const result = { message, run: latestRun, task: { ...current, active_operation: current.active_operation ? operationView(current.active_operation) : null }, cursor: events.length }; receipts.set(key, result);
       if (abortSend) { abortSend = false; return route.abort('failed'); }
+      if (sendDelay) { const delay = sendDelay; sendDelay = 0; await new Promise(resolve => setTimeout(resolve, delay)); }
       return reply(result, 201);
     }
     base.unexpected.push(`${method} assistant${path}`); return reply({ error: { code: 'UNEXPECTED' } }, 501);
@@ -820,6 +1043,11 @@ async function assistantFixture(page: Page) {
     },
     abortNextSend: () => { abortSend = true; }, abortNextControl: () => { abortControl = true; }, abortNextDeletion: () => { abortDeletion = true; },
     holdNextReply: () => { holdReply = true; },
+    delayNextSend: (ms: number) => { sendDelay = ms; },
+    queue: (id: string, goal: string) => {
+      tasks.push(task(id, goal, 'queued'));
+      queuedRuns.push(run(String(Number(id) + 400), 'queued', id));
+    },
     beginReply: (text?: string) => {
       if (!tasks.length) tasks.push(task()); activeRun = run('901', 'running'); latestRun = activeRun;
       if (text !== undefined) emit('assistant.delta', { turn_id: 'reply-901', offset: 0, delta: text });
@@ -833,7 +1061,7 @@ async function assistantFixture(page: Page) {
     finishOperation: () => {
       Object.assign(operations[0], { outcome: 'succeeded', phase: 'terminal', state_version: '2', finished_at: time });
       Object.assign(tasks[0], { status: 'stopped', phase: 'terminal', control_state: 'none', active_operation: null, row_version: '3' });
-      emit('step.finished', { ...operationView(operations[0]), operation_id: operations[0].id, trace_version: '2' }); activeRun = null; latestRun = run('901', 'cancelled');
+      emit('step.finished', { ...operationView(operations[0]), operation_id: operations[0].id, trace_version: '2' }); activeRun = null; latestRun = { ...run('901', 'cancelled'), error: { code: 'agent_stopped' } };
     },
     finishReply: (text: string) => {
       messages['301'].push({ id: 'reply-901', task_id: '501', seq: messages['301'].length + 1, role: 'assistant', content: text, references: [], artifacts: [], created_at: time });
@@ -891,7 +1119,7 @@ test.describe('assistant UX', () => {
     const lockedModel = panel.getByRole('button', { name: '助手模型：对话模型，当前任务已锁定', exact: true });
     await expect(lockedModel).toBeVisible(); await expect(panel.getByRole('combobox', { name: '助手模型' })).toHaveCount(0);
     await lockedModel.focus(); await expect(page.getByRole('tooltip')).toContainText('暂停或停止并结算后可切换');
-    await panel.getByRole('button', { name: '停止', exact: true }).click(); await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: '停止当前回复', exact: true }).click(); await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeVisible();
     await page.reload(); await expect(panel.getByRole('combobox', { name: '助手模型' })).toBeVisible();
     await panel.locator('.ai-assistant-model').click(); await page.getByText('新任务模型 B', { exact: true }).last().click();
     const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
@@ -926,7 +1154,7 @@ test.describe('assistant UX', () => {
     const state = await assistantFixture(page); state.beginReply(); state.failReply(acceptedUnknown);
     if (afterIndependent) state.finishIndependentTask();
     await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [{ id: '71', name: '对话模型', model_key: 'a' }, { id: '72', name: '替换模型', model_key: 'b' }], preferred_id: '71' } }));
-    await page.goto(`${root}/source?assistant=open`);
+    await page.goto(`${assistantSurface}?layout=standard`);
     const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
     await expect(panel.getByText('模型响应超时，请核对后继续。', { exact: true })).toHaveCount(1);
     await expect(panel.locator('.ai-assistant-failed')).toHaveCount(0);
@@ -936,7 +1164,12 @@ test.describe('assistant UX', () => {
     const send = panel.getByRole('button', { name: '发送', exact: true });
     if (acceptedUnknown) {
       await expect(send).toBeDisabled();
-      await panel.getByRole('checkbox', { name: /原请求结果不明/ }).check();
+      expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(0);
+      const confirm = panel.getByRole('checkbox', { name: '已核对，允许再次计费' });
+      await confirm.check();
+      await confirm.uncheck();
+      await expect(send).toBeDisabled();
+      await confirm.check();
     }
     await send.click(); await expect(input).toHaveValue('');
     const sent = state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!;
@@ -982,7 +1215,7 @@ test.describe('assistant UX', () => {
     Object.assign(state.operations[0], { trace_visibility: 'visible', label: '生成分镜图片', item_seq: 2, outcome: 'failed', state_version: '3', error: { code: 'timeout', message: '镜头 1 服务超时，请重试。' } });
     state.operations.push({ ...state.operations[0], id: '802', item_seq: 3, error: { code: 'invalid_content', message: '镜头 2 内容校验未通过，请调整描述。' } });
     await page.goto(`${root}/source?assistant=open`); await expandAssistantProcesses(page);
-    const group = page.getByRole('region', { name: '执行步骤', exact: true });
+    const group = page.getByRole('region', { name: '执行详情', exact: true });
     await expect(group.getByRole('listitem')).toHaveCount(2);
     await expect(group.locator('.assistant-trace-status')).toHaveText(['失败', '失败']);
     await expect(group.locator('.assistant-process-details').getByRole('button')).toHaveCount(0);
@@ -1189,7 +1422,7 @@ for (const width of [1440, 1280]) test(`lightweight methods keep frozen versions
   await dialog.getByRole('checkbox', { name: '我的对白方法', exact: true }).check();
   await page.keyboard.press('Escape');
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
-  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   // 保留已绑定的方法标记；Escape 结束斜杠候选选择后才提交正文。
   await input.fill('保留原方法，加入对白方法 /人物连续性 /我的对白方法');
@@ -1197,7 +1430,7 @@ for (const width of [1440, 1280]) test(`lightweight methods keep frozen versions
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(input).toHaveValue('');
   expect(state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!.body.skills).toEqual([{ id: state.skills[0].id, content_version: '1' }, { id: '801', content_version: '1' }]);
-  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '选择 Skill', exact: true }).click();
   await dialog.getByRole('checkbox', { name: '人物连续性', exact: true }).uncheck();
@@ -1655,32 +1888,22 @@ test('protected discussions offer a new correcting message without rewriting his
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-test('uncertain accepted message reuses its frozen payload after refresh and context removal', async ({ page }) => {
+test('a saved receipt clears the original send after refreshing a failed lookup', async ({ page }) => {
   const state = await assistantFixture(page); state.abortNextSend();
-  await page.goto(`${root}/source?assistant=open`);
+  await page.route('**/messages/receipt', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto(`${assistantSurface}?layout=standard`);
   const input = page.getByRole('textbox', { name: '给助手的消息' }); await expect(input).toBeVisible();
   await input.fill('普通问答');
-  const script = page.getByRole('region', { name: '剧本', exact: true });
-  const scriptBox = await script.boundingBox();
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
-  await expect(panel.getByRole('alert').filter({ hasText: '消息可能已提交' })).toBeVisible();
-  await expect(input).toHaveValue('普通问答');
+  await expect(panel.getByRole('button', { name: '核对发送结果', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
-  expect(await script.boundingBox()).toEqual(scriptBox);
-  let reloading = true;
-  page.removeAllListeners('dialog');
-  page.on('dialog', dialog => {
-    if (reloading && dialog.type() === 'beforeunload') { void dialog.accept(); return; }
-    state.unexpected.push(`native dialog: ${dialog.message()}`); void dialog.dismiss();
-  });
-  try { await page.reload(); }
-  finally { reloading = false; }
-  await expect(input).toHaveValue('普通问答');
-  await panel.getByRole('button', { name: '重发原消息', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('[data-message-id="1001"]')).toHaveText('普通问答');
   await expect(input).toHaveValue('');
   const sends = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
-  expect(sends).toHaveLength(2); expect(sends[0].body).not.toHaveProperty('context'); expect(sends[1].body).toEqual(sends[0].body); expect(sends[1].key).toEqual(sends[0].key);
+  expect(sends).toHaveLength(1); expect(sends[0].body).not.toHaveProperty('context');
+  expect(state.calls.find(call => call.path.endsWith('/messages/receipt'))?.key).toBe(sends[0].key);
   expect(state.messages['301'].filter(item => item.role === 'user')).toHaveLength(1);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -1866,12 +2089,12 @@ for (const width of [1440, 1280]) test(`explicit resync replays active text and 
   await page.goto(`${root}/source?assistant=open`); await expandAssistantProcesses(page);
   const streaming = page.locator('.ai-assistant-streaming .ai-assistant-reply');
   await expect(streaming).toHaveText('保留片段');
-  await expect(page.getByRole('region', { name: '执行步骤', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: '执行详情', exact: true })).toHaveCount(1);
   state.emit('assistant.delta', { turn_id: 'reply-901', offset: 4, delta: '，补齐后续。' });
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n');
   await expect.poll(() => state.cursors.filter(value => value === 0).length).toBeGreaterThanOrEqual(2);
   await expect(streaming).toHaveText('保留片段，补齐后续。');
-  await expect(page.getByRole('region', { name: '执行步骤', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('region', { name: '执行详情', exact: true })).toHaveCount(1);
   expect(state.calls.filter(call => call.method !== 'GET')).toEqual([]);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -1912,7 +2135,7 @@ test('a delayed snapshot cannot rewind a settled trace or a stopped task', async
   state.messages['301'].push({ id: 'question-901', task_id: '501', seq: 1, role: 'user', content: '讨论人物目标', references: [], artifacts: [], created_at: time });
   state.beginReply('保留讨论'); state.startOperation();
   await page.goto(`${root}/source?assistant=open`); await expandAssistantProcesses(page);
-  const trace = page.getByRole('region', { name: '执行步骤', exact: true });
+  const trace = page.getByRole('region', { name: '执行详情', exact: true });
   await expect(trace).toBeVisible();
   const delayed = state.delaySnapshot();
   await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
@@ -1920,9 +2143,9 @@ test('a delayed snapshot cannot rewind a settled trace or a stopped task', async
   try {
     state.finishOperation();
     await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-    await expect(page.getByText('助手已停止，已提交的生成任务仍会继续并保存结果；可以补充要求继续。', { exact: true })).toBeVisible();
+    await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
   } finally { delayed.release(); }
-  await expect(page.getByText('助手已停止，已提交的生成任务仍会继续并保存结果；可以补充要求继续。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
   await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'false');
   await expandAssistantProcesses(page);
   await expect(trace.locator('.assistant-trace-status')).toHaveText('已完成');
@@ -1985,13 +2208,13 @@ for (const width of [1440, 1280]) test(`reply waiting dots animate and the Sende
   await page.setViewportSize({ width, height: 900 });
   const state = await assistantFixture(page); state.beginReply();
   state.messages['301'].push({ id: 'waiting-question', task_id: '501', seq: 1, role: 'user', content: '帮我完善人物动机', references: [], artifacts: [], created_at: time });
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${assistantSurface}?layout=standard`);
   const sender = page.locator('.ai-assistant-sender');
-  await expect(page.locator('.ai-assistant-loading').first()).toContainText('正在处理');
+  await expect(page.locator('.ai-assistant-loading')).toHaveCount(1);
   await expect(page.locator('.ai-assistant-streaming')).toHaveCount(0);
   const dots = page.locator('.ai-assistant-loading-dots');
   await expect.poll(() => dots.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(3);
-  await expect(sender.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
+  await expect(sender.getByRole('button', { name: '停止当前回复', exact: true })).toBeEnabled();
   await expect(page.locator('.ai-assistant-user').getByRole('button')).toHaveCount(0);
   await expect(page.locator('.ai-assistant-composer')).not.toContainText('正在回复');
   await expect(page.locator('.ai-assistant-composer')).not.toContainText('补充当前任务');
@@ -2003,7 +2226,7 @@ for (const width of [1440, 1280]) test(`reply waiting dots animate and the Sende
   await expect(page.locator('.ai-assistant-loading')).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
   await input.fill('下一条可以补充，也可以改方向');
-  await sender.getByRole('button', { name: '停止', exact: true }).click();
+  await sender.getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(input).toHaveValue('下一条可以补充，也可以改方向');
   await expect(sender.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
   expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(0);
@@ -2012,19 +2235,17 @@ for (const width of [1440, 1280]) test(`reply waiting dots animate and the Sende
 
 test('a message after stopping reconciles a lost response before replying once', async ({ page }) => {
   const state = await assistantFixture(page); state.beginReply('原来的方向');
-  await page.goto(`${root}/source?assistant=open`);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   state.abortNextSend();
   await page.getByRole('textbox', { name: '给助手的消息', exact: true }).fill('改成悬疑方向，保留已保存的角色');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  const reconcile = page.getByRole('button', { name: '重发原消息', exact: true });
-  await expect(reconcile).toBeEnabled();
-  await page.reload(); await reconcile.click();
-  await expect(reconcile).toHaveCount(0);
+  await expect(page.locator('[data-message-id="1001"]')).toBeVisible();
   await expect.poll(() => state.tasks[0].status).toBe('queued');
   const sends = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
-  expect(sends).toHaveLength(2); expect(sends[1].body).toEqual(sends[0].body); expect(sends[1].key).toBe(sends[0].key);
+  expect(sends).toHaveLength(1); expect(sends[0].body.task_id).toBe('501');
+  expect(state.calls.find(call => call.path.endsWith('/messages/receipt'))?.key).toBe(sends[0].key);
   expect(state.messages['301']).toHaveLength(1); expect(state.tasks).toHaveLength(1);
   expect(state.calls.filter(call => call.path.endsWith('/control')).map(call => call.body.kind)).toEqual(['stop']);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
@@ -2032,8 +2253,8 @@ test('a message after stopping reconciles a lost response before replying once',
 
 test('a message waits while a newer stop from another tab is settling', async ({ page }) => {
   const state = await assistantFixture(page); state.beginReply('原来的方向');
-  await page.goto(`${root}/source?assistant=open`);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
   await page.route('**/api/v1/assistant/global/conversations/301/messages', route => {
     if (route.request().method() === 'POST') Object.assign(state.tasks[0], { control_seq: '2', control_state: 'stop_pending', status: 'running' });
@@ -2059,7 +2280,7 @@ test('sending after stopping keeps task context and starts fresh after completio
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
   await input.fill('补充：人物知道真相，但暂时不说。');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toHaveCount(0);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(input).toHaveValue('');
   await expect.poll(() => state.tasks[0].status).toBe('queued');
@@ -2087,13 +2308,13 @@ test('stopping a claimed operation retains its receipt and the next direction re
   await page.goto(root + '/source?assistant=open'); await expandAssistantProcesses(page);
   const trace = page.getByLabel('助手消息', { exact: true });
   await expect(trace).toContainText('核对写入目标'); await expect(trace).toContainText('执行中');
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('正在收尾，已提交的生成任务将继续保存结果', { exact: true })).toBeVisible();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
+  await expect(page.getByRole('button', { name: '停止当前回复' })).toBeDisabled();
   await expect(trace).toContainText('执行中'); expect(state.operations[0].outcome).toBe('running');
   state.finishOperation(); await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
   await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'false');
   await expandAssistantProcesses(page);
-  await expect(trace.getByRole('region', { name: '执行步骤', exact: true })).toContainText('已完成');
+  await expect(trace.getByRole('region', { name: '执行详情', exact: true })).toContainText('已完成');
   await expect(page.getByRole('button', { name: '明确继续', exact: true })).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
   await input.fill('改成悬疑方向，保留已保存内容'); await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -2122,7 +2343,7 @@ for (const width of [1440, 1280]) test(`skill steps keep frozen execution detail
   await page.route('**/api/v1/assistant/operations/803', route => route.fulfill({ json: { ...state.operations[2], result: { activation_id: automatic.activation_id, path: 'references/continuity.md', offset: 4000, next_offset: 8000, content: '冻结版本七的连续性资料片段。' } } }));
   await page.goto(root + '/source?assistant=open'); await expandAssistantProcesses(page);
 
-  const steps = page.getByRole('region', { name: '执行步骤', exact: true });
+  const steps = page.getByRole('region', { name: '执行详情', exact: true });
   await expect(steps.locator('.assistant-process-details').getByRole('button')).toHaveCount(0);
   await expect(steps.locator('.assistant-trace-status')).toHaveText(['已完成', '已完成']);
   await expect(steps.getByRole('listitem')).toHaveCount(2);
@@ -2187,8 +2408,8 @@ for (const width of [1440, 1280]) test(`media batches retain a pending stop unti
   const trace = page.getByLabel('助手消息', { exact: true });
   await expect(trace.getByText('生成媒体', { exact: true })).toBeVisible();
   await expect(trace.getByText('等待生成', { exact: true })).toBeVisible();
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('正在收尾，已提交的生成任务将继续保存结果', { exact: true })).toBeVisible();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
+  await expect(page.getByRole('button', { name: '停止当前回复' })).toBeDisabled();
   expect(state.operations[0].outcome).toBe('waiting_media');
   const ref = { kind: 'asset', id: '9007199254740993', project_id: '10', name: '图片组 9007199254740995', status: 'adopted', row_version: '2', image_group_id: '9007199254740995', primary_version: '2', generated_count: 2, requested_count: 2 };
   state.operations[0].result_refs = [ref]; state.finishOperation();
@@ -2334,7 +2555,7 @@ for (const width of [1440, 1280]) test(`on demand image reads show a simple stat
   await page.route('**/api/v1/assistant/operations/801', route => route.fulfill({ json: { ...state.operations[0], result } }));
   await page.goto(root + '/source?assistant=open'); await expandAssistantProcesses(page);
 
-  const steps = page.getByRole('region', { name: '执行步骤', exact: true });
+  const steps = page.getByRole('region', { name: '执行详情', exact: true });
   await expect(steps.locator('.assistant-process-details').getByRole('button')).toHaveCount(0);
   await expect(steps).toContainText('读取图片');
   await expect(page.getByRole('button', { name: '查看回执', exact: true })).toHaveCount(0);
@@ -2444,11 +2665,11 @@ test('uncertain task controls survive refresh and reuse the frozen control reque
   const state = await assistantFixture(page); state.beginReply('讨论当前故事'); state.abortNextControl();
   await page.goto(root + '/source?assistant=open');
   await expect(page).toHaveURL(/conversation=301/);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重发这次操作', exact: true })).toBeVisible();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
+  await expect(page.getByRole('button', { name: '按原请求核对', exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: '重发这次操作', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重发这次操作', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '按原请求核对', exact: true }).click();
+  await expect(page.getByRole('button', { name: '按原请求核对', exact: true })).toHaveCount(0);
   const calls = state.calls.filter(call => call.path === '/tasks/501/control');
   expect(calls).toHaveLength(2); expect(calls[1].body).toEqual(calls[0].body); expect(calls[1].key).toBe(calls[0].key);
   expect(state.tasks[0].control_seq).toBe('1'); expect(state.tasks[0].status).toBe('stopped');
@@ -2532,7 +2753,7 @@ for (const width of [1440, 1280]) test(`sound materials recover locally and remo
   await input.fill('不再引用此台词'); await page.reload();
   await expect(input).toHaveValue('不再引用此台词');
   await expect(material).toHaveCount(0);
-  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(input).toHaveValue('');
   const sent = state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!;

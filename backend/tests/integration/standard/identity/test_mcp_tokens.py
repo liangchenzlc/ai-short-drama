@@ -1,6 +1,7 @@
 """Real MySQL token scope, revocation, and public MCP client protocol."""
 
 import asyncio
+import json
 from importlib import import_module, util
 from uuid import uuid4
 
@@ -12,10 +13,11 @@ from sqlalchemy import func, select
 
 from short_drama.core.config import Settings
 from short_drama.db.session import session_factory
-from short_drama.domain import AgentRun, Asset, AuditEvent, BusinessToolInvocation
+from short_drama.domain import AgentRun, Asset, AuditEvent, BusinessToolInvocation, ImageGroup
 from short_drama.main import create_app
 from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -102,7 +104,7 @@ def test_account_token_creation_is_idempotent_without_projects(db_session, monke
     assert first.secret and again.secret is None
     assert first.id == again.id and first.expires_at == again.expires_at
     assert first.expires_at == initial_time + timedelta(days=90)
-    assert len(first.tool_names) == 8
+    assert len(first.tool_names) == 6
     assert service.current_project_ids(1) == frozenset()
     with pytest.raises(Conflict):
         service.create(McpTokenCreate(name="不同意图"), "one-intent")
@@ -174,15 +176,19 @@ def test_mcp_generation_and_real_image_content_survive_token_revocation_without_
                                 "arguments": {
                                     "project_id": str(flow.project.id),
                                     "requests": [
-                                        {
-                                            "target_kind": "asset",
-                                            "target_id": str(asset.id),
-                                            "row_version": str(asset.row_version),
-                                            "model_config_id": str(flow.config.id),
-                                            "model_version": str(flow.config.row_version),
-                                            "prompt": "controlled local image",
-                                            "count": 1,
-                                        }
+                                        assistant_image_request(
+                                            flow.session,
+                                            flow.project.id,
+                                            {
+                                                "target_kind": "asset",
+                                                "target_id": str(asset.id),
+                                                "row_version": str(asset.row_version),
+                                                "model_config_id": str(flow.config.id),
+                                                "model_version": str(flow.config.row_version),
+                                                "prompt": "controlled local image",
+                                                "count": 1,
+                                            },
+                                        )
                                     ],
                                 },
                             },
@@ -203,7 +209,12 @@ def test_mcp_generation_and_real_image_content_survive_token_revocation_without_
                         )
                         assert response.status_code == 401
             assert drain(flow, generation_id) == "succeeded"
-            current.update(ImageGroupService(flow.session).current("asset", asset.id))
+            with flow.factory() as session:
+                group_id = session.scalar(
+                    select(ImageGroup.id).where(ImageGroup.task_id == generation_id)
+                )
+            current.update(ImageGroupService(flow.session).detail(group_id))
+            assert not current["is_current"] and current["items"][0]["media_id"]
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app),
                 headers={"Authorization": "Bearer " + reader.secret},
@@ -306,15 +317,19 @@ def test_mcp_worker_checks_its_token_before_sending_independently_of_assistant_s
     values = SubmitGenerationBatch(
         project_id=str(flow.project.id),
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "controlled token authorization image",
-                "count": 1,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "controlled token authorization image",
+                    "count": 1,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -383,7 +398,7 @@ def test_other_accounts_cannot_manage_or_authorize_foreign_tokens_or_projects(db
             service.delete(token.id)
         assert rejected.value.status_code == 404
         created = service.create(McpTokenCreate(name="无作品令牌"), "empty-projects")
-        assert len(created.tool_names) == 8
+        assert len(created.tool_names) == 6
         assert "project_ids" not in created.model_dump()
 
 
@@ -442,7 +457,6 @@ def create_token(session, project_id, *, tools, name="外部调用", **kwargs):
             workbench_enabled=any(
                 name in tools
                 for name in (
-                    "workbench__apply_standard_patch",
                     "workbench__apply_canvas_patch",
                     "workbench__set_image_group_primary",
                     "workbench__submit_generation_batch",
@@ -470,6 +484,27 @@ def mcp_app(factory):
     return create_app(settings)
 
 
+def uploaded_primary(session, project, *, name=None):
+    from short_drama.service.media.image_groups.uploads import ImageUploadService
+    from tests.support.workbench_fixtures import new_asset
+    from tests.unit.standard.assets.test_manual_images import (
+        VersionedStorage,
+        selection,
+        upload_files,
+    )
+
+    asset = new_asset(session, project, kind="character", name=name or project.name)
+    group = ImageUploadService(
+        session, Settings(_env_file=None, auth_enabled=False), VersionedStorage()
+    ).upload_asset(project.id, project.active_workspace_id, asset.id, upload_files())
+    return asset, {
+        "project_id": str(project.id),
+        "target_kind": "asset",
+        "target_id": str(asset.id),
+        **selection(group.model_dump(mode="json")),
+    }
+
+
 def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_revocation(
     db_session,
 ):
@@ -483,8 +518,8 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
         "workbench__list_projects",
         "workbench__read_project",
         "workbench__read_assets",
-        "workbench__read_storyboard",
-        "workbench__apply_standard_patch",
+        "workbench__read_image_group",
+        "workbench__set_image_group_primary",
     ]
     # This fails until each new catalog option is backed by a real business handler.
     first = create_token(db_session, project.id, tools=tools)
@@ -494,18 +529,7 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
     before_runs = 0
     with factory() as session:
         before_runs = session.scalar(select(func.count()).select_from(AgentRun))
-    args = {
-        "project_id": str(project.id),
-        "patch": {
-            "actions": [
-                {
-                    "action": "create_asset",
-                    "key": "hero",
-                    "values": {"name": "外部主角", "kind": "character"},
-                }
-            ]
-        },
-    }
+    asset, args = uploaded_primary(db_session, project, name="外部主角")
     sessions = []
 
     async def scenario():
@@ -533,7 +557,7 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
                             write_tool = next(
                                 item
                                 for item in listed.tools
-                                if item.name == "workbench__apply_standard_patch"
+                                if item.name == "workbench__set_image_group_primary"
                             )
                             validator = Draft202012Validator(write_tool.input_schema)
                             assert validator.is_valid({"request_id": "probe", "arguments": args})
@@ -556,39 +580,45 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
                             denied = await client.call_tool("runtime__load_skill", {})
                             assert denied.is_error and "403" in denied.content[0].text
                             result = await client.call_tool(
-                                "workbench__apply_standard_patch",
+                                "workbench__set_image_group_primary",
                                 {"request_id": "跨令牌请求-1", "arguments": args},
                             )
                             assert not result.is_error, result
                             assets = await client.call_tool(
                                 "workbench__read_assets", {"project_id": str(project.id)}
                             )
+                            assert assets.is_error
+                            assets = await client.call_tool(
+                                "workbench__read_assets",
+                                {
+                                    "project_id": str(project.id),
+                                    "workspace_id": str(project.active_workspace_id),
+                                    "kind": "character",
+                                    "q": "主角",
+                                },
+                            )
                             assert not assets.is_error and assets.structured_content["total"] == 1
                             assert assets.structured_content["items"][0]["name"] == "外部主角"
-                            shots = await client.call_tool(
-                                "workbench__read_storyboard", {"project_id": str(project.id)}
+                            images = await client.call_tool(
+                                "workbench__read_image_group",
+                                {
+                                    "project_id": str(project.id),
+                                    "target_kind": "asset",
+                                    "target_id": str(asset.id),
+                                    "group_id": args["group_id"],
+                                    "view": "detail",
+                                },
                             )
-                            assert not shots.is_error and shots.structured_content["total"] == 0
+                            assert not images.is_error, images
+                            group = json.loads(images.structured_content["content"])["groups"][0]
+                            assert group["id"] == args["group_id"] and group["is_current"]
+                            assert group["primary_index"] == 1
                             if replay:
                                 changed = await client.call_tool(
-                                    "workbench__apply_standard_patch",
+                                    "workbench__set_image_group_primary",
                                     {
                                         "request_id": "跨令牌请求-1",
-                                        "arguments": args
-                                        | {
-                                            "patch": {
-                                                "actions": [
-                                                    {
-                                                        "action": "create_asset",
-                                                        "key": "hero",
-                                                        "values": {
-                                                            "name": "篡改",
-                                                            "kind": "character",
-                                                        },
-                                                    }
-                                                ]
-                                            }
-                                        },
+                                        "arguments": args | {"expected_target_version": "2"},
                                     },
                                 )
                                 assert changed.is_error and "409" in changed.content[0].text
@@ -616,12 +646,16 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
     asyncio.run(scenario())
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(Asset)) == 1
+        assert session.get(Asset, asset.id).media_id is not None
+        assert session.get(Asset, asset.id).row_version == 2
         assert session.scalar(select(func.count()).select_from(BusinessToolInvocation)) == 1
         assert session.scalar(select(func.count()).select_from(AgentRun)) == before_runs
         audits = list(session.scalars(select(AuditEvent).where(AuditEvent.source == "mcp")))
         assert any(
-            row.action == "create"
+            row.action == "update"
             and row.object_type == "assets"
+            and row.actor_user_id == 1
+            and row.project_id == project.id
             and row.token_id == first.id
             and row.request_id == "跨令牌请求-1"
             for row in audits
@@ -649,7 +683,10 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
     from tests.support.integration.identity import actor
 
     first_project = ProjectService(db_session).create_project({"name": "First account"})
-    tool_name = "workbench__apply_standard_patch" if write else "workbench__read_project"
+    tool_name = "workbench__set_image_group_primary" if write else "workbench__read_project"
+    first_asset, first_arguments = (
+        uploaded_primary(db_session, first_project) if write else (None, {})
+    )
     first_names = [tool_name]
     first = create_token(db_session, first_project.id, tools=first_names)
     factory = session_factory(db_session.get_bind())
@@ -669,6 +706,9 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
     with factory() as session:
         session.info["actor"] = actor(2)
         second_project = ProjectService(session).create_project({"name": "Second account"})
+        second_asset, second_arguments = (
+            uploaded_primary(session, second_project) if write else (None, {})
+        )
         second_names = [tool_name, "workbench__read_assets"]
         second = create_token(session, second_project.id, tools=second_names)
     app = mcp_app(factory)
@@ -682,7 +722,7 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
 
     monkeypatch.setattr(BusinessInvocationService, "execute", overlapping_execute)
 
-    async def call(token, project, names):
+    async def call(token, project, values):
         async with httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app),
             headers={"Authorization": "Bearer " + token.secret},
@@ -700,18 +740,7 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
                     if write:
                         arguments = {
                             "request_id": "并发首次业务写入-相同字符串",
-                            "arguments": {
-                                **arguments,
-                                "patch": {
-                                    "actions": [
-                                        {
-                                            "action": "create_asset",
-                                            "key": "hero",
-                                            "values": {"kind": "character", "name": project.name},
-                                        }
-                                    ]
-                                },
-                            },
+                            "arguments": values,
                         }
                     result = await client.call_tool(tool_name, arguments)
                     assert not result.is_error, result
@@ -726,8 +755,8 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
         async with app.router.lifespan_context(app):
             projects = await asyncio.wait_for(
                 asyncio.gather(
-                    call(first, first_project, first_names),
-                    call(second, second_project, second_names),
+                    call(first, first_project, first_arguments),
+                    call(second, second_project, second_arguments),
                 ),
                 timeout=30,
             )
@@ -740,7 +769,7 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
                 select(AuditEvent).where(
                     AuditEvent.object_type == ("assets" if write else tool_name),
                     AuditEvent.source == "mcp",
-                    *([AuditEvent.action == "create"] if write else []),
+                    *([AuditEvent.action == "update"] if write else []),
                 )
             )
         )
@@ -756,6 +785,9 @@ def test_concurrent_protocol_requests_keep_account_token_and_tool_scope_local(
                 (first_project.id, first_project.name),
                 (second_project.id, second_project.name),
             }
+            for asset in (first_asset, second_asset):
+                adopted = session.get(Asset, asset.id)
+                assert adopted.media_id is not None and adopted.row_version == 2
 
 
 def test_http_ip_auth_ignores_untrusted_forwarding_and_rejects_invalid_trusted_chain(db_session):

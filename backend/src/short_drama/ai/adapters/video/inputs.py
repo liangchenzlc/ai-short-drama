@@ -11,7 +11,9 @@ from short_drama.ai.adapters.image.agnes_adapters import (
 from short_drama.ai.adapters.runninghub.workflow import (
     RUNNINGHUB_WORKFLOW,
 )
+from short_drama.ai.adapters.video.ark_video import ark_video_capability
 from short_drama.ai.adapters.video.config import (
+    ARK_VIDEO,
     NEWAPI_VIDEO_GENERATIONS,
     REFERENCE_GROUPS,
     SAFE_OPERATIONS,
@@ -26,6 +28,19 @@ from short_drama.ai.adapters.video.config import (
     normalize_canvas_video_config,
 )
 from short_drama.ai.gateway.transport import validated_url
+
+
+def frame_indexes(identities: list[str | None], start: str | None, end: str | None) -> list[int]:
+    if not identities or len(identities) > 2:
+        _invalid("invalid_reference")
+    if not start and not end:
+        return list(range(len(identities)))
+    if not start or (end and end == start) or len(identities) != (2 if end else 1):
+        _invalid("invalid_reference")
+    ordered = [start, end] if end else [start]
+    if any(identities.count(identity) != 1 for identity in ordered):
+        _invalid("invalid_reference")
+    return [identities.index(identity) for identity in ordered]
 
 
 def frozen_video_input(snapshot: dict, request: dict) -> dict:
@@ -169,6 +184,11 @@ def _profile(snapshot: dict, adapter: str) -> dict:
 
 
 def validate_canvas_video_input(snapshot: dict, request: dict, adapter: str) -> dict:
+    if adapter == ARK_VIDEO:
+        snapshot = {
+            **snapshot,
+            "canvas_video_capability": ark_video_capability(snapshot["model_key"]),
+        }
     value = frozen_video_input(snapshot, request)
     if adapter not in VIDEO_ADAPTERS:
         _invalid("unsupported_protocol")
@@ -238,7 +258,7 @@ def validate_canvas_video_input(snapshot: dict, request: dict, adapter: str) -> 
                     refs.get(f"min{prefix}DurationSeconds", 0),
                     refs.get(f"max{prefix}DurationSeconds", 0),
                 )
-                if not (opaque and milliseconds == 0) and (
+                if (milliseconds or not (opaque or adapter == ARK_VIDEO)) and (
                     (minimum and milliseconds < round(minimum * 1000))
                     or (maximum_duration and milliseconds > round(maximum_duration * 1000))
                 ):

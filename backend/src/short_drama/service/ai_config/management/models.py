@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from short_drama.ai.adapters.audio.voice_design import VOLC_VOICE_DESIGN_INTERFACE
 from short_drama.ai.adapters.model_protocols import (
     interface_options,
     interface_profile,
@@ -307,7 +308,8 @@ class AIModelConfigService(BaseService):
                             pass
                     if plaintext != old_plaintext:
                         values["apikey"] = self._encrypt_key(secret)
-            if values.get("enabled") == 0:
+            profile = values.get("runtime_profile", entity.runtime_profile) or {}
+            if values.get("enabled") == 0 or profile.get("protocol") == VOLC_VOICE_DESIGN_INTERFACE:
                 values["is_default"] = 0
             if any(
                 key in values and values[key] != getattr(entity, key)
@@ -355,6 +357,10 @@ class AIModelConfigService(BaseService):
                             raise Conflict("Model configuration version is stale")
                         if not entity.enabled:
                             raise BusinessError("Disabled model cannot be the default")
+                        if (entity.runtime_profile or {}).get(
+                            "protocol"
+                        ) == VOLC_VOICE_DESIGN_INTERFACE:
+                            raise BusinessError("音色设计模型不能设为默认配音模型")
                         for row in rows:
                             if row.id != identifier and row.is_default:
                                 self._versioned_update(row, {"is_default": 0}, row.row_version)

@@ -7,7 +7,6 @@
 .assistant-process-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .assistant-process-details > div + div { margin-top: -4px; }
 .assistant-reply-part { min-width: 0; }
-.assistant-turn-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .assistant-process-result { color: var(--assistant-danger, #f87171); font-size: 12px; line-height: 20px; }
 .assistant-trace-block { min-width: 0; }
 .assistant-trace-list { margin: 0; padding: 0; list-style: none; }

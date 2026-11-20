@@ -20,6 +20,7 @@ class AgentModelLedgerDAO:
                     != "conversation_title",
                 )
                 .limit(1)
+                .with_for_update()
             )
             is not None
         )
@@ -39,15 +40,21 @@ class AgentModelLedgerDAO:
                 ),
             )
             .limit(1)
+            .with_for_update()
         )
 
     def next_number(self, scope_id):
+        # Run locking can follow a repeatable-read snapshot; allocation needs a current read.
         return (
             self.session.scalar(
-                select(func.max(AgentTurn.turn_no)).where(
+                select(AgentTurn.turn_no)
+                .where(
                     AgentTurn.run_id == self.run_id,
                     AgentTurn.scope_id == scope_id,
                 )
+                .order_by(AgentTurn.turn_no.desc())
+                .limit(1)
+                .with_for_update()
             )
             or 0
         ) + 1

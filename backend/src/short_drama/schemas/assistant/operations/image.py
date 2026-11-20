@@ -2,10 +2,19 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, parse_identifier
 from short_drama.schemas.media.image_groups.groups import ImagePrimarySet
+
+
+def crop_bounds(value: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    if min(value) < 0 or value[0] >= value[2] or value[1] >= value[3]:
+        raise ValueError("Crop must have positive width and height")
+    return value
+
+
+ImageCrop = Annotated[tuple[int, int, int, int], AfterValidator(crop_bounds)]
 
 
 class ImageTarget(InputModel):
@@ -67,7 +76,7 @@ class ReadImageContent(InputModel):
     detail: Literal["low", "high", "original"] = Field(
         default="low", description="请求图像像素的细节级别。"
     )
-    crop: tuple[int, int, int, int] | None = Field(
+    crop: ImageCrop | None = Field(
         default=None, description="可选裁剪框 (left, top, right, bottom)，图像坐标，需有正宽高。"
     )
 

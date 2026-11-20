@@ -1,28 +1,15 @@
-from datetime import datetime
+from pydantic import Field, field_validator
 
-from short_drama.schemas.base import (
-    Identifier,
-    InputModel,
-    ReadModel,
-)
+from short_drama.schemas.base import Identifier, InputModel
 
 
-class ShotAssetCreate(InputModel):
-    project_id: Identifier
-    asset_id: Identifier
-    shot_id: Identifier
+class ShotAssetsReplace(InputModel):
+    row_version: Identifier
+    asset_ids: list[Identifier] = Field(max_length=100)
 
-
-class ShotAssetUpdate(InputModel):
-    asset_id: Identifier = None
-
-
-class ShotAssetRead(ReadModel):
-    id: Identifier
-    project_id: Identifier
-    asset_id: Identifier
-    shot_id: Identifier
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-    created_by: Identifier | None = None
-    updated_by: Identifier | None = None
+    @field_validator("asset_ids")
+    @classmethod
+    def unique_assets(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("asset_ids must not contain duplicates")
+        return value

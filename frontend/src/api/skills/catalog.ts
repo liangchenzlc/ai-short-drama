@@ -44,6 +44,11 @@ export const skillsApi = {
     body.append('file', file);
     return (await http.post<AgentSkillImportPreview>(`${root}/skills/imports/preview`, body, { signal })).data;
   },
+  async previewSkillDirectory(files: File[], signal?: AbortSignal) {
+    const body = new FormData();
+    for (const file of files) body.append('files', file, file.webkitRelativePath);
+    return (await http.post<AgentSkillImportPreview>(`${root}/skills/imports/directories/preview`, body, { signal })).data;
+  },
   async copySkill(id: string, content_version: string, key: string, name?: string) {
     return (
       await http.post<AgentSkillDetail>(

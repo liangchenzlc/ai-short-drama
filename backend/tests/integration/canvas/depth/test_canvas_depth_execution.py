@@ -42,7 +42,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-root = Path(__file__).resolve().parents[4]
+root = Path(__file__).resolve().parents[2]
 mode = (root / "mode").read_text()
 parser = argparse.ArgumentParser()
 parser.add_argument("input")

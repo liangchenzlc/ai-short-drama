@@ -24,7 +24,7 @@ from short_drama.domain import (
     MediaFile,
 )
 from short_drama.domain.canvas.document.canvas import CanvasNode, CanvasNodeUserState
-from short_drama.tasks.runtime.publisher import RabbitSender
+from short_drama.tasks.runtime.publisher import generation_sender
 from tests.integration.canvas.assistant.test_canvas_agnes_live import assert_no_secret, live_key
 from tests.integration.canvas.document.test_canvas_browser import stop_browser
 from tests.integration.canvas.generation.test_canvas_generation_broker import eventually
@@ -316,10 +316,10 @@ def test_original_skill_real_agnes_through_formal_generation_worker(
             task = session.get(AsyncTask, task_id)
             assert int(row["message_version"]) == 1 and task.message_version == 2
         provider_before_duplicates = deepcopy(provider)
-        sender = RabbitSender(settings)
+        sender = generation_sender(settings)
         try:
-            sender(task_id, int(row["message_version"]), "text")
-            sender(task_id, int(row["message_version"]) - 1, "text")
+            sender({"task_id": task_id, "version": int(row["message_version"]), "kind": "text"})
+            sender({"task_id": task_id, "version": int(row["message_version"]) - 1, "kind": "text"})
         finally:
             sender.app.close()
         deliveries = eventually(

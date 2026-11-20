@@ -204,7 +204,7 @@ def test_same_tool_error_three_rounds_stops_but_success_resets(status):
             state.update(tool_failure_update(state))
     state["messages"][-1].status = "success"
     state["messages"][-1].content = "new evidence"
-    assert tool_failure_update(state)["tool_failure_streak"] == {}
+    assert tool_failure_update(state)["tool_failure_streak"]["count"] == 0
 
 
 def test_second_summary_keeps_required_current_media_group():

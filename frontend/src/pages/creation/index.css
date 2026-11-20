@@ -136,3 +136,26 @@
   background: var(--warning-bg);
   font-size: 13px;
 }
+
+.creation-episode-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.creation-episode-picker:hover {
+  border-color: var(--border-control);
+}
+.creation-episode-picker:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}

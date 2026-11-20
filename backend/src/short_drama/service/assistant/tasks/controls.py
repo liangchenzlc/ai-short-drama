@@ -1,10 +1,10 @@
 from sqlalchemy import select
 
 from short_drama.agent.task.controls import apply_controls_locked
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.state import (
     read_task,
     task_capabilities,
-    task_event,
 )
 from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
@@ -26,7 +26,7 @@ from short_drama.utils.snowflake import next_id
 class TaskControlOperations(TaskServiceBase):
     def control_task(self, identifier, payload, idempotency_key):
         values = TaskControlRequest.model_validate(self._payload(TaskControlRequest, payload))
-        serialized = values.model_dump(mode="json")
+        serialized = values.model_dump(mode="json", exclude_none=True)
         key, request_hash = attachment_key(idempotency_key), digest(serialized)
         dao = AgentTaskDAO(self.session)
         with self._transaction():
@@ -41,6 +41,10 @@ class TaskControlOperations(TaskServiceBase):
                 if existing.request_hash != request_hash:
                     raise Conflict("此请求身份已经用于其他控制操作")
                 return self._control_accepted(conversation, task, run, existing)
+            if values.queued_run_id is not None and (
+                run.id != values.queued_run_id or run.status != "queued"
+            ):
+                raise WorkflowError("assistant_queue_changed", "此请求已不在队列中", 409)
             if task.status == "succeeded":
                 raise WorkflowError("assistant_task_finished", "任务已完成，不能停止", 409)
             capabilities = task_capabilities(task)
@@ -53,7 +57,7 @@ class TaskControlOperations(TaskServiceBase):
                     settle_interrupted_locked,
                 )
 
-                settle_interrupted_locked(self.session, conversation, run, "agent_cancelled")
+                settle_interrupted_locked(self.session, conversation, run, "agent_stopped")
             active = dao.active_operations(task.id)
             task.control_seq += 1
             task.row_version += 1

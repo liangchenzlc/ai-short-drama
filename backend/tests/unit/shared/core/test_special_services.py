@@ -5,7 +5,7 @@ from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from short_drama.core.crypto import KeyCipher
-from short_drama.core.exceptions import BusinessError
+from short_drama.core.exceptions import BusinessError, WorkflowError
 
 
 def test_model_key_is_encrypted_once_and_rejects_oversize():
@@ -30,8 +30,10 @@ def test_generation_records_reject_generic_update():
             cls(Session()).update(1, {})
 
 
-def test_generation_rejects_empty_output_without_touching_database():
+def test_retired_storyboard_generation_rejects_before_touching_database():
     from short_drama.service.generations.results.generation import GenerationService
 
-    with pytest.raises(BusinessError, match="at least one"):
+    with pytest.raises(WorkflowError) as blocked:
         GenerationService(Session()).generate_shots(1, [])
+    assert blocked.value.code == "storyboard_source_unavailable"
+    assert blocked.value.status_code == 409

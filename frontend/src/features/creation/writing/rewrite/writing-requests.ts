@@ -1,5 +1,5 @@
 import type { ScriptSelection } from '@host/types/creation/writing/rewrite/writing-requests';
-import type { WritingSnapshot } from '@host/types/creation/writing/sessions/writing-session';
+import type { EpisodeRead } from '@host/types/creation/writing/episodes';
 import type { TextGenerationRequest } from '@host/types/generations/api';
 /** DOM textarea offsets are UTF-16; the API's half-open interval counts code points. */
 export function codePointSelection(selection: ScriptSelection) {
@@ -14,13 +14,13 @@ export function codePointSelection(selection: ScriptSelection) {
 }
 
 export function writingRewriteRequest(
-  projectId: string,
-  state: WritingSnapshot,
+  scope: { projectId: string; workspaceId: string },
+  state: EpisodeRead,
   selection: ScriptSelection,
   instructions: string,
   model: string,
 ): TextGenerationRequest {
-  if (!state.scriptId || state.script !== selection.source) throw new Error('原文已变化，请重新选择需要修改的文字。');
+  if (state.script !== selection.source) throw new Error('原文已变化，请重新选择需要修改的文字。');
   if (!instructions.trim()) throw new Error('请填写修改要求。');
   return {
     ...(model ? { config_id: model } : {}),
@@ -28,9 +28,10 @@ export function writingRewriteRequest(
     instructions,
     source: {
       scene: 'script_rewrite',
-      project_id: projectId,
-      content_version: state.contentVersion,
-      script_id: state.scriptId,
+      project_id: scope.projectId,
+      workspace_id: scope.workspaceId,
+      episode_id: state.id,
+      row_version: state.row_version,
       ...codePointSelection(selection),
     },
   };

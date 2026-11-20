@@ -8,4 +8,5 @@ SPEC = resource_spec(
     ImportResources,
     "import_resources",
     "resources",
+    fixed=True,
 )

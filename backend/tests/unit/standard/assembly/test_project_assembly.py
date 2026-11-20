@@ -6,8 +6,13 @@ import pytest
 from sqlalchemy import select
 
 from short_drama.core.config import Settings
-from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import MediaFile, ProjectAssembly, ProjectRenderJob, ShotVideo
+from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.domain import (
+    MediaFile,
+    ProjectAssembly,
+    ProjectRenderJob,
+    ShotVideo,
+)
 from short_drama.domain.creation.sound.tracks.sound import ProjectSound
 from short_drama.schemas.creation.sound.tracks.sound import SoundDocument
 from short_drama.service.base import utcnow
@@ -19,15 +24,16 @@ from short_drama.service.creation.assembly.rendering.renderer import (
     executable,
 )
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.creation.writing.episodes.episode import EpisodeService
+from short_drama.service.media.files.publication import publish
 from short_drama.utils.json_digest import digest
 from tests.support.generation_fixtures import generation_session
-from tests.unit.standard.shot_video.test_shot_video_generation import setup_video
+from tests.support.workbench_fixtures import new_shot
+from tests.unit.standard.shot_video.test_shot_video_generation import current, setup_video
 
 
 def flow(session, ready=True):
     f = setup_video(session)
-    shot = f.storyboard.get(f.project, f.shot_id)["shot"]
     session.add(
         MediaFile(
             id=201,
@@ -47,9 +53,7 @@ def flow(session, ready=True):
             project_id=int(f.project),
             shot_id=int(f.shot_id),
             media_id=201,
-            resolution="720p",
-            duration=5000,
-            context_hash=shot["video_context_hash"],
+            active_slot=1,
         )
     )
     session.commit()
@@ -102,50 +106,85 @@ def export_body(state):
 def test_deleted_shot_keeps_existing_clip_and_reports_archived_source():
     with generation_session() as session:
         f, svc = flow(session)
-        original = svc.initialize(f.project)
-        shot = f.storyboard.get(f.project, f.shot_id)
+        original = svc.initialize(f.project, f.workspace)
+        shot = current(f)
         f.storyboard.delete(
             f.project,
+            f.workspace,
+            f.episode,
             f.shot_id,
-            {
-                "row_version": shot["shot"]["row_version"],
-                "storyboard_version": shot["storyboard_version"],
-            },
+            row_version=shot["row_version"],
+            shots_version=EpisodeService(session)
+            .get(f.project, f.workspace, f.episode)
+            .shots_version,
         )
-        state = svc.get(f.project)
+        state = svc.get(f.project, f.workspace)
         assert len(state["clips"]) == 1
         assert state["clips"][0]["id"] == original["clips"][0]["id"]
         assert state["clips"][0]["media_id"] == "201"
         assert state["clips"][0]["archived"] is True
         assert any(change["kind"] == "archived" for change in state["changes"])
         with pytest.raises(WorkflowError):
-            svc.export(f.project, export_body(original), "deleted-source")
+            svc.export(f.project, f.workspace, export_body(original), "deleted-source")
+
+
+@pytest.mark.parametrize("missing", ["project_id", "workspace_id", "assembly_id"])
+def test_render_without_original_owner_proof_fails_before_reading_or_uploading_media(missing):
+    from short_drama.db.session import session_factory
+    from short_drama.tasks.rendering.render import RenderExecutor
+
+    with generation_session() as session:
+        f, svc = flow(session)
+        state = svc.initialize(f.project, f.workspace)
+        job = svc.export(f.project, f.workspace, export_body(state), f"missing-{missing}")
+        with session.get_bind().begin() as connection:
+            snapshot = connection.scalar(
+                select(ProjectRenderJob.snapshot).where(
+                    ProjectRenderJob.id == int(job["id"]),
+                )
+            )
+            snapshot.pop(missing)
+            connection.execute(
+                ProjectRenderJob.__table__.update()
+                .where(
+                    ProjectRenderJob.id == int(job["id"]),
+                )
+                .values(snapshot=snapshot)
+            )
+        factory = session_factory(session.get_bind())
+        RenderExecutor(factory, Settings(_env_file=None, auth_enabled=False), None).execute(
+            job["id"], 1
+        )
+        session.expire_all()
+        failed = session.get(ProjectRenderJob, int(job["id"]))
+        assert failed.status == "failed" and failed.output_media_id is None
+        assert failed.attempts == 0 and failed.error is not None
 
 
 def test_output_choice_survives_sync_and_export_freezes_probed_square_dimensions():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         assert state["assembly"]["aspect"] == "auto"
         payload = body(state)
         payload["aspect"] = "9:16"
-        state = svc.save_editor(f.project, payload)
-        state = svc.sync(f.project, export_body(state))
+        state = svc.save_editor(f.project, f.workspace, payload)
+        state = svc.sync(f.project, f.workspace, export_body(state))
         assert state["assembly"]["aspect"] == "9:16"
         assert state["assembly"]["output_height"] == 1280
         media = session.get(MediaFile, 201)
         media.video_metadata = {**media.video_metadata, "width": 640, "height": 640}
         session.commit()
-        state = svc.get_editor(f.project)
+        state = svc.get_editor(f.project, f.workspace)
         payload = body(state)
         payload["aspect"] = "auto"
-        state = svc.save_editor(f.project, payload)
+        state = svc.save_editor(f.project, f.workspace, payload)
         assert state["assembly"]["output_width"] == state["assembly"]["output_height"] == 720
-        job = svc.export(f.project, export_body(state), "freeze-square")
+        job = svc.export(f.project, f.workspace, export_body(state), "freeze-square")
         media.video_metadata = {**media.video_metadata, "width": 1920, "height": 1080}
         session.commit()
-        frozen = svc.job_action(f.project, job["id"], "get")
+        frozen = svc.job_action(f.project, f.workspace, job["id"], "get")
         assert frozen["output_width"] == frozen["output_height"] == 720
         assert frozen["output_source"]["media_id"] == "201"
 
@@ -153,40 +192,46 @@ def test_output_choice_survives_sync_and_export_freezes_probed_square_dimensions
 def test_assembly_actual_duration_snapshot_replay_conflict_and_retry():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         assert state["clips"][0]["duration_ms"] == 4200
         assert not state["clips"][0]["is_stale"]
         payload = body(state)
         payload["clips"][0].update(trim_in_ms=500, trim_out_ms=3500, muted=True)
-        changed = svc.save_editor(f.project, payload)
+        changed = svc.save_editor(f.project, f.workspace, payload)
         with pytest.raises(WorkflowError, match="其他窗口"):
-            svc.save_editor(f.project, {**payload, "request_id": str(uuid4())})
-        job = svc.export(f.project, export_body(changed), "export-key")
-        assert svc.export(f.project, export_body(changed), "export-key")["id"] == job["id"]
+            svc.save_editor(f.project, f.workspace, {**payload, "request_id": str(uuid4())})
+        job = svc.export(f.project, f.workspace, export_body(changed), "export-key")
+        assert (
+            svc.export(f.project, f.workspace, export_body(changed), "export-key")["id"]
+            == job["id"]
+        )
         row = session.get(ProjectRenderJob, int(job["id"]))
         assert row.snapshot["clips"][0]["trim_in_ms"] == 500
         assert row.snapshot["clips"][0]["muted"] is True
         session.commit()
         payload = body(changed)
         payload["clips"][0]["trim_in_ms"] = 1000
-        latest = svc.save_editor(f.project, payload)
+        latest = svc.save_editor(f.project, f.workspace, payload)
         assert latest["context_hash"] != job["context_hash"]
-        cancelled = svc.job_action(f.project, job["id"], "cancel")
+        cancelled = svc.job_action(f.project, f.workspace, job["id"], "cancel")
         assert cancelled["status"] == "cancelled"
-        retried = svc.job_action(f.project, job["id"], "retry", key="retry-key")
+        retried = svc.job_action(f.project, f.workspace, job["id"], "retry", key="retry-key")
         assert retried["context_hash"] == job["context_hash"]
-        assert svc.job_action(f.project, job["id"], "retry", key="retry-key")["id"] == retried["id"]
+        assert (
+            svc.job_action(f.project, f.workspace, job["id"], "retry", key="retry-key")["id"]
+            == retried["id"]
+        )
 
 
 def test_missing_video_blocks_export_and_sync_preserves_replaced_trim():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         edit = body(state)
         edit["clips"][0]["trim_in_ms"] = 500
-        state = svc.save_editor(f.project, edit)
+        state = svc.save_editor(f.project, f.workspace, edit)
         session.add(
             MediaFile(
                 id=202,
@@ -199,18 +244,18 @@ def test_missing_video_blocks_export_and_sync_preserves_replaced_trim():
         session.flush()
         session.scalar(select(ShotVideo)).media_id = 202
         session.commit()
-        changed = svc.get(f.project)
+        changed = svc.get(f.project, f.workspace)
         assert changed["clips"][0]["media_id"] == "201"
         assert changed["changes"][0]["kind"] == "replacement"
         with pytest.raises(WorkflowError):
-            svc.export(f.project, export_body(state), "old")
+            svc.export(f.project, f.workspace, export_body(state), "old")
         with pytest.raises(WorkflowError):
-            svc.export(f.project, export_body(changed), "unacknowledged")
-        synced = svc.sync(f.project, export_body(changed))
+            svc.export(f.project, f.workspace, export_body(changed), "unacknowledged")
+        synced = svc.sync(f.project, f.workspace, export_body(changed))
         assert synced["clips"][0]["trim_in_ms"] == 500
         assert synced["clips"][0]["issue"] == "preparing"
         with pytest.raises(WorkflowError):
-            svc.export(f.project, export_body(synced), "preparing")
+            svc.export(f.project, f.workspace, export_body(synced), "preparing")
         assert synced["jobs"][0]["kind"] == "probe"
 
 
@@ -220,7 +265,7 @@ def test_sync_during_probe_schedules_replacement_without_duplicate_work(status):
         f, svc = flow(session)
         session.get(MediaFile, 201).video_metadata = {}
         session.commit()
-        state = svc.initialize(f.project)
+        state = svc.initialize(f.project, f.workspace)
         original = session.get(ProjectRenderJob, int(state["jobs"][0]["id"]))
         original.status = status
         session.add(
@@ -236,12 +281,12 @@ def test_sync_during_probe_schedules_replacement_without_duplicate_work(status):
         session.scalar(select(ShotVideo)).media_id = 202
         session.commit()
 
-        latest = svc.get(f.project)
-        synced = svc.sync(f.project, export_body(latest))
+        latest = svc.get(f.project, f.workspace)
+        synced = svc.sync(f.project, f.workspace, export_body(latest))
         assert synced["clips"][0]["media_id"] == "202"
         assert synced["clips"][0]["issue"] == "preparing"
         for _ in range(2):
-            svc.initialize(f.project)
+            svc.initialize(f.project, f.workspace)
         jobs = list(session.scalars(select(ProjectRenderJob)))
         assert len(jobs) == 2
         assert sorted(j.snapshot["media"][0]["id"] for j in jobs) == ["201", "202"]
@@ -250,8 +295,8 @@ def test_sync_during_probe_schedules_replacement_without_duplicate_work(status):
 def test_render_job_timeline_keeps_original_media_after_replacement():
     with generation_session() as session:
         f, svc = flow(session)
-        state = svc.initialize(f.project)
-        job = svc.export(f.project, export_body(state), "frozen-source")
+        state = svc.initialize(f.project, f.workspace)
+        job = svc.export(f.project, f.workspace, export_body(state), "frozen-source")
         svc._url = lambda media: f"source:{media.id}" if media else None
         svc._derived_url = lambda metadata, key: (metadata or {}).get(key)
         original = session.get(MediaFile, 201)
@@ -277,9 +322,9 @@ def test_render_job_timeline_keeps_original_media_after_replacement():
         session.scalar(select(ShotVideo)).media_id = 202
         session.get(ProjectAssembly, int(state["assembly"]["id"])).aspect = "9:16"
         session.commit()
-        latest = svc.get(f.project)
-        svc.sync(f.project, export_body(latest))
-        result = svc.job_action(f.project, job["id"], "get")
+        latest = svc.get(f.project, f.workspace)
+        svc.sync(f.project, f.workspace, export_body(latest))
+        result = svc.job_action(f.project, f.workspace, job["id"], "get")
         assert result["timeline"][0]["media_id"] == "201"
         assert result["timeline"][0]["duration_ms"] == 4200
         assert result["timeline"][0]["trim_out_ms"] == 4200
@@ -292,48 +337,46 @@ def test_render_job_timeline_keeps_original_media_after_replacement():
 def test_trim_bounds_scope_and_empty_export():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         edit = body(state)
         edit["clips"][0]["trim_out_ms"] = 5000
         with pytest.raises(WorkflowError, match="实际时长"):
-            svc.save_editor(f.project, edit)
-        with pytest.raises(WorkflowError):
-            svc.get(999)
+            svc.save_editor(f.project, f.workspace, edit)
+        with pytest.raises(NotFound):
+            svc.get(999, f.workspace)
         edit = body(state)
         edit["clips"][0]["included"] = False
-        state = svc.save_editor(f.project, edit)
+        state = svc.save_editor(f.project, f.workspace, edit)
         with pytest.raises(WorkflowError):
-            svc.export(f.project, export_body(state), "empty")
+            svc.export(f.project, f.workspace, export_body(state), "empty")
 
 
 def test_initialize_keeps_reserved_sources_without_blocking_ready_video():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        missing = f.storyboard.create(
-            f.project,
-            {
-                "storyboard_version": f.storyboard.get(f.project, f.shot_id)["storyboard_version"],
-                "script": "No video adopted",
-                "duration_ms": 5000,
-            },
-            "missing-source",
-        )["shot"]
-        assert svc.get(f.project)["source_count"] == 1
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        missing = new_shot(
+            session,
+            SimpleNamespace(id=f.project, active_workspace_id=f.workspace),
+            SimpleNamespace(id=f.episode),
+            script="No video adopted",
+            duration_ms=5000,
+        ).model_dump(mode="json")
+        assert svc.get(f.project, f.workspace)["source_count"] == 1
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         absent = next(c for c in state["clips"] if c["shot_id"] == missing["id"])
         assert absent["issue"] == "missing" and absent["included"] is True
         assert absent["is_stale"] is True
         assert len(state["sources"]) == 2
-        job = svc.export(f.project, export_body(state), "ready-only")
+        job = svc.export(f.project, f.workspace, export_body(state), "ready-only")
         assert [c["media_id"] for c in job["timeline"]] == ["201"]
 
         # Explicit exclusion is retained without affecting the effective render timeline.
         edited = body(state)
         next(c for c in edited["clips"] if c["id"] == absent["id"])["included"] = False
-        state = svc.save_editor(f.project, edited)
-        state = svc.sync(f.project, export_body(state))
+        state = svc.save_editor(f.project, f.workspace, edited)
+        state = svc.sync(f.project, f.workspace, export_body(state))
         assert next(c for c in state["clips"] if c["id"] == absent["id"])["included"] is False
         assembly = session.get(ProjectAssembly, int(state["assembly"]["id"]))
         clips = svc._video_snapshot(assembly, svc._clips(assembly))["clips"]
@@ -346,23 +389,21 @@ def test_initialize_keeps_reserved_sources_without_blocking_ready_video():
 def test_sync_reserves_empty_source_and_includes_it_after_video_adoption():
     with generation_session() as session:
         f, svc = flow(session)
-        state = svc.initialize(f.project)
+        state = svc.initialize(f.project, f.workspace)
         original_hash = state["context_hash"]
-        added = f.storyboard.create(
-            f.project,
-            {
-                "storyboard_version": f.storyboard.get(f.project, f.shot_id)["storyboard_version"],
-                "script": "New source",
-                "duration_ms": 5000,
-            },
-            "later-source",
-        )["shot"]
-        latest = svc.get(f.project)
-        state = svc.sync(f.project, export_body(latest))
+        added = new_shot(
+            session,
+            SimpleNamespace(id=f.project, active_workspace_id=f.workspace),
+            SimpleNamespace(id=f.episode),
+            script="New source",
+            duration_ms=5000,
+        ).model_dump(mode="json")
+        latest = svc.get(f.project, f.workspace)
+        state = svc.sync(f.project, f.workspace, export_body(latest))
         reserved = next(c for c in state["clips"] if c["shot_id"] == added["id"])
         assert reserved["included"] is True and reserved["media_id"] is None
         assert state["context_hash"] == original_hash
-        job = svc.export(f.project, export_body(state), "reserved-source-export")
+        job = svc.export(f.project, f.workspace, export_body(state), "reserved-source-export")
         assert [c["media_id"] for c in job["timeline"]] == ["201"]
         session.add(
             ShotVideo(
@@ -370,18 +411,16 @@ def test_sync_reserves_empty_source_and_includes_it_after_video_adoption():
                 project_id=int(f.project),
                 shot_id=int(added["id"]),
                 media_id=201,
-                resolution="720p",
-                duration=5000,
-                context_hash=added["video_context_hash"],
+                active_slot=1,
             )
         )
         session.commit()
-        latest = svc.get(f.project)
-        state = svc.sync(f.project, export_body(latest))
+        latest = svc.get(f.project, f.workspace)
+        state = svc.sync(f.project, f.workspace, export_body(latest))
         adopted = next(c for c in state["clips"] if c["id"] == reserved["id"])
         assert adopted["media_id"] == "201" and adopted["included"] is True
         assert state["context_hash"] != original_hash
-        job = svc.export(f.project, export_body(state), "adopted-source-export")
+        job = svc.export(f.project, f.workspace, export_body(state), "adopted-source-export")
         assert len(job["timeline"]) == 2
 
 
@@ -390,11 +429,11 @@ def test_source_count_requires_an_adopted_video():
         f, svc = flow(session)
         session.delete(session.scalar(select(ShotVideo)))
         session.commit()
-        assert svc.get(f.project)["source_count"] == 0
-        state = svc.initialize(f.project)
+        assert svc.get(f.project, f.workspace)["source_count"] == 0
+        state = svc.initialize(f.project, f.workspace)
         assert state["clips"][0]["included"] is True
         with pytest.raises(WorkflowError) as error:
-            svc.export(f.project, export_body(state), "all-reserved")
+            svc.export(f.project, f.workspace, export_body(state), "all-reserved")
         assert error.value.code == "assembly_not_ready"
 
 
@@ -402,23 +441,23 @@ def test_source_count_requires_an_adopted_video():
 def test_existing_unusable_video_still_blocks_export(issue):
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         if issue == "trim":
             edit = body(state)
             edit["clips"][0]["trim_in_ms"] = 2000
-            state = svc.save_editor(f.project, edit)
+            state = svc.save_editor(f.project, f.workspace, edit)
         session.get(MediaFile, 201).video_metadata = {
             "preparing": {},
             "invalid": {"error": "unreadable"},
             "trim": {"duration_ms": 1000, "has_audio": False},
         }[issue]
         session.commit()
-        state = svc.get_editor(f.project)
+        state = svc.get_editor(f.project, f.workspace)
         assert state["clips"][0]["media_id"] == "201"
         assert state["clips"][0]["issue"] == issue
         with pytest.raises(WorkflowError) as error:
-            svc.export(f.project, export_body(state), f"unusable-{issue}")
+            svc.export(f.project, f.workspace, export_body(state), f"unusable-{issue}")
         assert error.value.code == "assembly_not_ready"
 
 
@@ -426,7 +465,7 @@ def test_reserved_shot_does_not_change_reviewed_sound_timeline():
     with generation_session() as session:
         f, svc = flow(session)
         svc.settings = Settings(_env_file=None, audio_production_enabled=True)
-        state = svc.initialize(f.project)
+        state = svc.initialize(f.project, f.workspace)
         assembly = session.get(ProjectAssembly, int(state["assembly"]["id"]))
         reviewed_hash = digest(svc._video_snapshot(assembly, svc._clips(assembly)))
         session.add(
@@ -439,21 +478,19 @@ def test_reserved_shot_does_not_change_reviewed_sound_timeline():
             )
         )
         session.commit()
-        f.storyboard.create(
-            f.project,
-            {
-                "storyboard_version": f.storyboard.get(f.project, f.shot_id)["storyboard_version"],
-                "script": "Reserved shot",
-                "duration_ms": 5000,
-            },
-            "sound-reserved-source",
+        new_shot(
+            session,
+            SimpleNamespace(id=f.project, active_workspace_id=f.workspace),
+            SimpleNamespace(id=f.episode),
+            script="Reserved shot",
+            duration_ms=5000,
         )
-        latest = svc.get(f.project)
-        state = svc.sync(f.project, export_body(latest))
-        sound = ProjectSoundService(session, svc.settings).get(f.project)
+        latest = svc.get(f.project, f.workspace)
+        state = svc.sync(f.project, f.workspace, export_body(latest))
+        sound = ProjectSoundService(session, svc.settings).get(f.project, f.workspace)
         assert sound["timeline_hash"] == reviewed_hash
         assert sound["duration_ms"] == 4200 and sound["needs_review"] is False
-        job = svc.export(f.project, export_body(state), "reviewed-sound-reserved")
+        job = svc.export(f.project, f.workspace, export_body(state), "reviewed-sound-reserved")
         assert len(job["timeline"]) == 1
 
 

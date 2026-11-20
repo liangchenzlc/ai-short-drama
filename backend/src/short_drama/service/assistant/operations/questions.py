@@ -216,7 +216,7 @@ class QuestionService:
 
 def answer_text(request: AskUserRequest, answer: AskUserAnswer) -> str:
     if answer.outcome == "skipped":
-        return f"已跳过：{request.title}"
+        return f"不回答：{request.title}"
     lines = []
     for field in request.fields:
         value = answer.values.get(field.key)

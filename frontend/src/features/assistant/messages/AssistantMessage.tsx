@@ -1,10 +1,34 @@
+import { assistantReplyText } from '@host/features/assistant/messages/agent-timeline';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
 import type { AgentMessage } from '@host/types/assistant/engine';
 import { Button } from 'antd';
-import { FileText, History, Music2, Video } from 'lucide-react';
+import { Clock3, FileText, History, Music2, Video } from 'lucide-react';
 import { memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+
+const interruptionLabels = {
+  stopped: '已停止',
+  failed: '回复因执行失败未写完',
+  server_interrupted: '服务中断，回复未写完',
+};
+
+export function AssistantLocalMessage({ message, retry, dismiss }: {
+  message: { text: string; error?: string };
+  retry?: () => void;
+  dismiss?: () => void;
+}) {
+  return <article className="ai-assistant-user" data-assistant-local-message={message.error ? 'failed' : 'pending'}>
+    <span className="ai-assistant-local-text">{message.text}</span>
+    {message.error ? <div className="ai-assistant-local-error">
+      <span role="alert">{message.error}</span>
+      {retry && <Button type="text" size="small" onClick={retry}>重试</Button>}
+      {dismiss && <Button type="text" size="small" onClick={dismiss}>收回</Button>}
+    </div> : <span className="ai-assistant-local-indicator" title="尚未确认送达">
+      <Clock3 size={12} aria-hidden="true" /><span className="sr-only">尚未确认送达</span>
+    </span>}
+  </article>;
+}
 /** 沿用画布助手的安全 Markdown 默认值，不开启原始 HTML。 */
 export function AssistantReply({ text }: { text: string }) {
   return (
@@ -13,7 +37,7 @@ export function AssistantReply({ text }: { text: string }) {
         a: ({ href, children }) => /^https?:\/\//i.test(href ?? '')
           ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
           : <a href={href}>{children}</a>,
-      }}>{text}</ReactMarkdown>
+      }}>{assistantReplyText(text)}</ReactMarkdown>
     </div>
   );
 }
@@ -42,7 +66,10 @@ export const AssistantMessage = memo(function AssistantMessage({
       ) : (
         <AssistantReply text={message.content} />
       )}
-      {message.interrupted ? <span className="ai-assistant-meta" role="status">已中断</span> : null}
+      {message.interrupted && <span className="ai-assistant-interrupted" role="status"
+        data-reason={message.interruption_reason ?? undefined}>
+        {message.interruption_reason ? interruptionLabels[message.interruption_reason] : '回复未写完'}
+      </span>}
       {attachments.length || materials.length ? (
         <div className="ai-assistant-message-attachments" aria-label="消息素材">
           {attachments.map((reference, index) => {

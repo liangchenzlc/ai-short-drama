@@ -8,7 +8,8 @@ from short_drama.agent.gateway.contracts import AgentGatewayError
 CONTEXT_TOKENS = 65536
 TOOL_RESULT_TOKENS = 4096
 SAFETY_TOKENS = 2048
-MEDIA_TOKENS = {"video": 8192, "audio": 16000}
+MIN_ASSISTANT_OUTPUT_TOKENS = 1024
+AUDIO_TOKENS = 16000
 
 
 def image_tokens(detail: str | None = None) -> int:
@@ -40,7 +41,7 @@ def _user_content(content):
                 reserved += image_tokens(value.get("detail"))
                 value["image_url"] = "[managed binary]"
             elif kind == "input_audio" and isinstance(value.get("input_audio"), dict):
-                reserved += MEDIA_TOKENS["audio"]
+                reserved += AUDIO_TOKENS
                 value["input_audio"]["data"] = "[managed binary]"
         result.append(value)
     return result, reserved
@@ -55,7 +56,7 @@ def estimate_input_tokens(body, *, references=False):
         def count_media(value):
             if isinstance(value, dict):
                 if isinstance(value.get("audio_ref"), dict):
-                    return MEDIA_TOKENS["audio"]
+                    return AUDIO_TOKENS
                 reference = value.get("image_ref")
                 if isinstance(reference, dict):
                     return image_tokens(reference.get("metadata", {}).get("detail"))

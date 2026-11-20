@@ -35,10 +35,12 @@ cp .env.example .env            # 数据库、RabbitMQ、MinIO、ENCRYPTION_KEY
 # 前端
 cd ../frontend
 npm run install:all
-npm run dev                     # http://127.0.0.1:8080，画布 8082 经 /canvas-app/ 同源代理
+npm run dev                     # http://127.0.0.1:9090，画布 8082 经 /canvas-app/ 同源代理
 ```
 
 新库只执行 [完整建表 SQL](docs/database/schema/schema.mysql8.sql)，应用不自动迁移；旧库按 `docs/database/migrations/` 逐段升级。
+
+Windows 日常重启：双击根目录 `restart.cmd`，或在根目录执行 `.\restart.cmd`，后端监听 `8888`，前端入口为 `http://127.0.0.1:9090`；脚本同步设置后端 `PUBLIC_ORIGIN`，确保写入请求通过来源校验。停止项目使用 `stop.cmd`。两者操作 API、调度器、全部 Worker 和两套前端，Docker 依赖服务保持运行；会中断执行中的任务，请等任务结束后使用。首次启动前需先运行 Docker 依赖。追加 `-DryRun` 可只预览。日志在 `.runtime/frontend-dev.*.log` 和 `backend/.runtime/<role>.*.log`。
 
 ## 验证
 

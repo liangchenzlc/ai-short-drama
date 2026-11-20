@@ -13,13 +13,13 @@ from short_drama.api.dependencies.session import get_session
 from short_drama.domain import Base, MediaFile, ShotVideo
 from short_drama.main import create_app
 from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer, executable
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.tasks.rendering.render import RenderExecutor
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.identity.test_identity_collaboration import account
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration
 
@@ -37,7 +37,7 @@ def test_authenticated_imported_video_survives_next_request_and_is_owner_only(
     owner, user = account(identity_app, "assembly_import_owner")
     outsider, _ = account(identity_app, "assembly_import_outsider")
     work = owner.post("/api/v1/projects", json={"name": "导入素材持久化"}).json()
-    root = f"/api/v1/projects/{work['id']}/assembly"
+    root = f"/api/v1/projects/{work['id']}/workspaces/{work['active_workspace_id']}/assembly"
     state = owner.post(root + "/initialize").json()
     media_id = next_id()
     with identity_app[1].begin() as session:
@@ -134,12 +134,8 @@ def test_http_probe_export_retry_download_apply_and_duplicate_worker(flow, tmp_p
     flow.storage.put(
         settings.minio_video_bucket, "assembly.mp4", BytesIO(data), len(data), "video/mp4"
     )
-    storyboard = ProjectStoryboardService(flow.session)
-    shot = storyboard.create(
-        flow.project.id,
-        {"storyboard_version": "1", "script": "A quiet morning", "duration_ms": 5000},
-        "assembly-source",
-    )["shot"]
+    episode = new_episode(flow.session, flow.project)
+    shot = new_shot(flow.session, flow.project, episode, script="A quiet morning", duration_ms=5000)
     flow.session.add(
         MediaFile(
             id=301,
@@ -154,28 +150,22 @@ def test_http_probe_export_retry_download_apply_and_duplicate_worker(flow, tmp_p
         ShotVideo(
             id=401,
             project_id=flow.project.id,
-            shot_id=int(shot["id"]),
+            shot_id=shot.id,
             media_id=301,
-            resolution="720p",
-            duration=5000,
-            context_hash=shot["video_context_hash"],
+            active_slot=1,
         )
     )
     flow.session.commit()
-    missing = storyboard.create(
-        flow.project.id,
-        {
-            "storyboard_version": storyboard.get(flow.project.id, shot["id"])["storyboard_version"],
-            "script": "A shot without adopted video",
-            "duration_ms": 5000,
-        },
-        "assembly-missing-source",
-    )["shot"]
+    missing = new_shot(
+        flow.session, flow.project, episode, script="A shot without adopted video", duration_ms=5000
+    )
     executor = RenderExecutor(flow.factory, settings, flow.storage)
     app = create_app(settings)
     app.state.settings, app.state.storage = settings, flow.storage
     app.dependency_overrides[get_session] = lambda: flow.session
-    root = f"/api/v1/projects/{flow.project.id}/assembly"
+    root = (
+        f"/api/v1/projects/{flow.project.id}/workspaces/{flow.project.active_workspace_id}/assembly"
+    )
 
     async def scenario():
         async with httpx.AsyncClient(
@@ -187,7 +177,7 @@ def test_http_probe_export_retry_download_apply_and_duplicate_worker(flow, tmp_p
             initialized = await client.post(root + "/initialize")
             assert initialized.status_code == 200, initialized.text
             state = initialized.json()
-            missing_clip = next(c for c in state["clips"] if c["shot_id"] == missing["id"])
+            missing_clip = next(c for c in state["clips"] if c["shot_id"] == str(missing.id))
             assert missing_clip["included"] is True and missing_clip["issue"] == "missing"
             probe = state["jobs"][0]
             executor.execute(probe["id"], 1)
@@ -323,56 +313,6 @@ def test_http_probe_export_retry_download_apply_and_duplicate_worker(flow, tmp_p
             assert forbidden.status_code == 404
 
     asyncio.run(scenario())
-
-
-def test_timeline_migration_is_repeatable_and_preserves_existing_edits(flow):
-    import importlib.util
-    from pathlib import Path
-
-    from sqlalchemy import text
-
-    from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
-
-    storyboard = ProjectStoryboardService(flow.session)
-    storyboard.create(
-        flow.project.id,
-        {"storyboard_version": "1", "script": "Migration test", "duration_ms": 5000},
-        "migration-source",
-    )
-    svc = ProjectAssemblyService(flow.session)
-    state = svc.initialize(flow.project.id)
-    flow.session.commit()
-    engine = flow.session.get_bind()
-    with engine.begin() as connection:
-        # Reconstruct the immediately preceding schema in this disposable test database.
-        connection.exec_driver_sql(
-            "ALTER TABLE project_assembly_clips ADD UNIQUE KEY "
-            "uk_assembly_clips_shot (assembly_id, shot_id)"
-        )
-        connection.exec_driver_sql(
-            "ALTER TABLE project_assembly_clips DROP INDEX uk_assembly_clips_client, "
-            "DROP INDEX idx_assembly_clips_shot, DROP CHECK ck_assembly_clips_removed, "
-            "DROP COLUMN client_key, DROP COLUMN removed"
-        )
-        connection.exec_driver_sql("ALTER TABLE project_assemblies DROP COLUMN last_edit_receipt")
-        connection.exec_driver_sql(
-            "ALTER TABLE project_render_jobs DROP CHECK ck_render_jobs_kind, "
-            "ADD CONSTRAINT ck_render_jobs_kind CHECK (kind IN ('probe','export'))"
-        )
-        spec = importlib.util.spec_from_file_location(
-            "timeline_migration", Path("scripts/apply_timeline_migration.py")
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        module.migrate(connection)
-        module.migrate(connection)
-        assert (
-            connection.scalar(text("SELECT COUNT(*) FROM project_assembly_clips WHERE removed = 0"))
-            == 1
-        )
-    flow.session.expire_all()
-    restored = svc.get(flow.project.id)
-    assert restored["clips"][0]["id"] == state["clips"][0]["id"]
 
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])

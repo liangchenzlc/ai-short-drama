@@ -169,6 +169,12 @@
 .ai-assistant-loading {
   margin: 0;
 }
+.ai-assistant-local-text { white-space: pre-wrap; }
+.ai-assistant-local-indicator { display: inline-flex; vertical-align: middle; margin-inline-start: 6px; color: var(--assistant-secondary); }
+.ai-assistant-local-error, .ai-assistant-interrupted[data-reason='failed'] { color: var(--assistant-danger); }
+.ai-assistant-local-error { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.ai-assistant-interrupted { display: inline-block; margin-top: 6px; color: var(--assistant-secondary); font-size: 12px; }
+.ai-assistant-interrupted[data-reason='server_interrupted'] { border-bottom: 1px dashed currentColor; }
 .ai-assistant-new-content {
   margin: 0 24px 8px;
   align-self: center;
@@ -187,6 +193,7 @@
   max-height: 100px;
   overflow: auto;
 }
+.ai-assistant-queue-goal { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ai-assistant-uncertain {
   font-size: 12px;
   line-height: 1.7;

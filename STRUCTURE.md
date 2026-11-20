@@ -22,7 +22,7 @@
 | 类型 | 允许项 |
 | --- | --- |
 | 目录 | `frontend/`、`backend/`、`docs/`、`scripts/`、`docker/`、`skills/` |
-| 文件 | `AGENTS.md`、`README.md`、`STRUCTURE.md`、`compose.yaml`、`test-map.json`、`mcp.example.json`、`.gitignore`、`.gitattributes`、`.env.example` |
+| 文件 | `AGENTS.md`、`README.md`、`STRUCTURE.md`、`compose.yaml`、`restart.cmd`、`stop.cmd`、`test-map.json`、`mcp.example.json`、`.gitignore`、`.gitattributes`、`.env.example` |
 | MCP | `.mcp.json`、`.cursor` 内的 `mcp.json`、`.codex` 内的 `config.toml` 是 bootstrap 生成的本机绝对路径，不提交；共享模板为 `mcp.example.json` |
 
 - 根目录**只放三份 md**，职责固定：`AGENTS.md` 协作入口、核心规则与完成定义，`README.md` 对外说明，`STRUCTURE.md` 文件地图与存放规范。其余说明进 `docs/` 对应目录，**不再新增第四份根目录 md**。

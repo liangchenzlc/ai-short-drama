@@ -35,8 +35,14 @@ class ShotScript(Base):
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="所属项目"
     )
+    workspace_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="所属工作台"
+    )
+    episode_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), nullable=False, comment="所属实际分集"
+    )
     position: Mapped[int] = mapped_column(
-        INTEGER(unsigned=True), nullable=False, comment="项目内镜头顺序"
+        INTEGER(unsigned=True), nullable=False, comment="本集镜头顺序"
     )
     script: Mapped[str] = mapped_column(
         MEDIUMTEXT(), nullable=False, server_default=text("('')"), comment="分镜脚本正文"
@@ -56,9 +62,6 @@ class ShotScript(Base):
         server_default=text("('')"),
         comment="生成分镜的连续剧本原文依据",
     )
-    reference_media_ids: Mapped[list] = mapped_column(
-        JSON(), nullable=False, server_default=text("(JSON_ARRAY())"), comment="持久化生成参考图片"
-    )
     row_version: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, server_default=text("1"), comment="单镜头并发版本"
     )
@@ -67,24 +70,6 @@ class ShotScript(Base):
     )
     shot_size: Mapped[str | None] = mapped_column(
         VARCHAR(20), nullable=True, server_default=text("NULL"), comment="受限景别元信息"
-    )
-    image_settings: Mapped[dict | None] = mapped_column(
-        JSON(none_as_null=True),
-        nullable=True,
-        server_default=text("NULL"),
-        comment="下一次生图设置",
-    )
-    video_prompt: Mapped[str] = mapped_column(
-        MEDIUMTEXT(),
-        nullable=False,
-        server_default=text("('')"),
-        comment="视频用户提示词；空值使用分镜默认内容",
-    )
-    video_settings: Mapped[dict | None] = mapped_column(
-        JSON(none_as_null=True),
-        nullable=True,
-        server_default=text("NULL"),
-        comment="下一次视频设置",
     )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DATETIME(fsp=6), nullable=True, server_default=text("NULL"), comment="归档时间"
@@ -126,38 +111,44 @@ class ShotScript(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("project_id", "active_position", name="uk_shots_creation_active_position"),
+        UniqueConstraint(
+            "episode_id",
+            "active_position",
+            name="uk_shots_creation_active_position",
+        ),
         UniqueConstraint("creation_key", name="uk_shots_creation_key"),
         UniqueConstraint("id", "project_id", name="uk_shots_id_creation"),
+        UniqueConstraint("id", "workspace_id", name="uk_shots_id_workspace"),
         Index(
-            "idx_shots_creation_deleted_position",
-            "project_id",
+            "idx_shots_episode_deleted_position",
+            "episode_id",
             "deleted_at",
             "position",
             "id",
         ),
         ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name="fk_shot_scripts_project_id",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_shot_scripts_workspace_project",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["episode_id", "workspace_id"],
+            ["episodes.id", "episodes.workspace_id"],
+            name="fk_shot_scripts_episode_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
         CheckConstraint("`position` > 0", name="ck_shot_scripts_position"),
-        CheckConstraint("`duration_ms` BETWEEN 1000 AND 10000", name="ck_shot_scripts_duration_ms"),
+        CheckConstraint(
+            "`duration_ms` BETWEEN 1000 AND 3600000", name="ck_shot_scripts_duration_ms"
+        ),
         CheckConstraint("`row_version` > 0", name="ck_shot_scripts_row_version"),
         CheckConstraint(
             "`shot_size` IS NULL OR `shot_size` IN "
             "('full_shot','medium_shot','close_up','extreme_close_up','wide_shot','two_shot')",
             name="ck_shot_scripts_shot_size",
-        ),
-        CheckConstraint(
-            "`image_settings` IS NULL OR JSON_TYPE(`image_settings`) = 'OBJECT'",
-            name="ck_shot_scripts_image_settings",
-        ),
-        CheckConstraint(
-            "`video_settings` IS NULL OR JSON_TYPE(`video_settings`) = 'OBJECT'",
-            name="ck_shot_scripts_video_settings",
         ),
         CheckConstraint(
             "`deleted_at` IS NULL OR `created_at` IS NULL OR `deleted_at` >= `created_at`",

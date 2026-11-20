@@ -6,15 +6,18 @@ from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO
 from short_drama.ai.adapters.image.agnes_adapters import (
     AgnesReferenceEcho,
 )
+from short_drama.ai.adapters.image.registry import ASYNC_IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
     RUNNINGHUB_VIDEO,
 )
+from short_drama.ai.adapters.text.chat_protocols import is_ark_chat
 from short_drama.core.exceptions import BusinessError
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost, latest_record, owned_task
 from short_drama.domain import AIGenerationRecord, AsyncTask
 from short_drama.service.base import utcnow
 from short_drama.service.generations.execution.base import ExecutionServiceBase
+from short_drama.service.generations.runtime.access import lock_resource_project
 from short_drama.service.generations.runtime.lifecycle import finish, schedule
 from short_drama.tasks.runtime.state import archive_due
 from short_drama.utils.snowflake import next_id
@@ -23,12 +26,17 @@ from short_drama.utils.snowflake import next_id
 class ExecutionSettlement(ExecutionServiceBase):
     def _call_error(self, task, record, version, token, error):
         with self.factory.begin() as session:
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = session.get(AIGenerationRecord, record.id)
             now = utcnow()
             safe_error = {
                 "code": error.code,
-                "message": "模型请求失败，请核对模型配置或稍后查看结果",
+                "message": (
+                    "透明背景需要一张带 Alpha 通道的参考图。"
+                    if error.code == "reference_alpha_required"
+                    else "模型请求失败，请核对模型配置或稍后查看结果"
+                ),
             }
             if error.http_status is not None:
                 safe_error["http_status"] = error.http_status
@@ -60,6 +68,8 @@ class ExecutionSettlement(ExecutionServiceBase):
                     data = deepcopy(call.response_data or {})
                     delay = poll_retry_delay(error, data)
                     call.response_data = data
+                elif call.adapter in ASYNC_IMAGE_ADAPTERS and not error.retryable:
+                    delay = None
                 if expired or delay is None:
                     finish(current, "failed", safe_error)
                 else:
@@ -77,6 +87,7 @@ class ExecutionSettlement(ExecutionServiceBase):
 
             elif (
                 error.protocol_mismatch
+                and not is_ark_chat(call.config_snapshot)
                 and not call.config_snapshot.get("agent_managed")
                 and call.call_no == 1
                 and call.adapter
@@ -179,12 +190,7 @@ class ExecutionSettlement(ExecutionServiceBase):
                     call.response_data = response
                     call.updated_at = utcnow()
         with self.factory.begin() as session:
-            if request_source == "shot_video" or record.config_snapshot.get(
-                "business_invocation_id"
-            ):
-                from short_drama.service.generations.runtime.access import lock_resource_project
-
-                lock_resource_project(session, AsyncTask, task.id)
+            lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
             current = owned_task(session, task.id, version, token)
             call = latest_record(session, task.id)
             data = call.response_data or {}
@@ -300,6 +306,8 @@ class ExecutionSettlement(ExecutionServiceBase):
             with self.factory.begin() as session:
                 if (record.request_data.get("source") or {}).get("scene") in WRITING_SCENES:
                     WritingGenerationService(session).lock_project(record.request_data)
+                else:
+                    lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 if current.cancel_requested:
                     finish(current, "cancelled")
@@ -308,11 +316,13 @@ class ExecutionSettlement(ExecutionServiceBase):
                 finish(current, "succeeded")
         except BusinessError as error:
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 finish(current, "failed", {"code": error.code, "message": error.message})
         except SQLAlchemyError:
             # Raw response was committed before entering this local-only transaction.
             with self.factory.begin() as session:
+                lock_resource_project(session, AsyncTask, task.id, project_id=task.project_id)
                 current = owned_task(session, task.id, version, token)
                 call = session.get(AIGenerationRecord, record.id)
                 data = deepcopy(call.response_data or {})

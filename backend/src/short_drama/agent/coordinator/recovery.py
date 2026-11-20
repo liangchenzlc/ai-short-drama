@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_, select
 from short_drama.agent.core.access import lock_run, may_decide
 from short_drama.agent.core.events import TERMINAL
 from short_drama.agent.core.state import finish_locked, mark_scheduled
+from short_drama.agent.runtime.events import finish_trace_locked
 from short_drama.agent.session.lifecycle import finalize_deletion_locked
 from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
 from short_drama.service.assistant.execution.interruptions import settle_interrupted_locked
@@ -69,11 +70,24 @@ def recover(factory, settings, limit=100):
                 unknown |= (
                     turn.status == "unknown" and turn.usage.get("source") != "conversation_title"
                 )
-            stopped = run.cancel_requested or not may_decide(session, project, conversation, run)
-            if stopped or unknown:
-                code = "agent_stopped" if stopped else "agent_acceptance_unknown"
-                settle_interrupted_locked(session, conversation, run, code)
-                if stopped:
+            stopped = run.cancel_requested
+            access_revoked = not stopped and not may_decide(session, project, conversation, run)
+            if stopped or access_revoked or unknown:
+                code = (
+                    "agent_stopped"
+                    if stopped
+                    else "access_revoked"
+                    if access_revoked
+                    else "agent_acceptance_unknown"
+                )
+                settle_interrupted_locked(
+                    session,
+                    conversation,
+                    run,
+                    code,
+                    reason="stopped" if stopped else "server_interrupted",
+                )
+                if stopped or access_revoked:
                     from short_drama.agent.task.controls import apply_controls_locked
                     from short_drama.agent.task.queries import task_for_run
 
@@ -83,9 +97,14 @@ def recover(factory, settings, limit=100):
                         task_for_run(session, run),
                         run,
                     )
-                finish_locked(
-                    session, conversation, run, "cancelled" if stopped else "failed", {"code": code}
-                )
+                if finish_locked(
+                    session,
+                    conversation,
+                    run,
+                    "cancelled" if stopped or access_revoked else "failed",
+                    {"code": code},
+                ):
+                    finish_trace_locked(session, conversation, run)
                 finalize_deletion_locked(session, conversation)
             else:
                 # 故障恢复从框架 checkpoint 继续；普通工具结算不会经过此处投递。

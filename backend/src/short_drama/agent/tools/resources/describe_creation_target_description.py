@@ -10,7 +10,8 @@ DESCRIPTION = ToolDescription(
     ),
     effect="只读，并按当前授权范围过滤主体、模型及操作回执。",
     returns=(
-        "返回当前 target、storyboard_version、canvas_revision、模型能力、write_authorized、"
+        "返回冻结 target、标准工作台 available_queries/原生集合版本、canvas_revision、模型能力、"
+        "write_authorized（正式正文写入入口是否开放）、"
         "result_sources 和下一页游标。"
     ),
     recovery=(

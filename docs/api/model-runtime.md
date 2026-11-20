@@ -25,10 +25,27 @@
 
 | 类型 | 普通表单可选接口 |
 | --- | --- |
-| 文本 | `auto`、`chat-completion`、`openai-response`、`claude-messages` |
-| 图片 | `auto`、`openai-image`、`volcengine-ark-image`、`qwen-image`、`gemini-image`、`grok-image` |
+| 文本 | `auto`、`chat-completion`、`volcengine-ark-chat`、`openai-response`、`claude-messages` |
+| 图片 | `auto`、`openai-image`、`volcengine-ark-image`、`qwen-image`、`gemini-image`、`grok-image`，另见 [AI 派图像协议](#ai-派图像协议) |
 | 视频 | `auto`、`volcengine-ark-video`、`minimax-video`、`kling-video`、`dashscope-wan-video`、`newapi`、`newapi-channel-2`、`modelhub-video` |
-| 音频 | `auto`、`openai-audio`、`async-audio`、`dashscope-cosyvoice` |
+| 音频 | `auto`、`openai-audio`、`async-audio`、`dashscope-cosyvoice`、`volcengine-voice-design` |
+
+「火山方舟」预设使用 `https://ark.cn-beijing.volces.com/api/v3` 和方舟 API 密钥。
+内置选项只含 Seedream 4.5、5.0 Pro / Flash / Lite、5.5；Seedance 2.5 / 2.5 Flash、
+2.0 / 2.0 Fast / 2.0 Mini；Doubao Seed 2.1 Lite / Pro。完整 Model ID 由 `/options` 返回，
+官方型号目录不代表账户已开通。根据[方舟下线公告](https://docs.volcengine.com/docs/ark/model-deprecation-notice?lang=zh)，
+Seedream 4.5、5.0 Lite 将于 2026-11-24 14:00（北京时间）关停。
+方舟生图单张无需开启组图；Seedance 查询沿用提交返回的任务 ID。
+
+「豆包语音」预设使用 `https://openspeech.bytedance.com/api/v3` 与新版豆包语音 API 密钥，
+不是方舟密钥。`Doubao-Seed-VoiceDesign-1.0` 是音色设计配置标识，不是 TTS 模型 ID；
+不可设为默认配音或发起通用模型测试。使用入口及请求限制见[标准模式角色声音](episode-assembly.md#声音与原生声线)。
+
+官方参考：[方舟模型目录](https://docs.volcengine.com/docs/ark/model-list)、
+[图片生成](https://docs.volcengine.com/docs/ark/image-generation-api)、
+[视频任务](https://docs.volcengine.com/docs/ark/create-video-generation-task-api)、
+[Chat](https://docs.volcengine.com/docs/zh/ark/chat-api.md)、
+[音色设计](https://docs.volcengine.com/docs/doubao-voice/sound-design-api)。
 
 `auto` 在界面中称“自动识别”；保存时不发送模型推理。图片自动识别只接受注册的官方域名，
 自定义地址必须显式选择协议，不再把所有未知图片地址当作 OpenAI Images。
@@ -61,17 +78,33 @@ RunningHub 视频、音频及原声明式视频执行保留，普通表单本轮
 类型、协议、凭据和默认测试提示词由服务端从保存配置派生，测试影子隐藏，
 不修改原模型版本或派生缓存，也不因测试结果未知自动再生成。
 
-图片五族使用共用策略注册表，MiniMax H3 和可灵 4 使用各自官方异步视频适配器。
+图片协议使用共用策略注册表，MiniMax H3 和可灵 4 使用各自官方异步视频适配器。
 默认画布能力从已选协议和已核实型号派生；显式保存的能力配置仍优先。
 MiniMax/可灵参考图由现有 Worker 加载已授权媒体，分别内联 Data URI/Base64，
 不把私有存储 URL 交给供应商，不将图片像素写入公开运行参数。
 MiniMax 当前支持文生视频、首尾帧和最多九张参考图；可灵当前支持文生视频、首尾帧。
 未开放 MiniMax 参考视频/音频或可灵 Omni。Wan3 完整契约未核实，拒绝按旧 Wan 格式调用；
-原 Wan 模型继续可用。Midjourney 按本轮范围暂缓。
+原 Wan 模型继续可用。
 
 官方来源、准确型号、覆盖边界和验证口径见
 [官方媒体接口契约](../design/2026-11-03-官方媒体接口契约.md)。
 本轮使用本地 HTTP、隔离 MySQL 和真实服务代码验证；未调用收费媒体供应商。
+
+## AI 派图像协议
+
+地址填写 `https://aipaiai.cn`，选择与令牌分组匹配的模型和接口类型，不使用自动识别。
+
+| 接口类型 | 模型示例 | 出图方式 |
+| --- | --- | --- |
+| `openai-image` | `gpt-image-2` | 复用普通 Image 同步文生图和图生图 |
+| `aipai-image-async` | `gpt-image-2` | 普通 Image 文生图及图生图任务；保存任务号后只轮询对应端点 |
+| `nano-banana-image` | `Nano Banana 2`、`Nano Banana Pro` | 同步接口；按比例及分辨率档位生成，可接收 URL 或 Base64 成品 |
+| `midjourney-image` | `Midjourney-v8.2` | MJ Proxy 异步任务；每个任务固定归档四张独立图片，不归档原四宫格 |
+
+异步普通 Image 提交使用任务固定的 `Idempotency-Key`；提交状态不明不会自动补发付费请求。
+Nano 和 Midjourney 的本地参考图由 Worker 读取已授权媒体并内联，不把私有地址或图片字节写入公开参数。
+Midjourney 的 `runtime_profile.default_options.speed` 按令牌分组设置为 `fast`（快速）或 `relax`（慢速）；提示词已显式指定速度时不追加默认值。
+Midjourney 在四图拆分完成后按序保存；画布单节点沿用首图展示。单图处理不接受四图协议。
 
 ## 既有运行协议与历史验收
 

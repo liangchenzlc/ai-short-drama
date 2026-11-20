@@ -16,6 +16,7 @@ from short_drama.agent.context.budget import (
 )
 from short_drama.agent.context.capabilities import context_profile, request_output_tokens
 from short_drama.agent.gateway.contracts import AgentGatewayError
+from short_drama.agent.gateway.requests import project_model_input
 from short_drama.agent.runtime.model_ledger import RunModelLedger
 
 
@@ -49,7 +50,6 @@ class BoundedSummary:
         )
         window = context_profile(snapshot)["context_window_tokens"]
         limit = input_limit(output, context_window=window)
-        project = getattr(callbacks, "project_input", None) or convert_to_openai_messages
         summary, offset = "", 0
 
         def prompt(fragment):
@@ -77,11 +77,12 @@ class BoundedSummary:
 
         def count(fragment):
             return estimate_input_tokens(
-                {
-                    "model": snapshot.get("model_key", ""),
-                    "messages": project([HumanMessage(content=prompt(fragment))]),
-                    "max_tokens": output,
-                },
+                project_model_input(
+                    self.model,
+                    [HumanMessage(content=prompt(fragment))],
+                    source="summarization",
+                    output_tokens=output,
+                ),
                 references=True,
             )
 

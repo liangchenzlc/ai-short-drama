@@ -24,7 +24,7 @@
   --sd-inline: 32px;
   display: flex;
   flex-direction: column;
-  width: min(100%, 960px);
+  width: min(100%, 860px);
   min-height: 0;
   min-width: 0;
   max-width: none;
@@ -499,4 +499,8 @@
   height: 4px;
   border-radius: 50%;
   background: var(--sub);
+}
+
+.sd-doc-head:has(> .sd-head-actions:not(:has(*))) {
+  display: none;
 }

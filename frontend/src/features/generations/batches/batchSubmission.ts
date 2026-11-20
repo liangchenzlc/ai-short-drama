@@ -41,7 +41,7 @@ export function writeSubmission(scope: string, submission: BatchSubmission | nul
   notifyBatchSubmissionChanged();
 }
 
-export function readProjectBatchSubmissions(projectId: string | undefined): SavedBatchSubmission[] {
+export function readProjectBatchSubmissions(scope: Pick<BatchScope, 'project_id' | 'workspace_id' | 'episode_id'>): SavedBatchSubmission[] {
   const storage = attemptStorage();
   if (!storage) return [];
   const prefix = submissionSlot('batch:');
@@ -51,13 +51,13 @@ export function readProjectBatchSubmissions(projectId: string | undefined): Save
     const scopeKey = slot.slice(submissionSlot('').length);
     const submission = readSubmission(scopeKey);
     const value = submission?.parts[0]?.value;
-    if (submission && value?.scope.library === 'project' && value.scope.project_id === projectId) saved.push({ scopeKey, submission });
+    if (submission && value?.scope.library === 'project' && value.scope.project_id === scope.project_id && value.scope.workspace_id === scope.workspace_id && value.scope.episode_id === scope.episode_id) saved.push({ scopeKey, submission });
   }
   return saved;
 }
 
 export function findSubmission(scope: BatchScope, scene: BatchScene): SavedBatchSubmission | null {
-  const saved = readProjectBatchSubmissions(scope.project_id).filter(({ submission }) => submission.parts[0].value.scene === scene);
+  const saved = readProjectBatchSubmissions(scope).filter(({ submission }) => submission.parts[0].value.scene === scene);
   return saved.find(({ submission }) => submission.pendingRetry || submission.parts.some((part) => !part.id))
     ?? saved.at(-1) ?? null;
 }

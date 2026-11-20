@@ -18,7 +18,7 @@ class MediaAsset(Base):
     id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, primary_key=True, autoincrement=False
     )
-    record_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    record_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
     output_index: Mapped[int] = mapped_column(INTEGER(unsigned=True), nullable=False)
     media_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     media_type: Mapped[str] = mapped_column(

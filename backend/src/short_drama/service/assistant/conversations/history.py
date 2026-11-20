@@ -5,7 +5,8 @@ from copy import deepcopy
 from sqlalchemy import func, or_, select
 
 from short_drama.agent.core.events import ACTIVE
-from short_drama.agent.task.state import new_attempt_locked, task_event
+from short_drama.agent.task.events import task_event
+from short_drama.agent.task.state import new_attempt_locked
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.conversations.history import AgentDiscussionRevision

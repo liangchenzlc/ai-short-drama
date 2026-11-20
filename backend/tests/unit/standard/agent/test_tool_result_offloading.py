@@ -31,7 +31,10 @@ def test_large_result_is_recoverable_without_mutating_saved_message_or_command()
     assert message_to_dict(message) == saved
     assert visible.id == message.id
     assert visible.tool_call_id == message.tool_call_id
-    assert visible.additional_kwargs == message.additional_kwargs
+    assert visible.additional_kwargs == {
+        **message.additional_kwargs,
+        "tool_result_evidence": tool_results.result_evidence(message.content),
+    }
     assert projected.update["files"] == output.update["files"]
     assert projected.goto == output.goto
     assert len(visible.content) < 3000

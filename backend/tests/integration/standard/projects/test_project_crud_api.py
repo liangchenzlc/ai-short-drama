@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from short_drama.domain import AsyncTask, MediaFile, Project, ProjectCanvas, ProjectScript
+from short_drama.domain import AsyncTask, Episode, MediaFile, Project, ProjectCanvas
 from short_drama.service.generations.runtime.access import may_submit
 from tests.integration.standard.identity.test_identity_collaboration import account, identity_app
 from tests.support.integration.identity import actor
@@ -29,13 +29,16 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
     assert owner.get(root, params={"offset": 1, "limit": 1}).json()["total"] == 2
     assert owner.post(path + "/open").status_code == 200
     assert owner.get(root).json()["items"][0]["id"] == project_id
-    assert (
-        owner.put(
-            path + "/script",
-            json={"content": "preserved script", "content_version": "1", "script_id": None},
-        ).status_code
-        == 200
+    workspace_id = first.json()["active_workspace_id"]
+    workspace_root = f"{path}/workspaces/{workspace_id}"
+    episode = owner.post(
+        workspace_root + "/episodes",
+        json={"episodes_version": "1", "script": "preserved script"},
+        headers={"Idempotency-Key": "project-delete-episode"},
     )
+    assert episode.status_code == 201, episode.text
+    episode_id = episode.json()["episode"]["id"]
+    shots_root = f"{workspace_root}/episodes/{episode_id}/shots"
     renamed = owner.patch(path, json={"name": "renamed", "row_version": "1"})
     assert renamed.status_code == 200 and renamed.json()["row_version"] == "2"
     assert owner.delete(path).status_code == 422
@@ -50,25 +53,23 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
         == 403
     )
     shot = owner.post(
-        path + "/shots",
-        json={"storyboard_version": "1", "script": "belongs to this project"},
+        shots_root,
+        json={"shots_version": "1", "script": "belongs to this project"},
         headers={"Idempotency-Key": "project-delete-shot"},
     )
     assert shot.status_code == 201, shot.text
     shot_id = shot.json()["shot"]["id"]
     assert (
-        other.request(
-            "DELETE",
-            f"{path}/shots/{shot_id}",
-            json={"row_version": "1", "storyboard_version": "2"},
+        other.delete(
+            f"{shots_root}/{shot_id}",
+            params={"row_version": "1", "shots_version": "2"},
         ).status_code
         == 404
     )
     assert (
-        owner.request(
-            "DELETE",
-            f"{root}/{other_id}/shots/{shot_id}",
-            json={"row_version": "1", "storyboard_version": "1"},
+        owner.delete(
+            f"{root}/{other_id}/workspaces/{workspace_id}/episodes/{episode_id}/shots/{shot_id}",
+            params={"row_version": "1", "shots_version": "1"},
         ).status_code
         == 404
     )
@@ -96,8 +97,8 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
     deleted = owner.delete(path, params={"row_version": "2"})
     assert deleted.status_code == 204 and deleted.content == b""
     assert owner.get(path).status_code == owner.post(path + "/open").status_code == 404
-    assert owner.get(path + "/writing").status_code == 404
-    assert owner.get(path + "/shots").status_code == 404
+    assert owner.get(workspace_root + "/episodes").status_code == 404
+    assert owner.get(shots_root).status_code == 404
     assert owner.delete(path, params={"row_version": "2"}).status_code == 404
     assert [item["id"] for item in owner.get(root).json()["items"]] == [other_id]
     with db_session.get_bind().connect() as connection:
@@ -108,9 +109,7 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
         )
         assert project["archived_at"] is not None and project["row_version"] == 3
         assert (
-            connection.scalar(
-                select(ProjectScript.content).where(ProjectScript.project_id == int(project_id))
-            )
+            connection.scalar(select(Episode.script).where(Episode.id == int(episode_id)))
             == "preserved script"
         )
         assert connection.scalar(select(AsyncTask.status).where(AsyncTask.id == 8001)) == "running"

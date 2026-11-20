@@ -27,6 +27,7 @@ class ProjectAssembly(Base):
     __tablename__ = "project_assemblies"
     id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=False)
     project_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    workspace_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     aspect: Mapped[str] = mapped_column(VARCHAR(8), nullable=False)
     resolution: Mapped[str] = mapped_column(
         VARCHAR(16), nullable=False, server_default=text("'720p'")
@@ -39,11 +40,12 @@ class ProjectAssembly(Base):
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
     __table_args__ = (
-        UniqueConstraint("project_id", name="uk_assemblies_creation"),
+        UniqueConstraint("workspace_id", name="uk_assemblies_workspace"),
+        UniqueConstraint("id", "workspace_id", name="uk_assemblies_id_workspace"),
         ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name="fk_assemblies_creation",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_assemblies_workspace_project",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -65,6 +67,7 @@ class ProjectAssemblyClip(Base):
     __tablename__ = "project_assembly_clips"
     id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=False)
     assembly_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
+    workspace_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     shot_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
     source_type: Mapped[str] = mapped_column(
         VARCHAR(8), nullable=False, server_default=text("'shot'")
@@ -95,16 +98,16 @@ class ProjectAssemblyClip(Base):
         Index("idx_assembly_clips_shot", "assembly_id", "shot_id"),
         UniqueConstraint("assembly_id", "position", name="uk_assembly_clips_position"),
         ForeignKeyConstraint(
-            ["assembly_id"],
-            ["project_assemblies.id"],
-            name="fk_assembly_clips_assembly",
+            ["assembly_id", "workspace_id"],
+            ["project_assemblies.id", "project_assemblies.workspace_id"],
+            name="fk_assembly_clips_assembly_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["shot_id"],
-            ["shot_scripts.id"],
-            name="fk_assembly_clips_shot",
+            ["shot_id", "workspace_id"],
+            ["shot_scripts.id", "shot_scripts.workspace_id"],
+            name="fk_assembly_clips_shot_workspace",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),

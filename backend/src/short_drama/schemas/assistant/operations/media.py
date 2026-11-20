@@ -6,7 +6,6 @@ from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, nonblank
 from short_drama.schemas.canvas.document.canvas import SourceKey
-from short_drama.schemas.generations.admission.generation import Aspect
 
 MEDIA_USAGE_KEYS = {"image": "images", "video": "videos", "audio": "audio"}
 
@@ -19,41 +18,12 @@ class AssistantImageRequest(InputModel):
         default="image", description="此请求生成图片；固定为 image。"
     )
     target_id: Identifier = Field(description="素材或分镜真实 ID；必须在当前授权范围。")
-    row_version: Identifier = Field(description="目标素材/分镜当前 row_version；来自最近读取结果。")
-    model_config_id: Identifier = Field(
-        description="本人启用的图片模型配置 ID；来自目标描述返回的模型目录。"
+    expected_settings_version: Identifier = Field(
+        description=(
+            "save_generation_settings 返回的 settings_version；"
+            "模型、提示词与参考图均使用本人已保存设置。"
+        )
     )
-    model_version: Identifier = Field(
-        description="对应模型配置当前 row_version；来自同一模型目录项。"
-    )
-    prompt: Annotated[
-        str,
-        Field(
-            min_length=1,
-            max_length=4000,
-            description="本次图片生成的补充提示词；主体设定由服务端读取。",
-        ),
-        AfterValidator(nonblank),
-    ]
-    count: Annotated[
-        int, Field(strict=True, ge=1, le=4, description="本目标希望生成的图片张数。")
-    ] = 1
-    aspect: Aspect | None = Field(
-        default=None, description="可选图片画幅比例；null 表示使用模型/项目默认值。"
-    )
-    resolution: Annotated[
-        str, Field(min_length=1, max_length=32, description="图片分辨率预设；须符合目标模型能力。")
-    ] = "2K"
-    reference_media_ids: Annotated[
-        list[Identifier],
-        Field(max_length=16, description="本次可使用的真实图片媒体 ID；来自获准图片目录。"),
-    ] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def unique_references(self):
-        if len(set(self.reference_media_ids)) != len(self.reference_media_ids):
-            raise ValueError("Reference images must be unique")
-        return self
 
 
 class AssistantCanvasMediaRequest(InputModel):

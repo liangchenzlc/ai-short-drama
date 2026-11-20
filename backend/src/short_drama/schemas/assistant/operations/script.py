@@ -1,9 +1,6 @@
-from typing import Annotated
-
 from pydantic import Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, ReadModel
-from short_drama.schemas.creation.writing.script.documents import WritingText
+from short_drama.schemas.base import Identifier, InputModel
 
 
 class ScriptReference(InputModel):
@@ -31,52 +28,3 @@ class ScriptReference(InputModel):
         if self.start is not None and self.end <= self.start:
             raise ValueError("Selection end must follow start")
         return self
-
-
-class ReadCurrentScript(ScriptReference):
-    offset: Annotated[
-        int, Field(ge=0, description="当前整篇正文或选区片段的分页字符偏移，从 0 开始。")
-    ] = 0
-    limit: Annotated[
-        int,
-        Field(
-            ge=1,
-            le=6000,
-            description="本次最多读取的字符数；省略时为 4000。继续读取时使用返回的 next offset。",
-        ),
-    ] = 4000
-
-
-class ProposeScriptPatch(InputModel):
-    content_version: Identifier = Field(
-        description="原稿当前正文版本；必须与最近一次读取的版本完全一致。"
-    )
-    script_id: Identifier | None = Field(
-        description="原稿 ProjectScript ID；使用读取结果中的身份，未建稿时依契约传 null。"
-    )
-    start: Annotated[
-        int, Field(ge=0, description="替换区间起始字符偏移，包含该位置；来自最近读取的原稿选区。")
-    ]
-    end: Annotated[
-        int, Field(ge=0, description="替换区间结束字符偏移，不包含该位置；必须大于 start。")
-    ]
-    replacement: WritingText = Field(
-        description="用于替换所选区间的新文本；这会创建待审建议，不直接修改当前正文。"
-    )
-
-
-class ScriptProposalRead(ReadModel):
-    operation_id: Identifier
-    project_id: Identifier
-    content_version: Identifier
-    script_id: Identifier | None
-    start: int
-    end: int
-    before: str
-    after: str
-    applied_version: Identifier | None = None
-
-
-class ScriptProposalApplied(ReadModel):
-    project_id: Identifier
-    content_version: Identifier

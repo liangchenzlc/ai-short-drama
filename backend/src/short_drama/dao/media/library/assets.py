@@ -2,24 +2,29 @@ from sqlalchemy import func, select
 
 from short_drama.dao.base import BaseDAO
 from short_drama.dao.generations.runtime.tasks import scope_conditions, source_conditions
-from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset, MediaFile, Project
+from short_drama.domain import AIGenerationRecord, MediaAsset, MediaFile, Project
 
 
 class MediaAssetDAO(BaseDAO):
+    def for_record_output(self, record_id, output_index):
+        return self.session.scalar(
+            select(MediaAsset).where(
+                MediaAsset.record_id == record_id, MediaAsset.output_index == output_index
+            )
+        )
+
     def __init__(self, session):
         super().__init__(session, MediaAsset)
 
     def history(self, filters, offset, limit):
-        conditions = source_conditions(
-            AIGenerationRecord, filters, scoped=bool(self.session.info.get("actor"))
-        )
+        conditions = source_conditions(AIGenerationRecord, filters, scoped=True)
         conditions.extend(scope_conditions(MediaFile, filters, self.session))
+        if not self.session.info.get("actor") and filters.get("project_id"):
+            conditions.append(MediaFile.project_id == int(filters["project_id"]))
         if filters.get("workspace_mode"):
             conditions.append(
-                AIGenerationRecord.task_id.in_(
-                    select(AsyncTask.id)
-                    .join(Project, Project.id == AsyncTask.project_id)
-                    .where(Project.workspace_mode == filters["workspace_mode"])
+                MediaFile.project_id.in_(
+                    select(Project.id).where(Project.workspace_mode == filters["workspace_mode"])
                 )
             )
         if filters.get("media_type"):
@@ -34,8 +39,9 @@ class MediaAssetDAO(BaseDAO):
                 conditions.append(op(filters[key]))
         statement = (
             select(MediaAsset, AIGenerationRecord, MediaFile)
-            .join(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
-            .join(MediaFile, MediaFile.id == MediaAsset.media_id)
+            .select_from(MediaFile)
+            .join(MediaAsset, MediaAsset.media_id == MediaFile.id)
+            .outerjoin(AIGenerationRecord, AIGenerationRecord.id == MediaAsset.record_id)
             .where(*conditions)
         )
         total = self.session.scalar(select(func.count()).select_from(statement.subquery()))

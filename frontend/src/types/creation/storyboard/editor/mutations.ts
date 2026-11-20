@@ -1,6 +1,5 @@
 import type { AgentSubject } from '@host/types/assistant/references/agent-scope';
 import type { ShotRead, StoryboardApi, StoryboardPage } from '@host/types/creation/storyboard/shots';
-import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 
 export interface ShotDeleteNotice {
@@ -29,7 +28,6 @@ export interface ShotMutationOptions {
     selectionEpoch: RefObject<number>;
     selectShotId: (id: string | null) => void;
     selectSubject?: (subject: AgentSubject | null) => void;
-    toggleBatch: (id: string, checked: boolean) => void;
   };
   lifecycle: {
     contextEpoch: RefObject<number>;
@@ -39,7 +37,6 @@ export interface ShotMutationOptions {
   locks: {
     shotMutation: RefObject<symbol | null>;
     shotLocks: RefObject<Map<string, symbol>>;
-    dialogueBarrier: RefObject<NavigationBarrier | null>;
   };
   state: {
     setBusy: (busy: boolean) => void;

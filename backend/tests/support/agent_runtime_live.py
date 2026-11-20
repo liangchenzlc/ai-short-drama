@@ -221,12 +221,17 @@ class LiveCase:
                 }
             )
             conversation = service.create_global_conversation({}, uuid4().hex)
+            project = ProjectService(session).get(project_id)
             accepted = service.send_task_message(
                 conversation.id,
                 {
                     "content": goal,
                     "model_config_id": str(self.model_id),
-                    "execution_target": {"mode": "standard", "project_id": str(project_id)},
+                    "execution_target": {
+                        "mode": "standard",
+                        "project_id": str(project_id),
+                        "workspace_id": str(project.active_workspace_id),
+                    },
                     "subject_selection": {
                         "expected_input_revision": "0",
                         "subjects": list(references),

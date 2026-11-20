@@ -21,13 +21,10 @@ from short_drama.domain import (
     AgentToolCall,
     AgentTurn,
     AIGenerationRecord,
-    Asset,
     AsyncTask,
     Base,
     MediaAsset,
     MediaFile,
-    ProjectScript,
-    ShotScript,
 )
 from short_drama.domain.identity.accounts.user import User
 from short_drama.domain.identity.audit.models import AuditEvent
@@ -267,6 +264,7 @@ def seed(session):
         artifact = AgentArtifact(
             id=15,
             project_id=project.id,
+            workspace_id=project.active_workspace_id,
             tool_call_id=14,
             result_index=1,
             kind="text_proposal",
@@ -371,7 +369,7 @@ def test_run_cannot_reference_another_members_private_model(db_session):
         db_session.flush()
 
 
-def test_artifact_typed_references_match_episode_project_and_generation(db_session):
+def test_artifact_media_references_match_project_and_generation(db_session):
     from short_drama.service.projects.management.project import ProjectService
 
     episode, model, *_ = seed(db_session)
@@ -379,20 +377,6 @@ def test_artifact_typed_references_match_episode_project_and_generation(db_sessi
     other_project = ProjectService(db_session).create_project({"name": "Other project"})
     with db_session.begin():
         references = [
-            ProjectScript(id=30, project_id=other_episode.id, position=1, content="Other script"),
-            ProjectScript(id=31, project_id=episode.id, position=1, content="Local script"),
-            ShotScript(id=32, project_id=other_episode.id, position=1),
-            ShotScript(id=33, project_id=episode.id, position=1),
-            Asset(
-                id=34,
-                project_id=episode.id,
-                position=1,
-                deleted_at=utcnow(),
-                name="Archived",
-                kind="character",
-            ),
-            Asset(id=35, project_id=episode.id, position=2, name="Local", kind="character"),
-            Asset(id=36, project_id=other_project.id, position=1, name="Foreign", kind="character"),
             MediaFile(
                 id=37,
                 project_id=other_project.id,
@@ -465,23 +449,6 @@ def test_artifact_typed_references_match_episode_project_and_generation(db_sessi
             ]
         )
     invalid_references = (
-        ({"script_id": 30}, "(?:outside this (?:project|creation)|Agent parent does not exist)"),
-        (
-            {"parent_script_id": 30},
-            "(?:outside this (?:project|creation)|Agent parent does not exist)",
-        ),
-        (
-            {"target_shot_id": 32},
-            "(?:outside this (?:project|creation)|Agent parent does not exist)",
-        ),
-        (
-            {"target_asset_id": 36},
-            "(?:outside this (?:project|creation)|Agent parent does not exist)",
-        ),
-        (
-            {"target_asset_id": 34},
-            "(?:outside this (?:project|creation)|Agent parent does not exist)",
-        ),
         ({"media_id": 37}, "(?:outside this (?:project|creation)|Agent parent does not exist)"),
         (
             {"generation_task_id": 41},
@@ -504,6 +471,7 @@ def test_artifact_typed_references_match_episode_project_and_generation(db_sessi
                 AgentArtifact(
                     id=51,
                     project_id=episode.id,
+                    workspace_id=episode.active_workspace_id,
                     tool_call_id=14,
                     result_index=2,
                     kind="text_proposal",
@@ -514,20 +482,17 @@ def test_artifact_typed_references_match_episode_project_and_generation(db_sessi
             )
             db_session.flush()
     with db_session.begin():
-        # Every typed reference is accepted when it resolves to this episode/project/output.
+        # Media provenance must resolve to the same Project and generation output.
         db_session.add(
             AgentArtifact(
                 id=51,
                 project_id=episode.id,
+                workspace_id=episode.active_workspace_id,
                 tool_call_id=14,
                 result_index=2,
                 kind="text_proposal",
                 source_content="Candidate",
                 created_by=1,
-                script_id=31,
-                parent_script_id=31,
-                target_shot_id=33,
-                target_asset_id=35,
                 generation_task_id=43,
                 media_asset_id=50,
                 media_id=38,

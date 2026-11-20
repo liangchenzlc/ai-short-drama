@@ -71,6 +71,10 @@ export function Dialog({
       }}
       onCancel={(event) => {
         event.preventDefault();
+        if (document.fullscreenElement && ref.current?.contains(document.fullscreenElement)) {
+          void document.exitFullscreen();
+          return;
+        }
         if (canClose) onClose();
       }}
       aria-label={title}

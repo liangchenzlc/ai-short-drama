@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from short_drama.core.exceptions import WorkflowError
+from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
@@ -16,14 +16,13 @@ from short_drama.domain import (
 )
 from short_drama.service.base import utcnow
 from short_drama.service.creation.storyboard.images.image import ShotImageService
-from short_drama.service.creation.storyboard.management.script import ShotScriptService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from short_drama.service.media.library.assets import MediaAssetService
 from tests.support.generation_fixtures import config, generation_session, settings
 from tests.support.integration.identity import actor as fixture_actor
-from tests.unit.standard.storyboard.test_project_storyboard import setup_storyboard
+from tests.support.workbench_fixtures import new_episode, new_shot, new_workbench
 
 
 def setup_video(session):
@@ -31,21 +30,20 @@ def setup_video(session):
     model.base_url = "https://api.modelhub.cc"
     model.model_key = "seedance-2.0-mini"
     session.commit()
-    project, episode = setup_storyboard(session)
+    project = new_workbench(session)
+    episode = new_episode(session, project, script="林晚先抬眼，再用右手拿起红伞。")
     storyboard = ProjectStoryboardService(session)
-    shot = storyboard.create(
+    shot = new_shot(
+        session,
+        project,
         episode,
-        {
-            "storyboard_version": "1",
-            "script": "林晚先抬眼，再用右手拿起红伞。镜头缓推至中近景。",
-            "duration_ms": 5000,
-        },
-        "video-shot",
-    )["shot"]
+        script="林晚先抬眼，再用右手拿起红伞。镜头缓推至中近景。",
+        duration_ms=5000,
+    )
     session.add(
         MediaFile(
             id=101,
-            project_id=episode,
+            project_id=project.id,
             format_code="image/png",
             storage_locator="minio://images/frame.png",
             original_name="",
@@ -54,33 +52,39 @@ def setup_video(session):
     session.commit()
     ShotImageService(session).create(
         {
-            "project_id": episode,
-            "shot_id": shot["id"],
+            "project_id": project.id,
+            "shot_id": shot.id,
             "media_id": "101",
             "layout": "single",
             "aspect": "16:9",
             "resolution": "2K",
-            "context_hash": shot["context_hash"],
+            "context_hash": shot.context_hash,
         }
     )
     return SimpleNamespace(
         session=session,
-        project=project,
-        episode=episode,
-        shot_id=shot["id"],
+        project=project.id,
+        workspace=project.active_workspace_id,
+        episode=episode.id,
+        shot_id=str(shot.id),
         storyboard=storyboard,
         generations=AIGenerationService(session, settings),
     )
 
 
 def current(flow):
-    return flow.storyboard.get(flow.project, flow.shot_id)["shot"]
+    return flow.storyboard.get(flow.project, flow.workspace, flow.episode, flow.shot_id).model_dump(
+        mode="json"
+    )
 
 
 def request(shot):
     return {
         "source": {
             "scene": "shot_video",
+            "project_id": shot["project_id"],
+            "workspace_id": shot["workspace_id"],
+            "episode_id": shot["episode_id"],
             "shot_id": shot["id"],
             "row_version": shot["row_version"],
             "context_hash": shot["video_context_hash"],
@@ -128,16 +132,45 @@ def adoption(shot):
     }
 
 
-def test_video_prompt_includes_saved_camera_and_sound_details():
+def assert_video_adoption_noop(flow, media, asset_id, applied, *, acknowledge_stale_source=False):
+    selected = current(flow)
+    history_query = (
+        select(ShotVideo.__table__)
+        .where(ShotVideo.shot_id == int(flow.shot_id))
+        .order_by(ShotVideo.id)
+    )
+    with flow.session.begin():
+        history = flow.session.execute(history_query).all()
+    repeated = media.apply(
+        asset_id,
+        {**adoption(selected), "acknowledge_stale_source": acknowledge_stale_source},
+    )
+    assert current(flow) == selected
+    with flow.session.begin():
+        assert flow.session.execute(history_query).all() == history
+    for key in ("target", "media_id", "video_id", "row_version", "context_hash"):
+        assert repeated[key] == applied[key]
+    assert repeated["assistant_adoption_before"] == applied["assistant_adoption_snapshot"]
+    assert repeated["assistant_adoption_snapshot"] == applied["assistant_adoption_snapshot"]
+    assert repeated["assistant_shot_transition"] == {
+        **applied["assistant_shot_transition"],
+        "before_row_version": selected["row_version"],
+        "after_row_version": selected["row_version"],
+    }
+
+
+def test_video_prompt_includes_saved_camera_details():
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
         flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             shot["id"],
             {
                 "row_version": shot["row_version"],
-                "details": {"camera_movement": "缓慢推进", "sound": "门铃轻响"},
+                "details": {"camera_movement": "缓慢推进", "camera_angle": "仰拍"},
             },
         )
         shot = current(flow)
@@ -145,23 +178,24 @@ def test_video_prompt_includes_saved_camera_and_sound_details():
         detail = flow.generations.detail(task["generation_id"])
         assert detail["source_snapshot"]["shot"]["details"]["camera_movement"] == "缓慢推进"
         assert "缓慢推进" in detail["effective_prompt"]
-        assert "门铃轻响" in detail["effective_prompt"]
+        assert "仰拍" in detail["effective_prompt"]
 
 
-def test_video_prompt_keeps_saved_shot_content_with_a_custom_prompt():
+def test_video_ignores_retired_prompt_and_keeps_saved_shot_content():
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
         shot = flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             shot["id"],
             {
                 "row_version": shot["row_version"],
                 "title": "雨中回望",
                 "shot_size": "close_up",
-                "video_prompt": "镜头微微晃动",
             },
-        )["shot"]
+        ).model_dump(mode="json")
         task, _ = flow.generations.create("video", request(shot), "video-saved-shot")
         detail = flow.generations.detail(task["generation_id"])
         assert detail["source_snapshot"]["shot"]["title"] == "雨中回望"
@@ -169,7 +203,7 @@ def test_video_prompt_keeps_saved_shot_content_with_a_custom_prompt():
         assert "雨中回望" in detail["effective_prompt"]
         assert "close_up" in detail["effective_prompt"]
         assert "林晚先抬眼" in detail["effective_prompt"]
-        assert "镜头微微晃动" in detail["effective_prompt"]
+        assert "镜头微微晃动" not in detail["effective_prompt"]
 
 
 @pytest.mark.parametrize("references", [[], [101, 102]])
@@ -248,6 +282,7 @@ def test_video_can_be_generated_and_adopted_without_a_shot_image():
             {
                 "source": {
                     "scene": "shot_video",
+                    **{k: shot[k] for k in ("project_id", "workspace_id", "episode_id")},
                     "shot_id": shot["id"],
                     "row_version": shot["row_version"],
                     "context_hash": shot["video_context_hash"],
@@ -300,22 +335,24 @@ def test_video_saved_snapshot_replay_and_history(layout, aspect):
         assert media.list(filters=filters)["total"] == 1
         apply_body = adoption(current(flow))
         applied = media.apply(asset_id, apply_body)
-        assert media.apply(asset_id, apply_body) == applied
+        assert_video_adoption_noop(flow, media, asset_id, applied)
         adopted = current(flow)
         assert adopted["video"]["media_id"] == "201"
         assert not adopted["video"]["is_stale"]
         assert not adopted["image"]["is_stale"]
         updated = flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             shot["id"],
             {
                 "row_version": adopted["row_version"],
-                "video_prompt": "右手握住伞柄，固定机位。",
+                "script": "右手握住伞柄，固定机位。",
             },
-        )["shot"]
+        ).model_dump(mode="json")
         assert updated["video_context_hash"] != adopted["video_context_hash"]
         assert updated["video"]["media_id"] == "201"
-        assert not updated["video"]["is_stale"] and not updated["image"]["is_stale"]
+        assert updated["video"]["is_stale"] and updated["image"]["is_stale"]
         assert (
             flow.generations.detail(task["generation_id"])["source_snapshot"]
             == detail["source_snapshot"]
@@ -358,7 +395,7 @@ def test_legacy_image_context_does_not_invalidate_the_current_video_reference():
         image.context_hash = "a" * 64
         session.commit()
         shot = current(flow)
-        assert not shot["image"]["is_stale"]
+        assert shot["image"]["is_stale"]
         task, created = flow.generations.create("video", request(shot), "legacy-image-context")
         assert created
         detail = flow.generations.detail(task["generation_id"])
@@ -366,7 +403,7 @@ def test_legacy_image_context_does_not_invalidate_the_current_video_reference():
         assert detail["source_snapshot"]["reference_media_id"] == "101"
 
 
-def test_video_duration_override_is_saved_without_invalidating_adopted_works():
+def test_shot_duration_controls_video_and_marks_older_media_stale():
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
@@ -376,24 +413,26 @@ def test_video_duration_override_is_saved_without_invalidating_adopted_works():
         adopted = current(flow)
         updated = flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             flow.shot_id,
             {
                 "row_version": adopted["row_version"],
-                "video_settings": {"resolution": "720p", "duration_ms": 15000},
+                "duration_ms": 15000,
             },
-        )["shot"]
-        assert updated["duration_ms"] == 5000
-        assert updated["context_hash"] == shot["context_hash"]
+        ).model_dump(mode="json")
+        assert updated["duration_ms"] == 15000
+        assert updated["context_hash"] != shot["context_hash"]
         assert updated["video_context_hash"] != adopted["video_context_hash"]
-        assert not updated["image"]["is_stale"] and not updated["video"]["is_stale"]
-        assert current(flow)["video_settings"]["duration_ms"] == 15000
+        assert updated["image"]["is_stale"] and updated["video"]["is_stale"]
+        assert current(flow)["duration_ms"] == 15000
         body = request(updated)
         body["parameters"] = {"resolution": "720p", "duration_ms": 15000}
         task, _ = flow.generations.create("video", body, "longer-video")
         detail = flow.generations.detail(task["generation_id"])
         assert detail["parameters"]["duration_ms"] == 15000
         assert detail["source_snapshot"]["video_duration_ms"] == 15000
-        assert detail["source_snapshot"]["shot"]["duration_ms"] == 5000
+        assert detail["source_snapshot"]["shot"]["duration_ms"] == 15000
         assert "本次视频时长：15 秒" in detail["effective_prompt"]
         body["parameters"]["duration_ms"] = 5000
         with pytest.raises(WorkflowError) as caught:
@@ -410,8 +449,10 @@ def test_video_adoption_blocks_concurrent_edits_even_when_stale_is_acknowledged(
         old = adoption(shot)
         flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             shot["id"],
-            {"row_version": shot["row_version"], "video_prompt": "缓慢抬头"},
+            {"row_version": shot["row_version"], "script": "缓慢抬头"},
         )
         media = MediaAssetService(session, settings, None)
         with pytest.raises(WorkflowError, match="分镜"):
@@ -422,24 +463,32 @@ def test_video_adoption_blocks_concurrent_edits_even_when_stale_is_acknowledged(
             asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True}
         )
         assert applied["media_id"] == "201"
-        assert (
-            media.apply(asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True})
-            == applied
-        )
-        assert not current(flow)["video"]["is_stale"]
-        latest = flow.storyboard.get(flow.project, shot["id"])
+        assert_video_adoption_noop(flow, media, asset_id, applied, acknowledge_stale_source=True)
+        assert current(flow)["video"]["is_stale"]
+        latest = current(flow)
+        shots_version = flow.storyboard.list(
+            flow.project, flow.workspace, flow.episode
+        ).shots_version
+        session.commit()
         flow.storyboard.delete(
             flow.project,
+            flow.workspace,
+            flow.episode,
             shot["id"],
-            {
-                "row_version": latest["shot"]["row_version"],
-                "storyboard_version": latest["storyboard_version"],
-            },
+            row_version=latest["row_version"],
+            shots_version=shots_version,
         )
-        with pytest.raises(WorkflowError) as caught:
-            media.apply(asset_id, {**adoption(current(flow)), "acknowledge_stale_source": True})
-        assert caught.value.code == "shot_archived"
-        assert session.scalar(select(ShotVideo)).media_id == 201
+        with pytest.raises(BusinessError) as caught:
+            media.apply(asset_id, {**adoption(latest), "acknowledge_stale_source": True})
+        assert caught.value.status_code == 404
+        assert (
+            session.connection().scalar(
+                select(ShotVideo.__table__.c.media_id).where(
+                    ShotVideo.__table__.c.shot_id == int(flow.shot_id)
+                )
+            )
+            == 201
+        )
 
 
 def test_historical_video_without_a_frozen_input_context_can_be_confirmed():
@@ -491,17 +540,18 @@ def test_video_adoption_detects_a_changed_unlinked_asset_reference():
             {"kind": "prop", "name": "红伞", "media_id": "501"}, project_id=flow.project
         )
         shot = current(flow)
-        draft = UserCreationDraftService(session).create_for_scope(
+        draft = UserCreationDraftService(session).save_for_scope(
             flow.project,
+            flow.workspace,
+            "storyboard_video",
+            flow.shot_id,
             {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
                 "model_config_id": "1",
                 "video_references": [{"type": "asset", "asset_id": str(asset.id)}],
             },
         )
         body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
+        body["source"].update(draft_id=draft.id, draft_version=draft.draft_version)
         task, _ = flow.generations.create("video", body, "video-unlinked-asset")
         candidate = output(flow, task["generation_id"])
         saved = session.get(Asset, asset.id)
@@ -584,11 +634,12 @@ def test_video_is_applied_when_its_selected_references_are_unchanged(image_chang
         if image_change == "add":
             images.delete(image.id)
         shot = current(flow)
-        draft = UserCreationDraftService(session).create_for_scope(
+        draft = UserCreationDraftService(session).save_for_scope(
             flow.project,
+            flow.workspace,
+            "storyboard_video",
+            flow.shot_id,
             {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
                 "model_config_id": "1",
                 "video_references": (
                     [{"type": "shot_image", "media_id": "101"}] if selected_image else []
@@ -598,11 +649,12 @@ def test_video_is_applied_when_its_selected_references_are_unchanged(image_chang
         body = {
             "source": {
                 "scene": "shot_video",
+                **{k: shot[k] for k in ("project_id", "workspace_id", "episode_id")},
                 "shot_id": shot["id"],
                 "row_version": shot["row_version"],
                 "context_hash": shot["video_context_hash"],
-                "draft_id": draft["id"],
-                "draft_version": draft["draft_version"],
+                "draft_id": draft.id,
+                "draft_version": draft.draft_version,
             }
         }
         pending = generated_video(flow, "text-video", 201, body)
@@ -634,42 +686,45 @@ def test_video_is_applied_when_its_selected_references_are_unchanged(image_chang
         assert current(flow)["video"]["media_id"] == "201"
 
 
-def test_video_is_not_applied_after_private_references_change():
+def test_later_private_draft_edits_do_not_invalidate_accepted_video():
     from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 
     with generation_session() as session:
         flow = setup_video(session)
         shot = current(flow)
         drafts = UserCreationDraftService(session)
-        draft = drafts.create_for_scope(
+        draft = drafts.save_for_scope(
             flow.project,
+            flow.workspace,
+            "storyboard_video",
+            flow.shot_id,
             {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
                 "model_config_id": "1",
                 "video_references": [],
+                "video_settings": {"duration_ms": 6000},
             },
         )
         body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
+        body["source"].update(draft_id=draft.id, draft_version=draft.draft_version)
         pending = generated_video(flow, "changed-video-references", 201, body)
-        drafts.update_for_scope(
+        drafts.save_for_scope(
             flow.project,
-            flow.shot_id,
+            flow.workspace,
             "storyboard_video",
+            flow.shot_id,
             {
-                "row_version": draft["row_version"],
+                "row_version": draft.row_version,
                 "video_references": [{"type": "shot_image", "media_id": "101"}],
+                "video_settings": {"duration_ms": 12000},
             },
         )
-        assert confirm_generated_video(flow, pending)["status"] == "skipped"
-        assert current(flow)["video"] is None
-        media = MediaAssetService(session, settings, None)
-        with pytest.raises(WorkflowError) as changed:
-            media.apply(301, adoption(current(flow)))
-        assert changed.value.code == "shot_video_source_changed"
-        media.apply(301, {**adoption(current(flow)), "acknowledge_stale_source": True})
-        assert current(flow)["video"]["media_id"] == "201"
+        assert confirm_generated_video(flow, pending)["status"] == "applied"
+        saved = current(flow)
+        assert saved["video"]["media_id"] == "201"
+        assert saved["duration_ms"] == saved["video"]["duration_ms"] == 5000
+        detail = flow.generations.detail(pending)
+        assert detail["parameters"]["duration_ms"] == 6000
+        assert "本次视频时长：6 秒" in detail["effective_prompt"]
 
 
 def test_delayed_video_does_not_replace_a_manually_chosen_video():
@@ -687,11 +742,12 @@ def test_newer_text_video_supersedes_older_video_after_unselected_image_changes(
 
     with generation_session() as session:
         flow = setup_video(session)
-        draft = UserCreationDraftService(session).create_for_scope(
+        draft = UserCreationDraftService(session).save_for_scope(
             flow.project,
+            flow.workspace,
+            "storyboard_video",
+            flow.shot_id,
             {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
                 "model_config_id": "1",
                 "video_references": [],
             },
@@ -699,7 +755,7 @@ def test_newer_text_video_supersedes_older_video_after_unselected_image_changes(
 
         def body():
             value = request(current(flow))
-            value["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
+            value["source"].update(draft_id=draft.id, draft_version=draft.draft_version)
             return value
 
         older = generated_video(flow, "text-video-before-image", 201, body())
@@ -821,11 +877,23 @@ def test_invalidated_video_result_preserves_the_previous_confirmed_work(change):
         if change in {"script", "title"}:
             flow.storyboard.update(
                 flow.project,
+                flow.workspace,
+                flow.episode,
                 flow.shot_id,
                 {"row_version": shot["row_version"], change: "已保存的新内容"},
             )
         elif change == "archived":
-            ShotScriptService(session).delete(flow.shot_id)
+            shots_version = flow.storyboard.list(
+                flow.project, flow.workspace, flow.episode
+            ).shots_version
+            flow.storyboard.delete(
+                flow.project,
+                flow.workspace,
+                flow.episode,
+                flow.shot_id,
+                row_version=shot["row_version"],
+                shots_version=shots_version,
+            )
         else:
             if change == "reference":
                 session.add(
@@ -865,7 +933,18 @@ def test_invalidated_video_result_preserves_the_previous_confirmed_work(change):
                 session.info["actor"] = actor
         receipt = confirm_generated_video(flow, pending)
         assert receipt["status"] == "skipped"
-        assert current(flow)["video"]["media_id"] == "201"
+        if change == "archived":
+            assert (
+                session.connection().scalar(
+                    select(ShotVideo.__table__.c.media_id).where(
+                        ShotVideo.__table__.c.shot_id == int(flow.shot_id),
+                        ShotVideo.__table__.c.active_slot == 1,
+                    )
+                )
+                == 201
+            )
+        else:
+            assert current(flow)["video"]["media_id"] == "201"
         assert session.get(MediaFile, 202).published_at is None
 
 
@@ -879,6 +958,8 @@ def test_worker_completion_exposes_a_safe_warning_when_the_source_has_changed():
         shot = current(flow)
         flow.storyboard.update(
             flow.project,
+            flow.workspace,
+            flow.episode,
             flow.shot_id,
             {"row_version": shot["row_version"], "title": "生成期间已编辑"},
         )

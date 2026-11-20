@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import SessionActorContext
-from short_drama.domain import AssetImageCandidate, ImageGroup
+from short_drama.domain import ImageGroup
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.generations.admission.generation import AIGenerationService
@@ -27,6 +27,7 @@ from short_drama.service.media.processing.image import (
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.generation_fixtures import generation_session
+from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 
 def pixels(size=(12, 8), color=(30, 70, 120, 255)):
@@ -85,14 +86,13 @@ def flow():
     )
     settings = Settings(_env_file=None, auth_enabled=False, agent_enabled=False)
     storage = Storage()
-    project = ProjectService(session).create({"name": "图片组"})
+    project = ProjectService(session).create_project({"name": "图片组"})
     library = AssetLibraryService(session, settings, storage)
     asset, _ = library.create(
-        "project",
         project.id,
-        project.id,
-        {"name": "庭院", "kind": "scene", "prompt": "雨夜"},
-        str(uuid4()),
+        project.active_workspace_id,
+        {"name": "庭院", "kind": "scene"},
+        idempotency_key=str(uuid4()),
     )
     config = AIModelConfigService(session, settings=settings).create(
         {
@@ -123,20 +123,24 @@ def flow():
 
 
 def group(flow, count=1):
-    asset = flow.library.get(flow.asset.id)
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     receipt, _ = flow.generations.create(
         "image",
-        {
-            "config_id": str(flow.config.id),
-            "input": {"prompt": "仅本人可见"},
-            "parameters": {"count": count},
-            "source": {
-                "scene": "asset_image",
-                "project_id": str(flow.project.id),
-                "asset_id": str(asset.id),
-                "row_version": str(asset.row_version),
+        saved_image_request(
+            flow.generations,
+            {
+                "config_id": str(flow.config.id),
+                "input": {"prompt": "仅本人可见"},
+                "parameters": {"count": count},
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                    "asset_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                },
             },
-        },
+        ),
         str(uuid4()),
     )
     current = flow.groups.current("asset", asset.id)
@@ -153,7 +157,7 @@ def fill(flow, current, index, data=None):
         media = flow.tools._media(values, (None, flow.project.id), 1)
         item.media_id = media.id
         item.item_version += 1
-        from short_drama.service.creation.writing.script.publication import publish
+        from short_drama.service.media.files.publication import publish
 
         publish(media)
         if index == 1 and row.primary_mode == "pending":
@@ -177,46 +181,64 @@ def operation(flow, current, kind, parameters=None, index=1, **extra):
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("batch", [False, True])
 def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch):
-    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask
-    from short_drama.service.creation.storyboard.images.image import ShotImageService
+    from fastapi import UploadFile
+
+    from short_drama.domain import AIGenerationRecord, AsyncTask
     from short_drama.service.creation.storyboard.management.storyboard import (
         ProjectStoryboardService,
     )
     from short_drama.service.generations.batches.batch import GenerationBatchService
+    from short_drama.service.media.image_groups.uploads import ImageUploadService
 
     storyboard = ProjectStoryboardService(flow.session)
     target_id = flow.asset.id
+    episode = None
     if kind == "shot":
-        shot = storyboard.create(
-            flow.project.id, {"storyboard_version": "1", "script": "雨夜"}, str(uuid4())
-        )["shot"]
-        target_id = shot["id"]
+        episode = new_episode(flow.session, flow.project)
+        target_id = new_shot(flow.session, flow.project, episode, script="雨夜").id
+
+    def read_shot():
+        return storyboard.get(
+            flow.project.id, flow.project.active_workspace_id, episode.id, target_id
+        ).model_dump(mode="json")
+
     before = None
     if existing:
-        with flow.tools._transaction():
-            values = flow.tools._upload(pixels())
-            media = flow.tools._media(values, (None, flow.project.id), 1)
-            before = str(media.id)
-            if kind == "asset":
-                flow.session.get(Asset, target_id).media_id = media.id
-        if kind == "shot":
-            ShotImageService(flow.session).create(
-                {
-                    "project_id": str(flow.project.id),
-                    "shot_id": target_id,
-                    "media_id": before,
-                    "layout": "single",
-                    "resolution": "2K",
-                    "context_hash": shot["context_hash"],
-                }
-            )
+        uploads = ImageUploadService(flow.session, flow.settings, flow.storage)
+        files = [UploadFile(filename="original.png", file=BytesIO(pixels()))]
+        args = [flow.project.id, flow.project.active_workspace_id]
+        args.extend([target_id] if kind == "asset" else [episode.id, target_id])
+        previous = getattr(uploads, f"upload_{kind}")(*args, files)
+        before = str(previous.items[0].media_id)
+        flow.groups.primary(
+            previous.id,
+            {
+                "item_id": previous.items[0].id,
+                "expected_item_version": previous.items[0].item_version,
+                "expected_primary_version": previous.primary_version,
+                "expected_target_version": previous.target_version,
+            },
+        )
     if batch:
+        from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+        UserCreationDraftService(flow.session).save_for_scope(
+            flow.project.id,
+            flow.project.active_workspace_id,
+            "asset_image" if kind == "asset" else "storyboard_image",
+            target_id,
+            {"model_config_id": flow.config.id},
+        )
         flow.settings.generation_batches_enabled = True
         service = GenerationBatchService(flow.session, flow.settings)
         body = {
             "scene": f"{kind}_image",
             "config_id": str(flow.config.id),
-            "scope": {"project_id": str(flow.project.id)},
+            "scope": {
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+                **({"episode_id": str(episode.id)} if episode is not None else {}),
+            },
             "source_ids": [str(target_id)],
             "mode": "regenerate",
         }
@@ -229,22 +251,28 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
     elif kind == "asset":
         group(flow)
     else:
-        shot = storyboard.get(flow.project.id, target_id)["shot"]
+        shot = read_shot()
         flow.generations.create(
             "image",
-            {
-                "config_id": str(flow.config.id),
-                "input": {"prompt": ""},
-                "parameters": {"count": 1, "resolution": "2K", "aspect": None},
-                "source": {
-                    "scene": "shot_image",
-                    "shot_id": target_id,
-                    "row_version": shot["row_version"],
-                    "context_mode": "saved",
-                    "context_hash": shot["context_hash"],
-                    "layout": "single",
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "input": {"prompt": ""},
+                    "parameters": {"count": 1, "resolution": "2K", "aspect": None},
+                    "source": {
+                        "scene": "shot_image",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(flow.project.active_workspace_id),
+                        "episode_id": str(episode.id),
+                        "shot_id": target_id,
+                        "row_version": shot["row_version"],
+                        "context_mode": "saved",
+                        "context_hash": shot["context_hash"],
+                        "layout": "single",
+                    },
                 },
-            },
+            ),
             str(uuid4()),
         )
     with flow.tools._transaction():
@@ -268,11 +296,16 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         )
         assert previous["items"][0]["url"]
     if kind == "asset":
-        assert str(flow.library.get(target_id).media_id) == generated_id
+        assert (
+            str(
+                flow.library.get(
+                    flow.project.id, flow.project.active_workspace_id, target_id
+                ).media_id
+            )
+            == generated_id
+        )
     else:
-        assert (storyboard.get(flow.project.id, target_id)["shot"]["image"] or {}).get(
-            "media_id"
-        ) == generated_id
+        assert (read_shot()["image"] or {}).get("media_id") == generated_id
     item = current["items"][0]
     assert item["media_id"] == generated_id
     flow.groups.primary(
@@ -285,11 +318,16 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         },
     )
     if kind == "asset":
-        assert str(flow.library.get(target_id).media_id) == generated_id
-    else:
         assert (
-            storyboard.get(flow.project.id, target_id)["shot"]["image"]["media_id"] == generated_id
+            str(
+                flow.library.get(
+                    flow.project.id, flow.project.active_workspace_id, target_id
+                ).media_id
+            )
+            == generated_id
         )
+    else:
+        assert read_shot()["image"]["media_id"] == generated_id
     if previous:
         old = flow.groups.detail(previous["id"])
         old_item = old["items"][0]
@@ -332,7 +370,14 @@ def test_partial_image_group_adopts_the_successful_result(flow):
     assert current["status"] == "partial"
     assert current["primary_index"] == 2
     assert current["items"][1]["status"] == "ready"
-    assert str(flow.library.get(flow.asset.id).media_id) == current["items"][1]["media_id"]
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == current["items"][1]["media_id"]
+    )
 
 
 def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
@@ -340,11 +385,12 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     from short_drama.service.creation.drafts.drafts import UserCreationDraftService
     from short_drama.service.generations.batches.batch import GenerationBatchService
 
-    UserCreationDraftService(flow.session).create_for_scope(
+    UserCreationDraftService(flow.session).save_for_scope(
         flow.project.id,
+        flow.project.active_workspace_id,
+        "asset_image",
+        flow.asset.id,
         {
-            "object_id": str(flow.asset.id),
-            "purpose": "asset_image",
             "model_config_id": str(flow.config.id),
             "input_text": "红色灯笼",
             "image_settings": {"aspect": "9:16", "resolution": "4K", "count": 1},
@@ -355,7 +401,10 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     body = {
         "scene": "asset_image",
         "config_id": str(flow.config.id),
-        "scope": {"project_id": str(flow.project.id)},
+        "scope": {
+            "project_id": str(flow.project.id),
+            "workspace_id": str(flow.project.active_workspace_id),
+        },
         "source_ids": [str(flow.asset.id)],
         "count": 2,
         "asset_parameters": {"aspect": "16:9", "resolution": "2K"},
@@ -372,6 +421,7 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     record = flow.session.scalars(select(AIGenerationRecord)).one()
     assert record.request_data["parameters"] == preview["items"][0]["parameters"]
     assert record.request_data["source_snapshot"]["creation_draft"]["image_settings"] == {
+        "layout": "single",
         "aspect": "16:9",
         "resolution": "2K",
         "count": 2,
@@ -379,12 +429,17 @@ def test_asset_batch_uses_form_settings_instead_of_private_draft(flow):
     assert "红色灯笼" in record.request_data["input"]["prompt"]
 
 
-def test_changed_image_source_still_becomes_the_primary(flow):
+def test_changed_image_source_retains_result_without_selecting_the_primary(flow):
     from short_drama.domain import AIGenerationRecord, AsyncTask
 
     current = group(flow)
-    asset = flow.library.get(flow.asset.id)
-    flow.library.patch(asset.id, {"row_version": str(asset.row_version), "description": "新设定"})
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
+    flow.library.patch(
+        flow.project.id,
+        flow.project.active_workspace_id,
+        asset.id,
+        {"row_version": str(asset.row_version), "name": "新设定"},
+    )
     with flow.tools._transaction():
         record = flow.session.scalar(
             select(AIGenerationRecord).where(AIGenerationRecord.task_id == int(current["task_id"]))
@@ -396,29 +451,55 @@ def test_changed_image_source_still_becomes_the_primary(flow):
         flow.groups.finalize(task.id)
     current = flow.groups.current("asset", asset.id)
     assert current["items"][0]["status"] == "ready"
-    assert current["primary_index"] == 1
-    assert str(flow.library.get(asset.id).media_id) == current["items"][0]["media_id"]
-    assert current["notice"] is None
+    assert current["primary_index"] is None
+    assert (
+        flow.library.get(flow.project.id, flow.project.active_workspace_id, asset.id).media_id
+        is None
+    )
+    assert "来源内容已变化" in current["notice"]
 
 
 def test_assistant_image_completion_adopts_without_conflict(flow):
-    from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset
+    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset
     from short_drama.service.assistant.operations.media_settlement import (
         _result_refs,
         _settle_media,
     )
     from short_drama.service.base import utcnow
+    from short_drama.service.media.image_tools.adoption import image_adoption_state
 
-    current = group(flow)
+    with flow.tools._transaction():
+        target = flow.session.get(Asset, flow.asset.id)
+        before = image_adoption_state(flow.session, target, "asset")
+        accepted, _ = flow.generations.create_locked(
+            "image",
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "input": {"prompt": "仅本人可见"},
+                    "source": {
+                        "scene": "asset_image",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(target.workspace_id),
+                        "asset_id": str(target.id),
+                        "row_version": str(target.row_version),
+                    },
+                },
+            ),
+            str(uuid4()),
+            assistant_managed=True,
+        )
     parent = SimpleNamespace(media_usage={"images": {"succeeded": 0}})
     intent = SimpleNamespace(
-        generation_task_id=int(current["task_id"]),
+        generation_task_id=int(accepted["generation_id"]),
         reservation_state="committed",
         frozen_target={
             "kind": "asset",
             "id": str(flow.asset.id),
             "project_id": str(flow.project.id),
-            "row_version": current["target_version"],
+            "row_version": before["row_version"],
+            "before": before,
         },
         media_kind="image",
         requested_count=1,
@@ -454,17 +535,165 @@ def test_assistant_image_completion_adopts_without_conflict(flow):
         assert _result_refs([intent])[0]["status"] == "adopted"
 
 
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+@pytest.mark.parametrize("manual", [False, True])
+def test_generation_status_tracks_only_the_current_primary_and_later_content_conflicts(
+    flow, kind, manual
+):
+    from copy import deepcopy
+
+    from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
+    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset, ShotScript
+    from short_drama.service.assistant.operations.media import _generation_status
+    from short_drama.service.base import utcnow
+    from short_drama.service.creation.assets.management.assets import AssetService
+    from short_drama.service.creation.subjects.subject import SubjectService
+    from short_drama.service.generations.admission.context import GenerationContextService
+    from short_drama.utils.snowflake import next_id
+    from tests.support.workbench_fixtures import new_subject
+
+    subject = new_subject(flow.session, flow.project, kind="scene", name="庭院主体")
+    asset = AssetService(flow.session).update(
+        flow.asset.id, {"row_version": flow.asset.row_version, "subject_id": subject.id}
+    )
+    target = (
+        asset
+        if kind == "asset"
+        else new_shot(
+            flow.session,
+            flow.project,
+            new_episode(flow.session, flow.project),
+            script="雨夜庭院",
+            asset_ids=[asset.id],
+        )
+    )
+    with flow.tools._transaction():
+        source = {
+            "scene": f"{kind}_image",
+            "project_id": str(flow.project.id),
+            "workspace_id": str(target.workspace_id),
+            f"{kind}_id": str(target.id),
+            "row_version": str(target.row_version),
+        }
+        if kind == "shot":
+            source.update(
+                episode_id=str(target.episode_id),
+                context_mode="saved",
+                context_hash=GenerationContextService(flow.session).locked_shot_context(target.id)[
+                    4
+                ],
+                layout="single",
+            )
+        receipt, _ = flow.generations.create_locked(
+            "image",
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "source": source,
+                    "input": {"prompt": "雨夜庭院"},
+                    "parameters": {"count": 2},
+                },
+            ),
+            uuid4().hex,
+            assistant_managed=True,
+        )
+        task = flow.session.get(AsyncTask, int(receipt["generation_id"]))
+        record = flow.session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task.id)
+        )
+        image_group = flow.session.get(ImageGroup, int(record.request_data["image_group_id"]))
+        for index in (1, 2):
+            media = flow.tools._media(
+                flow.tools._upload(pixels(color=(index * 30, 80, 140, 255))),
+                (None, flow.project.id),
+                1,
+            )
+            flow.session.add(
+                MediaAsset(
+                    id=next_id(),
+                    record_id=record.id,
+                    output_index=index,
+                    media_id=media.id,
+                    media_type="image",
+                    name="candidate",
+                    row_version=1,
+                )
+            )
+            flow.groups.attach(task, record, media.id, index)
+        task.status, record.status = "succeeded", "succeeded"
+        task.finished_at = utcnow()
+        flow.groups.finalize(task.id)
+        original_proof = {
+            key: deepcopy(value)
+            for key, value in image_group.source_context.items()
+            if key
+            in {
+                "assistant_adoption_before",
+                "assistant_adoption_snapshot",
+                "assistant_shot_transition",
+            }
+        }
+
+    def read_status():
+        with flow.tools._transaction():
+            return _generation_status(
+                flow.session,
+                task,
+                record,
+                image_group,
+                BusinessInvocationDAO(flow.session).generation_outputs([task.id])[task.id],
+            )
+
+    def select_second():
+        current = flow.groups.current(kind, target.id)
+        flow.groups.primary(
+            current["id"],
+            {
+                "item_id": current["items"][1]["id"],
+                "expected_item_version": current["items"][1]["item_version"],
+                "expected_primary_version": current["primary_version"],
+                "expected_target_version": current["target_version"],
+            },
+        )
+
+    if manual:
+        select_second()
+    result = read_status()
+    assert result["status"] == "adopted"
+    assert [ref["status"] for ref in result["result_refs"]] == (
+        ["candidate_available", "adopted"] if manual else ["adopted", "candidate_available"]
+    )
+    assert {key: image_group.source_context[key] for key in original_proof} == original_proof
+    SubjectService(flow.session).patch(
+        flow.project.id,
+        target.workspace_id,
+        subject.id,
+        {"row_version": subject.row_version, "description": "墙面新增藤蔓"},
+    )
+    assert read_status()["status"] == "adoption_conflict"
+    select_second()
+    assert read_status()["status"] == "adopted"
+    with flow.tools._transaction():
+        row = flow.session.get(Asset if kind == "asset" else ShotScript, target.id)
+        if kind == "asset":
+            row.name = "正文后改庭院"
+        else:
+            row.script = "正文后改镜头"
+        row.row_version += 1
+    assert read_status()["status"] == "adoption_conflict"
+    assert {key: image_group.source_context[key] for key in original_proof} == original_proof
+
+
 @pytest.mark.parametrize("count", [1, 2, 4])
 def test_fixed_positions_and_explicit_first_primary(flow, count):
     current = group(flow, count)
     assert len(current["items"]) == count
     assert all(item["status"] == "generating" for item in current["items"])
     current = fill(flow, current, 1)
-    asset = flow.library.get(flow.asset.id)
+    asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     assert str(asset.media_id) == current["items"][0]["media_id"]
     assert current["primary_index"] == 1
-    with flow.tools._transaction(read_only=True):
-        assert flow.session.scalar(select(func.count()).select_from(AssetImageCandidate)) == 0
 
 
 def test_manual_primary_survives_late_first_result_and_version_conflict(flow):
@@ -487,7 +716,14 @@ def test_manual_primary_survives_late_first_result_and_version_conflict(flow):
         flow.groups.attach(task, record, media.id, 1)
     current = flow.groups.current("asset", flow.asset.id)
     assert current["primary_index"] == 2
-    assert str(flow.library.get(flow.asset.id).media_id) == current["items"][1]["media_id"]
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == current["items"][1]["media_id"]
+    )
     with pytest.raises(WorkflowError, match="主图或图片已变化"):
         flow.groups.primary(current["id"], payload)
 
@@ -528,7 +764,14 @@ def test_older_generation_cannot_replace_edited_newer_primary(flow, operation_ki
         task = flow.session.get(AsyncTask, record.task_id)
         media = flow.tools._media(flow.tools._upload(pixels()), (None, flow.project.id), 1)
         flow.groups.attach(task, record, media.id, 1)
-    assert str(flow.library.get(flow.asset.id).media_id) == edited_media
+    assert (
+        str(
+            flow.library.get(
+                flow.project.id, flow.project.active_workspace_id, flow.asset.id
+            ).media_id
+        )
+        == edited_media
+    )
     assert flow.groups.current("asset", flow.asset.id)["id"] == edited["id"]
 
 

@@ -17,7 +17,14 @@ OPENAI_VIDEOS = "canvas_openai_videos.v1"
 NEWAPI_VIDEO_GENERATIONS = "canvas_newapi_video_generations.v1"
 
 
-VIDEO_ADAPTERS = frozenset({OPENAI_VIDEOS, NEWAPI_VIDEO_GENERATIONS, RUNNINGHUB_WORKFLOW})
+ARK_VIDEO = "ark_video.v1"
+VIDEO_ADAPTERS = frozenset(
+    {OPENAI_VIDEOS, NEWAPI_VIDEO_GENERATIONS, RUNNINGHUB_WORKFLOW, ARK_VIDEO}
+)
+
+
+def uses_canvas_video(adapter: str, request: dict) -> bool:
+    return adapter in VIDEO_ADAPTERS and (adapter != ARK_VIDEO or "canvas_request" in request)
 
 
 REFERENCE_GROUPS = (

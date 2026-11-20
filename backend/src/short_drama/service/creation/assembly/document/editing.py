@@ -47,10 +47,10 @@ class AssemblyEditing(AssemblyServiceBase):
                 }
                 self._new_job(assembly, "probe", snapshot, str(next_id()))
 
-    def initialize(self, project_id):
+    def initialize(self, project_id, workspace_id):
         with self._transaction():
-            creation, assembly = self._scope(project_id, False)
-            sources = self._sources(creation)
+            creation, assembly = self._scope(project_id, workspace_id, False)
+            sources = self._sources(creation, workspace_id)
             if assembly is None:
                 if sum(not s["archived"] for s in sources.values()) > 300:
                     raise WorkflowError("assembly_limit", "成片最多支持300个镜头", 422)
@@ -58,6 +58,7 @@ class AssemblyEditing(AssemblyServiceBase):
                 assembly = ProjectAssembly(
                     id=next_id(),
                     project_id=creation.id,
+                    workspace_id=int(workspace_id),
                     aspect="auto",
                     resolution="720p",
                     row_version=1,
@@ -88,6 +89,7 @@ class AssemblyEditing(AssemblyServiceBase):
                 c = ProjectAssemblyClip(
                     id=next_id(),
                     assembly_id=assembly.id,
+                    workspace_id=assembly.workspace_id,
                     shot_id=sid,
                     position=max((item.position for item in clips), default=0) + 1,
                     included=1,
@@ -106,12 +108,12 @@ class AssemblyEditing(AssemblyServiceBase):
                 c.source_context_hash = source["context_hash"]
         self.session.flush()
 
-    def sync(self, project_id, payload):
+    def sync(self, project_id, workspace_id, payload):
         data = AssemblyVersion.model_validate(payload)
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             self._version(assembly, data.row_version)
-            sources = self._sources(creation)
+            sources = self._sources(creation, workspace_id)
             self._source_version(creation, sources, data.source_hash)
             self._sync(assembly, sources)
             self._touch(assembly)
@@ -138,6 +140,7 @@ class AssemblyEditing(AssemblyServiceBase):
                     id=next_id(),
                     client_key=edit.id,
                     assembly_id=assembly.id,
+                    workspace_id=assembly.workspace_id,
                     shot_id=original.shot_id if original else None,
                     media_id=original.media_id if original else int(edit.media_id),
                     source_type=original.source_type if original else edit.source_type,

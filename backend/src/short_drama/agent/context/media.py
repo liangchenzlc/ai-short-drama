@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 
 from short_drama.core.exceptions import WorkflowError
 from short_drama.service.creation.assembly.rendering.renderer import VideoRenderer
-from short_drama.service.creation.assets.images.image import inspect_image_upload
+from short_drama.service.media.files.image_upload import inspect_image_upload
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.processing.audio import inspect_audio
 from short_drama.service.media.processing.render_tools import executable
@@ -82,15 +82,23 @@ def _binary(data, mime):
     return {"kind": "binary", "data": base64.urlsafe_b64encode(data).decode(), "media_type": mime}
 
 
+def has_transparency(image):
+    if "A" not in image.getbands() and "transparency" not in image.info:
+        return False
+    return image.convert("RGBA").getchannel("A").getextrema()[0] < 255
+
+
 def _image(data):
     with Image.open(io.BytesIO(data)) as image:
         if image.width * image.height > 40000000:
             raise ValueError("图片像素数超过 4000 万")
-        image = ImageOps.exif_transpose(image).convert("RGB")
+        image = ImageOps.exif_transpose(image)
+        image_format = "PNG" if has_transparency(image) else "JPEG"
+        image = image.convert("RGBA" if image_format == "PNG" else "RGB")
         image.thumbnail((1280, 1280))
         target = io.BytesIO()
-        image.save(target, "JPEG", quality=80)
-        return _binary(target.getvalue(), "image/jpeg")
+        image.save(target, image_format, quality=80)
+        return _binary(target.getvalue(), Image.MIME[image_format])
 
 
 def _ffmpeg(settings, path, extra):

@@ -7,14 +7,15 @@ from sqlalchemy.orm import Session
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import WorkflowError
+from short_drama.domain import Project
 from short_drama.schemas.assistant.operations.projects import (
     ListProjects,
+    ReadAssets,
     ReadProject,
     ReadProjectCollection,
 )
 from short_drama.service.assistant.operations.invocation import BusinessInvocation
 from short_drama.service.creation.assets.management.library import AssetLibraryService
-from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.projects.management.project import ProjectService
 
 
@@ -45,23 +46,30 @@ def read_project_locked(
     ).model_dump(mode="json")
 
 
-def _standard_project(session: Session, project_id: int) -> None:
+def _standard_project(session: Session, project_id: int) -> Project:
     service = ProjectService(session)
     project = service._require(service.model, project_id, for_update=False)
     if project.workspace_mode != "standard":
         raise WorkflowError("business_project_mode", "此工具只读取标准作品", 403)
+    return project
 
 
 def read_assets_locked(
     session: Session,
     identity: BusinessInvocation,
-    values: ReadProjectCollection,
+    values: ReadAssets,
     receipt_id: int | None,
     settings: Settings | None,
 ) -> dict[str, Any]:
     _standard_project(session, values.project_id)
     result = AssetLibraryService(session, settings).list_locked(
-        "project", values.project_id, offset=values.offset, limit=values.limit
+        values.project_id,
+        values.workspace_id,
+        asset_kind=values.kind,
+        subject_id=values.subject_id,
+        q=values.q,
+        offset=values.offset,
+        limit=values.limit,
     )
     return TypeAdapter(dict).dump_python(result, mode="json")
 
@@ -74,6 +82,8 @@ def read_storyboard_locked(
     settings: Settings | None,
 ) -> dict[str, Any]:
     _standard_project(session, values.project_id)
-    return ProjectStoryboardService(session, settings).list_locked(
-        values.project_id, offset=values.offset, limit=values.limit
+    raise WorkflowError(
+        "storyboard_source_unavailable",
+        "Assistant storyboard reading awaits stable episode scope",
+        409,
     )

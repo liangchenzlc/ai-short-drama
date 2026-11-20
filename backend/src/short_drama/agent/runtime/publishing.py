@@ -11,7 +11,7 @@ from short_drama.agent.core.events import (
     TERMINAL,
 )
 from short_drama.agent.runtime.base import RuntimeStoreBase
-from short_drama.agent.runtime.claims import preceding_execution
+from short_drama.agent.runtime.claims import preceding_execution, preceding_execution_query
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.service.base import utcnow
 
@@ -28,6 +28,7 @@ class RuntimePublishing(RuntimeStoreBase):
                     AgentRun.status.in_(("queued", "running")),
                     AgentRun.message_status == "pending",
                     AgentRun.next_run_at <= now,
+                    ~preceding_execution_query(AgentRun).exists(),
                 )
                 .order_by(AgentRun.next_run_at, AgentRun.id)
                 .limit(50)

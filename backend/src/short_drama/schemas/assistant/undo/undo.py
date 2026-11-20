@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
+from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
 
 UndoKey = Annotated[str, Field(min_length=1, max_length=240)]
 
@@ -32,6 +33,7 @@ class BatchUndoItem(ReadModel):
 
 
 class BatchUndoRead(ReadModel):
+    workbench_change: WorkbenchChange | None = None
     id: Identifier
     operation_id: Identifier
     selected_keys: list[str]

@@ -10,8 +10,10 @@ from short_drama.ai.adapters.runninghub.workflow import (
     RUNNINGHUB_WORKFLOW,
     workflow_body,
 )
+from short_drama.ai.adapters.video.ark_video import ark_video_item, build_ark_video
 from short_drama.ai.adapters.video.config import API_PREFIXES as API_PREFIXES
 from short_drama.ai.adapters.video.config import (
+    ARK_VIDEO,
     NEWAPI_VIDEO_GENERATIONS,
     OPENAI_VIDEOS,
     REFERENCE_GROUPS,
@@ -32,11 +34,11 @@ from short_drama.ai.adapters.video.config import (
     normalize_canvas_video_config as normalize_canvas_video_config,
 )
 from short_drama.ai.adapters.video.inputs import _profile as _profile
+from short_drama.ai.adapters.video.inputs import frame_indexes, validate_canvas_video_input
 from short_drama.ai.adapters.video.inputs import frozen_video_input as frozen_video_input
 from short_drama.ai.adapters.video.inputs import (
     validate_agnes_canvas_video_request as validate_agnes_canvas_video_request,
 )
-from short_drama.ai.adapters.video.inputs import validate_canvas_video_input
 from short_drama.ai.adapters.video.results import _first as _first
 from short_drama.ai.adapters.video.results import _path as _path
 from short_drama.ai.adapters.video.results import (
@@ -107,6 +109,29 @@ def build_canvas_video_submission(
             canvas_video_endpoint(snapshot["base_url"], "/task/openapi/create"),
             {},
             workflow_body(value, model),
+        )
+    if adapter == ARK_VIDEO:
+        if value["operation"] == "image_to_video":
+            images, metadata = value["referenceImages"], value.get("metadata") or {}
+            indexes = frame_indexes(
+                [item.get("id") for item in images],
+                metadata.get("videoStartFrameNodeId"),
+                metadata.get("videoEndFrameNodeId"),
+            )
+            if value["referenceVideos"] or value["referenceAudios"]:
+                _invalid("invalid_reference")
+            media = [
+                ark_video_item("image", role, _media_value(images[index]))
+                for role, index in zip(("first_frame", "last_frame"), indexes, strict=False)
+            ]
+        else:
+            media = [
+                ark_video_item(kind, f"reference_{kind}", _media_value(item))
+                for kind, group in REFERENCE_GROUPS
+                for item in value[group]
+            ]
+        return build_ark_video(
+            snapshot, value["prompt"], media, value, operation=value["operation"]
         )
     body = {"model": model, "prompt": value["prompt"]}
     if adapter == OPENAI_VIDEOS:

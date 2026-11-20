@@ -151,6 +151,7 @@ def migration_steps():
         + preference_steps()
         + media_steps()
         + skill_steps()
+        + skill_package_steps()
         + discussion_steps()
         + undo_steps()
         + media_undo_steps()
@@ -298,6 +299,40 @@ def media_steps():
         if start >= 0:
             return [("table:agent_media_requests", statement[start:].strip())]
     raise RuntimeError("Assistant media intent table is missing from the domain schema")
+
+
+def skill_package_steps():
+    table = "agent_skill_versions"
+    name = "ck_agent_skill_version_package"
+    constraint = next(item for item in Base.metadata.tables[table].constraints if item.name == name)
+    rule = constraint._create_rule
+    try:
+        addition = str(AddConstraint(constraint).compile(dialect=dialect())).split(" ADD ", 1)[1]
+    finally:
+        constraint._create_rule = rule
+    return [(f"check:{table}.{name}", f"ALTER TABLE {table} DROP CHECK {name}, ADD {addition}")]
+
+
+def apply_skill_package_migration(engine):
+    with engine.connect() as connection:
+        database = connection.scalar(text("SELECT DATABASE()"))
+        if not database:
+            raise RuntimeError("An explicit application database is required")
+        before = connection.scalar(text("SELECT COUNT(*) FROM agent_skill_versions"))
+        executed = []
+        for key, statement in skill_package_steps():
+            if needed(inspect(connection), key, statement):
+                connection.exec_driver_sql(statement)
+                connection.commit()
+                executed.append(key)
+            if needed(inspect(connection), key, statement):
+                raise RuntimeError("Skill resource constraint verification failed")
+        after = connection.scalar(text("SELECT COUNT(*) FROM agent_skill_versions"))
+        if before != after:
+            raise RuntimeError("Skill version count changed during constraint migration")
+        return dict(
+            database=database, executed=executed, versions_before=before, versions_after=after
+        )
 
 
 def needed(inspector, key, statement):
@@ -470,10 +505,25 @@ def main():
     parser.add_argument(
         "--apply", action="store_true", help="Apply missing DDL to Settings database"
     )
+    parser.add_argument(
+        "--skill-package-only",
+        action="store_true",
+        help="Only update the Skill resource-count CHECK",
+    )
     args = parser.parse_args()
     if not args.write and not args.apply:
         parser.error("Choose --write or --apply")
-    if args.write:
+    if args.write and args.skill_package_only:
+        directory = DIRECTORY.parent / "2026-11-18-skill-collections"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "001-resource-limit.sql").write_text(
+            "-- Generated from the current AgentSkillVersion constraint.\n\n"
+            + ";\n\n".join(statement for _key, statement in skill_package_steps())
+            + ";\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+    elif args.write:
         DIRECTORY.mkdir(parents=True, exist_ok=True)
         for filename, steps in (
             ("001-global-tasks.sql", foundation_steps()),
@@ -496,7 +546,11 @@ def main():
     if args.apply:
         engine = create_engine(Settings().database_url, hide_parameters=True)
         try:
-            result = apply_migration(engine)
+            result = (
+                apply_skill_package_migration(engine)
+                if args.skill_package_only
+                else apply_migration(engine)
+            )
         finally:
             engine.dispose()
         print(json.dumps(result, ensure_ascii=False))

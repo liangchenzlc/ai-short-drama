@@ -20,7 +20,7 @@ import {
   mergeMaterials,
 } from '@host/features/assistant/references/assistant-materials';
 import { isAgentRunActive } from '@host/features/assistant/runtime/agent-navigation';
-import { isAssistantAdmissionRejection } from '@host/features/assistant/runtime/assistant-receipt';
+import { assistantSendReceipt, isAssistantAdmissionRejection } from '@host/features/assistant/runtime/assistant-receipt';
 import { useAssistantRuntime } from '@host/features/assistant/runtime/useAssistantRuntime';
 import { ensureSkillTokens, removeSkillToken, skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import { workflowStorage } from '@host/features/identity/storage/account-storage';
@@ -52,9 +52,6 @@ export function useAssistantComposer({
   const [historyRequest, setHistoryRequest] = useState<HistoryRequest | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyPending, setHistoryPending] = useState(false);
-  const [undoRequest, setUndoRequest] = useState<string | null>(null);
-  const [undoBusy, setUndoBusy] = useState(false);
-  const [undoPending, setUndoPending] = useState(false);
   const [restored] = useState(() => readAssistantDraft(accountId, conversation.id, workflowStorage()));
   const [restoredSend, setRestoredSend] = useState(() => readAssistantPendingSend(accountId, conversation.id, workflowStorage()));
   const [restoredControl, setRestoredControl] = useState(() =>
@@ -83,6 +80,9 @@ export function useAssistantComposer({
   const task = independent
     ? null
     : (runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded') ?? runtime.task);
+  const planTask = independent ? null : runtime.run
+    ? runtime.tasks.find((item) => item.id === runtime.run?.task_id) ?? null
+    : runtime.task;
   const selectedSkills = skillsDirty ? skills : (task?.skills ?? []);
   const taskRun = task
     ? [...(runtime.run ? [runtime.run] : []), ...runtime.queuedRuns, ...runtime.runs]
@@ -106,6 +106,10 @@ export function useAssistantComposer({
   const [acceptedControl, setAcceptedControl] = useState<string | null>(null);
   const recoveryError = restoredSend.error || restoredControl.error;
   const [uncertain, setUncertain] = useState<AssistantPendingSend | null>(restoredSend.pending);
+  const [sendLookup, setSendLookup] = useState<'checking' | 'missing' | 'error' | null>(null);
+  const [localMessage, setLocalMessage] = useState<{ text: string; receipt?: string; error?: string } | null>(
+    () => pendingSend ? { text: pendingSend.text } : null,
+  );
   const inputContext = useRef<AgentContextController>(null);
   const locked = useRef(false);
   const alive = useRef(true);
@@ -116,6 +120,7 @@ export function useAssistantComposer({
     contextKey: contextPreview?.key,
     materials,
     accessEnded: runtime.accessEnded,
+    uncertainKey: uncertain?.key,
   });
   current.current = {
     draft,
@@ -124,17 +129,11 @@ export function useAssistantComposer({
     contextKey: contextPreview?.key,
     materials,
     accessEnded: runtime.accessEnded,
+    uncertainKey: uncertain?.key,
   };
   const active = isAgentRunActive(runtime.run?.status);
   const model = models.find((item) => item.id === modelId);
-  // 首屏正文只自动发送一次；失败时正文留在输入框，由用户自行重发。
-  const startedSend = useRef(false);
-  useEffect(() => {
-    if (!pendingSend || startedSend.current || modelsLoading || modelsError) return;
-    if (!model || !draft.trim()) return;
-    startedSend.current = true;
-    void send();
-  }, [pendingSend, modelsLoading, modelsError, model?.id, draft]);
+  const attemptScope = `assistant-send:${conversation.id}`;
   const previousTask = useRef(task?.id);
   useEffect(() => {
     if (!task && previousTask.current && !skillsDirty) {
@@ -190,6 +189,7 @@ export function useAssistantComposer({
           })),
         );
         setRestoreMaterials([]);
+        setMaterialsError('');
       })
       .catch((cause) => {
         if (!controller.signal.aborted)
@@ -201,9 +201,9 @@ export function useAssistantComposer({
     return () => controller.abort();
   }, [restoreMaterials, materialsRevision]);
   useEffect(() => {
-    onSendingChange(!!busy || historyBusy || undoBusy);
+    onSendingChange(!!busy || historyBusy);
     return () => onSendingChange(false);
-  }, [busy, historyBusy, undoBusy, onSendingChange]);
+  }, [busy, historyBusy, onSendingChange]);
   useEffect(() => {
     if (restored.materialsInvalid && materialsError) return;
     setDraftError(
@@ -244,30 +244,67 @@ export function useAssistantComposer({
     materialsError,
     restored.materialsInvalid,
   ]);
-  async function send(retry?: AssistantPendingSend) {
-    if (
-      locked.current ||
-      historyBusy ||
-      historyPending ||
-      undoBusy ||
-      undoPending ||
-      contextBusy ||
-      restoringMaterials ||
-      materialsError ||
-      readOnly ||
-      runtime.loading ||
-      runtime.accessEnded ||
-      restoredSend.error ||
-      restoredControl.error ||
-      (!retry &&
-        ((needsUnknownConfirmation && !confirmUnknown) || stopping ||
-          contextBlockReason ||
-          (!task && !model) ||
-          !current.current.draft.trim() ||
-          uncertain ||
-          pendingControl))
-    )
+  function finishSend(pending: AssistantPendingSend, acceptedTaskId: string) {
+    const storage = workflowStorage();
+    const cleared = clearAssistantPendingSend(accountId, conversation.id, pending.key, storage);
+    if (cleared) clearAttempt(attemptScope, attemptStorage());
+    if (!alive.current) {
+      const saved = readAssistantDraft(accountId, conversation.id, storage);
+      if (saved.text === pending.draft)
+        saveAssistantDraft(accountId, conversation.id, { ...saved, text: '' }, storage);
       return;
+    }
+    setUncertain(cleared ? null : pending);
+    setAcceptedSend(cleared ? null : pending.key);
+    setLocalMessage(null);
+    setTaskId(acceptedTaskId);
+    setIndependent(false);
+    if (current.current.draft === pending.draft) {
+      inputContext.current?.sent(pending.body.attachment_ids ?? []);
+      setMaterials([]);
+      setSkills([]);
+      setSkillsDirty(false);
+      setComposerVersion((value) => value + 1);
+      setDraft('');
+    }
+  }
+  async function checkSend(request: AssistantPendingSend, signal?: AbortSignal) {
+    setSendLookup('checking');
+    try {
+      const message = await assistantApi.taskMessageReceipt(conversation.id, request.key, signal);
+      if (!alive.current || signal?.aborted || current.current.accessEnded || current.current.uncertainKey !== request.key) return;
+      if (!message?.task_id) {
+        setSendLookup('missing');
+        return;
+      }
+      runtime.acceptMessage(message);
+      finishSend(request, message.task_id);
+    } catch {
+      if (alive.current && !signal?.aborted) setSendLookup('error');
+    }
+  }
+  const receivedMessage = localMessage?.receipt
+    ? runtime.messages.find((message) => message.send_receipt === localMessage.receipt)
+    : undefined;
+  useEffect(() => {
+    if (!uncertain || acceptedSend || runtime.accessEnded) return;
+    if (receivedMessage?.task_id) {
+      finishSend(uncertain, receivedMessage.task_id);
+      return;
+    }
+    const controller = new AbortController();
+    void checkSend(uncertain, controller.signal);
+    return () => controller.abort();
+  }, [uncertain?.key, acceptedSend, runtime.accessEnded, receivedMessage?.id]);
+  async function send(retry?: AssistantPendingSend) {
+    if (locked.current || (retry
+      ? readOnly || runtime.accessEnded || historyBusy || sendLookup !== 'missing' || uncertain?.key !== retry.key
+      : blocked)) return;
+    if (!retry && restoringMaterials) {
+      setMaterialsError('部分引用尚未就绪，请重试恢复或移除旧引用。');
+      return;
+    }
+    if (!retry && (materialsError || contextBlockReason)) return;
     const submitted = retry?.draft ?? current.current.draft;
     const captured = current.current;
     const matches = () =>
@@ -276,13 +313,13 @@ export function useAssistantComposer({
       !current.current.accessEnded &&
       current.current.contextKey === captured.contextKey &&
       current.current.materials === captured.materials;
-    const attemptScope = `assistant-send:${conversation.id}`;
     locked.current = true;
+    pinned.current = true;
+    setLocalMessage({ text: submitted.trim() });
     setBusy('save');
     setActionError('');
     try {
-      const pending = await prepareAssistantSend({
-        retry,
+      const pending = retry ?? await prepareAssistantSend({
         inputContext: inputContext.current,
         context: captured,
         task,
@@ -290,15 +327,17 @@ export function useAssistantComposer({
         layout,
         modelId,
         confirmUnknown,
-        projectId,
         executionTarget,
-            skillsDirty,
+        skillsDirty,
         skills,
         attemptScope,
         matches,
       });
-      if (!pending) return;
       const { body, key } = pending;
+      const receipt = await assistantSendReceipt(conversation.id, key);
+      if (!alive.current) return;
+      if (!retry && !matches()) throw new ApiError('引用已变化，请重新发送。', 'assistant_context_changed');
+      setLocalMessage({ text: body.content, receipt });
       const storage = workflowStorage();
       if (!saveAssistantPendingSend(accountId, conversation.id, pending, storage)) {
         const existing = readAssistantPendingSend(accountId, conversation.id, storage);
@@ -311,44 +350,34 @@ export function useAssistantComposer({
       setBusy('send');
       try {
         const result = await assistantApi.sendTask(conversation.id, body, key);
-        const cleared = clearAssistantPendingSend(accountId, conversation.id, key, storage);
-        if (cleared) clearAttempt(attemptScope, attemptStorage());
-        if (!alive.current) {
-          const saved = readAssistantDraft(accountId, conversation.id, storage);
-          if (saved.text === submitted) saveAssistantDraft(accountId, conversation.id, { ...saved, text: '' }, storage);
-        }
-        if (!alive.current) return;
-        runtime.accept(result);
-        setUncertain(cleared ? null : pending);
-        setAcceptedSend(cleared ? null : key);
-        setTaskId(result.task.id);
-        setIndependent(false);
-        setMaterials([]);
-        setSkillsDirty(false);
-        if (!cleared) setActionError('消息已受理，本机记录清理失败；清理完成后才能发送下一条。');
-        inputContext.current?.sent(body.attachment_ids ?? []);
-        setSkills([]);
-        setComposerVersion((value) => value + 1);
-        if (current.current.draft === submitted) setDraft('');
-        pinned.current = true;
+        if (alive.current) runtime.accept(result);
+        finishSend(pending, result.task.id);
       } catch (cause) {
         const rejected = cause instanceof ApiError && isAssistantAdmissionRejection(cause);
         const cleared = rejected && clearAssistantPendingSend(accountId, conversation.id, key, storage);
         if (cleared) clearAttempt(attemptScope, attemptStorage());
         if (alive.current) {
-          setUncertain(cleared ? null : pending);
-          setActionError(errorMessage(cause));
+          if (cleared) {
+            setUncertain(null);
+            setLocalMessage({ text: submitted.trim(), error: errorMessage(cause) });
+          } else {
+            setUncertain(pending);
+            if (retry) void checkSend(pending);
+            else setSendLookup(null);
+          }
         }
       }
     } catch (cause) {
-      if (alive.current) setActionError(errorMessage(cause));
+      if (alive.current) setLocalMessage(cause instanceof ApiError && cause.code === 'assistant_attachments_loading'
+        ? null : { text: submitted.trim(), error: errorMessage(cause) });
     } finally {
       locked.current = false;
       if (alive.current) setBusy('');
     }
   }
-  async function control(controlTaskId: string, body: AssistantControlInput, retry = pendingControl) {
-    if (locked.current || readOnly || runtime.accessEnded || restoredControl.error || uncertain) return false;
+  async function control(controlTaskId: string, body: AssistantControlInput, retry?: typeof pendingControl) {
+    if (locked.current || historyBusy || readOnly || runtime.accessEnded || restoredControl.error ||
+      (!retry && (uncertain || pendingControl || historyPending))) return false;
     locked.current = true;
     setBusy('stop');
     setActionError('');
@@ -431,15 +460,6 @@ export function useAssistantComposer({
         : '本机记录清理失败，请允许浏览器存储后重试。',
     );
   }
-  async function interject() {
-    await send();
-  }
-  const stop = (id: string) => {
-    const actual = runtime.tasks.some((item) => item.id === id)
-      ? id
-      : [runtime.run, ...runtime.queuedRuns].find((item) => item?.id === id)?.task_id;
-    if (actual) return control(actual, { kind: 'stop' });
-  };
   /** 素材卡片/分镜卡片与上传文件走同一条素材行：添加后进输入框顶部，发送后清空。 */
   async function addMaterials(selected: readonly AssistantMentionReference[]) {
     const reason = pendingControl ? '停止操作的结果还未确认，请先核对这次操作，再添加素材。'
@@ -510,20 +530,17 @@ export function useAssistantComposer({
     !!busy ||
     historyBusy ||
     historyPending ||
-    undoBusy ||
-    undoPending ||
     !!uncertain ||
     !!pendingControl ||
     !!restoredControl.error ||
     restoringMaterials ||
     !!materialsError;
-  const stopTaskId = active
-    ? (runtime.run?.task_id ?? task?.id)
-    : task && ['queued', 'running', 'waiting_media', 'waiting_input'].includes(task.status)
-      ? task.id
-      : undefined;
+  const stopTaskId = active && runtime.run?.status !== 'queued' ? runtime.run?.task_id : undefined;
+  const stopTask = runtime.tasks.find((item) => item.id === stopTaskId);
   const stopping =
-    busy === 'stop' || runtime.run?.stopping === true || runtime.tasks.some((item) => item.id === stopTaskId && item.control_state === 'stop_pending');
+    !!stopTaskId && (runtime.run?.stopping === true || stopTask?.control_state === 'stop_pending');
+  const controlsBlocked = readOnly || runtime.accessEnded || !!busy || historyBusy || historyPending ||
+    !!uncertain || !!pendingControl || !!restoredControl.error;
   const blocked =
     readOnly ||
     runtime.loading ||
@@ -531,21 +548,24 @@ export function useAssistantComposer({
     !!busy ||
     historyBusy ||
     historyPending ||
-    undoBusy ||
-    undoPending ||
-    contextBusy ||
-    restoringMaterials ||
-    !!materialsError ||
-    !!contextBlockReason ||
     !!uncertain ||
     !!pendingControl ||
     !!restoredSend.error ||
     !!restoredControl.error ||
-    stopping ||
     (needsUnknownConfirmation && !confirmUnknown) ||
-    (canChangeModel && !model) ||
-    (!task && !model) ||
     !draft.trim();
+  const startedSend = useRef(false);
+  useEffect(() => {
+    if (!pendingSend || startedSend.current || modelsLoading) return;
+    if (modelsError || !model) {
+      startedSend.current = true;
+      setLocalMessage(null);
+      return;
+    }
+    if (blocked || contextBusy || restoringMaterials) return;
+    startedSend.current = true;
+    void send();
+  }, [pendingSend, modelsLoading, modelsError, model?.id, blocked, contextBusy, restoringMaterials]);
   const taskModelName = taskRun?.model_name || '沿用当前任务模型';
 
   return {
@@ -558,18 +578,11 @@ export function useAssistantComposer({
     pinned,
     historyRequest,
     setHistoryRequest,
-    historyBusy,
     setHistoryBusy,
-    historyPending,
     setHistoryPending,
-    undoRequest,
-    setUndoRequest,
-    undoBusy,
-    setUndoBusy,
-    undoPending,
-    setUndoPending,
     restored,
     draft,
+    visibleDraft: localMessage && !localMessage.error && draft.trim() === localMessage.text ? '' : draft,
     setDraft,
     skills,
     setSkills,
@@ -595,6 +608,11 @@ export function useAssistantComposer({
     setMaterialsError,
     setMaterialsRevision,
     task,
+    planTask,
+    acceptHistory: (result: Parameters<typeof runtime.accept>[0]) => {
+      setIndependent(false);
+      runtime.accept(result);
+    },
     selectedSkills,
     composerVersion,
     pendingControl,
@@ -602,18 +620,27 @@ export function useAssistantComposer({
     actionError,
     setActionError,
     uncertain,
+    sendLookup,
+    checkSend,
+    localMessage: runtime.accessEnded || receivedMessage ? null : localMessage,
+    dismissLocalMessage: () => {
+      if (!localMessage?.error) return;
+      setDraft((previous) => previous.trim() === localMessage.text
+        ? previous : [localMessage.text, previous].filter(Boolean).join('\n\n'));
+      setLocalMessage(null);
+    },
     inputContext,
     active,
     send,
     control,
-    interject,
-    stop,
     addMaterials,
     newTask,
     changeDraft,
     changeSkills,
     contextDisabled,
     stopTaskId,
+    canStop: stopTask?.interruptions?.stop === true,
+    controlsBlocked,
     stopping,
     blocked,
     taskModelName,

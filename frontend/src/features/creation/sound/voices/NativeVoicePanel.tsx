@@ -1,6 +1,9 @@
+import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { nativeVoiceApi as api } from '@host/api/creation/sound/voices';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage } from '@host/api/http';
+import { useConfigCatalog } from '@host/features/ai-config/catalog/ConfigCatalogProvider';
+import { VOLC_VOICE_DESIGN_INTERFACE } from '@host/features/ai-config/editor/config-model';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import {
   clearRecovery,
@@ -24,9 +27,10 @@ import { Button, Checkbox, Input, Select, Spin, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../../assembly/workbench/standard-assembly.css';
 import './native-voice.css';
-function useNativeEnabled() {
+export function useNativeVoiceEnabled(check = true) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
+    if (!check) return;
     let gone = false;
     void api
       .enabled()
@@ -37,20 +41,22 @@ function useNativeEnabled() {
     return () => {
       gone = true;
     };
-  }, []);
-  return enabled;
+  }, [check]);
+  return check && enabled;
 }
 
 export function NativeSoundMode({
   projectId,
+  workspaceId,
   disabled,
   onChanged,
 }: {
   projectId: string;
+  workspaceId: string;
   disabled: boolean;
   onChanged: () => void;
 }) {
-  const enabled = useNativeEnabled();
+  const enabled = useNativeVoiceEnabled();
   const [mode, setMode] = useState<SoundMode | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -59,7 +65,7 @@ export function NativeSoundMode({
     let gone = false;
     if (enabled)
       void api
-        .mode(projectId)
+        .mode(projectId, workspaceId)
         .then((v) => {
           if (!gone) setMode(v);
         })
@@ -69,7 +75,7 @@ export function NativeSoundMode({
     return () => {
       gone = true;
     };
-  }, [projectId, enabled]);
+  }, [projectId, workspaceId, enabled]);
   if (!enabled) return null;
   return (
     <div className="native-mode">
@@ -94,7 +100,7 @@ export function NativeSoundMode({
           setBusy(true);
           setError('');
           void api
-            .setMode(projectId, {
+            .setMode(projectId, workspaceId, {
               ...mode,
               mode: mode.mode === 'native' ? 'legacy' : 'native',
             })
@@ -111,43 +117,47 @@ export function NativeSoundMode({
       >
         切换制作模式
       </Button>
-      {error && <StudioFeedback type="error" noticeKey={`sound-mode:${projectId}`} message={error} />}
+      {error && <StudioFeedback type="error" noticeKey={`sound-mode:${projectId}:${workspaceId}`} message={error} />}
     </div>
   );
 }
 
 export function CharacterVoicePanel({
   projectId,
+  workspaceId,
   characterId,
   disabled,
 }: {
   projectId: string;
+  workspaceId: string;
   characterId: string;
   disabled: boolean;
 }) {
-  const enabled = useNativeEnabled(),
-    scope = `character-voice:${projectId}:${characterId}`;
+  const scope = `character-voice:${projectId}:${workspaceId}:${characterId}`;
   const [state, setState] = useState<CharacterVoice | null>(null),
     [description, setDescription] = useState('');
-  const [preview, setPreview] = useState('清晨的风吹过窗前，今天又是新的开始，我们一起出发吧。');
+  const [preview, setPreview] = useState('清晨的风吹过窗前，今天又是新的开始。');
+  const [speakerId, setSpeakerId] = useState('');
   const [config, setConfig] = useState<string>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const lock = useRef(false),
     alive = useRef(true);
   const [reload, setReload] = useState(0);
+  const { items: audioModels } = useConfigCatalog('audio');
+  const voiceDesign = audioModels.find((item) => item.id === config)?.interfaceType === VOLC_VOICE_DESIGN_INTERFACE;
+  const descriptionLimit = voiceDesign ? 200 : 500;
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
-      const result = await api.voices(projectId, characterId, signal);
+      const result = await api.voices(projectId, workspaceId, characterId, signal);
       if (!signal?.aborted && alive.current) setState(result);
       return result;
     },
-    [projectId, characterId],
+    [projectId, workspaceId, characterId],
   );
   const pending = !!state?.candidates.some((c) => ['queued', 'running'].includes(c.status));
   useEffect(() => {
     alive.current = true;
-    if (!enabled) return;
     const controller = new AbortController();
     const timer = setTimeout(
       () => {
@@ -166,7 +176,7 @@ export function CharacterVoicePanel({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [enabled, refresh, pending, reload]);
+  }, [refresh, pending, reload]);
   async function action(work: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -185,17 +195,10 @@ export function CharacterVoicePanel({
     (c) =>
       ['queued', 'running'].includes(c.status) ||
       c.can_resume ||
-      ['provider_acceptance_unknown', 'acceptance_unknown', 'message_delivery_unknown'].includes(c.error?.code ?? ''),
+      ['provider_acceptance_unknown', 'acceptance_unknown', 'message_delivery_unknown', 'voice_design_preview_pending'].includes(c.error?.code ?? ''),
   );
-  if (!enabled) return null;
   return (
     <section className="native-voice" aria-label="角色声音">
-      <Tooltip
-        title="按声音描述设计音色，试听采用后，所有相关分镜复用这份样音。样音内容不会作为分镜台词。"
-        trigger={['hover', 'focus']}
-      >
-        <h3 tabIndex={0}>角色声音</h3>
-      </Tooltip>
       <Button
         disabled={busy || disabled}
         onClick={() =>
@@ -238,19 +241,32 @@ export function CharacterVoicePanel({
       <fieldset disabled={disabled || busy}>
         <ConfigSelect
           kind="audio"
-          label="百炼音色设计模型"
+          label="音色设计模型"
           optionLayout="detailed"
           presentation="standard-creation"
           value={config}
           onChange={setConfig}
           onResolvedChange={setConfig}
+          filterConfig={(item) => item.interfaceType === VOLC_VOICE_DESIGN_INTERFACE || item.modelKey === 'cosyvoice-v3.5-flash'}
           disabled={disabled || busy}
         />
+        {voiceDesign && (
+          <label>
+            音色 ID
+            <Input
+              aria-label="音色 ID"
+              value={speakerId}
+              maxLength={255}
+              placeholder="豆包语音控制台购买的音色 ID"
+              onChange={(e) => setSpeakerId(e.target.value)}
+            />
+          </label>
+        )}
         <label>
           声音描述
           <Input.TextArea
             aria-label="声音描述"
-            maxLength={500}
+            maxLength={descriptionLimit}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="例如：青年男性，中低音，略带沙哑，语速平稳"
@@ -271,16 +287,31 @@ export function CharacterVoicePanel({
           </label>
         </Tooltip>
         <Button
+          type="primary"
           disabled={
-            disabled || busy || active || !state || !config || !description.trim() || preview.trim().length < 15
+            disabled || busy || active || !state || !config || !description.trim() ||
+            description.trim().length > descriptionLimit || preview.trim().length < 15 || (voiceDesign && !speakerId.trim())
           }
           loading={busy}
           onClick={() =>
             void action(async () => {
               if (!config) return;
-              const body = { config, description, preview };
-              const key = await requestAttempt(scope, body, attemptStorage());
-              await api.design(projectId, characterId, config, description, preview, key);
+              if (voiceDesign && !(await confirmAction(`将消耗一次设计次数，并更新音色 ${speakerId.trim()}。继续设计？`, {
+                className: 'standard-creation-dialog',
+              }))) return;
+              const asset = await projectAssetsApi.detail({ kind: 'project', projectId, workspaceId }, characterId);
+              const source = {
+                scene: 'character_voice_design' as const,
+                project_id: projectId,
+                workspace_id: workspaceId,
+                asset_id: characterId,
+                row_version: asset.row_version,
+                voice_prompt: description.trim(),
+                preview_text: preview.trim(),
+                ...(voiceDesign ? { speaker_id: speakerId.trim() } : {}),
+              };
+              const key = await requestAttempt(scope, { config_id: config, source }, attemptStorage());
+              await api.design(config, source, key);
               clearAttempt(scope, attemptStorage());
               await refresh();
             })
@@ -331,7 +362,7 @@ export function CharacterVoicePanel({
                     disabled={disabled || busy || state.record_id === c.record_id}
                     onClick={() =>
                       void action(async () =>
-                        setState(await api.adopt(projectId, characterId, state.row_version, c.record_id)),
+                        setState(await api.adopt(projectId, workspaceId, characterId, state.row_version, c.record_id)),
                       )
                     }
                   >
@@ -375,6 +406,7 @@ export function CharacterVoicePanel({
 
 export function NativeDialoguePanel({
   projectId,
+  workspaceId,
   shotId,
   disabled,
   prepare,
@@ -383,6 +415,7 @@ export function NativeDialoguePanel({
   registerBarrier,
 }: {
   projectId: string;
+  workspaceId: string;
   shotId: string;
   disabled: boolean;
   prepare: () => Promise<unknown>;
@@ -390,10 +423,10 @@ export function NativeDialoguePanel({
   revision?: number;
   registerBarrier?: (barrier: NavigationBarrier | null) => void;
 }) {
-  const enabled = useNativeEnabled();
+  const enabled = useNativeVoiceEnabled();
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous',
-    scope = `native-dialogue:${projectId}:${shotId}`;
+    scope = `native-dialogue:${projectId}:${workspaceId}:${shotId}`;
   const session = useMemo(
     () =>
       retainStandardSession(
@@ -402,12 +435,12 @@ export function NativeDialoguePanel({
         () => {
           const recoveryScope = creationScope(scope, account);
           return new ResourceEditingSession<NativeDialogue, NativeDialogue['document']>({
-            read: () => api.dialogue(projectId, shotId),
+            read: () => api.dialogue(projectId, workspaceId, shotId),
             save: async (base, document, assertActive) => {
               const body = { row_version: base.row_version, document };
               const request_id = await requestAttempt(scope, body, attemptStorage());
               assertActive();
-              const saved = await api.saveDialogue(projectId, shotId, {
+              const saved = await api.saveDialogue(projectId, workspaceId, shotId, {
                 ...body,
                 request_id,
               });
@@ -437,9 +470,9 @@ export function NativeDialoguePanel({
             },
           });
         },
-        { label: '分镜对白', projectId },
+        { label: '分镜对白', projectId, workspaceId },
       ),
-    [account, scope, projectId, shotId],
+    [account, scope, projectId, workspaceId, shotId],
   );
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const state = snapshot.value,

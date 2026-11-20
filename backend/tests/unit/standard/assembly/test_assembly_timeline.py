@@ -22,8 +22,8 @@ from tests.unit.standard.assembly.test_project_assembly import (
 def test_split_delete_undo_reorder_reload_and_idempotent_save():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         original = state["clips"][0]["id"]
         payload = body(state)
         second = str(uuid4())
@@ -38,39 +38,41 @@ def test_split_delete_undo_reorder_reload_and_idempotent_save():
                 "trim_out_ms": 4200,
             }
         )
-        state = svc.save_editor(f.project, payload)
+        state = svc.save_editor(f.project, f.workspace, payload)
         assert len(state["clips"]) == 2
         assert len(state["sources"]) == 1
         assert (
-            svc.save_editor(f.project, payload)["assembly"]["row_version"]
+            svc.save_editor(f.project, f.workspace, payload)["assembly"]["row_version"]
             == state["assembly"]["row_version"]
         )
-        assert svc.get(f.project)["clips"][1]["id"] == second
+        assert svc.get(f.project, f.workspace)["clips"][1]["id"] == second
         original_edits = body(state)["clips"]
         payload = body(state)
         payload["clips"] = [payload["clips"][1]]
-        state = svc.save_editor(f.project, payload)
+        state = svc.save_editor(f.project, f.workspace, payload)
         assert [c["id"] for c in state["clips"]] == [second]
-        state = svc.sync(f.project, export_body(state))
+        state = svc.sync(f.project, f.workspace, export_body(state))
         assert [c["id"] for c in state["clips"]] == [second]
         assert state["clips"][0]["trim_in_ms"] == 2000
-        state = svc.save_editor(f.project, {**body(state), "clips": original_edits[::-1]})
+        state = svc.save_editor(
+            f.project, f.workspace, {**body(state), "clips": original_edits[::-1]}
+        )
         assert [c["id"] for c in state["clips"]] == [second, original]
-        job = svc.export(f.project, export_body(state), "split-export")
+        job = svc.export(f.project, f.workspace, export_body(state), "split-export")
         row = session.get(ProjectRenderJob, int(job["id"]))
         assert [c["clip_id"] for c in row.snapshot["clips"]] == [second, original]
         assert row.snapshot["version"] == 2
         session.commit()
-        state = svc.save_editor(f.project, {**body(state), "clips": []})
+        state = svc.save_editor(f.project, f.workspace, {**body(state), "clips": []})
         assert state["clips"] == [] and len(state["sources"]) == 1
-        assert svc.sync(f.project, export_body(state))["clips"] == []
+        assert svc.sync(f.project, f.workspace, export_body(state))["clips"] == []
 
 
 def test_unknown_source_and_subframe_edits_are_rejected_atomically():
     with generation_session() as session:
         f, svc = editor_flow(session)
-        svc.initialize(f.project)
-        state = svc.get_editor(f.project)
+        svc.initialize(f.project, f.workspace)
+        state = svc.get_editor(f.project, f.workspace)
         payload = body(state)
         payload["clips"].append(
             {
@@ -81,40 +83,45 @@ def test_unknown_source_and_subframe_edits_are_rejected_atomically():
             }
         )
         with pytest.raises(WorkflowError):
-            svc.save_editor(f.project, payload)
-        assert svc.get(f.project)["assembly"]["row_version"] == state["assembly"]["row_version"]
+            svc.save_editor(f.project, f.workspace, payload)
+        assert (
+            svc.get(f.project, f.workspace)["assembly"]["row_version"]
+            == state["assembly"]["row_version"]
+        )
         payload = body(state)
         payload["clips"][0]["trim_out_ms"] = 1
         with pytest.raises(WorkflowError):
-            svc.save_editor(f.project, payload)
+            svc.save_editor(f.project, f.workspace, payload)
 
 
 def test_preview_reuses_matching_snapshot_and_does_not_become_export():
     with generation_session() as session:
         f, svc = flow(session)
-        state = svc.initialize(f.project)
-        first = svc.export(f.project, export_body(state), "preview-1", kind="preview")
-        second = svc.export(f.project, export_body(state), "preview-2", kind="preview")
+        state = svc.initialize(f.project, f.workspace)
+        first = svc.export(f.project, f.workspace, export_body(state), "preview-1", kind="preview")
+        second = svc.export(f.project, f.workspace, export_body(state), "preview-2", kind="preview")
         assert first["id"] == second["id"]
         assert first["kind"] == "preview"
-        assert svc.jobs(f.project)["items"] == []
+        assert svc.jobs(f.project, f.workspace)["items"] == []
         assert first["timeline"][0]["trim_out_ms"] == 4200
 
 
 def test_many_previews_keep_last_successful_export_available():
     with generation_session() as session:
         f, svc = flow(session)
-        state = svc.initialize(f.project)
-        exported = svc.export(f.project, export_body(state), "old-export")
+        state = svc.initialize(f.project, f.workspace)
+        exported = svc.export(f.project, f.workspace, export_body(state), "old-export")
         row = session.get(ProjectRenderJob, int(exported["id"]))
         row.status = "succeeded"
         row.output_media_id = 201
         session.commit()
         for index in range(31):
-            preview = svc.export(f.project, export_body(state), f"preview-{index}", kind="preview")
+            preview = svc.export(
+                f.project, f.workspace, export_body(state), f"preview-{index}", kind="preview"
+            )
             session.get(ProjectRenderJob, int(preview["id"])).status = "cancelled"
             session.commit()
-        jobs = svc.get(f.project)["jobs"]
+        jobs = svc.get(f.project, f.workspace)["jobs"]
         assert any(j["id"] == exported["id"] and j["media_id"] == "201" for j in jobs)
 
 

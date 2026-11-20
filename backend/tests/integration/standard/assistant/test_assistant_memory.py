@@ -31,7 +31,12 @@ from short_drama.domain import MediaFile
 from short_drama.domain.assistant.context.context import AgentAttachment
 from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
-from short_drama.domain.assistant.memory.memory import AgentMemoryItem, AgentMemoryJob
+from short_drama.domain.assistant.memory.memory import (
+    AgentMemoryForgetRule,
+    AgentMemoryItem,
+    AgentMemoryJob,
+    AgentMemorySource,
+)
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.schemas.assistant.memory.memory import MemoryCreate, MemoryJobRead
 from short_drama.service.ai_config.management.models import AIModelConfigService
@@ -65,9 +70,11 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
 
     factory, settings, model = harness_workspace
     conversation_read, accepted = new_task(harness_workspace)
-    runtime_for(factory, settings, RuntimeTransport([{"text": "已记下"}])).execute(
-        accepted.run.id, 1
-    )
+    runtime_for(
+        factory,
+        settings,
+        RuntimeTransport([{"text": "已记下"}], title_reply={"text": "Controlled conversation"}),
+    ).execute(accepted.run.id, 1)
     with factory.begin() as session:
         conversation = session.get(AgentConversation, conversation_read.id)
         for seq in range(conversation.next_message_seq, 503):
@@ -106,16 +113,24 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
             },
             {},
         )
-        from short_drama.agent.context.graph import _initial_messages
+        from short_drama.agent.context.graph import ContextBuild, _initial_messages
 
         historical = {"messages": []}
+        task = session.get(AgentTask, accepted.task.id)
         _initial_messages(
-            session,
-            conversation,
-            session.get(AgentTask, accepted.task.id),
-            run,
-            {"messages": []},
-            historical,
+            ContextBuild(
+                session,
+                None,
+                conversation,
+                task,
+                task,
+                run,
+                None,
+                {"messages": []},
+                historical,
+                set(),
+                set(),
+            ),
             [],
         )
         assert "保留长期镜头约束" not in json.dumps(
@@ -125,7 +140,9 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
         newer = task_service(session, settings).send_task_message(
             conversation_read.id, {"content": "继续", "model_config_id": model}, "long-next"
         )
-    transport = RuntimeTransport([{"text": "按长期约束继续"}])
+    transport = RuntimeTransport(
+        [{"text": "按长期约束继续"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, transport).execute(newer.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, newer.run.id)
@@ -148,7 +165,9 @@ def test_formal_graph_uses_summary_before_501_history_messages(harness_workspace
             {"content": "核对当前约束", "model_config_id": model},
             "after-summary-withdrawal",
         )
-    withdrawn = RuntimeTransport([{"text": "保留当前对话摘要"}])
+    withdrawn = RuntimeTransport(
+        [{"text": "保留当前对话摘要"}], title_reply={"text": "Controlled conversation"}
+    )
     runtime_for(factory, settings, withdrawn).execute(last.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, last.run.id)
@@ -871,7 +890,9 @@ def test_new_valid_run_recovers_failed_memory_with_invalid_old_model(
         assert child.source_hash == original.source_hash
         assert child.source_snapshot["messages"] == original.source_snapshot["messages"]
         assert original.raw_result == (receipt if provider_state == "received" else None)
-    transport = RuntimeTransport([{"text": '{"memories":[]}'}])
+    transport = RuntimeTransport(
+        [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+    )
     AgentMemoryRuntime(factory, runtime_settings(), transport=transport).execute_one(
         int(child_id), 1
     )
@@ -898,7 +919,9 @@ def test_legal_long_chinese_source_is_not_rejected_by_batch_byte_target(memory_w
         assert job.status == "pending", job.error
         identifier = job.id
         assert job.source_snapshot["messages"][0]["content"] == "创" * 32000
-    transport = RuntimeTransport([{"text": '{"memories":[]}'}])
+    transport = RuntimeTransport(
+        [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+    )
     AgentMemoryRuntime(factory, runtime_settings(), transport=transport).execute_one(identifier, 1)
     with factory() as session:
         job = session.get(AgentMemoryJob, identifier)
@@ -991,7 +1014,11 @@ def test_changed_failed_source_restarts_at_same_waterline_without_resending_unkn
             assert first["content"] == "更新后的短约束"
         child_id = child.id
     AgentMemoryRuntime(
-        factory, runtime_settings(), transport=RuntimeTransport([{"text": '{"memories":[]}'}])
+        factory,
+        runtime_settings(),
+        transport=RuntimeTransport(
+            [{"text": '{"memories":[]}'}], title_reply={"text": "Controlled conversation"}
+        ),
     ).execute_one(child_id, 1)
     with factory() as session:
         assert extraction_waterline(session, conversations[0]) == 2
@@ -1052,7 +1079,9 @@ def test_summary_known_invalid_coverage_retries_with_receipts_and_a_three_send_l
         ]
     }
     replies = ["{}", json.dumps(valid, ensure_ascii=False)] if repaired else ["{}"] * 3
-    transport = RuntimeTransport([{"text": value} for value in replies])
+    transport = RuntimeTransport(
+        [{"text": value} for value in replies], title_reply={"text": "Controlled conversation"}
+    )
     runtime = AgentMemoryRuntime(factory, runtime_settings(), transport=transport)
     for attempt in range(1, len(replies) + 1):
         runtime.execute_one(identifier, attempt)
@@ -1244,9 +1273,11 @@ def test_memory_publish_claim_and_unknown_recovery_do_not_resend(memory_workspac
     identifier = maintenance_job(memory_workspace, accepted)
     settings = runtime_settings()
     sent = []
-    publisher = AgentMemoryPublisher(factory, settings, send=lambda *args: sent.append(args))
+    publisher = AgentMemoryPublisher(factory, settings, send=sent.append)
     assert publisher.tick() and not publisher.tick()
-    assert sent == [(identifier, 1)]
+    assert len(sent) == 1
+    assert sent[0]["job_id"] == identifier and sent[0]["version"] == 1
+    assert sent[0]["token"]
     store = publisher.store
     claim = store.claim_execution(identifier, 1)
     assert claim is not None and store.claim_execution(identifier, 1) is None
@@ -1388,7 +1419,8 @@ def test_memory_tool_result_is_paired_and_allows_a_following_answer(memory_works
                 )
             ),
             {"text": "已依据读取结果回答"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(following.run.id, 1)
     result = tool_result(transport.main_requests[-1], "memory-call")
@@ -1447,6 +1479,7 @@ def run_memory_command(
             {"text": "已按真实回执处理"},
         ],
         before_reply=boundary,
+        title_reply={"text": "Controlled conversation"},
     )
     AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
     with factory() as session:
@@ -1485,7 +1518,7 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
     factory, _projects, _conversations = memory_workspace
     model_id = seeded_run(memory_workspace, count=2).run.model_config_id
     text = "记住账号偏好：对白简短"
-    _accepted, _inputs, operations = run_memory_command(
+    remembered, _inputs, operations = run_memory_command(
         memory_workspace,
         model_id,
         text,
@@ -1517,6 +1550,19 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         key="forget",
     )
     assert operations[0].result["memory"]["state"] == "forgotten"
+    with factory() as session:
+        rule = session.scalar(
+            select(AgentMemoryForgetRule).where(AgentMemoryForgetRule.memory_id == identifier)
+        )
+        assert rule.active == 1 and rule.restored_at is None
+        forgotten_sources = set(
+            session.scalars(
+                select(AgentMemorySource.source_hash).where(
+                    AgentMemorySource.memory_id == identifier,
+                    AgentMemorySource.content_version == 3,
+                )
+            ).all()
+        )
     _accepted, _inputs, denied = run_memory_command(
         memory_workspace,
         model_id,
@@ -1531,7 +1577,7 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         key="old-remember",
     )
     assert denied[0].status == "failed" and denied[0].error["code"] == "assistant_input_scope"
-    _accepted, _inputs, operations = run_memory_command(
+    restored, _inputs, operations = run_memory_command(
         memory_workspace,
         model_id,
         "重新记住账号记忆“对白节奏”",
@@ -1549,6 +1595,29 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         )
         assert service(session).list_items().total == 1
         assert "sources" not in item.model_dump()
+        rule = session.scalar(
+            select(AgentMemoryForgetRule).where(AgentMemoryForgetRule.memory_id == identifier)
+        )
+        assert rule.active == 0 and rule.restored_at is not None
+        new_sources = source_rows(session, 1, restored.task.conversation_id, [restored.message.id])
+        hashes = set(
+            session.scalars(
+                select(AgentMemorySource.source_hash).where(
+                    AgentMemorySource.memory_id == identifier,
+                    AgentMemorySource.content_version == item.content_version,
+                )
+            ).all()
+        )
+        assert hashes == forgotten_sources | {new_sources[0]["hash"]}
+        history = history_projection_locked(
+            session,
+            session.get(AgentConversation, remembered.task.conversation_id),
+            session.get(AgentTask, remembered.task.id),
+            remembered.message.seq,
+            remembered.message.seq,
+        )
+        assert history["items"][0]["source_restricted"]
+        assert history["items"][0]["content"] != text
 
 
 @pytest.mark.parametrize("forgery", ["other_task", "hash", "identity", "project_scope"])
@@ -1704,7 +1773,7 @@ def test_disabled_memory_remains_manually_manageable_and_keeps_summaries(memory_
         summary = enqueue_job_locked(session, conversation, run, "summary", sources)
         assert extraction.status == "succeeded" and summary.status == "pending"
         with pytest.raises(WorkflowError, match="长期记忆已关闭"):
-            get_spec("runtime__memory_catalog").handler.locked_handler(
+            get_spec("runtime__memory_catalog").handler(
                 session,
                 conversation,
                 session.get(AgentTask, accepted.task.id),

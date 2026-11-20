@@ -1,16 +1,30 @@
 """Source-aware initial context and incremental inputs for the framework graph."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import logging
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    RemoveMessage,
+    ToolMessage,
+    messages_from_dict,
+)
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import select
 
 from short_drama.agent.context.delegation import delegated_inputs_locked
-from short_drama.agent.context.subjects import eligible_snapshot, subject_memory_keys
+from short_drama.agent.context.subjects import (
+    eligible_snapshot,
+    subject_catalog,
+    subject_memory_keys,
+)
 from short_drama.agent.context.working_set import eligible_scope_keys
 from short_drama.agent.context.working_set import projection as working_notes
 from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
@@ -24,7 +38,7 @@ from short_drama.agent.memory.context import (
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.catalog import catalog_locked as resource_catalog
 from short_drama.agent.skill.contracts import MAX_ACTIVATIONS
-from short_drama.agent.skill.progressive import catalog_locked
+from short_drama.agent.skill.progressive import catalog_locked, eligible_skill_group_sources
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import result_source_ids, source_projection
 from short_drama.agent.task.state import pending_task_locked
@@ -33,6 +47,7 @@ from short_drama.core.exceptions import Conflict, NotFound
 from short_drama.dao.assistant.execution.scope import AgentExecutionScopeDAO
 from short_drama.dao.assistant.execution.transcript import AgentTranscriptDAO
 from short_drama.domain.assistant.conversations.models import AgentMessage
+from short_drama.domain.assistant.execution.models import AgentTurn
 from short_drama.domain.assistant.tasks.task import AgentTaskInput
 from short_drama.service.assistant.memory.memory_store import (
     checked_scope,
@@ -40,6 +55,31 @@ from short_drama.service.assistant.memory.memory_store import (
     memory_catalog_locked,
 )
 from short_drama.service.assistant.tasks.policy import generation_policy_locked
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from short_drama.agent.runtime.context import RuntimeContext
+    from short_drama.domain.assistant.conversations.models import AgentConversation
+    from short_drama.domain.assistant.execution.models import AgentRun
+    from short_drama.domain.assistant.execution.scope import AgentExecutionScope
+    from short_drama.domain.assistant.tasks.task import AgentTask
+
+
+@dataclass
+class ContextBuild:
+    session: Session
+    context: RuntimeContext
+    conversation: AgentConversation
+    task: AgentTask
+    task_view: AgentTask
+    run: AgentRun
+    scope: AgentExecutionScope
+    state: dict
+    update: dict
+    restricted: set[int]
+    scope_keys: set[str]
+
 
 logger = logging.getLogger(__name__)
 
@@ -91,12 +131,27 @@ def scope_context(context, state, namespace):
             else task_view.context_snapshot
         )
         scope_keys = eligible_scope_keys(session, context.owner_id, snapshot, restricted)
-        update = _eligible_sources(state, restricted, scope.id, scope_keys)
+        build = ContextBuild(
+            session,
+            context,
+            conversation,
+            task,
+            task_view,
+            run,
+            scope,
+            state,
+            {},
+            restricted,
+            scope_keys,
+        )
+        update = build.update = _eligible_sources(build)
         update["memory_epoch"] = epoch
         update["scope_id"] = str(scope.id)
         if invalidated:
             update.update(output_recovery={}, tool_failure_streak={})
-        policy = generation_policy_locked(session, context.owner_id)
+        policy = generation_policy_locked(
+            session, context.owner_id, execution_target=task.execution_target
+        )
         update["permitted_tool_names"] = sorted(
             item["name"]
             for item in tool_catalog(
@@ -109,26 +164,22 @@ def scope_context(context, state, namespace):
         )
         _eligible_skill_tools(task_view, state, update)
         if not root:
-            _restore_skill_bodies(session, context, state, update, restricted)
-            _restore_working_notes(
-                session, task_view, run, scope.id, state, update, restricted, scope_keys
-            )
+            _restore_skill_bodies(build)
+            _restore_working_notes(build)
             sources = delegated.get("task_sources", {})
             if delegated.get("memory_epoch", 0) != epoch:
                 sources = {
                     "content_withheld": True,
                     "reason": "委派来源已撤回，请向父任务交付当前可确认的状态。",
                 }
-            answers = _user_source_projection(session, task, run, scope, 0, restricted)
+            answers = _user_source_projection(build, 0)
             update["messages"].append(
                 HumanMessage(
                     content=json.dumps(
                         {
                             "task_delegation_sources": sources,
                             "task_user_sources": answers,
-                            "current_skill_activations": _current_skill_activations(
-                                task.id, scope.id, {**state, **update}, restricted
-                            ),
+                            "current_skill_activations": _current_skill_activations(build),
                         },
                         ensure_ascii=False,
                     ),
@@ -188,58 +239,77 @@ def scope_context(context, state, namespace):
                 activation["issue"] = "用户已移除此方法"
         update = _revoke_messages(state, update)
         if not state.get("context_initialized"):
-            _initial_messages(session, conversation, task_view, run, state, update, inputs)
+            _initial_messages(build, inputs)
             update["context_initialized"] = True
-        _restore_skill_bodies(session, context, state, update, restricted)
-        _restore_working_notes(
-            session, task_view, run, scope.id, state, update, restricted, scope_keys
-        )
-        _restore_user_sources(
-            session, task, revision, restricted, state, update, run=run, scope=scope
-        )
+        _restore_task_context(build)
+        _restore_skill_bodies(build)
+        _restore_working_notes(build)
+        if task.plan["steps"]:
+            update["messages"].append(
+                HumanMessage(
+                    content=json.dumps(
+                        {
+                            "task_plan": {
+                                "revision": str(task.plan_revision),
+                                "steps": task.plan["steps"],
+                            }
+                        },
+                        ensure_ascii=False,
+                    ),
+                    id=f"task-plan:{task.id}",
+                    additional_kwargs={"task_context_pinned": True, "task_context_kind": "plan"},
+                )
+            )
+        _restore_user_sources(build, revision)
         if invalidated:
             update["messages"].insert(0, RemoveMessage(id=REMOVE_ALL_MESSAGES))
         return update
 
 
-def _restore_working_notes(session, task, run, scope_id, state, update, restricted, scope_keys):
-    notes = working_notes(session, task, run, scope_id, {**state, **update}, restricted, scope_keys)
-    update["messages"].append(
+def _restore_working_notes(build):
+    notes = working_notes(
+        build.session,
+        build.task_view,
+        build.run,
+        build.scope.id,
+        {**build.state, **build.update},
+        build.restricted,
+        build.scope_keys,
+    )
+    build.update["messages"].append(
         AIMessage(
             content=json.dumps({"task_working_notes": notes}, ensure_ascii=False),
-            id=f"task-notes:{task.id}:{scope_id}",
+            id=f"task-notes:{build.task_view.id}:{build.scope.id}",
             additional_kwargs={"task_context_pinned": True, "task_context_kind": "working_notes"},
         )
     )
 
 
-def _restore_user_sources(session, task, revision, restricted, state, update, *, run, scope):
-    sources = _user_source_projection(session, task, run, scope, revision, restricted)
-    current_run = {"run_id": str(run.id)}
+def _restore_user_sources(build, revision):
+    sources = _user_source_projection(build, revision)
+    current_run = {"run_id": str(build.run.id)}
     source_ids = {item["id"] for item in sources["items"]}
-    if run.trigger_message_id in restricted:
+    if build.run.trigger_message_id in build.restricted:
         current_run["trigger_source_withheld"] = True
     else:
-        trigger = session.get(AgentMessage, run.trigger_message_id)
+        trigger = build.session.get(AgentMessage, build.run.trigger_message_id)
         current_run.update(trigger_message_id=str(trigger.id), trigger_seq=trigger.seq)
         source_ids.add(str(trigger.id))
-    identifier = f"task-sources:{task.id}:{revision}"
-    update["messages"].extend(
+    identifier = f"task-sources:{build.task.id}:{revision}"
+    build.update["messages"].extend(
         RemoveMessage(id=message.id)
-        for message in state["messages"]
+        for message in build.state["messages"]
         if message.id
-        and message.id.startswith(f"task-sources:{task.id}")
+        and message.id.startswith(f"task-sources:{build.task.id}")
         and message.id != identifier
     )
-    update["messages"].append(
+    build.update["messages"].append(
         HumanMessage(
             content=json.dumps(
                 {
                     "task_user_sources": sources,
                     "current_run": current_run,
-                    "current_skill_activations": _current_skill_activations(
-                        task.id, scope.id, {**state, **update}, restricted
-                    ),
+                    "current_skill_activations": _current_skill_activations(build),
                 },
                 ensure_ascii=False,
             ),
@@ -252,34 +322,39 @@ def _restore_user_sources(session, task, revision, restricted, state, update, *,
     )
 
 
-def _user_source_projection(session, task, run, scope, revision, restricted):
+def _user_source_projection(build, revision):
     rows = []
-    if scope.parent_scope_id is None:
-        rows = session.execute(
+    if build.scope.parent_scope_id is None:
+        rows = build.session.execute(
             select(AgentMessage.id, AgentMessage.seq, AgentMessage.content)
             .join(AgentTaskInput, AgentTaskInput.message_id == AgentMessage.id)
-            .where(AgentTaskInput.task_id == task.id, AgentTaskInput.input_revision <= revision)
+            .where(
+                AgentTaskInput.task_id == build.task.id, AgentTaskInput.input_revision <= revision
+            )
         ).all()
     rows.extend(
-        AgentTranscriptDAO(session).scope_answer_messages(task.id, run.id, scope.id, restricted)
+        AgentTranscriptDAO(build.session).scope_answer_messages(
+            build.task.id, build.run.id, build.scope.id, build.restricted
+        )
     )
     return source_projection(
         [
             {"id": str(row.id), "seq": row.seq, "content": row.content}
             for row in sorted(rows, key=lambda row: row.seq)
         ],
-        restricted,
+        build.restricted,
     )
 
 
-def _current_skill_activations(task_id, scope_id, state, restricted):
+def _current_skill_activations(build):
+    state = {**build.state, **build.update}
     excluded = set(state.get("excluded_skill_ids", []))
-    invalid = {str(identifier) for identifier in restricted}
+    invalid = {str(identifier) for identifier in build.restricted}
     records = [
         item
         for item in state.get("skill_activations", [])
-        if item.get("task_id") == str(task_id)
-        and item.get("scope_id") == str(scope_id)
+        if item.get("task_id") == str(build.task.id)
+        and item.get("scope_id") == str(build.scope.id)
         and item.get("source_message_id") not in invalid
         and item["skill"]["id"] not in excluded
     ]
@@ -296,25 +371,26 @@ def _current_skill_activations(task_id, scope_id, state, restricted):
     ]
 
 
-def _initial_messages(session, conversation, task, run, state, update, inputs):
-    keys = subject_memory_keys(task.context_snapshot)
-    scope = checked_scope(session, conversation.owner_user_id)
-    trigger = session.get(AgentMessage, run.trigger_message_id)
-    summary, facts = summary_projection_locked(session, conversation, task, keys)
+def _initial_messages(build, inputs):
+    keys = subject_memory_keys(build.task_view.context_snapshot)
+    trigger = build.session.get(AgentMessage, build.run.trigger_message_id)
+    summary, facts = summary_projection_locked(
+        build.session, build.conversation, build.task_view, keys
+    )
     if summary is not None and summary.to_seq >= trigger.seq:
         # 历史重答只可使用触发消息之前的来源，不能带入后续会话摘要。
         summary, facts = None, []
     page = history_projection_locked(
-        session,
-        conversation,
-        task,
+        build.session,
+        build.conversation,
+        build.task_view,
         summary.to_seq + 1 if summary else 1,
         trigger.seq - 1,
         limit=500,
         allowed_subject_keys=keys,
     )
     if page["next_seq"] is not None:
-        raise AgentGatewayError(memory_capacity_error(session, conversation))
+        raise AgentGatewayError(memory_capacity_error(build.session, build.conversation))
     input_ids = {str(message.id): f"task-input:{item.id}" for item, message in inputs}
     history = [
         (HumanMessage if item["role"] == "user" else AIMessage)(
@@ -352,50 +428,70 @@ def _initial_messages(session, conversation, task, run, state, update, inputs):
                 },
             ),
         )
-    metadata = {
-        "task_id": str(task.id),
-        "execution_target": task.execution_target,
-        "subjects": task.context_snapshot,
-        "resources": resource_catalog(session, conversation, task),
-        "memory_catalog": memory_catalog_locked(session, scope)
-        if memory_capture_generation(session, conversation.owner_user_id) is not None
-        else None,
-        "skill_catalog": catalog_locked(
-            session,
-            conversation.owner_user_id,
-            task,
-            state={**state, **update},
-            run=run,
-        ),
-    }
     represented = {message.id for message in history}
-    update["messages"] = [
+    build.update["messages"] = [
         *history,
-        HumanMessage(
-            content=json.dumps(metadata, ensure_ascii=False),
-            id=f"task-context:{task.id}",
-        ),
-        *[message for message in update["messages"] if message.id not in represented],
+        *[message for message in build.update["messages"] if message.id not in represented],
     ]
 
 
-def _eligible_sources(state, restricted, scope_id, scope_keys):
-    records = deepcopy(state.get("skill_activations", []))
+def _restore_task_context(build):
+    scope = checked_scope(build.session, build.conversation.owner_user_id)
+    snapshot = build.task_view.context_snapshot
+    subjects = (
+        {
+            **snapshot,
+            "subjects": [
+                item
+                for item in subject_catalog(snapshot)
+                if subject_memory_keys({"subjects": [item]}).issubset(build.scope_keys)
+            ],
+        }
+        if snapshot
+        else None
+    )
+    metadata = {
+        "task_id": str(build.task_view.id),
+        "execution_target": build.task_view.execution_target,
+        "subjects": subjects,
+        "resources": resource_catalog(build.session, build.conversation, build.task_view),
+        "memory_catalog": memory_catalog_locked(build.session, scope)
+        if memory_capture_generation(build.session, build.conversation.owner_user_id) is not None
+        else None,
+        "skill_catalog": catalog_locked(
+            build.session,
+            build.conversation.owner_user_id,
+            build.task_view,
+            state={**build.state, **build.update},
+            run=build.run,
+        ),
+    }
+    build.update["messages"].append(
+        HumanMessage(
+            content=json.dumps(metadata, ensure_ascii=False),
+            id=f"task-context:{build.task_view.id}",
+            additional_kwargs={"task_context_pinned": True, "task_context_kind": "directory"},
+        )
+    )
+
+
+def _eligible_sources(build):
+    records = deepcopy(build.state.get("skill_activations", []))
     for item in records:
         if item.get("active") and (
-            item.get("scope_id") != str(scope_id)
-            or item.get("source_message_id") in {str(value) for value in restricted}
+            item.get("scope_id") != str(build.scope.id)
+            or item.get("source_message_id") in {str(value) for value in build.restricted}
         ):
             item["active"] = False
             item["issue"] = "方法来源已不在当前范围"
     update = {"messages": [], "skill_activations": records}
-    invalid = {str(identifier) for identifier in restricted}
-    for message in state["messages"]:
+    invalid = {str(identifier) for identifier in build.restricted}
+    for message in build.state["messages"]:
         if invalid.intersection(message.additional_kwargs.get("source_message_ids", [])) or not set(
             message.additional_kwargs.get("subject_keys", [])
-        ).issubset(scope_keys):
+        ).issubset(build.scope_keys):
             update["messages"].append(RemoveMessage(id=message.id))
-    return _revoke_messages(state, update)
+    return _revoke_messages(build.state, update)
 
 
 def _revoke_messages(state, update):
@@ -463,64 +559,90 @@ def _require_skill_body(context, item, result):
         raise AgentGatewayError("agent_skill_context_missing")
 
 
-def _restore_skill_bodies(session, context, state, update, restricted):
-    removed = {item.id for item in update["messages"] if isinstance(item, RemoveMessage)}
+def _restore_skill_bodies(build):
+    removed = {item.id for item in build.update["messages"] if isinstance(item, RemoveMessage)}
     messages = [
-        item for item in [*state["messages"], *update["messages"]] if item.id not in removed
+        item
+        for item in [*build.state["messages"], *build.update["messages"]]
+        if item.id not in removed
     ]
-    active = [item for item in update["skill_activations"] if item.get("active")]
+    active = [item for item in build.update["skill_activations"] if item.get("active")]
     by_operation = {item["body_operation_id"]: item for item in active}
     present = set()
     for message in messages:
         if isinstance(message, ToolMessage) and message.name == "runtime__load_skill":
-            result = json.loads(message.content)
+            if message.status == "error":
+                continue
+            try:
+                result = json.loads(message.content)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(result, dict):
+                continue
             if result.get("instructions") and result.get("body_operation_id") in by_operation:
-                _require_skill_body(context, by_operation[result["body_operation_id"]], result)
+                _require_skill_body(
+                    build.context, by_operation[result["body_operation_id"]], result
+                )
                 present.add(result.get("body_operation_id"))
     for item in active:
         identifier = item["body_operation_id"]
-        if identifier in present:
+        if not item.get("active") or identifier in present:
             continue
-        group = AgentTranscriptDAO(session).scope_skill_group(
-            context.task_id,
-            context.run_id,
-            context.scope_id,
+        group = AgentTranscriptDAO(build.session).scope_skill_group(
+            build.context.task_id,
+            build.context.run_id,
+            build.context.scope_id,
             int(identifier),
         )
         archived = next(
             (
                 operation.result or {}
                 for _call, operation in group
-                if str(operation.id) == identifier
+                if operation is not None and str(operation.id) == identifier
             ),
             {},
         )
-        _require_skill_body(context, item, archived)
-        update["messages"].append(
-            AIMessage(
-                content="",
-                id=f"operation-call:{group[0][0].turn_id}",
-                tool_calls=[
-                    {
-                        "id": call.provider_call_id,
-                        "name": call.tool_name,
-                        "args": call.arguments.get("parsed", call.arguments),
-                    }
-                    for call, _ in group
-                ],
-            )
+        _require_skill_body(build.context, item, archived)
+        sources = eligible_skill_group_sources(
+            group,
+            {**build.state, **build.update},
+            build.restricted,
+            build.scope_keys,
+        )
+        if sources is None:
+            identifiers = {str(operation.id) for _call, operation in group if operation is not None}
+            for record in active:
+                if record["body_operation_id"] in identifiers:
+                    record["active"] = False
+                    record["issue"] = "原加载上下文的来源已撤回，请重新加载当前方法"
+            _revoke_messages(build.state, build.update)
+            continue
+        turn = build.session.get(AgentTurn, group[0][0].turn_id)
+        original = (turn.response or {}).get("graph_message")
+        if original is None:
+            raise AgentGatewayError("agent_skill_context_missing")
+        restored = messages_from_dict([original])[0]
+        # 新调用身份随恢复结果一起追加，原图ID会把调用留在旧位置。
+        build.update["messages"].append(
+            restored.model_copy(update={"id": f"operation-call:{turn.id}"})
         )
         for call, operation in group:
+            if operation is None:
+                rejected = messages_from_dict([call.result["message"]])[0]
+                build.update["messages"].append(
+                    rejected.model_copy(update={"id": rejected.id or f"tool-call-result:{call.id}"})
+                )
+                continue
             result = operation.result or {"error": operation.error}
             records = [
                 record
-                for record in update["skill_activations"]
+                for record in build.update["skill_activations"]
                 if record.get("body_operation_id") == str(operation.id)
                 or record["id"] == result.get("activation_id")
             ]
             eligible = [record for record in records if record.get("active")]
             if eligible and result.get("instructions"):
-                _require_skill_body(context, eligible[0], result)
+                _require_skill_body(build.context, eligible[0], result)
             original = result.get("activation_record")
             origins = eligible or records or ([original] if original else [])
             metadata = {
@@ -532,7 +654,7 @@ def _restore_skill_bodies(session, context, state, update, restricted):
                 metadata = {"source_message_ids": answer_sources, "skill_activation_ids": []}
                 if result.get("answer_message_id"):
                     metadata["answer_message_id"] = result["answer_message_id"]
-                if set(answer_sources).intersection(str(value) for value in restricted):
+                if set(answer_sources).intersection(str(value) for value in build.restricted):
                     result = {
                         "status": operation.status,
                         "content_withheld": True,
@@ -546,16 +668,26 @@ def _restore_skill_bodies(session, context, state, update, restricted):
                     "body_operation_id": result.get("body_operation_id"),
                     "content_withheld": True,
                 }
-            update["messages"].append(
+            metadata = {
+                **metadata,
+                **{
+                    key: sorted(set(values) | set(metadata.get(key, [])))
+                    for key, values in sources.items()
+                },
+            }
+            build.update["messages"].append(
                 ToolMessage(
                     content=json.dumps(result, ensure_ascii=False),
                     id=f"operation-result:{operation.id}",
                     name=call.tool_name,
                     tool_call_id=call.provider_call_id,
+                    status="error" if operation.status in {"failed", "conflict"} else "success",
                     additional_kwargs=metadata,
                 )
             )
             if eligible and result.get("instructions"):
                 present.add(str(operation.id))
         present.add(identifier)
-    update["skill_body_operations"] = sorted(item["body_operation_id"] for item in active)
+    build.update["skill_body_operations"] = sorted(
+        item["body_operation_id"] for item in active if item.get("active")
+    )

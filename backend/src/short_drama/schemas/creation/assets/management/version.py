@@ -18,20 +18,23 @@ class AssetVersionAsset(InputModel):
 
     kind: Literal["character"]
     name: Annotated[str, Field(max_length=255)]
-    label: Annotated[str, Field(max_length=120)]
-    description: MediumText
-    profile: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
-    prompt: MediumText
-    tags: list[Annotated[str, Field(max_length=40)]] = Field(max_length=20)
-    scene_time: Literal[""]
+    subject_id: Identifier | None = None
+    prompt: MediumText = ""
     media_id: Identifier | None
 
     @model_validator(mode="after")
     def validate_text(self):
         nonblank(self.name)
-        for tag in self.tags:
-            nonblank(tag)
         return self
+
+
+class AssetVersionSubject(InputModel):
+    id: Identifier
+    kind: Literal["character"]
+    name: Annotated[str, Field(max_length=255)]
+    summary: MediumText
+    description: MediumText
+    profile: dict[str, str]
 
 
 class AssetVersionRepresentation(InputModel):
@@ -46,6 +49,7 @@ class AssetVersionSnapshot(InputModel):
 
     schema_version: Literal[1] = 1
     asset: AssetVersionAsset
+    subject: AssetVersionSubject | None = None
     definition: dict[str, JsonValue]
     definition_origin: Literal["legacy_current", "structured"]
     representations: list[AssetVersionRepresentation]

@@ -9,7 +9,7 @@ from short_drama.domain import Asset, AsyncTask
 from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
-from tests.integration.standard.assets.test_asset_image_generation import drain
+from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.assistant.test_agent_runtime import expire, runtime_for
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
@@ -19,6 +19,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     task_service,
 )
 from tests.support.assistant_runtime import RuntimeTransport, WorkerLost, calls, tool_result
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -109,9 +110,10 @@ def test_wait_rejects_guessed_generation_identity_as_tool_error(task_workspace):
     factory, settings, _ = task_workspace
     transport = RuntimeTransport(
         [
-            calls(("wait", "runtime__wait_generation", {"task_ids": ["42"]})),
+            calls(("wait", "runtime__wait_generation", {"generation_ids": ["42"]})),
             {"text": "当前任务没有已授权的生成身份"},
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
@@ -121,7 +123,7 @@ def test_wait_rejects_guessed_generation_identity_as_tool_error(task_workspace):
         assert operation.status == "failed" and operation.error
 
 
-def media_task(flow):
+def media_task(flow, *, subjects=()):
     factory, settings, model = _workspace(flow.session)
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
 
@@ -134,7 +136,32 @@ def media_task(flow):
             {
                 "content": "创建角色并生成图片，随后等待结果",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                },
+                **(
+                    {
+                        "subject_selection": {
+                            "expected_input_revision": "0",
+                            "subjects": [
+                                {
+                                    "kind": "asset",
+                                    "id": str(asset.id),
+                                    "revision": str(asset.row_version),
+                                    "project_id": str(asset.project_id),
+                                    "workspace_id": str(asset.workspace_id),
+                                    "source_kind": "project",
+                                    "source_id": str(asset.project_id),
+                                }
+                                for asset in subjects
+                            ],
+                        }
+                    }
+                    if subjects
+                    else {}
+                ),
             },
             uuid4().hex,
         )
@@ -146,14 +173,14 @@ def test_delete_generation_wait_preserves_admitted_native_task_through_purge(flo
     from short_drama.agent.coordinator.recovery import recover
     from short_drama.agent.session.purge import purge_one
 
-    workspace, accepted = media_task(flow)
+    asset = create_asset(flow, kind="character")
+    workspace, accepted = media_task(flow, subjects=[asset])
     factory, settings, _ = workspace
     identities = []
 
-    def submit(body):
-        reference = tool_result(body, "create")["result_refs"][0]
+    def submit(_body):
         with factory() as session:
-            version = str(session.get(Asset, int(reference["id"])).row_version)
+            version = str(session.get(Asset, asset.id).row_version)
         return calls(
             (
                 "submit",
@@ -161,15 +188,19 @@ def test_delete_generation_wait_preserves_admitted_native_task_through_purge(flo
                 {
                     "project_id": str(flow.project.id),
                     "requests": [
-                        {
-                            "target_kind": "asset",
-                            "target_id": reference["id"],
-                            "row_version": version,
-                            "model_config_id": str(flow.config.id),
-                            "model_version": str(flow.config.row_version),
-                            "prompt": "删除助手后继续生成",
-                            "count": 1,
-                        }
+                        assistant_image_request(
+                            flow.session,
+                            flow.project.id,
+                            {
+                                "target_kind": "asset",
+                                "target_id": str(asset.id),
+                                "row_version": version,
+                                "model_config_id": str(flow.config.id),
+                                "model_version": str(flow.config.row_version),
+                                "prompt": "删除助手后继续生成",
+                                "count": 1,
+                            },
+                        )
                     ],
                 },
             )
@@ -178,35 +209,15 @@ def test_delete_generation_wait_preserves_admitted_native_task_through_purge(flo
     def wait(body):
         identities.append(int(tool_result(body, "submit")["items"][0]["generation_id"]))
         return calls(
-            ("wait", "runtime__wait_generation", {"task_ids": [str(identities[0])]}),
+            ("wait", "runtime__wait_generation", {"generation_ids": [str(identities[0])]}),
         )
 
     runtime_for(
         factory,
         settings,
         RuntimeTransport(
-            [
-                calls(
-                    (
-                        "create",
-                        "workbench__apply_standard_patch",
-                        {
-                            "project_id": str(flow.project.id),
-                            "patch": {
-                                "actions": [
-                                    {
-                                        "action": "create_asset",
-                                        "key": "hero",
-                                        "values": {"kind": "character", "name": "主角"},
-                                    }
-                                ]
-                            },
-                        },
-                    )
-                ),
-                submit,
-                wait,
-            ]
+            [submit, wait],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory() as session:
@@ -264,15 +275,14 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
     from short_drama.agent.coordinator.media_runtime import collect_media_results
     from short_drama.service.assistant.execution.waiting import GenerationWaitService
 
-    workspace, accepted = media_task(flow)
+    asset = create_asset(flow, kind="character")
+    workspace, accepted = media_task(flow, subjects=[asset])
     factory, settings, _ = workspace
     identities = []
 
-    def submit(body):
-        reference = tool_result(body, "create")["result_refs"][0]
+    def submit(_body):
         with factory() as session:
-            asset = session.get(Asset, int(reference["id"]))
-            version = str(asset.row_version)
+            version = str(session.get(Asset, asset.id).row_version)
         return calls(
             (
                 "submit",
@@ -280,15 +290,19 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
                 {
                     "project_id": str(flow.project.id),
                     "requests": [
-                        {
-                            "target_kind": "asset",
-                            "target_id": reference["id"],
-                            "row_version": version,
-                            "model_config_id": str(flow.config.id),
-                            "model_version": str(flow.config.row_version),
-                            "prompt": "受控图片",
-                            "count": 1,
-                        }
+                        assistant_image_request(
+                            flow.session,
+                            flow.project.id,
+                            {
+                                "target_kind": "asset",
+                                "target_id": str(asset.id),
+                                "row_version": version,
+                                "model_config_id": str(flow.config.id),
+                                "model_version": str(flow.config.row_version),
+                                "prompt": "受控图片",
+                                "count": 1,
+                            },
+                        )
                     ],
                 },
             )
@@ -300,8 +314,8 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
             assert drain(flow, identities[0]) == "succeeded"
         return calls(
             ("independent", "runtime__get_generation_policy", {}),
-            ("wait-one", "runtime__wait_generation", {"task_ids": [str(identities[0])]}),
-            ("wait-two", "runtime__wait_generation", {"task_ids": [str(identities[0])]}),
+            ("wait-one", "runtime__wait_generation", {"generation_ids": [str(identities[0])]}),
+            ("wait-two", "runtime__wait_generation", {"generation_ids": [str(identities[0])]}),
         )
 
     original = GenerationWaitService.inspect_and_register
@@ -332,28 +346,11 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
     monkeypatch.setattr(GenerationWaitService, "bind_snapshot", bind)
     transport = RuntimeTransport(
         [
-            calls(
-                (
-                    "create",
-                    "workbench__apply_standard_patch",
-                    {
-                        "project_id": str(flow.project.id),
-                        "patch": {
-                            "actions": [
-                                {
-                                    "action": "create_asset",
-                                    "key": "hero",
-                                    "values": {"kind": "character", "name": "主角"},
-                                }
-                            ]
-                        },
-                    },
-                )
-            ),
             submit,
             wait,
             *([{"text": "全部已经完成"}] if boundary == "already_done" else []),
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     if boundary == "checkpoint":
         with pytest.raises(WorkerLost):
@@ -364,7 +361,14 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
         operations = session.scalars(
             select(AgentOperation).where(AgentOperation.run_id == accepted.run.id)
         ).all()
-        assert len(operations) == 5, [(item.tool_name, item.error) for item in operations]
+        assert sorted(item.tool_name for item in operations) == sorted(
+            [
+                "workbench__submit_generation_batch",
+                "runtime__get_generation_policy",
+                "runtime__wait_generation",
+                "runtime__wait_generation",
+            ]
+        ), [(item.tool_name, item.error) for item in operations]
         assert (
             next(
                 item for item in operations if item.tool_name == "runtime__get_generation_policy"
@@ -385,7 +389,9 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
             run = session.get(AgentRun, accepted.run.id)
             assert run.message_status == "pending" and run.lease_token is None
             version = run.message_version
-        resumed = RuntimeTransport([{"text": "已取回生成成果"}])
+        resumed = RuntimeTransport(
+            [{"text": "已取回生成成果"}], title_reply={"text": "Controlled conversation"}
+        )
         runtime_for(factory, settings, resumed).execute(accepted.run.id, version)
         assert len(resumed.main_requests) == 1
     with factory() as session:
@@ -413,25 +419,31 @@ def test_mixed_question_and_multiple_generation_dependencies_resume_only_ready_c
         execute_next,
     )
 
-    workspace, accepted = media_task(flow)
+    assets = [create_asset(flow, kind="character") for _ in range(2)]
+    workspace, accepted = media_task(flow, subjects=assets)
     factory, settings, _ = workspace
     identities = []
 
-    def submit(body):
-        references = tool_result(body, "create")["result_refs"]
+    def submit(_body):
         with factory() as session:
+            session.info["actor"] = flow.session.info["actor"]
             requests = [
-                {
-                    "target_kind": "asset",
-                    "target_id": reference["id"],
-                    "row_version": str(session.get(Asset, int(reference["id"])).row_version),
-                    "model_config_id": str(flow.config.id),
-                    "model_version": str(flow.config.row_version),
-                    "prompt": "受控图片",
-                    "count": 1,
-                }
-                for reference in references
+                assistant_image_request(
+                    session,
+                    flow.project.id,
+                    {
+                        "target_kind": "asset",
+                        "target_id": str(asset.id),
+                        "row_version": str(session.get(Asset, asset.id).row_version),
+                        "model_config_id": str(flow.config.id),
+                        "model_version": str(flow.config.row_version),
+                        "prompt": "受控图片",
+                        "count": 1,
+                    },
+                )
+                for asset in assets
             ]
+            session.commit()
         return calls(
             (
                 "submit",
@@ -449,33 +461,19 @@ def test_mixed_question_and_multiple_generation_dependencies_resume_only_ready_c
         )
         return calls(
             ("question", "runtime__ask_user", QUESTION),
-            ("wait", "runtime__wait_generation", {"task_ids": [str(item) for item in identities]}),
+            (
+                "wait",
+                "runtime__wait_generation",
+                {"generation_ids": [str(item) for item in identities]},
+            ),
         )
 
     transport = RuntimeTransport(
         [
-            calls(
-                (
-                    "create",
-                    "workbench__apply_standard_patch",
-                    {
-                        "project_id": str(flow.project.id),
-                        "patch": {
-                            "actions": [
-                                {
-                                    "action": "create_asset",
-                                    "key": key,
-                                    "values": {"kind": "character", "name": key},
-                                }
-                                for key in ("hero", "friend")
-                            ]
-                        },
-                    },
-                )
-            ),
             submit,
             wait,
-        ]
+        ],
+        title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
@@ -504,7 +502,11 @@ def test_mixed_question_and_multiple_generation_dependencies_resume_only_ready_c
 
     if order == "answer_first":
         answer(factory, settings, question.id)
-        execute_next(workspace, accepted, RuntimeTransport([]))
+        execute_next(
+            workspace,
+            accepted,
+            RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+        )
         with factory() as session:
             assert session.get(AgentOperation, question.id).wait_state["consumed"]
             assert not session.get(AgentOperation, generation.id).wait_state["consumed"]
@@ -538,19 +540,27 @@ def test_mixed_question_and_multiple_generation_dependencies_resume_only_ready_c
                 assert operation.status == "failed" and operation.error["code"] == "agent_cancelled"
         return
     if order == "generation_first":
-        execute_next(workspace, accepted, RuntimeTransport([]))
+        execute_next(
+            workspace,
+            accepted,
+            RuntimeTransport([], title_reply={"text": "Controlled conversation"}),
+        )
         with factory() as session:
             assert session.get(AgentOperation, generation.id).wait_state["consumed"]
             assert not session.get(AgentOperation, question.id).wait_state["consumed"]
             assert session.get(AgentRun, accepted.run.id).status == "waiting_input"
         answer(factory, settings, question.id)
-    resumed = RuntimeTransport([{"text": "保留成功图片，并说明另一个生成失败"}])
+    resumed = RuntimeTransport(
+        [{"text": "保留成功图片，并说明另一个生成失败"}],
+        title_reply={"text": "Controlled conversation"},
+    )
     execute_next(workspace, accepted, resumed)
     result = tool_result(resumed.main_requests[0], "wait")
     assert result["settled"]
     items = {item["generation_id"]: item for item in result["items"]}
     assert (
-        items[str(identities[0])]["status"] == "succeeded"
+        items[str(identities[0])]["status"] == "adopted"
+        and items[str(identities[0])]["generation_status"] == "succeeded"
         and items[str(identities[0])]["result_refs"]
     )
     assert items[str(identities[1])]["status"] == "failed" and items[str(identities[1])]["error"]
@@ -568,29 +578,34 @@ def test_previously_admitted_media_settles_real_outputs_without_reviving_old_run
     from copy import deepcopy
 
     from short_drama.agent.coordinator.media_runtime import collect_media_results
-    from short_drama.domain import ImageGroup
+    from short_drama.ai import validate_request
+    from short_drama.domain import AIGenerationRecord, ImageGroup, ImageGroupItem
     from short_drama.domain.assistant.execution.models import AgentToolCall
     from short_drama.domain.assistant.operations.media import AgentMediaRequest
     from short_drama.domain.assistant.tasks.task import AgentTask
     from short_drama.service.assistant.operations.image import image_adoption_state
+    from short_drama.service.creation.assets.management.library import AssetLibraryService
     from short_drama.utils.snowflake import next_id
+    from tests.integration.standard.assets.test_asset_image_generation import (
+        assert_retained_image_outputs,
+    )
 
-    workspace, accepted = media_task(flow)
+    asset = create_asset(flow, kind="character")
+    workspace, accepted = media_task(flow, subjects=[asset])
     factory, settings, _ = workspace
     targets = []
 
-    def submit(body):
-        reference = tool_result(body, "create")["result_refs"][0]
+    def submit(_body):
         with factory() as session:
-            asset = session.get(Asset, int(reference["id"]))
+            row = session.get(Asset, asset.id)
             targets.append(
                 {
                     "kind": "asset",
-                    "id": str(asset.id),
-                    "project_id": str(asset.project_id),
-                    "name": asset.name,
-                    "row_version": str(asset.row_version),
-                    "before": image_adoption_state(session, asset, "asset"),
+                    "id": str(row.id),
+                    "project_id": str(row.project_id),
+                    "name": row.name,
+                    "row_version": str(row.row_version),
+                    "before": image_adoption_state(session, row, "asset"),
                 }
             )
         return calls(
@@ -600,15 +615,19 @@ def test_previously_admitted_media_settles_real_outputs_without_reviving_old_run
                 {
                     "project_id": str(flow.project.id),
                     "requests": [
-                        {
-                            "target_kind": "asset",
-                            "target_id": reference["id"],
-                            "row_version": targets[0]["row_version"],
-                            "model_config_id": str(flow.config.id),
-                            "model_version": str(flow.config.row_version),
-                            "prompt": "保留已受理媒体",
-                            "count": 1,
-                        }
+                        assistant_image_request(
+                            flow.session,
+                            flow.project.id,
+                            {
+                                "target_kind": "asset",
+                                "target_id": str(asset.id),
+                                "row_version": targets[0]["row_version"],
+                                "model_config_id": str(flow.config.id),
+                                "model_version": str(flow.config.row_version),
+                                "prompt": "保留已受理媒体",
+                                "count": 1,
+                            },
+                        )
                     ],
                 },
             )
@@ -618,28 +637,8 @@ def test_previously_admitted_media_settles_real_outputs_without_reviving_old_run
         factory,
         settings,
         RuntimeTransport(
-            [
-                calls(
-                    (
-                        "create",
-                        "workbench__apply_standard_patch",
-                        {
-                            "project_id": str(flow.project.id),
-                            "patch": {
-                                "actions": [
-                                    {
-                                        "action": "create_asset",
-                                        "key": "hero",
-                                        "values": {"kind": "character", "name": "主角"},
-                                    }
-                                ]
-                            },
-                        },
-                    )
-                ),
-                submit,
-                {"text": "已受理"},
-            ]
+            [submit, {"text": "已受理"}],
+            title_reply={"text": "Controlled conversation"},
         ),
     ).execute(accepted.run.id, 1)
     with factory.begin() as session:
@@ -651,6 +650,13 @@ def test_previously_admitted_media_settles_real_outputs_without_reviving_old_run
         )
         native_id = int(operation.result["items"][0]["generation_id"])
         operation_id = operation.id
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == native_id)
+        )
+        record_id = record.id
+        frozen_request = deepcopy(record.request_data)
+        provider_snapshot = deepcopy(record.config_snapshot)
+        assert frozen_request["source_snapshot"]["asset"]["name"] == asset.name
         # A saved pre-cutover intent is the fixture; no retired runtime creates new work.
         operation.status = operation.phase = "waiting_media"
         operation.finished_at = None
@@ -677,32 +683,62 @@ def test_previously_admitted_media_settles_real_outputs_without_reviving_old_run
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
 
     original = flow.provider.submit
+    flow.provider.validate = lambda snapshot, payload, adapter: validate_request(
+        snapshot, payload, adapter
+    )["resolved_parameters"]
+    assert (
+        flow.provider.validate(provider_snapshot, frozen_request, "ark_images.v1")
+        == (frozen_request["resolved_parameters"])
+    )
 
     def generate_then_edit(*args, **kwargs):
         result = original(*args, **kwargs)
         if human_edit:
-            with factory.begin() as session:
-                asset = session.get(Asset, int(targets[0]["id"]))
-                asset.description = "生成中人工修改"
-                asset.row_version += 1
+            with factory() as session:
+                task_service(session, settings)
+                edited = AssetLibraryService(session).patch(
+                    flow.project.id,
+                    flow.project.active_workspace_id,
+                    asset.id,
+                    {"row_version": targets[0]["row_version"], "name": "生成中人工改名"},
+                )
+                assert edited.name == "生成中人工改名"
+                assert edited.row_version == asset.row_version + 1
+            with factory() as session:
+                saved = session.get(Asset, asset.id)
+                assert saved.name == "生成中人工改名"
+                assert saved.row_version == asset.row_version + 1
         return result
 
     monkeypatch.setattr(flow.provider, "submit", generate_then_edit)
     assert drain(flow, native_id) == "succeeded"
     assert collect_media_results(factory, settings) == 1
     assert collect_media_results(factory, settings) == 0
+    assert_retained_image_outputs(flow, native_id, 1)
     with factory() as session:
         operation = session.get(AgentOperation, operation_id)
-        # 生成完成后直接成为作品图片，生成中的人工编辑不再阻断采用。
-        assert operation.status == "succeeded"
+        assert operation.status == ("conflict" if human_edit else "succeeded")
         assert operation.result["settled"] and operation.finished_at
         assert operation.result_refs[0]["generated_count"] == 1
-        assert operation.result_refs[0]["status"] == "adopted"
+        assert operation.result_refs[0]["status"] == (
+            "adoption_conflict" if human_edit else "adopted"
+        )
         group = session.scalar(select(ImageGroup).where(ImageGroup.task_id == native_id))
-        asset = session.get(Asset, int(targets[0]["id"]))
+        current = session.get(Asset, asset.id)
+        items = session.scalars(
+            select(ImageGroupItem).where(ImageGroupItem.group_id == group.id)
+        ).all()
+        assert len(items) == 1 and items[0].media_id
+        assert session.get(AIGenerationRecord, record_id).request_data == frozen_request
         if human_edit:
-            assert asset.description == "生成中人工修改"
-        assert asset.media_id and group.primary_index == 1
+            assert current.name == "生成中人工改名"
+            assert current.row_version == asset.row_version + 1
+            assert current.media_id is None and group.primary_index is None
+            assert not group.source_context.get("assistant_adoption_snapshot")
+            assert operation.changes == []
+        else:
+            assert current.name == asset.name
+            assert current.media_id == items[0].media_id and group.primary_index == 1
         assert session.get(AgentTask, accepted.task.id).media_usage["images"] == {
             "reserved": 0,
             "submitted": 1,

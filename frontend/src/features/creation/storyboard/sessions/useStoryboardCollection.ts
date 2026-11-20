@@ -1,3 +1,4 @@
+import { useWorkbenchRefresh, WorkbenchSyncContext } from '@host/features/creation/workspace/sync/workbenchSync';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { ApiError, errorMessage } from '@host/api/http';
 import { releaseStandardSession, retainStandardSession } from '@host/features/creation/shared/sessions/registry';
@@ -6,29 +7,34 @@ import { StoryboardEditingSession, shotDraftValue } from '@host/features/creatio
 import { mergeStoryboardReload } from '@host/features/creation/storyboard/sessions/storyboard-session';
 import type { StoryboardCollectionOptions } from '@host/types/creation/storyboard/sessions/collection';
 import type { ShotRead, StoryboardPage } from '@host/types/creation/storyboard/shots';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 /** 列表、离页详情与本机草稿共享版本下限，旧响应不得重新带回已删除镜头。 */
 export function useStoryboardCollection({
   projectId,
+  workspaceId,
+  episodeId,
   account,
   refreshToken,
+  collectionShots,
   subject,
   selectSubject,
   shotLocks,
   context: { epoch: contextEpoch, isCurrent: isCurrentContext },
   setMessage,
 }: StoryboardCollectionOptions) {
-  const api = storyboardApi(projectId);
-  const contextKey = projectId;
-  const editingKey = `storyboard-edits:${projectId}`;
+  const api = storyboardApi(projectId, workspaceId, episodeId);
+  const sync = useContext(WorkbenchSyncContext);
+  const contextKey = `${projectId}:${workspaceId}:${episodeId}`;
+  const editingKey = `storyboard-edits:${contextKey}`;
 
   const editing = useMemo(
     () =>
-      retainStandardSession(account, editingKey, () => new StoryboardEditingSession(projectId, account), {
+      retainStandardSession(account, editingKey, () => new StoryboardEditingSession(projectId, workspaceId, episodeId, account), {
         label: '分镜',
         projectId,
+        workspaceId,
       }),
-    [account, editingKey, projectId],
+    [account, editingKey, projectId, workspaceId, episodeId],
   );
 
   const editingSnapshot = useSyncExternalStore(editing.subscribe, editing.getSnapshot);
@@ -99,25 +105,25 @@ export function useStoryboardCollection({
     return editing.get(id)?.shot ?? pageRef.current?.items.find((shot) => shot.id === id) ?? extraShots.current.get(id);
   }
 
-  function setShot(shot: ShotRead, storyboardVersion?: string) {
+  function setShot(shot: ShotRead, storyboardVersion?: string, acknowledged = true) {
     if (removedShotIds.current.has(shot.id)) return;
     if (storyboardVersion && BigInt(storyboardVersion) < BigInt(storyboardVersionFloor.current)) return;
-    editing.accept(shot, storyboardVersion);
+    if (acknowledged) editing.accept(shot);
     const current = pageRef.current;
     const version =
-      storyboardVersion && (!current || BigInt(storyboardVersion) > BigInt(current.storyboard_version))
+      storyboardVersion && (!current || BigInt(storyboardVersion) > BigInt(current.shots_version))
         ? storyboardVersion
-        : current?.storyboard_version;
+        : current?.shots_version;
     if (current?.items.some((item) => item.id === shot.id)) {
       setPage({
         ...current,
-        storyboard_version: version ?? current.storyboard_version,
+        shots_version: version ?? current.shots_version,
         items: current.items.map((item) => (item.id === shot.id ? shot : item)),
       });
     } else {
       extraShots.current.set(shot.id, shot);
       setDetailRevision((revision) => revision + 1);
-      if (current && version) setPage({ ...current, storyboard_version: version });
+      if (current && version) setPage({ ...current, shots_version: version });
     }
   }
 
@@ -126,7 +132,7 @@ export function useStoryboardCollection({
     const listPending = !pageRef.current;
     for (const id of editing.ids()) {
       const resource = editing.get(id);
-      if (resource) setShot(resource.shot, resource.storyboard_version);
+      if (resource) setShot(resource.shot);
     }
     if (listPending) setStoryboardRevision((revision) => revision + 1);
     window.dispatchEvent(new Event('creation-workflow-updated'));
@@ -144,26 +150,21 @@ export function useStoryboardCollection({
   }
 
   function mergeLoadedPage(remote: StoryboardPage) {
-    if (BigInt(remote.storyboard_version) < BigInt(storyboardVersionFloor.current)) return pageRef.current;
-    if (pageRef.current && BigInt(remote.storyboard_version) < BigInt(pageRef.current.storyboard_version))
+    if (BigInt(remote.shots_version) < BigInt(storyboardVersionFloor.current)) return pageRef.current;
+    if (pageRef.current && BigInt(remote.shots_version) < BigInt(pageRef.current.shots_version))
       return pageRef.current;
     const unsettled = unsettledIds();
     const items = remote.items
       .filter((item) => !removedShotIds.current.has(item.id))
       .map((item) => {
-        const extra = extraShots.current.get(item.id);
         extraShots.current.delete(item.id);
-        return extra && unsettled.has(item.id)
-          ? extra
-          : unsettled.has(item.id)
-            ? item
-            : restoreShotDraft(item, remote.storyboard_version);
+        return restoreShotDraft(item, remote.shots_version);
       });
     return mergeStoryboardReload({ ...remote, items }, pageRef.current, unsettled);
   }
 
-  function restoreShotDraft(remote: ShotRead, storyboardVersion = pageRef.current?.storyboard_version): ShotRead {
-    return editing.restore(remote, storyboardVersion);
+  function restoreShotDraft(remote: ShotRead, _shotsVersion?: string): ShotRead {
+    return editing.restore(remote);
   }
 
   function unavailableShot(id: string, archived?: ShotRead) {
@@ -190,6 +191,8 @@ export function useStoryboardCollection({
           JSON.stringify(
             {
               project_id: projectId,
+              workspace_id: workspaceId,
+              episode_id: episodeId,
               id: shot.id,
               row_version: shot.row_version,
               ...shotDraftValue(shot),
@@ -244,7 +247,7 @@ export function useStoryboardCollection({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [projectId, storyboardRevision, refreshToken]);
+  }, [contextKey, storyboardRevision, refreshToken]);
 
   async function loadMoreShots() {
     const current = pageRef.current;
@@ -257,7 +260,7 @@ export function useStoryboardCollection({
       const next = await api.shots(undefined, false, current.items.length);
       if (!isCurrentContext(epoch)) return;
       const latest = pageRef.current!;
-      if (next.storyboard_version !== latest.storyboard_version)
+      if (next.shots_version !== latest.shots_version)
         throw new Error('分镜列表已变化，请重新加载分镜列表后继续。');
       setPage(
         mergeLoadedPage({
@@ -273,6 +276,40 @@ export function useStoryboardCollection({
       if (isCurrentContext(epoch)) setMoreLoading(false);
     }
   }
+
+  useWorkbenchRefresh(`shots:collection:${episodeId}`, change => change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId), async () => {
+    const epoch = contextEpoch.current;
+    try {
+      const remote = await loadLoadedShots(api, new AbortController().signal, pageRef.current?.items.length ?? 20);
+      if (!isCurrentContext(epoch)) return;
+      remote.items.forEach(item => removedShotIds.current.delete(item.id));
+      setPage(mergeLoadedPage(remote)); setLoadError('');
+    } catch (cause) { if (isCurrentContext(epoch)) setLoadError(errorMessage(cause)); }
+  });
+  async function refreshShot(id: string) {
+    const epoch = contextEpoch.current;
+    try {
+      const remote = await api.shot(id);
+      if (!isCurrentContext(epoch)) return;
+      if (remote.deleted_at) { if (selectedShotRef.current === id) unavailableShot(id, remote); }
+      else { setShot(restoreShotDraft(remote), undefined, false); if (selectedShotRef.current === id) setDetailError(''); }
+    } catch (cause) {
+      if (!isCurrentContext(epoch) || selectedShotRef.current !== id) return;
+      if (cause instanceof ApiError && cause.status === 404) unavailableShot(id);
+      else setDetailError(errorMessage(cause));
+    }
+  }
+  const loadedShotIds = [...new Set([...(page?.items ?? []), ...collectionShots, ...extraShots.current.values()].map(shot => shot.id))].sort().join(',');
+  useEffect(() => {
+    if (!sync) return;
+    const unregister = loadedShotIds.split(',').filter(Boolean).map(id => sync.register(`shots:resource:${episodeId}:${id}`, change =>
+      !change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId) && change.resources.some(item => item.kind === 'shot' && item.id === id && item.episodeId === episodeId), () => refreshShot(id), false));
+    return () => unregister.forEach(release => release());
+  }, [sync, contextKey, loadedShotIds]);
+  useWorkbenchRefresh(`shots:detail:${episodeId}:${selectedShotId ?? ''}`, () => false, () => {
+    const id = selectedShotRef.current;
+    if (id) return refreshShot(id);
+  });
 
   const selectedShotUnsettled = !!selectedShotId && unsettledIds().has(selectedShotId);
 
@@ -291,14 +328,10 @@ export function useStoryboardCollection({
     setDetailError('');
     api
       .shot(id, controller.signal)
-      .then((result) => {
+      .then(async (result) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;
-        if (BigInt(result.storyboard_version) < BigInt(storyboardVersionFloor.current)) return;
-        if (result.shot.deleted_at) {
-          unavailableShot(id, result.shot);
-          return;
-        }
-        setShot(restoreShotDraft(result.shot, result.storyboard_version), result.storyboard_version);
+        if (result.deleted_at) { unavailableShot(id, result); return; }
+        setShot(restoreShotDraft(result), undefined, false);
       })
       .catch((cause) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;

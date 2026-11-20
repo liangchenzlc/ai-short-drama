@@ -14,10 +14,30 @@ from pydantic import Field, field_validator, model_validator
 from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, ReadModel
 
 MAX_SKILL_BYTES = 65536
-MAX_RESOURCE_BYTES = 131072
+MAX_RESOURCE_BYTES = 262144
 MAX_PACKAGE_BYTES = 1048576
-MAX_PACKAGE_FILES = 32
-TEXT_SUFFIXES = {".md", ".txt", ".json", ".csv", ".yaml", ".yml"}
+MAX_PACKAGE_FILES = 64
+MAX_IMPORT_BYTES = 8 * 1048576
+MAX_IMPORT_FILES = 512
+MAX_IMPORT_UNITS = 32
+TEXT_SUFFIXES = {
+    ".md",
+    ".txt",
+    ".json",
+    ".jsonl",
+    ".csv",
+    ".yaml",
+    ".yml",
+    ".html",
+    ".css",
+    ".ts",
+    ".tsx",
+    ".sh",
+    ".py",
+    ".js",
+    ".mjs",
+}
+TEXT_FILENAMES = {"LICENSE", "LICENCE", "NOTICE"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 SCRIPT_SUFFIXES = {".py", ".js", ".mjs"}
 SkillMode = Literal["standard", "infinite_canvas"]
@@ -33,10 +53,10 @@ def resource_path(value: str) -> str:
         or len(parts) > 6
         or any(part in {"", ".", ".."} or part.endswith((".", " ")) for part in parts)
         or any(ord(character) < 32 or character in "\\:%?#" for character in value)
-        or PurePosixPath(value).suffix.lower()
-        not in TEXT_SUFFIXES | IMAGE_SUFFIXES | SCRIPT_SUFFIXES
-        or PurePosixPath(value).suffix.lower() in SCRIPT_SUFFIXES
-        and parts[0] != "scripts"
+        or (
+            PurePosixPath(value).suffix.lower() not in TEXT_SUFFIXES | IMAGE_SUFFIXES
+            and parts[-1].upper() not in TEXT_FILENAMES
+        )
         or any(part.casefold() == "skill.md" for part in parts)
     ):
         raise ValueError("Resource path must be a bounded relative path")
@@ -45,7 +65,7 @@ def resource_path(value: str) -> str:
 
 def resource_kind(path: str, kind: str) -> None:
     script = PurePosixPath(path).suffix.lower() in SCRIPT_SUFFIXES
-    if (kind == "script") != script or script and not path.startswith("scripts/"):
+    if kind == "script" and (not script or not path.startswith("scripts/")):
         raise ValueError("Script resources require scripts/*.py, *.js or *.mjs")
 
 
@@ -146,13 +166,19 @@ class SkillCreate(SkillMetadata):
         default_factory=list
     )
     enabled: bool = True
+    source_markdown: Annotated[str, Field(max_length=MAX_SKILL_BYTES)] | None = None
 
     @field_validator("instructions")
     @classmethod
     def instruction_text(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("Skill instructions must not be blank")
-        return bounded_text(value.strip(), MAX_SKILL_BYTES)
+        return bounded_text(value, MAX_SKILL_BYTES)
+
+    @field_validator("source_markdown")
+    @classmethod
+    def source_text(cls, value: str | None) -> str | None:
+        return bounded_text(value, MAX_SKILL_BYTES) if value is not None else None
 
     @model_validator(mode="after")
     def bounded_package(self):
@@ -186,13 +212,14 @@ class SkillPackagePatch(InputModel):
     source: str | None = None
     resources: list[SkillResourceInput] | None = None
     enabled: bool | None = None
+    source_markdown: Annotated[str, Field(max_length=MAX_SKILL_BYTES)] | None = None
 
     @field_validator("name", "instructions", "description")
     @classmethod
     def nonempty(cls, value: str) -> str:
         if value is None or not value.strip():
             raise ValueError("Skill content must not be blank")
-        return bounded_text(value.strip(), MAX_SKILL_BYTES)
+        return bounded_text(value, MAX_SKILL_BYTES)
 
     @model_validator(mode="after")
     def change_required(self):
@@ -250,6 +277,7 @@ class SkillSummary(ReadModel):
 
 class SkillRead(SkillSummary):
     instructions: str
+    source_markdown: str | None = None
     resources: list[SkillResourceRead] = Field(default_factory=list)
 
 
@@ -277,17 +305,25 @@ class SkillImportDraft(InputModel):
     source: str = ""
     resources: list[SkillResourceInput] = Field(default_factory=list)
     enabled: bool = True
+    source_markdown: str
 
 
-class SkillImportPreview(ReadModel):
-    filename: str
-    draft: SkillImportDraft
+class SkillImportUnit(ReadModel):
+    relative_root: str
+    draft: SkillImportDraft | None
     compatible: bool
     issues: list[str]
     files: list[dict]
     byte_size: int
     tags_provided: bool = False
     mode_issues: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class SkillImportPreview(ReadModel):
+    filename: str
+    units: list[SkillImportUnit]
+    ignored_paths: list[str]
+    byte_size: int
 
 
 class SkillResourceContent(SkillResourceRead):

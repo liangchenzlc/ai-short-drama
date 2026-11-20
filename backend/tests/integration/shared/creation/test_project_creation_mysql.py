@@ -47,14 +47,29 @@ def test_http_project_and_script_persist(mysql_engine, db_session):
             project_id = response.json()["id"]
             root = f"/api/v1/projects/{project_id}"
             assert (await client.get(root)).json()["name"] == "story"
-            saved = await client.put(
-                root + "/script",
-                json={"content_version": "1", "script_id": None, "content": "  持久化正文\n"},
+            workspace_id = response.json()["active_workspace_id"]
+            episodes = root + f"/workspaces/{workspace_id}/episodes"
+            empty = await client.get(episodes)
+            assert empty.status_code == 200, empty.text
+            assert empty.json()["total"] == 0
+            created = await client.post(
+                episodes,
+                json={"episodes_version": empty.json()["episodes_version"], "title": "第一集"},
+                headers={"Idempotency-Key": "persist-script-episode"},
+            )
+            assert created.status_code == 201, created.text
+            episode = created.json()["episode"]
+            detail = episodes + f"/{episode['id']}"
+            saved = await client.patch(
+                detail,
+                json={"row_version": episode["row_version"], "script": "  持久化正文\n"},
             )
             assert saved.status_code == 200, saved.text
-            current = await client.get(root + "/writing")
+            current = await client.get(detail)
             assert current.status_code == 200
-            assert current.json()["editing_script"]["content"] == "  持久化正文\n"
+            assert current.json()["script"] == "  持久化正文\n"
+            assert (await client.put(root + "/script", json={})).status_code == 404
+            assert (await client.get(root + "/writing")).status_code == 404
             assert (
                 await client.post(root + "/episodes", json={"title": "retired"})
             ).status_code == 404

@@ -28,6 +28,18 @@ def require_project(session, project_id, *, owner=False, lock=True):
 def scope_of(session, entity):
     """Resolve the actual ownership path, independent of the caller's entry point."""
     table = inspect(type(entity)).local_table
+    if table.name == "media_assets":
+        from short_drama.domain import MediaFile
+
+        media = next(
+            (x for x in session.new if isinstance(x, MediaFile) and x.id == entity.media_id),
+            None,
+        )
+        if media is None:
+            media = session.get(MediaFile, entity.media_id)
+        if media is None:
+            raise NotFound("媒体不存在")
+        return scope_of(session, media)
     if table.name == "image_group_items":
         from short_drama.domain import ImageGroup
 
@@ -89,6 +101,29 @@ def scope_of(session, entity):
         )
     if name == "projects":
         return (None, entity.id)
+    if "workspace_id" in table.c and not (
+        name == "agent_artifacts" and entity.workspace_id is None
+    ):
+        from short_drama.domain import ProjectWorkspace
+
+        parent = next(
+            (
+                x
+                for x in session.new
+                if isinstance(x, ProjectWorkspace) and x.id == entity.workspace_id
+            ),
+            None,
+        )
+        if parent is None:
+            parent = session.scalar(
+                select(ProjectWorkspace).where(
+                    ProjectWorkspace.id == entity.workspace_id,
+                    ProjectWorkspace.deleted_at.is_(None),
+                )
+            )
+        if parent is None:
+            raise NotFound("工作台不存在或已丢弃")
+        return (None, parent.project_id)
     if name == "canvas_style_profiles":
         return (entity.scope_user_id, None)
     if isinstance(entity, ResourceScope):
@@ -105,12 +140,12 @@ def scope_of(session, entity):
     if "project_id" in table.c and entity.project_id:
         return (None, entity.project_id)
     for field, parent in [
+        ("episode_id", "episodes"),
         ("shot_id", "shot_scripts"),
         ("assembly_id", "project_assemblies"),
         ("asset_id", "assets"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ]:
         if field in table.c and getattr(entity, field, None):

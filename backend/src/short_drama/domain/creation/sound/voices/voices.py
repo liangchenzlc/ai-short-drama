@@ -1,4 +1,4 @@
-"""Project-scoped voice bindings; historical generation records own voice candidates."""
+"""Workspace sound defaults; character assets own their voice bindings."""
 
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint
 from sqlalchemy.dialects.mysql import BIGINT, JSON, VARCHAR
@@ -10,14 +10,17 @@ from short_drama.domain.creation.assembly.document.assembly import TABLE_OPTIONS
 
 class ProjectSoundMode(Base):
     __tablename__ = "project_sound_modes"
-    project_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(
+        BIGINT(unsigned=True), primary_key=True, autoincrement=False
+    )
+    project_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     row_version: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name="fk_projectsoundmode_project_id",
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_projectsoundmode_workspace_project",
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),

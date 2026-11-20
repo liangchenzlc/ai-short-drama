@@ -53,11 +53,11 @@ def test_script_zip_import_roundtrips_immutable_manifest_and_reads_without_execu
         storage = _SkillTextStorage(session)
         service = AgentSkillService(session, settings(), storage, tool_lookup=get_spec)
         preview = service.preview_import(io.BytesIO(source.getvalue()), "script-method.zip")
-        kinds = {item.path: item.kind for item in preview.draft.resources}
+        kinds = {item.path: item.kind for item in preview.units[0].draft.resources}
         assert kinds["scripts/prepare.py"] == kinds["scripts/prepare.js"] == "script"
         assert kinds["scripts/module.mjs"] == "script"
         assert kinds["scripts/requirements.txt"] == kinds["scripts/package.json"] == "reference"
-        saved = service.create(preview.draft.model_dump(), "script-import")
+        saved = service.create(preview.units[0].draft.model_dump(), "script-import")
         assert saved.resource_count == 5
         read = service.resource_content(saved.id, saved.content_version, "scripts/prepare.py")
         assert read.content.startswith("raise RuntimeError")
@@ -66,6 +66,45 @@ def test_script_zip_import_roundtrips_immutable_manifest_and_reads_without_execu
         )
         exported = service.export(saved.id, saved.content_version)
         assert exported
+
+
+def test_directory_import_publishes_complete_package_and_exports_original_files(workspace):
+    from zipfile import ZipFile
+
+    factory, _, _ = workspace
+    main = (
+        "\ufeff---\r\nname: folder-method\r\ndescription: 核对资料\r\n"
+        "license: MIT\r\nunknown: keep\r\n---\r\n  原文。  \r\n"
+    ).encode()
+    resource = b"raise RuntimeError('must never execute on host')\n"
+    with factory() as session:
+        session.info["actor"] = actor(1)
+        service = AgentSkillService(
+            session, settings(), _SkillTextStorage(session), tool_lookup=get_spec
+        )
+        preview = service.preview_directory(
+            [
+                ("collection/README.md", io.BytesIO(b"ignored")),
+                ("collection/method/SKILL.md", io.BytesIO(main)),
+                ("collection/method/scripts/check.py", io.BytesIO(resource)),
+            ]
+        )
+        assert preview.ignored_paths == ["collection/README.md"]
+        assert preview.units[0].compatible
+        saved = service.create(preview.units[0].draft.model_dump(), "directory-import")
+        assert saved.source_markdown.encode() == main
+        assert saved.resource_count == 1 and saved.resources[0].kind == "script"
+        assert (
+            service.resource_content(
+                saved.id, saved.content_version, "scripts/check.py"
+            ).content.encode()
+            == resource
+        )
+        data, _ = service.export(saved.id, saved.content_version)
+        with ZipFile(io.BytesIO(data)) as archive:
+            assert set(archive.namelist()) == {"SKILL.md", "scripts/check.py"}
+            assert archive.read("SKILL.md") == main
+            assert archive.read("scripts/check.py") == resource
 
 
 class _SkillTextStorage:
@@ -661,11 +700,14 @@ def test_skill_package_export_import_and_copy_keep_all_resources(workspace):
         )
         data, filename = library.export(created.id, "1")
         preview = library.preview_import(io.BytesIO(data), filename)
-        assert preview.compatible and preview.draft.resources[0].content == '{"shots":[]}'
-        assert preview.draft.enabled
-        assert preview.draft.exclusions == created.exclusions
-        assert preview.draft.resources[1].kind == "template"
-        imported = library.create(preview.draft.model_dump(), "import-package")
+        assert (
+            preview.units[0].compatible
+            and preview.units[0].draft.resources[0].content == '{"shots":[]}'
+        )
+        assert preview.units[0].draft.enabled
+        assert preview.units[0].draft.exclusions == created.exclusions
+        assert preview.units[0].draft.resources[1].kind == "template"
+        imported = library.create(preview.units[0].draft.model_dump(), "import-package")
         assert imported.id != created.id and imported.resource_count == 2
         copied = library.copy(created.id, {"content_version": "1"}, "copy-package")
         assert copied.id != created.id and copied.resource_count == 2
@@ -889,7 +931,54 @@ def test_skill_package_authenticated_http_contracts_never_expose_directory_bodie
             ),
         },
     )
-    assert preview.status_code == 200 and preview.json()["compatible"]
+    assert preview.status_code == 200 and preview.json()["units"][0]["compatible"]
+    assert preview.json()["ignored_paths"] == []
+    directory_path = "/api/v1/agent/skills/imports/directories/preview"
+    directory_files = [
+        ("files", ("collection/README.md", b"ignored", "text/markdown")),
+        (
+            "files",
+            (
+                "collection/method/SKILL.md",
+                b"---\nname: folder\ndescription: Folder method\n---\nBody",
+                "text/markdown",
+            ),
+        ),
+        ("files", ("collection/method/references/guide.md", b"Guide", "text/markdown")),
+        (
+            "files",
+            (
+                "collection/second/SKILL.md",
+                b"---\nname: second\ndescription: Second method\n---\nBody",
+                "text/markdown",
+            ),
+        ),
+    ]
+    directory = owner.post(directory_path, files=directory_files)
+    assert directory.status_code == 200, directory.text
+    imported = directory.json()
+    assert imported["ignored_paths"] == ["collection/README.md"]
+    assert [unit["relative_root"] for unit in imported["units"]] == [
+        "collection/method",
+        "collection/second",
+    ]
+    assert imported["units"][0]["draft"]["resources"][0]["path"] == "references/guide.md"
+    assert all(unit["compatible"] for unit in imported["units"])
+    assert owner.get("/api/v1/agent/skills", params={"source": "personal"}).json()["total"] == 1
+    assert (
+        TestClient(app)
+        .post(directory_path, files=directory_files, headers={"Origin": configured.public_origin})
+        .status_code
+        == 401
+    )
+    assert (
+        owner.post(directory_path, files=directory_files, headers={"X-CSRF-Token": ""}).status_code
+        == 403
+    )
+    assert (
+        owner.post(directory_path, files=directory_files + [directory_files[1]]).status_code == 422
+    )
+    assert owner.post(directory_path).status_code == 422
     exported = owner.get(path + "/export", params={"content_version": "1"})
     assert exported.status_code == 200 and exported.headers["content-type"] == "application/zip"
     assert "invocation_mode" not in created
@@ -910,8 +999,8 @@ def test_import_replacement_preserves_hidden_tags_unless_explicitly_cleared(work
         preview = library.preview_import(
             io.BytesIO(b"---\nname: replacement\ndescription: Method\n---\nNew body"), "method.md"
         )
-        assert preview.tags_provided is False
-        body = preview.draft.model_dump(exclude={"enabled", "tags"})
+        assert preview.units[0].tags_provided is False
+        body = preview.units[0].draft.model_dump(exclude={"enabled", "tags"})
         updated = library.patch(created.id, {**body, "row_version": "1"})
         assert updated.tags == ["隐藏标签"] and not updated.enabled
         assert library.list(query="隐藏标签", source="personal").total == 0
@@ -925,22 +1014,21 @@ def test_import_replacement_preserves_hidden_tags_unless_explicitly_cleared(work
 
 
 def test_mode_incompatibility_and_missing_references_are_rejected_before_storage(workspace):
-    from short_drama.agent.tools.contracts import STANDARD_TOOL
-
+    standard_tool = "workbench__set_image_group_primary"
     factory, _, _ = workspace
     with factory() as session:
         session.info["actor"] = actor(1)
         storage = _SkillTextStorage(session)
         library = AgentSkillService(session, settings(), storage, tool_lookup=get_spec)
         for changes in (
-            {"required_tools": [STANDARD_TOOL], "modes": ["standard", "infinite_canvas"]},
+            {"required_tools": [standard_tool], "modes": ["standard", "infinite_canvas"]},
             {"instructions": "[缺失](references/missing.md)"},
         ):
             with pytest.raises(WorkflowError):
                 library.create(_skill_package(**changes), "invalid-package")
         assert storage.objects == {}
         accepted = library.create(
-            _skill_package(required_tools=[STANDARD_TOOL], modes=["standard"]), "valid-mode"
+            _skill_package(required_tools=[standard_tool], modes=["standard"]), "valid-mode"
         )
         before = dict(storage.objects)
         with pytest.raises(WorkflowError):

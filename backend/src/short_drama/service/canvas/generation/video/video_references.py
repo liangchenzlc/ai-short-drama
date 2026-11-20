@@ -50,6 +50,7 @@ class StoredCanvasVideoReferenceURLs:
         self.references = {}
         for kind, group in (
             ("image", "referenceImages"),
+            ("video", "referenceVideos"),
             ("audio", "referenceAudios"),
         ):
             for index, reference in enumerate(request["canvas_request"]["input"].get(group, [])):

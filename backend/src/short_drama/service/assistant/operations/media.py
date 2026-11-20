@@ -5,27 +5,19 @@ from copy import deepcopy
 from sqlalchemy import select
 
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
-from short_drama.domain import AIModelConfig, Asset, ShotScript
+from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
+from short_drama.domain import Asset, ShotScript
 from short_drama.schemas.base import UINT64_MAX
 from short_drama.service.assistant.operations.image import image_adoption_state
 from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.admission.project_scope import lock_media_project
 from short_drama.service.identity.authentication.actor import business_actor_locked
+from short_drama.service.media.image_tools.adoption import media_target_identity
 
 
-def prepare_image_locked(session, owner, project_id, values, trusted_version):
+def prepare_image_locked(session, owner, project_id, values, trusted_version=None):
     project = lock_media_project(session, project_id, owner)
-    model = session.scalar(
-        select(AIModelConfig)
-        .where(AIModelConfig.id == values.model_config_id, AIModelConfig.owner_user_id == owner)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if model is None or model.service_type != "image" or not model.enabled or model.is_deleted:
-        raise WorkflowError("assistant_model_unavailable", "本人图片模型已停用或不可用", 409)
-    if str(model.row_version) != str(values.model_version):
-        raise Conflict("图片模型配置已变化，请重新核对")
     target = session.scalar(
         select(Asset if values.target_kind == "asset" else ShotScript)
         .where(
@@ -37,36 +29,52 @@ def prepare_image_locked(session, owner, project_id, values, trusted_version):
     )
     if target is None or target.deleted_at is not None:
         raise NotFound("生成目标已删除或归档")
-    if str(values.row_version) != str(trusted_version) or target.row_version != trusted_version:
+    if trusted_version is not None and target.row_version != trusted_version:
         raise Conflict("生成目标在选入后已变化，请核对并主动刷新引用")
     if target.row_version == UINT64_MAX:
         raise Conflict("生成目标版本已达到上限，无法回填图片")
-    source = {"scene": f"{values.target_kind}_image", f"{values.target_kind}_id": str(target.id)}
-    parameters = {"count": values.count, "aspect": values.aspect, "resolution": values.resolution}
+    purpose = "asset_image" if values.target_kind == "asset" else "storyboard_image"
+    row = UserCreationDraftDAO(session).scoped(
+        owner, target.workspace_id, target.id, purpose, for_update=True
+    )
+    if row is None:
+        raise WorkflowError("generation_settings_required", "请先填写并自动保存图片生成设置", 422)
+    if row.draft_version != values.expected_settings_version:
+        raise WorkflowError(
+            "generation_settings_conflict", "图片生成设置已变化，请重新读取并核对", 409
+        )
+    source = {
+        "scene": f"{values.target_kind}_image",
+        "project_id": str(project.id),
+        **media_target_identity(target, values.target_kind),
+        "draft_id": str(row.id),
+        "draft_version": str(row.draft_version),
+    }
+    parameters = {
+        "count": 1,
+        **{k: v for k, v in (row.image_settings or {}).items() if k != "layout"},
+    }
     if values.target_kind == "asset":
         source.update(row_version=str(target.row_version), project_id=str(project.id))
     else:
         _project, _shot, _assets, _snapshot, context_hash = GenerationContextService(
             session
         ).locked_shot_context(target.id)
-        saved = target.image_settings or {"aspect": None, "resolution": "2K", "layout": "single"}
-        if values.aspect != saved["aspect"] or values.resolution != saved["resolution"]:
-            raise Conflict("图片参数与已保存分镜设置不一致，请先明确修改设置")
         source.update(
             context_mode="saved",
             row_version=str(target.row_version),
             context_hash=context_hash,
-            layout=saved["layout"],
+            layout=(row.image_settings or {}).get("layout", "single"),
         )
     payload = {
         "project_id": str(project.id),
-        "config_id": str(model.id),
         "source": source,
-        "input": {"prompt": values.prompt, "reference_media_ids": list(values.reference_media_ids)},
+        "input": {"prompt": row.input_text, "reference_media_ids": list(row.reference_media_ids)},
         "parameters": parameters,
     }
     return payload, {
         "project_id": str(project.id),
+        **media_target_identity(target, values.target_kind),
         "kind": values.target_kind,
         "id": str(target.id),
         "row_version": str(target.row_version),
@@ -86,6 +94,8 @@ def admit_media_locked(session, owner, intent, settings):
     )
 
     def authorized_input(request):
+        if intent.media_kind == "image" and intent.frozen_target["kind"] in {"asset", "shot"}:
+            return request
         # Native preparation reads hashes/structure for validation. Only the explicit
         # tool prompt and selected references cross the provider boundary.
         snapshot = request.get("source_snapshot") or {}
@@ -99,6 +109,10 @@ def admit_media_locked(session, owner, intent, settings):
                 raise Conflict("已保存台词或音色与冻结来源不一致，未受理配音")
             request["source_snapshot"] = {
                 "line_hash": snapshot["line_hash"],
+                **{
+                    key: snapshot[key]
+                    for key in ("project_id", "workspace_id", "assembly_id", "source_row_version")
+                },
             }
             request.pop("business_intent", None)
             return request
@@ -114,22 +128,6 @@ def admit_media_locked(session, owner, intent, settings):
         request["input"] = deepcopy(
             intent.frozen_request.get("input") or intent.frozen_target["provider_input"]
         )
-        request["source_snapshot"] = {
-            key: value
-            for key, value in snapshot.items()
-            if key
-            in {
-                "asset_row_version",
-                "asset_content_hash",
-                "context_hash",
-                "row_version",
-                "shot_context_hash",
-                "reference_media_id",
-                "reference_layout",
-                "input_mode",
-                "native_speech",
-            }
-        }
         if intent.media_kind == "video" and snapshot.get("context_hash"):
             references = list(map(str, request["input"].get("reference_media_ids", [])))
             request["source_snapshot"]["reference_media_ids"] = references
@@ -169,7 +167,6 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
     from short_drama.service.assistant.operations.canvas_media import prepare_canvas_media_locked
     from short_drama.service.assistant.operations.dialogue import (
         prepare_dialogue_audio_locked,
-        sound_line_state,
     )
     from short_drama.service.assistant.operations.invocation import require_invocation_subject
     from short_drama.service.assistant.operations.media_reference import business_image_references
@@ -182,10 +179,19 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
 
     settings = settings or Settings()
     owner = identity.actor.user_id
+    execution_target = identity.scope.execution_target or {}
+    if execution_target.get("mode") == "standard" and any(
+        item.target_kind not in {"asset", "shot"} for item in values.requests
+    ):
+        raise WorkflowError(
+            "assistant_standard_images_only", "标准工作台助手当前仅支持图片生成", 409
+        )
     references = set()
     if identity.scope.subject_policy == "project":
         requested = {
-            identifier for item in values.requests for identifier in item.reference_media_ids
+            identifier
+            for item in values.requests
+            for identifier in getattr(item, "reference_media_ids", [])
         }
         references.update(
             BusinessInvocationDAO(session).project_images(values.project_id, requested)
@@ -212,17 +218,24 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             "shot_video": "shot",
             "node": "canvas_node",
         }.get(item.target_kind, item.target_kind)
-        require_invocation_subject(identity, kind, item.target_id)
+        standard_image = item.target_kind in {"asset", "shot"}
+        if not standard_image:
+            require_invocation_subject(identity, kind, item.target_id)
         source = identity.scope.subject_snapshots.get(f"{kind}:{item.target_id}")
-        if identity.scope.subject_policy == "selected" and source is None:
+        if not standard_image and identity.scope.subject_policy == "selected" and source is None:
             raise Conflict("生成目标缺少可信主体快照，请主动刷新引用")
-        trusted_version = int(source["revision"]) if source else item.row_version
-        if not set(item.reference_media_ids).issubset(references):
+        trusted_version = int(source["revision"]) if source else None
+        if not standard_image and not set(item.reference_media_ids).issubset(references):
             raise WorkflowError(
                 "business_media_reference_scope", "参考图片未包含在本次授权对象中", 403
             )
         kwargs = {}
-        if item.target_kind == "node":
+        if standard_image:
+            payload, target = prepare_image_locked(
+                session, owner, values.project_id, item, trusted_version
+            )
+            _require_image_scope(identity, item.target_kind, item.target_id, target)
+        elif item.target_kind == "node":
             if values.canvas_id is None:
                 raise WorkflowError("business_canvas_required", "画布媒体需要明确画布身份", 422)
             payload, target = prepare_canvas_media_locked(
@@ -253,11 +266,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                     "settings": settings,
                 }
             elif item.target_kind == "dialogue_audio":
-                sound = (
-                    source.get("sound_binding")
-                    if source
-                    else sound_line_state(session, values.project_id, item.target_id, lock=True)[1]
-                )
+                sound = source.get("sound_binding") if source else None
                 if sound is None:
                     raise Conflict("台词缺少可信声音快照，请主动刷新引用")
                 kwargs = {"trusted_sound": sound, "settings": settings}
@@ -294,14 +303,23 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                         raise NotFound("分镜对白不存在")
                     kwargs["trusted_native"] = {"dialogue": dialogue, "voices": voices}
             payload, target = prepare(
-                session, owner, values.project_id, item, trusted_version, **kwargs
+                session,
+                owner,
+                values.project_id,
+                item,
+                trusted_version or item.row_version,
+                **kwargs,
             )
         target["reference_results"] = list(
             business_image_references(
                 session,
                 owner,
                 values.project_id,
-                set(item.reference_media_ids),
+                set(
+                    payload["input"]["reference_media_ids"]
+                    if standard_image
+                    else item.reference_media_ids
+                ),
                 lock=True,
                 check_available=False,
             ).values()
@@ -320,27 +338,11 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
         else:
 
             def authorized_input(request, *, item=item, target=target, payload=payload):
+                if item.target_kind in {"asset", "shot"}:
+                    return request
                 request["input"] = deepcopy(payload.get("input") or target["provider_input"])
                 if "provider_parameters" in target:
                     request["parameters"] = deepcopy(target["provider_parameters"])
-                request["source_snapshot"] = {
-                    key: value
-                    for key, value in (request.get("source_snapshot") or {}).items()
-                    if key
-                    in {
-                        "asset_row_version",
-                        "asset_content_hash",
-                        "context_hash",
-                        "row_version",
-                        "shot_context_hash",
-                        "reference_media_id",
-                        "reference_layout",
-                        "input_mode",
-                        "native_speech",
-                        "line_hash",
-                        "character_id",
-                    }
-                }
                 if item.target_kind == "shot_video":
                     references = list(map(str, request["input"].get("reference_media_ids", [])))
                     request["source_snapshot"]["reference_media_ids"] = references
@@ -372,11 +374,13 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                 "generation_id": str(generation_id),
                 "target_kind": item.target_kind,
                 "target_id": str(item.target_id),
-                "count": item.count,
-                "status": "accepted",
+                "count": payload["parameters"].get("count", 1)
+                if item.target_kind in {"asset", "shot"}
+                else item.count,
+                "status": "submitted",
             }
         )
-    return {
+    result = {
         "project_id": str(values.project_id),
         **({"canvas_id": values.canvas_id} if values.canvas_id else {}),
         "admitted": True,
@@ -391,6 +395,47 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             for item in results
         ],
     }
+    if execution_target.get("mode") == "standard":
+        from short_drama.service.creation.workspaces.changes import workbench_change
+
+        result["workbench_change"] = workbench_change(
+            owner,
+            values.project_id,
+            execution_target["workspace_id"],
+            receipt_id,
+            [],
+            generations=[
+                {key: item[key] for key in ("generation_id", "target_kind", "target_id")}
+                for item in results
+            ],
+        )
+    return result
+
+
+def _require_image_scope(identity, kind, identifier, target):
+    scope, execution = identity.scope, identity.scope.execution_target or {}
+    if execution.get("mode") == "standard" and (
+        target["workspace_id"] != execution["workspace_id"]
+        or kind == "shot"
+        and execution.get("episode_id")
+        and target["episode_id"] != execution["episode_id"]
+    ):
+        raise NotFound("图片生成目标超出本次工作台或分集")
+    purpose = "asset_image" if kind == "asset" else "storyboard_image"
+    selected_settings = scope.subject_snapshots.get(f"generation_settings:{identifier}", {})
+    if (
+        scope.subject_policy == "project"
+        or scope.standard_workspace_scope
+        or (
+            str(identifier) in scope.allowed_subjects.get(kind, ())
+            or kind == "shot"
+            and target["episode_id"] in scope.allowed_subjects.get("episode", ())
+            or str(identifier) in scope.allowed_subjects.get("generation_settings", ())
+            and selected_settings.get("purpose") == purpose
+        )
+    ):
+        return
+    raise WorkflowError("business_subject_scope", "图片目标未选入本次调用范围", 403)
 
 
 def get_generation_status_locked(session, identity, values, receipt_id, settings):
@@ -424,7 +469,18 @@ def get_generation_status_locked(session, identity, values, receipt_id, settings
             )
             if kind is None:
                 raise NotFound("生成任务不属于当前已选业务目标")
-            require_invocation_subject(identity, kind, identifier)
+            if kind in {"asset", "shot"}:
+                _require_image_scope(
+                    identity,
+                    kind,
+                    identifier,
+                    {
+                        **source,
+                        "id": str(identifier),
+                    },
+                )
+            else:
+                require_invocation_subject(identity, kind, identifier)
             if (
                 kind == "canvas_node"
                 and identity.scope.subject_snapshots.get(f"canvas_node:{identifier}", {}).get(
@@ -434,16 +490,138 @@ def get_generation_status_locked(session, identity, values, receipt_id, settings
             ):
                 raise NotFound("生成任务不属于本次授权画布节点")
     outputs = dao.generation_outputs(values.generation_ids)
+    records = dao.generation_records(values.generation_ids)
+    groups = {
+        group.task_id: group
+        for group in dao.generated_image_groups(
+            identity.actor.user_id, values.project_id, set(values.generation_ids)
+        )
+    }
     return {
         "project_id": str(values.project_id),
         "settled": all(row.status in {"succeeded", "failed", "cancelled"} for row in rows),
         "items": [
-            {
-                "generation_id": str(row.id),
-                "status": row.status,
-                "result_refs": outputs.get(row.id, []),
-                "error": {"code": (row.error or {}).get("code")} if row.error else None,
-            }
+            _generation_status(
+                session, row, records.get(row.id), groups.get(row.id), outputs.get(row.id, [])
+            )
             for row in rows
         ],
     }
+
+
+def _generation_status(session, task, record, group, outputs):
+    from short_drama.dao.media.image_groups.groups import ImageGroupDAO
+
+    target = (record.config_snapshot.get("business_media") or {}) if record else {}
+    source = (record.request_data.get("source") or {}) if record else {}
+    standard_image = source.get("scene") in {"asset_image", "shot_image"}
+    location = {
+        key: value
+        for key, value in {**source, **target}.items()
+        if key in {"project_id", "workspace_id", "episode_id", "canvas_id"}
+    }
+    kind = target.get("kind") or (
+        "asset" if source.get("asset_id") else "shot" if source.get("shot_id") else "node"
+    )
+    identifier = (
+        target.get("id")
+        or source.get("asset_id")
+        or source.get("shot_id")
+        or source.get("canvas_node")
+    )
+    location.update(target_kind=kind, target_id=str(identifier))
+    slots = (
+        {
+            (slot.output_index, str(slot.media_id)): slot
+            for slot in ImageGroupDAO(session).items(group.id)
+            if slot.media_id
+        }
+        if group
+        else {}
+    )
+    delivery, target_version = (
+        _image_delivery_state(session, kind, identifier, group, slots)
+        if standard_image and group
+        else ("candidate_available" if standard_image else task.status, None)
+    )
+    status = (
+        {
+            "queued": "submitted",
+            "running": "running",
+            "failed": "failed",
+            "cancelled": "cancelled",
+        }.get(task.status, delivery)
+        if standard_image
+        else task.status
+    )
+    refs = []
+    for output in outputs:
+        slot = slots.get((output["output_index"], output["media_id"]))
+        refs.append(
+            {
+                **output,
+                **location,
+                "generation_id": str(task.id),
+                "status": (
+                    delivery
+                    if not standard_image or slot and slot.output_index == group.primary_index
+                    else "candidate_available"
+                ),
+                **(
+                    {
+                        "image_group_id": str(group.id),
+                        "item_id": str(slot.id),
+                        "item_version": str(slot.item_version),
+                        "primary_version": str(group.primary_version),
+                        "target_version": target_version,
+                    }
+                    if slot
+                    else {}
+                ),
+            }
+        )
+    return {
+        "generation_id": str(task.id),
+        "generation_status": task.status,
+        "status": status,
+        **location,
+        "result_refs": refs,
+        "error": {"code": (task.error or {}).get("code")} if task.error else None,
+    }
+
+
+def _image_delivery_state(session, kind, identifier, group, slots):
+    from short_drama.service.media.image_groups.groups import ImageGroupService
+
+    snapshot = group.source_context.get("assistant_adoption_snapshot")
+    manual = group.source_context.get("manual_adoption")
+    row = session.get(Asset if kind == "asset" else ShotScript, int(identifier))
+    current = image_adoption_state(session, row, kind) if row and row.deleted_at is None else None
+    target_version = (
+        current["row_version"] if current else group.source_context.get("target_version")
+    )
+    if current and group.active_slot == 1:
+        primary = next(
+            (slot for slot in slots.values() if slot.output_index == group.primary_index), None
+        )
+        media_id = (
+            current.get("media_id")
+            if kind == "asset"
+            else (current.get("image") or {}).get("media_id")
+        )
+        if primary and media_id == str(primary.media_id):
+            context_hash = ImageGroupService(session).context(kind, row)
+            if group.primary_mode == "manual":
+                adopted = manual == {"target_version": target_version, "context_hash": context_hash}
+            else:
+                adopted = group.source_context.get("hash") == context_hash and (
+                    not snapshot or current == snapshot
+                )
+            if adopted:
+                return "adopted", target_version
+    return (
+        "adoption_conflict"
+        if slots and (group.notice or snapshot or manual or group.primary_index is not None)
+        else "candidate_available",
+        target_version,
+    )

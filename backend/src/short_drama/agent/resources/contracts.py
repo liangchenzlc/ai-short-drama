@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from short_drama.core.exceptions import WorkflowError
+from short_drama.schemas.assistant.operations.image import ImageCrop
 
 logger = logging.getLogger(__name__)
 INLINE_MEDIA = re.compile(r"data:(?:image|audio|video)/[^\s\"']*;base64,", re.IGNORECASE)
@@ -73,16 +74,8 @@ class HydrationIntent(BaseModel):
     tool_call_id: Annotated[str, Field(min_length=1, max_length=200)]
     invocation_id: Annotated[str, Field(min_length=1, max_length=160)]
     detail: Literal["low", "high", "original"] = "low"
-    crop: tuple[int, int, int, int] | None = None
+    crop: ImageCrop | None = None
     video_audio: Literal["include", "visual_only"] = "include"
-
-    @model_validator(mode="after")
-    def crop_bounds(self):
-        if self.crop and (
-            min(self.crop) < 0 or self.crop[0] >= self.crop[2] or self.crop[1] >= self.crop[3]
-        ):
-            raise ValueError("Crop must have positive width and height")
-        return self
 
 
 def assert_reference_payload(value: object) -> None:

@@ -47,10 +47,15 @@ def business_media_may_submit(
         matches = voice_target_matches(session, task.initiated_by, target, settings=settings)
         code = "assistant_voice_source_changed"
     elif role == "dialogue_audio":
-        expected = advance_sound_binding(target["sound_binding"], target["id"], receipt.changes)
-        matches = dialogue_target_matches(
-            session, task.initiated_by, target, expected, settings=settings
-        )
+        try:
+            expected = advance_sound_binding(
+                target.get("sound_binding") or {}, target["id"], receipt.changes
+            )
+            matches = dialogue_target_matches(
+                session, task.initiated_by, target, expected, settings=settings
+            )
+        except BusinessError:
+            matches = False
         code = "assistant_dialogue_source_changed"
     elif target["kind"] == "node":
         from short_drama.service.assistant.operations.canvas_media import canvas_target_matches
@@ -135,6 +140,7 @@ def _adopt_voice(session, task, record, target, settings):
     before = voice_binding_state(session, task.project_id, target["id"], lock=True)
     NativeVoiceService(session, settings).adopt_locked(
         task.project_id,
+        target["workspace_id"],
         target["id"],
         {"row_version": int(before["row_version"]), "record_id": str(record.id)},
     )
@@ -150,7 +156,9 @@ def _adopt_voice(session, task, record, target, settings):
 def _adopt_dialogue(session, task, target, receipt, settings):
     from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
 
-    expected = advance_sound_binding(target["sound_binding"], target["id"], receipt.changes)
+    expected = advance_sound_binding(
+        target.get("sound_binding") or {}, target["id"], receipt.changes
+    )
     if not dialogue_target_matches(
         session, task.initiated_by, target, expected, settings=settings, check_flags=False
     ):
@@ -158,9 +166,10 @@ def _adopt_dialogue(session, task, target, receipt, settings):
     outputs = BusinessInvocationDAO(session).generation_outputs([task.id])[task.id]
     if len(outputs) != 1:
         raise Conflict("配音产物数量与受理目标不一致，已保存产物保留在候选中")
-    before = sound_audio_state(session, task.project_id, target["id"])
+    before = sound_audio_state(session, task.project_id, expected["assembly_id"], target["id"])
     ProjectSoundService(session, settings).adopt_locked(
         task.project_id,
+        target["workspace_id"],
         {
             "line_id": target["id"],
             "media_id": outputs[0]["media_id"],
@@ -174,5 +183,5 @@ def _adopt_dialogue(session, task, target, receipt, settings):
         "id": target["id"],
         "media_role": "dialogue_audio",
         "before": before,
-        "after": sound_audio_state(session, task.project_id, target["id"]),
+        "after": sound_audio_state(session, task.project_id, expected["assembly_id"], target["id"]),
     }

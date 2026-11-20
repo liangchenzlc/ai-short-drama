@@ -16,8 +16,6 @@ export interface TimelineProps extends TraceExpansionProps {
   streamingRunId?: string;
   conversationId?: string;
   layout?: 'standard';
-  onUndo?: (id: string) => void;
-  undoDisabled?: boolean;
   historyDisabled?: boolean;
   onHistory?: (message: AgentMessage, mode: 'edit' | 'regenerate' | 'history') => void;
 }

@@ -3,15 +3,11 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
-
 from short_drama.schemas.base import (
     Identifier,
     InputModel,
-    MediumText,
     ReadModel,
 )
-from short_drama.schemas.creation.assets.management.assets import AssetPatch
 
 ArtifactKind = Literal[
     "text_proposal",
@@ -28,9 +24,9 @@ ArtifactStatus = Literal["ready", "applied", "rejected", "archived"]
 
 class ArtifactSource(ReadModel):
     project_id: Identifier
-    content_version: Identifier
-    storyboard_version: Identifier
-    project_row_version: Identifier
+    workspace_id: Identifier | None = None
+    episode_id: Identifier | None = None
+    source_row_version: Identifier | None = None
     target_kind: Literal["project", "asset", "shot"] = "project"
     target_id: Identifier | None = None
     target_row_version: Identifier | None = None
@@ -47,13 +43,13 @@ class PatchDifference(ReadModel):
 class ArtifactSummary(ReadModel):
     id: Identifier
     project_id: Identifier
+    workspace_id: Identifier | None
+    episode_id: Identifier | None
     kind: ArtifactKind
     status: ArtifactStatus
     row_version: Identifier
     preview: str
     source_snapshot: ArtifactSource
-    script_id: Identifier | None
-    parent_script_id: Identifier | None
     generation_task_id: Identifier | None
     media_asset_id: Identifier | None
     media_id: Identifier | None
@@ -79,27 +75,3 @@ class ArtifactAdopt(InputModel):
     storyboard_version: Identifier | None = None
     target_row_version: Identifier | None = None
     native_review: dict | None = None
-
-
-class CandidateAssetPatch(AssetPatch):
-    """Reuse public normalization while keeping authorization out of proposed fields."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def reject_null_fields(cls, values):
-        if isinstance(values, dict) and any(value is None for value in values.values()):
-            raise ValueError("Proposed fields cannot be null")
-        return values
-
-
-class CandidateShotPatch(InputModel):
-    script: MediumText = None
-    duration_ms: int = Field(default=None, strict=True, ge=1000, le=10000)
-    video_prompt: MediumText = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def nonempty_fields(cls, values):
-        if isinstance(values, dict) and (not values or any(v is None for v in values.values())):
-            raise ValueError("Provide non-null fields to propose")
-        return values

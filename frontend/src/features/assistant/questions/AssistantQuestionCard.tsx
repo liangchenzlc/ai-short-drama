@@ -1,7 +1,7 @@
 import { useAssistantQuestion } from '@host/features/assistant/questions/useAssistantQuestion';
 import type { AssistantQuestionCardProps } from '@host/types/assistant/questions/state';
 import { Button, Input } from 'antd';
-import { Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react';
 
 export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
   const state = useAssistantQuestion(props);
@@ -12,6 +12,7 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
   const multiple = field.type === 'multi_select';
   const value = state.draft.values[field.key];
   const other = state.draft.otherSelected.includes(field.key);
+  const declining = state.busy && state.draft.pending?.body.outcome === 'skipped';
   if (!props.active || state.resolved !== 'pending') return null;
 
   function select(option: string) {
@@ -37,6 +38,8 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
           <span aria-live="polite">{index + 1} / {fields.length}</span>
           <Button type="text" size="small" aria-label="下一题" disabled={index === fields.length - 1 || state.busy} icon={<ChevronRight size={14} />} onClick={() => move(index + 1)} />
         </nav>}
+        <Button type="text" size="small" aria-label="关闭问题"
+          icon={<X size={14} aria-hidden="true" />} loading={declining} disabled={!state.editable} onClick={() => void state.submit('skipped')} />
       </div>
       <div className="assistant-question-content">
         <fieldset className="assistant-question-options" disabled={!state.editable}>
@@ -59,10 +62,9 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
       </div>
       {state.issue && <p className="assistant-question-issue" role="status">{state.issue}</p>}
       <div className="assistant-question-actions">
-        {question.request.allow_skip && <Button size="small" type="text" disabled={!state.editable} onClick={() => void state.submit('skipped')}>跳过</Button>}
         {(state.draft.pending || state.blocked) && <Button size="small" disabled={state.busy} onClick={() => void state.check()}>核对回答状态</Button>}
         {state.draft.pending && !state.blocked && <Button size="small" disabled={state.busy || props.disabled || !question.can_answer} onClick={() => void state.submit(state.draft.pending!.body.outcome, true)}>重试原回答</Button>}
-        <Button size="small" type="primary" htmlType="submit" loading={state.busy} disabled={!state.editable}>{index < fields.length - 1 ? '继续下一题' : '提交回答'}</Button>
+        <Button size="small" type="primary" htmlType="submit" loading={state.busy && !declining} disabled={!state.editable}>{index < fields.length - 1 ? '继续下一题' : '提交回答'}</Button>
       </div>
     </form>
   </section>;

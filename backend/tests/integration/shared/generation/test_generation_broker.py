@@ -9,6 +9,7 @@ import json
 import os
 import threading
 import time
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from uuid import uuid4
@@ -22,6 +23,7 @@ from sqlalchemy import select
 from short_drama.ai import GenerationGateway
 from short_drama.core.config import Settings
 from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask, MediaAsset, MediaFile
+from short_drama.service.base import utcnow
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from short_drama.storage.minio import MinioStorage
@@ -31,27 +33,85 @@ from short_drama.tasks.runtime.publisher import Publisher
 from short_drama.utils.snowflake import next_id
 from tests.support.integration.identity import session_factory
 
+
+@pytest.mark.skipif(os.getenv("RUN_GENERATION_BROKER_TESTS") != "1", reason="Broker test opt-in")
+def test_unroutable_publication_and_expired_claim_retry_the_same_version(mysql_engine, db_session):
+    from short_drama.tasks.runtime.recovery import recover
+    from tests.integration.shared.generation.test_generation_execution import seeded
+
+    settings = Settings(generation_queue_namespace="publication_test_" + uuid4().hex)
+    factory = session_factory(mysql_engine)
+    task_id, _record_id = seeded(factory)
+    publisher = Publisher(factory, settings)
+    sender = publisher.send
+    route = sender.routing_key
+    sender.routing_key = lambda _: "unbound_" + uuid4().hex
+    try:
+        assert publisher.tick()
+        with factory.begin() as session:
+            task = session.get(AsyncTask, task_id)
+            assert (task.message_status, task.message_version, task.publish_count) == (
+                "pending",
+                1,
+                1,
+            )
+            assert task.lock_token is None and task.locked_until is None
+            task.next_run_at = utcnow() - timedelta(seconds=1)
+        abandoned = publisher.store.claim_publish()
+        assert abandoned["task_id"] == task_id and abandoned["version"] == 1
+        with factory.begin() as session:
+            session.get(AsyncTask, task_id).locked_until = utcnow() - timedelta(seconds=1)
+        assert recover(factory, settings) == 1
+        assert not publisher.store.publish_result(**abandoned, success=True)
+        with factory.begin() as session:
+            session.get(AsyncTask, task_id).next_run_at = utcnow() - timedelta(seconds=1)
+        sender.routing_key = route
+        assert publisher.tick() and not publisher.tick()
+        with sender.app.connection_for_read() as broker:
+            message = sender.queue({"kind": "text"})(broker).get(no_ack=False)
+            assert message is not None
+            assert message.payload[0] == [str(task_id), "1"]
+            assert message.headers["task"] == "short_drama.execute_generation"
+            assert message.delivery_info["routing_key"] == "text"
+            message.ack()
+        with factory() as session:
+            task = session.get(AsyncTask, task_id)
+            assert (task.message_status, task.message_version, task.publish_count) == (
+                "published",
+                1,
+                3,
+            )
+            assert task.lock_token is None and task.locked_until is None
+    finally:
+        with sender.app.connection_for_write() as broker:
+            queue = sender.queue({"kind": "text"})
+            queue(broker).delete(if_unused=False, if_empty=False)
+            Queue(queue.name + ".dead")(broker).delete(if_unused=False, if_empty=False)
+            sender.exchange(broker).delete(if_unused=False)
+            sender.dead_exchange(broker).delete(if_unused=False)
+        sender.app.close()
+
+
 pytestmark = pytest.mark.integration
 
 
 @pytest.mark.skipif(os.getenv("RUN_GENERATION_BROKER_TESTS") != "1", reason="Broker test opt-in")
-def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_session, monkeypatch):
+def test_saved_episode_rewrite_crosses_real_text_worker_and_http(
+    mysql_engine, db_session, monkeypatch
+):
     import short_drama.tasks.generations.worker as worker
-    from short_drama.service.creation.writing.script.documents import ProjectWritingService
+    from short_drama.service.creation.writing.episodes.episode import EpisodeService
     from short_drama.service.projects.management.project import ProjectService
+    from tests.support.workbench_fixtures import new_episode
 
     posts = []
-    outputs = ["雨夜旧信引发误会，大纲结尾揭开真相。", "😀开头\n重复句\n重复句\n结尾", "新的对白"]
+    original, replacement = "😀开头\n重复句\n重复句\n结尾", "新的对白"
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             posts.append(body)
-            result = {
-                "choices": [
-                    {"message": {"content": outputs[len(posts) - 1]}, "finish_reason": "stop"}
-                ]
-            }
+            result = {"choices": [{"message": {"content": replacement}, "finish_reason": "stop"}]}
             data = json.dumps(result, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -89,11 +149,17 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
         session.add(model)
         model_id = model.id
     project = ProjectService(db_session).create_project({"name": "Writing worker test"})
-    writing = ProjectWritingService(db_session)
+    writing = EpisodeService(db_session)
+    episode = new_episode(db_session, project, script=original)
 
     def run(source, **extra):
-        state = writing.get(project.id)
-        source.update(project_id=str(project.id), content_version=state["content_version"])
+        state = writing.get(project.id, project.active_workspace_id, episode.id)
+        source.update(
+            project_id=str(project.id),
+            workspace_id=str(project.active_workspace_id),
+            episode_id=str(episode.id),
+            row_version=str(state.row_version),
+        )
         with factory() as session:
             receipt, _ = AIGenerationService(session, settings).create(
                 "text",
@@ -111,7 +177,7 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
                 task = session.get(AsyncTask, int(receipt["generation_id"]))
                 if task.status in {"succeeded", "failed", "cancelled"}:
                     assert task.status == "succeeded", task.error
-                    return writing.get(project.id)
+                    return writing.get(project.id, project.active_workspace_id, episode.id)
             time.sleep(0.1)
         pytest.fail("Text worker did not complete the writing business save")
 
@@ -125,30 +191,20 @@ def test_writing_documents_cross_real_text_worker_and_http(mysql_engine, db_sess
             loglevel="CRITICAL",
             shutdown_timeout=20,
         ):
-            state = run({"scene": "story_outline", "input_kind": "idea", "idea": "雨夜旧信"})
-            assert state["outline"]["content"] == outputs[0]
-            state = run({"scene": "script_generate", "input_kind": "outline"})
-            assert state["editing_script"]["content"] == outputs[1]
-            script_id = state["editing_script"]["id"]
-            start = outputs[1].rindex("重复句")
+            start = original.rindex("重复句")
             state = run(
                 {
                     "scene": "script_rewrite",
-                    "script_id": script_id,
                     "start": start,
                     "end": start + 3,
                     "selected_text": "重复句",
                 },
                 instructions="只改这一句",
             )
-            assert (
-                state["editing_script"]["content"]
-                == outputs[1][:start] + outputs[2] + outputs[1][start + 3 :]
-            )
-            assert state["confirmed_script_id"] == script_id
-            assert state["active_writing_tasks"] == []
-            assert len(posts) == 3
-            assert "雨夜旧信" in posts[0]["messages"][1]["content"]
+            assert state.script == original[:start] + replacement + original[start + 3 :]
+            assert state.id == episode.id and state.row_version == 2
+            assert len(posts) == 1
+            assert "重复句" in posts[0]["messages"][1]["content"]
     finally:
         try:
             with app.connection_for_write() as connection:
@@ -230,7 +286,7 @@ def test_four_generation_actions_cross_real_broker_and_archive(
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     namespace = "generation_test_" + uuid4().hex
-    settings = Settings().model_copy(
+    settings = Settings(encryption_key=base64.b64encode(os.urandom(32)).decode()).model_copy(
         update={
             "generation_queue_namespace": namespace,
             "model_discovery_allowed_hosts": ["127.0.0.1"],
@@ -252,7 +308,12 @@ def test_four_generation_actions_cross_real_broker_and_archive(
         storage.client.make_bucket(settings.minio_audio_bucket)
         audio_bucket_created = True
         with factory.begin() as session:
-            for kind in ("text", "image", "video", "audio"):
+            for kind, protocol in (
+                ("text", "chat-completion"),
+                ("image", "openai-image"),
+                ("video", "volcengine-ark-video"),
+                ("audio", "openai-audio"),
+            ):
                 path = "/api/v3/contents/generations/tasks" if kind == "video" else "/v1"
                 config = AIModelConfig(
                     id=next_id(),
@@ -261,6 +322,7 @@ def test_four_generation_actions_cross_real_broker_and_archive(
                     model_key="fixture",
                     provider="fixture",
                     base_url=f"http://127.0.0.1:{server.server_port}{path}",
+                    runtime_profile={"protocol": protocol},
                 )
                 session.add(config)
                 ids.append((kind, config.id))

@@ -56,10 +56,6 @@ class ProjectService(BaseService):
             values = self._creation_audit(values)
             values["last_opened_at"] = values["created_at"]
             project = self.dao.create(values)
-            from short_drama.core.config import Settings
-            from short_drama.domain.creation.sound.voices.voices import ProjectSoundMode
-
-            settings = Settings()
             if canvas_service:
                 canvas = canvas_service.initialize_project(project)
                 result = self._read(project)
@@ -71,11 +67,9 @@ class ProjectService(BaseService):
                     result=result.model_dump(mode="json"),
                 )
                 return result
-            if settings.native_video_enabled and settings.audio_production_enabled:
-                self.session.add(
-                    ProjectSoundMode(project_id=project.id, mode="native", row_version=1)
-                )
-                self.session.flush()
+            from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
+
+            WorkspaceService(self.session).initialize_locked(project)
             return self._read(project)
 
     def list_projects(self, offset=0, limit=20, query=""):

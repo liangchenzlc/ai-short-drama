@@ -287,13 +287,15 @@ def assert_identity_ready(engine, settings):
         gaps = schema_gaps(connection)
         if gaps:
             raise RuntimeError(
-                "Creation schema incomplete. Follow docs/instruction/创作模式维护说明.md and run "
-                "scripts/creation_mode_reset.py backup, rehearse and apply "
+                "Creation schema incomplete. Follow "
+                "docs/database/migrations/2026-11-11-workbench-domain/README.md and run "
+                "scripts/workbench_migration.py preview, verify and apply "
                 "before starting services."
             )
         if ownership_gaps(connection):
             raise RuntimeError(
-                "Creation ownership is invalid. Follow docs/instruction/创作模式维护说明.md "
+                "Creation ownership is invalid. Follow "
+                "docs/database/migrations/2026-11-11-workbench-domain/README.md "
                 "to restore or rebuild the creation schema before starting services."
             )
         inspector = inspect(connection)

@@ -10,7 +10,6 @@ from short_drama.core.skill_catalog import BUILTIN_NAMES as BUILTIN_NAMES
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.skills.catalog.skill import (
     MAX_RESOURCE_BYTES,
-    SkillMetadata,
     SkillResourceContent,
     resource_path,
 )
@@ -155,11 +154,7 @@ class SkillResources(SkillServiceBase):
         resources = [
             dict(path=item["path"], content=self._resource_data(item)) for item in manifest
         ]
-        metadata = {
-            key: value
-            for key, value in original.model_dump().items()
-            if key in SkillMetadata.model_fields
-        }
+        metadata = dict(version.package_metadata)
         text = package_markdown(metadata, original.instructions, manifest)
         data = io.BytesIO()
         with ZipFile(data, "w", ZIP_DEFLATED) as archive:

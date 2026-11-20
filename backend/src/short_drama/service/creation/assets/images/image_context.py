@@ -2,17 +2,46 @@ import hashlib
 import json
 
 
+def creative_name(name: str) -> str:
+    value = name.strip()
+    return "" if value in {"未命名资产", "未命名素材", "未命名分镜", "未命名镜头"} else value
+
+
+def image_subject_content(subject: dict | None) -> dict:
+    if not subject:
+        return {}
+    return {
+        key: value
+        for key, value in {
+            "name": creative_name(subject["name"]),
+            "summary": subject.get("summary"),
+            "description": subject.get("description"),
+            "profile": {k: v for k, v in subject["profile"].items() if v},
+        }.items()
+        if value
+    }
+
+
+def subject_content(subject) -> dict | None:
+    if subject is None:
+        return None
+    return {
+        "id": str(subject.id),
+        "kind": subject.kind,
+        "name": subject.name,
+        "summary": subject.summary,
+        "description": subject.description,
+        "profile": dict(subject.profile),
+    }
+
+
 def asset_image_content(asset) -> dict:
-    fields = ("kind", "name", "description", "prompt", "label", "tags", "scene_time")
-    result = {field: getattr(asset, field) for field in fields}
-    result["tags"] = sorted(set(result["tags"] or []))
-    profile = getattr(asset, "profile", None) or {}
-    if profile:
-        result["profile"] = dict(profile)
-    references = getattr(asset, "reference_media_ids", None) or []
-    if references:
-        result["reference_media_ids"] = list(map(str, references))
-    return result
+    return {
+        "kind": asset.kind,
+        "name": asset.name,
+        "subject_id": str(asset.subject_id) if asset.subject_id is not None else None,
+        "subject": subject_content(asset.subject),
+    }
 
 
 def asset_image_content_hash(content: dict) -> str:

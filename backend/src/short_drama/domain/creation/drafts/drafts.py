@@ -24,7 +24,7 @@ from short_drama.domain.base import Base
 class UserCreationDraft(Base):
     """C5: Personal generation draft storage.
 
-    Scope: user, project, creation, object_id, purpose.
+    Scope: user, workspace, object_id, purpose.
     Contains personal model configuration, input supplements, and settings for next generation.
     Visible only to the owner (user_id).
     """
@@ -44,10 +44,11 @@ class UserCreationDraft(Base):
     project_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), nullable=False, comment="Project scope"
     )
+    workspace_id: Mapped[int] = mapped_column(BIGINT(unsigned=True), nullable=False)
     object_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True),
         nullable=False,
-        comment="项目、素材或镜头的稳定对象ID",
+        comment="素材或镜头的稳定对象ID",
     )
     purpose: Mapped[str] = mapped_column(
         VARCHAR(32, collation="utf8mb4_0900_bin"),
@@ -61,19 +62,19 @@ class UserCreationDraft(Base):
         MEDIUMTEXT(),
         nullable=False,
         server_default=text("('')"),
-        comment="本人本次输入；图片和改编最多4000字符，视频最多16000字符",
+        comment="本人本次输入；图片最多4000字符，视频最多16000字符",
     )
     image_settings: Mapped[dict | None] = mapped_column(
         JSON(none_as_null=True),
         nullable=True,
         server_default=text("NULL"),
-        comment="Image generation settings: aspect, resolution, count",
+        comment="Image generation settings: aspect, resolution, count, layout",
     )
     video_settings: Mapped[dict | None] = mapped_column(
         JSON(none_as_null=True),
         nullable=True,
         server_default=text("NULL"),
-        comment="Video generation settings: resolution, duration_ms",
+        comment="Video generation settings: aspect, resolution, duration_ms",
     )
     draft_version: Mapped[int] = mapped_column(
         BIGINT(unsigned=True),
@@ -121,12 +122,19 @@ class UserCreationDraft(Base):
     __table_args__ = (
         UniqueConstraint(
             "user_id",
-            "project_id",
+            "workspace_id",
             "object_id",
             "purpose",
             name="uk_user_creation_drafts_scope",
         ),
         Index("idx_user_creation_drafts_user_project", "user_id", "project_id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["project_workspaces.id", "project_workspaces.project_id"],
+            name="fk_user_creation_drafts_workspace_project",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
         ForeignKeyConstraint(
             ["user_id"],
             ["users.id"],
@@ -169,6 +177,6 @@ class UserCreationDraft(Base):
             "mysql_row_format": "DYNAMIC",
             "mysql_charset": "utf8mb4",
             "mysql_collate": "utf8mb4_0900_ai_ci",
-            "comment": "本人、项目、对象和用途独立的生成草稿",
+            "comment": "本人、工作台、对象和用途独立的生成草稿",
         },
     )

@@ -52,10 +52,11 @@ class AgentTranscriptDAO:
             .order_by(AgentToolCall.call_index)
         ).all()
         if any(
-            operation is None
-            or operation.task_id != task_id
+            (call.status != "rejected" or not (call.result or {}).get("message"))
+            if operation is None
+            else operation.task_id != task_id
             or operation.status not in {"succeeded", "failed", "conflict"}
-            for _call, operation in rows
+            for call, operation in rows
         ):
             return []
         return rows

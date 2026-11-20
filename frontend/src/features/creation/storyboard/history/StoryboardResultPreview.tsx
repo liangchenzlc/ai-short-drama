@@ -1,9 +1,9 @@
-import { storyboardApi } from '@host/api/creation/storyboard/shots';
+import { storyboardResultsApi } from '@host/api/creation/storyboard/shots';
 import { errorMessage } from '@host/api/http';
 import { LazyLoadMore } from '@host/shared/ui/LazyLoadMore';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { StoryboardResultPage } from '@host/types/creation/storyboard/shots';
-import { Alert, Button, Skeleton } from 'antd';
+import { Button, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 export function StoryboardResultPreview({
   projectId,
@@ -37,7 +37,7 @@ export function StoryboardResultPreview({
     setLoading(true);
     setFailure('');
     try {
-      const next = await storyboardApi(projectId).resultShots(generationId, append ? page?.items.length : 0);
+      const next = await storyboardResultsApi(projectId).resultShots(generationId, append ? page?.items.length : 0);
       if (alive.current)
         setPage((previous) => ({
           ...next,
@@ -56,29 +56,17 @@ export function StoryboardResultPreview({
   return (
     <section className="storyboard-result-preview">
       <header className="storyboard-result-heading">
-        <h3>分镜预览{page ? `（共 ${page.total} 镜）` : ''}</h3>
-        {page && (
-          <p>
-            整批计划时长 {page.total_duration_ms / 1000} 秒，采用会包含全部 {page.total} 个镜头。
-          </p>
-        )}
+        <h3>{page ? `${page.total} 个镜头` : '分镜预览'}</h3>
+        {page && <span>共 {page.total_duration_ms / 1000} 秒{page.applied ? ` · 已${page.applied.mode === 'append' ? '追加' : '替换'}` : ''}</span>}
       </header>
-      {page?.applied && (
-        <Alert type="success" message={`已${page.applied.mode === 'append' ? '追加' : '替换'}到当前分镜`} />
-      )}
       {loading && !page && <Skeleton active paragraph={{ rows: 5 }} />}
       <div className="lazy-scroll storyboard-result-scroll">
         <ol className="compact-shot-list">
           {page?.items.map((shot) => (
             <li key={shot.position}>
-              <strong>
-                分镜 {String(shot.position).padStart(2, '0')}
-                {shot.title ? ` · ${shot.title}` : ''}
-              </strong>
-              <p>计划时长 {shot.duration_ms / 1000} 秒</p>
+              <header><strong><span>{String(shot.position).padStart(2, '0')}</span>{shot.title || '未命名镜头'}</strong><span>{shot.duration_ms / 1000} 秒</span></header>
               <p>{shot.script}</p>
-              <p>
-                关联素材：
+              {!!shot.assets.length && <p className="storyboardResultAssets">
                 {shot.assets.length
                   ? shot.assets
                       .map(
@@ -87,9 +75,10 @@ export function StoryboardResultPreview({
                       )
                       .join('；')
                   : '无'}
-              </p>
-              <p>来源摘录：{shot.source_excerpt || '未提供'}</p>
-              <p>情节节点：{shot.story_beat || '未提供'}</p>
+              </p>}
+              {(shot.source_excerpt || shot.story_beat) && <details><summary>来源与情节</summary>
+                {shot.source_excerpt && <p>{shot.source_excerpt}</p>}{shot.story_beat && <p>{shot.story_beat}</p>}
+              </details>}
             </li>
           ))}
         </ol>
@@ -110,10 +99,10 @@ export function StoryboardResultPreview({
           disabled={disabled || !page || !!page.applied}
           onClick={() => onApply('append')}
         >
-          追加到现有分镜
+          追加到本集
         </Button>
         <Button danger loading={busy} disabled={disabled || !page || !!page.applied} onClick={() => onApply('replace')}>
-          替换当前分镜
+          替换本集分镜
         </Button>
       </div>
     </section>

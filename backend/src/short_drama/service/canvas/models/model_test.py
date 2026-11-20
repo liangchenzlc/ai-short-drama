@@ -122,12 +122,15 @@ class CanvasModelTestService(BaseService):
 
     def _saved_host_test_locked(self, saved):
         """宿主测试冻结已保存配置，不采用浏览器声明的协议、能力或密钥。"""
+        from short_drama.ai.adapters.audio.voice_design import VOLC_VOICE_DESIGN_INTERFACE
         from short_drama.service.ai_config.management.runtime import (
             PROTOCOL_ADAPTERS,
             decrypt_runtime_credentials,
             refresh_runtime_model,
         )
 
+        if (saved.runtime_profile or {}).get("protocol") == VOLC_VOICE_DESIGN_INTERFACE:
+            raise GenerationRequestError("unsupported_voice_design")
         binding = self.catalog.catalog_dao.binding(saved.id)
         channel_key = binding.channel_key if binding else f"host-{saved.id}"
         derived = SimpleNamespace(

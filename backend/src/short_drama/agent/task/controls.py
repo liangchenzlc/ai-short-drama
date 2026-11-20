@@ -1,6 +1,7 @@
 """Task boundaries are serialized with input/control receipt and operation claim."""
 
-from short_drama.agent.task.state import close_unstarted_calls, task_event
+from short_drama.agent.task.events import task_event
+from short_drama.agent.task.state import close_unstarted_calls
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.service.base import utcnow
 
@@ -44,7 +45,8 @@ def apply_controls_locked(session, conversation, task, run):
         run.cancel_requested = 1
         task_event(session, conversation, task, "task.stopping", run=run)
     else:
-        finish_locked(session, conversation, run, "cancelled")
+        code = "agent_queue_cancelled" if run.status == "queued" else "agent_stopped"
+        finish_locked(session, conversation, run, "cancelled", {"code": code})
         finish_trace_locked(session, conversation, run)
         task_event(session, conversation, task, "task.stopped", run=run)
     if conversation.status == "deleting":

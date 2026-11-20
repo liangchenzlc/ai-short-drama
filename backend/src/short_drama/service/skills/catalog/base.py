@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hashlib import sha256
+
 from pydantic import ValidationError
 from sqlalchemy import select
 
@@ -21,6 +23,7 @@ from short_drama.service.skills.catalog.versions import (
 from short_drama.service.skills.packages.skill_package import (
     local_reference_issues,
     mode_tool_issues,
+    package_markdown,
 )
 from short_drama.utils.snowflake import next_id
 
@@ -82,9 +85,17 @@ class SkillServiceBase(BaseService):
             )
         return skill
 
-    def _metadata(self, content):
+    def _metadata(self, content, *, resources=None):
         metadata = content.model_dump(mode="json", exclude={"instructions", "resources", "enabled"})
-        manifest = [{"path": item.path, "kind": item.kind} for item in content.resources]
+        manifest = (
+            resources
+            if resources is not None
+            else [{"path": item.path, "kind": item.kind} for item in content.resources]
+        )
+        metadata["source_markdown"] = package_markdown(metadata, content.instructions, manifest)
+        metadata["source_checksum_sha256"] = sha256(
+            metadata["source_markdown"].encode()
+        ).hexdigest()
         metadata["issues"] = list(
             dict.fromkeys(
                 skill_issues(metadata, content.instructions, manifest, tool_lookup=self.tool_lookup)

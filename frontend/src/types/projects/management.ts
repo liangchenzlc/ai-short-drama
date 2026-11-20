@@ -10,6 +10,7 @@ export interface ProjectDto {
   owner_user_id?: string;
   capabilities?: Record<string, boolean>;
   primary_canvas_id?: string | null;
+  active_workspace_id: string | null;
   canvas_count?: number;
   cover_url?: string | null;
   last_opened_at: string | null;
@@ -26,6 +27,7 @@ export interface Page<T> {
 export interface RemoteProject extends WebProject {
   workspaceMode: WorkspaceMode;
   primaryCanvasId: string | null;
+  activeWorkspaceId: string | null;
   canvasCount: number;
   rowVersion: string;
   ownerUserId?: string;

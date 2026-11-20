@@ -13,6 +13,12 @@ from langgraph.types import Command
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from short_drama.agent.context.budget import (
+    MIN_ASSISTANT_OUTPUT_TOKENS,
+    estimate_input_tokens,
+    input_limit,
+)
+from short_drama.agent.context.capabilities import context_profile, request_output_tokens
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import LeaseLost
 from short_drama.agent.gateway.contracts import AgentGatewayError
@@ -22,10 +28,9 @@ from short_drama.agent.runtime.agent import (
     assistant_middleware,
     build_agent,
     delegation_middleware,
-    invalid_tool_selection,
 )
 from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
-from short_drama.agent.runtime.context import CHILD_EXCLUDED_TOOLS, RuntimeContext
+from short_drama.agent.runtime.context import RuntimeContext
 from short_drama.agent.runtime.events import AgentEventAdapter
 from short_drama.agent.runtime.lease import LeaseRenewalUnavailable, run_with_lease
 from short_drama.agent.runtime.middleware import (
@@ -59,6 +64,23 @@ def conversation_title(value: str, fallback: str) -> str:
 
 def title_fallback(value: str) -> str:
     return conversation_title(value, "新对话")
+
+
+async def title_response(model, snapshot, prompt, *, timeout_seconds):
+    output = request_output_tokens(snapshot, "conversation_title")
+    async with asyncio.timeout(timeout_seconds):
+        while True:
+            try:
+                return await model.ainvoke(
+                    [HumanMessage(content=prompt)],
+                    config={"metadata": {"lc_source": "conversation_title"}},
+                    agent_output_tokens=output,
+                )
+            except AgentGatewayError as error:
+                expanded = request_output_tokens(snapshot, "conversation_title", output * 4)
+                if error.code != "agent_response_truncated" or expanded <= output:
+                    raise
+                output = expanded
 
 
 def recoverable_persistence_error(error: Exception) -> bool:
@@ -143,11 +165,6 @@ class AgentRuntime:
                 },
             )
         except Exception as error:
-            if invalid_tool_selection(error):
-                self._service(
-                    "finish", claim, status="failed", error={"code": "invalid_agent_tool_selection"}
-                )
-                return
             if recoverable_persistence_error(error):
                 logger.exception("agent_graph_interrupted", extra={"run_id": claim.run_id})
                 raise RuntimeError("Agent graph interrupted; durable recovery required") from None
@@ -233,9 +250,9 @@ class AgentRuntime:
             ]
         else:
             middleware = [ExecutionMiddleware(resources)]
-            delegation, selection_tools = None, tools
+            delegation, model_tools = None, tools
             if "task" in claim.tool_names:
-                child_tools = [tool for tool in tools if tool.name not in CHILD_EXCLUDED_TOOLS]
+                child_tools = [tool for tool in tools if get_spec(tool.name).child_allowed]
                 child_middleware = assistant_middleware(
                     model=model, tools=child_tools, snapshot=claim.snapshot
                 )
@@ -252,9 +269,9 @@ class AgentRuntime:
                     task_description=descriptions["task"],
                 )
                 middleware.append(TaskScopeMiddleware())
-                selection_tools = [*tools, *delegation.tools]
+                model_tools = [*tools, *delegation.tools]
             middleware.extend(
-                assistant_middleware(model=model, tools=selection_tools, snapshot=claim.snapshot)
+                assistant_middleware(model=model, tools=model_tools, snapshot=claim.snapshot)
             )
             if delegation is not None:
                 middleware.append(delegation)
@@ -271,12 +288,21 @@ class AgentRuntime:
         async def generate_title():
             fallback = title_fallback(claim.title_input)
             title = fallback
-            if not claim.title_attempted:
+            window = context_profile(claim.snapshot)["context_window_tokens"]
+            if (
+                not claim.title_attempted
+                and request_output_tokens(claim.snapshot, "assistant")
+                >= MIN_ASSISTANT_OUTPUT_TOKENS
+                and estimate_input_tokens({"content": claim.title_input})
+                <= input_limit(MIN_ASSISTANT_OUTPUT_TOKENS, context_window=window)
+            ):
                 try:
                     title_callbacks = replace(
                         callbacks,
                         stream=False,
-                        max_output_tokens=64,
+                        max_output_tokens=request_output_tokens(
+                            claim.snapshot, "conversation_title"
+                        ),
                         timeout_seconds=min(callbacks.timeout_seconds, 10),
                         on_model_content=None,
                         on_text_delta=None,
@@ -292,9 +318,11 @@ class AgentRuntime:
                         + "\n\n首条消息："
                         + json.dumps(claim.title_input[:4000], ensure_ascii=False)
                     )
-                    response = await title_model.ainvoke(
-                        [HumanMessage(content=title_request)],
-                        config={"metadata": {"lc_source": "conversation_title"}},
+                    response = await title_response(
+                        title_model,
+                        claim.snapshot,
+                        title_request,
+                        timeout_seconds=title_callbacks.timeout_seconds,
                     )
                     title = conversation_title(response.text, fallback)
                 except Exception:
@@ -347,7 +375,7 @@ class AgentRuntime:
                     raise AgentGatewayError("empty_agent_response")
                 from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
-                content = await asyncio.to_thread(
+                content, fragment_turn_ids = await asyncio.to_thread(
                     AgentToolExecutionService(context).model_output, saved.values, message
                 )
                 await asyncio.to_thread(
@@ -356,6 +384,7 @@ class AgentRuntime:
                     claim,
                     status="succeeded",
                     content=content,
+                    fragment_turn_ids=fragment_turn_ids,
                     model_call_id=message.response_metadata.get("protected_usage", {}).get(
                         "model_call_id"
                     ),

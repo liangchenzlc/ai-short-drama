@@ -4,7 +4,6 @@ from short_drama.core.exceptions import NotFound
 from short_drama.db.scope.resource_scope import scope_of
 from short_drama.domain import (
     MediaFile,
-    Project,
     ProjectRenderJob,
 )
 from short_drama.schemas.creation.assembly.document.assembly import (
@@ -52,8 +51,7 @@ class AssemblyProjection(AssemblyServiceBase):
     def _video_snapshot(self, assembly, clips):
         from short_drama.service.creation.sound.voices.context import project_mode
 
-        creation = self.session.get(Project, assembly.project_id)
-        native = project_mode(self.session, creation.id, self.settings) == "native"
+        native = project_mode(self.session, assembly.workspace_id, self.settings) == "native"
         media_ids = [c.media_id for c in clips if c.media_id]
         media = {
             m.id: m
@@ -96,6 +94,9 @@ class AssemblyProjection(AssemblyServiceBase):
             )
         return {
             "version": 2,
+            "project_id": str(assembly.project_id),
+            "workspace_id": str(assembly.workspace_id),
+            "assembly_id": str(assembly.id),
             **({"sound_mode": "native"} if native else {}),
             "aspect": assembly.aspect,
             "resolution": assembly.resolution,
@@ -176,7 +177,7 @@ class AssemblyProjection(AssemblyServiceBase):
         }
 
     def _read(self, creation, assembly, sources=None, *, for_update=True):
-        sources = sources if sources is not None else self._sources(creation)
+        sources = sources if sources is not None else self._sources(creation, assembly.workspace_id)
         source_hash = self._source_hash(sources, creation)
         if assembly is None:
             return {
@@ -198,11 +199,12 @@ class AssemblyProjection(AssemblyServiceBase):
         for c in clips:
             source = sources.get(c.shot_id) or {
                 "media_id": str(c.media_id) if c.media_id else None,
-                "archived": False,
+                "archived": c.shot_id is not None,
                 "script": media[c.media_id].original_name if c.media_id in media else "",
                 "position": c.position,
                 "poster": None,
-                "current_hash": c.source_context_hash,
+                "context_hash": c.source_context_hash,
+                "is_stale": False,
             }
             m = media.get(c.media_id)
             metadata = m.video_metadata if m else None
@@ -212,9 +214,7 @@ class AssemblyProjection(AssemblyServiceBase):
                 or changed
                 or (
                     c.source_type == "shot"
-                    and (
-                        not c.source_context_hash or c.source_context_hash != source["current_hash"]
-                    )
+                    and (source["is_stale"] or c.source_context_hash != source["context_hash"])
                 )
             )
             issue = (
@@ -342,6 +342,7 @@ class AssemblyProjection(AssemblyServiceBase):
         return {
             "assembly": {
                 "id": str(assembly.id),
+                "workspace_id": str(assembly.workspace_id),
                 "row_version": str(assembly.row_version),
                 "aspect": assembly.aspect,
                 "resolution": assembly.resolution,
@@ -382,9 +383,9 @@ class AssemblyProjection(AssemblyServiceBase):
             }
         ).model_dump(mode="json")
 
-    def export_locator(self, project_id, job_id):
+    def export_locator(self, project_id, workspace_id, job_id):
         with self._transaction(read_only=True):
-            _, assembly = self._scope(project_id, for_update=False)
+            _, assembly = self._scope(project_id, workspace_id, for_update=False)
             job = self.session.scalar(
                 select(ProjectRenderJob).where(
                     ProjectRenderJob.id == int(job_id),
@@ -400,21 +401,23 @@ class AssemblyProjection(AssemblyServiceBase):
                 raise NotFound("成片尚未完成")
             return media.storage_locator
 
-    def current_media(self, project_id):
+    def current_media(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            _, assembly = self._scope(project_id, for_update=False)
+            _, assembly = self._scope(project_id, workspace_id, for_update=False)
             if not assembly.current_media_id:
                 raise NotFound("尚未采用成片")
             return self._require(MediaFile, assembly.current_media_id, for_update=False)
 
-    def get(self, project_id):
+    def get(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            creation, assembly = self._scope(project_id, False, for_update=False)
-            return self._read(creation, assembly, for_update=False)
+            creation, assembly = self._scope(project_id, workspace_id, False, for_update=False)
+            return self._read(
+                creation, assembly, self._sources(creation, workspace_id), for_update=False
+            )
 
-    def jobs(self, project_id, offset=0, limit=20):
+    def jobs(self, project_id, workspace_id, offset=0, limit=20):
         with self._transaction(read_only=True):
-            _, assembly = self._scope(project_id, for_update=False)
+            _, assembly = self._scope(project_id, workspace_id, for_update=False)
             context = digest(self._snapshot(assembly, self._clips(assembly), for_update=False))
             jobs = self.session.scalars(
                 select(ProjectRenderJob)

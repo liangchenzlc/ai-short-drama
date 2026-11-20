@@ -1,16 +1,28 @@
-from short_drama.domain import ProjectScript, ScriptShotRecord, ShotScript
-from short_drama.schemas.creation.storyboard.management.records import (
-    ScriptShotRecordCreate,
-    ScriptShotRecordRead,
-)
-from short_drama.service.generations.results.records import GenerationRecordService
+"""Generated shot provenance uses the accepted stable Episode and saved version."""
+
+from short_drama.domain import ScriptShotRecord
+from short_drama.schemas.creation.storyboard.management.records import ScriptShotRecordRead
+from short_drama.service.base import BaseService, utcnow
 
 
-class ScriptShotRecordService(GenerationRecordService):
+class ScriptShotRecordService(BaseService):
     model = ScriptShotRecord
-    create_schema = ScriptShotRecordCreate
     read_schema = ScriptShotRecordRead
-    source_model = ProjectScript
-    output_model = ShotScript
-    source_field = "script_id"
-    output_field = "shot_id"
+
+    def record_locked(self, episode, shots, *, batch_id, model_id, source_row_version, created_by):
+        """Caller validates original scope and owns the Project transaction/lock."""
+        return [
+            self.dao.create(
+                {
+                    "workspace_id": episode.workspace_id,
+                    "episode_id": episode.id,
+                    "source_row_version": source_row_version,
+                    "shot_id": shot.id,
+                    "batch_id": batch_id,
+                    "model_id": model_id,
+                    "created_at": utcnow(),
+                    "created_by": created_by,
+                }
+            )
+            for shot in shots
+        ]

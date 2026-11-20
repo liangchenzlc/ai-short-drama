@@ -1,14 +1,13 @@
 import { assistantApi } from '@host/api/assistant/conversations/requests';
-import { ApiError, errorMessage, http } from '@host/api/http';
+import { ApiError, errorMessage } from '@host/api/http';
 import {
   addDelta,
   recoverDeltaReplay,
-  parseAgentEvent,
   streamingParts,
-  sseControl,
-  takeSseFrames,
 } from '@host/features/assistant/runtime/agent-events';
-import { notifyAssistantBusinessChange } from '@host/features/assistant/runtime/assistant-business-events';
+import { subscribeConversationEvents } from '@host/features/assistant/runtime/conversationEventTransport';
+import { registerWorkbenchTask } from '@host/features/creation/workspace/sync/workbenchSources';
+import { useAuth } from '@host/features/identity/session/AuthSession';
 import {
   applyTaskEvent,
   applyRunRecoveryEvent,
@@ -47,6 +46,8 @@ function messageTextParts(value: unknown): NonNullable<AgentMessage['text_parts'
 }
 
 export function useAssistantRuntime(conversationId: string) {
+  const { user } = useAuth();
+  const accountId = user?.id ?? 'anonymous';
   const [projection, setProjection] = useState(() => emptyTaskProjection(conversationId));
   const [conversationTitle, setConversationTitle] = useState<{ title: string; row_version: string } | null>(null);
   const traceBlocks = useMemo(() => Object.values(projection.traceBlocks), [projection.traceBlocks]);
@@ -105,28 +106,6 @@ export function useAssistantRuntime(conversationId: string) {
   const streamController = useRef<AbortController | null>(null);
   const count = useRef(0);
   count.current = messages.length;
-  const businessReceipts = useRef(new Map<string, string>());
-  useEffect(() => {
-    const projects = new Map<string, Set<string>>();
-    for (const operation of Object.values(projection.operations)) {
-      if (
-        operation.outcome !== 'succeeded' ||
-        !['workbench__apply_standard_patch', 'workbench__submit_generation_batch', 'workbench__set_image_group_primary'].includes(operation.tool_name)
-      )
-        continue;
-      const target = projection.tasks[operation.task_id]?.execution_target;
-      if (target?.mode !== 'standard') continue;
-      const signature = JSON.stringify([operation.state_version, operation.result_refs, operation.undo_receipts]);
-      if (businessReceipts.current.get(operation.id) === signature) continue;
-      businessReceipts.current.set(operation.id, signature);
-      const kinds = projects.get(target.project_id) ?? new Set<string>();
-      operation.result_refs.forEach((ref) => {
-        if (typeof ref.kind === 'string') kinds.add(ref.kind);
-      });
-      projects.set(target.project_id, kinds);
-    }
-    projects.forEach((kinds, projectId) => notifyAssistantBusinessChange(projectId, [...kinds]));
-  }, [projection.operations, projection.tasks]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -307,7 +286,13 @@ export function useAssistantRuntime(conversationId: string) {
       if (alive.current) setOlderLoading(false);
     }
   }
+  function acceptMessage(message: AgentMessage) {
+    if (!alive.current || accessEndedRef.current) return;
+    setMessages((old) => mergeMessages(old, [message]));
+    void reload();
+  }
   function accept(result: AssistantTaskAccepted) {
+    registerWorkbenchTask(accountId, result);
     if (!alive.current || accessEndedRef.current) return;
     setMessages((old) => mergeMessages(old, [result.message]));
     setProjection((old) =>
@@ -324,13 +309,15 @@ export function useAssistantRuntime(conversationId: string) {
     );
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
-      if (result.run.status === 'queued' && run && !['succeeded', 'failed', 'cancelled'].includes(run.status))
+      if (result.run.status === 'queued')
         setQueuedRuns((old) => [...old.filter((item) => item.id !== result.run.id), result.run]);
-      else setRun(old => mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
+      setRun(old => result.run.status === 'queued' && old && ['running', 'waiting_generation', 'waiting_input'].includes(old.status)
+        ? old : mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
     }
     void reload();
   }
   function acceptControl(result: AssistantControlAccepted) {
+    registerWorkbenchTask(accountId, result);
     if (!alive.current || accessEndedRef.current) return;
     setProjection((old) =>
       mergeTaskSnapshot(old, {
@@ -342,7 +329,9 @@ export function useAssistantRuntime(conversationId: string) {
     );
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
-      setRun(old => mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
+      setRun(old => old?.id === result.run.id
+        ? mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]) : old);
+      if (result.run.status !== 'queued') setQueuedRuns(old => old.filter(item => item.id !== result.run.id));
     }
     void reload();
   }
@@ -352,7 +341,6 @@ export function useAssistantRuntime(conversationId: string) {
     const controller = new AbortController();
     streamController.current = controller;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRefresh = () => {
       if (refreshTimer) return;
       refreshTimer = setTimeout(() => {
@@ -364,7 +352,6 @@ export function useAssistantRuntime(conversationId: string) {
       if (controller.signal.aborted || accessEndedRef.current) return;
       controller.abort();
       clearTimeout(refreshTimer);
-      clearTimeout(reconnectTimer);
       const held = deltaState.current;
       deltaRecovery.current = { held, replay: {}, watermark: Math.max(cursor.current, ...Object.values(held).flatMap((chunks) => chunks.map((chunk) => chunk.seq))) };
       operationPages.current = {};
@@ -436,6 +423,7 @@ export function useAssistantRuntime(conversationId: string) {
                 role: 'assistant',
                 content: payload.content as string,
                 interrupted: payload.interrupted === true,
+                interruption_reason: payload.interruption_reason as AgentMessage['interruption_reason'],
                 references: Array.isArray(payload.references) ? payload.references : [],
                 artifacts: Array.isArray(payload.artifacts) ? payload.artifacts : [],
                 created_at: event.created_at,
@@ -443,8 +431,6 @@ export function useAssistantRuntime(conversationId: string) {
             ]),
           );
         }
-        if (event.event_type === 'artifact.script.applied' && typeof event.payload.project_id === 'string')
-          notifyAssistantBusinessChange(event.payload.project_id, ['script']);
         if (event.event_type.startsWith('artifact')) window.dispatchEvent(new Event('agent-artifacts-updated'));
         if (['message.created', 'message.updated'].includes(event.event_type) && event.payload.role === 'assistant' && event.run_id && completedTextParts.length > 0)
           retirePersistedDeltas([{ role: 'assistant', run_id: event.run_id, text_parts: completedTextParts } as AgentMessage]);
@@ -459,82 +445,19 @@ export function useAssistantRuntime(conversationId: string) {
         deltaRecovery.current = null;
       }
     }
-    async function connect(attempt = 0) {
-      if (controller.signal.aborted || accessEndedRef.current) return;
-      setConnection(attempt ? 'reconnecting' : 'connecting');
-      const base = String(http.defaults.baseURL ?? '/api/v1').replace(/\/$/, '');
-      try {
-        const response = await fetch(
-          `${base}/assistant/global/conversations/${encodeURIComponent(conversationId)}/events?${new URLSearchParams({ cursor: String(cursor.current) }).toString()}`,
-          {
-            signal: controller.signal,
-            credentials: 'include',
-            headers: { Accept: 'text/event-stream' },
-          },
-        );
-        if (controller.signal.aborted || !alive.current || accessEndedRef.current) return;
-        if (response.status === 409) {
-          const problem = await response.json().catch(() => null);
-          if (problem?.error?.code === 'agent_event_resync_required') {
-            resync();
-            return;
-          }
-        }
-        if (!response.ok || !response.body) {
-          if (response.status === 401) window.dispatchEvent(new Event('session-expired'));
-          if (response.status === 401 || response.status === 403 || response.status === 404) {
-            endAccess('对话连接不可用，请核对登录与项目权限。');
-            return;
-          }
-          throw new Error(`stream_http_${response.status}`);
-        }
-        setConnection('live');
-        setTransportError('');
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (!controller.signal.aborted) {
-          const chunk = await reader.read();
-          buffer += decoder.decode(chunk.value, { stream: !chunk.done });
-          const parsed = takeSseFrames(buffer);
-          buffer = parsed.rest;
-          for (const frame of parsed.frames) {
-            const control = sseControl(frame);
-            if (control === 'access-ended') {
-              endAccess('对话访问已结束，请核对登录与项目权限。');
-              return;
-            }
-            if (control === 'resync') {
-              resync();
-              return;
-            }
-            if (control === 'retry') throw new Error('stream_retry');
-            const event = parseAgentEvent(frame);
-            if (event) receive(event);
-          }
-          if (chunk.done) break;
-        }
-        if (!controller.signal.aborted) setTransportError('对话连接已断开，正在按已读位置重新连接。');
-      } catch (cause) {
-        if (!controller.signal.aborted && !accessEndedRef.current) {
-          const status = cause instanceof Error ? /^stream_http_(\d{3})$/.exec(cause.message)?.[1] : undefined;
-          setTransportError(status ? `对话连接暂不可用（HTTP ${status}），正在重试。`
-            : cause instanceof Error && cause.message === 'stream_retry' ? '服务端暂时无法推送，正在按已读位置重试。'
-            : '对话连接发生网络异常，正在按已读位置重试。');
-        }
-      }
-      if (controller.signal.aborted || accessEndedRef.current) return;
-      setConnection('reconnecting');
-      void reload();
-      reconnectTimer = setTimeout(() => void connect(attempt + 1), Math.min(10_000, 1500 * (attempt + 1)));
-    }
-    void connect();
+    const subscription = subscribeConversationEvents(accountId, conversationId, cursor.current, {
+      event: receive,
+      state: (state, message) => { if (!controller.signal.aborted) { setConnection(state); setTransportError(message); } },
+      reconcile: () => { if (!controller.signal.aborted) void reload(); },
+      resync,
+      accessEnded: () => endAccess('对话访问已结束，请核对登录与项目权限。'),
+    });
+    controller.signal.addEventListener('abort', subscription.release, { once: true });
     return () => {
       controller.abort();
       clearTimeout(refreshTimer);
-      clearTimeout(reconnectTimer);
     };
-  }, [conversationId, reload, streamRevision, streamReady, endAccess]);
+  }, [accountId, conversationId, reload, streamRevision, streamReady, endAccess]);
   async function olderTasks() {
     const beforeTaskId = taskBeforeId.current;
     if (!hasMoreTasks || !beforeTaskId || olderLoading || accessEndedRef.current) return;
@@ -607,6 +530,7 @@ export function useAssistantRuntime(conversationId: string) {
     reload,
     older,
     accept,
+    acceptMessage,
     acceptControl,
     task: selectedTask(projection.tasks),
     tasks: Object.values(projection.tasks),

@@ -23,6 +23,12 @@ from short_drama.utils.snowflake import next_id
 class AssemblyRendering(AssemblyServiceBase):
     def _new_job(self, assembly, kind, snapshot, key, request_hash=None, retry_of=None):
         now = utcnow()
+        snapshot = {
+            **snapshot,
+            "project_id": str(assembly.project_id),
+            "workspace_id": str(assembly.workspace_id),
+            "assembly_id": str(assembly.id),
+        }
         job = ProjectRenderJob(
             id=next_id(),
             assembly_id=assembly.id,
@@ -46,11 +52,11 @@ class AssemblyRendering(AssemblyServiceBase):
         self.session.flush()
         return job
 
-    def export(self, project_id, payload, key, kind="export"):
+    def export(self, project_id, workspace_id, payload, key, kind="export"):
         data = AssemblyExport.model_validate(payload)
         key = scoped_key(self.session, normalize_creation_key(key))
         with self._transaction():
-            creation, assembly = self._scope(project_id)
+            creation, assembly = self._scope(project_id, workspace_id)
             request_hash = digest(data.model_dump(mode="json"))
             previous = self.session.scalar(
                 select(ProjectRenderJob).where(
@@ -120,10 +126,10 @@ class AssemblyRendering(AssemblyServiceBase):
                 raise WorkflowError("assembly_limit", "成片总时长超过当前导出上限", 422)
             return self._job_read(self._new_job(assembly, kind, snapshot, key, request_hash))
 
-    def job_action(self, project_id, job_id, action, payload=None, key=None):
+    def job_action(self, project_id, workspace_id, job_id, action, payload=None, key=None):
         read_only = action == "get"
         with self._transaction(read_only=read_only):
-            creation, assembly = self._scope(project_id, for_update=not read_only)
+            creation, assembly = self._scope(project_id, workspace_id, for_update=not read_only)
             statement = select(ProjectRenderJob).where(
                 ProjectRenderJob.id == int(job_id), ProjectRenderJob.assembly_id == assembly.id
             )
@@ -177,7 +183,7 @@ class AssemblyRendering(AssemblyServiceBase):
                 if job.kind != "export" or job.status != "succeeded" or not job.output_media_id:
                     raise WorkflowError("assembly_job_state", "任务尚未成功完成", 409)
                 assembly.current_media_id = job.output_media_id
-                from short_drama.service.creation.writing.script.publication import publish
+                from short_drama.service.media.files.publication import publish
 
                 media = publish(self._require(MediaFile, job.output_media_id))
                 media.video_metadata = {

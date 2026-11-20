@@ -1,0 +1,352 @@
+/* 立项单：一列到底，靠标题和留白分节，不加卡片和边框。 */
+.wbSolo {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+.wbBrief {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 820px);
+  margin: 0 auto;
+  min-height: 0;
+  height: 100%;
+  color: var(--ink);
+}
+.wbBriefHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: 10px 32px 0;
+}
+.wbBriefHead h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  margin-right: auto;
+}
+.wbBriefBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 32px 40px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+.wbSection {
+  padding-top: 20px;
+}
+.wbSection h2 {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--sub);
+}
+.wbField {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 4px 0;
+}
+.wbFieldLabel {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 30px;
+  white-space: nowrap;
+}
+.wbFieldBody {
+  min-width: 0;
+}
+.wbChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wbChip {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    border-color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbChip:hover:not(:disabled) {
+  border-color: var(--border-control);
+  color: var(--ink);
+}
+.wbChip.isOn {
+  background: var(--pale);
+  border-color: var(--border-control);
+  color: var(--ink);
+}
+.wbChip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.wbChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wbChoice {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--hair);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    color 140ms ease-out,
+    border-color 140ms ease-out,
+    background-color 140ms ease-out;
+}
+.wbChoice:hover:not(:disabled) {
+  border-color: var(--border-control);
+  color: var(--ink);
+}
+.wbChoice.isOn {
+  background: var(--pale);
+  border-color: var(--accent-border);
+  color: var(--ink);
+  font-weight: 600;
+}
+.wbChoice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.wbChoices.isLarge {
+  gap: 8px;
+}
+.wbChoices.isLarge .wbChoice {
+  height: 44px;
+  min-width: 104px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+.wbScale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.wbOriginAction {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.wbOriginMeta {
+  color: var(--sub);
+  font-size: 12px;
+}
+.wbBrief .wbOriginText {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 132px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.8;
+  resize: vertical;
+}
+.wbOriginText::placeholder,
+.wbDirection::placeholder {
+  color: var(--placeholder);
+}
+.wbBrief .wbDirection {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 124px;
+  padding: 11px 13px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.8;
+  resize: vertical;
+}
+.wbDirectionView {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wbValue {
+  display: inline-block;
+  min-height: 30px;
+  line-height: 30px;
+  font-size: 13px;
+}
+.wbBriefFoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 12px 32px;
+  border-top: 1px solid var(--hair);
+}
+.wbBriefPending {
+  margin-right: auto;
+  color: var(--sub);
+  font-size: 12px;
+}
+.wbBrief :where(button, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* 弹窗 */
+.wbNovelDialog {
+  width: min(720px, calc(100vw - 48px));
+}
+.wbNovelDialog[open],
+.wbGenerationDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.wbGenerationDialog {
+  width: min(420px, calc(100vw - 48px));
+}
+.wbDialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px 22px;
+}
+.wbBrief .wbNovelText {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 320px;
+  max-height: 52vh;
+  padding: 12px 14px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.8;
+  resize: vertical;
+}
+.wbNovelText::placeholder {
+  color: var(--placeholder);
+}
+.wbDialogMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.wbDialogMetaActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wbDialogError {
+  color: var(--danger);
+}
+.wbDialogFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--hair);
+}
+.wbTargets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+.wbTargets .ant-checkbox-wrapper {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.wbTargets .ant-checkbox-wrapper-disabled {
+  color: var(--disabled-ink);
+}
+.wbModelRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wbModelLabel {
+  flex: 0 0 auto;
+  color: var(--sub);
+  font-size: 12px;
+}
+.wbModelRow .ant-select,
+.wbModelRow .generation-config-select {
+  flex: 1;
+  min-width: 0;
+}
+.wbDialogHint {
+  margin: 0;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.wbSourceDrawer {
+  .ant-drawer-content { background: var(--writing-panel); }
+  .ant-drawer-header { padding: 20px 24px; }
+  .ant-drawer-body { display: flex; min-height: 0; padding: 0; }
+  .wbDialogBody { flex: 1; min-width: 0; gap: 16px; padding: 24px; }
+  .wbNovelText { flex: 1; box-sizing: border-box; width: 100%; min-height: 200px; padding: 16px 18px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.9; transition: border-color var(--writing-transition); resize: none; }
+  .wbNovelText:hover { border-color: var(--writing-border-hover); }
+  .wbNovelText:focus { outline: none; border-color: var(--writing-focus); box-shadow: none; }
+  .ant-drawer-footer { padding: 0; }
+  .wbDialogFoot { padding: 16px 24px; border: 0; }
+  .ant-btn { min-height: 34px; padding-inline: 14px; border-radius: 8px; }
+}
+.writingSetupGeneration.ui-dialog {
+  width: min(480px, calc(100vw - 48px));
+  border-color: var(--writing-field-border);
+  border-radius: 12px;
+  background: var(--writing-panel);
+  > header { padding: 20px 24px; }
+  .wbDialogBody { gap: 24px; padding: 24px; }
+  .writingGenerationField { display: grid; gap: 12px; }
+  .writingGenerationField > span { color: var(--sub); font-size: 13px; }
+  .wbTargets { gap: 12px 20px; }
+  .wbTargets .ant-checkbox-wrapper { min-height: 28px; align-items: center; }
+  .wbModelLabel { font-size: 13px; }
+  .ant-select { height: 36px; }
+  .wbDialogFoot { padding: 16px 24px 20px; background: var(--writing-panel); }
+  .ant-btn { min-height: 36px; padding-inline: 14px; border-radius: 8px; }
+}
+
+/* 立项单列宽 820 */

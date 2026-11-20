@@ -11,7 +11,7 @@ import type { NavigationBarrier } from '@host/types/creation/writing/sessions/wr
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** 合成受理、轮询与恢复共享同一互斥锁，避免重复提交和旧轮询覆盖当前任务。 */
-export function useAssemblyStage({ projectId, readOnly, registerBarrier }: AssemblyStageProps) {
+export function useAssemblyStage({ projectId, workspaceId, readOnly, registerBarrier }: AssemblyStageProps) {
 
   const barriers = useRef<{
     video: NavigationBarrier | null;
@@ -34,7 +34,7 @@ export function useAssemblyStage({ projectId, readOnly, registerBarrier }: Assem
     });
     return () => registerBarrier(null);
   }, [registerBarrier]);
-  const editor = useAssembly(projectId, registerVideo);
+  const editor = useAssembly(projectId, workspaceId, registerVideo);
   const { value, api } = editor;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -72,7 +72,7 @@ export function useAssemblyStage({ projectId, readOnly, registerBarrier }: Assem
     submitRender,
     backupRenderRecovery,
     discardRenderRecovery
-  } = useRenderRecovery(projectId, api.submitRender, setNotice);
+  } = useRenderRecovery(projectId, workspaceId, api.submitRender, setNotice);
   async function reconcileRender() {
     const attempt = readPendingRender();
     if (!attempt) return;

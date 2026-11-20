@@ -4,6 +4,7 @@ import type { AssistantContextProps } from '@host/types/assistant/conversations/
 export interface CreativeAssistantPanelProps extends AssistantContextProps {
   accountId?: string;
   layout?: 'standard';
+  discussionHistory?: boolean;
   projectId: string;
   projectTitle: string;
   executionTarget?: TaskExecutionTarget;

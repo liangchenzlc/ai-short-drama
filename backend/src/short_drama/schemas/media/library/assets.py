@@ -3,7 +3,6 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, nonblank
-from short_drama.schemas.generations.admission.generation import Aspect
 
 
 class MediaAssetRename(InputModel):
@@ -16,17 +15,9 @@ class MediaAssetTarget(InputModel):
     id: Identifier
 
 
-class ApplyParameters(InputModel):
-    layout: Literal["single", "four", "five", "nine"] | None = None
-    aspect: Aspect | None = None
-    resolution: Annotated[str, Field(max_length=32), AfterValidator(nonblank)] | None = None
-    duration: int | None = Field(default=None, strict=True, ge=1)
-
-
 class MediaAssetApply(InputModel):
     target: MediaAssetTarget
     expected_media_id: Identifier | None
-    parameters: ApplyParameters = Field(default_factory=ApplyParameters)
     expected_row_version: Identifier | None = None
     expected_context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     acknowledge_stale_source: bool = False

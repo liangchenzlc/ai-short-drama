@@ -43,6 +43,9 @@ def test_runninghub_image_protocol_is_retired():
     "protocol,adapter",
     [
         ("openai-image", "openai_images.v1"),
+        ("aipai-image-async", "aipai_async_images.v1"),
+        ("nano-banana-image", "nano_banana_images.v1"),
+        ("midjourney-image", "midjourney_images.v1"),
         ("volcengine-ark-image", "ark_images.v1"),
         ("qwen-image", "dashscope_images.v1"),
         ("gemini-image", "gemini_images.v1"),

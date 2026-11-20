@@ -49,11 +49,9 @@ def sound_snapshot(session, settings, assembly, video, *, for_update=True):
     if sound is None:
         return None
     document = SoundDocument.model_validate(sound.document).model_dump(mode="json")
-    from short_drama.domain import Project
     from short_drama.service.creation.sound.voices.context import project_mode
 
-    creation = session.get(Project, assembly.project_id)
-    native = project_mode(session, creation.id, settings) == "native"
+    native = project_mode(session, assembly.workspace_id, settings) == "native"
     if native:
         document["dialogue"] = []
     else:

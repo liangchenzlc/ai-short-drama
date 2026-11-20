@@ -64,6 +64,9 @@ SUBJECT_FIELDS = (
     "subject_key",
     "snapshot_id",
     "project_id",
+    "workspace_id",
+    "episode_id",
+    "purpose",
     "project_name",
     "source_kind",
     "source_id",
@@ -122,6 +125,19 @@ class AgentTaskDAO:
         if lock:
             query = query.with_for_update().execution_options(populate_existing=refresh)
         return self.session.scalar(query)
+
+    def successful_operations(self, task_id, tool_name):
+        return list(
+            self.session.scalars(
+                select(AgentOperation)
+                .where(
+                    AgentOperation.task_id == task_id,
+                    AgentOperation.tool_name == tool_name,
+                    AgentOperation.status == "succeeded",
+                )
+                .order_by(AgentOperation.id)
+            ).all()
+        )
 
     def result_sources(
         self, task_id, *, before_id=None, limit=10, run_id=None, scope_ids=None, delivered_ids=()
@@ -228,6 +244,7 @@ class AgentTaskDAO:
                 *columns,
                 AgentOperation.result["skill_activations"].label("skill_activations"),
                 AgentOperation.result["_display"].label("display"),
+                AgentOperation.result["workbench_change"].label("workbench_change"),
             ).where(AgentOperation.id.in_(ids))
         )
         by_id = {}
@@ -235,6 +252,7 @@ class AgentTaskDAO:
             values = dict(row._mapping)
             values["result"] = {"skill_activations": values.pop("skill_activations") or []}
             values["result"]["_display"] = values.pop("display") or {}
+            values["result"]["workbench_change"] = values.pop("workbench_change")
             by_id[row.id] = SimpleNamespace(**values)
         return [by_id[identifier] for identifier in ids]
 

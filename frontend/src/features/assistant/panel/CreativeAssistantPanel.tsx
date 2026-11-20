@@ -123,7 +123,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
       });
     return () => read.abort();
   }, [accountId, projectId, selectedConversationId, open, revision]);
-  async function create() {
+  async function create(reportError = true) {
     if (busy || sending || !accountId || readOnly) return null;
     setBusy(true);
     setError('');
@@ -134,10 +134,11 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
       const key = await requestAttempt(scope, { project_id: projectId }, attemptStorage());
       const item = await assistantApi.createGlobalConversation(projectId, key);
       clearAttempt(scope, attemptStorage());
-      if (alive.current && generation === request.current) remember(item);
+      if (!alive.current || generation !== request.current) return null;
+      remember(item);
       return item;
     } catch (cause) {
-      if (alive.current) setError(errorMessage(cause));
+      if (reportError && alive.current && generation === request.current) setError(errorMessage(cause));
       throw cause;
     } finally {
       if (alive.current) {
@@ -227,6 +228,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             projectId={projectId}
             executionTarget={props.executionTarget}
             layout={layout}
+            discussionHistory={props.discussionHistory}
             readOnly={readOnly || conversation.status !== 'active'}
             pendingSend={startSend?.conversationId === conversation.id ? startSend : null}
             contextPreview={props.contextPreview}
@@ -243,20 +245,19 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
         ) : !error ? (
           <AssistantStart
             projectId={projectId}
+            layout={layout}
             readOnly={readOnly}
             submitting={busy || sending}
             onOpenModelSettings={props.onOpenModelSettings}
-            onStart={(text, modelId) => {
+            onStart={async (text, modelId) => {
               if (starting.current) return;
               starting.current = true;
-              void (async () => {
-                const item = await create();
+              try {
+                const item = await create(false);
                 if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId });
-              })()
-                .catch(() => {})
-                .finally(() => {
-                  starting.current = false;
-                });
+              } finally {
+                starting.current = false;
+              }
             }}
           />
         ) : null}

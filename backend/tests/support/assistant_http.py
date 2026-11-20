@@ -6,6 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from short_drama.agent.gateway.contracts import AgentGatewayError
+from short_drama.agent.gateway.validation import validate_request
+
 
 @pytest.fixture
 def provider():
@@ -15,15 +18,29 @@ def provider():
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             state["calls"].append((self.path, dict(self.headers), json.loads(raw)))
-            if not state["responses"]:
+            protocol = (
+                "openai_responses.v1"
+                if self.path.endswith("/responses")
+                else "claude_messages.v1"
+                if self.path.endswith("/messages")
+                else "openai_chat.v1"
+            )
+            try:
+                validate_request(protocol, json.loads(raw))
+            except AgentGatewayError:
+                reply = (400, {"error": {"message": "invalid tool result group"}})
+            else:
+                reply = state["responses"].pop(0) if state["responses"] else None
+            if reply is None:
                 self.connection.shutdown(2)
                 return
-            reply = state["responses"].pop(0)
             status, body = reply[:2]
             raw = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", reply[2] if len(reply) > 2 else "application/json")
             self.send_header("Content-Length", str(len(raw)))
+            for name, value in (reply[3] if len(reply) > 3 else {}).items():
+                self.send_header(name, value)
             self.end_headers()
             gate = state.get("stream_gate")
             if gate is None:

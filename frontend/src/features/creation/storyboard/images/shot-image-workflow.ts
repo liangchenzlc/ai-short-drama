@@ -7,7 +7,7 @@ import type {
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 export function summarizeShotReferences(
   assetIds: readonly string[],
-  assets: readonly Pick<AssetRead, 'id' | 'state' | 'media_id'>[],
+  assets: readonly Pick<AssetRead, 'id' | 'media_id'>[],
 ): ShotReferenceSummary {
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   const referenceMediaIds = new Set<string>();
@@ -16,7 +16,7 @@ export function summarizeShotReferences(
   for (const id of new Set(assetIds)) {
     const asset = byId.get(id);
     if (!asset) missingAssetIds.push(id);
-    else if (asset.state === 'confirmed' && asset.media_id) referenceMediaIds.add(asset.media_id);
+    else if (asset.media_id) referenceMediaIds.add(asset.media_id);
     else unreadyAssetIds.push(id);
   }
   return {
@@ -43,10 +43,7 @@ export function shotPreparationChanged(local: ShotRead, remote: ShotRead): boole
     !!remote.deleted_at ||
     (local.image?.media_id ?? null) !== (remote.image?.media_id ?? null) ||
     local.video_context_hash !== remote.video_context_hash ||
-    (local.video?.media_id ?? null) !== (remote.video?.media_id ?? null) ||
-    local.image_settings.layout !== remote.image_settings.layout ||
-    local.image_settings.aspect !== remote.image_settings.aspect ||
-    local.image_settings.resolution !== remote.image_settings.resolution
+    (local.video?.media_id ?? null) !== (remote.video?.media_id ?? null)
   );
 }
 
@@ -98,8 +95,9 @@ export function imageGenerationBlockReason(
   if (!modelId) return '请先选择一个已启用的分镜生图模型。';
   if (loading) return '正在核对模型能力…';
   if (!capabilities?.known) return '模型能力尚未确认，请刷新能力或更换模型。';
-  if (referenceCount > 16)
-    return `素材图片与手动参考图去重后共 ${referenceCount} 张，最多允许 16 张。请减少参考图后再生成。`;
+  const maximum = capabilities.image_input?.max_references ?? 16;
+  if (referenceCount > maximum)
+    return `素材图片与手动参考图去重后共 ${referenceCount} 张，最多允许 ${maximum} 张。请减少参考图后再生成。`;
   if (referenceCount && !capabilities.reference_images)
     return '当前模型接入方式暂不支持参考图，请更换已支持参考图的模型配置；不会自动丢弃关联图片。';
   return '';

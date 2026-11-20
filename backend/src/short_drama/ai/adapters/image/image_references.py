@@ -1,4 +1,4 @@
-"""仅在画布运行时将已授权的持久图片读为内联数据；不接收客户端读取器。"""
+"""运行时将已授权的持久图片读为内联数据；不接收客户端读取器。"""
 
 import base64
 import re
@@ -10,6 +10,8 @@ from typing import Any
 from PIL import Image
 
 from short_drama.ai.adapters.image.agnes_adapters import AGNES_IMAGE
+from short_drama.ai.adapters.image.aipai_images import NANO_BANANA_IMAGES
+from short_drama.ai.adapters.image.midjourney import MIDJOURNEY_IMAGES
 from short_drama.ai.types import GenerationError
 
 # 固定源默认每图 30 MiB、16 张；总量暂沿用宿主的 100 MiB 内存预算。
@@ -38,13 +40,14 @@ def is_stored_image_edit_request(snapshot: dict, request: dict) -> bool:
     )
 
 
-def uses_canvas_inline_images(snapshot: dict, request: dict, adapter: str) -> bool:
-    """Ark/Qwen 与已明确保存的 Agnes 图片内联；Wanx 仍要求公网 URL。"""
+def uses_inline_image_references(snapshot: dict, request: dict, adapter: str) -> bool:
+    """按协议内联已授权媒体；Nano 和 Midjourney 的公网引用可直接传递。"""
+    if adapter in {NANO_BANANA_IMAGES, MIDJOURNEY_IMAGES, "ark_images.v1"}:
+        return bool(request.get("input", {}).get("reference_media_ids"))
     if adapter == "gemini_images.v1":
         return bool((request.get("input") or {}).get("reference_urls"))
     return is_stored_image_edit_request(snapshot, request) and (
-        adapter == "ark_images.v1"
-        or (adapter == "openai_images.v1" and snapshot.get("model_key") == AGNES_IMAGE)
+        (adapter == "openai_images.v1" and snapshot.get("model_key") == AGNES_IMAGE)
         or (
             adapter == "dashscope_images.v1"
             and snapshot.get("model_key", "").startswith(("qwen-image", "wan2.6", "wan2.7"))
@@ -114,7 +117,8 @@ def inline_saved_image_references(
             raise GenerationError("timeout")
         if remaining <= 0:
             raise GenerationError("reference_images_too_large")
-        limit = min(CANVAS_REFERENCE_IMAGE_BYTES, remaining)
+        per_image = 20 * 1024**2 if adapter == NANO_BANANA_IMAGES else CANVAS_REFERENCE_IMAGE_BYTES
+        limit = min(per_image, remaining)
         data = reference_loader(index, limit, deadline)
         if not isinstance(data, bytes):
             raise GenerationError("invalid_reference_image")
@@ -127,6 +131,14 @@ def inline_saved_image_references(
                 mime = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(
                     image.format
                 )
+                if (
+                    adapter == "ark_images.v1"
+                    and body.get("background") == "transparent"
+                    and str(body["model"]).startswith("doubao-seedream-5-0-")
+                    and "A" not in image.getbands()
+                    and "transparency" not in image.info
+                ):
+                    raise GenerationError("reference_alpha_required")
                 image.verify()
             if mime is None:
                 raise ValueError
@@ -144,6 +156,10 @@ def inline_saved_image_references(
             parts.append({"inlineData": {"mimeType": header[5:].split(";", 1)[0], "data": data}})
     elif adapter == "ark_images.v1":
         body["image"] = values[0] if len(values) == 1 else values
+    elif adapter == NANO_BANANA_IMAGES:
+        body["image"] = values
+    elif adapter == MIDJOURNEY_IMAGES:
+        body["base64Array"] = values
     elif adapter == "openai_images.v1" and body.get("model") == AGNES_IMAGE:
         body["extra_body"]["image"] = values
     else:

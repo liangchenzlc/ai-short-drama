@@ -5,24 +5,24 @@ from sqlalchemy.orm import Session
 
 from short_drama.agent.context.subjects import snapshot_subjects
 from short_drama.agent.tools.contracts import STANDARD_TOOL as STANDARD_TOOL
-from short_drama.core.exceptions import Conflict, NotFound
-from short_drama.domain import Asset, Project, ShotScript
+from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
+from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
-from short_drama.service.assistant.operations.dialogue import sound_line_state
 
 
-def _successful_operations(session: Session, task: AgentTask) -> list[AgentOperation]:
-    return list(
-        session.scalars(
-            select(AgentOperation)
-            .where(
-                AgentOperation.task_id == task.id,
-                AgentOperation.tool_name == STANDARD_TOOL,
-                AgentOperation.status == "succeeded",
-            )
-            .order_by(AgentOperation.id)
-        ).all()
-    )
+def task_execution_target(target):
+    from pydantic import ValidationError
+
+    from short_drama.schemas.assistant.tasks.task import TaskExecutionTarget
+
+    if target is None:
+        return None
+    try:
+        return TaskExecutionTarget.model_validate(target)
+    except ValidationError as error:
+        raise WorkflowError(
+            "assistant_target_incomplete", "旧任务目标不完整，请新建任务", 409
+        ) from error
 
 
 def _primary_operations(session: Session, task: AgentTask) -> list[AgentOperation]:
@@ -42,52 +42,34 @@ def _primary_operations(session: Session, task: AgentTask) -> list[AgentOperatio
 
 
 def standard_result_keys(session: Session, owner: int, task: AgentTask) -> set[str]:
-    created = {
-        (change["kind"], int(change["id"]))
-        for operation in _successful_operations(session, task)
-        for change in operation.changes
-        if change["before"] is None and change["kind"] in {"asset", "shot"}
-    }
+    from short_drama.agent.context.standard_results import native_result_locked
+    from short_drama.service.creation.workspaces.access import require_workspace
+
     result = set()
-    for kind, model in (("asset", Asset), ("shot", ShotScript)):
-        identifiers = [identifier for item_kind, identifier in created if item_kind == kind]
-        if not identifiers:
+    for operation in AgentTaskDAO(session).successful_operations(task.id, STANDARD_TOOL):
+        stored = operation.result or {}
+        project_id, workspace_id = stored.get("project_id"), stored.get("workspace_id")
+        if not project_id or not workspace_id:
             continue
-        rows = session.execute(
-            select(model.id, model.project_id)
-            .join(Project, Project.id == model.project_id)
-            .where(
-                model.id.in_(identifiers),
-                model.deleted_at.is_(None),
-                Project.owner_user_id == owner,
-                Project.workspace_mode == "standard",
-                Project.archived_at.is_(None),
-            )
-        ).all()
-        result.update(f"{project}:{project}:{kind}:{identifier}" for identifier, project in rows)
-    for operation in _successful_operations(session, task):
-        project_id = (operation.result or {}).get("project_id")
-        if (
-            project_id is None
-            or session.scalar(
-                select(Project.id).where(
-                    Project.id == int(project_id),
-                    Project.owner_user_id == owner,
-                    Project.workspace_mode == "standard",
-                    Project.archived_at.is_(None),
-                )
-            )
-            is None
-        ):
+        created = {
+            (change["kind"], str(change["id"]))
+            for change in operation.changes
+            if change["before"] is None
+        }
+        try:
+            require_workspace(session, project_id, workspace_id)
+        except NotFound:
             continue
-        for change in operation.changes:
-            if change["kind"] != "sound_line" or change["before"] is not None:
+        for reference in operation.result_refs:
+            if (reference["kind"], str(reference["id"])) not in created:
                 continue
             try:
-                sound_line_state(session, project_id, change["id"])
+                native_result_locked(session, project_id, workspace_id, reference)
             except NotFound:
                 continue
-            result.add(f"{project_id}:{project_id}:sound_line:{change['id']}")
+            result.add(
+                f"{project_id}:{project_id}:{workspace_id}:{reference['kind']}:{reference['id']}"
+            )
     return result
 
 

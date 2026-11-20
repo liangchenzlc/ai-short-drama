@@ -14,7 +14,7 @@ export function useImageGroup(kind: ImageTargetKind, targetId: string, onArtwork
   callback.current = onArtworkChanged;
   const primary = useRef<string | null | undefined>(undefined);
   const receive = useCallback((next: ImageGroup | null) => {
-    const nextPrimary = next?.items.find((item) => item.output_index === next.primary_index)?.media_id ?? null;
+    const nextPrimary = next ? `${next.id}:${next.target_version}:${next.primary_version}:${next.items.find((item) => item.output_index === next.primary_index)?.media_id ?? ''}` : null;
     if (primary.current !== undefined && primary.current !== nextPrimary) callback.current();
     primary.current = nextPrimary;
     setGroup(next);

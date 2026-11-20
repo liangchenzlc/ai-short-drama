@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 import tests.support.assistant_workspace as conversation_tests
-from short_drama.agent.coordinator.publisher import AgentRabbitSender
+from short_drama.agent.coordinator.publisher import agent_sender
 from short_drama.core.config import Settings
 from short_drama.tasks.celery_app import agent_queue
 
@@ -23,9 +23,9 @@ workspace = conversation_tests.workspace
 def test_agent_publication_is_confirmed_and_routes_only_safe_identifiers():
     namespace = "agent_acceptance_" + uuid4().hex
     settings = Settings(generation_queue_namespace=namespace)
-    sender = AgentRabbitSender(settings)
+    sender = agent_sender(settings)
     try:
-        sender(111, 2)
+        sender({"run_id": 111, "version": 2})
         with sender.app.connection_for_read() as broker:
             broker.ensure_connection(max_retries=0)
             channel = broker.channel()

@@ -7,11 +7,12 @@ DESCRIPTION = ToolDescription(
     prerequisites="project_id 和 generation_ids 来自原受理回执或之前的状态查询。",
     effect="只读，不会再次调用供应商或产生新生成费用。",
     returns=(
-        "逐项返回任务状态、错误、可用操作标记及媒体/产物引用；只有 "
-        "succeeded 和真实产物引用表示生成归档完成。"
+        "逐项返回 generation_status 与交付状态 submitted/running/candidate_available/"
+        "adopted/adoption_conflict/failed/cancelled，以及图组、图位、媒体和目标定位引用；"
+        "只有 adopted 表示当前目标仍采用该结果，候选可用或生成成功不等于已采用。"
     ),
     recovery=(
-        "状态仍为 queued/running 时继续查询或调用 wait_generation；受理未知时仍使用原 "
+        "状态仍为 submitted/running 时继续查询或调用 wait_generation；受理未知时仍使用原 "
         "generation_id 查询。"
     ),
     example='{"project_id":"375104027219726336","generation_ids":["375104027219726500"]}',

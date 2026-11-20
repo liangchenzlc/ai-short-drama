@@ -6,16 +6,16 @@ import { Ellipsis } from 'lucide-react';
 export function StoryboardShotActions({
   readOnly,
   selectedShot,
-  batchEnabled,
-  batchMode,
   total,
   open,
   selectionDisabled,
   triggerRef,
   onOpenChange,
   onAction,
+  mediaLabel, hasMedia, mediaDisabled, onUpload, onWithdraw,
+  onAssets,
 }: StoryboardShotActionsProps) {
-  return !readOnly && (selectedShot || batchEnabled) ? (
+  return !readOnly && selectedShot ? (
     <Dropdown
       trigger={['click']}
       overlayClassName="standard-creation-popup"
@@ -23,15 +23,10 @@ export function StoryboardShotActions({
       onOpenChange={onOpenChange}
       menu={{
         items: [
-          ...(batchEnabled
-            ? [
-              {
-                key: 'batch',
-                label: batchMode ? '退出批量操作' : '批量操作',
-              },
-              { type: 'divider' as const },
-            ]
-            : []),
+          { key: 'upload', label: `上传作品${mediaLabel}`, disabled: mediaDisabled },
+          { key: 'withdraw', label: `撤下当前${mediaLabel}`, disabled: mediaDisabled || !hasMedia },
+          { type: 'divider' },
+          { key: 'assets', label: '关联资产', disabled: mediaDisabled },
           ...(selectedShot
             ? [
               {
@@ -47,7 +42,13 @@ export function StoryboardShotActions({
             ]
             : []),
         ],
-        onClick: ({ key }) => onAction(key as 'up' | 'down' | 'batch'),
+        onClick: ({ key }) => {
+          onOpenChange(false);
+          if (key === 'upload') onUpload();
+          else if (key === 'withdraw') onWithdraw();
+          else if (key === 'assets') onAssets();
+          else onAction(key as 'up' | 'down');
+        },
         onKeyDown: (event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();

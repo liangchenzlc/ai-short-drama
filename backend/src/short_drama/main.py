@@ -67,6 +67,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         details = getattr(exc, "details", {})
         safe = {}
         if isinstance(details, dict):
+            if exc.code == "subject_name_conflict":
+                existing_id = details.get("existing_subject_id")
+                if type(existing_id) is int and existing_id > 0:
+                    safe["existing_subject_id"] = str(existing_id)
+                archived = details.get("archived")
+                if type(archived) is bool:
+                    safe["archived"] = archived
             version = details.get("current_version")
             if isinstance(version, (str, int)) and str(version).isdigit():
                 safe["current_version"] = str(version)

@@ -32,9 +32,11 @@ export class CreationDraftSession {
   private disposed = false;
   private active = true;
   private persistenceFailed = false;
+  private readonly initial: CreationDraftValue;
   private readonly api: CreationDraftTransport;
   private readonly persistence: DraftPersistence;
   constructor(api: CreationDraftTransport, persistence: DraftPersistence, initial: CreationDraftValue) {
+    this.initial = draftValue(initial);
     this.api = api;
     this.persistence = persistence;
     this.state = {
@@ -173,6 +175,34 @@ export class CreationDraftSession {
         });
     }
   }
+  refetch = async () => {
+    if (!this.active || this.disposed) return;
+    if (this.operation) await this.operation;
+    if (!this.state.loaded) return this.load();
+    const epoch = this.epoch, saved = this.state.saved;
+    try {
+      const remote = await this.api.get();
+      if (!this.active || this.disposed || epoch !== this.epoch || saved !== this.state.saved) return;
+      if ((remote?.row_version ?? null) === (this.state.saved?.row_version ?? null)) return;
+      const accepted = !!this.pending && !!remote && equal(draftValue(remote), this.pending.value)
+        && (this.pending.version === null || remote.row_version === String(BigInt(this.pending.version) + 1n));
+      if (accepted) {
+        this.pending = null;
+        this.dirty = !equal(this.state.value, draftValue(remote!));
+        this.publish({ saved: remote, status: this.dirty ? 'unsaved' : 'saved', message: '' });
+        if (this.dirty) this.preserve(); else this.clearAcceptedRecovery();
+      } else if (this.dirty || this.pending || this.operation) {
+        clearTimeout(this.timer);
+        this.publish({ status: 'conflict', message: '服务端生成设置已变化，本机输入已保留，请核对版本。' });
+        this.preserve();
+      } else {
+        this.publish({ saved: remote, value: remote ? draftValue(remote) : this.initial, status: remote ? 'saved' : 'idle', message: '' });
+      }
+    } catch (cause) {
+      if (this.active && !this.disposed && epoch === this.epoch && saved === this.state.saved)
+        this.publish({ status: 'error', message: cause instanceof Error ? cause.message : '生成设置读取失败。' });
+    }
+  };
   edit = (patch: Partial<CreationDraftValue>) => {
     if (this.disposed || !this.active || !this.state.loaded) return;
     const value = draftValue({ ...this.state.value, ...patch });

@@ -21,7 +21,7 @@ class SearchSkills(InputModel):
         str,
         Field(
             max_length=120,
-            description="描述当前任务需要的方法或具体创作问题；空字符串列出当前模式可用方法。",
+            description="描述当前任务需要的方法或具体创作问题；空字符串列出任务冻结目录。",
         ),
     ] = ""
     offset: Annotated[int, Field(ge=0, le=100000, description="方法目录分页偏移，从 0 开始。")] = 0
@@ -43,11 +43,11 @@ class ReadSkillResource(InputModel):
         Field(
             ge=0,
             le=MAX_RESOURCE_BYTES,
-            description="文本资源分页偏移，单位字节；使用 next_offset 继续。",
+            description="文本资源分页偏移，单位字符；使用 next_offset 继续。",
         ),
     ] = 0
     limit: Annotated[
-        int, Field(ge=1, le=4000, description="本次最多读取的资源字节数；图片水合不按文本分页。")
+        int, Field(ge=1, le=4000, description="本次最多读取的文本字符数；图片水合不按文本分页。")
     ] = 4000
     purpose: Annotated[
         str, Field(min_length=1, max_length=300, description="说明此附件如何帮助完成当前任务。")

@@ -27,15 +27,15 @@ from short_drama.service.creation.sound.tracks.snapshot import (
 from short_drama.service.creation.sound.tracks.snapshot import (
     validate_sound_snapshot as validate_sound_snapshot,
 )
-from short_drama.service.creation.writing.script.publication import publish
+from short_drama.service.media.files.publication import publish
 from short_drama.utils.json_digest import digest
 
 
 class EditingOperations(ProjectSoundServiceBase):
-    def save(self, project_id, payload):
+    def save(self, project_id, workspace_id, payload):
         data = SoundEdit.model_validate(payload)
         with self._transaction():
-            creation, assembly, sound, video = self._scope(project_id)
+            creation, assembly, sound, video = self._scope(project_id, workspace_id)
             if (
                 sound
                 and sound.document.get("schema_version", 1) >= 2
@@ -63,11 +63,12 @@ class EditingOperations(ProjectSoundServiceBase):
         document = data.document.model_dump(mode="json")
         from short_drama.service.creation.sound.voices.context import project_mode
 
-        native = project_mode(self.session, creation.id, self.settings) == "native"
+        native = project_mode(self.session, assembly.workspace_id, self.settings) == "native"
         if native and document["dialogue"]:
             raise WorkflowError(
                 "native_no_dubbing", "原生视频模式不叠加独立配音，请在分镜中配置对白", 422
             )
+        self._require_document_references(assembly, document)
         old = {line["id"]: line for line in (sound.document["dialogue"] if sound else [])}
         for line in document["dialogue"]:
             previous = old.get(line["id"], {})
@@ -139,6 +140,20 @@ class EditingOperations(ProjectSoundServiceBase):
             if read_result
             else {"row_version": str(sound.row_version)}
         )
+
+    def _require_document_references(self, assembly, document):
+        clip_ids = {self.assembly._clip_key(clip) for clip in self.assembly._clips(assembly)}
+        dialogue_ids = {line["id"] for line in document["dialogue"]}
+        for item in [*document["audio_clips"], *document["subtitles"], *document["native_ducking"]]:
+            if item.get("anchor_clip_id") and item["anchor_clip_id"] not in clip_ids:
+                raise WorkflowError(
+                    "sound_reference_scope", "声音或字幕引用的画面不属于此成片", 422
+                )
+        if any(
+            clip.get("dialogue_id") and clip["dialogue_id"] not in dialogue_ids
+            for clip in document["audio_clips"]
+        ):
+            raise WorkflowError("sound_reference_scope", "声音引用的台词不属于此声音稿", 422)
 
     def snapshot(self, assembly, video, *, for_update=True):
         return sound_snapshot(self.session, self.settings, assembly, video, for_update=for_update)

@@ -1,6 +1,43 @@
 import pytest
 
 from tests.support.generation_fixtures import config, generation_session, settings
+from tests.support.workbench_fixtures import saved_image_request
+
+
+def test_ark_chat_keeps_explicit_protocol_in_standard_task_on_custom_host():
+    import base64
+
+    from sqlalchemy import select
+
+    from short_drama.ai.adapters.submission import build_submission
+    from short_drama.core.config import Settings
+    from short_drama.domain import AIGenerationRecord
+    from short_drama.service.generations.admission.generation import AIGenerationService
+
+    with generation_session() as session:
+        model = config(session, kind="text")
+        model.apikey = None
+        model.base_url = "https://relay.example/api/v3"
+        model.model_key = "doubao-seed-2-1-pro-260915"
+        model.runtime_profile = {
+            "version": 1,
+            "api_format": "openai",
+            "protocol": "volcengine-ark-chat",
+        }
+        session.commit()
+        service = AIGenerationService(
+            session, Settings(_env_file=None, encryption_key=base64.b64encode(b"a" * 32).decode())
+        )
+        service.create(
+            "text", {"input": {"messages": [{"role": "user", "content": "hello"}]}}, "ark-chat"
+        )
+        with session.begin():
+            record = session.scalar(select(AIGenerationRecord))
+            url, _, body = build_submission(
+                record.config_snapshot, record.request_data, record.adapter
+            )
+        assert url == "https://relay.example/api/v3/chat/completions"
+        assert body["thinking"] == {"type": "disabled"}
 
 
 @pytest.mark.parametrize("status", ["failed", "cancelled"])
@@ -111,6 +148,7 @@ def test_image_size_rejection_is_actionable_and_creates_no_task(model_key, param
         model = config(session)
         model.base_url = "https://relay.example"
         model.model_key = model_key
+        model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
         session.commit()
         with pytest.raises(BusinessError) as error:
             AIGenerationService(session, settings).create(
@@ -121,22 +159,29 @@ def test_image_size_rejection_is_actionable_and_creates_no_task(model_key, param
 
 
 def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_settings():
+    import base64
+    from types import SimpleNamespace
+
+    from pydantic import SecretStr
     from sqlalchemy import select
 
-    from short_drama.domain import AIGenerationRecord, Asset, MediaFile
+    from short_drama.core.crypto import KeyCipher
+    from short_drama.domain import AIGenerationRecord, MediaFile
     from short_drama.service.creation.assets.management.assets import AssetService
-    from short_drama.service.creation.storyboard.management.storyboard import (
-        ProjectStoryboardService,
-    )
     from short_drama.service.generations.admission.generation import AIGenerationService
-    from tests.unit.standard.storyboard.test_project_storyboard import setup_storyboard
+    from tests.support.workbench_fixtures import new_episode, new_shot, new_workbench
 
     with generation_session() as session:
         model = config(session)
+        key = base64.b64encode(b"gpt-alias-test!!" * 2).decode()
+        model.apikey = KeyCipher(key).encrypt("fixture-only")
         model.base_url = "https://relay.example"
         model.model_key = "gpt-image-2.5-flare"
+        model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}
         session.commit()
-        project_id, project_id = setup_storyboard(session)
+        project = new_workbench(session)
+        project_id = project.id
+        episode = new_episode(session, project)
         session.add(
             MediaFile(
                 id=100,
@@ -149,25 +194,16 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
         asset = AssetService(session).create(
             {"kind": "character", "name": "Actor", "media_id": 100}, project_id=project_id
         )
-        session.get(Asset, asset.id).state = "confirmed"
-        session.commit()
-        board = ProjectStoryboardService(session)
-        shot = board.create(
-            project_id,
-            {
-                "storyboard_version": "1",
-                "script": "Actor enters the room.",
-                "asset_ids": [str(asset.id)],
-                "image_settings": {"aspect": "16:9", "resolution": "2K", "layout": "single"},
-            },
-            "create-shot",
-        )["shot"]
+        shot = new_shot(
+            session, project, episode, script="Actor enters the room.", asset_ids=[asset.id]
+        ).model_dump(mode="json")
         payload = {
             "config_id": str(model.id),
-            "input": {"prompt": "Keep the character consistent"},
+            "input": {"prompt": "Keep the character consistent", "reference_media_ids": ["100"]},
             "parameters": {"aspect": "16:9", "resolution": "2K", "count": 1},
             "source": {
                 "scene": "shot_image",
+                **{key: shot[key] for key in ("project_id", "workspace_id", "episode_id")},
                 "shot_id": shot["id"],
                 "layout": "single",
                 "context_mode": "saved",
@@ -175,8 +211,12 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
                 "context_hash": shot["context_hash"],
             },
         }
-        service = AIGenerationService(session, settings)
-        task, created = service.create("image", payload, "generate-shot")
+        service = AIGenerationService(
+            session, SimpleNamespace(**vars(settings), encryption_key=SecretStr(key))
+        )
+        task, created = service.create(
+            "image", saved_image_request(service, payload), "generate-shot"
+        )
         assert created and task["status"] == "queued"
         record = session.scalar(select(AIGenerationRecord))
         assert record.adapter == "openai_images.v1"
@@ -188,7 +228,9 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
         assert detail["resolved_parameters"] == {"n": 1, "size": "2560x1440"}
         assert detail["source"]["shot_id"] == shot["id"]
         assert detail["source"]["layout"] == "single"
-        replay, created = service.create("image", payload, "generate-shot")
+        replay, created = service.create(
+            "image", saved_image_request(service, payload), "generate-shot"
+        )
         assert not created and replay["generation_id"] == task["generation_id"]
 
 
@@ -254,13 +296,13 @@ def test_idempotency_freezes_config_and_conflicts_on_changed_input():
         service = AIGenerationService(session, settings)
         payload = {"input": {"prompt": "rain"}}
         with pytest.raises(BusinessError):
-            service.create("image", payload, "")
-        first, created = service.create("image", payload, "original")
+            service.create("image", saved_image_request(service, payload), "")
+        first, created = service.create("image", saved_image_request(service, payload), "original")
         assert created is True
         model.enabled = 0
         model.is_default = 0
         session.commit()
-        replay, created = service.create("image", payload, "original")
+        replay, created = service.create("image", saved_image_request(service, payload), "original")
         assert replay["generation_id"] == first["generation_id"]
         assert created is False
         with pytest.raises(Conflict):

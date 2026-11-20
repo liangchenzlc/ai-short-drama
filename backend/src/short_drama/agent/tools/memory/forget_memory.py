@@ -1,7 +1,6 @@
 from short_drama.agent.memory.commands import execute_memory_locked
-from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.agent.tools.memory.forget_memory_description import DESCRIPTION
-from short_drama.agent.tools.runtime import create_runtime_tool
+from short_drama.agent.tools.runtime import runtime_spec
 from short_drama.schemas.assistant.operations.tool_inputs import ChangeMemory
 
 
@@ -11,19 +10,13 @@ def invoke_locked(
     return execute_memory_locked(session, conversation, task, operation, values, settings)
 
 
-TOOL = create_runtime_tool(
+SPEC = runtime_spec(
     "runtime__forget_memory",
     DESCRIPTION,
     ChangeMemory,
     invoke_locked,
-)
-SPEC = ToolSpec(
-    name=TOOL.name,
-    description=TOOL.description,
-    args_schema=TOOL.input_model,
-    handler=TOOL,
     effect="write",
     required_capability="memory_write",
-    source="runtime",
-    modes=frozenset(set()),
+    child_allowed=False,
+    hidden=True,
 )

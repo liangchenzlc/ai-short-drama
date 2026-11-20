@@ -2,54 +2,41 @@
 
 import json
 
+from short_drama.agent.gateway.validation import validate_request
+from short_drama.ai.prompts.loader import load_prompt
+
 
 class WorkerLost(BaseException):
     """模拟进程消失：绕过普通异常处理，保留最后一次已提交的数据库状态。"""
 
 
 class RuntimeTransport:
-    def __init__(self, replies, *, before_reply=None, selections=None):
+    def __init__(self, replies, *, before_reply=None, title_reply=None):
         self.replies = iter(replies)
-        self.selections = iter(selections) if selections is not None else None
         self.before_reply = before_reply
+        self.title_reply = title_reply
         self.requests = []
         self.main_requests = []
 
-    @property
-    def selection_requests(self):
-        return [
-            body
-            for body in self.requests
-            if any(
-                "tools" in item.get("function", {}).get("parameters", {}).get("properties", {})
-                for item in body.get("tools", [])
-            )
-        ]
-
     def request(self, method, url, *, body, on_send, **kwargs):
+        validate_request("openai_chat.v1", body)
         on_send()
         self.requests.append(body)
-        functions = [item.get("function", {}) for item in body.get("tools", [])]
-        selection = next(
-            (
-                item
-                for item in functions
-                if "tools" in item.get("parameters", {}).get("properties", {})
-            ),
-            None,
-        )
-        if selection:
-            parameter = selection["parameters"]["properties"]["tools"]["items"]
-            names = parameter.get("enum", [parameter["const"]] if "const" in parameter else [])
-            chosen = next(self.selections) if self.selections is not None else names[:16]
-            reply = {"calls": [("selector", selection["name"], {"tools": chosen})]}
+        if (
+            self.title_reply is not None
+            and not body.get("tools")
+            and body["messages"][0]["content"].startswith(
+                load_prompt("assistant/conversation_title.md")
+            )
+        ):
+            reply = self.title_reply
         else:
             self.main_requests.append(body)
             if self.before_reply:
                 self.before_reply(body, len(self.main_requests))
             reply = next(self.replies)
-            if callable(reply):
-                reply = reply(body)
+        if callable(reply):
+            reply = reply(body)
         message = {"role": "assistant", "content": reply.get("text", "")}
         if reply.get("calls"):
             message["tool_calls"] = [

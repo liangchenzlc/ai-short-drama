@@ -3,11 +3,11 @@ from sqlalchemy import select
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import model_unchanged
 from short_drama.agent.gateway.contracts import AgentGatewayError
+from short_drama.agent.task.events import task_event
 from short_drama.agent.task.state import (
     close_unstarted_calls,
     new_attempt_locked,
     read_task,
-    task_event,
 )
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
@@ -32,6 +32,22 @@ from short_drama.utils.snowflake import next_id
 
 
 class TaskMessageOperations(TaskServiceBase):
+    def task_message_receipt(self, identifier, idempotency_key):
+        conversation = self._conversation(identifier)
+        message = self.session.scalar(
+            select(AgentMessage).where(
+                AgentMessage.conversation_id == conversation.id,
+                AgentMessage.idempotency_key == attachment_key(idempotency_key),
+                AgentMessage.role == "user",
+                AgentMessage.task_id.is_not(None),
+            )
+        )
+        if message is None:
+            return None
+        return self._message_read(
+            message, self._message_event_metadata([message]).get(str(message.id))
+        )
+
     def send_task_message(self, identifier, payload, idempotency_key):
         inputs = AssistantTaskMessage.model_validate(self._payload(AssistantTaskMessage, payload))
         key, request_hash = attachment_key(idempotency_key), digest(inputs.model_dump(mode="json"))
@@ -91,17 +107,27 @@ class TaskMessageOperations(TaskServiceBase):
                     phase="at_boundary",
                     row_version=1,
                     plan_revision=1,
+                    plan={"steps": []},
                     input_revision=0,
                     applied_input_revision=0,
                     control_seq=0,
                     applied_control_seq=0,
                     control_state="none",
-                    execution_target=None,
+                    execution_target=inputs.execution_target.model_dump(
+                        mode="json", exclude_none=True
+                    )
+                    if inputs.execution_target
+                    else None,
                     context_snapshot=None,
                     selected_skills=[],
                     effective_state={
                         "engine": ENGINE_VERSION,
                         "agent_policy": {"stop": "boundary.v1"},
+                        "standard_workspace_scope": bool(
+                            inputs.execution_target
+                            and inputs.execution_target.mode == "standard"
+                            and not (inputs.subject_selection and inputs.subject_selection.subjects)
+                        ),
                     },
                     media_usage={},
                     created_at=now,

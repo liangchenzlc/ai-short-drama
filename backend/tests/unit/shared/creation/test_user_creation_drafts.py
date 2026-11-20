@@ -1,845 +1,704 @@
-from types import SimpleNamespace
+from copy import deepcopy
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
-from short_drama.core.identity import SessionActorContext
-from short_drama.domain import AIModelConfig, MediaFile, UserCreationDraft
-from short_drama.domain.identity.accounts.user import User
-from short_drama.schemas.creation.drafts.drafts import UserCreationDraftCreate
-from short_drama.schemas.generations.admission.generation import ImageGenerationCreate
+from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.domain import (
+    AIGenerationRecord,
+    Asset,
+    AssetVersion,
+    AsyncTask,
+    MediaFile,
+    Project,
+    ProjectWorkspace,
+    ShotImage,
+    UserCreationDraft,
+)
+from short_drama.schemas.creation.assets.management.assets import AssetCreate, AssetPatch
+from short_drama.schemas.creation.storyboard.management.storyboard import (
+    StoryboardCreate,
+    StoryboardUpdate,
+)
 from short_drama.service.base import utcnow
-from short_drama.service.creation.assets.management.library import AssetLibraryService
+from short_drama.service.creation.assets.management.version import AssetVersionService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
+from short_drama.service.creation.storyboard.videos.video_context import video_source_changed
+from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.admission.generation import AIGenerationService
+from short_drama.utils.snowflake import next_id
 from tests.support.generation_fixtures import config, generation_session, settings
-from tests.unit.standard.shot_video.test_shot_video_generation import current, request, setup_video
-from tests.unit.standard.storyboard.test_project_storyboard import setup_storyboard
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_workbench,
+    saved_image_request,
+)
 
 
-def actor(session, project, user_id=1):
-    session.info["actor"] = SessionActorContext(
-        user_id=user_id,
-        username="tester",
-        email="test@example.test",
-        verified=True,
-        session_id=1,
-        csrf_hash="",
-        request_id="draft",
-    )
-    session.info["resource_scope"] = (None, project)
-    session.info["request_project"] = project
+def next_workspace(session, project, *, discard=False):
+    # Lifecycle switching is Task12; this fixture only establishes stored lifecycle facts.
+    with session.begin():
+        original = session.get(ProjectWorkspace, project.active_workspace_id)
+        setattr(original, "deleted_at" if discard else "archived_at", utcnow())
+        workspace = ProjectWorkspace(
+            id=next_id(),
+            project_id=project.id,
+            sequence=original.sequence + 1,
+            created_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        session.add(workspace)
+        session.flush()
+        session.get(Project, project.id).active_workspace_id = workspace.id
+    return project.model_copy(update={"active_workspace_id": workspace.id})
 
 
-def setup_draft(session, kind="image"):
-    model = config(session, kind)
-    project, episode = setup_storyboard(session)
-    storyboard = ProjectStoryboardService(session)
-    shot = storyboard.create(
-        episode,
-        {
-            "storyboard_version": "1",
-            "title": "夜雨",
-            "script": "林晚走进雨夜街口。",
-            "image_settings": {"resolution": "2K", "aspect": None, "layout": "four"},
-        },
-        "draft-shot",
-    )["shot"]
-    actor(session, project)
-    return SimpleNamespace(
-        project=project,
-        episode=episode,
-        model=model.id,
-        shot=shot,
-        storyboard=storyboard,
-        drafts=UserCreationDraftService(session),
-        generations=AIGenerationService(session, settings),
+def save(session, project, purpose, obj, **values):
+    return UserCreationDraftService(session).save_for_scope(
+        project.id, project.active_workspace_id, purpose, obj.id, values
     )
 
 
-def image_request(flow, draft):
-    return {
-        "source": {
-            "scene": "shot_image",
-            "shot_id": flow.shot["id"],
-            "layout": "four",
-            "context_mode": "saved",
-            "row_version": flow.shot["row_version"],
-            "context_hash": flow.shot["context_hash"],
-            "draft_id": draft["id"],
-            "draft_version": draft["draft_version"],
-        },
-        "input": {"prompt": ""},
-        "parameters": {"aspect": "16:9", "resolution": "2K", "count": 1},
-    }
+def get(session, project, purpose, obj):
+    return UserCreationDraftService(session).get_for_scope(
+        project.id, project.active_workspace_id, purpose, obj.id
+    )
 
 
-def test_unchanged_draft_save_fences_delayed_input_without_changing_generation_version():
+def test_video_draft_rejects_reference_asset_from_another_workspace():
     with generation_session() as session:
-        flow = setup_draft(session)
-        original = flow.drafts.create_for_scope(
-            flow.project,
-            {"object_id": flow.shot["id"], "purpose": "storyboard_image", "input_text": "base"},
-        )
-        saved = flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_image",
-            {"row_version": "1", "input_text": "base"},
-        )
-        assert saved["row_version"] == "2"
-        assert saved["draft_version"] == original["draft_version"]
-        with pytest.raises(WorkflowError) as conflict:
-            flow.drafts.update_for_scope(
-                flow.project,
-                flow.shot["id"],
-                "storyboard_image",
-                {"row_version": "1", "input_text": "delayed obsolete edit"},
+        first = new_workbench(session)
+        asset = new_asset(session, first, kind="prop", name="umbrella")
+        second = next_workspace(session, first)
+        episode = new_episode(session, second)
+        shot = new_shot(session, second, episode)
+        with pytest.raises(NotFound):
+            save(
+                session,
+                second,
+                "storyboard_video",
+                shot,
+                video_references=[{"type": "asset", "asset_id": asset.id}],
             )
-        assert conflict.value.code == "draft_version_conflict"
-        assert (
-            flow.drafts.get_for_scope(flow.project, flow.shot["id"], "storyboard_image")[
-                "input_text"
-            ]
-            == "base"
-        )
 
 
-def test_shot_image_freezes_and_uses_saved_title_size_and_script():
+def test_model_free_save_survives_service_restart_without_work_or_generation_writes():
     with generation_session() as session:
-        flow = setup_draft(session)
-        flow.shot = flow.storyboard.update(
-            flow.project,
-            flow.shot["id"],
-            {"row_version": flow.shot["row_version"], "shot_size": "close_up"},
-        )["shot"]
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": "1",
-                "input_text": "胶片色彩",
-            },
-        )
-        result, _ = flow.generations.create("image", image_request(flow, draft), "shot-core-fields")
-        detail = flow.generations.detail(result["generation_id"])
-        assert detail["source_snapshot"]["shot"]["title"] == "夜雨"
-        assert detail["source_snapshot"]["shot"]["shot_size"] == "close_up"
-        assert "夜雨" in detail["input"]["prompt"]
-        assert "close_up" in detail["input"]["prompt"]
-        assert "林晚走进雨夜街口" in detail["input"]["prompt"]
-        assert "胶片色彩" in detail["input"]["prompt"]
-
-
-def test_video_draft_defaults_linked_assets_but_preserves_an_explicit_empty_selection():
-    from short_drama.service.creation.assets.management.assets import AssetService
-
-    with generation_session() as session:
-        flow = setup_draft(session, "video")
-        session.add(
-            MediaFile(
-                id=501,
-                project_id=flow.project,
-                format_code="image/png",
-                storage_locator="minio://images/character.png",
-                original_name="",
-            )
-        )
-        session.commit()
-        asset = AssetService(session).create(
-            {"kind": "character", "name": "Lin", "media_id": "501"},
-            project_id=flow.project,
-        )
-        flow.storyboard.update(
-            flow.project,
-            flow.shot["id"],
-            {"row_version": flow.shot["row_version"], "asset_ids": [str(asset.id)]},
-        )
-        draft = flow.drafts.create_for_scope(
-            flow.project, {"object_id": flow.shot["id"], "purpose": "storyboard_video"}
-        )
-        assert draft["video_references"] == [{"type": "asset", "asset_id": str(asset.id)}]
-        saved = flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_video",
-            {"row_version": draft["row_version"], "video_references": []},
-        )
-        assert saved["video_references"] == []
-        assert (
-            flow.drafts.get_for_scope(flow.project, flow.shot["id"], "storyboard_video")[
-                "video_references"
-            ]
-            == []
-        )
-        flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_video",
-            {
-                "row_version": saved["row_version"],
-                "video_references": [{"type": "asset", "asset_id": str(asset.id)}],
-            },
-        )
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="character", name="raincoat")
+        before = asset.model_dump(exclude={"position", "generation_settings"})
         with session.begin():
-            stored = session.scalar(
-                select(UserCreationDraft).where(UserCreationDraft.id == int(draft["id"]))
-            )
-            assert stored.video_references == [{"type": "asset", "asset_id": str(asset.id)}]
-        flow.drafts.delete_for_scope(flow.project, flow.shot["id"], "storyboard_video")
-        cleared = flow.drafts.create_for_scope(
-            flow.project,
-            {"object_id": flow.shot["id"], "purpose": "storyboard_video", "video_references": []},
+            version = session.get(AssetVersion, asset.current_version_id)
+            snapshot = deepcopy(version.snapshot_json)
+        draft = save(
+            session,
+            project,
+            "asset_image",
+            asset,
+            model_config_id=None,
+            input_text="rain on the umbrella",
         )
-        assert cleared["video_references"] == []
+        session.expire_all()
+        loaded = get(session, project, "asset_image", asset)
+        assert loaded.input_text == draft.input_text and loaded.model_config_id is None
+        assert loaded.workspace_id == project.active_workspace_id
+        from short_drama.service.creation.assets.management.library import AssetLibraryService
 
-
-def test_video_generation_freezes_only_the_selected_private_references():
-    from short_drama.service.creation.assets.management.assets import AssetService
-
-    with generation_session() as session:
-        flow = setup_video(session)
-        actor(session, flow.project)
-        session.add(
-            MediaFile(
-                id=501,
-                project_id=flow.project,
-                format_code="image/png",
-                storage_locator="minio://images/character.png",
-                original_name="",
-            )
+        artwork = AssetLibraryService(session).get(
+            project.id, project.active_workspace_id, asset.id
         )
-        session.commit()
-        asset = AssetService(session).create(
-            {"kind": "character", "name": "Lin", "media_id": "501"},
-            project_id=flow.project,
-        )
-        shot = current(flow)
-        flow.storyboard.update(
-            flow.project,
-            flow.shot_id,
-            {"row_version": shot["row_version"], "asset_ids": [str(asset.id)]},
-        )
-        shot = current(flow)
-        drafts = UserCreationDraftService(session)
-        draft = drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
-                "model_config_id": "1",
-                "video_references": [{"type": "asset", "asset_id": str(asset.id)}],
-            },
-        )
-        body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
-        task, _ = flow.generations.create("video", body, "selected-video-asset")
-        first_task_id = task["generation_id"]
-        frozen = flow.generations.detail(first_task_id)
-        assert frozen["input"]["reference_media_ids"] == ["501"]
-        draft = drafts.update_for_scope(
-            flow.project,
-            flow.shot_id,
-            "storyboard_video",
-            {"row_version": draft["row_version"], "video_references": []},
-        )
-        body["source"].update(draft_version=draft["draft_version"])
-        task, _ = flow.generations.create("video", body, "cleared-video-references")
-        assert flow.generations.detail(task["generation_id"])["input"]["reference_media_ids"] == []
-        assert flow.generations.detail(first_task_id)["input"]["reference_media_ids"] == ["501"]
-
-
-def test_video_draft_accepts_a_selected_shot_image_as_an_independent_reference():
-    with generation_session() as session:
-        flow = setup_video(session)
-        actor(session, flow.project)
-        shot = current(flow)
-        draft = UserCreationDraftService(session).create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
-                "model_config_id": "1",
-                "video_references": [{"type": "shot_image", "media_id": "101"}],
-            },
-        )
-        body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
-        task, _ = flow.generations.create("video", body, "selected-shot-image")
-        detail = flow.generations.detail(task["generation_id"])
-        assert detail["input"]["reference_media_ids"] == ["101"]
-        assert detail["source_snapshot"]["reference_media_id"] == "101"
-        assert "分镜图" in detail["effective_prompt"]
-
-
-def test_private_shot_image_reference_can_be_frozen_for_video():
-    with generation_session() as session:
-        flow = setup_video(session)
-        session.info.pop("actor")
-        image = session.get(MediaFile, 101)
-        image.project_id, image.scope_user_id = None, 1
-        session.commit()
-        actor(session, flow.project)
-        shot = current(flow)
-        draft = UserCreationDraftService(session).create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
-                "model_config_id": "1",
-                "video_references": [{"type": "shot_image", "media_id": "101"}],
-            },
-        )
-        body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
-        task, _ = flow.generations.create("video", body, "private-video-image")
-        assert flow.generations.detail(task["generation_id"])["input"]["reference_media_ids"] == [
-            "101"
-        ]
-
-
-def test_drafts_are_per_object_purpose_owner_and_versioned():
-    with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "冷光",
-            },
-        )
-        assert draft["row_version"] == draft["draft_version"] == "1"
-        assert draft["source_version"] == flow.shot["row_version"]
-        assert flow.drafts.get_for_scope(flow.project, flow.shot["id"], "storyboard_video") is None
-        with pytest.raises(WorkflowError, match="草稿已存在"):
-            flow.drafts.create_for_scope(
-                flow.project, {"object_id": flow.shot["id"], "purpose": "storyboard_image"}
-            )
-        saved = flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_image",
-            {"row_version": "1", "input_text": "暖光", "image_settings": {"count": 2}},
-        )
-        assert saved["row_version"] == saved["draft_version"] == "2"
-        with pytest.raises(WorkflowError) as conflict:
-            flow.drafts.update_for_scope(
-                flow.project,
-                flow.shot["id"],
-                "storyboard_image",
-                {"row_version": "1", "input_text": "旧"},
-            )
-        assert conflict.value.code == "draft_version_conflict"
-        assert (
-            flow.drafts.get_for_scope(flow.project, flow.shot["id"], "storyboard_image")[
-                "input_text"
-            ]
-            == "暖光"
-        )
-        owned, _ = flow.generations.create("image", image_request(flow, saved), "owner-only")
+        assert artwork.model_dump(exclude={"generation_settings"}) == before
+        assert artwork.generation_settings.prompt_summary == loaded.input_text
+        assert artwork.generation_settings.settings_version == loaded.draft_version
         with session.begin():
-            session.add(
-                User(
-                    id=2,
-                    username="other",
-                    display_name="Other",
-                    email="o@example.test",
-                    password_hash="test",
-                    status="active",
-                    created_at=utcnow(),
-                )
+            assert session.get(AssetVersion, asset.current_version_id).snapshot_json == snapshot
+            assert (
+                AssetVersionService(session).current_snapshot_locked(session.get(Asset, asset.id))
+                == snapshot
             )
-        actor(session, flow.project, 2)
+            for model in (AsyncTask, AIGenerationRecord):
+                assert session.scalar(select(func.count()).select_from(model)) == 0
+            assert session.scalar(select(func.count()).select_from(AssetVersion)) == 1
+
+
+def test_put_requires_current_row_version_and_advances_draft_version_only_for_content_or_source():
+    with generation_session() as session:
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        assert get(session, project, "asset_image", asset) is None
+        with pytest.raises(WorkflowError) as missing:
+            save(session, project, "asset_image", asset, row_version=1)
+        assert missing.value.code == "draft_version_conflict"
+        first = save(session, project, "asset_image", asset, input_text="base")
+        for values in ({}, {"row_version": first.row_version + 1}):
+            with pytest.raises(WorkflowError) as conflict:
+                save(session, project, "asset_image", asset, **values)
+            assert conflict.value.code == "draft_version_conflict"
+        same = save(
+            session, project, "asset_image", asset, row_version=first.row_version, input_text="base"
+        )
+        assert same.row_version == 2 and same.draft_version == 1
+        changed = save(session, project, "asset_image", asset, row_version=2, input_text="new")
+        assert changed.row_version == changed.draft_version + 1 == 3
+        from short_drama.service.creation.assets.management.library import AssetLibraryService
+
+        AssetLibraryService(session).patch(
+            project.id,
+            project.active_workspace_id,
+            asset.id,
+            {"row_version": asset.row_version, "name": "red umbrella"},
+        )
+        refreshed = save(session, project, "asset_image", asset, row_version=3)
+        assert (
+            refreshed.row_version == 4
+            and refreshed.draft_version == 3
+            and refreshed.source_version == 2
+        )
+        with pytest.raises(WorkflowError):
+            save(session, project, "asset_image", asset, row_version=3, input_text="delayed")
+        assert get(session, project, "asset_image", asset).input_text == "new"
+
+
+@pytest.mark.parametrize("purpose", ["asset_image", "storyboard_image"])
+@pytest.mark.parametrize("existing", [False, True], ids=["create", "update"])
+def test_image_draft_save_rejects_overlong_input_without_persisting_changes(purpose, existing):
+    with generation_session() as session:
+        project = new_workbench(session)
+        obj = (
+            new_asset(session, project, kind="prop", name="umbrella")
+            if purpose == "asset_image"
+            else new_shot(session, project, new_episode(session, project))
+        )
+        before = save(session, project, purpose, obj, input_text="original") if existing else None
+        versions = {"row_version": before.row_version} if before else {}
+        for length in (4001, 16000):
+            with pytest.raises(WorkflowError) as rejected:
+                save(session, project, purpose, obj, input_text="x" * length, **versions)
+            assert rejected.value.status_code == 422
+            assert rejected.value.code == "invalid_creation_draft"
+            loaded = get(session, project, purpose, obj)
+            if before:
+                assert loaded.model_dump() == before.model_dump()
+            else:
+                assert loaded is None
+                with session.begin():
+                    assert session.scalar(select(func.count()).select_from(UserCreationDraft)) == 0
+        saved = save(session, project, purpose, obj, input_text="x" * 4000, **versions)
+        assert saved.input_text == "x" * 4000
+        assert (saved.row_version, saved.draft_version) == ((2, 2) if existing else (1, 1))
+
+
+def test_purpose_workspace_and_object_membership_are_independent():
+    with generation_session() as session:
+        first = new_workbench(session)
+        episode = new_episode(session, first)
+        shot = new_shot(session, first, episode)
+        image = save(session, first, "storyboard_image", shot, input_text="image")
+        video = save(session, first, "storyboard_video", shot, input_text="video")
+        assert image.id != video.id
+        second = next_workspace(session, first)
+        for method, args in (
+            ("get_for_scope", (first.id, second.active_workspace_id, "storyboard_image", shot.id)),
+            (
+                "save_for_scope",
+                (first.id, second.active_workspace_id, "storyboard_image", shot.id, {}),
+            ),
+            ("get_for_scope", (first.id, first.active_workspace_id, "asset_image", shot.id)),
+        ):
+            with pytest.raises(NotFound):
+                getattr(UserCreationDraftService(session), method)(*args)
+        assert get(session, first, "storyboard_image", shot).input_text == "image"
+        with pytest.raises(WorkflowError) as archived:
+            save(session, first, "storyboard_image", shot, row_version=image.row_version)
+        assert archived.value.code == "workspace_archived"
+        next_workspace(session, second, discard=True)
         with pytest.raises(NotFound):
-            flow.generations.lookup_by_key("image", "owner-only")
-        with pytest.raises(NotFound):
-            flow.generations.detail(owned["generation_id"])
-        with pytest.raises(NotFound):
-            flow.drafts.list_for_project(flow.project)
-        with pytest.raises(NotFound):
-            flow.drafts.get_for_scope(flow.project, flow.shot["id"], "storyboard_image")
+            UserCreationDraftService(session).get_for_scope(
+                first.id, second.active_workspace_id, "storyboard_image", shot.id
+            )
+
+
+def test_discarded_workspace_hides_its_private_draft():
+    with generation_session() as session:
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        draft = save(session, project, "asset_image", asset)
+        next_workspace(session, project, discard=True)
+        for method, args in (
+            ("get_for_scope", (project.id, project.active_workspace_id, "asset_image", asset.id)),
+            (
+                "save_for_scope",
+                (
+                    project.id,
+                    project.active_workspace_id,
+                    "asset_image",
+                    asset.id,
+                    {"row_version": draft.row_version},
+                ),
+            ),
+        ):
+            with pytest.raises(NotFound):
+                getattr(UserCreationDraftService(session), method)(*args)
         with session.begin():
             assert (
-                session.scalar(
-                    select(UserCreationDraft).where(UserCreationDraft.id == int(draft["id"]))
-                )
+                session.scalar(select(UserCreationDraft).where(UserCreationDraft.id == draft.id))
                 is None
             )
-        with pytest.raises(NotFound):
-            flow.generations.create("image", image_request(flow, saved), "foreign-draft")
 
 
-def test_saved_private_image_values_enter_frozen_request_without_mutating_work():
+def test_personal_reference_media_remains_allowed_and_urls_are_not_persisted():
     with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "只使用侧光",
-                "image_settings": {"aspect": "9:16", "resolution": "4K", "count": 2},
-            },
-        )
-        body = image_request(flow, draft)
-        result, created = flow.generations.create("image", body, "private-image")
-        assert created
-        detail = flow.generations.detail(result["generation_id"])
-        assert detail["parameters"] == {"aspect": "9:16", "resolution": "4K", "count": 2}
-        assert "只使用侧光" in detail["input"]["prompt"]
-        assert "林晚走进雨夜街口" in detail["input"]["prompt"]
-        assert detail["source"]["layout"] == "four"
-        assert detail["source_snapshot"]["creation_draft"]["draft_version"] == "1"
-        assert flow.storyboard.get(flow.project, flow.shot["id"])["shot"] == flow.shot
-        assert flow.generations.lookup_by_key("image", "unknown") is None
-        assert flow.generations.lookup_by_key("video", "private-image") is None
-        assert (
-            flow.generations.lookup_by_key("image", "private-image")["generation_id"]
-            == result["generation_id"]
-        )
-        flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_image",
-            {"row_version": "1", "input_text": "新输入"},
-        )
-        assert (
-            flow.generations.detail(result["generation_id"])["source_snapshot"]
-            == detail["source_snapshot"]
-        )
-        replay, created = flow.generations.create("image", body, "private-image")
-        assert not created and replay["generation_id"] == result["generation_id"]
-        with pytest.raises(WorkflowError) as changed:
-            flow.generations.create("image", body, "new-with-old-draft")
-        assert changed.value.code == "draft_version_conflict"
-
-
-def test_shot_image_prompt_uses_saved_camera_and_asset_profile():
-    from short_drama.service.creation.assets.management.assets import AssetService
-
-    with generation_session() as session:
-        flow = setup_draft(session)
-        asset = AssetService(session).create(
-            {"kind": "character", "name": "Lin", "profile": {"appearance": "short black hair"}},
-            project_id=flow.project,
-        )
-        flow.shot = flow.storyboard.update(
-            flow.project,
-            flow.shot["id"],
-            {
-                "row_version": flow.shot["row_version"],
-                "details": {"camera_angle": "平视"},
-                "asset_ids": [str(asset.id)],
-            },
-        )["shot"]
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "侧光",
-            },
-        )
-        result, _ = flow.generations.create(
-            "image", image_request(flow, draft), "shot-visual-details"
-        )
-        detail = flow.generations.detail(result["generation_id"])
-        assert "平视" in detail["input"]["prompt"]
-        assert "short black hair" in detail["input"]["prompt"]
-        assert "侧光" in detail["input"]["prompt"]
-
-
-@pytest.mark.parametrize("prompt_length", [6, 16000])
-def test_private_video_keeps_current_adopted_image_script_and_source_checks(prompt_length):
-    with generation_session() as session:
-        flow = setup_video(session)
-        actor(session, flow.project)
-        shot = current(flow)
-        drafts = UserCreationDraftService(session)
-        prompt = "缓慢推近人物" + "x" * (prompt_length - 6)
-        draft = drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot_id,
-                "purpose": "storyboard_video",
-                "model_config_id": "1",
-                "input_text": prompt,
-                "video_settings": {"duration_ms": 7000, "resolution": "480p"},
-                "video_references": [{"type": "shot_image", "media_id": "101"}],
-            },
-        )
-        body = request(shot)
-        body["source"].update(draft_id=draft["id"], draft_version=draft["draft_version"])
-        result, _ = flow.generations.create("video", body, "private-video")
-        detail = flow.generations.detail(result["generation_id"])
-        assert detail["parameters"]["duration_ms"] == 7000
-        assert detail["parameters"]["resolution"] == "480p"
-        assert detail["input"]["reference_media_ids"] == ["101"]
-        assert prompt in detail["input"]["prompt"]
-        assert "林晚先抬眼" in detail["input"]["prompt"]
-        assert current(flow)["duration_ms"] == 5000
-        assert current(flow)["video_prompt"] == shot["video_prompt"]
-        assert current(flow)["video_settings"] == shot["video_settings"]
-        body["source"]["reference_media_id"] = "102"
-        with pytest.raises(WorkflowError) as conflict:
-            flow.generations.create("video", body, "changed-image")
-        assert conflict.value.code == "shot_version_conflict"
-
-
-def test_private_references_are_persistent_deduplicated_and_limited_with_shared():
-    with generation_session() as session:
-        flow = setup_draft(session)
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
         with session.begin():
-            session.add_all(
-                [
-                    MediaFile(
-                        id=100 + i,
-                        format_code="image/png",
-                        storage_locator=f"minio://images/{i}.png",
-                        original_name="private",
-                        scope_user_id=1 if i else None,
-                        project_id=None if i else flow.project,
-                        published_at=None if i else utcnow(),
-                    )
-                    for i in range(17)
-                ]
+            session.add(
+                MediaFile(
+                    id=501,
+                    scope_user_id=1,
+                    project_id=None,
+                    format_code="image/png",
+                    storage_locator="minio://private/ref.png",
+                    original_name="",
+                )
             )
-        asset, _ = AssetLibraryService(session).create(
-            "project",
-            flow.project,
-            flow.project,
-            {"kind": "prop", "name": "伞", "description": "红伞"},
-            "reference-prop",
-        )
-        # 共享来源有一张，私人草稿额外有16张，总计17必须拒绝。
+        draft = save(session, project, "asset_image", asset, reference_media_ids=["501", "501"])
+        assert draft.reference_media_ids == [501]
+        assert draft.reference_images[0].url is None
         with session.begin():
-            from short_drama.domain import Asset
+            stored = session.get(UserCreationDraft, draft.id)
+            assert stored.reference_media_ids == ["501"]
+            assert "url" not in stored.__dict__
 
-            shared = session.get(Asset, asset.id)
-            shared.reference_media_ids = ["100"]
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": str(asset.id),
-                "purpose": "asset_image",
-                "model_config_id": "1",
-                "input_text": "参考红伞的颜色与材质",
-                "reference_media_ids": [str(i) for i in range(101, 117)],
-            },
+
+@pytest.mark.parametrize(
+    "purpose,settings",
+    [
+        ("asset_image", {"video_settings": {"resolution": "720p"}}),
+        ("storyboard_video", {"image_settings": {"count": 1}}),
+    ],
+)
+def test_wrong_purpose_settings_are_rejected(purpose, settings):
+    with generation_session() as session:
+        project = new_workbench(session)
+        asset = (
+            new_asset(session, project, kind="prop", name="umbrella")
+            if purpose == "asset_image"
+            else new_shot(session, project, new_episode(session, project))
         )
-        assert len(draft["reference_images"]) == 16
+        with pytest.raises(WorkflowError) as invalid:
+            save(session, project, purpose, asset, **settings)
+        assert invalid.value.code == "invalid_creation_draft"
+
+
+def test_shared_asset_and_shot_contracts_reject_private_input_fields():
+    for field, value in {"prompt": "private", "model_id": 1, "reference_media_ids": []}.items():
+        with pytest.raises(ValidationError):
+            AssetCreate.model_validate({"kind": "prop", "name": "umbrella", field: value})
+        with pytest.raises(ValidationError):
+            AssetPatch.model_validate({"row_version": 1, field: value})
+    for field, value in {
+        "image_settings": {"resolution": "2K"},
+        "video_prompt": "private",
+        "video_settings": {},
+        "reference_media_ids": [],
+    }.items():
+        with pytest.raises(ValidationError):
+            StoryboardCreate.model_validate({"shots_version": 1, field: value})
+        with pytest.raises(ValidationError):
+            StoryboardUpdate.model_validate({"row_version": 1, field: value})
+
+
+def test_image_freeze_uses_only_saved_private_input_and_keeps_original_snapshot():
+    with generation_session() as session:
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        model = config(session)
+        draft = save(
+            session,
+            project,
+            "asset_image",
+            asset,
+            model_config_id=model.id,
+            input_text="old input",
+            image_settings={"resolution": "4K", "count": 2},
+        )
         body = {
             "source": {
                 "scene": "asset_image",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
                 "asset_id": str(asset.id),
-                "project_id": str(flow.episode),
                 "row_version": str(asset.row_version),
-                "draft_id": draft["id"],
-                "draft_version": draft["draft_version"],
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
             },
-            "input": {"prompt": ""},
+            "parameters": {},
+            "input": {"prompt": "unsaved"},
         }
-        with pytest.raises(WorkflowError) as limit:
-            flow.generations.create("image", body, "17-references")
-        assert limit.value.code == "reference_limit_exceeded"
-        saved = flow.drafts.update_for_scope(
-            flow.project,
-            asset.id,
+        with session.begin():
+            frozen = UserCreationDraftService(session).freeze_for_generation(body)
+            prepared = GenerationContextService(session).prepare_asset_image(frozen)
+        snapshot = deepcopy(prepared)
+        save(
+            session,
+            project,
             "asset_image",
-            {"row_version": "1", "reference_media_ids": [str(i) for i in range(100, 116)]},
+            asset,
+            row_version=draft.row_version,
+            input_text="new input",
         )
-        body["source"]["draft_version"] = saved["draft_version"]
-        result, _ = flow.generations.create("image", body, "16-references")
+        assert prepared == snapshot
         assert (
-            len(flow.generations.detail(result["generation_id"])["input"]["reference_media_ids"])
-            == 16
+            "old input" in prepared["input"]["prompt"]
+            and "unsaved" not in prepared["input"]["prompt"]
+        )
+        assert prepared["parameters"]["resolution"] == "4K"
+        assert prepared["source_snapshot"]["creation_draft"]["workspace_id"] == str(
+            project.active_workspace_id
         )
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"user_id": "2"},
-        {"project_id": "3"},
-        {"input_text": "x" * 4001},
-        {"image_settings": {"layout": "nine"}},
-        {"reference_media_ids": [str(i) for i in range(1, 18)]},
-        {"image_settings": {"count": 3}},
-    ],
-)
-def test_draft_contract_rejects_client_ownership_and_invalid_parameters(extra):
-    with pytest.raises(ValidationError):
-        UserCreationDraftCreate.model_validate(
-            {"object_id": "1", "purpose": "asset_image", **extra}
-        )
-
-
-def test_source_draft_tokens_are_paired_and_require_saved_business_context():
-    for source in [
-        {"scene": "asset_image", "asset_id": "1", "row_version": "1", "draft_id": "2"},
-        {
-            "scene": "shot_image",
-            "shot_id": "1",
-            "layout": "single",
-            "draft_id": "2",
-            "draft_version": "1",
-        },
-    ]:
-        with pytest.raises(ValidationError):
-            ImageGenerationCreate.model_validate({"source": source, "input": {"prompt": "x"}})
-
-
-def test_shared_source_changes_require_current_tokens_without_rebasing_private_content():
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+def test_null_saved_image_settings_do_not_retain_inline_parameters(kind):
     with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
+        model = config(session)
+        model.provider, model.model_key = "ark", "doubao-seedream-4-5"
+        session.commit()
+        project = new_workbench(session)
+        target = (
+            new_asset(session, project, kind="prop", name="umbrella")
+            if kind == "asset"
+            else new_shot(session, project, new_episode(session, project), script="umbrella")
+        )
+        draft = save(
+            session,
+            project,
+            "asset_image" if kind == "asset" else "storyboard_image",
+            target,
+            model_config_id=model.id,
+            input_text="rain on the umbrella",
+            image_settings=None,
+        )
+        source = {
+            "scene": f"{kind}_image",
+            "project_id": project.id,
+            "workspace_id": target.workspace_id,
+            f"{kind}_id": target.id,
+            "row_version": target.row_version,
+            "draft_id": draft.id,
+            "draft_version": draft.draft_version,
+        }
+        if kind == "shot":
+            with session.begin():
+                context_hash = GenerationContextService(session).locked_shot_context(target.id)[4]
+            source.update(
+                episode_id=target.episode_id,
+                context_mode="saved",
+                context_hash=context_hash,
+                layout="single",
+            )
+        receipt, created = AIGenerationService(session, settings).create(
+            "image",
             {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "保留侧光",
+                "input": {"prompt": "unsaved"},
+                "parameters": {"count": 2, "aspect": "16:9", "resolution": "2K"},
+                "source": source,
             },
+            f"null-settings-{kind}",
         )
-        old_request = image_request(flow, draft)
-        flow.shot = flow.storyboard.update(
-            flow.project,
-            flow.shot["id"],
-            {"row_version": "1", "script": "人物离开街口。"},
-        )["shot"]
-        with pytest.raises(WorkflowError) as stale:
-            flow.generations.create("image", old_request, "stale-shared")
-        assert stale.value.code == "shot_version_conflict"
-        result, _ = flow.generations.create("image", image_request(flow, draft), "latest-shared")
-        snapshot = flow.generations.detail(result["generation_id"])["source_snapshot"]
-        assert snapshot["creation_draft"]["source_version"] == "1"
-        assert snapshot["creation_draft"]["current_source_version"] == "2"
-        assert "人物离开" in snapshot["shot"]["script"]
-        assert snapshot["creation_draft"]["input_text"] == "保留侧光"
+        assert created and receipt["status"] == "queued"
+        with session.begin():
+            request = session.scalar(select(AIGenerationRecord)).request_data
+            assert request["parameters"] == {"count": 1, "aspect": None, "resolution": None}
+            assert request["source_snapshot"]["creation_draft"]["image_settings"] is None
+            assert "unsaved" not in request["input"]["prompt"]
 
 
-@pytest.mark.parametrize("wrong_scope", ["object", "purpose"])
-def test_generation_cannot_use_another_object_or_purpose_draft(wrong_scope):
+def test_video_freeze_uses_private_inputs_without_draft_changes_staling_adopted_source():
     with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_video" if wrong_scope == "purpose" else "storyboard_image",
+        project = new_workbench(session)
+        shot = new_shot(session, project, new_episode(session, project), script="a person walks")
+        model = config(session, "video")
+        draft = save(
+            session,
+            project,
+            "storyboard_video",
+            shot,
+            model_config_id=model.id,
+            input_text="slow camera",
+            video_settings={"resolution": "1080p"},
+            video_references=[],
+        )
+        body = {
+            "source": {
+                "scene": "shot_video",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
+                "episode_id": str(shot.episode_id),
+                "shot_id": str(shot.id),
+                "row_version": str(shot.row_version),
+                "context_hash": shot.video_context_hash,
+                "reference_media_id": None,
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
             },
-        )
-        body = image_request(flow, draft)
-        if wrong_scope == "object":
-            second = flow.storyboard.create(
-                flow.project,
-                {"storyboard_version": "2", "title": "另一镜", "script": "场景切换。"},
-                "another-shot",
-            )["shot"]
-            body["source"]["shot_id"] = second["id"]
-        with pytest.raises(WorkflowError) as scope:
-            flow.generations.create("image", body, f"wrong-{wrong_scope}")
-        assert scope.value.code == "creation_draft_scope_mismatch"
-
-
-def test_unfinished_draft_can_be_saved_but_generation_requires_available_model():
-    with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {"object_id": flow.shot["id"], "purpose": "storyboard_image", "input_text": "侧光"},
-        )
-        with pytest.raises(WorkflowError) as missing:
-            flow.generations.create("image", image_request(flow, draft), "no-model")
-        assert missing.value.code == "creation_draft_model_required"
-        draft = flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            "storyboard_image",
-            {"row_version": "1", "model_config_id": str(flow.model)},
+            "parameters": {},
+        }
+        with session.begin():
+            frozen = UserCreationDraftService(session).freeze_for_generation(body)
+            prepared = GenerationContextService(session).prepare_shot_video(frozen)
+            _, obj, _, _, shot_hash = GenerationContextService(session).locked_shot_context(shot.id)
+            assert not video_source_changed(
+                session, prepared["source_snapshot"], shot_hash, obj, None, project.id
+            )
+        save(
+            session,
+            project,
+            "storyboard_video",
+            shot,
+            row_version=draft.row_version,
+            input_text="new private prompt",
+            video_settings={"resolution": "480p"},
         )
         with session.begin():
-            model = session.get(AIModelConfig, flow.model)
-            model.enabled, model.is_default = 0, 0
-        with pytest.raises(BusinessError, match="Selected model is unavailable"):
-            flow.generations.create("image", image_request(flow, draft), "disabled-model")
+            _, obj, _, _, shot_hash = GenerationContextService(session).locked_shot_context(shot.id)
+            assert not video_source_changed(
+                session, prepared["source_snapshot"], shot_hash, obj, None, project.id
+            )
+        assert "slow camera" in prepared["input"]["prompt"]
+        assert prepared["parameters"]["resolution"] == "1080p"
+        assert (
+            ProjectStoryboardService(session)
+            .get(project.id, project.active_workspace_id, shot.episode_id, shot.id)
+            .row_version
+            == shot.row_version
+        )
 
 
-@pytest.mark.parametrize("foreign_reference", ["model", "media"])
-def test_draft_cannot_store_another_users_model_or_private_media(foreign_reference):
+def test_video_selected_references_are_frozen_but_actual_asset_media_changes_are_detected():
+    from short_drama.service.creation.assets.management.assets import AssetService
+
     with generation_session() as session:
-        flow = setup_draft(session)
-        session.info.pop("actor")
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        shot = new_shot(session, project, new_episode(session, project))
+        model = config(session, "video")
+        with session.begin():
+            for identifier in (501, 502):
+                session.add(
+                    MediaFile(
+                        id=identifier,
+                        project_id=project.id,
+                        format_code="image/png",
+                        storage_locator=f"minio://images/{identifier}.png",
+                        original_name="",
+                    )
+                )
+        AssetService(session).update(asset.id, {"row_version": 1, "media_id": 501})
+        draft = save(
+            session,
+            project,
+            "storyboard_video",
+            shot,
+            model_config_id=model.id,
+            video_references=[{"type": "asset", "asset_id": asset.id}],
+        )
+        body = {
+            "source": {
+                "scene": "shot_video",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
+                "episode_id": str(shot.episode_id),
+                "shot_id": str(shot.id),
+                "row_version": str(shot.row_version),
+                "context_hash": shot.video_context_hash,
+                "reference_media_id": None,
+                "draft_id": str(draft.id),
+                "draft_version": str(draft.draft_version),
+            },
+            "parameters": {},
+        }
+        with session.begin():
+            prepared = GenerationContextService(session).prepare_shot_video(
+                UserCreationDraftService(session).freeze_for_generation(body)
+            )
+        frozen = deepcopy(prepared)
+        save(
+            session,
+            project,
+            "storyboard_video",
+            shot,
+            row_version=draft.row_version,
+            video_references=[],
+        )
+        with session.begin():
+            _, obj, _, _, shot_hash = GenerationContextService(session).locked_shot_context(shot.id)
+            assert not video_source_changed(
+                session, prepared["source_snapshot"], shot_hash, obj, None, project.id
+            )
+        AssetService(session).update(asset.id, {"row_version": 2, "media_id": 502})
+        with session.begin():
+            _, obj, _, _, shot_hash = GenerationContextService(session).locked_shot_context(shot.id)
+            assert video_source_changed(
+                session, prepared["source_snapshot"], shot_hash, obj, None, project.id
+            )
+        assert prepared == frozen
+        assert prepared["input"]["reference_media_ids"] == ["501"]
+
+
+def test_video_draft_accepts_own_shot_image_and_rejects_foreign_shot_image():
+    with generation_session() as session:
+        project = new_workbench(session)
+        episode = new_episode(session, project)
+        own, other = new_shot(session, project, episode), new_shot(session, project, episode)
+        with session.begin():
+            for identifier, target in ((501, own), (502, other)):
+                session.add(
+                    MediaFile(
+                        id=identifier,
+                        scope_user_id=None,
+                        project_id=project.id,
+                        format_code="image/png",
+                        storage_locator=f"minio://images/{identifier}.png",
+                        original_name="",
+                    )
+                )
+                session.flush()
+                session.add(
+                    ShotImage(
+                        id=next_id(),
+                        project_id=project.id,
+                        shot_id=target.id,
+                        media_id=identifier,
+                        prompt="old frozen prompt",
+                        layout="single",
+                        resolution="2K",
+                    )
+                )
+        saved = save(
+            session,
+            project,
+            "storyboard_video",
+            own,
+            video_references=[{"type": "shot_image", "media_id": 501}],
+        )
+        assert saved.video_references[0].media_id == 501
+        with pytest.raises(NotFound):
+            save(
+                session,
+                project,
+                "storyboard_video",
+                own,
+                row_version=saved.row_version,
+                video_references=[{"type": "shot_image", "media_id": 502}],
+            )
+
+
+def test_draft_save_preserves_historical_prompt_and_reference_json_in_current_artwork():
+    from short_drama.service.creation.assets.management.version import canonical_current
+
+    with generation_session() as session:
+        project = new_workbench(session)
+        item = new_asset(session, project, kind="character", name="raincoat")
         with session.begin():
             session.add(
-                User(
-                    id=2,
-                    username="foreign",
-                    display_name="Foreign",
-                    email="foreign@example.test",
-                    password_hash="test-only",
-                    status="active",
-                    created_at=utcnow(),
+                MediaFile(
+                    id=501,
+                    project_id=project.id,
+                    format_code="image/png",
+                    storage_locator="minio://image/historical.png",
+                    original_name="",
                 )
             )
             session.flush()
-            if foreign_reference == "model":
-                session.add(
-                    AIModelConfig(
-                        id=2,
-                        service_type="image",
-                        name="Foreign",
-                        model_key="model",
-                        provider="test",
-                        base_url="https://invalid.test",
-                        apikey="test-only",
-                        owner_user_id=2,
-                        enabled=1,
-                        is_default=0,
-                        is_deleted=0,
-                        row_version=1,
-                    )
-                )
-            else:
-                session.add(
-                    MediaFile(
-                        id=2,
-                        format_code="image/png",
-                        original_name="Foreign",
-                        storage_locator="minio://images/foreign.png",
-                        scope_user_id=2,
-                        published_at=None,
-                    )
-                )
-        actor(session, flow.project)
-        extra = (
-            {"model_config_id": "2"}
-            if foreign_reference == "model"
-            else {"reference_media_ids": ["2"]}
-        )
-        with pytest.raises(NotFound):
-            flow.drafts.create_for_scope(
-                flow.project, {"object_id": flow.shot["id"], "purpose": "storyboard_image", **extra}
-            )
-        assert flow.drafts.list_for_project(flow.project) == []
-
-
-def test_legacy_draft_without_source_version_keeps_null_in_frozen_snapshot():
-    with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "保留雨夜侧光",
-            },
+            asset = session.get(Asset, item.id)
+            snapshot = canonical_current(asset)
+            snapshot["asset"]["prompt"] = "historic prompt"
+            snapshot["definition"] = {"prompt": "historic definition"}
+            snapshot["generation_reference_ids"] = ["501"]
+            current = AssetVersionService(session).append_locked(asset, snapshot=snapshot)
+            frozen = deepcopy(current.snapshot_json)
+        save(
+            session,
+            project,
+            "asset_image",
+            item,
+            input_text="new private input",
+            reference_media_ids=[],
         )
         with session.begin():
-            session.get(UserCreationDraft, int(draft["id"])).source_version = None
-        result, _ = flow.generations.create("image", image_request(flow, draft), "legacy-version")
-        frozen = flow.generations.detail(result["generation_id"])["source_snapshot"][
-            "creation_draft"
-        ]
-        assert frozen["source_version"] is None
-        assert frozen["current_source_version"] == "1"
+            asset = session.get(Asset, item.id)
+            assert AssetVersionService(session).current_snapshot_locked(asset) == frozen
+            assert frozen["asset"]["prompt"] == "historic prompt"
+            assert frozen["generation_reference_ids"] == ["501"]
 
 
-@pytest.mark.parametrize(
-    ("purpose", "length"),
-    [
-        ("asset_image", 4000),
-        ("storyboard_image", 4000),
-        ("storyboard_video", 4001),
-        ("storyboard_video", 16000),
-    ],
-)
-def test_draft_prompt_limits_match_each_purpose(purpose, length):
-    parsed = UserCreationDraftCreate.model_validate(
-        {"object_id": "1", "purpose": purpose, "input_text": "x" * length}
-    )
-    assert len(parsed.input_text) == length
-
-
-@pytest.mark.parametrize(
-    ("purpose", "length"),
-    [
-        ("asset_image", 4001),
-        ("storyboard_image", 4001),
-        ("storyboard_video", 16001),
-    ],
-)
-def test_oversize_private_prompt_is_rejected_for_each_purpose(purpose, length):
-    with pytest.raises(ValidationError):
-        UserCreationDraftCreate.model_validate(
-            {"object_id": "1", "purpose": purpose, "input_text": "x" * length}
-        )
-
-
-@pytest.mark.parametrize("purpose", ["storyboard_image", "storyboard_video"])
-def test_private_prompt_patch_uses_purpose_limit_and_preserves_draft_on_rejection(purpose):
+def test_admission_freezes_draft_prompt_and_replays_original_request_after_later_save():
     with generation_session() as session:
-        flow = setup_draft(session)
-        draft = flow.drafts.create_for_scope(
-            flow.project, {"object_id": flow.shot["id"], "purpose": purpose}
+        model = config(session)
+        model.base_url = "https://api.openai.com"
+        model.model_key = "gpt-image-1"
+        session.commit()
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="prop", name="umbrella")
+        draft = save(
+            session,
+            project,
+            "asset_image",
+            asset,
+            model_config_id=model.id,
+            input_text="rain on the umbrella",
+            image_settings={"layout": "single"},
         )
-        maximum = 16000 if purpose == "storyboard_video" else 4000
-        saved = flow.drafts.update_for_scope(
-            flow.project,
-            flow.shot["id"],
-            purpose,
-            {"row_version": draft["row_version"], "input_text": "x" * maximum},
+        payload = {
+            "input": {"prompt": ""},
+            "source": {
+                "scene": "asset_image",
+                "project_id": project.id,
+                "workspace_id": project.active_workspace_id,
+                "asset_id": asset.id,
+                "row_version": asset.row_version,
+                "draft_id": draft.id,
+                "draft_version": draft.draft_version,
+            },
+        }
+        service = AIGenerationService(session, settings)
+        receipt, created = service.create(
+            "image", saved_image_request(service, payload), "frozen-private-input"
         )
-        with pytest.raises((ValidationError, WorkflowError)) as rejected:
-            flow.drafts.update_for_scope(
-                flow.project,
-                flow.shot["id"],
-                purpose,
-                {"row_version": saved["row_version"], "input_text": "x" * (maximum + 1)},
+        assert created and receipt["status"] == "queued"
+        with session.begin():
+            record = session.scalar(select(AIGenerationRecord))
+            original = deepcopy(record.request_data)
+            assert original["input"]["prompt"].startswith("rain on the umbrella\n")
+            assert "umbrella" in original["input"]["prompt"]
+            assert original["source_snapshot"]["instructions"] == draft.input_text
+            assert original["creation_draft_snapshot"]["workspace_id"] == str(
+                project.active_workspace_id
             )
-        if purpose == "storyboard_image":
-            assert isinstance(rejected.value, WorkflowError)
-            assert rejected.value.code == "invalid_creation_draft"
-            assert rejected.value.status_code == 422
-        assert flow.drafts.get_for_scope(flow.project, flow.shot["id"], purpose) == saved
-
-
-def test_private_auto_aspect_does_not_inherit_a_saved_shot_ratio():
-    with generation_session() as session:
-        flow = setup_draft(session)
-        flow.shot = flow.storyboard.update(
-            flow.project,
-            flow.shot["id"],
-            {
-                "row_version": flow.shot["row_version"],
-                "image_settings": {"aspect": "16:9", "resolution": "2K", "layout": "four"},
-            },
-        )["shot"]
-        draft = flow.drafts.create_for_scope(
-            flow.project,
-            {
-                "object_id": flow.shot["id"],
-                "purpose": "storyboard_image",
-                "model_config_id": str(flow.model),
-                "input_text": "侧光照亮雨夜街口",
-                "image_settings": {"aspect": None},
-            },
+            assert "layout" not in original["parameters"]
+        save(
+            session,
+            project,
+            "asset_image",
+            asset,
+            row_version=draft.row_version,
+            input_text="later private input",
         )
-        receipt, _ = flow.generations.create(
-            "image", image_request(flow, draft), "private-auto-aspect"
+        replay, created = service.create(
+            "image", saved_image_request(service, payload), "frozen-private-input"
         )
-        detail = flow.generations.detail(receipt["generation_id"])
-        assert detail["parameters"]["aspect"] is None
-        assert (
-            flow.storyboard.get(flow.project, flow.shot["id"])["shot"]["image_settings"]["aspect"]
-            == "16:9"
-        )
+        assert not created and replay["generation_id"] == receipt["generation_id"]
+        with pytest.raises(WorkflowError) as conflict:
+            service.create(
+                "image", saved_image_request(service, payload), "new-request-with-old-draft-version"
+            )
+        assert conflict.value.code == "draft_version_conflict"
+        with session.begin():
+            record = session.scalar(select(AIGenerationRecord))
+            assert record.request_data == original
+            assert session.scalar(select(func.count()).select_from(AsyncTask)) == 1

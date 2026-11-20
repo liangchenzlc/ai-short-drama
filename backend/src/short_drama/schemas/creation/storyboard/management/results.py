@@ -25,7 +25,7 @@ class GeneratedShot(InputModel):
     script: Annotated[str, AfterValidator(shot_text)] = Field(
         validation_alias=AliasChoices("script", "visual_script")
     )
-    duration_ms: int = Field(strict=True, ge=1000, le=10000)
+    duration_ms: int = Field(strict=True, ge=1000, le=10000, multiple_of=1000)
     asset_ids: list[Identifier] = Field(max_length=50)
 
     @model_validator(mode="after")

@@ -2,9 +2,13 @@
 
 from dataclasses import dataclass
 
+from short_drama.ai.adapters.audio.voice_design import (
+    VOLC_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN_INTERFACE,
+)
 from short_drama.ai.adapters.image.registry import IMAGE_PROTOCOLS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
-from short_drama.ai.adapters.text.chat_protocols import COMPATIBLE_CHAT_PROTOCOLS
+from short_drama.ai.adapters.text.chat_protocols import ARK_CHAT, COMPATIBLE_CHAT_PROTOCOLS
 from short_drama.ai.official_models import official_model_options
 from short_drama.ai.types import GenerationError
 
@@ -22,6 +26,7 @@ class ModelInterface:
 
 INTERFACES = (
     ModelInterface("chat-completion", "OpenAI Chat Completions", "text", "openai_chat.v1"),
+    ModelInterface(ARK_CHAT, "火山方舟 Chat", "text", "openai_chat.v1"),
     ModelInterface("openai-response", "OpenAI Responses", "text", "openai_responses.v1"),
     ModelInterface(
         "claude-messages",
@@ -59,6 +64,7 @@ INTERFACES = (
     ),
     ModelInterface("modelhub-video", "ModelHub Video", "video", "modelhub_video.v1"),
     ModelInterface("openai-audio", "OpenAI Audio Speech", "audio", "openai_speech.v1"),
+    ModelInterface(VOLC_VOICE_DESIGN_INTERFACE, "豆包音色设计", "audio", VOLC_VOICE_DESIGN),
     ModelInterface("async-audio", "异步音频", "audio", "canvas_async_audio.v1"),
     ModelInterface("dashscope-cosyvoice", "DashScope CosyVoice", "audio", "dashscope_speech.v1"),
 )
@@ -95,10 +101,16 @@ PROVIDER_PRESETS = (
         "label": "火山方舟",
         "base_url": "https://ark.cn-beijing.volces.com/api/v3",
         "types": {
-            "text": "chat-completion",
+            "text": ARK_CHAT,
             "image": "volcengine-ark-image",
             "video": "volcengine-ark-video",
         },
+    },
+    {
+        "id": "volcengine-voice-design",
+        "label": "豆包语音",
+        "base_url": "https://openspeech.bytedance.com/api/v3",
+        "types": {"audio": VOLC_VOICE_DESIGN_INTERFACE},
     },
     {
         "id": "dashscope",
@@ -134,6 +146,9 @@ PROVIDER_PRESETS = (
 
 
 def public_interface_type(protocol: str, kind: str) -> str:
+    item = INTERFACE_BY_ID.get(protocol)
+    if item and item.kind == kind:
+        return item.id
     adapter_id = PROTOCOL_ADAPTERS.get(protocol)
     return next(
         (item.id for item in INTERFACES if item.kind == kind and item.adapter_id == adapter_id),

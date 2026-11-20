@@ -56,6 +56,12 @@ def display_refs(values) -> list[dict]:
             not in {"content", "text", "instructions", "description", "body", "output", "data"}
             and (child is None or isinstance(child, (str, int, float, bool)))
         }
+        if value.get("kind") == "generation_settings" and value.get("target"):
+            from short_drama.schemas.creation.workspaces.changes import WorkbenchResourceTarget
+
+            item["target"] = WorkbenchResourceTarget.model_validate(value["target"]).model_dump(
+                mode="json"
+            )
         size = len(display_text(item).encode("utf-8"))
         if size > remaining:
             break

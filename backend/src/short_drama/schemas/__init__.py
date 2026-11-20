@@ -14,26 +14,57 @@ from short_drama.schemas.creation.storyboard.images.image import (
     ShotImageUpdate,
 )
 from short_drama.schemas.creation.storyboard.management.records import (
-    ScriptShotRecordCreate,
     ScriptShotRecordRead,
 )
-from short_drama.schemas.creation.storyboard.management.script import (
-    ShotScriptCreate,
-    ShotScriptRead,
-    ShotScriptUpdate,
-)
 from short_drama.schemas.creation.storyboard.references.asset import (
-    ShotAssetCreate,
-    ShotAssetRead,
-    ShotAssetUpdate,
+    ShotAssetsReplace,
 )
 from short_drama.schemas.creation.storyboard.videos.video import (
-    ShotVideoCreate,
+    CurrentVideoSet,
+    ShotVideoPage,
     ShotVideoRead,
-    ShotVideoUpdate,
+)
+from short_drama.schemas.creation.subjects.subject import (
+    CharacterProfile,
+    PropProfile,
+    SceneProfile,
+    SubjectCreate,
+    SubjectPage,
+    SubjectPatch,
+    SubjectRead,
+    SubjectUsage,
+)
+from short_drama.schemas.creation.workspaces.lifecycle import (
+    WorkspaceArchiveRead,
+    WorkspaceCreate,
+    WorkspacePage,
+    WorkspaceRead,
+    WorkspaceRestore,
+    WorkspaceSwitchRead,
+)
+from short_drama.schemas.creation.writing.episodes.episode import (
+    EpisodeCreate,
+    EpisodeMutationRead,
+    EpisodePage,
+    EpisodePatch,
+    EpisodeRead,
+    EpisodeReorder,
+    EpisodeSummary,
+)
+from short_drama.schemas.creation.writing.episodes.revisions import (
+    EpisodeRevisionDetail,
+    EpisodeRevisionRead,
+)
+from short_drama.schemas.creation.writing.settings.settings import (
+    WorkspaceSettingsRead,
+    WorkspaceSettingsSave,
+    WorkspaceSettingsValues,
+)
+from short_drama.schemas.creation.writing.story.document import (
+    StoryDocumentPatch,
+    StoryDocumentRead,
 )
 from short_drama.schemas.media.files.files import MediaFileCreate, MediaFileRead, MediaFileUpdate
-from short_drama.schemas.media.recycle.recycle import MediaRecycleBinCreate, MediaRecycleBinRead
 from short_drama.schemas.projects.management.project import (
     ProjectCreate,
     ProjectRead,
@@ -41,6 +72,34 @@ from short_drama.schemas.projects.management.project import (
 )
 
 __all__ = [
+    "CharacterProfile",
+    "PropProfile",
+    "SceneProfile",
+    "SubjectCreate",
+    "SubjectPage",
+    "SubjectPatch",
+    "SubjectRead",
+    "SubjectUsage",
+    "EpisodeCreate",
+    "EpisodeMutationRead",
+    "EpisodePage",
+    "EpisodePatch",
+    "EpisodeRead",
+    "EpisodeReorder",
+    "EpisodeSummary",
+    "EpisodeRevisionDetail",
+    "EpisodeRevisionRead",
+    "WorkspaceSettingsValues",
+    "WorkspaceSettingsSave",
+    "WorkspaceSettingsRead",
+    "StoryDocumentPatch",
+    "StoryDocumentRead",
+    "WorkspaceRead",
+    "WorkspaceArchiveRead",
+    "WorkspaceCreate",
+    "WorkspacePage",
+    "WorkspaceRestore",
+    "WorkspaceSwitchRead",
     "ProjectCreate",
     "ProjectUpdate",
     "ProjectRead",
@@ -53,20 +112,12 @@ __all__ = [
     "AssetCreate",
     "AssetUpdate",
     "AssetRead",
-    "ShotScriptCreate",
-    "ShotScriptUpdate",
-    "ShotScriptRead",
-    "ShotAssetCreate",
-    "ShotAssetUpdate",
-    "ShotAssetRead",
+    "ShotAssetsReplace",
     "ShotImageCreate",
     "ShotImageUpdate",
     "ShotImageRead",
-    "ShotVideoCreate",
-    "ShotVideoUpdate",
+    "CurrentVideoSet",
+    "ShotVideoPage",
     "ShotVideoRead",
-    "ScriptShotRecordCreate",
     "ScriptShotRecordRead",
-    "MediaRecycleBinCreate",
-    "MediaRecycleBinRead",
 ]

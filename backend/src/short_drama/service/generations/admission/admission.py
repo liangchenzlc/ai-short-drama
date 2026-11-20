@@ -2,7 +2,14 @@ import copy
 
 from sqlalchemy import select
 
-from short_drama.ai import GenerationError, validate_request
+from short_drama.ai import GenerationError, select_adapter, validate_request
+from short_drama.ai.adapters.audio.voice_design import (
+    DASHSCOPE_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN_INTERFACE,
+)
+from short_drama.ai.adapters.image.registry import FIXED_IMAGE_OUTPUT_COUNTS
+from short_drama.ai.adapters.text.chat_protocols import ARK_CHAT
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.core.exceptions import (
     BusinessError,
@@ -73,7 +80,16 @@ class GenerationAdmission(GenerationServiceBase):
                 self.settings, "generation_archive_budget_seconds", 86400
             ),
         )
-        if preflight and config.runtime_profile is not None:
+        profile = getattr(config, "runtime_profile", None)
+        protocol = (profile or {}).get("protocol")
+        if protocol in {
+            ARK_CHAT,
+            "volcengine-ark-image",
+            "volcengine-ark-video",
+            VOLC_VOICE_DESIGN_INTERFACE,
+        }:
+            snapshot["runtime_profile"] = {"protocol": protocol}
+        if preflight and profile is not None:
             from short_drama.service.ai_config.management.runtime import (
                 resolved_runtime_capability_cache,
             )
@@ -90,10 +106,16 @@ class GenerationAdmission(GenerationServiceBase):
         return snapshot
 
     def _lock_payload_scope(self, payload):
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        source = payload.get("source") or {}
+        require_generation_source(self.session, source)
         actor = self.session.info.get("actor")
         from short_drama.db.access.identity import set_scope
         from short_drama.db.scope.resource_scope import require_project, scope_of
-        from short_drama.domain import Asset, ProjectScript
+        from short_drama.domain import Asset
 
         source = payload.get("source") or {}
         if source.get("scene") == "image_operation":
@@ -110,7 +132,6 @@ class GenerationAdmission(GenerationServiceBase):
         for field, model in [
             ("asset_id", Asset),
             ("shot_id", ShotScript),
-            ("script_id", ProjectScript),
         ]:
             if source.get(field):
                 actual = scope_of(
@@ -126,9 +147,12 @@ class GenerationAdmission(GenerationServiceBase):
             require_project(self.session, scope[1])
         set_scope(self.session, scope)
 
-    def _prepare(
-        self, kind, payload, *, use_current_saved_script=False, include_saved_references=True
-    ):
+    def _prepare(self, kind, payload, *, include_saved_references=True):
+        from short_drama.service.generations.admission.project_scope import (
+            require_generation_source,
+        )
+
+        require_generation_source(self.session, payload.get("source") or {})
         explicit_references = copy.deepcopy(
             (payload.get("input") or {}).get("reference_media_ids", [])
         )
@@ -153,9 +177,7 @@ class GenerationAdmission(GenerationServiceBase):
         elif source and kind == "text":
             from short_drama.service.generations.admission.context import GenerationContextService
 
-            payload = GenerationContextService(self.session, self.settings).prepare_text(
-                payload, use_current_saved_script=use_current_saved_script
-            )
+            payload = GenerationContextService(self.session, self.settings).prepare_text(payload)
         elif source and kind == "video" and source["scene"] == "shot_video":
             from short_drama.service.generations.admission.context import GenerationContextService
 
@@ -183,7 +205,16 @@ class GenerationAdmission(GenerationServiceBase):
                 shot = self._require(ShotScript, source["shot_id"])
                 creation = self._require(Project, shot.project_id)
                 source.update(project_id=str(creation.id))
-                payload["source_snapshot"] = {"script": shot.script, "position": shot.position}
+                if shot.row_version != int(source["row_version"]):
+                    raise WorkflowError("shot_version_conflict", "分镜已变化，请刷新后生成", 409)
+                payload["source_snapshot"] = {
+                    "project_id": str(shot.project_id),
+                    "workspace_id": str(shot.workspace_id),
+                    "episode_id": str(shot.episode_id),
+                    "source_row_version": str(shot.row_version),
+                    "script": shot.script,
+                    "position": shot.position,
+                }
         if kind == "image" and not include_saved_references:
             payload["input"]["reference_media_ids"] = explicit_references
         from short_drama.service.generations.results.presentation import generation_display_context
@@ -339,15 +370,18 @@ class GenerationAdmission(GenerationServiceBase):
                     422,
                 )
         try:
-            validated = validate_request(
-                snapshot,
-                payload,
-                "dashscope_voice_design.v1"
-                if (payload.get("source") or {}).get("scene") == "character_voice_design"
-                else None,
-            )
+            adapter = None
+            if (payload.get("source") or {}).get("scene") == "character_voice_design":
+                adapter = select_adapter(snapshot)
+                if adapter == "dashscope_speech.v1":
+                    adapter = DASHSCOPE_VOICE_DESIGN
+                elif adapter != VOLC_VOICE_DESIGN:
+                    raise GenerationError("unsupported_voice_design")
+            validated = validate_request(snapshot, payload, adapter)
         except GenerationError as error:
             raise GenerationRequestError(error.code) from None
+        if count := FIXED_IMAGE_OUTPUT_COUNTS.get(validated["adapter"]):
+            payload["parameters"]["count"] = count
         payload["resolved_parameters"] = validated["resolved_parameters"]
         if agent_managed:
             snapshot["agent_managed"] = True
@@ -428,9 +462,7 @@ class GenerationAdmission(GenerationServiceBase):
         digest = self._hash(kind, parsed.model_dump(mode="json", exclude_unset=True), "create")
         try:
             with self._transaction():
-                return self.create_locked(
-                    kind, parsed, key, request_hash=digest, use_current_saved_script=True
-                )
+                return self.create_locked(kind, parsed, key, request_hash=digest)
         except Conflict:
             with self._transaction():
                 existing = self._existing(key, digest)
@@ -446,7 +478,6 @@ class GenerationAdmission(GenerationServiceBase):
         *,
         request_hash=None,
         prepare_transform=None,
-        use_current_saved_script=False,
         agent_managed=False,
         assistant_managed=False,
     ):
@@ -464,6 +495,12 @@ class GenerationAdmission(GenerationServiceBase):
         request_hash = request_hash or self._hash(
             kind, parsed.model_dump(mode="json", exclude_unset=True), "create"
         )
+        from short_drama.domain import Project
+
+        source = parsed.model_dump(mode="json", exclude_none=True).get("source") or {}
+        project_id = source.get("project_id") or parsed.project_id
+        if project_id:
+            self._require(Project, project_id)
         existing = self._existing(key, request_hash)
         if existing:
             return existing
@@ -477,7 +514,6 @@ class GenerationAdmission(GenerationServiceBase):
         request = self._prepare(
             kind,
             request,
-            use_current_saved_script=use_current_saved_script,
             include_saved_references=not assistant_managed,
         )
         if prepare_transform is not None:

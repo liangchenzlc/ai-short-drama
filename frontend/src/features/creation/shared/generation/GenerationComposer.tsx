@@ -1,6 +1,6 @@
 import { Icon } from '@host/shared/ui/Icon';
 import { Button, Input, Popover, Tooltip } from 'antd';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, Square } from 'lucide-react';
 import { useId, type ReactNode, type Ref } from 'react';
 export function GenerationComposer({
   prompt,
@@ -11,6 +11,7 @@ export function GenerationComposer({
   sendTitle,
   busy,
   onSend,
+  stop,
   purpose = 'image',
   label,
   disabled = false,
@@ -18,6 +19,8 @@ export function GenerationComposer({
   feedbackRef,
   promptInput,
   blocker,
+  sendLabel,
+  header,
 }: {
   prompt: string;
   onPrompt: (value: string) => void;
@@ -27,6 +30,7 @@ export function GenerationComposer({
   sendTitle?: string;
   busy: boolean;
   onSend: () => void;
+  stop?: { onClick: () => void; disabled: boolean };
   purpose?: 'image' | 'video' | 'novel';
   label?: string;
   disabled?: boolean;
@@ -34,15 +38,21 @@ export function GenerationComposer({
   feedbackRef?: Ref<HTMLDivElement>;
   promptInput?: (id: string) => ReactNode;
   blocker?: { message: string; actions?: ReactNode };
+  sendLabel?: string;
+  header?: ReactNode;
 }) {
   const id = useId();
   const text = label ?? (purpose === 'novel' ? '创作要求' : purpose === 'video' ? '视频提示词' : '画面要求');
+  const sendAriaLabel = purpose === 'novel' ? '生成剧本' : purpose === 'video' ? '生成视频' : '生成图片';
+  const actionDisabled = stop ? stop.disabled : sendDisabled;
+  const actionTitle = stop ? (stop.disabled ? undefined : '停止生成，保留已完成结果') : sendTitle;
   return (
     <div className={`generation-inputs generation-inputs-${purpose}`}>
       <label htmlFor={id} className={`generation-composer-label${purpose !== 'novel' ? ' visually-hidden' : ''}`}>
         {text}
       </label>
       <div className={`generation-composer generation-composer-${purpose}`}>
+        {header}
         {promptInput ? (
           promptInput(id)
         ) : (
@@ -83,22 +93,27 @@ export function GenerationComposer({
               />
             </Popover>
           )}
-          <Tooltip title={sendTitle}>
+          <Tooltip title={actionTitle}>
             <span
               className="generation-composer-send-anchor"
-              tabIndex={sendDisabled && sendTitle ? 0 : undefined}
-              aria-label={sendDisabled ? sendTitle : undefined}
+              tabIndex={actionDisabled && actionTitle ? 0 : undefined}
+              aria-label={actionDisabled ? actionTitle : undefined}
             >
               <Button
                 type="primary"
-                shape="circle"
+                shape={sendLabel ? undefined : 'circle'}
                 className="generation-composer-send"
-                aria-label={purpose === 'novel' ? '生成剧本' : purpose === 'video' ? '生成视频' : '生成图片'}
-                loading={busy}
-                disabled={sendDisabled}
-                icon={<Icon name="arrow" size={18} style={{ transform: 'rotate(-90deg)' }} />}
-                onClick={onSend}
-              />
+                aria-label={stop ? '停止生成' : sendAriaLabel}
+                aria-busy={busy && (!stop || actionDisabled) ? true : undefined}
+                loading={busy && !stop}
+                disabled={actionDisabled}
+                icon={stop ? (
+                  <span className="generationStopIcon" aria-hidden="true">
+                    <Square size={11} fill="currentColor" strokeWidth={0} />
+                  </span>
+                ) : <Icon name="arrow" size={18} style={{ transform: 'rotate(-90deg)' }} />}
+                onClick={stop?.onClick ?? onSend}
+              >{stop && sendLabel ? '停止' : sendLabel}</Button>
             </span>
           </Tooltip>
         </div>

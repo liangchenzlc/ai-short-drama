@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapper, with_loader_criteria
 from sqlalchemy.orm.interfaces import ORMOption
 
 from short_drama.db.access.policies.canvas_recycle_access import CanvasRecycleScope
+from short_drama.db.access.policies.native_restore_access import NativeRestoreScope
 from short_drama.db.scope.resource_scope import (
     require_project as require_project,
 )
@@ -30,11 +31,66 @@ def allowed_ids(name, user_id):
     return select(table.c.id).where(condition(table, user_id))
 
 
+def workspace_ids(user_id):
+    workspaces = Base.metadata.tables["project_workspaces"].alias("allowed_workspaces")
+    projects = Base.metadata.tables["projects"].alias("workspace_projects")
+    return (
+        select(workspaces.c.id)
+        .select_from(workspaces.join(projects, projects.c.id == workspaces.c.project_id))
+        .where(
+            workspaces.c.deleted_at.is_(None),
+            projects.c.archived_at.is_(None),
+            projects.c.owner_user_id == user_id,
+        )
+    )
+
+
 def condition(table, user_id):
+    ordinary = _condition(table, user_id)
+    name = table.original.name if hasattr(table, "original") else table.name
+    if name == "shot_scripts":
+        ordinary = and_(ordinary, table.c.episode_id.in_(allowed_ids("episodes", user_id)))
+    if name in {"shot_images", "shot_videos"}:
+        ordinary = and_(ordinary, table.c.shot_id.in_(allowed_ids("shot_scripts", user_id)))
+    if name == "image_groups":
+        ordinary = and_(
+            ordinary,
+            or_(table.c.asset_id.is_(None), table.c.asset_id.in_(allowed_ids("assets", user_id))),
+            or_(
+                table.c.shot_id.is_(None), table.c.shot_id.in_(allowed_ids("shot_scripts", user_id))
+            ),
+        )
+    if "workspace_id" in table.c:
+        workspace_scope = table.c.workspace_id.in_(workspace_ids(user_id))
+        if name == "agent_artifacts":
+            projects = Base.metadata.tables["projects"]
+            workspace_scope = or_(
+                workspace_scope,
+                and_(
+                    table.c.workspace_id.is_(None),
+                    table.c.episode_id.is_(None),
+                    table.c.project_id.in_(
+                        select(projects.c.id).where(projects.c.workspace_mode == "infinite_canvas")
+                    ),
+                ),
+            )
+        return and_(
+            ordinary,
+            workspace_scope,
+            table.c.deleted_at.is_(None) if "deleted_at" in table.c else True,
+        )
+    return ordinary
+
+
+def _condition(table, user_id):
     name = table.original.name if hasattr(table, "original") else table.name
     c = table.c
+    if name == "project_workspaces":
+        return and_(c.project_id.in_(project_ids(user_id)), c.deleted_at.is_(None))
     if name == "image_group_items":
         return c.group_id.in_(allowed_ids("image_groups", user_id))
+    if name == "media_assets":
+        return c.media_id.in_(allowed_ids("media_files", user_id))
     if name == "image_operations":
         return and_(
             c.created_by == user_id,
@@ -162,17 +218,12 @@ def condition(table, user_id):
         )
     if name == "project_assembly_clips":
         return c.assembly_id.in_(allowed_ids("project_assemblies", user_id))
-    if name == "project_scripts":
-        return and_(
-            or_(c.created_by == user_id, c.published_at.is_not(None)),
-            c.project_id.in_(allowed_ids("projects", user_id)),
-        )
     if name in {"script_shot_records"}:
         return and_(
-            c.created_by == user_id, c.script_id.in_(allowed_ids("project_scripts", user_id))
+            c.created_by == user_id,
+            c.episode_id.in_(allowed_ids("episodes", user_id)),
+            c.shot_id.in_(allowed_ids("shot_scripts", user_id)),
         )
-    if name == "asset_image_candidates":
-        return and_(c.created_by == user_id, c.asset_id.in_(allowed_ids("assets", user_id)))
     if name in {"media_files", "canvas_binary_resources"}:
         return or_(
             c.scope_user_id == user_id,
@@ -235,13 +286,15 @@ def condition(table, user_id):
         return false()
     if "project_id" in c:
         return c.project_id.in_(project_ids(user_id))
+    if "workspace_id" in c:
+        return True
     for field, parent in [
+        ("episode_id", "episodes"),
         ("shot_id", "shot_scripts"),
         ("assembly_id", "project_assemblies"),
         ("asset_id", "assets"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ]:
         if field in c:
@@ -299,7 +352,7 @@ def _scope_options(
     mappers: tuple[Mapper, ...],
     restore: CanvasRecycleScope | None = None,
     deletion_receipt_id: int | None = None,
-    undo_asset_ids: tuple[int, ...] = (),
+    native_restore: NativeRestoreScope | None = None,
 ) -> tuple[ORMOption, ...]:
     # Reuse immutable SQL expressions, never membership or query results. The
     # database still checks current ownership, membership and archive state.
@@ -307,7 +360,7 @@ def _scope_options(
         with_loader_criteria(
             mapper.class_,
             or_(
-                _recycle_condition(mapper.local_table, user_id, restore),
+                _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
                 and_(
                     mapper.local_table.c.id == deletion_receipt_id,
                     mapper.local_table.c.owner_user_id == user_id,
@@ -319,18 +372,34 @@ def _scope_options(
                 ),
             )
             if deletion_receipt_id is not None and mapper.local_table.name == "agent_conversations"
-            else or_(
-                _recycle_condition(mapper.local_table, user_id, restore),
-                and_(
-                    mapper.local_table.c.id.in_(undo_asset_ids),
-                    mapper.local_table.c.project_id.in_(project_ids(user_id)),
-                ),
-            )
-            if undo_asset_ids and mapper.local_table.name == "assets"
-            else _recycle_condition(mapper.local_table, user_id, restore),
+            else _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
             include_aliases=True,
         )
         for mapper in mappers
+    )
+
+
+def _native_restore_condition(table, user_id, recycle, native):
+    ordinary = _recycle_condition(table, user_id, recycle)
+    if (
+        native is None
+        or table.name != native.table
+        or table.name not in {"episodes", "assets", "shot_scripts"}
+    ):
+        return ordinary
+    workspaces = Base.metadata.tables["project_workspaces"].alias("native_restore_workspace")
+    return or_(
+        ordinary,
+        and_(
+            table.c.id.in_(native.identifiers),
+            table.c.workspace_id == native.workspace_id,
+            table.c.workspace_id.in_(
+                select(workspaces.c.id).where(
+                    workspaces.c.project_id.in_(project_ids(user_id)),
+                    workspaces.c.deleted_at.is_(None),
+                )
+            ),
+        ),
     )
 
 
@@ -340,14 +409,19 @@ def invocation_condition(table, projects: frozenset[int]):
         return table.c.id.in_(projects)
     if "project_id" in table.c:
         return table.c.project_id.in_(projects)
+    if "workspace_id" in table.c:
+        workspaces = Base.metadata.tables["project_workspaces"]
+        return table.c.workspace_id.in_(
+            select(workspaces.c.id).where(workspaces.c.project_id.in_(projects))
+        )
     for field, parent in (
+        ("episode_id", "episodes"),
         ("group_id", "image_groups"),
         ("shot_id", "shot_scripts"),
         ("asset_id", "assets"),
         ("assembly_id", "project_assemblies"),
         ("task_id", "async_tasks"),
         ("record_id", "ai_generation_records"),
-        ("script_id", "project_scripts"),
         ("batch_id", "generation_batches"),
     ):
         if field in table.c and not table.name.startswith("agent_"):
@@ -372,10 +446,12 @@ def invocation_scope_options(
         if (
             mapper.local_table.name == "projects"
             or "project_id" in mapper.local_table.c
+            or "workspace_id" in mapper.local_table.c
             or not mapper.local_table.name.startswith("agent_")
             and any(
                 field in mapper.local_table.c
                 for field in (
+                    "episode_id",
                     "group_id",
                     "shot_id",
                     "asset_id",

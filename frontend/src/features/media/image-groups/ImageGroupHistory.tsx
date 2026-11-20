@@ -1,8 +1,10 @@
 import { errorMessage } from '@host/api/http';
 import { imageGroups } from '@host/api/media/image-groups';
 import { ImageGroupPreview } from '@host/features/media/image-groups/ImageGroupPreview';
+import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ImageGroup, ImageTargetKind } from '@host/types/media/image-groups';
-import { Alert, Button, Spin } from 'antd';
+import { Button, Spin } from 'antd';
+import { Images } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 export function ImageGroupHistory({
   kind,
@@ -10,12 +12,16 @@ export function ImageGroupHistory({
   disabled,
   onBeforeChange,
   onChanged,
+  presentation,
+  onBusyChange,
 }: {
   kind: ImageTargetKind;
   targetId: string;
   disabled: boolean;
   onBeforeChange: () => Promise<boolean>;
   onChanged: () => void;
+  presentation?: 'asset-creation';
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [groups, setGroups] = useState<ImageGroup[]>([]);
   const [total, setTotal] = useState(0);
@@ -73,20 +79,22 @@ export function ImageGroupHistory({
   const refresh = () => setRevision((value) => value + 1);
   return (
     <section className="image-group-history">
-      <div className="image-group-history-heading">
+      {!presentation && <div className="image-group-history-heading">
         <h4>图片历史</h4>
         <Button size="small" loading={loading} onClick={refresh}>
           刷新图片历史
         </Button>
-      </div>
-      {error && <Alert type="error" message={error} action={<Button onClick={refresh}>重试</Button>} />}
+      </div>}
+      {error && <StudioFeedback type="error" title="图片历史" noticeKey={`image-history:${kind}:${targetId}`}
+        message={error} actions={<Button onClick={refresh}>重新读取图片历史</Button>} />}
       {loading && !groups.length ? (
-        <div role="status">
+        <div className={presentation ? 'assetHistoryEmpty' : undefined} role="status">
           <Spin />
           <span>正在读取图片历史…</span>
         </div>
       ) : !groups.length && !error ? (
-        <p className="creation-help">生成或处理过的图片组会保留在这里。</p>
+        presentation ? <div className="assetHistoryEmpty"><Images size={30} strokeWidth={1.4} aria-hidden="true" /><span>暂无图片记录</span></div>
+          : <p className="creation-help">生成或处理过的图片组会保留在这里。</p>
       ) : (
         groups.map((group) => (
           <section className="image-history-group" key={group.id}>
@@ -110,10 +118,12 @@ export function ImageGroupHistory({
               group={group}
               label="历史图片"
               historical
+              hideRefresh={!!presentation}
               disabled={disabled}
               onBeforeChange={onBeforeChange}
+              onBusyChange={onBusyChange}
               onRefresh={refresh}
-              onChanged={onChanged}
+              onChanged={() => { onChanged(); refresh(); }}
             />
           </section>
         ))

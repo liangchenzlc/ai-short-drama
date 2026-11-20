@@ -3,7 +3,7 @@
 from copy import deepcopy
 from typing import Any
 
-from short_drama.core.exceptions import BusinessError
+from short_drama.core.exceptions import BusinessError, Conflict, NotFound
 from short_drama.domain import Project
 from short_drama.domain.assistant.undo.undo import AgentBatchUndo
 from short_drama.schemas.base import UINT64_MAX
@@ -32,17 +32,25 @@ def preview_sound_change(
 ) -> tuple[str | None, dict[str, Any] | None, set[str]]:
     try:
         native = ProjectSoundService(service.session, service.settings)
-        creation, assembly, sound, _video = native._scope(project.id)
-        if project_mode(service.session, creation.id, service.settings) == "native":
+        identity = change.get("after") or {}
+        proof = sound_document_binding(
+            service.session, project.id, identity.get("assembly_id"), lock=True
+        )
+        if proof is None or identity.get("workspace_id") != proof["workspace_id"]:
+            raise NotFound("旧声音回执缺少原工作台证明")
+        _creation, assembly, sound, _video = native._scope(project.id, proof["workspace_id"])
+        if project_mode(service.session, assembly.workspace_id, service.settings) == "native":
             return "当前为原生有声模式，不能修改独立配音台词", None, set()
-        fields, binding = sound_line_state(service.session, project.id, change["id"], lock=True)
+        fields, binding = sound_line_state(
+            service.session, project.id, assembly.id, change["id"], lock=True
+        )
     except BusinessError:
         return "原声音文档或台词已不可用", None, set()
     current, expected = {**fields, **binding}, advance_snapshot(change, receipts, operation_id)
     if change.get("media_role") == "dialogue_audio":
         if not all(field in expected for field in (*SOUND_FIELDS, "audio_clips")):
             return "旧配音回执缺少台词和轨道差异，不能安全回退", current, set()
-        current = sound_audio_state(service.session, project.id, change["id"])
+        current = sound_audio_state(service.session, project.id, assembly.id, change["id"])
         expected = advance_sound_binding(expected, change["id"], changes or [])
     expected.update(
         advance_document(
@@ -76,17 +84,30 @@ def restore_sound_locked(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     session = service.session
     native = ProjectSoundService(session, service.settings)
-    creation, assembly, sound, video = native._scope(project.id)
-    before_binding = sound_document_binding(session, project.id, lock=True)
+    identity = changes[next(iter(selected))].get("after") or {}
+    before_binding = sound_document_binding(
+        session, project.id, identity.get("assembly_id"), lock=True
+    )
+    if before_binding is None or any(
+        (changes[key].get("after") or {}).get(field) != before_binding[field]
+        for key in selected
+        for field in ("workspace_id", "assembly_id")
+    ):
+        raise Conflict("声音回执缺少同一工作台和成片证明")
+    creation, assembly, sound, video = native._scope(project.id, before_binding["workspace_id"])
     document = deepcopy(sound.document)
     snapshots, refs, inverse = {}, [], []
     restored_adoptions = {}
     for key in sorted(selected):
         change = changes[key]
-        fields, binding = sound_line_state(session, project.id, change["id"], lock=True)
+        fields, binding = sound_line_state(
+            session, project.id, assembly.id, change["id"], lock=True
+        )
         audio = change.get("media_role") == "dialogue_audio"
         snapshots[change["id"]] = (
-            sound_audio_state(session, project.id, change["id"]) if audio else {**fields, **binding}
+            sound_audio_state(session, project.id, assembly.id, change["id"])
+            if audio
+            else {**fields, **binding}
         )
         if change["before"] is None:
             document["dialogue"] = [
@@ -125,14 +146,16 @@ def restore_sound_locked(
         read_result=False,
         restored_adoptions=restored_adoptions,
     )
-    after_binding = sound_document_binding(session, project.id, lock=True)
+    after_binding = sound_document_binding(session, project.id, assembly.id, lock=True)
     for key in sorted(selected):
         change = changes[key]
         after = None
         if change["before"] is not None:
-            fields, binding = sound_line_state(session, project.id, change["id"], lock=True)
+            fields, binding = sound_line_state(
+                session, project.id, assembly.id, change["id"], lock=True
+            )
             after = (
-                sound_audio_state(session, project.id, change["id"])
+                sound_audio_state(session, project.id, assembly.id, change["id"])
                 if change.get("media_role") == "dialogue_audio"
                 else {**fields, **binding}
             )

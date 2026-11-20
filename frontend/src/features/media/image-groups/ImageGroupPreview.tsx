@@ -7,7 +7,7 @@ import { ImagePreview } from '@host/shared/ui/ImagePreview';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ImageGroupItem, ImageMedia, ImageTool } from '@host/types/media/image-groups';
 import type { ImageGroupPreviewProps } from '@host/types/media/image-groups/ImageGroupPreview';
-import { Button, Dropdown, Spin } from 'antd';
+import { Button, Dropdown, Progress, Skeleton, Spin } from 'antd';
 import { Check, Expand, Image as ImageIcon, MoreHorizontal, Pencil, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import '../image-tools/image-tools.css';
@@ -28,6 +28,7 @@ export function ImageGroupPreview({
   emptyAction,
   emptyCount = 1,
   historical = false,
+  hideRefresh = false,
   primaryStale = false,
   currentImage,
   presentation,
@@ -80,7 +81,8 @@ export function ImageGroupPreview({
     await perform(item, async () => {
       if (!(await onBeforeChange())) return;
       const latest = await imageGroups.detail(group.id);
-      await imageGroups.primary({ ...group, target_version: latest.target_version }, item);
+      const latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      await imageGroups.primary(latest, latestItem);
       if (alive.current) {
         setMessage({
           type: 'success',
@@ -110,9 +112,18 @@ export function ImageGroupPreview({
   async function restore(item: ImageGroupItem, media: ImageMedia) {
     await perform(item, async () => {
       if (!(await onBeforeChange())) return;
+      if (!group) return;
+      let latest = await imageGroups.detail(group.id);
+      let latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      if (!latest.is_current) {
+        await imageGroups.primary(latest, latestItem);
+        changed();
+        latest = await imageGroups.detail(group.id);
+        latestItem = latest.items.find((entry) => entry.id === item.id)!;
+      }
       const body = {
-        item_id: item.id,
-        expected_item_version: item.item_version,
+        item_id: latestItem.id,
+        expected_item_version: latestItem.item_version,
         operation_type: 'replace' as const,
         parameters: {},
         restore_media_id: media.media_id,
@@ -223,7 +234,9 @@ export function ImageGroupPreview({
   const displayedItems = assetCreation && group && (group.items.length > 1 || separatePrimary)
     ? group.items.filter((item) => item.id === selectedItem?.id)
     : group?.items;
-  const groupStatus = group?.status === 'partial' ? '图片部分完成' : group?.status === 'failed' ? '图片未完成' : '';
+  // 已关联的生成失败由任务反馈解释，不再重复提示图片组失败。
+  const groupStatus = group?.status === 'partial' ? '图片部分完成'
+    : group?.status === 'failed' && !group.task_id ? '图片未完成' : '';
   return (
     <div
       className={`standard-image-group${assetCreation ? ' is-asset-creation' : ''}`}
@@ -259,20 +272,20 @@ export function ImageGroupPreview({
           title={`${label} · 图片组`}
           noticeKey={`image-group-status:${group?.id}`}
           message={groupStatus}
-          actions={
+          actions={group?.status === 'partial' && (
             <Button size="small" onClick={onRefresh}>
               重新读取图片
             </Button>
-          }
+          )}
         />
       )}
       <div className={`image-subject-grid image-subject-grid-${count > 4 ? 'many' : count}`} data-image-count={count}>
         {showCurrent && currentImage ? (
           <article className="image-subject is-primary" aria-label="当前主图">
             <div className="image-subject-label"><span className="image-primary-badge"><Check size={12} />主图</span></div>
-            <img src={currentImage.url} alt="当前主图" />
+            <img src={currentImage.url ?? undefined} alt="当前主图" />
             <button type="button" className="image-subject-open" aria-label="放大当前主图"
-              onClick={() => setPreview({ src: currentImage.url, alt: '当前主图' })} />
+              onClick={() => setPreview({ src: currentImage.url!, alt: '当前主图' })} />
           </article>
         ) : group
           ? displayedItems?.map((item) => (
@@ -281,7 +294,8 @@ export function ImageGroupPreview({
                 item={item}
                 label={label}
                 primary={isCurrentPrimary(item)}
-                onRetry={assetCreation ? onRefresh : undefined}
+                onRetry={assetCreation && item.status === 'ready' ? onRefresh : undefined}
+                skeleton={assetCreation}
               >
                 <div className="image-subject-toolbar" role="toolbar" aria-label={`第 ${item.output_index} 张图片工具`}>
                   <Button
@@ -358,7 +372,11 @@ export function ImageGroupPreview({
                     <span>{index + 1}</span>
                   </div>
                 )}
-                {loading ? (
+                {loading && assetCreation ? (
+                  <div className="image-subject-state assetImageLoading" role="status" aria-label="正在读取图片">
+                    <Skeleton.Node active />
+                  </div>
+                ) : loading ? (
                   <div className="image-subject-state" role="status">
                     <Spin />
                     <span>正在读取图片…</span>
@@ -366,7 +384,7 @@ export function ImageGroupPreview({
                 ) : (
                   <div className="image-subject-state">
                     {assetCreation ? (
-                      <span>还没有生成图片</span>
+                      <><ImageIcon size={30} strokeWidth={1.25} /><span>暂无图片</span>{emptyAction}</>
                     ) : (
                       <>
                         <ImageIcon size={28} />
@@ -382,6 +400,11 @@ export function ImageGroupPreview({
               </div>
             ))}
       </div>
+      {assetCreation && group && <div className="assetImageProgress" role="status">
+        <span>{group.items.filter((item) => item.status === 'ready').length} / {group.expected_count} 张</span>
+        {group.status === 'generating' && <Progress percent={Math.round(group.items.filter((item) => item.status === 'ready').length / group.expected_count * 100)}
+          showInfo={false} size="small" strokeColor="var(--accent)" trailColor="var(--hair)" />}
+      </div>}
       {assetCreation && group && (group.items.length > 1 || separatePrimary ||
         !!selectedItem?.media_id && (primaryStale || !isCurrentPrimary(selectedItem))) && (
         <div className="imageGalleryControls">
@@ -403,7 +426,7 @@ export function ImageGroupPreview({
             {separatePrimary && currentImage && (
               <button type="button" aria-label="查看当前主图" className={showCurrent ? 'isSelected' : undefined}
                 onClick={() => setSelectedItemId('current')}>
-                <img src={currentImage.url} alt="" /><i>主图</i>
+                <img src={currentImage.url ?? undefined} alt="" /><i>主图</i>
               </button>
             )}
           </div>
@@ -428,14 +451,14 @@ export function ImageGroupPreview({
                   ? ' · 未完成'
                   : ''}
           </span>
-          <Button
+          {!hideRefresh && <Button
             type="text"
             size="small"
             aria-label="刷新图片组"
             title="刷新图片组"
             icon={<RefreshCw size={13} />}
             onClick={onRefresh}
-          />
+          />}
         </div>
       )}
       {message && <StudioFeedback type={message.type} title={`${label} · 图片操作`} message={message.text} />}
@@ -494,11 +517,9 @@ export function ImageGroupPreview({
                 <span>
                   {media.width} × {media.height}
                 </span>
-                {!historical && (
-                  <Button disabled={disabled || !!busyItem} onClick={() => void restore(history, media)}>
-                    恢复到此位置
-                  </Button>
-                )}
+                <Button disabled={disabled || !!busyItem} onClick={() => void restore(history, media)}>
+                  恢复到此位置
+                </Button>
               </article>
             ))}
           </div>
@@ -513,12 +534,14 @@ function ImageSubject({
   label,
   primary,
   onRetry,
+  skeleton = false,
   children,
 }: {
   item: ImageGroupItem;
   label: string;
   primary: boolean;
   onRetry?: () => void;
+  skeleton?: boolean;
   children: React.ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
@@ -549,10 +572,10 @@ function ImageSubject({
           {children}
         </>
       ) : (
-        <div className="image-subject-state">
+        <div className={'image-subject-state' + (skeleton && item.status === 'generating' ? ' assetImageLoading' : '')}>
           {item.status === 'generating' ? (
             <>
-              <Spin />
+              {skeleton ? <Skeleton.Node active /> : <Spin />}
               <span>第 {item.output_index} 张生成中…</span>
             </>
           ) : (

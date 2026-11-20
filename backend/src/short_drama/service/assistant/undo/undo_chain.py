@@ -12,11 +12,9 @@ def _binding_matches(standard: dict, binding: dict) -> bool:
         return False
     media = standard["media_state"]
     if "media_id" in media:
-        return (
-            media["media_id"] == binding.get("media_id")
-            and standard["current_version_id"] == binding.get("current_version_id")
-            and standard["state"] == binding.get("state")
-        )
+        return media["media_id"] == binding.get("media_id") and standard[
+            "current_version_id"
+        ] == binding.get("current_version_id")
     for field, plural in (("image", "images"), ("video", "videos")):
         if field in binding:
             value = binding[field]
@@ -83,7 +81,6 @@ def _advance_group_versions(expected: dict, inverse: dict, receipts: list[AgentB
     candidate["row_version"] = applied["row_version"]
     if "current_version_id" in candidate:
         candidate["current_version_id"] = applied["current_version_id"]
-        candidate["state"] = applied["state"]
     if not _binding_matches(applied, candidate):
         return expected
     for receipt in receipts:
@@ -212,33 +209,3 @@ def record_restorations(operation, changes, selected, receipts, inverse):
             if sources and keys.issubset(completed):
                 before = min(sources, key=lambda state: int(state["row_version"]))
                 item["restored_from"] = {key: before[key] for key in COMMON_VERSIONS}
-        elif item["kind"] == "storyboard_document":
-            keys = {key for key in changes if key.startswith("shot:")}
-            document = next(
-                (
-                    change
-                    for change in operation.changes
-                    if (change["kind"], change["id"]) == (item["kind"], item["id"])
-                ),
-                None,
-            )
-            revision = (
-                document["before"]["row_version"]
-                if document
-                else (
-                    (operation.arguments.get("patch") or {}).get("storyboard_version")
-                    if operation.tool_name == "workbench__apply_standard_patch"
-                    else (operation.result or {}).get("before_storyboard_version")
-                )
-            )
-            expected = advance_document(
-                document["after"]
-                if document
-                else {"row_version": str((operation.result or {}).get("storyboard_version"))},
-                "storyboard_document",
-                item["id"],
-                receipts,
-                operation.id,
-            )
-            if revision is not None and keys.issubset(completed) and item["before"] == expected:
-                item["restored_from"] = {"row_version": str(revision)}

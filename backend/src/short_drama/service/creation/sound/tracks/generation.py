@@ -6,6 +6,7 @@ from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
+    Episode,
     ShotScript,
 )
 from short_drama.service.creation.sound.tracks.base import ProjectSoundServiceBase
@@ -26,11 +27,11 @@ class GenerationOperations(ProjectSoundServiceBase):
         source = payload["source"]
         from short_drama.service.creation.sound.voices.context import project_mode
 
-        if project_mode(self.session, source["project_id"], self.settings) == "native":
+        _, assembly, sound, _ = self._scope(source["project_id"], source["workspace_id"])
+        if project_mode(self.session, assembly.workspace_id, self.settings) == "native":
             raise WorkflowError(
                 "native_no_dubbing", "原生视频模式请在角色库设计音色，在分镜中配置对白", 422
             )
-        _, _, sound, _ = self._scope(source["project_id"])
         if not sound or sound.row_version != int(source["row_version"]):
             raise Conflict("台词已变化，请先保存并刷新")
         line = next(
@@ -49,6 +50,8 @@ class GenerationOperations(ProjectSoundServiceBase):
                 AIGenerationRecord.request_data["source"]["scene"].as_string() == "dialogue_audio",
                 AIGenerationRecord.request_data["source"]["project_id"].as_string()
                 == source["project_id"],
+                AIGenerationRecord.request_data["source"]["workspace_id"].as_string()
+                == source["workspace_id"],
                 AIGenerationRecord.request_data["source"]["line_id"].as_string()
                 == source["line_id"],
             )
@@ -64,18 +67,33 @@ class GenerationOperations(ProjectSoundServiceBase):
             )
         payload["input"] = {"text": line["text"]}
         payload["parameters"] = {"voice": line["voice"]}
-        payload["source_snapshot"] = {"line": line, "line_hash": line_hash(line)}
+        payload["source_snapshot"] = {
+            "project_id": str(assembly.project_id),
+            "workspace_id": str(assembly.workspace_id),
+            "assembly_id": str(assembly.id),
+            "source_row_version": str(sound.row_version),
+            "line": line,
+            "line_hash": line_hash(line),
+        }
         return payload
 
     def prepare_extraction(self, payload):
         import json
 
         source = payload["source"]
-        creation, _, _, video = self._scope(source["project_id"])
+        creation, assembly, _, video = self._scope(source["project_id"], source["workspace_id"])
+        if assembly.row_version != int(source["row_version"]):
+            raise Conflict("成片草稿已变化，请刷新后提取台词")
         shots = self.session.scalars(
             select(ShotScript)
-            .where(ShotScript.project_id == creation.id)
-            .order_by(ShotScript.position)
+            .join(Episode, Episode.id == ShotScript.episode_id)
+            .where(
+                ShotScript.project_id == creation.id,
+                ShotScript.workspace_id == assembly.workspace_id,
+                ShotScript.deleted_at.is_(None),
+                Episode.deleted_at.is_(None),
+            )
+            .order_by(Episode.position, ShotScript.position, ShotScript.id)
             .limit(301)
         ).all()
         content = json.dumps(
@@ -97,6 +115,10 @@ class GenerationOperations(ProjectSoundServiceBase):
             ]
         }
         payload["source_snapshot"] = {
+            "project_id": str(assembly.project_id),
+            "workspace_id": str(assembly.workspace_id),
+            "assembly_id": str(assembly.id),
+            "source_row_version": str(assembly.row_version),
             "script_hash": digest(content),
             "timeline_hash": digest(video),
         }

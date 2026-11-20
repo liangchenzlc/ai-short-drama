@@ -7,8 +7,9 @@ export function videoBlockReason(
   capabilities: AiModelCapabilitiesDto | null,
   loading: boolean,
   referenceCount: number,
+  resolution?: string | null,
 ): string {
-  const duration = shot.video_settings.duration_ms ?? shot.duration_ms;
+  const duration = shot.duration_ms;
   if (!modelId) return '请选择已启用的视频模型。';
   if (loading) return '正在核对视频模型能力…';
   if (!capabilities?.known) return '视频模型能力尚未确认，请刷新能力或更换模型。';
@@ -21,6 +22,8 @@ export function videoBlockReason(
     if (!options?.audio_references || !options.generate_audio)
       return '当前模型不支持角色音频参考与原生声音，请更换视频模型；不会退回后期配音。';
     if (!shot.native_speech.reviewed) return '请先编辑并确认分镜对白，无对白镜头也需确认。';
+    if (!referenceCount && shot.native_speech.voices.length && options.audio_requires_visual)
+      return '当前模型需要搭配参考图才能使用角色样音，请添加一张参考图。';
     if (
       shot.native_speech.voices.some(
         (v) => !v.media_id || !v.duration_ms || v.duration_ms < 3000 || v.duration_ms > 7500,
@@ -30,7 +33,7 @@ export function videoBlockReason(
   }
   if (options?.duration_seconds && !options.duration_seconds.includes(duration / 1000))
     return `当前模型支持 ${options.duration_seconds.join('、')} 秒，请调整视频时长或更换模型。`;
-  if (options?.resolutions && !options.resolutions.includes(shot.video_settings.resolution))
+  if (resolution && options?.resolutions && !options.resolutions.includes(resolution))
     return `当前模型支持 ${options.resolutions.join('、')}，请调整视频清晰度。`;
   return '';
 }
@@ -39,13 +42,15 @@ export function shotVideoRequest(shot: ShotRead, modelId: string): VideoGenerati
     config_id: modelId,
     source: {
       scene: 'shot_video',
+      project_id: shot.project_id,
+      workspace_id: shot.workspace_id,
+      episode_id: shot.episode_id,
       shot_id: shot.id,
       row_version: shot.row_version,
       context_hash: shot.video_context_hash,
     },
     parameters: {
-      resolution: shot.video_settings.resolution,
-      duration_ms: shot.video_settings.duration_ms ?? shot.duration_ms,
+      duration_ms: shot.duration_ms,
     },
   };
 }

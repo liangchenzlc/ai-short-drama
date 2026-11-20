@@ -41,7 +41,7 @@ export class ResourceEditingSession<Resource, Document> {
   };
   hasUnsettled = () =>
     this.state.dirty ||
-    this.state.busy ||
+    (this.state.busy && !this.state.loaded) ||
     !!this.running ||
     this.state.recoveryBlocked ||
     ['error', 'conflict'].includes(this.state.status);

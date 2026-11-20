@@ -8,18 +8,16 @@ import re
 from pathlib import Path
 
 from kombu import Connection
-from sqlalchemy import inspect, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import inspect, text
 
 from short_drama.agent.core import ENGINE_VERSION
-from short_drama.agent.core.events import append_event
-from short_drama.agent.core.state import append_failure_message
+from short_drama.agent.core.state import failure_message
 from short_drama.core.config import Settings
-from short_drama.db.readiness import _normalize_sql, _type_signature, inspect_agent_schema
+from short_drama.core.time import utcnow
+from short_drama.db.readiness import _normalize_sql, _type_signature
 from short_drama.db.session import build_engine
 from short_drama.domain import AGENT_TABLES
-from short_drama.domain.assistant.conversations.models import AgentConversation
-from short_drama.domain.assistant.execution.models import AgentRun
+from short_drama.utils.snowflake import next_id
 
 logger = logging.getLogger(__name__)
 SQL_PATH = (
@@ -260,32 +258,111 @@ def _archive_audit(connection, phase):
             _save_audit(connection, "agent_tool_calls", operation["tool_call_id"], audit)
 
 
+def _append_cutover_notice(connection, run):
+    conversation = (
+        connection.execute(
+            text(
+                "SELECT id,owner_user_id,project_id,next_message_seq,next_item_seq,next_event_seq "
+                "FROM agent_conversations WHERE id=:id"
+            ),
+            {"id": run["conversation_id"]},
+        )
+        .mappings()
+        .one()
+    )
+    artifacts = [
+        {"artifact_id": str(row.id), "kind": row.kind}
+        for row in connection.execute(
+            text(
+                "SELECT a.id,a.kind FROM agent_artifacts a "
+                "JOIN agent_tool_calls c ON c.id=a.tool_call_id WHERE c.run_id=:run "
+                "AND a.created_by=:initiator AND a.created_by=:owner "
+                "AND a.project_id <=> :project ORDER BY a.id"
+            ),
+            {
+                "run": run["id"],
+                "initiator": run["initiated_by"],
+                "owner": conversation["owner_user_id"],
+                "project": conversation["project_id"],
+            },
+        )
+    ]
+    message = {
+        "id": next_id(),
+        "conversation": conversation["id"],
+        "seq": conversation["next_message_seq"],
+        "item_seq": int(conversation["next_item_seq"] or 1),
+        "content": failure_message(ERROR["code"]),
+        "artifacts": json.dumps(artifacts),
+        "created_at": utcnow(),
+    }
+    connection.execute(
+        text(
+            "INSERT agent_messages(id,conversation_id,seq,item_seq,role,kind,content,"
+            "`references`,artifacts,created_at) VALUES(:id,:conversation,:seq,:item_seq,"
+            "'assistant','notice',:content,JSON_ARRAY(),:artifacts,:created_at)"
+        ),
+        message,
+    )
+    for index, (event_type, payload) in enumerate(
+        (
+            (
+                "message.created",
+                {
+                    "id": str(message["id"]),
+                    "run_id": str(run["id"]),
+                    "seq": message["seq"],
+                    "role": "assistant",
+                    "content": message["content"],
+                    "artifacts": artifacts,
+                },
+            ),
+            ("run.finished", {"run_id": str(run["id"]), "status": "cancelled", "error": ERROR}),
+        )
+    ):
+        now = utcnow()
+        connection.execute(
+            text(
+                "INSERT agent_events(id,conversation_id,run_id,seq,event_type,payload,created_at) "
+                "VALUES(:id,:conversation,:run,:seq,:type,:payload,:now)"
+            ),
+            {
+                "id": next_id(),
+                "conversation": conversation["id"],
+                "run": run["id"],
+                "seq": conversation["next_event_seq"] + index,
+                "type": event_type,
+                "payload": json.dumps(payload, ensure_ascii=False),
+                "now": now,
+            },
+        )
+    connection.execute(
+        text(
+            "UPDATE agent_conversations SET next_message_seq=next_message_seq+1,"
+            "next_item_seq=:item_seq+1,next_event_seq=next_event_seq+2,updated_at=:now WHERE id=:id"
+        ),
+        {"id": conversation["id"], "item_seq": message["item_seq"], "now": now},
+    )
+
+
 def _cutover_data(connection, phase):
     _archive_audit(connection, phase)
     _normalize_consumed_tool_names(connection)
     values = {"engine": ENGINE_VERSION, "error": json.dumps(ERROR)}
     old_ids = f"SELECT id FROM agent_runs WHERE {OLD_RUN}"
-    with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
-        with session.begin():
-            active = session.scalars(
-                select(AgentRun)
-                .where(text(OLD_RUN), AgentRun.status.not_in(("succeeded", "failed", "cancelled")))
-                .params(engine=ENGINE_VERSION)
-            ).all()
-            for run in active:
-                conversation = session.get(AgentConversation, run.conversation_id)
-                append_failure_message(session, conversation, run, ERROR)
-                append_event(
-                    session,
-                    conversation,
-                    "run.finished",
-                    {
-                        "run_id": str(run.id),
-                        "status": "cancelled",
-                        "error": ERROR,
-                    },
-                    run_id=run.id,
-                )
+    active = (
+        connection.execute(
+            text(
+                f"SELECT id,conversation_id,initiated_by FROM agent_runs WHERE {OLD_RUN} "
+                "AND status NOT IN ('succeeded','failed','cancelled')"
+            ),
+            values,
+        )
+        .mappings()
+        .all()
+    )
+    for run in active:
+        _append_cutover_notice(connection, run)
     for table in ("agent_graph_writes", "agent_graph_checkpoints"):
         connection.execute(text(f"DELETE FROM {table} WHERE run_id IN ({old_ids})"), values)
     connection.execute(
@@ -432,9 +509,10 @@ def apply(engine, settings, *, worker_probe=worker_consumers):
                 raise RuntimeError("Offline cutover refused: unexpected schema after DDL")
         logger.info("006 DDL %s/%s verified", index + 1, len(statements))
     with engine.connect() as connection:
-        ready = inspect_agent_schema(connection)
-    if ready["status"] != "ready":
-        raise RuntimeError("Offline cutover refused: runtime schema not ready")
+        if schema_digest(connection) != SCHEMA_PHASES[-1]:
+            raise RuntimeError(
+                "Offline cutover refused: final schema is not the accepted 006 phase"
+            )
     return {**state, "status": "ready", "phase": len(statements)}
 
 

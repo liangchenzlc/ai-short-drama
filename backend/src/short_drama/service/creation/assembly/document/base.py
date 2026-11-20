@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import (
+    Episode,
     ProjectAssembly,
     ProjectAssemblyClip,
     ShotScript,
@@ -10,10 +11,7 @@ from short_drama.service.base import BaseService, utcnow
 from short_drama.service.creation.storyboard.management.storyboard import (
     ProjectStoryboardService,
 )
-from short_drama.service.creation.storyboard.videos.video_context import (
-    DEFAULT_VIDEO_SETTINGS,
-    video_context_hash,
-)
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.utils.json_digest import digest as digest
 
 
@@ -25,14 +23,24 @@ class AssemblyServiceBase(BaseService):
         self.settings, self.storage = settings, storage
         self.storyboard = ProjectStoryboardService(session, settings, storage)
 
-    def _scope(self, project_id, required=True, *, for_update=True):
+    def _scope(self, project_id, workspace_id, required=True, *, for_update=True):
         creation = self.storyboard.lock_project(project_id, for_update=for_update)
-        statement = select(ProjectAssembly).where(ProjectAssembly.project_id == creation.id)
+        require_workspace(self.session, creation.id, int(workspace_id))
+        statement = (
+            select(ProjectAssembly)
+            .where(
+                ProjectAssembly.project_id == creation.id,
+                ProjectAssembly.workspace_id == int(workspace_id),
+            )
+            .execution_options(populate_existing=True)
+        )
         if for_update:
             statement = statement.with_for_update()
         assembly = self.session.scalar(statement)
         if required and assembly is None:
             raise NotFound("尚未创建成片草稿")
+        if for_update:
+            require_workspace(self.session, creation.id, int(workspace_id), writable=True)
         return creation, assembly
 
     @staticmethod
@@ -49,12 +57,18 @@ class AssemblyServiceBase(BaseService):
             )
         )
 
-    def _sources(self, creation):
+    def _sources(self, creation, workspace_id):
         shots = list(
             self.session.scalars(
                 select(ShotScript)
-                .where(ShotScript.project_id == creation.id)
-                .order_by(ShotScript.position, ShotScript.id)
+                .join(Episode, Episode.id == ShotScript.episode_id)
+                .where(
+                    ShotScript.project_id == creation.id,
+                    ShotScript.workspace_id == int(workspace_id),
+                    ShotScript.deleted_at.is_(None),
+                    Episode.deleted_at.is_(None),
+                )
+                .order_by(Episode.position, ShotScript.position, ShotScript.id)
             )
         )
         ids = [s.id for s in shots]
@@ -65,26 +79,32 @@ class AssemblyServiceBase(BaseService):
         native = native_contexts(self.session, creation, shots, settings=self.settings)
         result = {}
         for shot in shots:
-            _, context = self.storyboard._context(creation, shot, assets[shot.id])
             image = images.get(shot.id)
-            current_hash = video_context_hash(
-                context,
-                str(image[1].id) if image else None,
-                shot.video_prompt or "",
-                shot.video_settings or DEFAULT_VIDEO_SETTINGS,
-                session=self.session,
-                shot=shot,
+            video = videos.get(shot.id)
+            detail = self.storyboard._shot(
+                creation,
+                shot,
+                assets=assets[shot.id],
+                image_row=image,
+                video_row=video,
                 native_speech=native[shot.id],
             )
-            video = videos.get(shot.id)
             result[shot.id] = {
                 "shot_id": str(shot.id),
                 "script": shot.script,
                 "position": shot.position,
                 "archived": shot.deleted_at is not None,
                 "media_id": str(video[1].id) if video else None,
-                "context_hash": video[0].context_hash if video else None,
-                "current_hash": current_hash,
+                "context_hash": digest(
+                    {
+                        "video_id": str(video[0].id),
+                        "source_snapshot": (video[3] or {}).get("source_snapshot"),
+                    }
+                )
+                if video
+                else None,
+                "current_hash": detail.video_context_hash,
+                "is_stale": detail.video.is_stale if detail.video else True,
                 "poster": self._url(image[1]) if image else None,
             }
         return result

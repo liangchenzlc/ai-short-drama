@@ -1,15 +1,14 @@
+import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
+import { useWorkbenchGenerationObserver, WorkbenchGenerationsContext } from '@host/features/creation/workspace/sync/workbenchGenerations';
 import { StarOutlined } from '@ant-design/icons';
-import { projectAssetsApi } from '@host/api/creation/assets/management';
-import { storyboardApi } from '@host/api/creation/storyboard/shots';
-import { errorMessage } from '@host/api/http';
+import { assistantApi } from '@host/api/assistant/conversations/requests';
+import { workspacesApi } from '@host/api/creation/workspaces/lifecycle';
+import { projectsApi } from '@host/api/projects/management';
 import { withCreationView } from '@host/features/assistant/runtime/agent-navigation';
-import { ASSISTANT_BUSINESS_CHANGED } from '@host/features/assistant/runtime/assistant-business-events';
+import { useWorkbenchSync } from '@host/features/creation/workspace/sync/workbenchSources';
+import { WorkbenchSyncContext } from '@host/features/creation/workspace/sync/workbenchSync';
 import { StandardSaveStatus } from '@host/features/creation/shared/feedback/StandardSaveStatus';
-import {
-  creationScope,
-  readRecoveryText,
-  saveRecovery,
-} from '@host/features/creation/shared/recovery/creation-recovery';
+import { flushStandardProjectSessions } from '@host/features/creation/shared/sessions/registry';
 import { CreationWorkspace } from '@host/features/creation/workspace/layout/CreationWorkspace';
 import {
   assistantView,
@@ -20,24 +19,25 @@ import {
 } from '@host/features/creation/workspace/navigation/assistant-navigation';
 import { creationStages } from '@host/features/creation/workspace/navigation/StageNav';
 import { TopStepNav } from '@host/features/creation/workspace/navigation/TopStepNav';
-import { useProjectWriting } from '@host/features/creation/writing/sessions/useProjectWriting';
-import { hasUnsettledWriting } from '@host/features/creation/writing/sessions/writing-navigation';
+import { EpisodePicker } from '@host/features/creation/workspace/navigation/episodePicker';
+import { useWritingWorkspace } from '@host/features/creation/writing/workbench/useWritingWorkspace';
+import { WritingSyncReview } from '@host/features/creation/writing/workbench/writingWorkbench';
+import { installWritingNavigationGuard } from '@host/features/creation/writing/sessions/writing-navigation';
 import { useAuth } from '@host/features/identity/session/AuthSession';
+import { accountStorage, workflowStorage } from '@host/features/identity/storage/account-storage';
 import { ProjectNameEditor } from '@host/features/projects/management/ProjectNameEditor';
 import { preloadable } from '@host/shared/async/preloadable';
 import { projectPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
-import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { AssistantMessageContext, AssistantReference } from '@host/types/assistant/api';
 import type { AgentSubject } from '@host/types/assistant/references/agent-scope';
-import type { AssistantBusinessChange } from '@host/types/assistant/runtime/assistant-business-events';
 import type { CreationPreferences, CreationStage as StageId } from '@host/types/creation/workspace/model';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { RemoteProject } from '@host/types/projects/management';
 import type { ProjectSession } from '@host/types/projects/model';
-import { Button, Skeleton, Spin } from 'antd';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Button, Spin } from 'antd';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { UNSAFE_NavigationContext, useLocation, useNavigate, useParams } from 'react-router-dom';
 import '../../features/assistant/runtime/agents.css';
 import './index.css';
 const loadAssemblyStage = () => import('./assembly/index');
@@ -49,9 +49,6 @@ const CreativeAssistantPanel = lazy(() =>
   import('../../features/assistant/panel/CreativeAssistantPanel').then((module) => ({
     default: module.CreativeAssistantPanel,
   })),
-);
-const ImageGroupSource = lazy(() =>
-  import('../../features/media/image-groups/ImageGroupSource').then((module) => ({ default: module.ImageGroupSource })),
 );
 const SourceStage = preloadable(() => loadSourceStage().then((module) => ({ default: module.SourceStage })));
 const AssetsStage = preloadable(() => loadAssetsStage().then((module) => ({ default: module.AssetsStage })));
@@ -68,9 +65,17 @@ export async function preloadCreationStage(stage?: string): Promise<void> {
 
 export function CreationPage(props: ComponentProps<typeof CreationPageBody>) {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const workspace = new URLSearchParams(location.search).get('workspace');
+  if (!user || !props.project.activeWorkspaceId) return <div className="studio-empty" role="status">正在读取工作台…</div>;
+  if (workspace !== null && workspace !== props.project.activeWorkspaceId)
+    return <div className="studio-empty" role="status"><p>来源工作台当前不可用。</p>
+      <Button onClick={() => navigate(projectPath(props.session.projectId))}>打开当前工作台</Button>
+      <Button onClick={() => navigate('/projects')}>返回项目列表</Button></div>;
   return (
     <CreationPageBody
-      key={`${user?.id ?? 'anonymous'}:${props.session.projectId}:${props.project.projectId}`}
+      key={`${user?.id ?? 'anonymous'}:${props.session.projectId}:${props.project.projectId}:${props.project.activeWorkspaceId}`}
       {...props}
     />
   );
@@ -110,6 +115,9 @@ function CreationPageBody({
       !!storyboardBarrier.current?.hasUnsettled() ||
       !!extractionBarrier.current?.hasUnsettled() ||
       !!assemblyBarrier.current?.hasUnsettled(),
+    hasMemoryOnlyChanges: () =>
+      [nameBarrier.current, sourceBarrier.current, storyboardBarrier.current, extractionBarrier.current, assemblyBarrier.current]
+        .some((barrier) => !!barrier?.hasMemoryOnlyChanges?.()),
     flush: async () => {
       for (const barrier of [
         nameBarrier.current,
@@ -123,7 +131,20 @@ function CreationPageBody({
       return true;
     },
   })).current;
-  const writing = useProjectWriting(session.projectId, getStoryboardBarrier);
+  const { sync, subscribed, sourceError, retrySources } = useWorkbenchSync(auth.user?.id ?? 'anonymous', session.projectId, project.activeWorkspaceId!);
+  const nativeReady = subscribed || !!sourceError;
+  const generationsObserver = useWorkbenchGenerationObserver(sync, nativeReady);
+  const writing = useWritingWorkspace(session.projectId, project.activeWorkspaceId!, auth.user?.id ?? 'anonymous', sync, nativeReady);
+  const writingRef = useRef(writing); writingRef.current = writing;
+  const restoreTarget = useRef<string | null>(null);
+  const { navigator } = useContext(UNSAFE_NavigationContext);
+  useEffect(() => installWritingNavigationGuard(navigator, { getSnapshot: () => ({ loaded: writingRef.current.loaded, dirty: writingRef.current.hasUnsettled(), busy: writingRef.current.busy, status: writingRef.current.status }), hasMemoryOnlyChanges: () => writingRef.current.hasMemoryOnlyChanges() }, window, getStoryboardBarrier), [navigator, getStoryboardBarrier]);
+  useEffect(() => {
+    if (auth.user?.id && project.ownerUserId === auth.user.id && project.workspaceMode === 'standard') {
+      const key = `writing-demo:v1:${session.projectId}`;
+      accountStorage(auth.user.id).removeItem(key); workflowStorage().removeItem(key);
+    }
+  }, [auth.user?.id, project.ownerUserId, project.workspaceMode, session.projectId]);
   const workflow = value;
   const { stage } = useParams();
   const location = useLocation();
@@ -135,7 +156,19 @@ function CreationPageBody({
     [session.projectId, navigate],
   );
   const parameters = assistantView(location.search);
-  const step = stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
+  const step = writing.needsSetup ? 'source' : stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
+  const requestedEpisode = parameters.get('episode');
+  const isSeries = writing.settings.getSnapshot().value?.format === 'series';
+  const currentEpisode = !isSeries ? writing.episodes[0] : requestedEpisode !== null ? writing.episodes.find((item) => item.id === requestedEpisode) : (step === 'storyboard' ? writing.episodes[0] : undefined);
+  const episodeSession = currentEpisode ? writing.episodeSession(currentEpisode.id) : null;
+  const episode = currentEpisode?.position ?? 1;
+  useEffect(() => { if (step === 'storyboard' && episodeSession) void episodeSession.load(); }, [step, episodeSession]);
+  const selectEpoch = useRef(0);
+  const setEpisode = useCallback(async (id: string) => {
+    const epoch = ++selectEpoch.current;
+    if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) || epoch !== selectEpoch.current) return;
+    updateParameters((previous) => { previous.set('episode', id); previous.delete('shot'); return previous; });
+  }, [updateParameters, getStoryboardBarrier]);
   const [visitedStages, setVisitedStages] = useState(() => new Set([step]));
   useEffect(() => {
     setVisitedStages((previous) => (previous.has(step) ? previous : new Set([...previous, step])));
@@ -163,18 +196,15 @@ function CreationPageBody({
           label: step === 'assets' ? '当前素材' : '当前分镜',
         }
     : null;
-  const objectView = useRef({ step, updateParameters });
-  objectView.current = { step, updateParameters };
-  const selectSubject = useCallback((next: AgentSubject | null) => {
-    const { step, updateParameters } = objectView.current;
+  const selectSubject = useCallback((owner: StageId, next: AgentSubject | null) => {
     setSubjects((previous) => {
-      const old = previous[step];
+      const old = previous[owner];
       return old?.id === next?.id && old?.label === next?.label && old?.revision === next?.revision
         ? previous
-        : { ...previous, [step]: next };
+        : { ...previous, [owner]: next };
     });
-    updateParameters((previous) => selectCreationObject(previous.toString(), step, next?.id ?? null));
-  }, []);
+    updateParameters((previous) => selectCreationObject(previous.toString(), owner, next?.id ?? null));
+  }, [updateParameters]);
   const closeAssistant = useCallback(() => {
     updateParameters((previous) => setAssistantOpen(previous.toString(), false));
   }, [updateParameters]);
@@ -184,93 +214,52 @@ function CreationPageBody({
   }, [stage, step, session.projectId, navigate, location.search]);
   // 模型选择只保留界面状态；持久偏好由 ModelPreferencesProvider 串行保存。
   const latest = useRef(value);
-  const [localError, setLocalError] = useState('');
   const readOnly = false;
-  const writingReadOnly =
-    readOnly || !writing.loaded || writing.status === 'loading' || !!writing.recoverable || !!writing.recoveryBlocked;
-  function goToStep(next: StageId) {
-    navigate(withCreationView(projectPath(session.projectId, next), assistantView(window.location.search).toString()));
+  const writingReadOnly = readOnly || !writing.loaded;
+  async function goToStep(next: StageId) {
+    if (!(await writing.flush()) || !(await getStoryboardBarrier().flush())) return;
+    navigate(withCreationView(projectPath(session.projectId, next), window.location.search));
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  async function returnToProjects() { if ((await writing.flush()) && (await getStoryboardBarrier().flush())) navigate('/projects'); }
+  async function restoreWorkspace(workspaceId: string) {
+    const currentWorkspace = writingRef.current.workspaceId;
+    if (writingRef.current.busy || !(await getStoryboardBarrier().flush()) ||
+      !(await flushStandardProjectSessions(session.projectId, currentWorkspace)) || getStoryboardBarrier().hasUnsettled())
+      throw new Error('当前内容尚未保存成功，请关闭归档记录并处理同步提示。输入已保留。');
+    const current = await projectsApi.get(session.projectId);
+    if (current.activeWorkspaceId === currentWorkspace) {
+      restoreTarget.current = workspaceId;
+      await workspacesApi.restore(session.projectId, workspaceId, {
+        project_row_version: current.rowVersion, active_workspace_id: currentWorkspace,
+      });
+    } else if (restoreTarget.current !== workspaceId || current.activeWorkspaceId !== workspaceId) {
+      throw new Error('当前工作台已切换，请重新读取作品后核对。');
+    }
+    const next = await projectsApi.get(session.projectId);
+    updateParameters((previous) => {
+      for (const key of ['workspace', 'episode', 'asset', 'shot', 'source_media', 'source_line']) previous.delete(key);
+      return previous;
+    });
+    onProjectUpdated(next);
   }
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
-  const [assistantRevision, setAssistantRevision] = useState(0);
-  useEffect(() => {
-    const refresh = (event: Event) => {
-      const change = (event as CustomEvent<AssistantBusinessChange>).detail;
-      if (change?.projectId !== session.projectId) return;
-      setAssistantRevision((value) => value + 1);
-      if (change.kinds.includes('script')) void assistantContext.current.writing.session.refreshFromServer();
-    };
-    window.addEventListener(ASSISTANT_BUSINESS_CHANGED, refresh);
-    return () => window.removeEventListener(ASSISTANT_BUSINESS_CHANGED, refresh);
-  }, [session.projectId]);
-  const prepareAssistantContext = useCallback(
-    async (
-      _include: boolean,
-      references: readonly AssistantReference[] = [],
-    ): Promise<AssistantMessageContext | null> => {
-      if (!references.length) return null;
-      const captured = assistantContext.current;
-      if (
-        !captured.writing.loaded ||
-        captured.writing.recoverable ||
-        captured.writing.recoveryBlocked ||
-        !(await captured.writing.session.flush())
-      )
-        throw new Error('当前正文尚未保存成功，请处理保存提示后再发送。');
-      const barrier = getStoryboardBarrier();
-      if (barrier.hasUnsettled() && !(await barrier.flush()))
-        throw new Error('当前作品尚未保存成功，请处理编辑或冲突提示后再发送。');
-      const current = assistantContext.current;
-      if (
-        current.step !== captured.step ||
-        current.subject?.id !== captured.subject?.id ||
-        hasUnsettledWriting(current.writing.session.getSnapshot()) ||
-        barrier.hasUnsettled()
-      )
-        throw new Error('作品或选择对象在准备期间发生变化，消息草稿已保留，请重新发送。');
-      const revision = current.writing.session.getSnapshot().contentVersion;
-      const context: AssistantMessageContext = {
-        kind: 'project',
-        id: session.projectId,
-        revision,
-        stage: captured.step,
-        include_document: false,
-      };
-      if (captured.step === 'storyboard' || captured.step === 'assembly') {
-        const page = await storyboardApi(session.projectId).shots();
-        context.storyboard_revision = page.storyboard_version;
-      }
-      context.selected = await Promise.all(
-        references.map(async (reference) => {
-          if (reference.kind === 'node') throw new Error('当前作品不能引用画布节点。');
-          const selected =
-            reference.kind === 'asset'
-              ? await projectAssetsApi.detail(reference.id)
-              : (await storyboardApi(session.projectId).shot(reference.id)).shot;
-          if (reference.revision && selected.row_version !== reference.revision)
-            throw new Error('引用对象已更新，请重新选择引用后发送。');
-          return {
-            kind: reference.kind,
-            id: selected.id,
-            revision: selected.row_version,
-          };
-        }),
-      );
-      const settled = assistantContext.current;
-      if (
-        settled.step !== captured.step ||
-        settled.subject?.id !== captured.subject?.id ||
-        hasUnsettledWriting(settled.writing.session.getSnapshot()) ||
-        barrier.hasUnsettled() ||
-        settled.writing.session.getSnapshot().contentVersion !== revision
-      )
-        throw new Error('作品在读取期间发生变化，消息草稿已保留，请重新发送。');
-      return context;
-    },
-    [session.projectId, getStoryboardBarrier],
-  );
+  const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = []): Promise<AssistantMessageContext | null> => {
+    if (!writingRef.current.loaded) throw new Error('当前工作台尚未载入，请稍后再发送。');
+    const workspaceId = writingRef.current.workspaceId;
+    if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) ||
+      !(await flushStandardProjectSessions(session.projectId, workspaceId)))
+      throw new Error('当前作品尚未保存成功，请处理同步提示后再发送。');
+    const selected = references.length ? await assistantApi.inspectSubjects(references.map((reference) => ({
+      ...reference, project_id: session.projectId, source_kind: 'project', source_id: session.projectId,
+      workspace_id: reference.workspace_id ?? workspaceId,
+      episode_id: reference.episode_id ?? (reference.kind === 'shot' ? currentEpisode?.id : undefined),
+      revision: reference.revision ?? '1',
+    }))) : [];
+    return { kind: 'project', id: session.projectId, workspace_id: workspaceId,
+      episode_id: currentEpisode?.id, revision: project.rowVersion, selected };
+  }, [getStoryboardBarrier, session.projectId, currentEpisode?.id, project.rowVersion]);
   function update(change: CreationPreferences | ((v: CreationPreferences) => CreationPreferences)) {
     if (readOnly) return;
     const changed = typeof change === 'function' ? change(latest.current) : change;
@@ -278,69 +267,13 @@ function CreationPageBody({
     latest.current = next;
     setValue(next);
   }
-  function exportDraft() {
-    const content = JSON.stringify(
-      {
-        script: writing.script,
-        script_id: writing.scriptId,
-        content_version: writing.contentVersion,
-      },
-      null,
-      2,
-    );
-    const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `project-${session.projectId}-draft.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function exportRecovery() {
-    try {
-      const content = writing.session.exportRecovered();
-      if (!content) return;
-      const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `project-${session.projectId}-recovery.json`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setLocalError('无法下载本机恢复记录，请检查浏览器存储权限后重试。');
-    }
-  }
-  async function reloadWriting() {
-    try {
-      backupWriting();
-      await writing.session.reloadFromServer();
-    } catch (cause) {
-      setLocalError(errorMessage(cause));
-    }
-  }
-  function backupWriting() {
-    saveRecovery(creationScope(`writing-before-replace:${session.projectId}`), {
-      current: writing.session.getSnapshot(),
-      recovery: writing.session.exportRecovered(),
-    });
-  }
-  function exportReplacement() {
-    try {
-      const content = readRecoveryText(creationScope(`writing-before-replace:${session.projectId}`));
-      if (!content) {
-        setLocalError('当前作品没有替换前的本机副本。');
-        return;
-      }
-      const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `project-${session.projectId}-before-replace.json`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      setLocalError(errorMessage(cause));
-    }
-  }
+  if (writing.loaded && isSeries && requestedEpisode !== null && !currentEpisode)
+    return <div className="studio-empty" role="status"><p>来源分集当前不可用。</p>
+      <Button onClick={() => navigate(projectPath(session.projectId))}>返回工作台</Button>
+      <Button onClick={() => void returnToProjects()}>返回项目列表</Button></div>;
   return (
+    <WorkbenchSyncContext.Provider value={sync}>
+    <WorkbenchGenerationsContext.Provider value={generationsObserver}>
     <div className="creation-page web-episode">
       <TopStepNav currentStage={step} onStageChange={goToStep} />
       <header className="creation-top">
@@ -350,7 +283,7 @@ function CreationPageBody({
             className="detail-back"
             aria-label="返回项目列表"
             icon={<Icon name="back" size={16} />}
-            onClick={() => navigate('/projects')}
+            onClick={() => void returnToProjects()}
           />
           <span className="creation-brand-mark" aria-hidden="true">
             <Icon name="film" size={22} />
@@ -361,78 +294,20 @@ function CreationPageBody({
             onUpdated={onProjectUpdated}
             registerBarrier={registerNameBarrier}
           />
-          <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
+          {step === 'source' && <span id="writingHeader" />}
+          {isSeries && writing.episodes.length > 0 && step !== 'source' && (
+            <EpisodePicker
+              episodes={writing.episodes}
+              current={currentEpisode?.id}
+              onChange={setEpisode}
+            />
+          )}
+          {step !== 'source' && <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
             {readOnly ? '只读模式' : '创作模式'}
-          </span>
+          </span>}
         </div>
         <div className="creation-project-actions">
-          <StandardSaveStatus>
-            {(writing.message || writing.recoverable || writing.recoveryBlocked) && (
-              <details className="standard-writing-review">
-                <summary>内容同步核对</summary>
-                <p>
-                  {writing.message ||
-                    (writing.recoveryBlocked
-                      ? '本机恢复记录无法读取，原始内容仍保留。'
-                      : '本机内容与服务端版本不同，请选择继续使用的内容。')}
-                </p>
-                <Button size="small" disabled={writing.busy} onClick={exportDraft}>
-                  下载当前内容
-                </Button>
-                {(writing.recoverable || writing.recoveryBlocked) && (
-                  <Button size="small" disabled={writing.busy} onClick={exportRecovery}>
-                    下载完整恢复记录
-                  </Button>
-                )}
-                {writing.recoverable && !writing.recoveryBlocked && (
-                  <>
-                    <pre>{writing.session.getRecoveredDraft()?.script}</pre>
-                    <Button
-                      size="small"
-                      disabled={readOnly || writing.busy}
-                      onClick={() => void writing.session.restoreRecovered(!!writing.recoveryChanged)}
-                    >
-                      保留本机内容继续编辑
-                    </Button>
-                  </>
-                )}
-                {writing.status !== 'conflict' && (
-                  <Button size="small" disabled={writing.busy} onClick={() => void writing.session.retry()}>
-                    重试同步
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  disabled={writing.busy}
-                  aria-label="使用服务端版本"
-                  aria-busy={writing.status === 'loading'}
-                  loading={writing.status === 'loading'}
-                  onClick={() => void reloadWriting()}
-                >
-                  使用服务端版本
-                </Button>
-                {writing.recoveryBlocked && (
-                  <Button
-                    size="small"
-                    disabled={writing.busy}
-                    onClick={() => {
-                      try {
-                        backupWriting();
-                        writing.session.discardRecovered();
-                      } catch (cause) {
-                        setLocalError(errorMessage(cause));
-                      }
-                    }}
-                  >
-                    保留服务端内容并清除损坏记录
-                  </Button>
-                )}
-              </details>
-            )}
-            <Button type="link" size="small" onClick={exportReplacement}>
-              下载替换前的本机副本
-            </Button>
-          </StandardSaveStatus>
+          {step !== 'source' && <StandardSaveStatus><WritingSyncReview workspace={writing} /></StandardSaveStatus>}
           <Button
             className="creation-assistant-entry"
             aria-label="AI 创作助手"
@@ -449,16 +324,17 @@ function CreationPageBody({
           </Button>
         </div>
       </header>
+      {sourceError && <StudioFeedback type="error" title="工作台同步" message={sourceError} actions={<Button onClick={retrySources}>重新连接</Button>} />}
       <div className="creation-layout">
         <CreationWorkspace
           accountId={auth.user?.id}
-          workRequest={0}
           stage={step}
           subject={subject}
           onSubject={selectSubject}
           assistantOpen={assistantOpen}
           assistantPanel={
             assistantMounted ? (
+              <>
               <Suspense
                 fallback={
                   <div role="status" className="studio-empty">
@@ -467,9 +343,12 @@ function CreationPageBody({
                 }
               >
                 <CreativeAssistantPanel
+                  discussionHistory
                   executionTarget={{
                     mode: 'standard',
                     project_id: session.projectId,
+                    workspace_id: writing.workspaceId,
+                    episode_id: currentEpisode?.id,
                   }}
                   layout="standard"
                   open={assistantOpen}
@@ -485,7 +364,7 @@ function CreationPageBody({
                   }
                   onOpenModelSettings={() => navigate('/settings/models/text')}
                   contextPreview={{
-                    key: `${session.projectId}:${step}:${subject?.id ?? ''}`,
+                    key: `${session.projectId}:${writing.workspaceId}:${currentEpisode?.id ?? ''}:${step}:${subject?.id ?? ''}`,
                     label: `${project.name}${subject ? ` · ${subject.label}` : ''}`,
                   }}
                   mentionReferences={
@@ -496,6 +375,8 @@ function CreationPageBody({
                             id: subject.id,
                             name: subject.label,
                             revision: subject.revision,
+                            workspace_id: writing.workspaceId,
+                            episode_id: subject.type === 'shot' ? currentEpisode?.id : undefined,
                           },
                         ]
                       : []
@@ -503,26 +384,10 @@ function CreationPageBody({
                   prepareContext={prepareAssistantContext}
                 />
               </Suspense>
+              </>
             ) : null
           }
         >
-          {localError && (
-            <StudioFeedback
-              type="error"
-              title="作品内容操作"
-              message={localError}
-              noticeKey={`creation-operation:${session.projectId}`}
-            />
-          )}
-          {!writing.loaded && step === 'source' && (
-            <div className="studio-empty" role="status" aria-label="载入剧本">
-              {writing.status === 'loading' ? (
-                <Skeleton active title={false} paragraph={{ rows: 6 }} style={{ maxWidth: 728 }} />
-              ) : (
-                '内容未载入，请从保存状态重试后编辑。'
-              )}
-            </div>
-          )}
           <Suspense
             fallback={
               <div className="studio-empty" role="status">
@@ -530,7 +395,7 @@ function CreationPageBody({
               </div>
             }
           >
-            {writing.loaded && (step === 'source' || visitedStages.has('source')) && (
+            {nativeReady && (step === 'source' || visitedStages.has('source')) && (
               <section
                 hidden={step !== 'source'}
                 id="creation-stage-source"
@@ -539,20 +404,15 @@ function CreationPageBody({
                 aria-label="剧本创作"
               >
                 <SourceStage
-                  value={value}
-                  writing={writing}
-                  readOnly={writingReadOnly}
-                  onChange={update}
-                  projectId={session.projectId}
-                  writingSession={writing.session}
-                  accountId={auth.user?.id}
+                  workspace={writing}
+                  onRestoreWorkspace={restoreWorkspace}
                   registerBarrier={(barrier) => {
                     sourceBarrier.current = barrier;
                   }}
                 />
               </section>
             )}
-            {(step === 'assets' || visitedStages.has('assets')) && (
+            {nativeReady && (step === 'assets' || visitedStages.has('assets')) && (
               <section
                 hidden={step !== 'assets'}
                 id="creation-stage-assets"
@@ -561,21 +421,16 @@ function CreationPageBody({
                 aria-label="素材准备"
               >
                 <AssetsStage
-                  refreshToken={assistantRevision}
-                  value={workflow}
+                  workspaceId={writing.workspaceId}
                   readOnly={readOnly}
                   projectId={session.projectId}
-                  onChange={update}
-                  onApply={update}
-                  writingSession={writing.session}
-                  onConfirmScript={() => goToStep('source')}
                   registerBarrier={(barrier) => {
                     extractionBarrier.current = barrier;
                   }}
                 />
               </section>
             )}
-            {step === 'storyboard' && (
+            {nativeReady && step === 'storyboard' && (
               <section
                 id="creation-stage-storyboard"
                 data-testid="creation-stage-storyboard"
@@ -583,25 +438,27 @@ function CreationPageBody({
                 aria-label="分镜制作"
               >
                 <StoryboardStage
-                  refreshToken={assistantRevision}
+                  key={`${session.projectId}:${writing.workspaceId}:${currentEpisode?.id ?? 'empty'}`}
                   value={workflow}
                   readOnly={writingReadOnly}
                   onChange={update}
                   projectId={session.projectId}
-                  contentVersion={writing.contentVersion}
-                  scriptId={writing.scriptId}
-                  confirmed={writing.confirmed}
-                  writingSession={writing.session}
-                  sourceMedia={parameters.get('source_media') === 'video' ? 'video' : undefined}
+                  episodePosition={episode}
+                  workspaceId={writing.workspaceId}
+                  episodeId={currentEpisode?.id ?? null}
+                  currentScript={episodeSession?.getSnapshot().value?.script ?? ''}
+                  writingSession={episodeSession}
+                  sourceMedia={parameters.get('source_media') === 'video' ? 'video' : parameters.get('source_media') === 'image' ? 'image' : undefined}
                   registerBarrier={(barrier) => {
                     storyboardBarrier.current = barrier;
                   }}
                 />
               </section>
             )}
-            {step === 'assembly' && (
+            {nativeReady && step === 'assembly' && (
               <section id="creation-stage-assembly" className="creation-stage">
                 <AssemblyStage
+                  workspaceId={writing.workspaceId}
                   projectId={session.projectId}
                   readOnly={readOnly}
                   registerBarrier={(barrier) => {
@@ -613,24 +470,9 @@ function CreationPageBody({
             )}
           </Suspense>
         </CreationWorkspace>
-        {parameters.get('source_image_group') && selectedObjectId && (step === 'assets' || step === 'storyboard') && (
-          <Suspense fallback={<Spin />}>
-            <ImageGroupSource
-              groupId={parameters.get('source_image_group')!}
-              slotId={parameters.get('source_image_slot')}
-              targetKind={step === 'assets' ? 'asset' : 'shot'}
-              targetId={selectedObjectId}
-              onClose={() =>
-                updateParameters((previous) => {
-                  previous.delete('source_image_group');
-                  previous.delete('source_image_slot');
-                  return previous;
-                })
-              }
-            />
-          </Suspense>
-        )}
       </div>
     </div>
+    </WorkbenchGenerationsContext.Provider>
+    </WorkbenchSyncContext.Provider>
   );
 }

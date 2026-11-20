@@ -19,6 +19,7 @@ from short_drama.service.identity.authentication.actor import business_actor_loc
 from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.media.image_tools.adoption import (
     _group_state,
+    shot_transition,
 )
 from short_drama.service.media.image_tools.adoption import (
     image_adoption_state as image_adoption_state,
@@ -46,6 +47,14 @@ def image_target(session, owner, project_id, kind, identifier, *, lock=False, lo
     row = session.scalar(query) if project is not None and kind in {"asset", "shot"} else None
     if row is None:
         raise NotFound("图片所属主体已删除或不再可访问")
+    ImageGroupService(session).scoped_target(
+        kind,
+        project.id,
+        row.workspace_id,
+        row.id,
+        episode_id=row.episode_id if kind == "shot" else None,
+        writable=lock and lock_project,
+    )
     return project, row
 
 
@@ -160,21 +169,26 @@ class AssistantImageService:
     def set_primary_locked(self, owner, project_id, values, *, operation_id, trusted):
         if not self.session.in_transaction():
             raise BusinessError("Image adoption requires the caller's transaction")
-        project, target = image_target(
-            self.session, owner, project_id, trusted["target_kind"], trusted["target_id"], lock=True
-        )
-        actor = self.session.info.get("actor")
-        if actor is not None and actor.user_id != owner:
-            raise NotFound("图片主图写入账号不匹配")
         original = {
             key: self.session.info[key]
             for key in ("actor", "resource_scope")
             if key in self.session.info
         }
-        self.session.info["actor"] = actor or business_actor_locked(
-            self.session, user_id=owner, request_id=f"assistant:{operation_id}"
-        )
         try:
+            project, target = image_target(
+                self.session,
+                owner,
+                project_id,
+                trusted["target_kind"],
+                trusted["target_id"],
+                lock=True,
+            )
+            actor = self.session.info.get("actor")
+            if actor is not None and actor.user_id != owner:
+                raise NotFound("图片主图写入账号不匹配")
+            self.session.info["actor"] = actor or business_actor_locked(
+                self.session, user_id=owner, request_id=f"assistant:{operation_id}"
+            )
             native = ImageGroupService(self.session)
             row, _scope = native.target(trusted["target_kind"], target.id)
             groups = list(native.groups.for_target(trusted["target_kind"], target.id, lock=True))
@@ -190,16 +204,10 @@ class AssistantImageService:
                 or str(item.media_id or "") != str(trusted["media_id"] or "")
             ):
                 raise Conflict("图片、主图或所属主体在选入后已变化，请核对并主动刷新引用")
-            if (
-                group.primary_version == UINT64_MAX
-                or row.row_version == UINT64_MAX
-                or trusted["target_kind"] == "shot"
-                and project.storyboard_version == UINT64_MAX
-            ):
+            if group.primary_version == UINT64_MAX or row.row_version == UINT64_MAX:
                 raise Conflict("图片或作品版本已达到上限，无法继续写入")
             before_groups = {str(entry.id): _group_state(entry) for entry in groups}
             before = image_adoption_state(self.session, row, trusted["target_kind"])
-            storyboard_before = str(project.storyboard_version)
             native.primary_locked(
                 values.group_id,
                 values.model_dump(
@@ -254,8 +262,7 @@ class AssistantImageService:
                 "changes": changes,
                 **(
                     {
-                        "before_storyboard_version": storyboard_before,
-                        "storyboard_version": str(project.storyboard_version),
+                        "assistant_shot_transition": shot_transition(row, before["row_version"]),
                     }
                     if trusted["target_kind"] == "shot"
                     else {}

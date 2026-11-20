@@ -17,19 +17,26 @@ export type GenerationSource = (
   | {
       scene: 'character_voice_design';
       project_id: string;
+      workspace_id: string;
+      row_version: string;
       asset_id: string;
       voice_prompt: string;
       preview_text: string;
+      speaker_id?: string;
     }
-  | { scene: 'dialogue_extract'; project_id: string }
+  | { scene: 'dialogue_extract'; project_id: string; workspace_id: string; row_version: string }
   | {
       scene: 'dialogue_audio';
       project_id: string;
+      workspace_id: string;
       row_version: string;
       line_id: string;
     }
   | {
       scene: 'shot_video';
+      project_id: string;
+      workspace_id: string;
+      episode_id: string;
       shot_id: string;
       row_version: string;
       context_hash: string;
@@ -37,32 +44,38 @@ export type GenerationSource = (
     }
   | {
       scene: 'shot_image';
+      project_id: string;
+      workspace_id: string;
+      episode_id: string;
       shot_id: string;
       layout: ImageLayout;
       context_mode?: 'saved';
-      row_version?: string;
+      row_version: string;
       context_hash?: string;
     }
   | {
       scene: 'asset_image';
       asset_id: string;
       row_version: string;
-      project_id?: string;
+      project_id: string;
+      workspace_id: string;
     }
   | {
       scene: 'script_rewrite';
       project_id: string;
-      content_version: string;
-      script_id: string;
+      workspace_id: string;
+      episode_id: string;
+      row_version: string;
       start: number;
       end: number;
       selected_text: string;
     }
   | {
-      scene: 'script_shots' | 'script_assets';
+      scene: 'script_shots';
       project_id: string;
-      script_id: string;
-      content_version: string;
+      workspace_id: string;
+      episode_id: string;
+      row_version: string;
     }
 ) &
   DraftSourceReference;
@@ -70,16 +83,16 @@ interface CreateBase {
   config_id?: string;
 }
 export interface TextGenerationRequest extends CreateBase {
+  project_id?: string;
   input?: {
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
   };
   source?: Extract<
     GenerationSource,
     {
-      scene: 'script_rewrite' | 'script_shots' | 'script_assets' | 'dialogue_extract' | 'image_operation';
+      scene: 'script_rewrite' | 'script_shots' | 'dialogue_extract' | 'image_operation';
     }
   >;
-  extraction?: { kinds: ('character' | 'scene' | 'prop')[] };
   storyboard?: { average_shot_duration_ms: number };
   instructions?: string;
   parameters: { temperature?: number; max_output_tokens?: number };
@@ -132,7 +145,7 @@ export interface GenerationSummary extends GenerationReceipt {
   created_at: string;
   updated_at?: string | null;
   next_action?: 'submit' | 'poll' | 'save' | null;
-  source?: (GenerationSource & { project_id?: string }) | null;
+  source?: ((GenerationSource | { scene: 'script_assets' }) & { project_id?: string }) | null;
   error?: SafeTaskError | null;
   can_cancel: boolean;
   can_retry: boolean;
@@ -185,8 +198,12 @@ export interface GenerationDetail extends GenerationSummary {
       | {
           kind: 'script_rewrite';
           schema_version: 1;
-          document_id: string;
-          content_version: string;
+          workspace_id?: string;
+          episode_id?: string;
+          before_row_version?: string;
+          after_row_version?: string;
+          status: 'applied' | 'skipped';
+          code?: string;
         }
       | {
           kind: 'script_shots';
@@ -233,6 +250,8 @@ export interface GenerationRecord {
   finish_reason?: string | null;
 }
 export interface GenerationFilters {
+  workspace_id?: string;
+  episode_id?: string;
   service_type: GenerationKind;
   status?: string;
   config_id?: string;

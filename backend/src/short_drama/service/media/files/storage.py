@@ -77,7 +77,7 @@ class StorageService:
         if general_file:
             if not re.fullmatch(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*", content_type):
                 raise BusinessError("Invalid Agent file MIME type")
-        elif content_type not in {"image/jpeg", "audio/mpeg"}:
+        elif content_type not in {"image/jpeg", "image/png", "audio/mpeg"}:
             raise BusinessError("Unsupported Agent derived resource")
         key = (
             f"agent-harness/{invocation_id.replace(':', '/')}/"

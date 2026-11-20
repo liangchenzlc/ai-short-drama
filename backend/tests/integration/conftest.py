@@ -124,6 +124,8 @@ def db_session(mysql_engine):
         # Disposable test database only: release the cycle before deleting any table.
         assets = Base.metadata.tables["assets"]
         connection.execute(assets.update().values(current_version_id=None))
+        projects = Base.metadata.tables["projects"]
+        connection.execute(projects.update().values(active_workspace_id=None))
         conversations = Base.metadata.tables["agent_conversations"]
         connection.execute(conversations.update().values(active_summary_id=None))
         summaries = Base.metadata.tables["agent_conversation_summaries"]
