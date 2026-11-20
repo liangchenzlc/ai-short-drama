@@ -100,7 +100,7 @@ def prepare_revision(session, conversation, run):
     }
 
 
-def replace_reply_locked(session, conversation, run, content, *, model_call_id=None):
+def replace_reply_locked(session, conversation, run, content, *, text_parts):
     revision = run.checkpoint["discussion_revision"]
     source = session.get(AgentMessage, int(revision["source_message_id"]))
     reply = session.get(AgentMessage, int(revision["reply_message_id"]))
@@ -113,10 +113,6 @@ def replace_reply_locked(session, conversation, run, content, *, model_call_id=N
         or str(reply.row_version) != revision["reply_version"]
     ):
         raise AgentGatewayError("assistant_history_source_changed")
-    from short_drama.agent.runtime.events import text_parts_for_turn
-    from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
-
-    turn = AgentModelLedgerDAO(session, run.id).call(model_call_id) if model_call_id else None
     reply.content, reply.row_version = content, reply.row_version + 1
     append_event(
         session,
@@ -133,9 +129,7 @@ def replace_reply_locked(session, conversation, run, content, *, model_call_id=N
             "content": content,
             "references": reply.references,
             "artifacts": reply.artifacts,
-            "text_parts": text_parts_for_turn(
-                session, conversation, run, turn.id if turn is not None else None, content
-            ),
+            "text_parts": text_parts,
         },
         run_id=run.id,
     )

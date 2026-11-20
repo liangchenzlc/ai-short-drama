@@ -17,7 +17,7 @@ from short_drama.utils.snowflake import next_id
 logger = logging.getLogger(__name__)
 
 
-def save_interrupted_text_locked(session, conversation, run):
+def save_interrupted_text_locked(session, conversation, run, reason):
     """Preserve only displayed root turns that have no durable product message yet."""
     from short_drama.agent.core.events import append_event
     from short_drama.agent.core.items import allocate_item_seq
@@ -42,6 +42,7 @@ def save_interrupted_text_locked(session, conversation, run):
             turns.setdefault(payload["turn_id"], {}).setdefault(
                 payload["offset"], (seq, payload["delta"])
             )
+    tail = next(reversed(turns), None)
     for turn_id, chunks in turns.items():
         offset, parts = 0, []
         for start, (_seq, text) in sorted(chunks.items()):
@@ -54,6 +55,7 @@ def save_interrupted_text_locked(session, conversation, run):
             offset += len(text.encode("utf-8"))
         else:
             content = "".join(parts)
+            interruption = reason if turn_id == tail else None
             message = AgentMessage(
                 id=next_id(),
                 conversation_id=conversation.id,
@@ -63,7 +65,11 @@ def save_interrupted_text_locked(session, conversation, run):
                 role="assistant",
                 kind="narration",
                 content=content,
-                references=[{"type": "interrupted_response", "turn_id": turn_id}],
+                references=[
+                    {"type": "interrupted_response", "turn_id": turn_id, "reason": interruption}
+                ]
+                if interruption
+                else [],
                 artifacts=[],
                 created_at=utcnow(),
             )
@@ -81,7 +87,8 @@ def save_interrupted_text_locked(session, conversation, run):
                     "role": "assistant",
                     "kind": "narration",
                     "content": content,
-                    "interrupted": True,
+                    "interrupted": interruption is not None,
+                    "interruption_reason": interruption,
                     "artifacts": [],
                     "text_parts": [
                         {
@@ -95,8 +102,14 @@ def save_interrupted_text_locked(session, conversation, run):
             )
 
 
-def settle_interrupted_locked(session, conversation, run, code):
-    save_interrupted_text_locked(session, conversation, run)
+def settle_interrupted_locked(session, conversation, run, code, *, reason=None):
+    save_interrupted_text_locked(
+        session,
+        conversation,
+        run,
+        reason
+        or {"agent_stopped": "stopped", "access_revoked": "server_interrupted"}.get(code, "failed"),
+    )
     task = task_for_run(session, run)
     for operation in AgentTaskDAO(session).active_operations(task.id):
         if operation.run_id != run.id:

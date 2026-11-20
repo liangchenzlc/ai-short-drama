@@ -31,6 +31,7 @@ export function AssistantDiscussionHistory({
   conversationId,
   request,
   disabled,
+  newRequestBlocked,
   accessEnded,
   onClose,
   onAccepted,
@@ -160,6 +161,7 @@ export function AssistantDiscussionHistory({
       !draft ||
       damaged ||
       disabled ||
+      (newRequestBlocked && !draft.pending) ||
       accessEnded ||
       submitting.current ||
       (!draft.pending && (!eligibility?.allowed || eligibility.row_version !== draft.body.row_version))
@@ -216,25 +218,9 @@ export function AssistantDiscussionHistory({
   return (
     <>
       {!target && (draft || damaged) && (
-        <StudioFeedback
-          scope="chat"
-          type={draft?.pending || damaged ? 'warning' : 'info'}
-          persistent
-          title={draft?.pending ? '历史修订待核对' : '历史修订草稿'}
-          message={damaged ? error : '原输入与请求已保留。'}
-          noticeKey={`assistant-history-pending:${conversationId}`}
-          actions={
-            draft ? (
-              <Button size="small" onClick={() => setTarget({ id: draft.messageId, mode: draft.body.kind })}>
-                打开原修订
-              </Button>
-            ) : (
-              <Button size="small" onClick={discard}>
-                明确清除损坏记录
-              </Button>
-            )
-          }
-        />
+        draft ? <Button size="small" type="link" onClick={() => setTarget({ id: draft.messageId, mode: draft.body.kind })}>
+          {draft.pending ? '核对历史修订' : '打开历史修订草稿'}
+        </Button> : <Button size="small" type="link" title={error} onClick={discard}>清理损坏的历史修订记录</Button>
       )}
       {target && (
         <Dialog
@@ -391,7 +377,7 @@ export function AssistantDiscussionHistory({
                 disabled={
                   disabled ||
                   accessEnded ||
-                  loading ||
+                  (!draft.pending && (loading || newRequestBlocked)) ||
                   damaged ||
                   (!draft.pending &&
                     (!eligibility?.allowed || !!changed || (draft.body.kind === 'edit' && !draft.body.content?.trim())))

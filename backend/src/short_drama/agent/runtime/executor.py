@@ -13,7 +13,12 @@ from langgraph.types import Command
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from short_drama.agent.context.capabilities import request_output_tokens
+from short_drama.agent.context.budget import (
+    MIN_ASSISTANT_OUTPUT_TOKENS,
+    estimate_input_tokens,
+    input_limit,
+)
+from short_drama.agent.context.capabilities import context_profile, request_output_tokens
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import LeaseLost
 from short_drama.agent.gateway.contracts import AgentGatewayError
@@ -283,7 +288,14 @@ class AgentRuntime:
         async def generate_title():
             fallback = title_fallback(claim.title_input)
             title = fallback
-            if not claim.title_attempted:
+            window = context_profile(claim.snapshot)["context_window_tokens"]
+            if (
+                not claim.title_attempted
+                and request_output_tokens(claim.snapshot, "assistant")
+                >= MIN_ASSISTANT_OUTPUT_TOKENS
+                and estimate_input_tokens({"content": claim.title_input})
+                <= input_limit(MIN_ASSISTANT_OUTPUT_TOKENS, context_window=window)
+            ):
                 try:
                     title_callbacks = replace(
                         callbacks,
@@ -363,7 +375,7 @@ class AgentRuntime:
                     raise AgentGatewayError("empty_agent_response")
                 from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
-                content = await asyncio.to_thread(
+                content, fragment_turn_ids = await asyncio.to_thread(
                     AgentToolExecutionService(context).model_output, saved.values, message
                 )
                 await asyncio.to_thread(
@@ -372,6 +384,7 @@ class AgentRuntime:
                     claim,
                     status="succeeded",
                     content=content,
+                    fragment_turn_ids=fragment_turn_ids,
                     model_call_id=message.response_metadata.get("protected_usage", {}).get(
                         "model_call_id"
                     ),

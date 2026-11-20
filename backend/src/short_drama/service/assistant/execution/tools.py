@@ -202,21 +202,25 @@ class AgentToolExecutionService:
     def model_output(self, state, message):
         fragments = (state.get("output_recovery") or {}).get("fragments", [])
         if not fragments:
-            return message.text
+            return message.text, []
         with self.context.factory.begin() as session:
             self._bound(session)
             turns = AgentModelLedgerDAO(session, self.context.run_id).graph_fragments(
                 self.context.scope_id, fragments
             )
             texts = {
-                turn.usage["model_call_id"]: messages_from_dict([turn.response["graph_message"]])[
-                    0
-                ].text
+                turn.usage["model_call_id"]: (
+                    turn.id,
+                    messages_from_dict([turn.response["graph_message"]])[0].text,
+                )
                 for turn in turns
             }
             if set(texts) != set(fragments):
                 raise WorkflowError("agent_response_not_durable", "接续片段尚未持久保存", 500)
-            return "".join(texts[identifier] for identifier in fragments) + message.text
+            return (
+                "".join(texts[identifier][1] for identifier in fragments) + message.text,
+                [texts[identifier][0] for identifier in fragments],
+            )
 
     def start_tool(self, call, state):
         from short_drama.agent.tools.registry import get_spec

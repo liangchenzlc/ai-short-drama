@@ -3,7 +3,6 @@
 import asyncio
 import json
 from contextlib import nullcontext
-from functools import partial
 from uuid import uuid4
 
 from langchain.agents.middleware import AgentMiddleware, SummarizationMiddleware, hook_config
@@ -14,6 +13,7 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
 
 from short_drama.agent.context.budget import (
+    MIN_ASSISTANT_OUTPUT_TOKENS,
     SAFETY_TOKENS,
     estimate_input_tokens,
     input_limit,
@@ -276,13 +276,15 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         limit = input_limit(output, context_window=window)
         if input_ceiling is not None:
             limit = min(limit, input_ceiling)
-        project = partial(
-            project_model_input,
-            request.model,
-            tools=request.tools,
-            settings=request.model_settings,
-            output_tokens=output,
-        )
+
+        def project(retained):
+            return project_model_input(
+                request.model,
+                retained,
+                tools=request.tools,
+                settings=request.model_settings,
+                output_tokens=output,
+            )
 
         original_ids = {message.id for message in messages}
 
@@ -333,6 +335,24 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 },
             )
 
+        if output < MIN_ASSISTANT_OUTPUT_TOKENS:
+            raise reject("fixed", fixed)
+        if fixed >= input_limit(MIN_ASSISTANT_OUTPUT_TOKENS, context_window=window):
+            raise reject("fixed", fixed)
+        if fixed >= limit and input_ceiling is None:
+            # Keep the fixed input intact; only reduce the output cap when it would crowd it out.
+            available = input_limit(0, context_window=window) - max(fixed + 1, count(unpinned))
+            reduced = max(MIN_ASSISTANT_OUTPUT_TOKENS, available)
+            if reduced < output:
+                if (state.get("output_recovery") or {}).get("next_output_tokens") is not None:
+                    raise AgentGatewayError("agent_reasoning_output_limit")
+                output = reduced
+                request = request.override(
+                    model_settings={**request.model_settings, "agent_output_tokens": output}
+                )
+                limit = input_limit(output, context_window=window)
+                if fixed < limit and count(unpinned) <= limit:
+                    return await handler(request)
         if fixed >= limit:
             raise reject("fixed", fixed)
         keep = (

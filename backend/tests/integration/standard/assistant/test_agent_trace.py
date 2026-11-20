@@ -378,6 +378,7 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
             interrupted = [m for m in snapshot.messages.items if m.role == "assistant"]
             assert len(interrupted) == 1 and interrupted[0].content == text
             assert interrupted[0].interrupted is True
+            assert interrupted[0].interruption_reason == "stopped"
             assert interrupted[0].text_parts[0].content == text
             assert len(interrupted[0].text_parts) == 1
             from short_drama.agent.memory.sources import message_sources
@@ -470,7 +471,66 @@ def test_failure_after_display_keeps_full_text_and_existing_narration_is_not_dup
         messages = [m for m in snapshot.messages.items if m.role == "assistant"]
         assert [m.content for m in messages if m.kind == "narration"] == ["已核对🙂", text]
         assert [m.interrupted for m in messages if m.kind == "narration"] == [False, True]
+        assert next(m for m in messages if m.interrupted).interruption_reason == "failed"
         assert next(run for run in snapshot.runs if run.id == accepted.run.id).status == "failed"
+
+
+def test_expired_worker_settles_trace_and_marks_the_partial_reply(task_workspace, monkeypatch):
+    from short_drama.agent.coordinator import recovery
+    from short_drama.agent.runtime.events import AgentEventAdapter
+    from short_drama.domain.assistant.conversations.models import AgentConversation
+    from short_drama.service.assistant.execution.tools import AgentToolExecutionService
+    from tests.support.assistant_runtime import WorkerLost
+
+    conversation, accepted = new_task(task_workspace)
+    factory, settings, _ = task_workspace
+    freeze_responses(factory, accepted.run.id)
+    with factory.begin() as session:
+        session.get(AgentConversation, int(conversation.id)).title = "故障注入对话"
+
+    def lose_worker(*_):
+        raise WorkerLost()
+
+    # 模拟正文已提交、模型终态和图确认尚未落库的退出窗口。
+    monkeypatch.setattr(AgentEventAdapter, "_finish_model", lambda *_: None)
+    monkeypatch.setattr(AgentToolExecutionService, "model_result", lose_worker)
+    transport = TraceWireTransport(thoughts=("处理中的轨迹",), texts=("服务失联前的回复",))
+    with pytest.raises(WorkerLost):
+        runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
+    with factory.begin() as session:
+        session.get(AgentRun, accepted.run.id).lease_until = utcnow() - timedelta(seconds=1)
+    with factory() as session:
+        before = task_service(session, settings).task_runtime_state(conversation.id)
+        trace = next(block for block in before.trace_blocks if block.kind == "reasoning")
+        assert trace.status == "running"
+
+    def lose_reclaimer(*_):
+        raise WorkerLost()
+
+    with monkeypatch.context() as crash:
+        crash.setattr(recovery, "finish_trace_locked", lose_reclaimer)
+        with pytest.raises(WorkerLost):
+            recovery.recover(factory, settings)
+    with factory() as session:
+        rolled_back = task_service(session, settings).task_runtime_state(conversation.id)
+        assert rolled_back.snapshot_cursor == before.snapshot_cursor
+        assert rolled_back.runs[0].status == before.runs[0].status == "running"
+
+    assert recovery.recover(factory, settings) >= 1
+    with factory() as session:
+        snapshot = task_service(session, settings).task_runtime_state(conversation.id)
+        partial = next(message for message in snapshot.messages.items if message.interrupted)
+        assert (
+            partial.content == "服务失联前的回复"
+            and partial.interruption_reason == "server_interrupted"
+        )
+        assert (
+            next(
+                block for block in snapshot.trace_blocks if block.block_id == trace.block_id
+            ).status
+            == "interrupted"
+        )
+        assert snapshot.runs[0].error["accepted_unknown"] is True
 
 
 @pytest.mark.parametrize(

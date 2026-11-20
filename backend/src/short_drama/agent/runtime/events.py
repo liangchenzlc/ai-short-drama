@@ -51,8 +51,8 @@ def channel(text: str) -> dict:
     }
 
 
-def text_parts_for_turn(session, conversation, run, turn_id, content):
-    if not turn_id or not content:
+def text_parts_for_turn(session, conversation, run, turn_id, content=None):
+    if not turn_id:
         return []
     rows = session.execute(
         select(AgentEvent.seq, AgentEvent.payload)
@@ -77,7 +77,7 @@ def text_parts_for_turn(session, conversation, run, turn_id, content):
         text_chunks.append((seq, delta))
         expected_offset += len(delta.encode("utf-8"))
     text = "".join(delta for _, delta in text_chunks)
-    if text != content:
+    if not text or (content is not None and text != content):
         return []
     return [
         {

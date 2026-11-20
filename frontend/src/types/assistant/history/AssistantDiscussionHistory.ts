@@ -11,6 +11,7 @@ export interface Props {
   conversationId: string;
   request: HistoryRequest | null;
   disabled: boolean;
+  newRequestBlocked: boolean;
   accessEnded: boolean;
   onClose: () => void;
   onAccepted: (value: AssistantTaskAccepted) => void;

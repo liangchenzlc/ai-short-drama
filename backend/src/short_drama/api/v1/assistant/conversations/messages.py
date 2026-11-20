@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 
 from short_drama.api.dependencies.assistant import Key, Tasks
 from short_drama.api.v1.assistant.conversations.events import conversation_events, event_cursor
@@ -28,6 +28,17 @@ def send_task_message(
     conversation_id: Identifier, payload: AssistantTaskMessage, service: Tasks, idempotency_key: Key
 ):
     return service.send_task_message(conversation_id, payload, idempotency_key)
+
+
+@router.get(
+    "/global/conversations/{conversation_id}/messages/receipt",
+    response_model=MessageRead | None,
+)
+def task_message_receipt(
+    conversation_id: Identifier, response: Response, service: Tasks, idempotency_key: Key
+):
+    response.headers["Cache-Control"] = "no-store"
+    return service.task_message_receipt(conversation_id, idempotency_key)
 
 
 @router.get(

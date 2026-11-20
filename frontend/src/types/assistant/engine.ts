@@ -90,6 +90,8 @@ export interface AgentMessageTextPart {
   content: string;
 }
 export interface AgentMessage {
+  send_receipt?: string | null;
+  interruption_reason?: 'stopped' | 'failed' | 'server_interrupted' | null;
   task_id?: string | null;
   run_id?: string | null;
   id: string;

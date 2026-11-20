@@ -175,6 +175,8 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 系统提示只保留稳定策略文本，本轮状态（授权、技能、历史、回执、待审计划）作为用户消息下发，续段仅在状态变化时重发，以保持可缓存前缀。`run.usage` 在供应商返回时包含 `cached_tokens`（chat 取 `prompt_tokens_details.cached_tokens`，responses 取 `input_tokens_details.cached_tokens`）；未上报时不出现该字段，不能当作命中数为 0。
 
+模型声明的最大输出量是上限，不会吃掉固定输入、工具和安全预留。放不下固定输入时先按实际请求缩减输出；若为主回复保留 1024 token 后仍放不下，返回 `agent_context_budget_exhausted`，不发送该模型调用。16K 窗口不保证能装下完整工具目录和固定输入。
+
 ## 停止与补充要求
 
 > 2026-10-30：本节旧引擎／逐轮 Harness 描述保留历史；当前停止、输入水位、scope Skill 与成果续接以上方“正式图运行与停止恢复”为准。
@@ -204,13 +206,14 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 | GET | `/global/conversations/{id}/deletion-memory` | 内部兼容的相关记忆预览，当前前端不调用，见下文 |
 | DELETE | `/global/conversations/{id}` | 稳定幂等删除，见下文；返回实际 deleting/deleted 状态 |
 | GET / POST | `/global/conversations/{id}/messages` | 分页历史；发送必带幂等键，返回 `message/task/run/cursor` |
+| GET | `/global/conversations/{id}/messages/receipt` | 原 `Idempotency-Key` 必填；同一会话下返回已持久化的用户消息或 `null`；`Cache-Control: no-store` |
 | GET | `/global/conversations/{id}/messages/{mid}/revision-eligibility` | 核对纯讨论是否可修订，返回 `allowed/code/reason/row_version/current_content` |
 | POST | `/global/conversations/{id}/messages/{mid}/revisions` | `{kind:'edit',row_version,content}` 或 `{kind:'regenerate',row_version}`；必带原 `Idempotency-Key`，返回 `message/task/run/cursor` |
 | GET | `/global/conversations/{id}/messages/{mid}/revisions` | `offset/limit` 分页读取不可变的修订前正文、版本及来源／运行身份 |
 | GET | `/global/conversations/{id}/state` | 一致快照，含任务、运行、操作、输入应用水位与 `snapshot_cursor/resume_cursor`；支持 `before_task_id/limit` |
 | GET | `/global/conversations/{id}/runtime` | 运行兼容投影 |
 | GET | `/global/conversations/{id}/events` | SSE，支持 cursor/Last-Event-ID；断线恢复不等于重新发送 |
-| POST | `/tasks/{id}/control` | 仅 `{kind:'stop'}`，必带幂等键；旧 kind／字段 422 |
+| POST | `/tasks/{id}/control` | `{kind:'stop',queued_run_id?}`，必带幂等键。无 `queued_run_id` 停止当前任务；有则只取消指定的排队 Run，若已不在队列，返回 `409 assistant_queue_changed`，不会改成停止运行中的任务。 |
 | GET | `/tasks/{id}/operations` | `after_id/limit` 分页，返回 `has_more/next_after_id/snapshot_cursor` |
 | GET | `/tasks/{id}/subjects` | 当前或待生效引用的版本、校验值及可用性；返回输入水位、pending 和目录，不返回正文 |
 | GET | `/tasks/{id}/attachments` | 当前或待生效任务附件；返回 `task_id/input_revision/applied_input_revision/pending/items`，每项只有 `id/kind/name/checksum_sha256/available`，无正文或媒体 URL |
@@ -220,6 +223,10 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 | POST | `/operations/{id}/answer` | 定向问题答案，Cookie／CSRF／幂等键及字段见“问题与生成等待” |
 
 `state` 默认取最近 20 个任务、50 条消息及最多 200 个操作，使用分页补齐，不能将有界快照当成全部历史。轨迹由操作账本和类型化事件生成，不根据回复文本猜测执行。
+
+发送响应丢失后，可用原幂等键只读核对：权限与会话历史一致，不锁行、不创建任务、不触发执行。命中时合并单条消息并刷新快照；`null` 仅表示本次读取还未看到入库，不是拒绝凭证，不能换键补发或自动重发。用户明确继续提交时沿用原请求体和原键。`MessageRead.send_receipt` 是按会话与原请求派生的公开匹配标识，用于让待确认消息与 POST 回执或快照合并；不是原始幂等键，也不是一致快照游标。
+
+停止、失败或服务中断时保留已显示的正文，最后一段的 `interruption_reason` 区分 `stopped`、`failed`、`server_interrupted`；普通回复和已正常结束的旁白没有该标记。Run 快照与 SSE 终态中的 `error.message` 为面向用户的说明，不含供应商原始文案。
 
 首次从快照的 `resume_cursor` 订阅，保留活动回复尚未持久成消息的 delta；轨迹按实际返回实体的快照覆盖水位和版本去重。正文流式片段以 `turn_id` 和 UTF-8 byte `offset` 合并，`message.created/message.updated` 携带精确文本段；相同正文片段完成持久化后替换在途片段，避免重复或跳位。普通断线从已消费游标继续，不发送新消息或重做工具。V3 游标超出当前水位、缺少连续事件或末尾缺失时返回 `agent_event_resync_required`（首次读取为 HTTP 409，已开始流为 `event: resync`）；客户端保留已显示正文及已结算轨迹，重新读取一致快照并从其恢复游标补流，按轮次及字节位置合并重放。前端发现序号缺口同样重新同步。
 

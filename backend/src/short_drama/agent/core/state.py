@@ -109,6 +109,7 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
     if accepted_unknown or code in {
         "agent_acceptance_unknown",
         "agent_provider_unknown",
+        "agent_stream_cancelled",
         "incomplete_agent_response",
     }:
         return "请求可能已经提交，但结果暂时无法确认。请先核对当前任务，避免重复生成和计费。"
@@ -117,8 +118,40 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
         and isinstance(context_budget, dict)
         and context_budget.get("phase") == "fixed"
     ):
-        return "系统必需上下文超过了当前模型容量，历史压缩无法解决。你的输入和已保存成果已保留。"
+        return (
+            "系统必需上下文超过模型容量，历史压缩无法解决。"
+            "请缩短输入，或在模型配置中换用更大窗口的模型。"
+        )
     messages = {
+        "agent_stopped": "已停止回复。已提交的生成仍会保存结果。",
+        "agent_queue_cancelled": "已取消排队。",
+        "access_revoked": "此任务已无法继续，请检查当前项目的访问权限。",
+        "agent_admission_denied": "暂不能执行此任务，请刷新并检查项目权限。",
+        "agent_credential_unavailable": "模型凭据不可用，请检查模型配置或切换模型。",
+        "invalid_credential": "模型凭据不可用，请检查模型配置或切换模型。",
+        "agent_provider_redirect": "模型服务地址无法直接连接，请检查模型配置。",
+        "agent_provider_error": "模型服务暂不可用，请稍后重试或切换模型。",
+        "connection_error": "无法连接模型服务，请检查网络或模型配置。",
+        "transport_error": "模型服务连接中断，请检查网络后继续。",
+        "dns_error": "无法解析模型服务地址，请检查模型配置。",
+        "unsafe_address": "模型服务地址不可用，请检查模型配置。",
+        "response_too_large": "模型返回内容过大，请缩小任务范围或切换模型。",
+        "agent_request_limit": "本次模型调用已达上限，请缩小范围后继续。",
+        "agent_request_too_large": "本次发送的内容过大，请缩短输入或减少附件。",
+        "agent_response_conflict": "模型回执与任务不一致，请先核对当前任务，再决定是否继续。",
+        "agent_response_not_durable": "模型回执未能保存，请先核对当前任务，再决定是否继续。",
+        "agent_skill_context_missing": "当前方法缺少资料，请检查所选方法后继续。",
+        "agent_media_entity_leak": "此模型返回了不应展示的媒体信息，请更换模型后继续。",
+        "assistant_history_source_changed": "原讨论已变化，请刷新后重新选择要处理的消息。",
+        "empty_agent_response": "模型没有返回可用回复，请调整要求或换用其他模型。",
+        "invalid_agent_budget": "任务预算配置不正确，请检查配置或联系维护人员。",
+        "invalid_agent_checkpoint": "原执行记录无法恢复，请新建任务。",
+        "invalid_agent_memory_result": "模型未能整理会话记忆，请检查模型配置或新建任务。",
+        "invalid_agent_tool_calls": "模型没有返回可执行的操作，请缩小范围或切换模型。",
+        "invalid_agent_replay": "原执行记录无法核对，请检查任务，确认后再继续。",
+        "agent_replay_request_mismatch": "请求和原执行记录不一致，请检查任务，确认后再继续。",
+        "unsupported_agent_request": "模型不支持当前任务的请求方式，请换用其他模型。",
+        "timeout": "等待服务响应超时，请检查任务是否已受理。",
         "agent_connection_timeout": (
             "连接模型服务超时，已重试5次仍未能建立连接，请检查网络或模型服务后继续。"
             "本次请求尚未发出，你的输入已保留。"
@@ -231,6 +264,21 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
         ),
     }
     return messages.get(code, "当前任务未完成，请检查任务状态后继续。你的输入和已有候选仍然保留。")
+
+
+def public_run_error(error):
+    if not error:
+        return None
+    accepted_unknown = error.get("accepted_unknown") is True
+    return {
+        **safe_error(error.get("code")),
+        "message": failure_message(
+            error.get("code"),
+            accepted_unknown=accepted_unknown,
+            context_budget=error.get("context_budget"),
+        ),
+        **({"accepted_unknown": True} if accepted_unknown else {}),
+    }
 
 
 def run_artifact_references(session, conversation, run):

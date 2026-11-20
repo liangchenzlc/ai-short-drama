@@ -153,7 +153,7 @@ class OutputRecoveryMiddleware(AgentMiddleware):
                 from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
                 message = state["messages"][-1]
-                content = await asyncio.to_thread(
+                content, _ = await asyncio.to_thread(
                     AgentToolExecutionService(runtime.context).model_output,
                     {**state, **update},
                     message,

@@ -286,6 +286,11 @@ export function useAssistantRuntime(conversationId: string) {
       if (alive.current) setOlderLoading(false);
     }
   }
+  function acceptMessage(message: AgentMessage) {
+    if (!alive.current || accessEndedRef.current) return;
+    setMessages((old) => mergeMessages(old, [message]));
+    void reload();
+  }
   function accept(result: AssistantTaskAccepted) {
     registerWorkbenchTask(accountId, result);
     if (!alive.current || accessEndedRef.current) return;
@@ -304,9 +309,10 @@ export function useAssistantRuntime(conversationId: string) {
     );
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
-      if (result.run.status === 'queued' && run && !['succeeded', 'failed', 'cancelled'].includes(run.status))
+      if (result.run.status === 'queued')
         setQueuedRuns((old) => [...old.filter((item) => item.id !== result.run.id), result.run]);
-      else setRun(old => mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
+      setRun(old => result.run.status === 'queued' && old && ['running', 'waiting_generation', 'waiting_input'].includes(old.status)
+        ? old : mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
     }
     void reload();
   }
@@ -323,7 +329,9 @@ export function useAssistantRuntime(conversationId: string) {
     );
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
-      setRun(old => mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
+      setRun(old => old?.id === result.run.id
+        ? mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]) : old);
+      if (result.run.status !== 'queued') setQueuedRuns(old => old.filter(item => item.id !== result.run.id));
     }
     void reload();
   }
@@ -415,6 +423,7 @@ export function useAssistantRuntime(conversationId: string) {
                 role: 'assistant',
                 content: payload.content as string,
                 interrupted: payload.interrupted === true,
+                interruption_reason: payload.interruption_reason as AgentMessage['interruption_reason'],
                 references: Array.isArray(payload.references) ? payload.references : [],
                 artifacts: Array.isArray(payload.artifacts) ? payload.artifacts : [],
                 created_at: event.created_at,
@@ -521,6 +530,7 @@ export function useAssistantRuntime(conversationId: string) {
     reload,
     older,
     accept,
+    acceptMessage,
     acceptControl,
     task: selectedTask(projection.tasks),
     tasks: Object.values(projection.tasks),

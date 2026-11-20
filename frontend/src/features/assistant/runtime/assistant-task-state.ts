@@ -41,8 +41,11 @@ function mergeAssistantTask(old: AssistantTask | undefined, item: AssistantTask)
 const finishedRun = (run: AgentRun) => ['succeeded', 'failed', 'cancelled'].includes(run.status);
 export function applyRunRecoveryEvent(run: AgentRun, event: AgentEvent): AgentRun {
   if (run.id !== event.run_id || finishedRun(run)) return run;
-  if (event.event_type === 'run.finished' && ['succeeded', 'failed', 'cancelled'].includes(String(event.payload.status)))
-    return { ...run, status: event.payload.status as AgentRun['status'], recovery_states: [] };
+  if (event.event_type === 'run.finished' && ['succeeded', 'failed', 'cancelled'].includes(String(event.payload.status))) {
+    const error = event.payload.error as AgentRun['error'];
+    return { ...run, status: event.payload.status as AgentRun['status'], recovery_states: [],
+      error: typeof error?.code === 'string' ? error : null };
+  }
   if (event.event_type !== 'run.recovery' || run.status !== 'running') return run;
   const states = event.payload.recovery_states;
   if (!Array.isArray(states) || !states.every((value): value is AgentRunRecoveryState => {

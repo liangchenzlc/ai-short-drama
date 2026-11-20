@@ -6,6 +6,13 @@ import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/mes
 
 const FINISHED_RUNS = new Set(['succeeded', 'failed', 'cancelled']);
 
+export function assistantReplyText(text: string) {
+  return text.replace(
+    /`?\b(?:run|task|operation|artifact|model_call|execution_scope|tool_call|node|subject|project|episode|workspace)_id`?\s*[:=：]\s*[`"']?(?:\d{16,20}\b|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b)[`"']?/gi,
+    '（内部编号已省略）',
+  );
+}
+
 function orderedParts(parts: AssistantTurnPart[]) {
   return parts
     .map((part, index) => ({ part, index }))
@@ -19,13 +26,11 @@ function orderedParts(parts: AssistantTurnPart[]) {
 
 function addMessagePart(bucket: AssistantTurnPart[], message: AgentMessage) {
   const textParts = message.text_parts ?? [];
-  const hasExactTextParts =
-    textParts.length === 1 && textParts[0].content === message.content;
   bucket.push({
     kind: 'text',
     key: `message:${message.id}`,
-    seq: hasExactTextParts ? textParts[0].event_seq : (message.event_seq ?? null),
-    text: hasExactTextParts ? textParts[0].content : message.content,
+    seq: textParts[0]?.event_seq ?? message.event_seq ?? null,
+    text: message.content,
     message,
   });
 }

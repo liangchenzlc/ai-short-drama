@@ -283,6 +283,7 @@ class AssistantTaskMessage(AssistantMessageCreate):
 
 class TaskControlRequest(InputModel):
     kind: Literal["stop"]
+    queued_run_id: Identifier | None = None
 
 
 class OperationRead(ReadModel):

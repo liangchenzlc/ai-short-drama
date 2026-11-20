@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import datetime, timedelta
+from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import and_, func, or_, select
@@ -14,10 +15,9 @@ from short_drama.agent.core.events import (
 )
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.core.state import (
-    failure_message,
     finish_locked,
     mark_scheduled,
-    safe_error,
+    public_run_error,
     wait_locked,
 )
 from short_drama.agent.runtime.events import (
@@ -26,6 +26,7 @@ from short_drama.agent.runtime.events import (
     text_parts_for_turn,
 )
 from short_drama.agent.runtime.lease import ExecutionClaim
+from short_drama.agent.runtime.trace_content import display_safe
 from short_drama.agent.session.lifecycle import finalize_deletion_locked
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.core.identity import require_session_actor
@@ -105,17 +106,7 @@ def read_run(session, run, *, queue_position=None, stopping=None, blocker=None, 
         mode=(run.checkpoint.get("authorization") or {}).get("mode", "discuss"),
         model_config_id=run.model_config_id,
         model_name=run.config_snapshot.get("name", "文本模型"),
-        error={
-            **safe_error(run.error.get("code")),
-            "message": failure_message(
-                run.error.get("code"),
-                accepted_unknown=run.error.get("accepted_unknown") is True,
-                context_budget=run.error.get("context_budget"),
-            ),
-            **({"accepted_unknown": True} if run.error.get("accepted_unknown") is True else {}),
-        }
-        if run.error
-        else None,
+        error=public_run_error(run.error),
         usage={key: (run.usage or {}).get(key, 0) for key in initial_usage()},
         budget={key: (run.budget or {}).get(key, 0) for key in budget_limits()},
         awaiting_artifact_ids=run.checkpoint.get("awaiting_artifacts", []),
@@ -325,6 +316,7 @@ class AgentRunService(AgentConversationService):
         status: str,
         content: str = "",
         model_call_id: str | None = None,
+        fragment_turn_ids: tuple[int, ...] | list[int] = (),
         error=None,
     ):
         from short_drama.agent.core.events import append_event
@@ -349,20 +341,26 @@ class AgentRunService(AgentConversationService):
                 # 与消息受理共用同一把锁；已完成图之外的新输入交给同 Run 下一投递。
                 return mark_scheduled(run, phase="model")
             if status == "succeeded":
+                from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
+
+                turn = (
+                    AgentModelLedgerDAO(self.session, run.id).call(model_call_id)
+                    if model_call_id
+                    else None
+                )
+                text_parts = [
+                    part
+                    for turn_id in (*fragment_turn_ids, turn.id if turn else None)
+                    for part in text_parts_for_turn(self.session, conversation, run, turn_id)
+                ]
+                content = display_safe(content)
                 if run.checkpoint.get("discussion_revision"):
                     from short_drama.agent.task.discussion import replace_reply_locked
 
                     replace_reply_locked(
-                        self.session, conversation, run, content, model_call_id=model_call_id
+                        self.session, conversation, run, content, text_parts=text_parts
                     )
                 else:
-                    from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
-
-                    turn = (
-                        AgentModelLedgerDAO(self.session, run.id).call(model_call_id)
-                        if model_call_id
-                        else None
-                    )
                     message = AgentMessage(
                         id=next_id(),
                         conversation_id=conversation.id,
@@ -391,13 +389,7 @@ class AgentRunService(AgentConversationService):
                             "role": "assistant",
                             "content": content,
                             "artifacts": [],
-                            "text_parts": text_parts_for_turn(
-                                self.session,
-                                conversation,
-                                run,
-                                turn.id if turn is not None else None,
-                                content,
-                            ),
+                            "text_parts": text_parts,
                         },
                         run_id=run.id,
                     )
@@ -454,7 +446,7 @@ class AgentRunService(AgentConversationService):
         from short_drama.service.assistant.execution.interruptions import settle_interrupted_locked
 
         settle_interrupted_locked(
-            self.session, conversation, run, (error or {}).get("code", "agent_stopped")
+            self.session, conversation, run, (error or {}).get("code", "agent_execution_error")
         )
         if task.control_state == "stop_pending":
             apply_controls_locked(
@@ -534,6 +526,9 @@ class AgentRunService(AgentConversationService):
         from short_drama.domain import MediaFile
 
         references = deepcopy(row.references)
+        interruption = next(
+            (ref for ref in references if ref.get("type") == "interrupted_response"), None
+        )
         for reference in references:
             if reference.get("type") == "attachment" and reference.get("media_id"):
                 media = self.session.get(MediaFile, parse_identifier(reference["media_id"]))
@@ -541,6 +536,13 @@ class AgentRunService(AgentConversationService):
                     self.storage.download_url(media.storage_locator) if media else None
                 )
         return MessageRead(
+            send_receipt=(
+                sha256(
+                    f"assistant-send:{row.conversation_id}:{row.idempotency_key}".encode()
+                ).hexdigest()
+                if row.idempotency_key and row.role == "user"
+                else None
+            ),
             id=row.id,
             task_id=row.task_id,
             run_id=(event_metadata or {}).get("run_id"),
@@ -552,7 +554,8 @@ class AgentRunService(AgentConversationService):
             role=row.role,
             kind=row.kind,
             content=row.content,
-            interrupted=any(ref.get("type") == "interrupted_response" for ref in references),
+            interrupted=interruption is not None,
+            interruption_reason=interruption.get("reason") if interruption else None,
             references=references,
             artifacts=row.artifacts,
             created_at=row.created_at,
@@ -684,13 +687,18 @@ class AgentRunService(AgentConversationService):
                     raise WorkflowError(
                         "agent_event_resync_required", "事件游标已失效，请重新读取会话快照", 409
                     )
-            return [
-                EventRead(
-                    seq=row.seq,
-                    event_type=row.event_type,
-                    run_id=row.run_id,
-                    payload=public_event_payload(row.event_type, row.payload),
-                    created_at=row.created_at,
+            events = []
+            for row in rows:
+                payload = public_event_payload(row.event_type, row.payload)
+                if row.event_type == "run.finished":
+                    payload["error"] = public_run_error(payload.get("error"))
+                events.append(
+                    EventRead(
+                        seq=row.seq,
+                        event_type=row.event_type,
+                        run_id=row.run_id,
+                        payload=payload,
+                        created_at=row.created_at,
+                    )
                 )
-                for row in rows
-            ]
+            return events

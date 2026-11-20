@@ -32,6 +32,22 @@ from short_drama.utils.snowflake import next_id
 
 
 class TaskMessageOperations(TaskServiceBase):
+    def task_message_receipt(self, identifier, idempotency_key):
+        conversation = self._conversation(identifier)
+        message = self.session.scalar(
+            select(AgentMessage).where(
+                AgentMessage.conversation_id == conversation.id,
+                AgentMessage.idempotency_key == attachment_key(idempotency_key),
+                AgentMessage.role == "user",
+                AgentMessage.task_id.is_not(None),
+            )
+        )
+        if message is None:
+            return None
+        return self._message_read(
+            message, self._message_event_metadata([message]).get(str(message.id))
+        )
+
     def send_task_message(self, identifier, payload, idempotency_key):
         inputs = AssistantTaskMessage.model_validate(self._payload(AssistantTaskMessage, payload))
         key, request_hash = attachment_key(idempotency_key), digest(inputs.model_dump(mode="json"))

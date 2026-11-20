@@ -343,6 +343,7 @@ function CreationPageBody({
                 }
               >
                 <CreativeAssistantPanel
+                  discussionHistory
                   executionTarget={{
                     mode: 'standard',
                     project_id: session.projectId,

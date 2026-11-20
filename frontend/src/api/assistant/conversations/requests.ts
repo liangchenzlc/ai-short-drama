@@ -20,7 +20,7 @@ import type {
   DiscussionRevisionInput,
   ProjectAssistantConversation,
 } from '@host/types/assistant/api';
-import type { AgentAttachment, AgentMessagePage } from '@host/types/assistant/engine';
+import type { AgentAttachment, AgentMessage, AgentMessagePage } from '@host/types/assistant/engine';
 import type { Page } from '@host/types/generations/api';
 import type { AssistantTracePage, AssistantTraceResourceRead } from '@host/types/assistant/trace';
 const root = '/assistant';
@@ -147,6 +147,12 @@ export const assistantApi = {
         headers: { 'Idempotency-Key': key },
       })
     ).data;
+  },
+  async taskMessageReceipt(id: string, key: string, signal?: AbortSignal) {
+    return (await http.get<AgentMessage | null>(`${globalPath(id)}/messages/receipt`, {
+      headers: { 'Idempotency-Key': key },
+      signal,
+    })).data;
   },
   async controlTask(id: string, body: AssistantControlInput, key: string) {
     return (

@@ -1,9 +1,7 @@
 """Explicit authoritative directory. Tool definitions never import this aggregator."""
 
 from collections.abc import Iterable
-from copy import deepcopy
 from dataclasses import replace
-from functools import lru_cache
 
 from short_drama.agent.tools.ask_user.ask_user import SPEC as RUNTIME__ASK_USER
 from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH__APPLY_CANVAS_PATCH
@@ -169,35 +167,6 @@ def available_specs(
         and (spec.source != "business" or bool(mode))
         and (not spec.modes or mode in spec.modes)
         and capabilities[spec.required_capability]
-    )
-
-
-@lru_cache(maxsize=64)
-def _schema_manifest(names: tuple[str, ...]) -> tuple[dict, ...]:
-    return tuple(
-        {
-            "name": name,
-            "description": get_spec(name).description,
-            "parameters": get_spec(name).args_schema
-            if isinstance(get_spec(name).args_schema, dict)
-            else get_spec(name).args_schema.model_json_schema(),
-        }
-        for name in names
-    )
-
-
-def tool_manifest(
-    task, *request_catalogs, media_enabled: bool = True, progressive: bool = False, **capabilities
-) -> list[dict]:
-    return deepcopy(
-        list(
-            _schema_manifest(
-                tuple(
-                    spec.name
-                    for spec in available_specs(task, media_enabled=media_enabled, **capabilities)
-                )
-            )
-        )
     )
 
 

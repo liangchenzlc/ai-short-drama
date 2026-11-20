@@ -101,3 +101,22 @@ def test_unknown_model_output_can_grow_within_context_window():
     assert request_output_tokens(snapshot, "main") == 8192
     assert request_output_tokens(snapshot, "main", requested=16384) == 16384
     assert request_output_tokens(snapshot, "main", requested=65536) == 58368
+
+
+def test_declared_output_capacity_leaves_room_for_input_in_a_small_window():
+    from short_drama.agent.context.capabilities import request_output_tokens
+
+    snapshot = {
+        "capability_cache": {
+            "agent_inputs": {
+                "context_window_tokens": 16384,
+                "max_output_tokens": 16384,
+            }
+        }
+    }
+    output = request_output_tokens(snapshot, "assistant")
+    assert (
+        provider_budget({"text": "你好"}, output, context_window=16384)["input_limit_tokens"]
+        >= 1024
+    )
+    assert request_output_tokens(snapshot, "assistant", requested=16384) == output

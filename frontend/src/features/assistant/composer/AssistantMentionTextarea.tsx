@@ -47,9 +47,6 @@ export function AssistantMentionTextarea({
     disabled: boolean;
     onStop: () => void;
     canStop?: boolean;
-    canInterject?: boolean;
-    interjecting?: boolean;
-    onInterject?: () => void;
   };
   layout?: 'standard';
 }) {
@@ -287,49 +284,36 @@ export function AssistantMentionTextarea({
               disabled={disabled || adding}
               loading={action.generating}
               actions={false}
-              footer={({ components: { SendButton, LoadingButton } }) => (
+              footer={() => (
                 <>
                   <div className="ai-assistant-sender-footer">
                     {modelControl}
                     {toolControl}
-                    {action.generating ? (
-                      <>
-                        {action.canInterject && (
-                          <Button
-                            className="ai-assistant-send"
-                            aria-label="发送补充要求"
-                            disabled={adding || !!mention}
-                            loading={action.interjecting}
-                            title="补充要求将在下一步骤生效 · Enter"
-                            onClick={() => action.onInterject?.()}
-                            icon={<ArrowUp size={16} />}
-                          />
-                        )}
-                        {action.canStop !== false ? (
-                          <LoadingButton
-                            className="ai-assistant-send"
-                            aria-label="停止"
-                            aria-busy={action.stopping}
-                            disabled={action.disabled}
-                            title={action.stopping ? '正在停止，等待当前操作结束' : '停止回复'}
-                            icon={<Square size={12} fill="currentColor" />}
-                          />
-                        ) : (
-                          <span className="ai-assistant-meta" role="status">
-                            正在创作…
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <SendButton
-                        className="ai-assistant-send"
-                        aria-label="发送"
-                        disabled={action.disabled || adding || !!mention}
-                        loading={action.submitting}
-                        title="Enter 发送 · Shift + Enter 换行"
-                        icon={<ArrowUp size={16} />}
-                      />
-                    )}
+                    {action.generating && value.trim() ? (
+                      <Button
+                        size="small"
+                        className="ai-assistant-interject"
+                        aria-label="发送补充要求"
+                        disabled={adding || !!mention || action.submitting}
+                        title="补充要求将在当前步骤结束后生效"
+                        onClick={onSubmit}
+                      >
+                        补充要求
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="primary"
+                      className="ai-assistant-send"
+                      aria-label={action.generating ? '停止当前回复' : '发送'}
+                      aria-busy={action.submitting || action.stopping}
+                      loading={action.stopping}
+                      disabled={action.disabled || (action.generating ? action.canStop === false : adding || !!mention)}
+                      title={action.generating
+                        ? '停止当前回复 · 已提交的生成会继续保存'
+                        : 'Enter 发送 · Shift + Enter 换行'}
+                      onClick={action.generating ? action.onStop : onSubmit}
+                      icon={action.generating ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />}
+                    />
                   </div>
                   {footer}
                 </>
@@ -340,17 +324,7 @@ export function AssistantMentionTextarea({
               aria-describedby={mentionHelpId}
               placeholder={onSkill ? '描述想法，@ 引用素材，/ 选择 Skill' : '描述你的想法，或用 @ 引用素材'}
               onChange={(text, event) => change(text, event?.currentTarget.selectionStart ?? text.length)}
-              onSubmit={() => {
-                if (mention) return;
-                if (action.generating) {
-                  if (action.canInterject) action.onInterject?.();
-                  return;
-                }
-                onSubmit();
-              }}
-              onCancel={() => {
-                if (action.canStop !== false) action.onStop();
-              }}
+              onSubmit={() => { if (!mention && !adding) onSubmit(); }}
               onKeyDown={(event) => {
                 if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 if (mention && event.key === 'Escape') {
@@ -362,9 +336,7 @@ export function AssistantMentionTextarea({
                   event.preventDefault();
                   if (mention) {
                     if (suggestionOpen) onKeyDown(event);
-                  } else if (action.generating) {
-                    if (action.canInterject) action.onInterject?.();
-                  } else onSubmit();
+                  } else if (!adding) onSubmit();
                 }
               }}
             />

@@ -9,7 +9,7 @@ function compile(source) {
 const source = readFileSync(new URL('../../src/features/assistant/references/assistant-materials.ts', import.meta.url), 'utf8');
 const materials = await import(`data:text/javascript;base64,${Buffer.from(compile(source)).toString('base64')}`);
 
-const scene = { project_id: '1', source_kind: 'project', source_id: '1', kind: 'shot', id: '20', revision: '3', content_revision: '9', checksum: 'a'.repeat(64), name: '场景1', project_name: '作品', source_name: '作品' };
+const scene = { project_id: '1', workspace_id: undefined, episode_id: undefined, purpose: undefined, source_kind: 'project', source_id: '1', kind: 'shot', id: '20', revision: '3', content_revision: '9', checksum: 'a'.repeat(64), name: '场景1', project_name: '作品', source_name: '作品' };
 const other = { ...scene, id: '21', name: '场景2' };
 
 test('re-submitted materials are not retained twice, which the server rejects as duplicate selection', () => {
@@ -24,10 +24,10 @@ test('re-submitted materials are not retained twice, which the server rejects as
 
 test('only canvas nodes may carry a content revision and checksums must be well formed', () => {
   assert.deepEqual(materials.materialReference(scene), {
-    project_id: '1', source_kind: 'project', source_id: '1', kind: 'shot', id: '20', revision: '3', checksum: 'a'.repeat(64),
+    project_id: '1', workspace_id: undefined, episode_id: undefined, purpose: undefined, source_kind: 'project', source_id: '1', kind: 'shot', id: '20', revision: '3', checksum: 'a'.repeat(64),
   });
   assert.deepEqual(materials.materialReference({ ...scene, kind: 'node', source_kind: 'canvas', source_id: 'c1', content_revision: '9', checksum: 'not-hex' }), {
-    project_id: '1', source_kind: 'canvas', source_id: 'c1', kind: 'node', id: '20', revision: '3', content_revision: '9',
+    project_id: '1', workspace_id: undefined, episode_id: undefined, purpose: undefined, source_kind: 'canvas', source_id: 'c1', kind: 'node', id: '20', revision: '3', content_revision: '9',
   });
 });
 

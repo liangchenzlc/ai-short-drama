@@ -3041,7 +3041,6 @@
         "frontend/src/features/assistant/history/AssistantHistory.tsx",
         "frontend/src/features/assistant/messages/AgentTimeline.tsx",
         "frontend/src/features/assistant/messages/AssistantMessage.tsx",
-        "frontend/src/features/assistant/messages/ToolExecutionBlock.tsx",
         "frontend/src/features/assistant/messages/agent-timeline.ts",
         "frontend/src/features/assistant/panel/CreativeAssistantPanel.tsx",
         "frontend/src/features/assistant/panel/ai-assistant.css",

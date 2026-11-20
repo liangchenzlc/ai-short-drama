@@ -271,6 +271,7 @@ export interface AssistantDeletionInput {
 }
 export interface AssistantControlInput {
   kind: 'stop';
+  queued_run_id?: string;
 }
 export interface AssistantControlAccepted {
   control_id: string;

@@ -1,5 +1,6 @@
 """Disposable MySQL task/control races; model receipts are explicit test doubles."""
 
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from short_drama.agent.tools.registry import get_spec
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import SessionActorContext
+from short_drama.domain import AIModelConfig
 from short_drama.domain.assistant.conversations.models import (
     AgentConversation,
     AgentEvent,
@@ -87,6 +89,97 @@ def new_task(workspace):
             "message",
         )
     return conversation, accepted
+
+
+def test_send_receipt_is_private_read_only_and_matches_the_message_projection(task_workspace):
+    factory, settings, model = task_workspace
+    conversation, first = new_task(task_workspace)
+    with factory() as session:
+        with pytest.raises(NotFound):
+            task_service(session, settings, owner=2).task_message_receipt(
+                conversation.id, "message"
+            )
+    with factory() as session:
+        service = task_service(session, settings)
+        statements = []
+
+        def record(_conn, _cursor, statement, *_):
+            statements.append(statement.lstrip().upper())
+
+        engine = session.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            assert service.task_message_receipt(conversation.id, "not-yet") is None
+            receipt = service.task_message_receipt(conversation.id, "message")
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert statements and all(
+            s.startswith("SELECT") and "FOR UPDATE" not in s for s in statements
+        )
+        assert receipt.id == first.message.id
+        stored_key = sha256(b"message").hexdigest()
+        assert (
+            receipt.send_receipt
+            == sha256(f"assistant-send:{conversation.id}:{stored_key}".encode()).hexdigest()
+        )
+        assert receipt.send_receipt == first.message.send_receipt
+        session.rollback()
+        second = service.send_task_message(
+            conversation.id,
+            {"content": first.message.content, "model_config_id": model, "new_task": True},
+            "not-yet",
+        )
+        assert service.task_message_receipt(conversation.id, "not-yet").id == second.message.id
+        assert second.message.send_receipt != receipt.send_receipt
+
+
+def test_disabled_model_is_rejected_before_acceptance(task_workspace):
+    factory, settings, model = task_workspace
+    conversation, _ = new_task(task_workspace)
+    with factory.begin() as session:
+        session.get(AIModelConfig, model).enabled = 0
+    with factory() as session:
+        service = task_service(session, settings)
+        with pytest.raises(WorkflowError) as caught:
+            service.send_task_message(
+                conversation.id,
+                {"content": "保留草稿", "new_task": True, "model_config_id": model},
+                "disabled",
+            )
+        assert caught.value.code == "agent_model_unavailable"
+        assert service.task_message_receipt(conversation.id, "disabled") is None
+
+
+def test_queue_cancel_stays_on_the_queued_run_and_refuses_a_stale_queue_click(task_workspace):
+    factory, settings, model = task_workspace
+    conversation, first = new_task(task_workspace)
+    with factory.begin() as session:
+        session.get(AgentRun, first.run.id).status = "running"
+        session.get(AgentTask, first.task.id).status = "running"
+    with factory() as session:
+        service = task_service(session, settings)
+        body = {"content": "另一个任务", "new_task": True, "model_config_id": model}
+        queued = service.send_task_message(conversation.id, body, "queued")
+        result = service.control_task(
+            queued.task.id, {"kind": "stop", "queued_run_id": queued.run.id}, "cancel-queue"
+        )
+        assert result.run.status == "cancelled"
+        assert session.get(AgentRun, first.run.id).status == "running"
+        session.rollback()
+        next_run = service.send_task_message(conversation.id, body, "queued-next")
+        stopped = service.control_task(first.task.id, {"kind": "stop"}, "stop-first")
+        assert stopped.run.status == "cancelled"
+        assert session.get(AgentRun, next_run.run.id).status == "queued"
+        session.get(AgentRun, next_run.run.id).status = "running"
+        session.commit()
+        with pytest.raises(WorkflowError) as caught:
+            service.control_task(
+                next_run.task.id,
+                {"kind": "stop", "queued_run_id": next_run.run.id},
+                "late-queue-click",
+            )
+        assert caught.value.code == "assistant_queue_changed"
+        assert session.get(AgentRun, next_run.run.id).status == "running"
 
 
 @pytest.mark.parametrize("status", ["paused_error", "paused_budget", "stopped"])

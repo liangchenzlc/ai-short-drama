@@ -8,7 +8,6 @@ import { AgentSkillPicker } from '@host/features/assistant/skills/AgentSkillPick
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { Icon } from '@host/shared/ui/Icon';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
-import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ComposerMaterial } from '@host/types/assistant/attachments/agent-composer-context';
 import type {
   AgentContextController,
@@ -16,7 +15,7 @@ import type {
   PendingUpload,
 } from '@host/types/assistant/attachments/AgentContextComposer';
 import type { AgentAttachment, AgentConversation, AgentSkill } from '@host/types/assistant/engine';
-import { Alert, Button, Checkbox, Dropdown, Tag, Tooltip } from 'antd';
+import { Button, Checkbox, Dropdown, Tag, Tooltip } from 'antd';
 import { FileText, Music2, Video, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 export const AgentContextComposer = forwardRef<
@@ -41,6 +40,7 @@ export const AgentContextComposer = forwardRef<
     onSkillsEdited?: () => void;
     onBusy: (busy: boolean) => void;
     onBlockReason: (reason: string) => void;
+    feedback: (message: string, actions: ReactNode) => ReactNode;
     input: ReactNode;
     modelControl: ReactNode;
     sendControl: ReactNode;
@@ -57,6 +57,7 @@ export const AgentContextComposer = forwardRef<
     disabled,
     onBusy,
     onBlockReason,
+    feedback,
     input,
     modelControl,
     sendControl,
@@ -99,7 +100,9 @@ export const AgentContextComposer = forwardRef<
     attachmentApi
       .attachments(conversation.id, 0, controller.signal)
       .then((page) => {
-        if (!controller.signal.aborted) setAttachments(page.items.filter((item) => item.pending));
+        if (controller.signal.aborted) return;
+        setAttachments(page.items.filter((item) => item.pending));
+        setLoadError('');
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setLoadError(errorMessage(cause));
@@ -169,8 +172,12 @@ export const AgentContextComposer = forwardRef<
         if (canAdd) setShowAssets(true);
       },
       snapshot: () => {
-        if (blockReason || busy)
-          throw new ApiError(blockReason || '附件正在处理，请稍后发送。', 'assistant_input_busy');
+        if (loading) {
+          setLoadError('附件尚未载入，请重新载入后再发送。');
+          throw new ApiError('附件尚未载入，请重新载入后再发送。', 'assistant_attachments_loading');
+        }
+        if (blockReason || busy || skillsLoading)
+          throw new ApiError(blockReason || '输入资料尚未就绪，请稍后重试。', 'assistant_input_busy');
         return {
           ...(attachments.length
             ? {
@@ -191,7 +198,7 @@ export const AgentContextComposer = forwardRef<
       sent: (ids) => setAttachments((previous) => previous.filter((item) => !ids.includes(item.id))),
       reference,
     }),
-    [attachments, skills, videoAudio, blockReason, busy, loading, loadError, disabled, attachmentApi, canAdd],
+    [attachments, skills, videoAudio, blockReason, busy, loading, skillsLoading, loadError, disabled, attachmentApi, canAdd],
   );
   async function perform(operation: () => Promise<void>) {
     if (lock.current || disabled || loading || loadError) return false;
@@ -412,6 +419,38 @@ export const AgentContextComposer = forwardRef<
           if (file) void uploadFile(file);
         }}
       />
+      {feedback(error || loadError || issue,
+      <>
+        {loadError && (
+          <Button
+            type="link"
+            size="small"
+            disabled={contextDisabled}
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            重新载入附件
+          </Button>
+        )}
+        {pendingUpload && (
+          <Button
+            size="small"
+            disabled={contextDisabled}
+            onClick={() => void uploadFile(pendingUpload.file, pendingUpload)}
+          >
+            使用原请求核对上传
+          </Button>
+        )}
+        {pendingReference && (
+          <Button
+            size="small"
+            disabled={contextDisabled}
+            onClick={() => void reference(pendingReference.type, pendingReference.id, pendingReference)}
+          >
+            使用原请求核对资产引用
+          </Button>
+        )}
+      </>
+      )}
       <ComposerAttachmentsContext.Provider value={attachments}>{input}</ComposerAttachmentsContext.Provider>
       <div className="agent-input-tools" hidden={presentation === 'assistant' && !toolsOpen}>
         <Dropdown
@@ -468,83 +507,6 @@ export const AgentContextComposer = forwardRef<
         <span className="agent-input-tools-spacer" />
         {sendControl}
       </div>
-      {layout === 'standard' ? (
-        (error || loadError || issue) && (
-          <StudioFeedback
-            scope="chat"
-            type="warning"
-            title="助手附件与技能"
-            message={error || loadError || issue}
-            noticeKey={`assistant-context:${conversation.id}`}
-            actions={
-              <>
-                {loadError && (
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={contextDisabled || loading}
-                    onClick={() => setRevision((value) => value + 1)}
-                  >
-                    重新载入附件
-                  </Button>
-                )}
-                {pendingUpload && (
-                  <Button
-                    size="small"
-                    disabled={contextDisabled}
-                    onClick={() => void uploadFile(pendingUpload.file, pendingUpload)}
-                  >
-                    使用原请求核对上传
-                  </Button>
-                )}
-                {pendingReference && (
-                  <Button
-                    size="small"
-                    disabled={contextDisabled}
-                    onClick={() => void reference(pendingReference.type, pendingReference.id, pendingReference)}
-                  >
-                    使用原请求核对资产引用
-                  </Button>
-                )}
-              </>
-            }
-          />
-        )
-      ) : (
-        <>
-          {(error || loadError || issue) && (
-            <Alert className="agent-context-error" type="warning" message={error || loadError || issue} />
-          )}
-          {loadError && (
-            <Button
-              type="link"
-              size="small"
-              disabled={contextDisabled || loading}
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              重新载入附件
-            </Button>
-          )}
-          {pendingUpload && (
-            <Button
-              size="small"
-              disabled={contextDisabled}
-              onClick={() => void uploadFile(pendingUpload.file, pendingUpload)}
-            >
-              使用原请求核对上传
-            </Button>
-          )}
-          {pendingReference && (
-            <Button
-              size="small"
-              disabled={contextDisabled}
-              onClick={() => void reference(pendingReference.type, pendingReference.id, pendingReference)}
-            >
-              使用原请求核对资产引用
-            </Button>
-          )}
-        </>
-      )}
       {showAssets && (
         <AgentAssetPicker
           layout={layout}

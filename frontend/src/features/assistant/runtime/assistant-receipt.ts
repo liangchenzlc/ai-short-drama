@@ -4,6 +4,8 @@ export function isAssistantAdmissionRejection(error: { code?: string; status?: n
     (error.status === 422 &&
       new Set([
         'validation_error',
+        'agent_model_required',
+        'agent_model_unavailable',
         'unsupported_assistant_protocol',
         'invalid_selection',
         'selection_required',
@@ -31,6 +33,14 @@ export function isAssistantAdmissionRejection(error: { code?: string; status?: n
         'assistant_resume_unavailable',
         'assistant_redirect_unavailable',
         'assistant_stop_unavailable',
+        'assistant_queue_changed',
       ]).has(error.code ?? ''))
   );
+}
+export async function assistantSendReceipt(conversationId: string, key: string) {
+  async function hash(text: string) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return hash(`assistant-send:${conversationId}:${await hash(key)}`);
 }

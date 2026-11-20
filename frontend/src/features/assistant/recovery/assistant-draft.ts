@@ -385,7 +385,8 @@ function pendingAction(value: unknown): value is AssistantPendingAction {
     return (
       only(body, ['row_version']) && identifier(body.row_version)
     );
-  return value.kind === 'control' && only(body, ['kind']) && body.kind === 'stop';
+  return value.kind === 'control' && only(body, ['kind', 'queued_run_id']) && body.kind === 'stop' &&
+    (body.queued_run_id === undefined || identifier(body.queued_run_id));
 }
 
 /** 只清除已成功读取且确实损坏的记录；有效未知请求必须沿原幂等身份核对。 */

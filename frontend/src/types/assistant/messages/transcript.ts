@@ -34,11 +34,13 @@ export interface AssistantTranscriptProps {
   layout?: 'standard';
   active: boolean;
   stopping: boolean;
-  uncertain: boolean;
   contextDisabled: boolean;
   readOnly: boolean;
-  busy: boolean;
+  controlsBlocked: boolean;
+  localMessage: { text: string; error?: string } | null;
+  onRetryMessage?: () => void;
+  onDismissMessage: () => void;
   setDraft: (text: string) => void;
-  setHistoryRequest: (request: HistoryRequest) => void;
-  stop: (id: string) => Promise<unknown> | undefined;
+  setHistoryRequest?: (request: HistoryRequest) => void;
+  onCancelQueued: (run: AgentRun) => void;
 }

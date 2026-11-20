@@ -21,6 +21,7 @@ export interface AssistantConversationProps extends AssistantContextProps {
   projectId: string;
   executionTarget?: TaskExecutionTarget;
   layout?: 'standard';
+  discussionHistory?: boolean;
   readOnly: boolean;
   /** 首屏输入的正文：会话刚建立时由面板带入并立即发送。 */
   pendingSend?: { text: string; modelId: string } | null;
