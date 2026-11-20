@@ -57,7 +57,6 @@ export function PrivateAssetReferences({
       alive.current = false;
     };
   }, []);
-  const temporary = assetId.startsWith('draft:');
   useEffect(() => {
     if (saved?.reference_images)
       setPrivateImages((current) => ({
@@ -144,7 +143,7 @@ export function PrivateAssetReferences({
   }
   async function refreshImages() {
     setError('');
-    if (temporary || !privateIds.length) return;
+    if (!privateIds.length) return;
     try {
       const remote = await creationDraftsApi(projectId, workspaceId, assetId, 'asset_image').get();
       if (remote?.reference_images)

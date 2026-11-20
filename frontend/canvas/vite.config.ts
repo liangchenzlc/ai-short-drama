@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
             },
             watch: { ignored: ["**/.runtime/**"] },
             fs: { allow: [root, resolve(root, "..")] },
-            proxy: { "/api": { target: env.API_PROXY_TARGET || "http://127.0.0.1:8000", changeOrigin: true } },
+            proxy: { "/api": { target: env.API_PROXY_TARGET || "http://127.0.0.1:8888", changeOrigin: true } },
         },
         preview: { port: 4182, strictPort: true },
         build: {

@@ -109,12 +109,14 @@ export interface AiModelCapabilitiesDto {
   last_frame: boolean;
   mask?: boolean;
   vision?: boolean;
+  image_input?: { resolutions: string[]; max_references: number };
   video_input?: {
     first_frame: boolean;
     reference_images?: boolean;
     duration_seconds: number[] | null;
     resolutions: string[] | null;
     audio_references?: boolean;
+    audio_requires_visual?: boolean;
     generate_audio?: boolean;
     audio_evidence?: string;
     voice_fidelity?: string;

@@ -249,6 +249,7 @@ class BusinessInvocationDAO:
                 MediaAsset.id,
                 MediaAsset.media_id,
                 MediaAsset.media_type,
+                MediaAsset.output_index,
             )
             .join(MediaAsset, MediaAsset.record_id == AIGenerationRecord.id)
             .where(
@@ -257,16 +258,27 @@ class BusinessInvocationDAO:
             .order_by(AIGenerationRecord.task_id, MediaAsset.output_index)
         ).all()
         result = {}
-        for task_id, asset_id, media_id, kind in rows:
+        for task_id, asset_id, media_id, kind, output_index in rows:
             result.setdefault(task_id, []).append(
                 {
                     "kind": kind,
                     "id": str(media_id),
                     "media_id": str(media_id),
                     "media_asset_id": str(asset_id),
+                    "output_index": output_index,
                 }
             )
         return result
+
+    def generation_records(self, identifiers):
+        from short_drama.domain import AIGenerationRecord
+
+        rows = self.session.scalars(
+            select(AIGenerationRecord)
+            .where(AIGenerationRecord.task_id.in_(identifiers))
+            .order_by(AIGenerationRecord.call_no)
+        )
+        return {row.task_id: row for row in rows}
 
     def generation_sources(self, identifiers: list[int]) -> dict[int, dict]:
         from short_drama.domain import AIGenerationRecord, CanvasTaskBinding, ProjectCanvas

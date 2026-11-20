@@ -22,7 +22,9 @@ def test_canvas_openai_image_parameters_reach_real_json_transport(gateway, provi
         request("image", {"size": "2752x1536", "quality": "2k", "transparentBackground": True}),
         "openai_images.v1",
     )
-    result = gateway.submit(snapshot(base, "image", "gpt-image-2"), payload, "fixture-secret")
+    result = gateway.submit(
+        snapshot(base, "image", "gpt-image-2", protocol="openai-image"), payload, "fixture-secret"
+    )
     assert calls[0][1] == "/v1/images/generations"
     assert calls[0][3] == {
         "model": "gpt-image-2",
@@ -55,7 +57,7 @@ def test_canvas_openai_image_options_survive_real_multipart_edits(gateway, provi
         return png
 
     result = gateway.submit(
-        snapshot(base, "image", "gpt-image-2"),
+        snapshot(base, "image", "gpt-image-2", protocol="openai-image"),
         payload,
         "fixture-secret",
         reference_loader=load_reference,
@@ -225,7 +227,7 @@ def test_canvas_worker_inline_path_does_not_need_public_media_presigning(adapter
     assert payload == before
 
 
-def test_standard_ark_keeps_original_url_wire_and_does_not_read_inline_bytes(gateway, provider):
+def test_standard_ark_keeps_external_reference_url_without_loading_bytes(gateway, provider):
     base, state, calls = provider
     state["body"] = {"data": [{"b64_json": "aW1hZ2U="}]}
     payload = {"input": {"prompt": "标准参考", "reference_urls": [base + "/reference"]}}
@@ -236,7 +238,7 @@ def test_standard_ark_keeps_original_url_wire_and_does_not_read_inline_bytes(gat
         "ark_images.v1",
         reference_loader=lambda *_: pytest.fail("标准模式不能进入内联分支"),
     )
-    assert result.status == "succeeded" and calls[0][3]["image"] == [base + "/reference"]
+    assert result.status == "succeeded" and calls[0][3]["image"] == base + "/reference"
 
 
 @pytest.mark.parametrize("limit", ["per_image", "total"])

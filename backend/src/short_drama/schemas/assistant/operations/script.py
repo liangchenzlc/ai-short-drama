@@ -1,6 +1,6 @@
 from pydantic import Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, ReadModel
+from short_drama.schemas.base import Identifier, InputModel
 
 
 class ScriptReference(InputModel):
@@ -28,15 +28,3 @@ class ScriptReference(InputModel):
         if self.start is not None and self.end <= self.start:
             raise ValueError("Selection end must follow start")
         return self
-
-
-class ScriptProposalRead(ReadModel):
-    operation_id: Identifier
-    project_id: Identifier
-    content_version: Identifier
-    script_id: Identifier | None
-    start: int
-    end: int
-    before: str
-    after: str
-    applied_version: Identifier | None = None

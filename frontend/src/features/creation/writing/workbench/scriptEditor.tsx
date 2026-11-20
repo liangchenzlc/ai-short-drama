@@ -28,6 +28,8 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
   const viewRef = useRef<EditorView | null>(null);
   const positions = useRef<Record<string, number>>({});
   const episode = state.value;
+  const series = workspace.settings.getSnapshot().value?.format === 'series';
+  const generationTarget = series ? '本集正文' : '正文';
   const number = workspace.episodes.find((item) => item.id === episodeId)?.position ?? 1;
   const content = episode?.script ?? '';
   const words = Array.from(content.replace(/\s/g, '')).length;
@@ -86,16 +88,16 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
 
   return <div className="writingDocument writingScript">
     <header className="writingPageHeader">
-      {workspace.settings.getSnapshot().value?.format === 'series' && <Button type="text" className="writingScriptBack" icon={<ArrowLeft size={15} aria-hidden="true" />} onClick={onBack}>返回列表</Button>}
+      {series && <Button type="text" className="writingScriptBack" icon={<ArrowLeft size={15} aria-hidden="true" />} onClick={onBack}>返回列表</Button>}
       <div className="writingScriptHeading">
-        {workspace.settings.getSnapshot().value?.format === 'series' && <span>第 {String(number).padStart(2, '0')} 集</span>}
-        <input aria-label="本集标题" value={episode.title} placeholder="剧本正文" onChange={(event) => edit({ title: event.target.value })} />
+        {series && <span>第 {String(number).padStart(2, '0')} 集</span>}
+        <input aria-label={series ? '本集标题' : '剧本标题'} value={episode.title} placeholder="剧本正文" onChange={(event) => edit({ title: event.target.value })} />
       </div>
-      {generation.busy ? <Button onClick={() => void generation.stop()}>停止</Button> : <Button type="primary" disabled title="整集正文 AI 生成暂未接通" icon={<Sparkles size={14} />}>{content.trim() ? '重新生成' : '生成本集正文'}</Button>}
+      {generation.busy ? <Button onClick={() => void generation.stop()}>停止</Button> : <Button type="primary" disabled title="正文 AI 生成暂未接通" icon={<Sparkles size={14} />}>{content.trim() ? '重新生成' : `生成${generationTarget}`}</Button>}
     </header>
     <div className="writingScriptArea">
       <CodeMirror key={episode.id} className="writingCodeEditor" value={content} theme="dark" extensions={extensions} editable={!busy && !state.recoveryBlocked}
-        aria-label="剧本正文" placeholder="在这里写，或让 AI 按本集纲要起草"
+        aria-label="剧本正文" placeholder={series ? '在这里写，或让 AI 按本集纲要起草' : '在这里写，或让 AI 按故事大纲起草'}
         basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false }}
         indentWithTab={false} onCreateEditor={(view) => { viewRef.current = view; const scrollTop = positions.current[episode.id] ?? 0;
           view.requestMeasure({ read: () => scrollTop, write: (position) => { view.scrollDOM.scrollTop = position; } }); }}

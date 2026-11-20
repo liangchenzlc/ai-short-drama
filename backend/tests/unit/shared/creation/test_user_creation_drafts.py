@@ -30,7 +30,13 @@ from short_drama.service.generations.admission.context import GenerationContextS
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.utils.snowflake import next_id
 from tests.support.generation_fixtures import config, generation_session, settings
-from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_workbench,
+    saved_image_request,
+)
 
 
 def next_workspace(session, project, *, discard=False):
@@ -84,7 +90,7 @@ def test_model_free_save_survives_service_restart_without_work_or_generation_wri
     with generation_session() as session:
         project = new_workbench(session)
         asset = new_asset(session, project, kind="character", name="raincoat")
-        before = asset.model_dump(exclude={"position"})
+        before = asset.model_dump(exclude={"position", "generation_settings"})
         with session.begin():
             version = session.get(AssetVersion, asset.current_version_id)
             snapshot = deepcopy(version.snapshot_json)
@@ -102,12 +108,12 @@ def test_model_free_save_survives_service_restart_without_work_or_generation_wri
         assert loaded.workspace_id == project.active_workspace_id
         from short_drama.service.creation.assets.management.library import AssetLibraryService
 
-        assert (
-            AssetLibraryService(session)
-            .get(project.id, project.active_workspace_id, asset.id)
-            .model_dump()
-            == before
+        artwork = AssetLibraryService(session).get(
+            project.id, project.active_workspace_id, asset.id
         )
+        assert artwork.model_dump(exclude={"generation_settings"}) == before
+        assert artwork.generation_settings.prompt_summary == loaded.input_text
+        assert artwork.generation_settings.settings_version == loaded.draft_version
         with session.begin():
             assert session.get(AssetVersion, asset.current_version_id).snapshot_json == snapshot
             assert (
@@ -354,6 +360,62 @@ def test_image_freeze_uses_only_saved_private_input_and_keeps_original_snapshot(
         assert prepared["source_snapshot"]["creation_draft"]["workspace_id"] == str(
             project.active_workspace_id
         )
+
+
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+def test_null_saved_image_settings_do_not_retain_inline_parameters(kind):
+    with generation_session() as session:
+        model = config(session)
+        model.provider, model.model_key = "ark", "doubao-seedream-4-5"
+        session.commit()
+        project = new_workbench(session)
+        target = (
+            new_asset(session, project, kind="prop", name="umbrella")
+            if kind == "asset"
+            else new_shot(session, project, new_episode(session, project), script="umbrella")
+        )
+        draft = save(
+            session,
+            project,
+            "asset_image" if kind == "asset" else "storyboard_image",
+            target,
+            model_config_id=model.id,
+            input_text="rain on the umbrella",
+            image_settings=None,
+        )
+        source = {
+            "scene": f"{kind}_image",
+            "project_id": project.id,
+            "workspace_id": target.workspace_id,
+            f"{kind}_id": target.id,
+            "row_version": target.row_version,
+            "draft_id": draft.id,
+            "draft_version": draft.draft_version,
+        }
+        if kind == "shot":
+            with session.begin():
+                context_hash = GenerationContextService(session).locked_shot_context(target.id)[4]
+            source.update(
+                episode_id=target.episode_id,
+                context_mode="saved",
+                context_hash=context_hash,
+                layout="single",
+            )
+        receipt, created = AIGenerationService(session, settings).create(
+            "image",
+            {
+                "input": {"prompt": "unsaved"},
+                "parameters": {"count": 2, "aspect": "16:9", "resolution": "2K"},
+                "source": source,
+            },
+            f"null-settings-{kind}",
+        )
+        assert created and receipt["status"] == "queued"
+        with session.begin():
+            request = session.scalar(select(AIGenerationRecord)).request_data
+            assert request["parameters"] == {"count": 1, "aspect": None, "resolution": None}
+            assert request["source_snapshot"]["creation_draft"]["image_settings"] is None
+            assert "unsaved" not in request["input"]["prompt"]
 
 
 def test_video_freeze_uses_private_inputs_without_draft_changes_staling_adopted_source():
@@ -605,7 +667,9 @@ def test_admission_freezes_draft_prompt_and_replays_original_request_after_later
             },
         }
         service = AIGenerationService(session, settings)
-        receipt, created = service.create("image", payload, "frozen-private-input")
+        receipt, created = service.create(
+            "image", saved_image_request(service, payload), "frozen-private-input"
+        )
         assert created and receipt["status"] == "queued"
         with session.begin():
             record = session.scalar(select(AIGenerationRecord))
@@ -625,10 +689,14 @@ def test_admission_freezes_draft_prompt_and_replays_original_request_after_later
             row_version=draft.row_version,
             input_text="later private input",
         )
-        replay, created = service.create("image", payload, "frozen-private-input")
+        replay, created = service.create(
+            "image", saved_image_request(service, payload), "frozen-private-input"
+        )
         assert not created and replay["generation_id"] == receipt["generation_id"]
         with pytest.raises(WorkflowError) as conflict:
-            service.create("image", payload, "new-request-with-old-draft-version")
+            service.create(
+                "image", saved_image_request(service, payload), "new-request-with-old-draft-version"
+            )
         assert conflict.value.code == "draft_version_conflict"
         with session.begin():
             record = session.scalar(select(AIGenerationRecord))

@@ -16,10 +16,17 @@ def draft_prompt_limit(purpose: DraftPurpose) -> int:
 
 
 class DraftImageSettings(InputModel):
-    aspect: Aspect | None = None
-    resolution: Literal["1K", "2K", "4K"] | None = None
-    count: int = Field(default=1, strict=True, ge=1, le=4)
-    layout: Literal["single", "four", "five", "nine"] = "single"
+    aspect: Annotated[Aspect | None, Field(description="图片画幅；null 使用原生默认值。")] = None
+    resolution: Annotated[
+        Literal["1K", "2K", "4K"] | None, Field(description="图片分辨率；null 使用原生默认值。")
+    ] = None
+    count: Annotated[int, Field(description="生成图片张数，支持 1、2、4。")] = Field(
+        default=1, strict=True, ge=1, le=4
+    )
+    layout: Annotated[
+        Literal["single", "four", "five", "nine"],
+        Field(description="分镜图片布局；single 为单图，其他为多格布局。"),
+    ] = "single"
 
     @field_validator("count")
     @classmethod
@@ -30,21 +37,26 @@ class DraftImageSettings(InputModel):
 
 
 class DraftVideoSettings(InputModel):
-    aspect: Aspect | None = None
-    resolution: Literal["480p", "720p", "1080p"] | None = None
-    duration_ms: int | None = Field(
-        default=None, strict=True, ge=1000, le=3600000, multiple_of=1000
-    )
+    aspect: Annotated[Aspect | None, Field(description="视频画幅；null 使用原生默认值。")] = None
+    resolution: Annotated[
+        Literal["480p", "720p", "1080p"] | None,
+        Field(description="视频分辨率；null 使用原生默认值。"),
+    ] = None
+    duration_ms: Annotated[
+        int | None, Field(description="视频时长，单位毫秒；非空时必须为整秒。")
+    ] = Field(default=None, strict=True, ge=1000, le=3600000, multiple_of=1000)
 
 
 class DraftVideoAssetReference(InputModel):
-    type: Literal["asset"]
-    asset_id: Identifier
+    type: Annotated[Literal["asset"], Field(description="视频素材参考；固定为 asset。")]
+    asset_id: Annotated[Identifier, Field(description="参考素材的真实 ID。")]
 
 
 class DraftVideoShotImageReference(InputModel):
-    type: Literal["shot_image"]
-    media_id: Identifier
+    type: Annotated[
+        Literal["shot_image"], Field(description="视频分镜图片参考；固定为 shot_image。")
+    ]
+    media_id: Annotated[Identifier, Field(description="参考分镜图片的真实媒体 ID。")]
 
 
 DraftVideoReference = Annotated[
@@ -53,16 +65,38 @@ DraftVideoReference = Annotated[
 
 
 class DraftContent(InputModel):
-    model_config_id: Identifier | None = None
-    input_text: Annotated[str, Field(max_length=16000)] = ""
-    image_settings: DraftImageSettings | None = None
-    video_settings: DraftVideoSettings | None = None
-    reference_media_ids: list[Identifier] = Field(default_factory=list, max_length=16)
-    video_references: list[DraftVideoReference] = Field(default_factory=list, max_length=100)
+    model_config_id: Annotated[
+        Identifier | None, Field(description="本人生成模型配置 ID；null 清除模型选择。")
+    ] = None
+    input_text: Annotated[
+        Annotated[str, Field(max_length=16000)],
+        Field(description="生成提示词；空字符串清空已有提示词。"),
+    ] = ""
+    image_settings: Annotated[
+        DraftImageSettings | None, Field(description="原生图片参数；图片生成用途使用此字段。")
+    ] = None
+    video_settings: Annotated[
+        DraftVideoSettings | None, Field(description="原生视频参数；图片生成用途不使用此字段。")
+    ] = None
+    reference_media_ids: Annotated[
+        list[Identifier], Field(description="图片生成参考媒体的真实 ID 列表；空列表清空引用。")
+    ] = Field(default_factory=list, max_length=16)
+    video_references: Annotated[
+        list[DraftVideoReference], Field(description="原生视频参考列表；图片生成用途不使用此字段。")
+    ] = Field(default_factory=list, max_length=100)
 
 
 class UserCreationDraftSave(DraftContent):
-    row_version: Identifier | None = None
+    row_version: Annotated[
+        Identifier | None,
+        Field(description="本人设置的写入版本；已有记录必须匹配，首次保存使用 null 或省略。"),
+    ] = None
+
+
+class GenerationSettingsSummary(ReadModel):
+    prompt_summary: str
+    row_version: Identifier
+    settings_version: Identifier
 
 
 class UserCreationDraftCreate(DraftContent):

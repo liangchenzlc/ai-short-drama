@@ -8,11 +8,20 @@ from short_drama.schemas.creation.writing.text import WritingText
 
 
 class StoryDocumentPatch(InputModel):
-    row_version: Identifier
-    logline: Annotated[str, Field(max_length=2000)] | None = None
-    synopsis: WritingText | None = None
-    world_background: WritingText | None = None
-    global_outline: WritingText | None = None
+    row_version: Annotated[Identifier, Field(description="最近读取的故事文档 row_version。")]
+    logline: Annotated[
+        Annotated[str, Field(max_length=2000)] | None,
+        Field(description="一句话故事；空字符串清空，省略不修改。"),
+    ] = None
+    synopsis: Annotated[
+        WritingText | None, Field(description="故事梗概；空字符串清空，省略不修改。")
+    ] = None
+    world_background: Annotated[
+        WritingText | None, Field(description="世界观正文；空字符串清空，省略不修改。")
+    ] = None
+    global_outline: Annotated[
+        WritingText | None, Field(description="全局大纲正文；空字符串清空，省略不修改。")
+    ] = None
 
     @field_validator("logline", "synopsis", "world_background", "global_outline")
     @classmethod

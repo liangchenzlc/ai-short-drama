@@ -7,7 +7,6 @@ import { AssistantDiscussionHistory } from '@host/features/assistant/history/Ass
 import { AssistantPlanCard } from '@host/features/assistant/plan/assistantPlanCard';
 import { AssistantTranscript } from '@host/features/assistant/messages/AssistantTranscript';
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
-import { AssistantBatchUndo } from '@host/features/assistant/operations/AssistantBatchUndo';
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -37,16 +36,8 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     pinned,
     historyRequest,
     setHistoryRequest,
-    historyBusy,
     setHistoryBusy,
-    historyPending,
     setHistoryPending,
-    undoRequest,
-    setUndoRequest,
-    undoBusy,
-    setUndoBusy,
-    undoPending,
-    setUndoPending,
     restored,
     draft,
     setDraft,
@@ -276,7 +267,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         readOnly={readOnly}
         busy={!!busy}
         setDraft={setDraft}
-        setUndoRequest={setUndoRequest}
         setHistoryRequest={setHistoryRequest}
         stop={stop}
       />
@@ -512,7 +502,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           conversationId={conversation.id}
           request={historyRequest}
           disabled={
-            readOnly || !!busy || undoBusy || (undoPending && !historyPending) || !!uncertain || !!pendingControl
+            readOnly || !!busy || !!uncertain || !!pendingControl
           }
           accessEnded={runtime.accessEnded}
           onClose={() => setHistoryRequest(null)}
@@ -523,21 +513,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             newTask();
             setDraft(`纠正此前讨论：${content}`);
           }}
-        />
-      )}
-      {layout === 'standard' && (
-        <AssistantBatchUndo
-          accountId={accountId}
-          conversationId={conversation.id}
-          operationId={undoRequest}
-          disabled={
-            readOnly || !!busy || historyBusy || (historyPending && !undoPending) || !!uncertain || !!pendingControl
-          }
-          accessEnded={runtime.accessEnded}
-          onClose={() => setUndoRequest(null)}
-          onBusy={setUndoBusy}
-          onBlocked={setUndoPending}
-          onUpdated={() => void runtime.reload()}
         />
       )}
     </div>

@@ -339,11 +339,10 @@ export class AssetEditingSession {
     )
       return;
     if (latest.row_version === this.snapshot.saved.row_version) {
-      if (latest.subject && this.snapshot.saved.subject &&
-        BigInt(latest.subject.row_version) > BigInt(this.snapshot.saved.subject.row_version)) {
+      if (JSON.stringify(latest.subject) !== JSON.stringify(this.snapshot.saved.subject) || JSON.stringify(latest.generation_settings) !== JSON.stringify(this.snapshot.saved.generation_settings)) {
         this.publish({
-          saved: { ...this.snapshot.saved, subject: latest.subject },
-          asset: { ...this.snapshot.asset, subject: latest.subject },
+          saved: { ...this.snapshot.saved, subject: latest.subject, generation_settings: latest.generation_settings },
+          asset: { ...this.snapshot.asset, subject: latest.subject, generation_settings: latest.generation_settings },
         });
       }
       return;

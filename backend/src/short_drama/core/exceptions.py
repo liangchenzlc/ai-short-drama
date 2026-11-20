@@ -32,6 +32,9 @@ class GenerationRequestError(BusinessError):
             "or use an explicit supported pixel size."
         ),
         "unsupported_protocol": "The model service protocol is not supported.",
+        "unsupported_voice_design": "请选择音色设计模型。音色设计仅用于角色声音。",
+        "voice_design_speaker_required": "请填写已购买的音色 ID。",
+        "voice_design_prompt_too_long": "豆包音色设计的声音描述不能超过 200 字。",
         "unsupported_parameters": "The selected parameters or reference images are not supported.",
     }
 

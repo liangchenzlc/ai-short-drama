@@ -20,12 +20,14 @@ from short_drama.domain import (
 )
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
 from short_drama.schemas.creation.drafts.drafts import (
+    DraftImageSettings,
     DraftPurpose,
     UserCreationDraftCreate,
     UserCreationDraftRead,
     UserCreationDraftSave,
     draft_prompt_limit,
 )
+from short_drama.schemas.generations.admission.generation import ImageParameters
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.media.files.storage import StorageService
@@ -159,69 +161,106 @@ class UserCreationDraftService(BaseService):
 
     def get_for_scope(self, project_id, workspace_id, purpose, object_id):
         with self._transaction(read_only=True):
-            actor, _creation, obj = self._scope(project_id, workspace_id, purpose, object_id)
-            row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose)
-            return self._read(row) if row else None
+            return self.get_for_scope_locked(project_id, workspace_id, purpose, object_id)
+
+    def get_for_scope_locked(self, project_id, workspace_id, purpose, object_id):
+        actor, _creation, obj = self._scope(project_id, workspace_id, purpose, object_id)
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose)
+        return self._read(row) if row else None
+
+    def summaries_locked(self, workspace_id, purpose, object_ids):
+        actor = self.session.info.get("actor")
+        return self.dao.summaries(actor.user_id, workspace_id, purpose, object_ids) if actor else {}
+
+    def generation_settings_locked(self, project_id, workspace_id, purpose, object_id):
+        row = self.get_for_scope_locked(project_id, workspace_id, purpose, object_id)
+        if row is not None:
+            values = row.model_dump(mode="json")
+            values["settings_version"] = values.pop("draft_version")
+            return values
+        values = UserCreationDraftCreate(
+            object_id=object_id, purpose=purpose, image_settings=DraftImageSettings()
+        ).model_dump(mode="json")
+        return {
+            **values,
+            "id": None,
+            "project_id": str(project_id),
+            "workspace_id": str(workspace_id),
+            "row_version": None,
+            "settings_version": None,
+            "source_version": None,
+        }
 
     def save_for_scope(self, project_id, workspace_id, purpose, object_id, payload):
+        with self._transaction():
+            return self.save_for_scope_locked(project_id, workspace_id, purpose, object_id, payload)
+
+    def remove_for_scope_locked(self, project_id, workspace_id, purpose, object_id):
+        actor, _creation, obj = self._scope(
+            project_id, workspace_id, purpose, object_id, writable=True
+        )
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose, for_update=True)
+        if row is not None:
+            self.dao.delete(row)
+
+    def save_for_scope_locked(self, project_id, workspace_id, purpose, object_id, payload):
         values = self._payload(UserCreationDraftSave, payload)
         expected = values.pop("row_version", None)
-        with self._transaction():
-            actor, creation, obj = self._scope(
-                project_id, workspace_id, purpose, object_id, writable=True
-            )
-            row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose, for_update=True)
-            if row is None:
-                if expected is not None:
-                    raise WorkflowError(
-                        "draft_version_conflict", "Draft does not exist; reload before saving"
-                    )
-                merged = {"object_id": obj.id, "purpose": purpose, **values}
-            else:
-                if row.row_version != expected:
-                    raise WorkflowError(
-                        "draft_version_conflict",
-                        "Draft changed; preserve input and reload",
-                        details={"current_version": str(row.row_version)},
-                    )
-                merged = {
-                    key: deepcopy(getattr(row, key)) for key in UserCreationDraftCreate.model_fields
-                }
-                merged.update(values)
-            parsed = UserCreationDraftCreate.model_validate(merged)
-            merged = parsed.model_dump()
-            merged["video_references"] = parsed.model_dump(mode="json")["video_references"]
-            if row is None and purpose == "storyboard_video" and "video_references" not in values:
-                assets = self.session.scalars(
-                    select(Asset)
-                    .join(ShotAsset, ShotAsset.asset_id == Asset.id)
-                    .where(ShotAsset.shot_id == obj.id, Asset.media_id.is_not(None))
-                    .order_by(Asset.id)
+        actor, creation, obj = self._scope(
+            project_id, workspace_id, purpose, object_id, writable=True
+        )
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose, for_update=True)
+        if row is None:
+            if expected is not None:
+                raise WorkflowError(
+                    "draft_version_conflict", "Draft does not exist; reload before saving"
                 )
-                merged["video_references"] = [
-                    {"type": "asset", "asset_id": str(asset.id)} for asset in assets
-                ]
-            self._validate_content(purpose, merged, creation.id, obj.workspace_id, actor.user_id)
-            merged["source_version"] = self._source_version(obj, purpose)
-            if row is None:
-                merged.update(
-                    user_id=actor.user_id,
-                    project_id=creation.id,
-                    workspace_id=obj.workspace_id,
-                    row_version=1,
-                    draft_version=1,
+            merged = {"object_id": obj.id, "purpose": purpose, **values}
+        else:
+            if row.row_version != expected:
+                raise WorkflowError(
+                    "draft_version_conflict",
+                    "Draft changed; preserve input and reload",
+                    details={"current_version": str(row.row_version)},
                 )
-                return self._read(self.dao.create(self._creation_audit(merged)))
-            changed = {key: value for key, value in merged.items() if getattr(row, key) != value}
-            if row.row_version >= UINT64_MAX or changed and row.draft_version >= UINT64_MAX:
-                raise Conflict("Draft version exhausted")
-            changed.update(
-                row_version=row.row_version + 1,
-                draft_version=row.draft_version + int(bool(changed)),
-                updated_at=utcnow(),
+            merged = {
+                key: deepcopy(getattr(row, key)) for key in UserCreationDraftCreate.model_fields
+            }
+            merged.update(values)
+        parsed = UserCreationDraftCreate.model_validate(merged)
+        merged = parsed.model_dump()
+        merged["video_references"] = parsed.model_dump(mode="json")["video_references"]
+        if row is None and purpose == "storyboard_video" and "video_references" not in values:
+            assets = self.session.scalars(
+                select(Asset)
+                .join(ShotAsset, ShotAsset.asset_id == Asset.id)
+                .where(ShotAsset.shot_id == obj.id, Asset.media_id.is_not(None))
+                .order_by(Asset.id)
             )
-            self.dao.update(row, changed)
-            return self._read(row)
+            merged["video_references"] = [
+                {"type": "asset", "asset_id": str(asset.id)} for asset in assets
+            ]
+        self._validate_content(purpose, merged, creation.id, obj.workspace_id, actor.user_id)
+        merged["source_version"] = self._source_version(obj, purpose)
+        if row is None:
+            merged.update(
+                user_id=actor.user_id,
+                project_id=creation.id,
+                workspace_id=obj.workspace_id,
+                row_version=1,
+                draft_version=1,
+            )
+            return self._read(self.dao.create(self._creation_audit(merged)))
+        changed = {key: value for key, value in merged.items() if getattr(row, key) != value}
+        if row.row_version >= UINT64_MAX or changed and row.draft_version >= UINT64_MAX:
+            raise Conflict("Draft version exhausted")
+        changed.update(
+            row_version=row.row_version + 1,
+            draft_version=row.draft_version + int(bool(changed)),
+            updated_at=utcnow(),
+        )
+        self.dao.update(row, changed)
+        return self._read(row)
 
     def freeze_for_generation(self, request, *, model_override=None):
         source = request.get("source") or {}
@@ -256,7 +295,7 @@ class UserCreationDraftService(BaseService):
             raise NotFound("私人草稿不属于请求项目")
         selected_model = model_override or row.model_config_id
         if selected_model is None:
-            raise WorkflowError("creation_draft_model_required", "请在私人草稿中选择生成模型", 422)
+            raise WorkflowError("creation_draft_model_required", "请选择可用的生成模型", 422)
         if (
             model_override is None
             and request.get("config_id")
@@ -284,7 +323,11 @@ class UserCreationDraftService(BaseService):
                 "prompt": row.input_text,
                 "reference_media_ids": values["reference_media_ids"],
             }
-            request["parameters"].update(
-                {key: value for key, value in (row.image_settings or {}).items() if key != "layout"}
-            )
+            request["parameters"] = ImageParameters(
+                **{
+                    key: value
+                    for key, value in (row.image_settings or {}).items()
+                    if key != "layout"
+                }
+            ).model_dump(mode="json")
         return request

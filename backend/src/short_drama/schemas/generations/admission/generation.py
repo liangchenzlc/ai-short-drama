@@ -35,6 +35,8 @@ class EpisodeSource(WorkspaceSource):
 
 
 class ShotImageSource(CreationDraftSource, EpisodeSource):
+    draft_id: Identifier
+    draft_version: Identifier
     scene: Literal["shot_image"]
     shot_id: Identifier
     layout: Literal["single", "four", "five", "nine"]
@@ -54,6 +56,8 @@ class ShotImageSource(CreationDraftSource, EpisodeSource):
 
 
 class AssetImageSource(CreationDraftSource, WorkspaceSource):
+    draft_id: Identifier
+    draft_version: Identifier
     scene: Literal["asset_image"]
     asset_id: Identifier
 

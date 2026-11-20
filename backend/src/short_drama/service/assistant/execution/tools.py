@@ -166,8 +166,6 @@ class AgentToolExecutionService:
                 )
             now = utcnow()
             for index, call in enumerate(message.tool_calls, 1):
-                if call["name"] not in self.context.permitted_tool_names:
-                    raise WorkflowError("unknown_tool", "模型请求了当前范围之外的工具", 422)
                 session.add(
                     AgentToolCall(
                         id=next_id(),
@@ -225,8 +223,6 @@ class AgentToolExecutionService:
 
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session)
-            if call["name"] not in state.get("permitted_tool_names", []):
-                raise WorkflowError("assistant_tool_scope", "工具不属于当前执行范围", 403)
             stored = AgentRunDAO(session).tool_call(run.id, self.context.scope_id, call["id"])
             if (
                 stored is None
@@ -234,6 +230,25 @@ class AgentToolExecutionService:
                 or stored.arguments["parsed"] != call["args"]
             ):
                 raise WorkflowError("assistant_tool_call_scope", "工具调用尚未由模型边界登记", 409)
+            if call["name"] not in state.get("permitted_tool_names", []):
+                error = {
+                    "code": "unknown_tool",
+                    "message": "当前范围没有此工具，请使用已提供定义或目录中的准确名称",
+                    "details": {"available_tool_names": state.get("permitted_tool_names", [])},
+                }
+                message = ToolMessage(
+                    content=json.dumps({"error": error}, ensure_ascii=False),
+                    name=call["name"],
+                    tool_call_id=call["id"],
+                    status="error",
+                )
+                stored.status, stored.error, stored.updated_at = "rejected", error, utcnow()
+                stored.result = {
+                    "codec": "agent.graph-tool-result",
+                    "message": message_to_dict(message),
+                    "update": None,
+                }
+                return None, message
             operation = session.scalar(
                 select(AgentOperation)
                 .where(AgentOperation.tool_call_id == stored.id)
@@ -283,7 +298,21 @@ class AgentToolExecutionService:
             stored.result = {
                 "source_context": {
                     "memory_epoch": state.get("memory_epoch", 0),
+                    "permitted_tool_names": sorted(
+                        set(state.get("permitted_tool_names", []))
+                        & set(self.context.permitted_tool_names)
+                    ),
                     "subject_keys": sorted(subject_memory_keys(snapshot)),
+                    **{
+                        key: sorted(
+                            {
+                                identifier
+                                for message in state.get("messages", [])
+                                for identifier in message.additional_kwargs.get(key, [])
+                            }
+                        )
+                        for key in ("source_message_ids", "skill_activation_ids")
+                    },
                 }
             }
             stored.status, stored.updated_at = "running", utcnow()
@@ -330,6 +359,9 @@ class AgentToolExecutionService:
             result = {"content": message.content}
         if not isinstance(result, dict):
             result = {"value": result}
+        if message.status == "error" and not result.get("error"):
+            result = {"error": {"code": "invalid_tool_arguments", "message": message.text}}
+            message.content = json.dumps(result, ensure_ascii=False)
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session, admission=False)
             operation = session.get(AgentOperation, operation_id)
@@ -476,6 +508,7 @@ class AgentToolExecutionService:
                 outcome=operation.status,
                 trace_version=str(operation.row_version),
                 result_refs=operation.result_refs,
+                workbench_change=operation.result.get("workbench_change"),
                 error=operation.error,
             )
             snapshot, wait_state = run.config_snapshot, operation.wait_state

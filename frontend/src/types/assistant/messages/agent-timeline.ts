@@ -28,7 +28,6 @@ export type TimelineEntry =
       run_id: string;
       status: AgentRun['status'] | null;
       parts: AssistantTurnPart[];
-      results: AssistantOperation[];
     };
 
 export type TimelineStreamingPart = StreamingTextPart & { run_id: string };

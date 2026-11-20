@@ -16,6 +16,7 @@ from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -383,6 +384,7 @@ def test_selected_image_slot_reads_real_bytes_and_adopts_only_its_frozen_slot(fl
             actor.user_id,
             TaskSubjectReference(
                 project_id=flow.project.id,
+                workspace_id=asset.workspace_id,
                 source_kind="project",
                 source_id=str(flow.project.id),
                 kind="image_slot",
@@ -510,15 +512,19 @@ def test_business_media_admission_creates_native_tasks_and_status_without_assist
     values = SubmitGenerationBatch(
         project_id=flow.project.id,
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "明确的模型提示词",
-                "count": 2,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "明确的模型提示词",
+                    "count": 2,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -570,6 +576,231 @@ def test_business_media_admission_creates_native_tasks_and_status_without_assist
     assert len(flow.provider.calls) == 1
 
 
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+def test_saved_settings_admit_default_named_targets_and_report_real_image_adoption(flow, kind):
+    from short_drama.domain import AIGenerationRecord, ImageGroup, ImageGroupItem
+    from short_drama.schemas.assistant.operations.media import (
+        GetGenerationStatus,
+        SubmitGenerationBatch,
+    )
+    from short_drama.service.assistant.operations.media import (
+        get_generation_status_locked,
+        submit_generation_batch_locked,
+    )
+    from tests.integration.standard.assets.test_asset_image_generation import drain
+    from tests.support.workbench_fixtures import new_asset, new_shot
+
+    target = (
+        new_asset(flow.session, flow.project, kind="prop", name="未命名资产")
+        if kind == "asset"
+        else new_shot(flow.session, flow.project, flow.episode, title="未命名分镜")
+    )
+    settings = flow.drafts.save_for_scope(
+        flow.project.id,
+        target.workspace_id,
+        "asset_image" if kind == "asset" else "storyboard_image",
+        target.id,
+        {
+            "model_config_id": flow.config.id,
+            "input_text": "雨中蓝色信封",
+            "image_settings": {"count": 1},
+        },
+    )
+    # A no-op save advances the write fence but not the generation settings version.
+    settings = flow.drafts.save_for_scope(
+        flow.project.id,
+        target.workspace_id,
+        settings.purpose,
+        target.id,
+        {"row_version": settings.row_version},
+    )
+    assert settings.row_version != settings.draft_version
+    api = invocation_api()
+    identity = replace(
+        business_identity(api, flow.factory, flow.session.info["actor"], flow.project.id),
+        scope=api.InvocationScope(
+            frozenset({flow.project.id}),
+            frozenset({"workbench__submit_generation_batch", "workbench__get_generation_status"}),
+            "selected",
+            {},
+            execution_target={
+                "mode": "standard",
+                "project_id": str(flow.project.id),
+                "workspace_id": str(target.workspace_id),
+                "episode_id": str(flow.episode.id),
+            },
+            standard_workspace_scope=True,
+        ),
+    )
+    values = SubmitGenerationBatch(
+        project_id=flow.project.id,
+        requests=[
+            {
+                "target_kind": kind,
+                "target_id": target.id,
+                "expected_settings_version": settings.draft_version,
+            }
+        ],
+    )
+    stale = values.model_copy(deep=True)
+    stale.requests[0].expected_settings_version += 1
+    with flow.factory() as session, pytest.raises(WorkflowError) as error:
+        api.BusinessInvocationService(session, flow.settings).execute(
+            replace(identity, request_id="stale-settings"),
+            "workbench__submit_generation_batch",
+            stale,
+            submit_generation_batch_locked,
+            mutating=True,
+        )
+    assert error.value.code == "generation_settings_conflict"
+    with flow.factory() as session:
+        service = api.BusinessInvocationService(session, flow.settings)
+        receipt = service.execute(
+            identity,
+            "workbench__submit_generation_batch",
+            values,
+            submit_generation_batch_locked,
+            mutating=True,
+        )
+        assert (
+            service.execute(
+                identity,
+                "workbench__submit_generation_batch",
+                values,
+                submit_generation_batch_locked,
+                mutating=True,
+            )
+            == receipt
+        )
+    identifier = int(receipt["items"][0]["generation_id"])
+    identity = replace(
+        identity, scope=replace(identity.scope, generation_ids=frozenset({identifier}))
+    )
+    status = GetGenerationStatus(project_id=flow.project.id, generation_ids=[identifier])
+    with flow.factory() as session:
+        result = api.BusinessInvocationService(session).execute(
+            identity,
+            "workbench__get_generation_status",
+            status,
+            get_generation_status_locked,
+            mutating=False,
+        )
+        assert result["items"][0]["status"] == "submitted" and not result["settled"]
+    assert drain(flow, identifier) == "succeeded"
+    with flow.factory() as session:
+        result = api.BusinessInvocationService(session).execute(
+            identity,
+            "workbench__get_generation_status",
+            status,
+            get_generation_status_locked,
+            mutating=False,
+        )
+        item = result["items"][0]
+        assert item["status"] == "adopted" and item["generation_status"] == "succeeded"
+        ref = item["result_refs"][0]
+        assert ref["target_kind"] == kind and ref["target_id"] == str(target.id)
+        assert ref["workspace_id"] == str(target.workspace_id)
+        group = session.get(ImageGroup, int(ref["image_group_id"]))
+        slot = session.get(ImageGroupItem, int(ref["item_id"]))
+        assert (
+            ref["target_version"]
+            == group.source_context["assistant_adoption_snapshot"]["row_version"]
+        )
+        assert group.task_id == identifier and slot.group_id == group.id
+        assert str(slot.media_id) == ref["media_id"] and ref["output_index"] == 1
+        if kind == "shot":
+            assert ref["episode_id"] == str(flow.episode.id)
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == identifier)
+        )
+        frozen = record.request_data["source_snapshot"]["creation_draft"]
+        assert frozen["input_text"] == settings.input_text
+        assert frozen["draft_version"] == str(settings.draft_version)
+        assert "未命名" not in flow.provider.calls[0]["input"]["prompt"]
+    with flow.factory.begin() as session:
+        from short_drama.domain import Asset, ShotScript
+
+        row = session.get(Asset if kind == "asset" else ShotScript, target.id)
+        row.row_version += 1
+    with flow.factory() as session:
+        changed = api.BusinessInvocationService(session).execute(
+            identity,
+            "workbench__get_generation_status",
+            status,
+            get_generation_status_locked,
+            mutating=False,
+        )
+        assert changed["items"][0]["status"] == "adoption_conflict"
+        assert changed["items"][0]["result_refs"][0]["media_id"] == ref["media_id"]
+    assert len(flow.provider.calls) == 1
+
+
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+def test_default_title_alone_cannot_create_a_paid_image_task(flow, kind):
+    from short_drama.core.exceptions import WorkflowError
+    from tests.support.workbench_fixtures import new_asset, new_shot
+
+    target = (
+        new_asset(flow.session, flow.project, kind="prop", name="未命名资产")
+        if kind == "asset"
+        else new_shot(flow.session, flow.project, flow.episode, title="未命名分镜")
+    )
+    settings = flow.drafts.save_for_scope(
+        flow.project.id,
+        target.workspace_id,
+        "asset_image" if kind == "asset" else "storyboard_image",
+        target.id,
+        {"model_config_id": flow.config.id, "image_settings": {"count": 1}},
+    )
+    source = {
+        "scene": f"{kind}_image",
+        "project_id": str(flow.project.id),
+        "workspace_id": str(target.workspace_id),
+        f"{kind}_id": str(target.id),
+        "row_version": str(target.row_version),
+        "draft_id": str(settings.id),
+        "draft_version": str(settings.draft_version),
+    }
+    if kind == "shot":
+        source.update(
+            episode_id=str(flow.episode.id),
+            layout="single",
+            context_mode="saved",
+            context_hash=target.context_hash,
+        )
+    with pytest.raises(WorkflowError, match="画面要求"):
+        flow.generations.create("image", {"source": source, "input": {"prompt": ""}}, uuid4().hex)
+    assert not flow.provider.calls
+    with flow.factory() as session:
+        from short_drama.domain import AsyncTask
+
+        assert session.scalar(select(func.count()).select_from(AsyncTask)) == 0
+
+
+def test_generation_policy_uses_the_execution_scene_instead_of_only_configured_models(flow):
+    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from short_drama.service.assistant.tasks.policy import generation_policy_locked
+
+    for kind in ("video", "audio"):
+        AIModelConfigService(flow.session).create(
+            {
+                "service_type": kind,
+                "name": kind,
+                "model_key": "fixture",
+                "provider": "openai",
+                "base_url": "https://api.openai.com/v1",
+            }
+        )
+    with flow.session.begin():
+        standard = generation_policy_locked(flow.session, 1, execution_target={"mode": "standard"})
+        canvas = generation_policy_locked(
+            flow.session, 1, execution_target={"mode": "infinite_canvas"}
+        )
+        assert standard.configured_media == canvas.configured_media == ["image", "video", "audio"]
+        assert standard.available_media == ["image"]
+        assert canvas.available_media == ["image", "video", "audio"]
+
+
 def test_project_media_without_references_does_not_scan_all_subject_image_catalogs(
     flow, monkeypatch
 ):
@@ -601,15 +832,19 @@ def test_project_media_without_references_does_not_scan_all_subject_image_catalo
     values = SubmitGenerationBatch(
         project_id=flow.project.id,
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "only target",
-                "count": 1,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "only target",
+                    "count": 1,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -713,12 +948,17 @@ def test_generated_images_follow_scope_lineage_without_sibling_or_later_media_ac
             {
                 "content": "为已选素材生成图片并核对成果",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                },
                 "subject_selection": {
                     "expected_input_revision": "0",
                     "subjects": [
                         {
                             "project_id": str(flow.project.id),
+                            "workspace_id": str(asset.workspace_id),
                             "source_kind": "project",
                             "source_id": str(flow.project.id),
                             "kind": "asset",
@@ -759,17 +999,21 @@ def test_generated_images_follow_scope_lineage_without_sibling_or_later_media_ac
             values = SubmitGenerationBatch(
                 project_id=flow.project.id,
                 requests=[
-                    {
-                        "target_kind": "asset",
-                        "target_id": str(asset.id),
-                        "row_version": invocation.scope.subject_snapshots[f"asset:{asset.id}"][
-                            "revision"
-                        ],
-                        "model_config_id": str(flow.config.id),
-                        "model_version": str(flow.config.row_version),
-                        "prompt": "明确的模型提示词",
-                        "count": 1,
-                    }
+                    assistant_image_request(
+                        session,
+                        flow.project.id,
+                        {
+                            "target_kind": "asset",
+                            "target_id": str(asset.id),
+                            "row_version": invocation.scope.subject_snapshots[f"asset:{asset.id}"][
+                                "revision"
+                            ],
+                            "model_config_id": str(flow.config.id),
+                            "model_version": str(flow.config.row_version),
+                            "prompt": "明确的模型提示词",
+                            "count": 1,
+                        },
+                    )
                 ],
             )
             result = api.BusinessInvocationService(session, flow.settings).execute_locked(

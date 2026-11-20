@@ -10,6 +10,7 @@ from short_drama.core.exceptions import WorkflowError
 from short_drama.domain import Project
 from short_drama.schemas.assistant.operations.projects import (
     ListProjects,
+    ReadAssets,
     ReadProject,
     ReadProjectCollection,
 )
@@ -56,14 +57,17 @@ def _standard_project(session: Session, project_id: int) -> Project:
 def read_assets_locked(
     session: Session,
     identity: BusinessInvocation,
-    values: ReadProjectCollection,
+    values: ReadAssets,
     receipt_id: int | None,
     settings: Settings | None,
 ) -> dict[str, Any]:
-    project = _standard_project(session, values.project_id)
+    _standard_project(session, values.project_id)
     result = AssetLibraryService(session, settings).list_locked(
         values.project_id,
-        project.active_workspace_id,
+        values.workspace_id,
+        asset_kind=values.kind,
+        subject_id=values.subject_id,
+        q=values.q,
         offset=values.offset,
         limit=values.limit,
     )

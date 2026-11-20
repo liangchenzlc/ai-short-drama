@@ -115,9 +115,11 @@
 
 PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携带版本、已有稿省略版本或版本不匹配都返回409；不使用0版本或自动覆盖。每次成功保存均推进 `row_version`；只有保存内容或来源版本实际变化才推进 `draft_version`。返回含 `id/user_id/project_id/workspace_id/object_id/purpose`、保存内容、`source_version/row_version/draft_version` 和 UTC 时间；全部 ID、版本为十进制字符串。`reference_media_ids` 最多16项，只保存可用的 MinIO 永久媒体 ID，允许本人私人图片或当前项目可访问图片；去重后另返回 `reference_images:[{media_id,url,width,height}]`，URL 每次读取现签，不持久化。视频参考资产必须同工作台，`shot_image` 必须是目标镜头已有图片／图片组中的媒体；首次未传视频参考时默认选择关联且有图的资产，显式空数组始终保留为空。
 
+原生 Asset/Shot 列表与单项返回本人图片设置摘要 `generation_settings:{prompt_summary,row_version,settings_version}`，尚未保存时为 null；`prompt_summary` 为输入前 240 字符，`settings_version` 对应 `draft_version`。列表一次批量读取摘要，不按卡片另发草稿请求；摘要不进入作品制作快照，也不改写素材／镜头正文版本。
+
 `POST /generation-references/uploads` 继续上传本人参考图片并返回稳定媒体ID；它不修改资产、镜头、采用媒体或角色制作快照。旧 `GET/POST /generation-references/{kind}/{owner_id}` 与其 `DELETE /{media_id}` 已退役。上传后通过上述 PUT 绑定私人草稿。保存草稿本身不产生任务、候选、AI record 或制作快照。
 
-`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version`，镜头图片／视频再带对应 `context_hash`。保存成功才能引用 `source.draft_id/draft_version`，二者必须成对；`shot_image` 还须使用 `context_mode=saved`。普通创作来源必须带真实项目、工作台和分集归属。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
+`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version`，镜头图片／视频再带对应 `context_hash`。标准素材图和分镜图必须引用保存成功的 `source.draft_id/draft_version`；其他支持草稿的来源引用时二者必须成对；`shot_image` 还须使用 `context_mode=saved`。普通创作来源必须带真实项目、工作台和分集归属。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
 引用私人图片草稿时，本次补充提示词、模型和可见图像参数使用冻结稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，分镜 `layout` 必须匹配草稿布局。私人视频 `input_text` 用作当次补充提示词；设置 `video_settings.duration_ms` 时用于当次生成时长，未设置则沿用镜头 `duration_ms`，不覆盖镜头保存的预期时长。草稿中的输入和时长设置不参与共享事实摘要，后来保存草稿不会改写已冻结任务或让其来源失效。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。素材图与分镜图引用私人草稿时均只使用草稿的显式 `reference_media_ids`（包括空数组），不自动补入关联素材图片；参考按永久 ID 去重，并校验 16 张及模型上限。图片和视频的参考分别保存。
 
@@ -160,7 +162,7 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 对外状态为 `queued/running/succeeded/failed/cancelled`。调用记录中的未知受理结果不是自动重发依据。取消不保证远端取消或免费；retry 可能再次计费，复用原输入快照；resume 不是再次付费生成的快捷方式。客户端依据 `can_*` 显示操作，不自行猜测。
 
-普通创作来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
+普通创作来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version/draft_id/draft_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`，其中 `shot_image` 也必填 `draft_id/draft_version`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
 
 `GET /ai/generations` 可按 `project_id/workspace_id/episode_id` 的真实冻结来源筛选，三个参数均为可选 Identifier；过滤后再分页并计算 total。`source_scene=script_shots|script_rewrite` 的 `source_id` 指稳定 Episode ID，资产／镜头来源仍指各自实体 ID。旧 `episode_number` 查询已退役。无筛选读取保留原始历史，缺少稳定范围的旧记录不猜测归属，不在前端拉取项目分页后再次筛集。
 
@@ -197,11 +199,11 @@ OpenAI Images 接入的 `gpt-image-*` 模型（包括网关别名）支持参考
   "config_id": "201",
   "input": {"prompt": "自然光，突出布料质感", "reference_media_ids": []},
   "parameters": {"count": 1},
-  "source": {"scene": "asset_image", "project_id": "1", "workspace_id": "11", "asset_id": "101", "row_version": "7"}
+  "source": {"scene": "asset_image", "project_id": "1", "workspace_id": "11", "asset_id": "101", "row_version": "7", "draft_id": "301", "draft_version": "2"}
 }
 ```
 
-ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 是本次提示词（≤4000字符）；服务端同时读取资产名称和实时主体资料，冻结到来源快照并加入模型输入。引用私人草稿时只使用该稿已保存的参考图；未引用时使用本次明确的 reference_media_ids，最多16张。版本冲突返回 `asset_version_conflict`，名称为空返回 `asset_content_required`。参数省略时沿用模型默认；不隐式继承入口项目风格。
+ID/版本为示例值，调用时使用真实读取值。先保存本人生成设置，再提交该设置的 `draft_id/draft_version`；模型、输入、参数和参考图以冻结的已保存设置为准，不提供标准 inline 并行通道。服务端合并真实资产名称和主体内容，默认名称不作为内容。没有实际 prompt、主体内容或参考图时返回 `image_content_required`；目标版本变化返回 `asset_version_conflict`。不隐式继承入口项目风格。
 
 任务和媒体库列表都支持 `source_scene=asset_image&source_id=<素材ID>`。本人按项目内素材身份读取历史，新素材 ID 不继承其他素材任务。任务详情提供 source_snapshot 与 effective_prompt；幂等重放先返回既有任务，不因素材后来编辑而重新生成。
 
@@ -281,6 +283,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
     "scene": "shot_image", "project_id": "1", "workspace_id": "11", "episode_id": "21",
     "shot_id": "360000000000000003",
     "layout": "single", "context_mode": "saved", "row_version": "2",
+    "draft_id": "302", "draft_version": "3",
     "context_hash": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "input": {"prompt": "突出人物眼神", "reference_media_ids": []},
@@ -288,7 +291,7 @@ ID/版本为示例值，调用时使用真实读取值。此来源 input.prompt 
 }
 ```
 
-示例 hash 需替换为读取的真实 context_hash。引用私人草稿时冻结已保存的输入和图像设置，layout 必须匹配草稿布局；任务的原始请求及冻结快照不随后来编辑草稿重算。无私人草稿的明确请求继续使用本次参数及关联资产当前图片，不读取已经删除的资产／镜头重复输入。私人草稿使用本人选定的参考图并校验权限，最终参考图最多16张。绑定主体的非空 profile 加入最终提示词，无主体资产仍可使用。saved 模式 prompt 仅为补充要求，最长4000字符，允许空。视频来源追踪镜头事实、采用参考图、冻结资产参考的真实媒体及原生声音；后来改变私人草稿本身不使旧作品失效。
+示例 hash 需替换为读取的真实 context_hash。必须引用本人已保存设置并冻结其输入和图像设置，layout 必须匹配草稿布局；任务的原始请求及冻结快照不随后来编辑草稿重算。不提供无保存设置的标准 inline 生成通道，不读取已经删除的资产／镜头重复输入。私人草稿使用本人选定的参考图并校验权限，最终参考图最多16张。绑定主体的非空 profile 加入最终提示词，无主体资产仍可使用。saved 模式 prompt 仅为补充要求，最长4000字符，允许空。视频来源追踪镜头事实、采用参考图、冻结资产参考的真实媒体及原生声音；后来改变私人草稿本身不使旧作品失效。
 
 图片组与逐图工具独立使用[图片组 API](image-groups.md)。创作模式与无限画布继续共用 `AIGenerationService`、生成执行、适配器和归档服务，两套 HTTP 入口各自保留。
 

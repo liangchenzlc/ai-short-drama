@@ -2,11 +2,7 @@ import './assetView.css';
 import { assetImagesApi, projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssetInfoPanel } from '@host/features/creation/assets/editor/assetInfoPanel';
-import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
-import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
-import { PrivateAssetReferences } from '@host/features/creation/assets/images/PrivateAssetReferences';
 import {
-  AssetGenerationParameters,
   emptyAssetGeneration,
   StandardAssetGeneration,
 } from '@host/features/creation/assets/images/StandardAssetGeneration';
@@ -15,10 +11,9 @@ import {
   assetRecoveryKey,
   assetRecoveryStorage,
 } from '@host/features/creation/assets/sessions/asset-editing-session';
-import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
 import { releaseStandardSession, retainStandardSession } from '@host/features/creation/shared/sessions/registry';
 import { useCreationDraft } from '@host/features/creation/shared/sessions/useCreationDraft';
-import { useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
+import { CharacterVoicePanel, useNativeVoiceEnabled } from '@host/features/creation/sound/voices/NativeVoicePanel';
 import { ImageGroupHistory } from '@host/features/media/image-groups/ImageGroupHistory';
 import { ImageGroupPreview } from '@host/features/media/image-groups/ImageGroupPreview';
 import { useImageGroup } from '@host/features/media/image-groups/useImageGroup';
@@ -27,175 +22,19 @@ import { Dialog } from '@host/shared/ui/Dialog';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
-import type { AssetReferenceChange } from '@host/types/creation/assets/images/PrivateAssetReferences';
-import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
 import type { AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
-import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
-import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
 import type { MediaAsset } from '@host/types/generations/api';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Button, Input, Popover, Select, Skeleton, Upload } from 'antd';
-import { Check, History, ImageUp, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Button, Input, Popover, Skeleton, Upload } from 'antd';
+import { Check, History, ImageUp, Mic, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 const labels = { character: '角色', scene: '场景', prop: '道具' };
-
-export function LocalAssetEditor({
-  draft,
-  readOnly,
-  onChange,
-  onRetry,
-  registerBarrier,
-  onUploadBusyChange,
-  onReferencesChange,
-}: {
-  draft: LocalAssetDraft;
-  readOnly: boolean;
-  onChange: (value: Partial<LocalAssetDraft>) => void;
-  onRetry: () => void;
-  registerBarrier: (barrier: NavigationBarrier | null) => void;
-  onUploadBusyChange: (busy: boolean) => void;
-  onReferencesChange: (ids: string[], references: AssetReferenceChange) => void;
-}) {
-  const controls = useCreationControls();
-  const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
-  const [referenceImages, setReferenceImages] = useState<AssetPromptReference[]>([]);
-  const editor = useRef<HTMLElement>(null);
-  const value = draft.generation ?? emptyAssetGeneration;
-  const ignoredReferenceState = useCallback(() => {}, []);
-  const uploading = useRef(false);
-  const handleUploadBusy = useCallback(
-    (busy: boolean) => {
-      uploading.current = busy;
-      onUploadBusyChange(busy);
-    },
-    [onUploadBusyChange],
-  );
-  useEffect(() => {
-    registerBarrier({
-      hasUnsettled: () => uploading.current,
-      flush: async () => !uploading.current,
-    });
-    return () => registerBarrier(null);
-  }, [registerBarrier]);
-  useEffect(() => {
-    controls.revealPanel?.();
-    const frame = requestAnimationFrame(() =>
-      editor.current?.querySelector<HTMLInputElement>('input[aria-label="素材名称"]')?.focus(),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [draft.id]);
-  const editPrivate = (patch: Partial<CreationDraftValue>) => onChange({ generation: { ...value, ...patch } });
-  return (
-    <section ref={editor} className="assetView creation-asset-detail productionAssetView" aria-label={`素材 ${draft.name || '未命名素材'}`}>
-      <header className="assetViewHeader">
-        <Input className="assetDraftName" aria-label="素材名称" placeholder="素材名称"
-          value={draft.name} disabled={readOnly || draft.status === 'saving'}
-          onChange={(event) => onChange({ name: event.target.value })} />
-        <Select className="assetDraftKind" aria-label="素材类型" placeholder="选择类型"
-          value={draft.kind ?? undefined} disabled={readOnly || draft.status === 'saving'}
-          options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-          onChange={(kind: LocalAssetDraft['kind']) => onChange({ kind })} />
-      </header>
-      <div className="assetResultBody">
-        <div className="assetResultMain">
-          <section className="productionAssetPreview" aria-label="素材图片预览">
-            <ImageGroupPreview
-              presentation="asset-creation"
-              group={null}
-              label={draft.name || '素材'}
-              disabled
-              onRefresh={() => {}}
-              onBeforeChange={async () => false}
-              onChanged={() => {}}
-            />
-          </section>
-          {draft.message && (
-            <StudioFeedback
-              type={draft.status === 'error' ? 'error' : 'warning'}
-              title={`新素材 · ${draft.name || '未命名素材'}`}
-              noticeKey={`asset-create:${draft.id}`}
-              message={draft.message}
-              actions={
-                draft.status === 'unknown' || draft.status === 'error' ? (
-                  <Button onClick={onRetry}>{draft.status === 'unknown' ? '核对原创建请求' : '重试创建'}</Button>
-                ) : undefined
-              }
-            />
-          )}
-          <div className="standard-object-settings productionAssetSettings" aria-label="素材生成设置">
-            <GenerationComposer
-              header={<div className="assetGenerationHeading">
-                <PrivateAssetReferences
-                  presentation="composer"
-                  assetId={draft.id}
-                  projectId=""
-                  workspaceId=""
-                  privateIds={value.reference_media_ids}
-                  saved={null}
-                  disabled={readOnly || draft.status === 'saving'}
-                  onChange={onReferencesChange}
-                  onState={ignoredReferenceState}
-                  onImagesChange={setReferenceImages}
-                  onBusyChange={handleUploadBusy}
-                />
-              </div>}
-              feedbackRef={setModelFeedback}
-              prompt={value.input_text}
-              onPrompt={(input_text) => editPrivate({ input_text })}
-              promptInput={(id) => (
-                <AssetPromptInput
-                  id={id}
-                  ariaLabel="资产图片提示词"
-                  value={value.input_text}
-                  onChange={(input_text) => editPrivate({ input_text })}
-                  references={referenceImages}
-                  disabled={readOnly}
-                />
-              )}
-              disabled={readOnly}
-              model={
-                <ConfigSelect
-                  presentation="standard-creation"
-                  optionLayout="compact"
-                  feedbackContainer={modelFeedback}
-                  kind="image"
-                  value={value.model_config_id ?? undefined}
-                  onChange={(id) => editPrivate({ model_config_id: id ?? null })}
-                  onResolvedChange={(id) => {
-                    if (id && id !== value.model_config_id && !readOnly) editPrivate({ model_config_id: id });
-                  }}
-                  disabled={readOnly}
-                  label="生图模型"
-                />
-              }
-              parameters={
-                <AssetGenerationParameters
-                  countPlacement="inline"
-                  value={value}
-                  disabled={readOnly}
-                  onChange={editPrivate}
-                />
-              }
-              sendDisabled
-              sendTitle={draft.status === 'saving' ? '正在创建素材…' : '填写素材名称和类型后即可生成'}
-              sendLabel="生成"
-              busy={false}
-              onSend={() => {}}
-            />
-          </div>
-        </div>
-        <AssetInfoPanel />
-      </div>
-    </section>
-  );
-}
 
 export function ProjectAssetEditor({
   asset,
   scope,
   actor,
   readOnly,
-  initialGeneration,
   registerBarrier,
   onArtwork,
   onRemove,
@@ -204,7 +43,6 @@ export function ProjectAssetEditor({
   scope: Extract<AssetScope, { kind: 'project' }>;
   actor: string;
   readOnly: boolean;
-  initialGeneration?: CreationDraftValue;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   onArtwork: (asset: LibraryAssetRead) => void;
   onRemove: () => void;
@@ -230,6 +68,8 @@ export function ProjectAssetEditor({
     [asset.id, actor, scope.projectId, scope.workspaceId, resourceKey],
   );
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const voiceEnabled = useNativeVoiceEnabled(state.saved.kind === 'character');
+  const [voiceOpen, setVoiceOpen] = useState(false);
   useEffect(() => () => releaseStandardSession(actor, resourceKey), [session, actor, resourceKey]);
   useEffect(() => {
     session.observe(asset);
@@ -246,27 +86,10 @@ export function ProjectAssetEditor({
     objectId: asset.id,
     purpose: 'asset_image',
     sourceVersion: state.saved.row_version,
-    initialValue: initialGeneration ?? emptyAssetGeneration,
+    initialValue: emptyAssetGeneration,
     readOnly,
     registerBarrier: registerPrivate,
   });
-  const initialGenerationKey = initialGeneration ? JSON.stringify(initialGeneration) : '';
-  const currentGenerationKey = JSON.stringify(draft.value);
-  useEffect(() => {
-    if (!initialGeneration || !draft.loaded || readOnly || draft.saved) return;
-    if (draft.status === 'saved' && currentGenerationKey !== initialGenerationKey) draft.edit(initialGeneration);
-    if (draft.status === 'idle' || draft.status === 'local' || draft.status === 'unsaved') void draft.flush();
-  }, [
-    initialGeneration,
-    initialGenerationKey,
-    currentGenerationKey,
-    draft.loaded,
-    draft.status,
-    draft.saved,
-    draft.flush,
-    draft.edit,
-    readOnly,
-  ]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toolBusy, setToolBusy] = useState(false);
@@ -314,8 +137,11 @@ export function ProjectAssetEditor({
     return () => registerBarrier(null);
   }, [registerBarrier, session]);
   useEffect(() => {
-    onArtwork(state.asset);
-  }, [state.asset, onArtwork]);
+    const saved = draft.saved;
+    onArtwork(saved ? { ...state.asset, generation_settings: {
+      prompt_summary: saved.input_text.slice(0, 240), row_version: saved.row_version, settings_version: saved.draft_version,
+    } } : state.asset);
+  }, [state.asset, draft.saved, onArtwork]);
   useEffect(() => {
     const key = `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`;
     window.dispatchEvent(
@@ -648,7 +474,11 @@ export function ProjectAssetEditor({
           <div className="standard-asset-object-actions">
             {status}
             {readOnly && <span>只读</span>}
-            <Button type="text" className="assetHistoryButton" aria-label="生成记录" icon={<History size={15} />}
+            {voiceEnabled && (
+              <Button type="text" className="assetHeaderButton" aria-label="角色声音" icon={<Mic size={15} />}
+                onClick={() => setVoiceOpen(true)}>角色声音</Button>
+            )}
+            <Button type="text" className="assetHeaderButton" aria-label="生成记录" icon={<History size={15} />}
               onClick={() => { setToolsOrigin(null); setHistoryOpen(true); }}>生成记录</Button>
             {renderActions('main')}
           </div>
@@ -724,6 +554,12 @@ export function ProjectAssetEditor({
             onBind={(subjectId) => void bindSubject(subjectId)} />
         </div>
       </section>
+      {voiceEnabled && voiceOpen && (
+        <Dialog title={`角色声音 · ${state.saved.name}`} className="standard-creation-dialog native-dialogue-dialog" onClose={() => setVoiceOpen(false)}>
+          <CharacterVoicePanel projectId={scope.projectId} workspaceId={scope.workspaceId} characterId={asset.id}
+            disabled={readOnly || busy || blocked} />
+        </Dialog>
+      )}
       {showImages && (
         <ImagePicker
           purpose="artwork"

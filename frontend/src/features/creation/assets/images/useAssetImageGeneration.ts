@@ -1,3 +1,4 @@
+import { useWorkbenchGenerations } from '@host/features/creation/workspace/sync/workbenchGenerations';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage, isCancelled } from '@host/api/http';
 import {
@@ -7,7 +8,6 @@ import {
 import {
   buildAssetImageRequest,
   mergeAssetImageTasks,
-  missingActiveTaskIds,
   shouldRefreshAssetCandidates,
 } from '@host/features/creation/assets/images/asset-image-generation';
 import {
@@ -24,12 +24,10 @@ import {
   requestAttempt,
 } from '@host/features/shared/async/request-receipt';
 import type { PendingAssetGeneration } from '@host/types/creation/assets/images/asset-generation-submission';
-import type { AssetImageOptions } from '@host/types/creation/assets/images/asset-image-generation';
-import type { LibraryAssetRead } from '@host/types/creation/assets/management';
+import type { AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { UserCreationDraft } from '@host/types/creation/drafts/requests';
 import type { GenerationDetail, GenerationSummary } from '@host/types/generations/api';
 import { useCallback, useEffect, useRef, useState } from 'react';
-const ACTIVE = new Set(['queued', 'running']);
 const PAGE_SIZE = 20;
 
 export function useAssetImageGeneration(
@@ -37,10 +35,11 @@ export function useAssetImageGeneration(
   onSaveBeforeGenerate: () => Promise<LibraryAssetRead | null>,
   onCandidatesChanged: () => void,
   onSubmissionBusyChange: (busy: boolean) => void,
-  onVersionConflict?: (cause: unknown) => void,
-  onSavePrivateDraft?: () => Promise<UserCreationDraft | null>,
+  onVersionConflict: ((cause: unknown) => void) | undefined,
+  onSavePrivateDraft: () => Promise<UserCreationDraft | null>,
 ) {
   const auth = useAuth();
+  const observed = useWorkbenchGenerations();
   const recoveryScope = creationScope(`asset-generation-submission:${asset.project_id}:${asset.workspace_id}:${asset.id}`);
   const [tasks, setTasks] = useState<GenerationSummary[]>([]);
   const [details, setDetails] = useState<Record<string, GenerationDetail>>({});
@@ -90,67 +89,14 @@ export function useAssetImageGeneration(
     }
   }, [asset.id, auth.user?.id, recoveryScope]);
 
-  const fetchActive = useCallback(
-    async (status: 'queued' | 'running', signal?: AbortSignal) => {
-      const found: GenerationSummary[] = [];
-      let offset = 0;
-      let total = 1;
-      do {
-        const page = await generations.list(
-          {
-            service_type: 'image',
-            source_scene: 'asset_image',
-            source_id: asset.id,
-            status,
-            offset,
-            limit: 100,
-          },
-          signal,
-        );
-        found.push(...page.items);
-        total = page.total;
-        offset += page.items.length;
-        if (!page.items.length) break;
-      } while (offset < total);
-      return found;
-    },
-    [asset.id],
-  );
-
   const refresh = useCallback(
     async (signal?: AbortSignal): Promise<GenerationSummary[] | undefined> => {
       const requestNo = ++sequence.current;
       setHistoryLoading(true);
       try {
-        const [latest, queued, running] = await Promise.all([
-          generations.list(
-            {
-              service_type: 'image',
-              source_scene: 'asset_image',
-              source_id: asset.id,
-              offset: 0,
-              limit: PAGE_SIZE,
-            },
-            signal,
-          ),
-          fetchActive('queued', signal),
-          fetchActive('running', signal),
-        ]);
-        const filtered = mergeAssetImageTasks(latest.items, [...queued, ...running]);
-        const missingIds = missingActiveTaskIds(tasksRef.current, filtered);
-        const reconciled = await Promise.allSettled(missingIds.map((id) => generations.detail(id, signal)));
-        const resolved = reconciled.flatMap((result) =>
-          result.status === 'fulfilled' &&
-          result.value.source?.scene === 'asset_image' &&
-          result.value.source.asset_id === asset.id
-            ? [result.value]
-            : [],
-        );
-        const resolvedIds = new Set(resolved.map((task) => task.generation_id));
-        const unresolved = tasksRef.current.filter(
-          (task) => missingIds.includes(task.generation_id) && !resolvedIds.has(task.generation_id),
-        );
-        const incoming = mergeAssetImageTasks(filtered, [...resolved, ...unresolved]);
+        const latest = await generations.list({ service_type: 'image', source_scene: 'asset_image', source_id: asset.id, offset: 0, limit: PAGE_SIZE }, signal);
+        const incoming = latest.items;
+        observed.observer?.observe(incoming);
         if (signal?.aborted || requestNo !== sequence.current || assetIdRef.current !== asset.id) return undefined;
         if (shouldRefreshAssetCandidates(tasksRef.current, incoming)) candidatesChangedRef.current();
         setTasks((current) => {
@@ -163,9 +109,7 @@ export function useAssetImageGeneration(
         });
         setHistoryTotal(latest.total);
         setHistoryOffset((current) => Math.max(current, latest.items.length));
-        setRefreshError(
-          resolved.length < missingIds.length ? '部分活动生成任务无法核对，已保留上次状态。请重试读取记录。' : '',
-        );
+        setRefreshError('');
         setHistoryLoaded(true);
         return incoming;
       } catch (cause) {
@@ -186,7 +130,7 @@ export function useAssetImageGeneration(
           setHistoryLoading(false);
       }
     },
-    [asset.id, fetchActive],
+    [asset.id, observed.observer],
   );
 
   const loadMore = useCallback(async () => {
@@ -261,25 +205,27 @@ export function useAssetImageGeneration(
     setLoadingMore(false);
     if (!pendingRequest.current && !recoveryBlocked.current) setSubmitError('');
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function tick() {
-      const incoming = await refresh(controller.signal);
-      if (!controller.signal.aborted) {
-        const delay = incoming?.some((task) => ACTIVE.has(task.status)) ? 3000 : 15000;
-        timer = setTimeout(tick, delay);
-      }
-    }
-    void tick();
+    void refresh(controller.signal);
+    const focus = () => { if (!document.hidden) void refresh(controller.signal); };
+    window.addEventListener('focus', focus);
     return () => {
       alive.current = false;
       controller.abort();
-      clearTimeout(timer);
+      window.removeEventListener('focus', focus);
       sequence.current += 1;
       detailSequence.current += 1;
     };
   }, [asset.id, refresh]);
 
-  async function submit(options: AssetImageOptions) {
+  useEffect(() => {
+    const incoming = observed.tasks.filter(task => task.source?.scene === 'asset_image' && task.source.asset_id === asset.id);
+    if (!incoming.length) return;
+    if (shouldRefreshAssetCandidates(tasksRef.current, incoming)) candidatesChangedRef.current();
+    const next = mergeAssetImageTasks(tasksRef.current, incoming);
+    tasksRef.current = next; setTasks(next);
+  }, [observed.tasks, asset.id]);
+
+  async function submit(scope: AssetScope) {
     if (!isCurrent(asset.id) || submittingRef.current || pendingRequest.current || recoveryBlocked.current) return null;
     submittingRef.current = true;
     setSubmitting(true);
@@ -289,27 +235,11 @@ export function useAssetImageGeneration(
     try {
       const saved = await onSaveBeforeGenerate();
       if (!saved || !isCurrent(expectedAssetId)) return null;
-      const privateDraft = onSavePrivateDraft ? await onSavePrivateDraft() : null;
-      if ((onSavePrivateDraft && !privateDraft) || !isCurrent(expectedAssetId)) return null;
-      const body = buildAssetImageRequest(
-        saved,
-        privateDraft
-          ? {
-              ...options,
-              configId: privateDraft.model_config_id ?? undefined,
-              supplement: '',
-              count: privateDraft.image_settings?.count ?? 1,
-              aspect: privateDraft.image_settings?.aspect ?? undefined,
-              resolution: privateDraft.image_settings?.resolution ?? undefined,
-              draft: {
-                id: privateDraft.id,
-                draft_version: privateDraft.draft_version,
-              },
-            }
-          : options,
-      );
-      const scope = 'asset-image:' + saved.id;
-      const key = await requestAttempt(scope, body, attemptStorage());
+      const privateDraft = await onSavePrivateDraft();
+      if (!privateDraft || !isCurrent(expectedAssetId)) return null;
+      const body = buildAssetImageRequest(saved, { scope, draft: privateDraft });
+      const attemptScope = 'asset-image:' + saved.id;
+      const key = await requestAttempt(attemptScope, body, attemptStorage());
       if (!isCurrent(expectedAssetId)) return null;
       const pending = { key, body };
       saveRecovery(recoveryScope, pending);
@@ -320,7 +250,7 @@ export function useAssetImageGeneration(
       pendingRequest.current = null;
       setUncertain(false);
       clearRecovery(recoveryScope);
-      clearAttempt(scope, attemptStorage());
+      clearAttempt(attemptScope, attemptStorage());
       if (isCurrent(expectedAssetId)) {
         setTasks((current) => {
           const next = mergeAssetImageTasks(current, [
@@ -336,7 +266,7 @@ export function useAssetImageGeneration(
           tasksRef.current = next;
           return next;
         });
-        await refresh();
+        void refresh();
       }
       return receipt;
     } catch (cause) {
@@ -406,8 +336,14 @@ export function useAssetImageGeneration(
     setActionTaskId(task.generation_id);
     const expectedAssetId = asset.id;
     try {
-      if (action === 'cancel') await generations.cancel(task.generation_id);
-      else if (action === 'resume') await generations.resume(task.generation_id);
+      if (action === 'cancel') {
+        const updated = await generations.cancel(task.generation_id);
+        if (!isCurrent(expectedAssetId)) return;
+        const next = mergeAssetImageTasks(tasksRef.current, [updated]);
+        tasksRef.current = next;
+        setTasks(next);
+        candidatesChangedRef.current();
+      } else if (action === 'resume') await generations.resume(task.generation_id);
       else {
         const scope = 'asset-image-retry:' + task.generation_id;
         const key = await requestAttempt(scope, {}, attemptStorage());
@@ -432,7 +368,7 @@ export function useAssetImageGeneration(
     tasks,
     details,
     hasMore: historyOffset < historyTotal,
-    refreshError,
+    refreshError: refreshError || observed.error,
     historyLoading,
     historyLoaded,
     loadingMore,

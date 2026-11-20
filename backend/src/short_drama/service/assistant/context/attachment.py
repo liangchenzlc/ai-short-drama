@@ -82,6 +82,7 @@ def freeze_attachments(session, conversation, identifiers, snapshot, video_audio
                 "text_content": row.text_content,
                 "storage_locator": media.storage_locator if media else None,
                 "checksum_sha256": row.checksum_sha256,
+                "metadata": row.input_metadata,
             }
         )
         references.append(

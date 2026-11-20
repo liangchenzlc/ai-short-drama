@@ -1,5 +1,6 @@
 import { ApiError } from '@host/api/http';
 import { subjectSelectionFor } from '@host/features/assistant/references/assistant-material-service';
+import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { attemptStorage, requestAttempt } from '@host/features/shared/async/request-receipt';
 import type {
   AssistantMessageContext,
@@ -18,7 +19,6 @@ export async function prepareAssistantSend({
   layout,
   modelId,
   confirmUnknown,
-  projectId,
   executionTarget,
   skillsDirty,
   skills,
@@ -30,15 +30,17 @@ export async function prepareAssistantSend({
   let context: AssistantMessageContext | null = null;
   if (!retry) {
     try {
-      if (captured.materials.length)
-        context = await captured.prepareContext(
-          false,
-          captured.materials.map(({ kind, id, revision }) => ({
-            kind: kind as AssistantReference['kind'],
-            id,
-            revision,
-          })),
-        );
+      context = await captured.prepareContext(
+        false,
+        captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose }) => ({
+          kind: kind as AssistantReference['kind'],
+          id,
+          revision,
+          workspace_id,
+          episode_id,
+          purpose,
+        })),
+      );
     } catch (cause) {
       if (
         cause instanceof Error &&
@@ -51,7 +53,13 @@ export async function prepareAssistantSend({
   }
   if (context && (context.selected?.length ?? 0) > 16)
     throw new ApiError('一条消息最多引用 16 个对象，请减少选择后再发送。', 'assistant_context_limit');
-  const selection = retry ? null : await subjectSelectionFor(task?.id ?? null, captured.materials);
+  const materials = captured.materials.map((material) => ({
+    ...material,
+    ...context?.selected?.find(
+      (item) => materialIdentity({ ...material, ...item }) === materialIdentity(material),
+    ),
+  }));
+  const selection = retry ? null : await subjectSelectionFor(task?.id ?? null, materials);
   if (!matches()) throw new ApiError('当前作品或素材已变化，消息草稿已保留，请再次发送。', 'assistant_context_changed');
   const body: AssistantTaskSendInput = (retry?.body as AssistantTaskSendInput | undefined) ?? {
     content: submitted.trim(),
@@ -64,10 +72,7 @@ export async function prepareAssistantSend({
     ...(selection ? { subject_selection: selection } : {}),
     ...(!task
       ? {
-          execution_target: executionTarget ?? {
-            mode: 'standard',
-            project_id: projectId,
-          },
+          execution_target: executionTarget,
         }
       : {}),
   };

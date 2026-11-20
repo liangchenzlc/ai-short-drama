@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
+from short_drama.agent.context.standard_scope import task_execution_target
 from short_drama.agent.context.subjects import subject_catalog, subject_memory_keys
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.events import budget_limits, initial_usage
@@ -28,7 +29,7 @@ def read_operation(row, **metadata):
 
 
 def read_operations(session, rows):
-    from short_drama.schemas.assistant.undo.undo import BatchUndoRead
+    from short_drama.service.assistant.undo.undo import undo_read
 
     receipts = {}
     event_metadata = {}
@@ -47,9 +48,7 @@ def read_operations(session, rows):
             .where(AgentBatchUndo.operation_id.in_([row.id for row in rows]))
             .order_by(AgentBatchUndo.id)
         ):
-            receipts.setdefault(row.operation_id, []).append(
-                BatchUndoRead.model_validate(row, from_attributes=True).model_dump(mode="json")
-            )
+            receipts.setdefault(row.operation_id, []).append(undo_read(row).model_dump(mode="json"))
         for event_type, seq, payload in session.execute(
             select(AgentEvent.event_type, AgentEvent.seq, AgentEvent.payload)
             .where(
@@ -115,7 +114,7 @@ def read_task(session, task, *, active_operation=_UNSET_OPERATION):
         applied_control_seq=task.applied_control_seq,
         control_state=task.control_state,
         interruptions=task_capabilities(task),
-        execution_target=task.execution_target,
+        execution_target=task_execution_target(task.execution_target),
         selected_subjects=selected,
         source_context={
             "kind": selected[0]["source_kind"],
@@ -286,6 +285,7 @@ def apply_inputs_locked(session, conversation, task, run, *, through_revision=No
             }
         if "context_snapshot" in payload:
             state = deepcopy(task.effective_state)
+            state["subject_selection_revision"] = item.input_revision
             state["legacy_subject_keys"] = sorted(
                 set(state.get("legacy_subject_keys", []))
                 | subject_memory_keys(task.context_snapshot)

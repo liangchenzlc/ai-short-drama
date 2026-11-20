@@ -117,7 +117,6 @@ export function mergeOperations(old: Record<string, AssistantOperation>, items: 
     next[item.id] = {
       ...item,
       event_seq: existing?.event_seq ?? item.event_seq,
-      result_seq: item.result_seq ?? existing?.result_seq,
       undo_receipts: [...receipts.values()].sort((a, b) => (version(a.id) < version(b.id) ? -1 : 1)),
     };
   }
@@ -261,7 +260,6 @@ export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskPr
     item_seq: typeof p.item_seq === 'number' ? p.item_seq : (old?.item_seq ?? null),
     trace_visibility,
     event_seq: old?.event_seq ?? event.seq,
-    result_seq: event.event_type === 'step.finished' ? event.seq : (old?.result_seq ?? null),
     label: typeof p.label === 'string' ? p.label : (old?.label ?? ''),
     action: old?.action,
     target: old?.target,
@@ -271,14 +269,10 @@ export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskPr
     state_version: p.trace_version,
     phase: phase as AssistantOperation['phase'],
     outcome: outcome as AssistantOperation['outcome'],
-    result_refs: Array.isArray(p.result_refs)
-      ? p.result_refs.filter(
-          (item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item),
-        )
-      : (old?.result_refs ?? []),
     skill_activations: Array.isArray(p.skill_activations)
       ? p.skill_activations.filter(skillActivation)
       : (old?.skill_activations ?? []),
+    workbench_change: p.workbench_change && typeof p.workbench_change === 'object' ? p.workbench_change as AssistantOperation['workbench_change'] : old?.workbench_change,
     undo_receipts: old?.undo_receipts ?? [],
     error:
       p.error && typeof p.error === 'object' && 'code' in p.error && typeof p.error.code === 'string'

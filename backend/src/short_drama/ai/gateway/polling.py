@@ -10,6 +10,7 @@ from short_drama.ai.adapters.results import parse_result, poll_endpoint
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.video_adapters import (
     VIDEO_ADAPTERS,
     complete_video_urls,
@@ -41,7 +42,7 @@ class GenerationPolling(GatewayBase):
             check_agnes_reference_echo({"video_id": provider_task_id}, guard, submitted=False)
         if adapter in RUNNINGHUB_ADAPTERS:
             return self._poll_runninghub(snapshot, provider_task_id, credential, adapter)
-        if adapter in VIDEO_ADAPTERS:
+        if adapter in VIDEO_ADAPTERS and adapter != ARK_VIDEO:
             if not isinstance(credential, CanvasCredentials):
                 raise GenerationError("invalid_credential")
         url = poll_endpoint(snapshot, provider_task_id, adapter)

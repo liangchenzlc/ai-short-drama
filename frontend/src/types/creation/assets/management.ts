@@ -1,4 +1,5 @@
 import type { SubjectRead } from '@host/types/creation/subjects/subjects';
+import type { GenerationSettingsSummary } from '@host/types/creation/drafts/requests';
 
 export type AssetKind = 'character' | 'scene' | 'prop';
 export interface AssetImage {
@@ -15,6 +16,7 @@ export interface AssetRead {
   name: string;
   subject_id: string | null;
   subject: SubjectRead | null;
+  generation_settings?: GenerationSettingsSummary | null;
   row_version: string;
   media_id: string | null;
   current_version_id: string | null;

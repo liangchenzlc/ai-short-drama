@@ -39,7 +39,14 @@ from short_drama.service.media.image_groups.uploads import ImageUploadService
 from short_drama.service.media.library.assets import MediaAssetService
 from tests.support.generation_fixtures import config, generation_session
 from tests.support.retained_media_fixtures import saved_media, selected_video_change
-from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
+from tests.support.workbench_fixtures import (
+    assistant_image_request,
+    new_asset,
+    new_episode,
+    new_shot,
+    new_workbench,
+    saved_image_request,
+)
 from tests.unit.shared.generation.test_workspace_sources import finish_image
 from tests.unit.standard.assets.test_image_groups import Storage, pixels
 from tests.unit.standard.assistant.test_creation_history_scope import (
@@ -98,7 +105,10 @@ def test_generated_image_receipt_uses_actual_target_transition_without_project_t
             )
         task, _ = AIGenerationService(session, media.settings).create_locked(
             "image",
-            {"source": source, "input": {"prompt": ""}},
+            saved_image_request(
+                AIGenerationService(session, media.settings),
+                {"source": source, "input": {"prompt": ""}},
+            ),
             "retained-image",
             assistant_managed=True,
         )
@@ -354,14 +364,18 @@ def test_scope_mismatched_receipt_cannot_restore_to_another_episode(media):
 def image_intent(media):
     model = config(media.session)
     values = AssistantImageRequest.model_validate(
-        {
-            "target_kind": "shot",
-            "target_id": media.shot.id,
-            "row_version": 1,
-            "model_config_id": model.id,
-            "model_version": 1,
-            "prompt": "雨夜",
-        }
+        assistant_image_request(
+            media.session,
+            media.project.id,
+            {
+                "target_kind": "shot",
+                "target_id": media.shot.id,
+                "row_version": 1,
+                "model_config_id": model.id,
+                "model_version": 1,
+                "prompt": "雨夜",
+            },
+        )
     )
     with media.session.begin():
         return prepare_image_locked(media.session, 1, media.project.id, values, 1)
@@ -432,11 +446,14 @@ def two_image_task_locked(media, kind):
         )
     accepted, _ = AIGenerationService(session, media.settings).create_locked(
         "image",
-        {
-            "source": source,
-            "input": {"prompt": ""},
-            "parameters": {"count": 2},
-        },
+        saved_image_request(
+            AIGenerationService(session, media.settings),
+            {
+                "source": source,
+                "input": {"prompt": ""},
+                "parameters": {"count": 2},
+            },
+        ),
         "two-real-slots",
         assistant_managed=True,
     )

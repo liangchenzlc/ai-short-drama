@@ -1,3 +1,5 @@
+from short_drama.ai.adapters.video.ark_video import ark_video_capability
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.kling_video import KLING_VIDEO, kling_capabilities
 from short_drama.ai.adapters.video.minimax_video import MINIMAX_VIDEO, minimax_capabilities
 from short_drama.ai.gateway.endpoints import endpoint as endpoint
@@ -5,6 +7,19 @@ from short_drama.ai.gateway.endpoints import endpoint as endpoint
 
 def video_input_capabilities(snapshot, adapter):
     model = snapshot.get("model_key", "")
+    if adapter == ARK_VIDEO:
+        profile = ark_video_capability(model)
+        audio = profile["generateAudio"]["supported"]
+        return {
+            "first_frame": True,
+            "last_frame": "pro-fast" not in model,
+            "reference_images": "reference_to_video" in profile["operations"],
+            "duration_seconds": [value for value in profile["duration"]["values"] if value > 0],
+            "resolutions": profile["resolutions"],
+            "generate_audio": audio,
+            "audio_references": audio,
+            "audio_requires_visual": audio and "audio_to_video" not in profile["operations"],
+        }
     if adapter == KLING_VIDEO:
         return kling_capabilities(model)
     if adapter == MINIMAX_VIDEO:
@@ -54,8 +69,7 @@ def video_input_capabilities(snapshot, adapter):
     }.get(model)
     return {
         "reference_images": False,
-        "first_frame": adapter == "ark_video.v1"
-        or (adapter == "dashscope_video.v1" and "i2v" in model),
+        "first_frame": adapter == "dashscope_video.v1" and "i2v" in model,
         "duration_seconds": durations,
         "resolutions": resolutions,
     }

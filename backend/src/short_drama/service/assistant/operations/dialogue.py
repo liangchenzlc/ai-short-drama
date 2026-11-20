@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,9 +15,7 @@ from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.creation.assembly.document.assembly import ProjectAssembly
 from short_drama.domain.creation.sound.tracks.sound import ProjectSound
 from short_drama.schemas.assistant.operations.media import AssistantDialogueAudioRequest
-from short_drama.schemas.assistant.operations.standard import StandardPatch
 from short_drama.schemas.base import UINT64_MAX
-from short_drama.schemas.creation.sound.tracks.sound import Dialogue, SoundDocument, SoundEdit
 from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService, line_hash
 from short_drama.service.creation.sound.voices.voices import project_mode
@@ -37,7 +34,6 @@ COMMON_VERSIONS = (
     "row_version",
     "timeline_hash",
 )
-SOUND_ACTIONS = frozenset({"create_sound_line", "update_sound_line"})
 
 
 def sound_document_binding(
@@ -169,156 +165,6 @@ def advance_sound_binding(
             if item["kind"] == "sound_line" and item["id"] == line_id:
                 current.update({key: item["after"][key] for key in ("line_hash", "line_checksum")})
     return current
-
-
-def apply_sound_lines_locked(
-    session: Session,
-    project_id: int,
-    batch: StandardPatch,
-    operation_id: int,
-    allowed_line_ids: set[str],
-    settings: Settings,
-    owner_user_id: int,
-) -> dict[str, Any]:
-    actor = session.info.get("actor")
-    if actor is not None and actor.user_id != owner_user_id:
-        raise NotFound("台词写入账号不匹配")
-    original = {
-        key: session.info[key] for key in ("actor", "resource_scope") if key in session.info
-    }
-    session.info["actor"] = actor or business_actor_locked(
-        session, user_id=owner_user_id, request_id=f"assistant-sound:{operation_id}"
-    )
-    try:
-        return _apply_sound_lines_locked(
-            session, project_id, batch, operation_id, allowed_line_ids, settings
-        )
-    finally:
-        for key in ("actor", "resource_scope"):
-            if key in original:
-                session.info[key] = original[key]
-            else:
-                session.info.pop(key, None)
-
-
-def _apply_sound_lines_locked(
-    session: Session,
-    project_id: int,
-    batch: StandardPatch,
-    operation_id: int,
-    allowed_line_ids: set[str],
-    settings: Settings,
-) -> dict[str, Any]:
-    """Merge authorized source fields into the real document and reuse its native save rules."""
-    service = ProjectSoundService(session, settings)
-    before_binding = sound_document_binding(
-        session, project_id, batch.sound_revision.assembly_id, lock=True
-    )
-    if before_binding is None:
-        raise NotFound("原声音文档已不可用")
-    creation, assembly, sound, video = service._scope(project_id, before_binding["workspace_id"])
-    if project_mode(session, assembly.workspace_id, settings) == "native":
-        raise Conflict("原生视频模式请编辑分镜对白，不能修改独立配音台词")
-    expected = batch.sound_revision.model_dump(mode="json")
-    if any(before_binding[key] != expected[key] for key in expected):
-        raise Conflict("声音草稿或画面已变化，请核对并主动刷新引用")
-    if any(int(before_binding[key]) == UINT64_MAX for key in ("row_version", "assembly_version")):
-        raise Conflict("声音或画面版本已达到上限，不能保存台词")
-    document = deepcopy(sound.document) if sound else SoundDocument().model_dump(mode="json")
-    lines = {line["id"]: line for line in document["dialogue"]}
-    temporary, originals = {}, {}
-    for index, action in enumerate(batch.actions):
-        if action.action == "create_sound_line":
-            identifier = str(uuid5(NAMESPACE_URL, f"assistant-sound:{operation_id}:{index}"))
-            if identifier in lines:
-                raise Conflict("台词创建身份已存在，请核对原操作回执")
-            line = Dialogue(id=identifier, **action.values.model_dump()).model_dump(mode="json")
-            lines[identifier] = line
-            document["dialogue"].append(line)
-            temporary[action.key] = identifier
-            originals[identifier] = None
-        elif action.action == "update_sound_line":
-            identifier = (
-                temporary.get(action.line[1:]) if action.line.startswith("$") else action.line
-            )
-            if identifier not in lines:
-                raise NotFound("获准台词已删除或不属于写入作品")
-            if identifier not in allowed_line_ids and identifier not in temporary.values():
-                raise WorkflowError("assistant_write_scope", "台词未在明确授权范围内", 403)
-            line = lines[identifier]
-            originals.setdefault(
-                identifier,
-                {
-                    **deepcopy(line),
-                    **before_binding,
-                    "line_hash": line_hash(line),
-                    "line_checksum": digest({key: line.get(key) for key in SOUND_FIELDS}),
-                },
-            )
-            line.update(action.patch.model_dump(mode="json", exclude_unset=True))
-    validated = SoundDocument.model_validate(document)
-    if sound is not None and validated.model_dump(mode="json") == sound.document:
-        return {
-            "changes": [],
-            "result_refs": [
-                {
-                    "kind": "sound_line",
-                    "id": identifier,
-                    "project_id": str(project_id),
-                    "name": f"{lines[identifier]['character']} · {identifier}",
-                    "row_version": before_binding["row_version"],
-                    "assembly_version": before_binding["assembly_version"],
-                    "status": "unchanged",
-                }
-                for identifier in originals
-            ],
-            "temporary_ids": {},
-            "sound_revision": expected,
-        }
-    service._save_in_transaction(
-        creation,
-        assembly,
-        sound,
-        video,
-        SoundEdit(
-            row_version=batch.sound_revision.row_version,
-            timeline_hash=batch.sound_revision.timeline_hash,
-            request_id=f"assistant-sound:{operation_id}",
-            document=validated,
-        ),
-        read_result=False,
-    )
-    after_binding = sound_document_binding(session, project_id, assembly.id, lock=True)
-    changes, refs = [], []
-    for identifier, before in originals.items():
-        fields, binding = sound_line_state(session, project_id, assembly.id, identifier, lock=True)
-        after = {**fields, **binding}
-        changes.append({"kind": "sound_line", "id": identifier, "before": before, "after": after})
-        refs.append(
-            {
-                "kind": "sound_line",
-                "id": identifier,
-                "project_id": str(project_id),
-                "name": f"{fields['character']} · {identifier}",
-                "row_version": binding["row_version"],
-                "assembly_version": binding["assembly_version"],
-                "status": "created" if before is None else "updated",
-            }
-        )
-    changes.append(
-        {
-            "kind": "sound_document",
-            "id": str(assembly.id),
-            "before": before_binding,
-            "after": after_binding,
-        }
-    )
-    return {
-        "changes": changes,
-        "result_refs": refs,
-        "temporary_ids": temporary,
-        "sound_revision": {key: after_binding[key] for key in expected},
-    }
 
 
 def _current(

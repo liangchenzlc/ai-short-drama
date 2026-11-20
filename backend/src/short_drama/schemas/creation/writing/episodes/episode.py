@@ -9,19 +9,29 @@ from short_drama.schemas.creation.writing.text import WritingText
 EpisodeTitle = Annotated[str, Field(max_length=255)]
 
 
-class EpisodeCreate(InputModel):
+class EpisodeValues(InputModel):
+    title: Annotated[EpisodeTitle, Field(description="分集标题。")] = ""
+    outline: Annotated[WritingText, Field(description="本集大纲正文。")] = ""
+    script: Annotated[WritingText, Field(description="本集可编辑剧本正文。")] = ""
+
+
+class EpisodeCreate(EpisodeValues):
     episodes_version: Identifier
-    title: EpisodeTitle = ""
-    outline: WritingText = ""
-    script: WritingText = ""
 
 
 class EpisodePatch(InputModel):
-    row_version: Identifier
-    title: EpisodeTitle | None = None
-    outline: WritingText | None = None
-    script: WritingText | None = None
-    change_source: Literal["edit", "import"] = "edit"
+    row_version: Annotated[Identifier, Field(description="最近读取的分集 row_version。")]
+    title: Annotated[EpisodeTitle | None, Field(description="新的分集标题；省略不修改。")] = None
+    outline: Annotated[
+        WritingText | None, Field(description="本集大纲；空字符串清空，省略不修改。")
+    ] = None
+    script: Annotated[
+        WritingText | None, Field(description="本集剧本；空字符串清空，省略不修改。")
+    ] = None
+    change_source: Annotated[
+        Literal["edit", "import"],
+        Field(description="剧本修订来源：edit 手动或助手编辑，import 导入。"),
+    ] = "edit"
 
     @field_validator("title", "outline", "script")
     @classmethod

@@ -49,7 +49,11 @@ def test_root_and_native_children_record_only_their_own_read_observations(task_w
             {
                 "content": "核对人物，并将两个独立观察交给子任务复核",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": reference["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
             },
             "scoped-working-notes-input",
@@ -443,7 +447,7 @@ def test_child_generation_delivery_authorizes_parent_query_wait_and_result_read(
                     "workbench__get_generation_status",
                     {"project_id": str(flow.project.id), "generation_ids": [saved["generation"]]},
                 ),
-                ("wait", "runtime__wait_generation", {"task_ids": [saved["generation"]]}),
+                ("wait", "runtime__wait_generation", {"generation_ids": [saved["generation"]]}),
             )
         if number == 4:
             assert tool_result(body, "wait")["items"][0]["result_refs"]
@@ -593,7 +597,7 @@ def test_new_run_after_stop_inherits_delivered_child_business_facts(flow, media)
                         "generation_ids": [saved["generation"]],
                     },
                 ),
-                ("wait", "runtime__wait_generation", {"task_ids": [saved["generation"]]}),
+                ("wait", "runtime__wait_generation", {"generation_ids": [saved["generation"]]}),
             )
         current = {
             "project_id": str(flow.project.id),

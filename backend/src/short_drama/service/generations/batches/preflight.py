@@ -3,6 +3,7 @@
 from sqlalchemy import or_, select
 
 from short_drama.ai import GenerationError, validate_request
+from short_drama.ai.adapters.image.registry import FIXED_IMAGE_OUTPUT_COUNTS
 from short_drama.core.exceptions import (
     BusinessError,
     Conflict,
@@ -237,6 +238,10 @@ class PreflightOperations(GenerationBatchServiceBase):
             try:
                 payload = self._request(request, row)
                 actor = self.session.info.get("actor")
+                if kind == "image" and actor is None:
+                    raise WorkflowError(
+                        "generation_settings_required", "图片批次需要本人的已保存生成设置", 422
+                    )
                 if actor:
                     from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
                     from short_drama.service.creation.drafts.drafts import (
@@ -247,6 +252,10 @@ class PreflightOperations(GenerationBatchServiceBase):
                     draft = UserCreationDraftDAO(self.session).scoped(
                         actor.user_id, row.workspace_id, row.id, SCENE_PURPOSE[request.scene]
                     )
+                    if kind == "image" and draft is None:
+                        raise WorkflowError(
+                            "generation_settings_required", "请先保存此项图片生成设置", 422
+                        )
                     if draft:
                         if request.scene == "shot_image":
                             payload["source"]["layout"] = (draft.image_settings or {}).get(
@@ -276,6 +285,8 @@ class PreflightOperations(GenerationBatchServiceBase):
                 if snapshot is None:
                     snapshot = self.generations._model_snapshot(config, preflight=True)
                 validated = validate_request(snapshot, payload)
+                if count := FIXED_IMAGE_OUTPUT_COUNTS.get(validated["adapter"]):
+                    payload["parameters"]["count"] = count
                 item["context_hash"] = digest({"payload": payload, "model": validated})
                 item["parameters"] = payload["parameters"]
                 if state == "ready":
@@ -292,7 +303,9 @@ class PreflightOperations(GenerationBatchServiceBase):
             "items": items,
             "config_version": str(config.row_version),
             "task_count": len(prepared),
-            "output_count": len(prepared) * request.count,
+            "output_count": sum(
+                payload["parameters"].get("count", 1) for payload in prepared.values()
+            ),
             "concurrency": getattr(self.settings, f"generation_batch_{kind}_concurrency"),
         }
         result["preflight_hash"] = digest(

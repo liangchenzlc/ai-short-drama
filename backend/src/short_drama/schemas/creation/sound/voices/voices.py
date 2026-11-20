@@ -27,6 +27,7 @@ class VoiceDesignSource(InputModel):
     asset_id: Identifier
     voice_prompt: str = Field(min_length=1, max_length=500)
     preview_text: str = Field(min_length=15, max_length=200)
+    speaker_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class VoiceAdopt(InputModel):

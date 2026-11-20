@@ -110,11 +110,13 @@ class ProjectStoryboardDAO(BaseDAO):
             .first()
         )
 
-    def list_rows(self, episode_id: int, offset: int, limit: int):
+    def list_rows(self, episode_id: int, offset: int, limit: int, *, identifiers=None):
         conditions = [
             ShotScript.episode_id == episode_id,
             ShotScript.deleted_at.is_(None),
         ]
+        if identifiers is not None:
+            conditions.append(ShotScript.id.in_(identifiers))
         ordering = [ShotScript.position, ShotScript.id]
         rows = list(
             self.session.scalars(
@@ -198,7 +200,7 @@ class ProjectStoryboardDAO(BaseDAO):
                 }
             )
 
-    def delete_episode_shots(self, episode_id: int, now) -> list[ShotScript]:
+    def delete_episode_shots(self, episode_id: int, now) -> list[dict]:
         rows = list(
             self.session.scalars(
                 select(ShotScript)
@@ -207,18 +209,30 @@ class ProjectStoryboardDAO(BaseDAO):
                 .execution_options(populate_existing=True)
             )
         )
+        changes = []
         if rows:
+            asset_ids = {row.id: [] for row in rows}
             links = list(
                 self.session.scalars(
                     select(ShotAsset).where(ShotAsset.shot_id.in_([row.id for row in rows]))
                 )
             )
             for link in links:
+                asset_ids[link.shot_id].append(link.asset_id)
                 self.session.delete(link)
             for row in rows:
+                before_version = row.row_version
                 row.deleted_at, row.updated_at = now, now
                 advance_shot_version(row)
-        return rows
+                changes.append(
+                    {
+                        "id": row.id,
+                        "before_row_version": before_version,
+                        "after_row_version": row.row_version,
+                        "asset_ids": sorted(asset_ids[row.id]),
+                    }
+                )
+        return changes
 
     def image_row(self, shot_id: int):
         return self.session.execute(

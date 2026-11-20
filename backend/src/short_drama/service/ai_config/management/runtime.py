@@ -7,10 +7,17 @@ from types import SimpleNamespace
 from pydantic import ValidationError
 
 from short_drama.ai.adapters.catalog import capability_fingerprint
+from short_drama.ai.adapters.image.ark_images import ARK_IMAGE, ark_image_capability
 from short_drama.ai.adapters.image.selection import select_image_protocol
 from short_drama.ai.adapters.model_protocols import PROTOCOL_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
-from short_drama.ai.adapters.text.chat_protocols import COMPATIBLE_CHAT_PROTOCOLS
+from short_drama.ai.adapters.text.chat_protocols import (
+    COMPATIBLE_CHAT_PROTOCOLS,
+    ark_supports_thinking,
+    is_ark_chat,
+)
+from short_drama.ai.adapters.video.ark_video import ark_video_capability
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.video_adapters import VIDEO_ADAPTERS
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.ai.types import GenerationError
@@ -90,10 +97,41 @@ def model_runtime_public(config, cipher, binding=None) -> dict:
     }
 
 
+def ark_text_capability(config, profile):
+    snapshot = {
+        "base_url": config.base_url,
+        "model_key": config.model_key,
+        "runtime_profile": profile,
+    }
+    if is_ark_chat(snapshot) and profile.get("protocol") not in {
+        "openai-response",
+        "claude-messages",
+    }:
+        return {
+            "version": 1,
+            "text": {
+                "streaming": True,
+                "thinking": ark_supports_thinking(snapshot),
+                "references": {
+                    "promptMaxChars": 32000,
+                    "maxImages": 0,
+                    "maxImageBytes": 0,
+                    "maxVideos": 0,
+                    "maxVideoBytes": 0,
+                },
+            },
+        }
+    return None
+
+
 def canvas_model_default_capability_config(config) -> dict | None:
     """画布复用普通模型的本地适配能力，不回写或替代显式运行配置。"""
     profile = getattr(config, "runtime_profile", None) or {}
-    if profile.get("capability_config") is not None or config.service_type != "video":
+    if profile.get("capability_config") is not None:
+        return None
+    if config.service_type == "text":
+        return ark_text_capability(config, profile)
+    if config.service_type not in {"image", "video"}:
         return None
     from short_drama.ai.adapters.catalog import select_adapter
     from short_drama.ai.adapters.video.input_capabilities import video_input_capabilities
@@ -104,6 +142,10 @@ def canvas_model_default_capability_config(config) -> dict | None:
         adapter = select_adapter(snapshot)
     except GenerationError:
         return None
+    if adapter == ARK_IMAGE:
+        return {"version": 1, "image": ark_image_capability(config.model_key)}
+    if adapter == ARK_VIDEO:
+        return {"version": 1, "video": ark_video_capability(config.model_key)}
     if adapter not in {"modelhub_video.v1", "minimax_video.v2", "kling_video.v4"}:
         return None
     inputs = video_input_capabilities(snapshot, adapter)
@@ -202,13 +244,17 @@ def refresh_runtime_model(config, channel_key: str = "") -> bool:
         cache["canvas_runninghub_workflow"] = deepcopy(profile.get("runninghub_workflow") or {})
     if adapter in VIDEO_ADAPTERS:
         cache["canvas_channel_key"] = channel_key
-        if isinstance(capability.get("video"), dict):
+        if adapter == ARK_VIDEO:
+            cache["canvas_video_capability"] = ark_video_capability(config.model_key)
+        elif isinstance(capability.get("video"), dict):
             cache["canvas_video_capability"] = deepcopy(capability["video"])
         variants = (profile.get("default_options") or {}).get("variants")
         if variants is not None:
             cache["canvas_video_variants"] = deepcopy(variants)
-    if config.service_type == "text" and isinstance(capability.get("text"), dict):
-        cache["canvas_text_capability"] = deepcopy(capability["text"])
+    if config.service_type == "text":
+        text = capability.get("text") or (ark_text_capability(config, profile) or {}).get("text")
+        if isinstance(text, dict):
+            cache["canvas_text_capability"] = deepcopy(text)
     if adapter in {"claude_messages.v1", "gemini_generate_content.v1"}:
         cache["canvas_text_defaults"] = deepcopy(profile.get("default_options") or {})
     if profile["protocol"] in COMPATIBLE_CHAT_PROTOCOLS:

@@ -67,13 +67,146 @@ def test_plaintext_http_rejection_keeps_provider_classification(provider):
     assert errors[0]["not_accepted"] is True
 
 
+@pytest.mark.parametrize("protocol", ["chat", "responses", "claude"])
+@pytest.mark.parametrize("defect", ["missing", "duplicate", "orphan"])
+def test_invalid_tool_history_never_reaches_provider_or_admission(provider, protocol, defect):
+    base, state = provider
+    state["responses"] = [
+        (200, claude_response() if protocol == "claude" else response(protocol, text="done"))
+    ]
+    messages = [
+        HumanMessage(content="检查工具组"),
+        AIMessage(content="", tool_calls=[{"id": "a", "name": "lookup", "args": {}}]),
+    ]
+    if defect == "missing":
+        messages.append(HumanMessage(content="不能跳过结果"))
+    elif defect == "duplicate":
+        messages.extend([ToolMessage(content="ok", tool_call_id="a")] * 2)
+    else:
+        messages.append(ToolMessage(content="wrong", tool_call_id="other"))
+    admitted = []
+
+    async def before_send(payload):
+        admitted.append(payload)
+
+    model = build_chat_model(
+        configured(base, protocol),
+        "fixture-key",
+        callbacks=ModelCallbacks(settings=SETTINGS, before_send=before_send, stream=False),
+    )
+    with pytest.raises(AgentGatewayError) as caught:
+        asyncio.run(model.bind_tools([TOOL]).ainvoke(messages))
+    assert caught.value.code == "invalid_agent_request"
+    assert caught.value.requests == 0 and not caught.value.accepted_unknown
+    assert admitted == [] and state["calls"] == []
+
+
+@pytest.mark.parametrize("protocol", ["chat", "responses", "claude"])
+def test_complete_projection_uses_the_same_sdk_payload_as_sending(provider, protocol):
+    base, state = provider
+    state["responses"] = [
+        (200, claude_response() if protocol == "claude" else response(protocol, text="done"))
+    ]
+    config = {
+        **configured(base, protocol),
+        "provider": "deepseek" if protocol == "chat" else "custom",
+    }
+    resources = GraphResources(SimpleNamespace(settings=SETTINGS), config, None)
+    messages = [
+        HumanMessage(content="开始"),
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "a", "name": "lookup", "args": {}}],
+            additional_kwargs={"reasoning_content": "r" * 10000},
+        ),
+        ToolMessage(content="结果", tool_call_id="a"),
+    ]
+    projected = resources.project_input(messages, tools=[TOOL], stream=False, output_tokens=1024)
+    model = build_chat_model(
+        config,
+        "fixture-key",
+        callbacks=ModelCallbacks(
+            settings=SETTINGS, hydrate=resources.hydrate, stream=False, max_output_tokens=1024
+        ),
+    )
+    asyncio.run(model.bind_tools([TOOL]).ainvoke(messages))
+    assert projected == state["calls"][0][2]
+
+
+@pytest.mark.parametrize(
+    "status,detail,expected",
+    [
+        (
+            400,
+            "An assistant message with 'tool_calls' must be followed by tool messages",
+            "agent_provider_protocol_error",
+        ),
+        (
+            400,
+            "Missing reasoning_content field in the assistant message",
+            "agent_provider_protocol_error",
+        ),
+        (429, "insufficient_quota", "agent_provider_quota_exhausted"),
+        (402, "Insufficient Balance", "agent_provider_quota_exhausted"),
+    ],
+)
+def test_provider_failure_separates_protocol_and_quota_from_user_content(status, detail, expected):
+    from short_drama.agent.core.state import failure_message
+    from short_drama.agent.gateway.contracts import provider_failure_code
+
+    assert (
+        provider_failure_code(status, json.dumps({"error": {"message": detail}}).encode())
+        == expected
+    )
+    assert "调整要求" not in failure_message(expected)
+
+
+@pytest.mark.parametrize("quota", [False, True])
+def test_confirmed_rate_limit_recovers_inside_the_model_call_without_repeating_tools(
+    provider, quota
+):
+    base, state = provider
+    executed = []
+
+    @tool
+    def lookup() -> str:
+        """Read the saved policy."""
+        executed.append("lookup")
+        return "Policy result"
+
+    state["responses"] = [
+        (200, response("chat", calls=[("policy", "lookup", {})])),
+        (
+            429,
+            {"error": {"code": "insufficient_quota" if quota else "rate_limit_exceeded"}},
+            "application/json",
+            {"Retry-After": "0"},
+        ),
+        (200, response("chat", text="Recovered")),
+    ]
+    model = build_chat_model(
+        configured(base, "chat"),
+        "fixture-key",
+        callbacks=ModelCallbacks(settings=SETTINGS, stream=False),
+    )
+    graph = create_agent(model, tools=[lookup], middleware=[assistant_retry(model)])
+    if quota:
+        with pytest.raises(AgentGatewayError) as failure:
+            asyncio.run(graph.ainvoke({"messages": [HumanMessage(content="Continue")]}))
+        assert failure.value.code == "agent_provider_quota_exhausted"
+        assert len(state["calls"]) == 2
+    else:
+        result = asyncio.run(graph.ainvoke({"messages": [HumanMessage(content="Continue")]}))
+        assert result["messages"][-1].content == "Recovered"
+        assert len(state["calls"]) == 3
+    assert executed == ["lookup"]
+
+
 def assistant_retry(model, tools=()):
     middleware = assistant_middleware(
         model=model,
         tools=tools,
-        snapshot={
-            "assistant_settings": {"tool_selector_prompt": "Select tools", "model_call_limit": 9}
-        },
+        snapshot={"assistant_settings": {"model_call_limit": 9}},
     )
     return next(item for item in middleware if isinstance(item, ModelRetryMiddleware))
 
@@ -215,7 +348,7 @@ def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_cou
 @pytest.mark.parametrize(
     "error,expected_calls",
     [
-        (ValueError("Model selected invalid tools: ['missing']"), 2),
+        (ValueError("Model selected invalid tools: ['missing']"), 1),
         (AgentGatewayError("invalid_agent_tool_calls", requests=1, accepted_unknown=True), 1),
         (AgentGatewayError("invalid_agent_tool_calls", requests=0), 1),
         (AgentGatewayError("agent_context_budget_exhausted", requests=1), 1),
@@ -226,9 +359,7 @@ def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_cou
         (ValueError("unrelated"), 1),
     ],
 )
-def test_official_retry_preserves_selector_and_nonrecoverable_error_boundaries(
-    error, expected_calls
-):
+def test_official_retry_preserves_nonrecoverable_error_boundaries(error, expected_calls):
     model = ScriptedModel(replies=[AIMessage(content="Complete")])
     attempts = ModelAttempts(error)
     graph = create_agent(model, middleware=[assistant_retry(model), attempts])
@@ -651,7 +782,7 @@ def test_context_projection_counts_the_reasoning_sent_by_the_actual_sdk(
     wire = state["calls"][0][2]
     if provider_name == "deepseek" and protocol == "chat":
         actual = [item for item in wire["messages"] if item["role"] == "assistant"]
-        counted = [item for item in projected if item["role"] == "assistant"]
+        counted = [item for item in projected["messages"] if item["role"] == "assistant"]
         assert [item["role"] for item in wire["messages"]] == [
             "user",
             *[role for _ in range(4) for role in ("assistant", "tool")],
@@ -681,7 +812,7 @@ def test_context_projection_counts_the_reasoning_sent_by_the_actual_sdk(
         assert "reasoning_content" in counted[1] and "reasoning_content" not in counted[2]
     else:
         assert "reasoning_content" not in json.dumps(wire)
-        assert all("reasoning_content" not in item for item in projected)
+        assert "reasoning_content" not in json.dumps(projected)
     assert messages_to_dict(messages) == original
 
 
@@ -785,6 +916,27 @@ def test_factory_limits_thinking_override_to_forced_deepseek_tools(
     else:
         assert "thinking" not in wire
     assert options == original
+
+
+def test_ark_tool_request_uses_native_chat_without_stateless_reasoning_replay(provider):
+    base, state = provider
+    state["responses"] = [(200, response("chat", text="understood"))]
+    snapshot = {
+        **configured(base, "chat"),
+        "model_key": "doubao-seed-2-1-pro-260915",
+        "runtime_profile": {"api_format": "openai", "protocol": "volcengine-ark-chat"},
+    }
+    model = build_chat_model(
+        snapshot, "fixture-key", callbacks=ModelCallbacks(settings=SETTINGS, stream=False)
+    )
+    result = asyncio.run(
+        model.bind_tools([TOOL], tool_choice="required").ainvoke([HumanMessage(content="lookup")])
+    )
+    assert result.text == "understood" and len(state["calls"]) == 1
+    wire = state["calls"][0][2]
+    assert wire["thinking"] == {"type": "disabled"}
+    assert wire["tool_choice"] == "required" and wire["tools"][0]["function"]["name"] == "lookup"
+    assert "store" not in wire
 
 
 def deepseek_reasoning_response(*, stream, identity, reasoning, call_id):

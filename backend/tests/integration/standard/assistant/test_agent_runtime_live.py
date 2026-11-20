@@ -772,6 +772,7 @@ def primary_scene(case, names=("待确认结尾",), *, project_id=None):
             references.append(
                 {
                     "project_id": str(project.id),
+                    "workspace_id": str(project.active_workspace_id),
                     "source_kind": "project",
                     "source_id": str(project.id),
                     "kind": "image_group",
@@ -848,6 +849,7 @@ def media_scene(case):
     references = [
         {
             "project_id": str(project.id),
+            "workspace_id": str(project.active_workspace_id),
             "source_kind": "project",
             "source_id": str(project.id),
             "kind": "asset",

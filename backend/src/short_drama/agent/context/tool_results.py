@@ -11,6 +11,7 @@ from short_drama.agent.context.budget import estimate_input_tokens, input_limit
 from short_drama.agent.context.capabilities import context_profile
 from short_drama.agent.context.subjects import eligible_snapshot, subject_memory_keys
 from short_drama.service.assistant.context.subject import selection_metadata
+from short_drama.utils.json_digest import digest
 
 SKILL_BODY_TOOLS = frozenset({"runtime__load_skill", "runtime__read_skill_resource"})
 INLINE_TOOLS = SKILL_BODY_TOOLS | {
@@ -57,6 +58,32 @@ def result_text(content):
     return content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
 
 
+def public_tool_content(content, tool_name):
+    if tool_name != "workbench__read_standard_workspace":
+        return content
+    result = json.loads(content) if isinstance(content, str) else content
+    return json.dumps(
+        {key: value for key, value in result.items() if key != "scope_subjects"}, ensure_ascii=False
+    )
+
+
+def result_evidence(content):
+    try:
+        result = json.loads(content)
+    except (ValueError, TypeError):
+        result = content
+    if isinstance(result, dict):
+        if result.get("error"):
+            return None
+        # 回执和水合身份每次不同，本身不代表读取了新证据。
+        result = {
+            key: value
+            for key, value in result.items()
+            if key not in {"receipt_operation_id", "hydration_intent", "hydration_intents"}
+        }
+    return digest(result)
+
+
 def result_page(content, character_offset, character_limit):
     text = result_text(content)
     end = min(len(text), character_offset + character_limit)
@@ -69,6 +96,26 @@ def result_page(content, character_offset, character_limit):
 
 
 def project_tool_result(output, *, operation_id, tool_name, snapshot, wait_state):
+    if tool_name == "workbench__read_standard_workspace":
+        if isinstance(output, Command):
+            output = replace(
+                output,
+                update={
+                    **output.update,
+                    "messages": [
+                        item.model_copy(
+                            update={"content": public_tool_content(item.content, tool_name)}
+                        )
+                        if isinstance(item, ToolMessage) and item.status != "error"
+                        else item
+                        for item in output.update["messages"]
+                    ],
+                },
+            )
+        elif output.status != "error":
+            output = output.model_copy(
+                update={"content": public_tool_content(output.content, tool_name)}
+            )
     if tool_name in INLINE_TOOLS or wait_state:
         return output
     profile = context_profile(snapshot)
@@ -106,6 +153,10 @@ def _project_message(message, operation_id, threshold):
     page = result_page(text, 0, 1000)
     return message.model_copy(
         update={
+            "additional_kwargs": {
+                **message.additional_kwargs,
+                "tool_result_evidence": result_evidence(message.content),
+            },
             "content": json.dumps(
                 {
                     "tool_result_offloaded": True,
@@ -124,6 +175,6 @@ def _project_message(message, operation_id, threshold):
                     },
                 },
                 ensure_ascii=False,
-            )
+            ),
         }
     )

@@ -295,6 +295,11 @@ def _result_refs(intents):
             "kind": item.frozen_target["kind"],
             "id": item.frozen_target["id"],
             "project_id": item.frozen_target["project_id"],
+            **{
+                key: item.frozen_target[key]
+                for key in ("workspace_id", "episode_id")
+                if key in item.frozen_target
+            },
             "name": f"图片组 {item.result['image_group_id']}",
             "status": "adopted"
             if item.result["adopted"]
@@ -303,6 +308,7 @@ def _result_refs(intents):
             else "generation_failed",
             "row_version": item.result["target_version"],
             "image_group_id": item.result["image_group_id"],
+            "items": [entry for entry in item.result["items"] if entry.get("media_id")],
             "primary_version": item.result["primary_version"],
             "generation_id": str(item.generation_task_id),
             "generated_count": sum(entry["status"] == "ready" for entry in item.result["items"]),
@@ -429,6 +435,45 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
         result["historical_runtime_audit"] = historical
     if intents:
         result["project_id"] = intents[0].frozen_target["project_id"]
+        native = [
+            item
+            for item in intents
+            if item.frozen_target.get("workspace_id")
+            and item.frozen_target["kind"] in {"asset", "shot"}
+            and item.media_kind == "image"
+        ]
+        if native:
+            from short_drama.service.creation.workspaces.changes import workbench_change
+
+            result["workspace_id"] = native[0].frozen_target["workspace_id"]
+            adopted = [
+                {
+                    "kind": item.frozen_target["kind"],
+                    "id": item.frozen_target["id"],
+                    "episode_id": item.frozen_target.get("episode_id"),
+                    "before": item.frozen_target["before"],
+                    "after": {"row_version": item.result["target_version"]},
+                }
+                for item in native
+                if item.result and item.result.get("adopted")
+            ]
+            result["workbench_change"] = workbench_change(
+                conversation.owner_user_id,
+                result["project_id"],
+                result["workspace_id"],
+                operation.business_invocation_id or operation.id,
+                adopted,
+                generations=[
+                    {
+                        "generation_id": str(item.generation_task_id),
+                        "target_kind": item.frozen_target["kind"],
+                        "target_id": item.frozen_target["id"],
+                    }
+                    for item in native
+                    if item.generation_task_id
+                ],
+                version=str(operation.row_version + 1),
+            )
         if intents[0].frozen_target["kind"] == "node":
             result["canvas_id"] = intents[0].frozen_target["canvas_id"]
             result["before_canvas_revision"] = intents[0].frozen_target.get("canvas_revision")
@@ -458,6 +503,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
                 phase=phase,
                 trace_version=str(operation.row_version),
                 result_refs=refs,
+                workbench_change=result.get("workbench_change"),
             )
         return False
     operation.changes = []
@@ -540,6 +586,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
         outcome=operation.status,
         trace_version=str(operation.row_version),
         result_refs=operation.result_refs,
+        workbench_change=result.get("workbench_change"),
         error=operation.error,
     )
     return True

@@ -6,6 +6,7 @@ from short_drama.ai.model_identity import model_credential_identity
 from short_drama.domain import AIModelConfig, Project
 from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun
+from short_drama.domain.assistant.tasks.task import AgentTask
 from short_drama.domain.identity.accounts.user import User
 
 
@@ -16,23 +17,32 @@ class LeaseLost(Exception):
 def lock_run(session, run_id, *, skip_locked=False):
     """All mutations, including publisher/recovery, lock Project before private rows."""
     parent = session.execute(
-        select(AgentRun.conversation_id, AgentConversation.project_id)
+        select(
+            AgentRun.conversation_id,
+            AgentConversation.project_id,
+            AgentRun.task_id,
+            AgentTask.execution_target,
+        )
         .join(AgentConversation, AgentConversation.id == AgentRun.conversation_id)
+        .outerjoin(AgentTask, AgentTask.id == AgentRun.task_id)
         .where(AgentRun.id == run_id)
     ).first()
     if parent is None:
         return None
-    project = (
+    project_id = parent.project_id
+    if project_id is None and parent.execution_target:
+        # 全局会话也先锁可信任务的冻结作品，所有边界共用同一顺序。
+        project_id = int(parent.execution_target["project_id"])
+    locked_project = (
         session.scalar(
-            select(Project)
-            .where(Project.id == parent.project_id)
-            .with_for_update(skip_locked=skip_locked)
+            select(Project).where(Project.id == project_id).with_for_update(skip_locked=skip_locked)
         )
-        if parent.project_id is not None
+        if project_id is not None
         else None
     )
-    if project is None and parent.project_id is not None:
+    if locked_project is None and project_id is not None:
         return None
+    project = locked_project if parent.project_id is not None else None
     conversation = session.scalar(
         select(AgentConversation)
         .where(AgentConversation.id == parent.conversation_id)
@@ -41,7 +51,7 @@ def lock_run(session, run_id, *, skip_locked=False):
     )
     if conversation is None:
         return None
-    task_id = session.scalar(select(AgentRun.task_id).where(AgentRun.id == run_id))
+    task_id = parent.task_id
     if task_id is not None:
         from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 

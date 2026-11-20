@@ -8,6 +8,7 @@ READ_TOOLS = frozenset(
     {
         "runtime__read_resource",
         "workbench__read_current_script",
+        "workbench__read_standard_workspace",
         "runtime__read_selected_subjects",
         "runtime__read_task_results",
         "runtime__read_skill_resource",

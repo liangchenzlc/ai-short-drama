@@ -29,6 +29,7 @@ from short_drama.schemas.creation.storyboard.management.storyboard import (
     StoryboardUpdate,
 )
 from short_drama.service.base import BaseService, utcnow
+from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.creation.storyboard.management.context import (
     compute_shot_context_hash,
     normalize_shot_context,
@@ -209,6 +210,7 @@ class ProjectStoryboardService(BaseService):
         image_row=_UNSET,
         video_row=_UNSET,
         native_speech=_UNSET,
+        generation_settings=_UNSET,
     ):
         from short_drama.ai.business_prompts import video_default_prompt
         from short_drama.ai.prompts.registry import shot_video_system_prompt
@@ -271,6 +273,11 @@ class ProjectStoryboardService(BaseService):
                 "is_stale": stale,
             }
         return ShotRead(
+            generation_settings=UserCreationDraftService(self.session)
+            .summaries_locked(shot.workspace_id, "storyboard_image", [shot.id])
+            .get(shot.id)
+            if generation_settings is _UNSET
+            else generation_settings,
             id=shot.id,
             project_id=shot.project_id,
             workspace_id=shot.workspace_id,
@@ -300,15 +307,20 @@ class ProjectStoryboardService(BaseService):
         with self._transaction(read_only=True):
             return self.list_locked(project_id, workspace_id, episode_id, offset, limit)
 
-    def list_locked(self, project_id, workspace_id, episode_id, offset=0, limit=100):
+    def list_locked(
+        self, project_id, workspace_id, episode_id, offset=0, limit=100, *, identifiers=None
+    ):
         self.dao.validate_pagination(offset, limit)
         creation, episode = self._scope(project_id, workspace_id, episode_id)
-        rows, total = self.dao.list_rows(episode.id, offset, limit)
+        rows, total = self.dao.list_rows(episode.id, offset, limit, identifiers=identifiers)
         assets_by_shot, images_by_shot = self.dao.list_details([row.id for row in rows])
         videos_by_shot = self.dao.video_rows([row.id for row in rows])
         from short_drama.service.creation.sound.voices.context import native_contexts
 
         speech = native_contexts(self.session, creation, rows, settings=self.settings)
+        summaries = UserCreationDraftService(self.session).summaries_locked(
+            episode.workspace_id, "storyboard_image", [row.id for row in rows]
+        )
         return ShotPage(
             project_id=creation.id,
             workspace_id=episode.workspace_id,
@@ -322,6 +334,7 @@ class ProjectStoryboardService(BaseService):
                     image_row=images_by_shot.get(row.id),
                     video_row=videos_by_shot.get(row.id),
                     native_speech=speech[row.id],
+                    generation_settings=summaries.get(row.id),
                 )
                 for row in rows
             ],
@@ -332,9 +345,12 @@ class ProjectStoryboardService(BaseService):
 
     def get(self, project_id, workspace_id, episode_id, shot_id):
         with self._transaction(read_only=True):
-            creation, episode = self._scope(project_id, workspace_id, episode_id)
-            shot = self._scoped_shot(creation, episode, shot_id)
-            return self._shot(creation, shot)
+            return self.get_locked(project_id, workspace_id, episode_id, shot_id)
+
+    def get_locked(self, project_id, workspace_id, episode_id, shot_id):
+        creation, episode = self._scope(project_id, workspace_id, episode_id)
+        shot = self._scoped_shot(creation, episode, shot_id)
+        return self._shot(creation, shot)
 
     def create(self, project_id, workspace_id, episode_id, payload, *, idempotency_key):
         data = StoryboardCreate.model_validate(payload).model_dump()
@@ -352,19 +368,7 @@ class ProjectStoryboardService(BaseService):
                 replay = self.dao.by_creation_key(key)
                 if replay is not None:
                     return self._replay(creation, episode, replay, digest), False
-                require_shots_version(episode, data["shots_version"])
-                active = self.dao.list_active_for_update(creation.id, episode.id)
-                if len(active) >= MAX_ACTIVE_SHOTS:
-                    raise WorkflowError("shot_limit_exceeded", "本集活动分镜最多500个", 422)
-                self.dao.require_workspace_assets(episode.workspace_id, data["asset_ids"])
-                shot = self._create_row(
-                    creation, episode, len(active) + 1, data, key=key, digest=digest
-                )
-                advance_shots_version(episode)
-                self.session.flush()
-                return ShotMutationRead(
-                    shot=self._shot(creation, shot), shots_version=episode.shots_version
-                ), True
+                return self.create_locked(creation, episode, data, key=key, digest=digest), True
         except Conflict:
             with self._transaction():
                 creation, episode = self._scope(
@@ -375,6 +379,21 @@ class ProjectStoryboardService(BaseService):
                 if replay is None:
                     raise
                 return self._replay(creation, episode, replay, digest), False
+
+    def create_locked(self, creation, episode, payload, *, key=None, digest=None):
+        data = StoryboardCreate.model_validate(payload).model_dump()
+        self._writable(creation, episode)
+        require_shots_version(episode, data["shots_version"])
+        active = self.dao.list_active_for_update(creation.id, episode.id)
+        if len(active) >= MAX_ACTIVE_SHOTS:
+            raise WorkflowError("shot_limit_exceeded", "本集活动分镜最多500个", 422)
+        self.dao.require_workspace_assets(episode.workspace_id, data["asset_ids"])
+        shot = self._create_row(creation, episode, len(active) + 1, data, key=key, digest=digest)
+        advance_shots_version(episode)
+        self.session.flush()
+        return ShotMutationRead(
+            shot=self._shot(creation, shot), shots_version=episode.shots_version
+        )
 
     def _replay(self, creation, episode, replay, digest):
         if (replay["workspace_id"], replay["episode_id"], replay["creation_hash"]) != (
@@ -397,31 +416,38 @@ class ProjectStoryboardService(BaseService):
             creation, episode = self._scope(project_id, workspace_id, episode_id, for_update=True)
             shot = self._scoped_shot(creation, episode, shot_id, for_update=True)
             self._writable(creation, episode)
-            require_shot_version(shot, version)
-            changed = {name: value for name, value in data.items() if getattr(shot, name) != value}
-            if changed:
-                advance_shot_version(shot)
-                self._apply_update(shot, changed)
+            self.apply_patch_locked(shot, data, row_version=version)
             return self._shot(creation, shot)
+
+    def apply_patch_locked(self, shot, data, *, row_version):
+        require_shot_version(shot, row_version)
+        changed = {name: value for name, value in data.items() if getattr(shot, name) != value}
+        if changed:
+            advance_shot_version(shot)
+            self._apply_update(shot, changed)
 
     def reorder(self, project_id, workspace_id, episode_id, payload):
         data = StoryboardOrder.model_validate(payload)
         with self._transaction():
             creation, episode = self._scope(project_id, workspace_id, episode_id, for_update=True)
             self._writable(creation, episode)
-            require_shots_version(episode, data.shots_version)
-            rows = self.dao.list_active_for_update(creation.id, episode.id)
-            identifiers = data.shot_ids
-            by_id = {row.id: row for row in rows}
-            if any(identifier not in by_id for identifier in identifiers):
-                raise NotFound("排序包含不属于本集的分镜")
-            if len(identifiers) != len(rows):
-                raise WorkflowError("validation_error", "排序必须完整且仅包含本集分镜", 422)
-            if identifiers != [row.id for row in rows]:
-                self._positions(rows, identifiers)
-                advance_shots_version(episode)
-                self.session.flush()
-            return ShotOrderRead(shots_version=episode.shots_version, ordered_ids=identifiers)
+            return self.reorder_locked(creation, episode, data)
+
+    def reorder_locked(self, creation, episode, payload):
+        data = StoryboardOrder.model_validate(payload)
+        require_shots_version(episode, data.shots_version)
+        rows = self.dao.list_active_for_update(creation.id, episode.id)
+        identifiers = data.shot_ids
+        by_id = {row.id: row for row in rows}
+        if any(identifier not in by_id for identifier in identifiers):
+            raise NotFound("排序包含不属于本集的分镜")
+        if len(identifiers) != len(rows):
+            raise WorkflowError("validation_error", "排序必须完整且仅包含本集分镜", 422)
+        if identifiers != [row.id for row in rows]:
+            self._positions(rows, identifiers)
+            advance_shots_version(episode)
+            self.session.flush()
+        return ShotOrderRead(shots_version=episode.shots_version, ordered_ids=identifiers)
 
     def _positions(self, rows, identifiers):
         by_id = {row.id: row for row in rows}
@@ -450,5 +476,20 @@ class ProjectStoryboardService(BaseService):
         remaining = [row for row in rows if row.id != shot.id]
         self.archive_active_locked([shot])
         self._positions(remaining, [row.id for row in remaining])
+        advance_shots_version(episode)
+        self.session.flush()
+
+    def restore_locked(self, creation, episode, shot, *, position, asset_ids):
+        """Restore native membership, order and links after a checked deletion receipt."""
+        rows = self.dao.list_active_for_update(creation.id, episode.id)
+        shot.position = max((row.position for row in rows), default=0) + 1
+        shot.deleted_at, shot.updated_at = None, utcnow()
+        advance_shot_version(shot)
+        self.session.flush()
+        self.dao.require_workspace_assets(episode.workspace_id, asset_ids)
+        self.dao.replace_assets(shot, asset_ids, utcnow())
+        identifiers = [row.id for row in rows]
+        identifiers.insert(position - 1, shot.id)
+        self._positions([*rows, shot], identifiers)
         advance_shots_version(episode)
         self.session.flush()

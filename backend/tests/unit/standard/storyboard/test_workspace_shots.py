@@ -3,7 +3,13 @@
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from tests.support.generation_fixtures import generation_session
-from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_workbench,
+    saved_image_request,
+)
 
 
 def test_asset_deletion_unlinks_active_shots_instead_of_rejecting_them():
@@ -288,28 +294,27 @@ def test_episode_deletion_removes_its_shots_links_cover_and_preview_only():
 
 def test_retired_assistant_asset_deletion_keeps_the_asset_and_links():
     import pytest
+    from pydantic import ValidationError
 
-    from short_drama.core.exceptions import WorkflowError
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
+    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
 
     with generation_session() as session:
         p = new_workbench(session)
         episode = new_episode(session, p)
         asset = new_asset(session, p, kind="prop", name="umbrella")
         shot = new_shot(session, p, episode, asset_ids=[asset.id])
-        with pytest.raises(WorkflowError) as denied, session.begin():
-            AssistantStandardService(session).apply_locked(
-                p.id,
+        with pytest.raises(ValidationError):
+            ApplyStandardPatch.model_validate(
                 {
-                    "actions": [
-                        {"action": "delete_asset", "asset": str(asset.id), "row_version": "1"},
-                    ]
-                },
-                owner_user_id=1,
-                operation_id=99001,
-                allowed_asset_ids=[asset.id],
+                    "project_id": p.id,
+                    "workspace_id": p.active_workspace_id,
+                    "patch": {
+                        "actions": [
+                            {"action": "delete_asset", "asset": str(asset.id), "row_version": "1"}
+                        ]
+                    },
+                }
             )
-        assert denied.value.code == "assistant_creation_tools_deferred"
         unchanged = ProjectStoryboardService(session).get(
             p.id, p.active_workspace_id, episode.id, shot.id
         )
@@ -482,22 +487,25 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
         generations = AIGenerationService(session, settings)
         image, _ = generations.create(
             "image",
-            {
-                "config_id": "1",
-                "source": {
-                    "scene": "shot_image",
-                    "project_id": str(p.id),
-                    "workspace_id": str(p.active_workspace_id),
-                    "episode_id": str(episode.id),
-                    "shot_id": str(shot.id),
-                    "layout": "single",
-                    "context_mode": "saved",
-                    "row_version": "1",
-                    "context_hash": shot.context_hash,
+            saved_image_request(
+                generations,
+                {
+                    "config_id": "1",
+                    "source": {
+                        "scene": "shot_image",
+                        "project_id": str(p.id),
+                        "workspace_id": str(p.active_workspace_id),
+                        "episode_id": str(episode.id),
+                        "shot_id": str(shot.id),
+                        "layout": "single",
+                        "context_mode": "saved",
+                        "row_version": "1",
+                        "context_hash": shot.context_hash,
+                    },
+                    "input": {"prompt": ""},
+                    "parameters": {"resolution": "2K"},
                 },
-                "input": {"prompt": ""},
-                "parameters": {"resolution": "2K"},
-            },
+            ),
             "stable-image",
         )
         image_read = generations.detail(image["generation_id"])
@@ -592,9 +600,9 @@ def test_legacy_successful_result_stays_readable_and_cannot_be_adopted():
 
 def test_retired_assistant_cannot_update_shot_or_replace_links():
     import pytest
+    from pydantic import ValidationError
 
-    from short_drama.core.exceptions import WorkflowError
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
+    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
 
     with generation_session() as session:
         p = new_workbench(session)
@@ -616,14 +624,12 @@ def test_retired_assistant_cannot_update_shot_or_replace_links():
                 "assets": [str(asset.id)],
             },
         ):
-            with pytest.raises(WorkflowError) as denied, session.begin():
-                AssistantStandardService(session).apply_locked(
-                    p.id,
-                    {"storyboard_version": "999", "actions": [action]},
-                    owner_user_id=1,
-                    operation_id=99001,
-                    allowed_shot_ids=[shot.id],
-                    allowed_asset_ids=[asset.id],
+            with pytest.raises(ValidationError):
+                ApplyStandardPatch.model_validate(
+                    {
+                        "project_id": p.id,
+                        "workspace_id": p.active_workspace_id,
+                        "patch": {"storyboard_version": "999", "actions": [action]},
+                    }
                 )
-            assert denied.value.code == "assistant_creation_tools_deferred"
             assert board.list(p.id, p.active_workspace_id, episode.id) == before

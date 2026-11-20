@@ -36,24 +36,41 @@ SubjectSummary = Annotated[str, AfterValidator(summary_text)]
 
 
 class CharacterProfile(InputModel):
-    gender: Literal["", "未知", "女", "男", "其他"] = ""
-    age: WritingText = ""
-    identity: WritingText = ""
-    role: Literal["", "主角", "配角", "反派", "群像角色", "其他"] = ""
+    gender: Annotated[
+        Literal["", "未知", "女", "男", "其他"], Field(description="角色性别；空字符串表示未设置。")
+    ] = ""
+    age: Annotated[WritingText, Field(description="角色年龄设定。")] = ""
+    identity: Annotated[WritingText, Field(description="角色身份或职业设定。")] = ""
+    role: Annotated[
+        Literal["", "主角", "配角", "反派", "群像角色", "其他"],
+        Field(description="角色在故事中的作用；空字符串表示未设置。"),
+    ] = ""
 
 
 class SceneProfile(InputModel):
-    location: Literal["", "内景", "外景", "内外景"] = ""
-    time: Literal["", "清晨", "白天", "黄昏", "夜晚", "不限"] = ""
-    place: WritingText = ""
-    role: Literal["", "主要场景", "次要场景", "过渡场景", "其他"] = ""
+    location: Annotated[
+        Literal["", "内景", "外景", "内外景"],
+        Field(description="内景或外景类型；空字符串表示未设置。"),
+    ] = ""
+    time: Annotated[
+        Literal["", "清晨", "白天", "黄昏", "夜晚", "不限"],
+        Field(description="场景时间；空字符串表示未设置。"),
+    ] = ""
+    place: Annotated[WritingText, Field(description="场景地点与空间设定。")] = ""
+    role: Annotated[
+        Literal["", "主要场景", "次要场景", "过渡场景", "其他"],
+        Field(description="场景在故事中的作用；空字符串表示未设置。"),
+    ] = ""
 
 
 class PropProfile(InputModel):
-    role: Literal["", "关键道具", "线索道具", "随身物品", "武器", "服饰", "其他"] = ""
-    owner: WritingText = ""
-    material: WritingText = ""
-    size: WritingText = ""
+    role: Annotated[
+        Literal["", "关键道具", "线索道具", "随身物品", "武器", "服饰", "其他"],
+        Field(description="道具在故事中的作用；空字符串表示未设置。"),
+    ] = ""
+    owner: Annotated[WritingText, Field(description="道具所属人物或组织。")] = ""
+    material: Annotated[WritingText, Field(description="道具材质。")] = ""
+    size: Annotated[WritingText, Field(description="道具尺寸设定。")] = ""
 
 
 SubjectProfile = CharacterProfile | SceneProfile | PropProfile
@@ -61,11 +78,15 @@ PROFILE_MODELS = {"character": CharacterProfile, "scene": SceneProfile, "prop": 
 
 
 class SubjectCreate(InputModel):
-    kind: SubjectKind
-    name: SubjectName
-    summary: SubjectSummary = ""
-    description: WritingText = ""
-    profile: SubjectProfile = Field(default_factory=dict, validate_default=True)
+    kind: Annotated[SubjectKind, Field(description="主体类型：人物、场景或道具。")]
+    name: Annotated[SubjectName, Field(description="主体名称。")]
+    summary: Annotated[SubjectSummary, Field(description="主体简要设定。")] = ""
+    description: Annotated[
+        WritingText, Field(description="主体的稳定外观和详细设定；图片生成指令另存生成设置。")
+    ] = ""
+    profile: Annotated[SubjectProfile, Field(description="与 kind 对应的结构化主体资料。")] = Field(
+        default_factory=dict, validate_default=True
+    )
 
     @field_validator("profile", mode="before")
     @classmethod
@@ -75,12 +96,20 @@ class SubjectCreate(InputModel):
 
 
 class SubjectPatch(InputModel):
-    row_version: Identifier
-    name: SubjectName | None = None
-    summary: SubjectSummary | None = None
-    description: WritingText | None = None
-    profile: SubjectProfile | None = None
-    archived: bool | None = None
+    row_version: Annotated[Identifier, Field(description="最近读取的主体 row_version。")]
+    name: Annotated[SubjectName | None, Field(description="新的主体名称；省略不修改。")] = None
+    summary: Annotated[
+        SubjectSummary | None, Field(description="主体简要设定；空字符串清空，省略不修改。")
+    ] = None
+    description: Annotated[
+        WritingText | None, Field(description="主体详细设定；空字符串清空，省略不修改。")
+    ] = None
+    profile: Annotated[
+        SubjectProfile | None, Field(description="同类型主体资料；空对象清空，省略不修改。")
+    ] = None
+    archived: Annotated[bool | None, Field(description="true 归档，false 恢复；省略不修改。")] = (
+        None
+    )
 
     @field_validator("name", "summary", "description", "profile", "archived")
     @classmethod

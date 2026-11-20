@@ -12,7 +12,7 @@ def waiting_summaries(session, run_ids):
     for run_id, rows in grouped.items():
         questions = sum(row.wait_state["kind"] == "user_input" for row in rows)
         batches = {
-            tuple(sorted(row.wait_state["task_ids"]))
+            tuple(sorted(row.wait_state["generation_ids"]))
             for row in rows
             if row.wait_state["kind"] == "generation"
         }

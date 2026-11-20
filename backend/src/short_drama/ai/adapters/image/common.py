@@ -1,5 +1,6 @@
 """Shared input and output boundaries; vendor request shapes stay in their adapters."""
 
+import re
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -79,6 +80,12 @@ def image_capabilities(*, references: bool, mask: bool = False) -> dict:
 
 def invalid_response(*, submitted: bool) -> None:
     raise GenerationError("invalid_response", accepted_unknown=submitted, retryable=not submitted)
+
+
+def image_task_id(value, *, submitted: bool = False) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,512}", value):
+        invalid_response(submitted=submitted)
+    return value
 
 
 def parse_images(body: dict, adapter_id: str, *, submitted: bool, task_id=None) -> GenerationResult:

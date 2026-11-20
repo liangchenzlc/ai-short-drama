@@ -11,7 +11,7 @@
     "frontend/src/pages/creation/index.tsx",
     "frontend/src/types/assistant/api.ts",
     "frontend/src/types/assistant/references/agent-scope.ts",
-    "frontend/src/types/assistant/runtime/assistant-business-events.ts",
+    "frontend/src/types/creation/workspaces/changes.ts",
     "frontend/src/types/creation/workspace/model.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts",
     "frontend/src/types/projects/management.ts",
@@ -449,8 +449,9 @@
     "frontend/src/features/assistant/panel/styles/ai-assistant/conversation.css"
   ],
   "frontend/src/features/ai-assistant/assistant-business-events.ts": [
-    "frontend/src/features/assistant/runtime/assistant-business-events.ts",
-    "frontend/src/types/assistant/runtime/assistant-business-events.ts"
+    "frontend/src/features/assistant/runtime/conversationEventTransport.ts",
+    "frontend/src/features/creation/workspace/sync/workbenchSync.ts",
+    "frontend/src/types/creation/workspaces/changes.ts"
   ],
   "frontend/src/features/ai-assistant/assistant-draft.ts": [
     "frontend/src/features/assistant/recovery/assistant-draft.ts",
@@ -694,15 +695,13 @@
   ],
   "frontend/src/features/assets/EpisodeAssetCard.tsx": [
     "frontend/src/features/creation/assets/list/ProjectAssetCard.tsx",
-    "frontend/src/types/creation/assets/management.ts",
-    "frontend/src/types/creation/assets/sessions/local-asset-draft-model.ts"
+    "frontend/src/types/creation/assets/management.ts"
   ],
   "frontend/src/features/assets/EpisodeAssetEditor.tsx": [
     "frontend/src/features/creation/assets/editor/ProjectAssetEditor.tsx",
     "frontend/src/types/creation/assets/images/PrivateAssetReferences.ts",
     "frontend/src/types/creation/assets/images/asset-prompt-references.ts",
     "frontend/src/types/creation/assets/management.ts",
-    "frontend/src/types/creation/assets/sessions/local-asset-draft-model.ts",
     "frontend/src/types/creation/drafts/requests.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts"
   ],
@@ -710,15 +709,10 @@
     "frontend/src/features/creation/assets/editor/ProjectAssetWorkspace.tsx",
     "frontend/src/types/creation/assets/editor/ProjectAssetWorkspace.ts",
     "frontend/src/types/creation/assets/management.ts",
-    "frontend/src/types/creation/assets/sessions/local-asset-draft-model.ts",
     "frontend/src/types/creation/drafts/requests.ts",
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts"
   ],
-  "frontend/src/features/assets/local-asset-session.ts": [
-    "frontend/src/features/creation/assets/sessions/local-asset-session.ts",
-    "frontend/src/types/creation/assets/sessions/local-asset-draft-model.ts",
-    "frontend/src/types/creation/assets/sessions/local-asset-session.ts"
-  ],
+  "frontend/src/features/assets/local-asset-session.ts": [],
   "frontend/src/features/assets/PrivateAssetReferences.tsx": [
     "frontend/src/features/creation/assets/images/PrivateAssetReferences.tsx",
     "frontend/src/types/creation/assets/images/PrivateAssetReferences.ts",

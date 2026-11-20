@@ -1,5 +1,6 @@
 import logging
 
+from short_drama.ai.adapters.audio.voice_design import VOLC_VOICE_DESIGN
 from short_drama.ai.adapters.text.claude_adapters import CLAUDE_MESSAGES
 from short_drama.ai.adapters.text.gemini_adapters import GEMINI_GENERATE_CONTENT
 from short_drama.ai.gateway.canvas_credentials import CanvasCredentials, canvas_authentication
@@ -44,6 +45,11 @@ def _authentication(snapshot, credential, headers, *, adapter=None):
         raise GenerationError("invalid_credential")
     secret = _credential(credential)
     headers = dict(headers)
+    if adapter == VOLC_VOICE_DESIGN:
+        if not secret:
+            raise GenerationError("invalid_credential")
+        headers["X-Api-Key"] = secret
+        return secret, headers, [secret]
     if adapter == "gemini_images.v1":
         if not secret:
             raise GenerationError("invalid_credential")

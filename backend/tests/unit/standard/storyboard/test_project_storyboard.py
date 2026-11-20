@@ -56,8 +56,8 @@ def test_storyboard_list_keeps_query_count_bounded_as_shots_grow():
                 [asset.id] if i == 1 else [] for i in range(count)
             ]
             counts.append(len(statements))
-        # Scope and batched page reads stay fixed as the result grows from three to twelve.
-        assert counts[0] == counts[1] <= 10
+        # Scope, page data and personal settings use fixed batch reads for three or twelve shots.
+        assert counts[0] == counts[1] <= 11
 
 
 def test_shot_context_is_canonical_and_ignores_image_settings():
@@ -214,7 +214,12 @@ def test_assets_must_belong_to_workspace_and_change_context_hash():
             {"image_settings": {"resolution": "4K", "aspect": "1:1", "layout": "nine"}},
         )
         assert draft.image_settings.resolution == "4K"
-        assert service.get(*scope, shot.id) == shot
+        with_settings = service.get(*scope, shot.id)
+        assert with_settings.model_dump(exclude={"generation_settings"}) == shot.model_dump(
+            exclude={"generation_settings"}
+        )
+        assert with_settings.generation_settings.row_version == draft.row_version
+        assert with_settings.generation_settings.settings_version == draft.draft_version
         removed = ShotAssetService(session).replace(
             *scope, shot.id, {"row_version": 1, "asset_ids": []}
         )
@@ -399,6 +404,7 @@ def test_http_contract_for_storyboard_routes():
                         "video_context_hash": "",
                         "native_speech": None,
                         "video": None,
+                        "generation_settings": None,
                     },
                     "shots_version": "2",
                 }

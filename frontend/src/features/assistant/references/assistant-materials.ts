@@ -6,8 +6,11 @@ export function materialIdentity(item: {
   source_id: string;
   kind: string;
   id: string;
+  workspace_id?: string | null;
+  episode_id?: string | null;
+  purpose?: string | null;
 }) {
-  return JSON.stringify([item.project_id, item.source_kind, item.source_id, item.kind, item.id]);
+  return JSON.stringify([item.project_id, item.workspace_id, item.episode_id, item.source_kind, item.source_id, item.kind, item.id, item.purpose]);
 }
 
 /** 同一对象只保留一份，整条消息合计最多 16 项（与附件共用额度）。 */
@@ -24,6 +27,9 @@ export function mergeMaterials(
 export function materialReference(item: MessageMaterial): AssistantSubjectReference {
   return {
     project_id: item.project_id,
+    workspace_id: item.workspace_id,
+    episode_id: item.episode_id,
+    purpose: item.purpose,
     source_kind: item.source_kind,
     source_id: item.source_id,
     kind: item.kind,

@@ -27,7 +27,7 @@ from short_drama.service.media.processing.image import (
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.generation_fixtures import generation_session
-from tests.support.workbench_fixtures import new_episode, new_shot
+from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 
 def pixels(size=(12, 8), color=(30, 70, 120, 255)):
@@ -126,18 +126,21 @@ def group(flow, count=1):
     asset = flow.library.get(flow.project.id, flow.project.active_workspace_id, flow.asset.id)
     receipt, _ = flow.generations.create(
         "image",
-        {
-            "config_id": str(flow.config.id),
-            "input": {"prompt": "仅本人可见"},
-            "parameters": {"count": count},
-            "source": {
-                "scene": "asset_image",
-                "project_id": str(flow.project.id),
-                "workspace_id": str(flow.project.active_workspace_id),
-                "asset_id": str(asset.id),
-                "row_version": str(asset.row_version),
+        saved_image_request(
+            flow.generations,
+            {
+                "config_id": str(flow.config.id),
+                "input": {"prompt": "仅本人可见"},
+                "parameters": {"count": count},
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                    "asset_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                },
             },
-        },
+        ),
         str(uuid4()),
     )
     current = flow.groups.current("asset", asset.id)
@@ -217,6 +220,15 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
             },
         )
     if batch:
+        from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+        UserCreationDraftService(flow.session).save_for_scope(
+            flow.project.id,
+            flow.project.active_workspace_id,
+            "asset_image" if kind == "asset" else "storyboard_image",
+            target_id,
+            {"model_config_id": flow.config.id},
+        )
         flow.settings.generation_batches_enabled = True
         service = GenerationBatchService(flow.session, flow.settings)
         body = {
@@ -242,22 +254,25 @@ def test_single_and_batch_results_become_the_primary(flow, kind, existing, batch
         shot = read_shot()
         flow.generations.create(
             "image",
-            {
-                "config_id": str(flow.config.id),
-                "input": {"prompt": ""},
-                "parameters": {"count": 1, "resolution": "2K", "aspect": None},
-                "source": {
-                    "scene": "shot_image",
-                    "project_id": str(flow.project.id),
-                    "workspace_id": str(flow.project.active_workspace_id),
-                    "episode_id": str(episode.id),
-                    "shot_id": target_id,
-                    "row_version": shot["row_version"],
-                    "context_mode": "saved",
-                    "context_hash": shot["context_hash"],
-                    "layout": "single",
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "input": {"prompt": ""},
+                    "parameters": {"count": 1, "resolution": "2K", "aspect": None},
+                    "source": {
+                        "scene": "shot_image",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(flow.project.active_workspace_id),
+                        "episode_id": str(episode.id),
+                        "shot_id": target_id,
+                        "row_version": shot["row_version"],
+                        "context_mode": "saved",
+                        "context_hash": shot["context_hash"],
+                        "layout": "single",
+                    },
                 },
-            },
+            ),
             str(uuid4()),
         )
     with flow.tools._transaction():
@@ -458,17 +473,20 @@ def test_assistant_image_completion_adopts_without_conflict(flow):
         before = image_adoption_state(flow.session, target, "asset")
         accepted, _ = flow.generations.create_locked(
             "image",
-            {
-                "config_id": str(flow.config.id),
-                "input": {"prompt": "仅本人可见"},
-                "source": {
-                    "scene": "asset_image",
-                    "project_id": str(flow.project.id),
-                    "workspace_id": str(target.workspace_id),
-                    "asset_id": str(target.id),
-                    "row_version": str(target.row_version),
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "input": {"prompt": "仅本人可见"},
+                    "source": {
+                        "scene": "asset_image",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(target.workspace_id),
+                        "asset_id": str(target.id),
+                        "row_version": str(target.row_version),
+                    },
                 },
-            },
+            ),
             str(uuid4()),
             assistant_managed=True,
         )
@@ -515,6 +533,156 @@ def test_assistant_image_completion_adopts_without_conflict(flow):
         assert intent.status == "succeeded" and intent.error is None
         assert intent.result["adopted"] is True
         assert _result_refs([intent])[0]["status"] == "adopted"
+
+
+@pytest.mark.parametrize("kind", ["asset", "shot"])
+@pytest.mark.parametrize("manual", [False, True])
+def test_generation_status_tracks_only_the_current_primary_and_later_content_conflicts(
+    flow, kind, manual
+):
+    from copy import deepcopy
+
+    from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
+    from short_drama.domain import AIGenerationRecord, Asset, AsyncTask, MediaAsset, ShotScript
+    from short_drama.service.assistant.operations.media import _generation_status
+    from short_drama.service.base import utcnow
+    from short_drama.service.creation.assets.management.assets import AssetService
+    from short_drama.service.creation.subjects.subject import SubjectService
+    from short_drama.service.generations.admission.context import GenerationContextService
+    from short_drama.utils.snowflake import next_id
+    from tests.support.workbench_fixtures import new_subject
+
+    subject = new_subject(flow.session, flow.project, kind="scene", name="庭院主体")
+    asset = AssetService(flow.session).update(
+        flow.asset.id, {"row_version": flow.asset.row_version, "subject_id": subject.id}
+    )
+    target = (
+        asset
+        if kind == "asset"
+        else new_shot(
+            flow.session,
+            flow.project,
+            new_episode(flow.session, flow.project),
+            script="雨夜庭院",
+            asset_ids=[asset.id],
+        )
+    )
+    with flow.tools._transaction():
+        source = {
+            "scene": f"{kind}_image",
+            "project_id": str(flow.project.id),
+            "workspace_id": str(target.workspace_id),
+            f"{kind}_id": str(target.id),
+            "row_version": str(target.row_version),
+        }
+        if kind == "shot":
+            source.update(
+                episode_id=str(target.episode_id),
+                context_mode="saved",
+                context_hash=GenerationContextService(flow.session).locked_shot_context(target.id)[
+                    4
+                ],
+                layout="single",
+            )
+        receipt, _ = flow.generations.create_locked(
+            "image",
+            saved_image_request(
+                flow.generations,
+                {
+                    "config_id": str(flow.config.id),
+                    "source": source,
+                    "input": {"prompt": "雨夜庭院"},
+                    "parameters": {"count": 2},
+                },
+            ),
+            uuid4().hex,
+            assistant_managed=True,
+        )
+        task = flow.session.get(AsyncTask, int(receipt["generation_id"]))
+        record = flow.session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == task.id)
+        )
+        image_group = flow.session.get(ImageGroup, int(record.request_data["image_group_id"]))
+        for index in (1, 2):
+            media = flow.tools._media(
+                flow.tools._upload(pixels(color=(index * 30, 80, 140, 255))),
+                (None, flow.project.id),
+                1,
+            )
+            flow.session.add(
+                MediaAsset(
+                    id=next_id(),
+                    record_id=record.id,
+                    output_index=index,
+                    media_id=media.id,
+                    media_type="image",
+                    name="candidate",
+                    row_version=1,
+                )
+            )
+            flow.groups.attach(task, record, media.id, index)
+        task.status, record.status = "succeeded", "succeeded"
+        task.finished_at = utcnow()
+        flow.groups.finalize(task.id)
+        original_proof = {
+            key: deepcopy(value)
+            for key, value in image_group.source_context.items()
+            if key
+            in {
+                "assistant_adoption_before",
+                "assistant_adoption_snapshot",
+                "assistant_shot_transition",
+            }
+        }
+
+    def read_status():
+        with flow.tools._transaction():
+            return _generation_status(
+                flow.session,
+                task,
+                record,
+                image_group,
+                BusinessInvocationDAO(flow.session).generation_outputs([task.id])[task.id],
+            )
+
+    def select_second():
+        current = flow.groups.current(kind, target.id)
+        flow.groups.primary(
+            current["id"],
+            {
+                "item_id": current["items"][1]["id"],
+                "expected_item_version": current["items"][1]["item_version"],
+                "expected_primary_version": current["primary_version"],
+                "expected_target_version": current["target_version"],
+            },
+        )
+
+    if manual:
+        select_second()
+    result = read_status()
+    assert result["status"] == "adopted"
+    assert [ref["status"] for ref in result["result_refs"]] == (
+        ["candidate_available", "adopted"] if manual else ["adopted", "candidate_available"]
+    )
+    assert {key: image_group.source_context[key] for key in original_proof} == original_proof
+    SubjectService(flow.session).patch(
+        flow.project.id,
+        target.workspace_id,
+        subject.id,
+        {"row_version": subject.row_version, "description": "墙面新增藤蔓"},
+    )
+    assert read_status()["status"] == "adoption_conflict"
+    select_second()
+    assert read_status()["status"] == "adopted"
+    with flow.tools._transaction():
+        row = flow.session.get(Asset if kind == "asset" else ShotScript, target.id)
+        if kind == "asset":
+            row.name = "正文后改庭院"
+        else:
+            row.script = "正文后改镜头"
+        row.row_version += 1
+    assert read_status()["status"] == "adoption_conflict"
+    assert {key: image_group.source_context[key] for key in original_proof} == original_proof
 
 
 @pytest.mark.parametrize("count", [1, 2, 4])

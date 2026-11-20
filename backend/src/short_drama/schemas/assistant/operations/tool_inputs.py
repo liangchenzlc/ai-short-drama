@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from short_drama.schemas.assistant.memory.memory import MemoryKind
+from short_drama.schemas.assistant.operations.image import ImageCrop
 from short_drama.schemas.base import Identifier, InputModel
 from short_drama.schemas.canvas.document.canvas import SourceKey
 
@@ -137,7 +138,7 @@ class ReadResource(InputModel):
     detail: Literal["low", "high", "original"] = Field(
         default="low", description="媒体像素细节级别；文本资源不使用此选项。"
     )
-    crop: tuple[int, int, int, int] | None = Field(
+    crop: ImageCrop | None = Field(
         default=None,
         description="可选图像裁剪框 (left, top, right, bottom)，必须有正宽高；按图像坐标。",
     )
@@ -211,12 +212,23 @@ class ChangeMemory(InputModel):
         default=None,
         min_length=1,
         max_length=12000,
-        description="更新/恢复后的新正文；遗忘操作写明用户撤回事实。",
+        description="更新后的新正文；遗忘操作可写明用户撤回事实。",
     )
     source_message_ids: Annotated[
         list[Identifier],
+        Field(min_length=1, max_length=8, description="支持此次修改或遗忘的真实用户消息 ID。"),
+    ]
+
+
+class RestoreMemory(InputModel):
+    memory_id: Identifier = Field(description="真实遗忘操作回执中的记忆 ID。")
+    content_version: Identifier = Field(description="该记忆遗忘后的当前版本；不得猜测。")
+    source_message_ids: Annotated[
+        list[Identifier],
         Field(
-            min_length=1, max_length=8, description="支持此次修改、遗忘或恢复的真实用户消息 ID。"
+            min_length=1,
+            max_length=8,
+            description="本任务已应用、在遗忘后明确要求恢复原记忆的真实用户消息 ID。",
         ),
     ]
 

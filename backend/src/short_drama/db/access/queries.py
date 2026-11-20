@@ -100,6 +100,7 @@ def restrict_queries(state):
                 tuple(Base.registry.mappers),
                 recycle_scope(state.session),
                 receipt_id,
+                state.session.info.get("native_restore_scope"),
             )
         )
         invocation_scope = state.session.info.get("invocation_scope")

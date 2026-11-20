@@ -32,6 +32,10 @@ def merge_activations(current: list[dict], updates: list[dict]) -> list[dict]:
     return list(records.values())
 
 
+def merge_tool_names(current: list[str], updates: list[str]) -> list[str]:
+    return sorted(set(current) | set(updates))
+
+
 class AssistantState(AgentState, total=False):
     scope_id: str
     applied_input_revision: int
@@ -40,6 +44,7 @@ class AssistantState(AgentState, total=False):
     selected_skills: list[dict]
     excluded_skill_ids: list[str]
     permitted_tool_names: list[str]
+    enabled_tool_names: Annotated[list[str], merge_tool_names]
     skill_body_operations: list[str]
     memory_epoch: int
     output_recovery: dict

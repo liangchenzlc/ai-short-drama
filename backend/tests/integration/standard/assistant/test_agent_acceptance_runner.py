@@ -34,6 +34,7 @@ from tests.support.agent_runtime_live import LiveCase, live_text_config
 from tests.support.agent_runtime_live import controlled_case as controlled_case
 from tests.support.agent_runtime_live_worker import deliver
 from tests.support.assistant_runtime import calls
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -501,25 +502,32 @@ def primary(case, accepted, *, index=0, key="saved"):
 def media(case, accepted):
     subjects = [item for item in selected_subjects(case, accepted) if item["kind"] == "asset"]
     with case.factory() as session:
+        from tests.support.integration.identity import actor
+
+        session.info["actor"] = actor()
         model = session.scalar(select(AIModelConfig).where(AIModelConfig.service_type == "image"))
+        requests = [
+            assistant_image_request(
+                session,
+                int(subject["project_id"]),
+                {
+                    "target_kind": "asset",
+                    "target_id": subject["id"],
+                    "model_config_id": str(model.id),
+                    "prompt": "受控图片",
+                    "count": 1,
+                },
+            )
+            for subject in subjects
+        ]
+        session.commit()
     return calls(
         (
             "submit",
             "workbench__submit_generation_batch",
             {
                 "project_id": subjects[0]["project_id"],
-                "requests": [
-                    {
-                        "target_kind": "asset",
-                        "target_id": subject["id"],
-                        "row_version": subject["revision"],
-                        "model_config_id": str(model.id),
-                        "model_version": str(model.row_version),
-                        "prompt": "受控图片",
-                        "count": 1,
-                    }
-                    for subject in subjects
-                ],
+                "requests": requests,
             },
         )
     )
@@ -531,7 +539,7 @@ def media_wait():
             "wait",
             "runtime__wait_generation",
             {
-                "task_ids": [
+                "generation_ids": [
                     {"$result": ["submit", "items", index, "generation_id"]} for index in range(2)
                 ]
             },

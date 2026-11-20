@@ -1540,7 +1540,6 @@
         "backend/src/short_drama/api/v1/assistant/memory/memory.py",
         "backend/src/short_drama/api/v1/assistant/operations/__init__.py",
         "backend/src/short_drama/api/v1/assistant/operations/artifacts.py",
-        "backend/src/short_drama/api/v1/assistant/operations/script.py",
         "backend/src/short_drama/api/v1/assistant/router.py",
         "backend/src/short_drama/api/v1/assistant/status/__init__.py",
         "backend/src/short_drama/api/v1/assistant/status/status.py",
@@ -2029,7 +2028,6 @@
         "backend/src/short_drama/service/assistant/operations/image.py",
         "backend/src/short_drama/service/assistant/operations/media.py",
         "backend/src/short_drama/service/assistant/operations/media_reference.py",
-        "backend/src/short_drama/service/assistant/operations/script.py",
         "backend/src/short_drama/service/assistant/operations/shot_video.py",
         "backend/src/short_drama/service/assistant/operations/standard.py",
         "backend/src/short_drama/service/assistant/operations/voice.py",
@@ -2793,12 +2791,10 @@
         "backend/src/short_drama/service/skills/packages/skill_package.py",
         "backend/src/short_drama/service/skills/resources/skill_resource.py",
         "backend/src/short_drama/tasks/assistant/**",
-        "frontend/src/api/assistant/operations/artifacts.ts",
         "frontend/src/api/skills/**",
         "frontend/src/features/assistant/attachments/AgentContextComposer.tsx",
         "frontend/src/features/assistant/attachments/agent-composer-context.ts",
         "frontend/src/features/assistant/attachments/agent-input-context.ts",
-        "frontend/src/features/assistant/operations/agent-artifact-presentation.ts",
         "frontend/src/features/assistant/references/AgentAssetPicker.tsx",
         "frontend/src/features/assistant/runtime/agent-events.ts",
         "frontend/src/features/assistant/runtime/agent-navigation.ts",
@@ -2817,7 +2813,6 @@
         "frontend/src/features/skills/resources/skill-resource.ts",
         "frontend/src/pages/skills/**",
         "frontend/src/pages/skills/index.tsx",
-        "frontend/src/types/assistant/artifacts.ts",
         "frontend/src/types/skills/**",
         "backend/src/short_drama/agent/runtime/checkpointer.py",
         "backend/src/short_drama/agent/runtime/lease.py",
@@ -2953,7 +2948,6 @@
         "frontend/src/features/creation/assets/list/ProjectAssetsPanel.tsx",
         "frontend/src/features/creation/assets/list/useAssetLibrary.ts",
         "frontend/src/features/creation/assets/sessions/asset-editing-session.ts",
-        "frontend/src/features/creation/assets/sessions/local-asset-session.ts",
         "frontend/src/features/creation/shared/references/PrivateReferenceImages.tsx",
         "frontend/src/features/media/library/AssetPreview.tsx",
         "frontend/src/features/media/selection/ImagePicker.tsx",
@@ -3024,7 +3018,6 @@
         "backend/src/short_drama/service/assistant/operations/image.py",
         "backend/src/short_drama/service/assistant/operations/media.py",
         "backend/src/short_drama/service/assistant/operations/media_reference.py",
-        "backend/src/short_drama/service/assistant/operations/script.py",
         "backend/src/short_drama/service/assistant/operations/shot_video.py",
         "backend/src/short_drama/service/assistant/operations/standard.py",
         "backend/src/short_drama/service/assistant/operations/voice.py",
@@ -3036,7 +3029,6 @@
         "backend/src/short_drama/service/assistant/undo/undo.py",
         "backend/src/short_drama/service/assistant/undo/undo_chain.py",
         "frontend/src/api/assistant/**",
-        "frontend/src/api/assistant/operations/script.ts",
         "frontend/src/features/assistant/settings/AssistantGeneralSettings.tsx",
         "frontend/src/features/assistant/**",
         "frontend/src/features/assistant/attachments/agent-composer-context.ts",
@@ -3051,10 +3043,6 @@
         "frontend/src/features/assistant/messages/AssistantMessage.tsx",
         "frontend/src/features/assistant/messages/ToolExecutionBlock.tsx",
         "frontend/src/features/assistant/messages/agent-timeline.ts",
-        "frontend/src/features/assistant/operations/AgentArtifactCard.tsx",
-        "frontend/src/features/assistant/operations/AssistantBatchUndo.tsx",
-        "frontend/src/features/assistant/operations/AssistantOperationResults.tsx",
-        "frontend/src/features/assistant/operations/AssistantScriptProposal.tsx",
         "frontend/src/features/assistant/panel/CreativeAssistantPanel.tsx",
         "frontend/src/features/assistant/panel/ai-assistant.css",
         "frontend/src/features/assistant/panel/standard-assistant.css",
@@ -3062,7 +3050,6 @@
         "frontend/src/features/assistant/plan/assistantPlanCard.css",
         "frontend/src/features/assistant/recovery/assistant-draft.ts",
         "frontend/src/features/assistant/recovery/assistant-history-draft.ts",
-        "frontend/src/features/assistant/recovery/assistant-undo-draft.ts",
         "frontend/src/features/assistant/references/assistant-material-service.ts",
         "frontend/src/features/assistant/references/assistant-materials.ts",
         "frontend/src/features/assistant/runtime/assistant-business-events.ts",
@@ -3360,7 +3347,6 @@
         "frontend/src/features/creation/writing/editor/script-desk.css",
         "frontend/src/features/creation/writing/editor/script-document.ts",
         "frontend/src/features/creation/writing/editor/script-selection.ts",
-        "frontend/src/features/creation/writing/rewrite/script-review.css",
         "frontend/src/features/creation/writing/rewrite/useWritingGeneration.ts",
         "frontend/src/features/creation/writing/rewrite/writing-requests.ts",
         "frontend/src/features/creation/writing/sessions/writing-navigation.ts",
@@ -3409,7 +3395,6 @@
         "frontend/src/features/media/image-groups/**",
         "frontend/src/features/media/image-groups/ImageGroupHistory.tsx",
         "frontend/src/features/media/image-groups/ImageGroupPreview.tsx",
-        "frontend/src/features/media/image-groups/ImageGroupSource.tsx",
         "frontend/src/features/media/image-groups/useImageGroup.ts",
         "frontend/src/features/media/image-tools/**",
         "frontend/src/features/media/image-tools/ImageEditingSurface.tsx",
@@ -13447,17 +13432,6 @@
       "previous_path": "frontend/tests/asset-image-generation.test.mjs"
     },
     {
-      "path": "frontend/tests/assets/episode-asset-drafts.test.mjs",
-      "features": [
-        "standard.assets"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/episode-asset-drafts.test.mjs"
-    },
-    {
       "path": "frontend/tests/assistant/assistant-contract.test.mjs",
       "features": [
         "standard.assistant"
@@ -13556,18 +13530,6 @@
       "requires": [],
       "support": [],
       "previous_path": "frontend/tests/resource-editing-session.test.mjs"
-    },
-    {
-      "path": "frontend/tests/creation/retained-session.test.mjs",
-      "features": [
-        "shared.creation",
-        "standard.assets"
-      ],
-      "runner": "node",
-      "level": "fast",
-      "requires": [],
-      "support": [],
-      "previous_path": "frontend/tests/retained-session.test.mjs"
     },
     {
       "path": "frontend/tests/creation/studio-feedback.test.mjs",
@@ -14041,6 +14003,20 @@
         "backend/tests/support/assistant_http.py",
         "backend/tests/unit/standard/agent/test_harness_resources.py",
         "backend/tests/integration/standard/assistant/test_graph_checkpointer.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_tool_visibility.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_model.py"
       ]
     },
     {
@@ -15317,6 +15293,394 @@
       "support": [
         "backend/tests/__init__.py",
         "backend/tests/conftest.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_agent_tool_recovery.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/canvas/document/test_canvas_browser.py",
+        "backend/tests/integration/canvas/document/test_canvas_workspace.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/canvas/resources/test_canvas_library.py",
+        "backend/tests/integration/canvas/resources/test_canvas_resources.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/assistant/test_agent_context_compaction.py",
+        "backend/tests/integration/standard/assistant/test_agent_questions.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime_live.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_trace.py",
+        "backend/tests/integration/standard/assistant/test_assistant_memory.py",
+        "backend/tests/integration/standard/assistant/test_assistant_skills.py",
+        "backend/tests/integration/standard/assistant/test_business_invocations.py",
+        "backend/tests/integration/standard/assistant/test_execution_scopes.py",
+        "backend/tests/integration/standard/assistant/test_generation_waiting.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_graph_answer_sources.py",
+        "backend/tests/integration/standard/assistant/test_graph_checkpointer.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py",
+        "backend/tests/support/agent_runtime_live.py",
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_live.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/support/assistant_primary.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/assistant_tools.py",
+        "backend/tests/support/assistant_trace.py",
+        "backend/tests/support/chat_transport.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
+        "backend/tests/unit/standard/agent/test_harness_resources.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_agent_media_recovery.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/canvas/document/test_canvas_browser.py",
+        "backend/tests/integration/canvas/document/test_canvas_workspace.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/canvas/resources/test_canvas_library.py",
+        "backend/tests/integration/canvas/resources/test_canvas_resources.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/assistant/test_agent_context_compaction.py",
+        "backend/tests/integration/standard/assistant/test_agent_questions.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime_live.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_trace.py",
+        "backend/tests/integration/standard/assistant/test_assistant_memory.py",
+        "backend/tests/integration/standard/assistant/test_assistant_skills.py",
+        "backend/tests/integration/standard/assistant/test_business_invocations.py",
+        "backend/tests/integration/standard/assistant/test_execution_scopes.py",
+        "backend/tests/integration/standard/assistant/test_generation_waiting.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_graph_answer_sources.py",
+        "backend/tests/integration/standard/assistant/test_graph_checkpointer.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py",
+        "backend/tests/support/agent_runtime_live.py",
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_live.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/support/assistant_primary.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/assistant_tools.py",
+        "backend/tests/support/assistant_trace.py",
+        "backend/tests/support/chat_transport.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
+        "backend/tests/unit/standard/agent/test_harness_resources.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_agent_context_updates.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/canvas/document/test_canvas_browser.py",
+        "backend/tests/integration/canvas/document/test_canvas_workspace.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/canvas/resources/test_canvas_library.py",
+        "backend/tests/integration/canvas/resources/test_canvas_resources.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/assistant/test_agent_context_compaction.py",
+        "backend/tests/integration/standard/assistant/test_agent_questions.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime_live.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_trace.py",
+        "backend/tests/integration/standard/assistant/test_assistant_memory.py",
+        "backend/tests/integration/standard/assistant/test_assistant_skills.py",
+        "backend/tests/integration/standard/assistant/test_business_invocations.py",
+        "backend/tests/integration/standard/assistant/test_execution_scopes.py",
+        "backend/tests/integration/standard/assistant/test_generation_waiting.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_graph_answer_sources.py",
+        "backend/tests/integration/standard/assistant/test_graph_checkpointer.py",
+        "backend/tests/integration/standard/assistant/test_graph_skills.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py",
+        "backend/tests/support/agent_runtime_live.py",
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_live.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/support/assistant_primary.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/assistant_tools.py",
+        "backend/tests/support/assistant_trace.py",
+        "backend/tests/support/chat_transport.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
+        "backend/tests/unit/standard/agent/test_harness_resources.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_agent_publishing_fairness.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/canvas/document/test_canvas_browser.py",
+        "backend/tests/integration/canvas/document/test_canvas_workspace.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_media_runtime.py",
+        "backend/tests/integration/canvas/generation/test_canvas_generation_runtime.py",
+        "backend/tests/integration/canvas/resources/test_canvas_library.py",
+        "backend/tests/integration/canvas/resources/test_canvas_resources.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/assistant/test_agent_context_compaction.py",
+        "backend/tests/integration/standard/assistant/test_agent_questions.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime_live.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_trace.py",
+        "backend/tests/integration/standard/assistant/test_assistant_memory.py",
+        "backend/tests/integration/standard/assistant/test_assistant_skills.py",
+        "backend/tests/integration/standard/assistant/test_business_invocations.py",
+        "backend/tests/integration/standard/assistant/test_execution_scopes.py",
+        "backend/tests/integration/standard/assistant/test_generation_waiting.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_graph_answer_sources.py",
+        "backend/tests/integration/standard/assistant/test_graph_checkpointer.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py",
+        "backend/tests/support/agent_runtime_live.py",
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_live.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/support/assistant_primary.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/assistant_tools.py",
+        "backend/tests/support/assistant_trace.py",
+        "backend/tests/support/chat_transport.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
+        "backend/tests/unit/standard/agent/test_harness_resources.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_tool_progress.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_model.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_agent_media_recovery.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_http.py",
+        "backend/tests/support/assistant_model.py",
+        "backend/tests/unit/standard/agent/test_assistant_model_protocols.py",
+        "backend/tests/unit/standard/agent/test_harness_resources.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_context_skill_failures.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_model.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_skill_workbench_flow.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_assistant_skills.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/support/assistant_runtime.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_standard_workspace_patch.py",
+      "features": [
+        "standard.assistant",
+        "standard.writing",
+        "standard.assets"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_standard_workspace_read.py",
+      "features": [
+        "standard.assistant",
+        "standard.writing",
+        "standard.assets"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/unit/shared/creation/test_user_creation_drafts.py"
+      ]
+    },
+    {
+      "path": "backend/tests/unit/standard/agent/test_standard_workspace_contracts.py",
+      "features": [
+        "standard.agent"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/support/assistant_model.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_standard_runtime_locking.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_standard_task_projection.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/support/workbench_fixtures.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_workbench_sources.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_subtasks.py"
+      ]
+    },
+    {
+      "path": "backend/tests/integration/standard/assistant/test_skill_workbench_live.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant"
+      ],
+      "runner": "mysql",
+      "level": "live",
+      "requires": [
+        "RUN_AGENT_RUNTIME_LIVE"
+      ],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assistant/test_agent_runtime_live.py",
+        "backend/tests/support/agent_runtime_live.py",
+        "backend/tests/support/agent_runtime_live_worker.py"
       ]
     }
   ],
@@ -17220,6 +17584,27 @@
       "status": "retired",
       "reason": "冻结前两项要求project-only及旧personal-asset目标，违背真实Workspace/Episode来源证明。逐项保留精确字符串ID和不猜身份属性：Task20当前helper验证八类冻结source及缺W/缺E/旧personal/raw/retired拒绝，真实浏览器验证准确来源URL、旧Workspace拒绝及无效Episode拒绝；不宣称原三项通过。",
       "previous_path": "frontend/tests/task-source.test.mjs"
+    },
+    {
+      "path": "frontend/tests/assets/episode-asset-drafts.test.mjs",
+      "features": [
+        "standard.assets"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "The local placeholder creation system was replaced by native real-ID creation; original test bytes remain intact. The 3 still-valid reference numbering/remapping assertions run unchanged in memory after removing retired imports; 4 placeholder-only assertions are historical.",
+      "previous_path": "frontend/tests/episode-asset-drafts.test.mjs"
+    },
+    {
+      "path": "frontend/tests/creation/retained-session.test.mjs",
+      "features": [
+        "shared.creation",
+        "standard.assets"
+      ],
+      "kind": "historical_test",
+      "status": "retired",
+      "reason": "Original test bytes remain intact. The 4 LocalAssetSession cases are retired with placeholder creation. The 7 valid registry cases run unchanged in memory after removing retired imports: detached dirty queue, account suspension/isolation, stable snapshot notifications, damaged recovery mapping, clean queue cleanup, final-operation cleanup and account-bound actions. Native creation/unknown acceptance use real browser checks; dirty/recovery behavior remains covered by current asset/resource/creation-draft session cases.",
+      "previous_path": "frontend/tests/retained-session.test.mjs"
     }
   ],
   "removed_tests": [
@@ -18117,6 +18502,21 @@
       "features": [
         "standard.agent"
       ]
+    },
+    {
+      "path": "frontend/tests/assets/episode-asset-drafts.test.mjs",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "The local placeholder creation system was replaced by native real-ID creation; original test bytes remain intact. The 3 still-valid reference numbering/remapping assertions run unchanged in memory after removing retired imports; 4 placeholder-only assertions are historical."
+    },
+    {
+      "path": "frontend/tests/creation/retained-session.test.mjs",
+      "features": [
+        "shared.creation",
+        "standard.assets"
+      ],
+      "reason": "Original test bytes remain intact. The 4 LocalAssetSession cases are retired with placeholder creation. The 7 valid registry cases run unchanged in memory after removing retired imports: detached dirty queue, account suspension/isolation, stable snapshot notifications, damaged recovery mapping, clean queue cleanup, final-operation cleanup and account-bound actions. Native creation/unknown acceptance use real browser checks; dirty/recovery behavior remains covered by current asset/resource/creation-draft session cases."
     }
   ],
   "removed_auxiliary": [
@@ -19704,6 +20104,41 @@
         "standard.assistant"
       ],
       "reason": "ToolSpec.hidden now owns trace visibility; readers project catalog metadata instead of a tool-name policy table."
+    },
+    {
+      "path": "frontend/src/features/creation/assets/sessions/local-asset-draft-model.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Native real-ID asset creation replaces the retired local placeholder system; existing user storage is preserved and exported separately."
+    },
+    {
+      "path": "frontend/src/features/creation/assets/sessions/local-asset-session.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Native real-ID asset creation replaces the retired local placeholder system; existing user storage is preserved and exported separately."
+    },
+    {
+      "path": "frontend/src/types/creation/assets/sessions/local-asset-draft-model.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Native real-ID asset creation replaces the retired local placeholder system; existing user storage is preserved and exported separately."
+    },
+    {
+      "path": "frontend/src/types/creation/assets/sessions/local-asset-session.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Native real-ID asset creation replaces the retired local placeholder system; existing user storage is preserved and exported separately."
+    },
+    {
+      "path": "frontend/src/features/assets/local-asset-session.ts",
+      "features": [
+        "standard.assets"
+      ],
+      "reason": "Native real-ID asset creation replaces the retired local placeholder system; existing user storage is preserved and exported separately."
     }
   ]
 }

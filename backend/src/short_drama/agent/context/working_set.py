@@ -14,6 +14,7 @@ from short_drama.agent.resources.audit import pixels_delivered
 from short_drama.agent.task.sources import READ_TOOLS
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.execution.transcript import AgentTranscriptDAO
+from short_drama.schemas.assistant.operations.workspace import WORKSPACE_QUERY_KINDS
 from short_drama.schemas.base import Identifier, InputModel, nonblank
 from short_drama.utils.json_digest import digest
 
@@ -48,11 +49,35 @@ class RecordObservation(InputModel):
 
 def _contents(value):
     if isinstance(value, dict):
+        if value.get("query_kind") in WORKSPACE_QUERY_KINDS:
+            for key in (
+                "settings",
+                "story",
+                "episode",
+                "subject",
+                "asset",
+                "shot",
+                "generation_settings",
+                "items",
+            ):
+                yield from _native_texts(value.get(key))
+            return
         if isinstance(value.get("content"), str):
             yield value["content"]
         for key in ("items", "results", "subjects"):
             for item in value.get(key, []):
                 yield from _contents(item)
+
+
+def _native_texts(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _native_texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _native_texts(item)
 
 
 def projection(session, task, run, scope_id, state, restricted, scope_keys) -> dict:

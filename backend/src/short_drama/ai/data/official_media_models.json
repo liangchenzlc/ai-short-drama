@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "verified_at": "2026-11-04",
+  "verified_at": "2026-11-19",
   "providers": [
     {
       "id": "minimax",
@@ -49,8 +49,14 @@
       "service_type": "image",
       "interface_type": "volcengine-ark-image",
       "discovery": "provider",
-      "sources": ["https://www.volcengine.com/docs/82379/1541523"],
-      "models": [{"id": "doubao-seedream-5-0-pro-260628"}]
+      "sources": ["https://docs.volcengine.com/docs/ark/image-generation-api"],
+      "models": [
+        {"id": "doubao-seedream-5-5-261028"},
+        {"id": "doubao-seedream-5-0-pro-260628"},
+        {"id": "doubao-seedream-5-0-flash-260915"},
+        {"id": "doubao-seedream-5-0-lite-260128"},
+        {"id": "doubao-seedream-4-5-251128"}
+      ]
     },
     {
       "id": "volcengine-video",
@@ -58,13 +64,35 @@
       "service_type": "video",
       "interface_type": "volcengine-ark-video",
       "discovery": "provider",
-      "sources": ["https://www.volcengine.com/docs/82379/1520757"],
+      "sources": ["https://docs.volcengine.com/docs/ark/create-video-generation-task-api"],
       "models": [
-        {"id": "doubao-seedance-1-0-lite-i2v-250428"},
-        {"id": "doubao-seedance-1-0-pro-250528"},
+        {"id": "doubao-seedance-2-5-260628"},
+        {"id": "doubao-seedance-2-5-flash-261115"},
         {"id": "doubao-seedance-2-0-260128"},
-        {"id": "doubao-seedance-2-5-260628"}
+        {"id": "doubao-seedance-2-0-fast-260128"},
+        {"id": "doubao-seedance-2-0-mini-260615"}
       ]
+    },
+    {
+      "id": "volcengine-text",
+      "hosts": ["ark.cn-beijing.volces.com"],
+      "service_type": "text",
+      "interface_type": "volcengine-ark-chat",
+      "discovery": "provider",
+      "sources": ["https://docs.volcengine.com/docs/ark/model-list"],
+      "models": [
+        {"id": "doubao-seed-2-1-pro-260915", "thinking": true},
+        {"id": "doubao-seed-2-1-lite-260915", "thinking": true}
+      ]
+    },
+    {
+      "id": "volcengine-voice-design",
+      "hosts": ["openspeech.bytedance.com"],
+      "service_type": "audio",
+      "interface_type": "volcengine-voice-design",
+      "discovery": "builtin",
+      "sources": ["https://docs.volcengine.com/docs/doubao-voice/sound-design-api"],
+      "models": [{"id": "Doubao-Seed-VoiceDesign-1.0"}]
     }
   ]
 }

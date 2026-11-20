@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { SubjectKind, SubjectRead, SubjectValues } from '@host/types/creation/subjects/subjects';
 import { subjectsApi } from '@host/api/creation/subjects/subjects';
@@ -11,6 +12,8 @@ import { subjectFieldValue, subjectKinds, subjectSchema } from './subjectModel';
 import './subjects.css';
 
 export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
+  const [parameters, setParameters] = useSearchParams();
+  const requestedSubject = parameters.get('subject');
   const busy = workspace.busy;
   const [showArchived, setShowArchived] = useState(false);
   const [kind, setKind] = useState<SubjectKind>(() => subjectKinds.find((id) => workspace.subjects.some((item) => item.kind === id && !item.archived)) ?? 'character');
@@ -21,12 +24,22 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
   const opener = useRef<HTMLButtonElement | null>(null);
   const collection = workspace.subjects.filter((subject) => subject.kind === kind && subject.archived === showArchived);
   const subject = collection.find((item) => item.id === selected);
+  useEffect(() => {
+    if (!requestedSubject) return;
+    const found = workspace.subjects.find(item => item.id === requestedSubject);
+    if (found) { setKind(found.kind); setShowArchived(found.archived); setSelected(found.id); }
+    else if (workspace.loaded) setNotice('来源主体当前不可用。');
+  }, [requestedSubject, workspace.subjects, workspace.loaded]);
+  function selectSubject(id: string | null) {
+    setSelected(id);
+    setParameters(previous => { const next = new URLSearchParams(previous); if (id) next.set('subject', id); else next.delete('subject'); return next; }, { replace: true });
+  }
   const [mentioned, setMentioned] = useState(0);
   useEffect(() => { let active = true; setMentioned(0); if (subject) void subjectsApi.usage(workspace.projectId, workspace.workspaceId, subject.id).then((usage) => { if (active) setMentioned(usage.script_match_episode_count); }).catch((cause) => { if (active) setNotice(cause.message); }); return () => { active = false; }; }, [subject?.id, subject?.row_version, workspace.projectId, workspace.workspaceId]);
 
   function selectKind(next: SubjectKind) {
     setKind(next);
-    setSelected(null);
+    selectSubject(null);
   }
 
   async function save(next: SubjectValues, key: string) {
@@ -34,16 +47,16 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
     const created = original ? null : await workspace.createSubject({ kind, name: next.name, summary: next.summary, description: next.description, profile: next.profile }, key);
     const accepted = original ? await workspace.saveSubject(original, next) : !!created;
     if (!accepted) return false;
-    setEditor(null); setSelected(original?.id ?? created!.id); return true;
+    setEditor(null); selectSubject(original?.id ?? created!.id); return true;
   }
   async function openDuplicate(existing: SubjectRead) {
     if (existing.archived && !(await workspace.saveSubject(existing, { name: existing.name, summary: existing.summary, description: existing.description, profile: existing.profile, archived: false }))) return;
-    setShowArchived(false); setEditor(null); setSelected(existing.id);
+    setShowArchived(false); setEditor(null); selectSubject(existing.id);
   }
   async function archive() {
     if (!subject) return;
     if (!subject.archived && !await confirmAction(`归档「${subject.name}」后，资料与历史内容保留，可随时恢复。`, { title: '归档主体', confirmText: '归档' })) return;
-    if (await workspace.saveSubject(subject, { name: subject.name, summary: subject.summary, description: subject.description, profile: subject.profile, archived: !subject.archived })) setSelected(null);
+    if (await workspace.saveSubject(subject, { name: subject.name, summary: subject.summary, description: subject.description, profile: subject.profile, archived: !subject.archived })) selectSubject(null);
   }
 
   return <div className="writingDocument writingSubjects">
@@ -52,7 +65,7 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
       <Button type="primary" disabled title="主体 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>AI 生成</Button>
     </header>
     {notice && <div className="writingConfirm" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>关闭</button></div>}
-    <div className="writingSubjectToolbar"><Button type="text" onClick={() => { setShowArchived(!showArchived); setSelected(null); }}>{showArchived ? '返回主体' : '已归档'}</Button><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
+    <div className="writingSubjectToolbar"><Button type="text" onClick={() => { setShowArchived(!showArchived); selectSubject(null); }}>{showArchived ? '返回主体' : '已归档'}</Button><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
       role="tab" aria-selected={kind === id} aria-controls="writingSubjectCards" id={`writingSubjectTab-${id}`} tabIndex={kind === id ? 0 : -1} className={kind === id ? 'isSelected' : ''}
       onClick={() => selectKind(id)} onKeyDown={(event) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -69,7 +82,7 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
       <div className="writingSubjectGridScroll" id="writingSubjectCards" role="tabpanel" aria-labelledby={`writingSubjectTab-${kind}`}>
         {collection.length ? <div className="writingSubjectGrid">{collection.map((item) => <button type="button" key={item.id} aria-label={item.name}
           aria-pressed={subject?.id === item.id} className={`writingSubjectCard${subject?.id === item.id ? ' isSelected' : ''}`}
-          onClick={(event) => { opener.current = event.currentTarget; setSelected(item.id); }}>
+          onClick={(event) => { opener.current = event.currentTarget; selectSubject(item.id); }}>
           <div className="writingSubjectCardTop"><div className="writingSubjectAvatar" aria-hidden="true">
             {kind === 'character' && <span>{item.name.trim().slice(0, 1)}</span>}
             {kind === 'scene' && <MapPin size={28} strokeWidth={1.4} />}{kind === 'prop' && <Package size={28} strokeWidth={1.4} />}
@@ -81,7 +94,7 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
         </button>)}</div> : <div className="writingSubjectEmpty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`还没有${subjectSchema[kind].label}`} /></div>}
       </div>
       {subject && <SubjectDetails subject={subject} canvas={canvas} mentions={mentioned}
-        onClose={() => { setSelected(null); opener.current?.focus({ preventScroll: true }); }}
+        onClose={() => { selectSubject(null); opener.current?.focus({ preventScroll: true }); }}
         onEdit={() => setEditor({ subject })} onRemove={() => void archive()} />}
     </div>
     {editor && <SubjectDialog kind={kind} subject={editor.subject} subjects={workspace.subjects} mentions={editor.subject ? mentioned : 0}

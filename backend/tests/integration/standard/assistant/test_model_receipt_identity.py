@@ -312,15 +312,14 @@ def test_committed_model_recovers_same_public_task_in_a_new_worker(controlled_ca
         assert resumed["model_tasks"][0]["scope_id"] != resumed["model_tasks"][-1]["scope_id"]
     with case.factory() as session:
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == accepted.run.id)).all()
-        assert len(turns) == (8 if child else 4)
+        assert len(turns) == (4 if child else 2)
         assert all(row.status == "succeeded" and row.usage["settled"] for row in turns)
         assert final.usage["decision_calls"] == len(turns)
         assert final.usage["input_tokens"] == 12 * len(turns)
         assert final.usage["output_tokens"] == 3 * len(turns)
         assert final.usage["reserved_output_tokens"] == 0
-        assert final.usage["decision_calls"] - before_usage["decision_calls"] == (4 if child else 2)
-        for source in ("assistant", "tool_selection"):
-            assert sum(row.usage["source"] == source for row in turns) == (4 if child else 2)
+        assert final.usage["decision_calls"] - before_usage["decision_calls"] == (2 if child else 1)
+        assert all(row.usage["source"] == "assistant" for row in turns)
         assistant = [row for row in turns if row.usage["source"] == "assistant"]
         assert len({row.response["graph_input_hash"] for row in assistant}) == len(assistant)
         operations = session.scalars(

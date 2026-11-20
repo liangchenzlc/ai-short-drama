@@ -13,10 +13,10 @@ uv sync --locked
 # 仅首次创建配置；已有 .env 时不要覆盖。
 Copy-Item .env.example .env
 # 填写数据库、RabbitMQ、MinIO 和 ENCRYPTION_KEY 后启动。
-uv run uvicorn short_drama.main:app --host 127.0.0.1 --port 8000
+uv run uvicorn short_drama.main:app --host 127.0.0.1 --port 8888
 ```
 
-API 文档：`http://127.0.0.1:8000/docs`，机器可读契约：`/openapi.json`。数据库初始化、scheduler 与各类独立 Worker 的启动用 `scripts/start_generation.ps1`。只启动 API 不能执行生成任务。
+API 文档：`http://127.0.0.1:8888/docs`，机器可读契约：`/openapi.json`。数据库初始化、scheduler 与各类独立 Worker 的启动用 `scripts/start_generation.ps1`。只启动 API 不能执行生成任务。
 
 `uv.cmd` 是可选的本地工具包装器，仅在 `backend/.tools/uv/uv.exe` 已存在时可用；它不会安装 uv。标准开发流程使用系统安装的 `uv`。
 

@@ -38,7 +38,6 @@ QUESTION = {
             ],
         }
     ],
-    "allow_skip": True,
 }
 
 
@@ -184,11 +183,10 @@ def test_question_interrupt_is_durable_and_worker_rebuild_consumes_answer_once(t
 
 
 @pytest.mark.parametrize("outcome", ["answered", "skipped"])
-def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
+def test_question_resume_keeps_frozen_prompt_and_tools_and_saves_requested_canvas_scene(
     task_workspace, monkeypatch, tmp_path, outcome
 ):
     from dataclasses import replace
-    from itertools import repeat
 
     from langchain_core.tools import BaseTool
 
@@ -199,7 +197,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
     from tests.integration.standard.assistant.test_global_assistant_tasks import (
         canvas_patch_workspace,
     )
-    from tests.support.agent_runtime_live import acceptance_api, model_diagnostic
+    from tests.support.agent_runtime_live import acceptance_api
 
     factory, settings, model_id = task_workspace
     project_id, canvas_id, canvas = canvas_patch_workspace(task_workspace)
@@ -234,7 +232,7 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
         frozen = (
             session.get(AgentRun, accepted.run.id)
             .config_snapshot["assistant_settings"]
-            .get("tool_selector_prompt")
+            .get("system_prompt")
         )
     with factory() as session:
         service = task_service(session, settings)
@@ -248,23 +246,30 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
             },
             uuid4().hex,
         )
-    assert frozen, "选择提示词必须随同一Run冻结，跨Worker恢复不得读取部署后的新词"
+    assert frozen, "系统提示词必须随同一Run冻结，跨Worker恢复不得读取部署后的新词"
     initial = RuntimeTransport(
-        repeat(
-            lambda body: (
-                calls(("question", "runtime__ask_user", QUESTION))
-                if body.get("tools")
-                else {"text": "确认并保存结尾"}
-            )
-        ),
-        selections=[["workbench__apply_canvas_patch"]],
+        [
+            calls(
+                (
+                    "enable-canvas",
+                    "runtime__enable_tools",
+                    {"names": ["workbench__apply_canvas_patch"]},
+                )
+            ),
+            calls(("question", "runtime__ask_user", QUESTION)),
+        ],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, initial).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "waiting_input", run.error
-        question = session.scalar(select(AgentOperation).where(AgentOperation.run_id == run.id))
+        question = session.scalar(
+            select(AgentOperation).where(
+                AgentOperation.run_id == run.id,
+                AgentOperation.tool_name == "runtime__ask_user",
+            )
+        )
     with acceptance_api(factory, settings) as client:
         receipt = client.post(
             f"/assistant/operations/{question.id}/answer",
@@ -276,15 +281,13 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
             headers={"idempotency-key": "answer"},
         )
         assert receipt.status_code == 200, receipt.text
-    # 模拟部署后模板变化；恢复仍必须使用数据库中的原选择提示词。
+    # 模拟部署后模板变化；恢复仍必须使用数据库中的原系统提示词和工具描述。
     original = registry.load_prompt
     monkeypatch.setattr(
         registry,
         "load_prompt",
         lambda path: (
-            "CHANGED_DEPLOYMENT_SELECTOR"
-            if path == "assistant/tool_selection.md"
-            else original(path)
+            "CHANGED_DEPLOYMENT_SYSTEM" if path == "assistant/system.md" else original(path)
         ),
     )
     deployed = {}
@@ -333,6 +336,13 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
 
     resumed = RuntimeTransport(
         [
+            calls(
+                (
+                    "enable-target",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__describe_creation_target"]},
+                )
+            ),
             calls(("describe-target", "runtime__describe_creation_target", {})),
             save_ending,
             calls(
@@ -345,16 +355,21 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
                     },
                 )
             ),
+            calls(
+                (
+                    "enable-child-tools",
+                    "runtime__enable_tools",
+                    {
+                        "names": [
+                            "runtime__describe_creation_target",
+                            "workbench__apply_canvas_patch",
+                        ]
+                    },
+                )
+            ),
             {"text": "结尾让人物的选择形成呼应。"},
             {"text": "已实际保存一幕结尾"},
         ],
-        selections=[
-            [
-                "runtime__describe_creation_target",
-                "workbench__apply_canvas_patch",
-            ]
-        ]
-        * 6,
         title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, resumed)
@@ -364,21 +379,12 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
         "requests": [],
     }
     for phase, transport in (("initial", initial), ("resumed", resumed)):
-        for request in transport.selection_requests:
-            items = request["tools"][0]["function"]["parameters"]["properties"]["tools"]["items"]
-            candidates = {item["const"]: item["description"] for item in items["anyOf"]}
-            evidence["requests"].append(
-                {
-                    "phase": phase,
-                    "kind": "selector",
-                    "descriptions": {
-                        name: value for name, value in candidates.items() if name in descriptions
-                    },
-                }
-            )
         for request in transport.main_requests:
             if not request.get("tools"):
                 continue
+            system = request["messages"][0]["content"]
+            assert system.startswith(frozen)
+            assert "CHANGED_DEPLOYMENT_SYSTEM" not in system
             bound = {
                 tool["function"]["name"]: tool["function"]["description"]
                 for tool in request["tools"]
@@ -390,17 +396,16 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
                     "descriptions": {
                         name: value for name, value in bound.items() if name in descriptions
                     },
+                    "directory": {
+                        name: line.removeprefix(f"- {name}: ")
+                        for name in descriptions
+                        for line in system.splitlines()
+                        if line.startswith(f"- {name}: ")
+                    },
                 }
             )
     evidence_path = tmp_path / "tool-description-evidence.json"
     evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    for request in [*initial.selection_requests, *resumed.selection_requests]:
-        assert request["messages"][0]["content"].startswith(frozen)
-        assert (
-            goal in request["messages"][-1]["content"]
-            or "简短说明一幕结尾的写作取向" in request["messages"][-1]["content"]
-        )
-        assert "workbench__apply_canvas_patch" in json.dumps(request["tools"])
     for request in evidence["requests"]:
         for name, actual in request["descriptions"].items():
             assert actual == descriptions[name], (
@@ -409,10 +414,24 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
                 name,
                 evidence_path,
             )
+        for name, actual in request["directory"].items():
+            assert actual == descriptions[name].splitlines()[0].removeprefix("用途："), (
+                request["phase"],
+                request["kind"],
+                name,
+                evidence_path,
+            )
+    assert "workbench__apply_canvas_patch" in evidence["requests"][0]["directory"]
+    assert "workbench__apply_canvas_patch" not in evidence["requests"][0]["descriptions"]
+    assert "workbench__apply_canvas_patch" in evidence["requests"][1]["descriptions"]
+    assert "workbench__apply_canvas_patch" in evidence["requests"][2]["descriptions"]
+    assert "runtime__describe_creation_target" in evidence["requests"][2]["directory"]
+    assert "runtime__describe_creation_target" in evidence["requests"][3]["descriptions"]
     assert any(
-        "task" not in {tool["function"]["name"] for tool in request["tools"]}
-        for request in resumed.main_requests
-        if request.get("tools")
+        request["kind"] == "child"
+        and {"runtime__describe_creation_target", "workbench__apply_canvas_patch"}
+        <= request["descriptions"].keys()
+        for request in evidence["requests"]
     )
     assert (
         catalog.get_spec("runtime__ask_user").handler.description
@@ -444,18 +463,38 @@ def test_question_resume_keeps_frozen_selector_and_saves_requested_canvas_scene(
         from short_drama.domain.assistant.execution.models import AgentTurn
 
         turn = session.scalar(
-            select(AgentTurn).where(AgentTurn.usage["source"].as_string() == "tool_selection")
+            select(AgentTurn)
+            .where(
+                AgentTurn.run_id == accepted.run.id,
+                AgentTurn.usage["source"].as_string() == "assistant",
+            )
+            .order_by(AgentTurn.id)
         )
-        diagnostic = model_diagnostic(turn, "fixture-secret")
-        assert "workbench__apply_canvas_patch" in diagnostic["candidate_tool_names"]
+        assert turn.request_messages[0]["body"] == initial.main_requests[0]
     current = RuntimeTransport(
-        repeat({"text": "已说明结尾的写作取向。"}),
-        selections=[["workbench__apply_canvas_patch"]],
+        [
+            calls(
+                (
+                    "enable-current-tools",
+                    "runtime__enable_tools",
+                    {
+                        "names": [
+                            "runtime__describe_creation_target",
+                            "workbench__apply_canvas_patch",
+                        ]
+                    },
+                )
+            ),
+            {"text": "已说明结尾的写作取向。"},
+        ],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, current).execute(fresh.run.id, 1)
-    assert current.selection_requests[0]["messages"][0]["content"].startswith(frozen)
-    current_request = next(request for request in current.main_requests if request.get("tools"))
+    assert current.main_requests[0]["messages"][0]["content"].startswith(frozen)
+    current_system = current.main_requests[0]["messages"][0]["content"]
+    for name in ("runtime__describe_creation_target", "workbench__apply_canvas_patch"):
+        assert f"- {name}: {deployed[name].description}" in current_system
+    current_request = current.main_requests[1]
     evidence["new_run"] = {
         tool["function"]["name"]: tool["function"]["description"]
         for tool in current_request["tools"]
@@ -489,20 +528,21 @@ def test_invalid_or_foreign_answers_do_not_create_messages(task_workspace, chang
         ).all()
 
 
-@pytest.mark.parametrize("allow_skip", [True, False])
-def test_skip_is_explicit_and_never_fills_required_fields(task_workspace, allow_skip):
-    _, accepted, operation_id = wait_question(
-        task_workspace, {**QUESTION, "allow_skip": allow_skip}
-    )
+def test_declining_question_resumes_without_defaulting_required_fields(task_workspace):
+    _, accepted, operation_id = wait_question(task_workspace)
     factory, settings, _ = task_workspace
-    if not allow_skip:
+    for changes in ({"values": {"ending": "开放结尾"}}, {"additional_text": "开放结尾"}):
         with pytest.raises(BusinessError) as raised:
-            answer(factory, settings, operation_id, outcome="skipped", values={})
+            answer(factory, settings, operation_id, outcome="skipped", **{"values": {}, **changes})
         assert raised.value.status_code == 422
-        return
-    answer(factory, settings, operation_id, outcome="skipped", values={})
+
+    receipt = answer(factory, settings, operation_id, outcome="skipped", values={})
+    assert receipt.run_id == accepted.run.id
+    with factory() as session:
+        assert session.get(AgentMessage, receipt.answer_message_id).content == "不回答：选择结尾"
+
     resumed = RuntimeTransport(
-        [{"text": "用户选择跳过"}], title_reply={"text": "Controlled conversation"}
+        [{"text": "用户选择不回答"}], title_reply={"text": "Controlled conversation"}
     )
     execute_next(task_workspace, accepted, resumed)
     content = next(
@@ -891,6 +931,13 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
 
     transport = RuntimeTransport(
         [
+            calls(
+                (
+                    "enable-policy",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy"]},
+                )
+            ),
             calls(("policy", "runtime__get_generation_policy", {})),
             {"text": "按活动方法继续"},
         ],
@@ -898,6 +945,9 @@ def test_active_skill_restores_its_call_group_without_forgotten_answer_body(task
         title_reply={"text": "Controlled conversation"},
     )
     execute_next(task_workspace, accepted, transport)
+    assert "runtime__get_generation_policy" in {
+        tool["function"]["name"] for tool in transport.main_requests[1]["tools"]
+    }
     latest = transport.main_requests[-1]["messages"]
     assert "FORGOTTEN_ANSWER_SECRET" not in json.dumps(latest)
     assert "ACTIVE_SKILL_BODY" in json.dumps(latest)

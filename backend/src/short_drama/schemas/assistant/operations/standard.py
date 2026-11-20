@@ -1,330 +1,326 @@
-"""Bounded structural patches; identity, permission and receipts stay server-owned."""
+"""Bounded native workspace actions; identity and receipts remain server-owned."""
 
 import json
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, parse_identifier
+from short_drama.schemas.base import Identifier, InputModel
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
-from short_drama.schemas.creation.sound.tracks.sound import Dialogue
-from short_drama.schemas.creation.sound.voices.voices import NativeDialogueDocument, NativeLine
-from short_drama.schemas.creation.storyboard.management.script import ShotSizeEnum, ShotTitle
+from short_drama.schemas.creation.drafts.drafts import UserCreationDraftSave
 from short_drama.schemas.creation.storyboard.management.storyboard import (
-    ShotScriptText,
     StoryboardUpdate,
+    StoryboardValues,
 )
-
-
-def object_reference(value: str) -> str:
-    if not value.startswith("$"):
-        parse_identifier(value)
-    return value
-
+from short_drama.schemas.creation.subjects.subject import SubjectCreate, SubjectPatch
+from short_drama.schemas.creation.writing.episodes.episode import EpisodePatch, EpisodeValues
+from short_drama.schemas.creation.writing.settings.settings import WorkspaceSettingsSave
+from short_drama.schemas.creation.writing.story.document import StoryDocumentPatch
 
 LocalKey = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")]
-ObjectReference = Annotated[
-    str,
-    Field(pattern=r"^(?:[1-9][0-9]{0,19}|\$[A-Za-z][A-Za-z0-9_-]{0,39})$"),
-    AfterValidator(object_reference),
-]
+ObjectReference = Identifier | Annotated[str, Field(pattern=r"^\$[A-Za-z][A-Za-z0-9_-]{0,39}$")]
+
+
+class SaveWorkspaceSettings(InputModel):
+    action: Annotated[
+        Literal["save_workspace_settings"],
+        Field(description="保存工作台完整设定；固定为 save_workspace_settings。"),
+    ]
+    values: Annotated[
+        WorkspaceSettingsSave,
+        Field(description="当前完整设定及其 row_version；保留本次未修改字段。"),
+    ]
+
+
+class UpdateStoryDocument(InputModel):
+    action: Annotated[
+        Literal["update_story_document"],
+        Field(description="修改故事文档；固定为 update_story_document。"),
+    ]
+    patch: Annotated[
+        StoryDocumentPatch, Field(description="本次修改的故事字段及最近读取的 row_version。")
+    ]
+
+
+class CreateStandardEpisode(InputModel):
+    action: Annotated[
+        Literal["create_episode"], Field(description="新建分集；固定为 create_episode。")
+    ]
+    key: Annotated[LocalKey, Field(description="本批唯一创建键；回执返回其真实分集 ID。")]
+    values: Annotated[EpisodeValues, Field(description="新分集的标题、大纲和剧本。")]
+
+
+class UpdateStandardEpisode(InputModel):
+    action: Annotated[
+        Literal["update_episode"], Field(description="修改分集；固定为 update_episode。")
+    ]
+    episode_id: Annotated[Identifier, Field(description="当前授权工作台中的分集真实 ID。")]
+    patch: Annotated[
+        EpisodePatch, Field(description="本次修改的分集字段及最近读取的 row_version。")
+    ]
+
+
+class DeleteStandardEpisode(InputModel):
+    action: Annotated[
+        Literal["delete_episode"], Field(description="删除分集及其分镜；固定为 delete_episode。")
+    ]
+    episode_id: Annotated[Identifier, Field(description="要删除的已授权分集真实 ID。")]
+    row_version: Annotated[Identifier, Field(description="最近读取的目标分集 row_version。")]
+
+
+class ReorderStandardEpisodes(InputModel):
+    action: Annotated[
+        Literal["reorder_episodes"], Field(description="重排分集；固定为 reorder_episodes。")
+    ]
+    episode_ids: Annotated[
+        list[Identifier], Field(description="工作台所有分集的真实 ID，按最终完整顺序提供。")
+    ]
+
+
+class CreateStandardSubject(InputModel):
+    action: Annotated[
+        Literal["create_subject"], Field(description="新建主体；固定为 create_subject。")
+    ]
+    key: Annotated[LocalKey, Field(description="本批唯一创建键；后续主体引用使用 $key。")]
+    values: Annotated[SubjectCreate, Field(description="主体类型、名称、设定及对应类型资料。")]
+
+
+class UpdateStandardSubject(InputModel):
+    action: Annotated[
+        Literal["update_subject"], Field(description="修改或归档主体；固定为 update_subject。")
+    ]
+    subject: Annotated[
+        ObjectReference, Field(description="主体真实 ID，或本批更早创建主体的 $key。")
+    ]
+    patch: Annotated[
+        SubjectPatch, Field(description="本次修改的主体字段及最近读取的 row_version。")
+    ]
+
+
+class StandardAssetValues(AssetLibraryCreate):
+    subject_id: Annotated[
+        ObjectReference | None,
+        Field(description="同类型主体真实 ID、先前创建主体的 $key，或 null。"),
+    ] = None
+
+
+class StandardAssetPatch(AssetPatch):
+    subject_id: Annotated[
+        ObjectReference | None, Field(description="绑定同类型主体 ID 或 $key；显式 null 解除绑定。")
+    ] = None
 
 
 class CreateStandardAsset(InputModel):
-    action: Literal["create_asset"] = Field(description="动作分支标识；必须是 create_asset。")
-    key: LocalKey = Field(description="本批创建素材的临时键；后续动作使用 $<key> 引用它。")
-    values: AssetLibraryCreate = Field(description="新素材字段；不得传媒体、模型、状态或版本身份。")
+    action: Annotated[
+        Literal["create_asset"], Field(description="新建真实素材；固定为 create_asset。")
+    ]
+    key: Annotated[LocalKey, Field(description="本批唯一创建键；后续素材引用使用 $key。")]
+    values: Annotated[
+        StandardAssetValues, Field(description="素材类型、名称及可选的同类型主体绑定。")
+    ]
 
 
 class UpdateStandardAsset(InputModel):
-    action: Literal["update_asset"] = Field(description="动作分支标识；必须是 update_asset。")
-    asset: ObjectReference = Field(description="已授权素材 ID，或本批更早 create_asset 的 $key。")
-    patch: AssetPatch = Field(description="要修改的素材字段及读取时的 row_version。")
-
-
-class StandardShotValues(InputModel):
-    title: ShotTitle = Field(default="", description="新分场/镜头标题；不是素材名称字段 name。")
-    shot_size: ShotSizeEnum | None = Field(default=None, description="可选景别枚举；未指定时为空。")
-    script: ShotScriptText = Field(
-        default="", description="分场（ShotScript）正文；并非 ProjectScript 整篇正文。"
-    )
-    duration_ms: int = Field(
-        default=3000,
-        strict=True,
-        ge=1000,
-        le=3600000,
-        multiple_of=1000,
-        description="分场建议时长，单位毫秒；10 秒传 10000。",
-    )
-
-
-class CreateStandardShot(InputModel):
-    action: Literal["create_shot"] = Field(
-        description="动作分支标识；必须是 create_shot，不是 type。"
-    )
-    key: LocalKey = Field(description="本批新镜头临时键；后续动作使用 $<key> 引用。")
-    values: StandardShotValues = Field(
-        description="新分场/镜头字段；正文使用 script，标题使用 title，时长使用毫秒 duration_ms。"
-    )
-    assets: Annotated[
-        list[ObjectReference],
-        Field(max_length=100, description="关联素材 ID 或本批较早创建的 $key。"),
-    ] = Field(default_factory=list)
-
-
-class UpdateStandardShot(InputModel):
-    action: Literal["update_shot"] = Field(description="动作分支标识；必须是 update_shot。")
-    shot: ObjectReference = Field(description="已授权镜头 ID，或本批更早 create_shot 的 $key。")
-    patch: StoryboardUpdate = Field(
-        description="镜头变化及读取时 row_version；素材关联需用 set_shot_assets 动作。"
-    )
-
-    @model_validator(mode="after")
-    def separate_associations(self):
-        if "asset_ids" in self.patch.model_fields_set:
-            raise ValueError("use set_shot_assets to change associations")
-        if self.patch.model_fields_set == {"row_version"}:
-            raise ValueError("shot patch must contain a change")
-        if any(
-            getattr(self.patch, field) is None
-            for field in self.patch.model_fields_set - {"shot_size"}
-        ):
-            raise ValueError("shot patch fields cannot be null except shot_size")
-        return self
-
-
-class SetStandardShotAssets(InputModel):
-    action: Literal["set_shot_assets"] = Field(description="动作分支标识；必须是 set_shot_assets。")
-    shot: ObjectReference = Field(description="已授权镜头 ID，或本批更早创建镜头的 $key。")
-    row_version: Identifier = Field(
-        description="镜头当前 row_version；来自最近一次分镜读取或本批创建回执。"
-    )
-    assets: Annotated[
-        list[ObjectReference],
-        Field(max_length=100, description="要设置的完整素材关联列表；空数组表示明确清空。"),
+    action: Annotated[Literal["update_asset"], Field(description="修改素材；固定为 update_asset。")]
+    asset: Annotated[ObjectReference, Field(description="素材真实 ID，或本批更早创建素材的 $key。")]
+    patch: Annotated[
+        StandardAssetPatch, Field(description="本次修改的素材字段及最近读取的 row_version。")
     ]
-
-
-class ReorderStandardShots(InputModel):
-    action: Literal["reorder_shots"] = Field(description="动作分支标识；必须是 reorder_shots。")
-    shots: Annotated[
-        list[ObjectReference],
-        Field(
-            min_length=2,
-            max_length=500,
-            description="按目标新顺序排列的真实镜头 ID 或本批临时 $key。",
-        ),
-    ]
-    versions: dict[ObjectReference, Identifier] = Field(
-        description="每个 shots 引用对应的预期 row_version；键集合必须与 shots 完全一致。"
-    )
-
-    @model_validator(mode="after")
-    def exact_versions(self):
-        if len(self.shots) != len(set(self.shots)) or set(self.shots) != set(self.versions):
-            raise ValueError("ordered shots must be unique and each requires an expected version")
-        return self
 
 
 class DeleteStandardAsset(InputModel):
-    action: Literal["delete_asset"] = Field(description="动作分支标识；必须是 delete_asset。")
-    asset: ObjectReference = Field(description="待删除的已授权素材 ID；不能用名称代替 ID。")
-    row_version: Identifier = Field(description="该素材当前 row_version；来自最近一次素材读取。")
+    action: Annotated[
+        Literal["delete_asset"],
+        Field(description="删除素材并移除其分镜关联；固定为 delete_asset。"),
+    ]
+    asset: Annotated[ObjectReference, Field(description="素材真实 ID，或本批更早创建素材的 $key。")]
+    row_version: Annotated[Identifier, Field(description="最近读取的目标素材 row_version。")]
+
+
+class StandardShotValues(StoryboardValues):
+    asset_ids: Annotated[
+        list[ObjectReference],
+        Field(description="分镜关联的完整素材列表；允许真实 ID 或先前创建素材的 $key。"),
+    ] = Field(default_factory=list, max_length=100)
+
+
+class CreateStandardShot(InputModel):
+    action: Annotated[
+        Literal["create_shot"], Field(description="在外层指定分集新建分镜；固定为 create_shot。")
+    ]
+    key: Annotated[LocalKey, Field(description="本批唯一创建键；后续分镜引用使用 $key。")]
+    values: Annotated[
+        StandardShotValues, Field(description="分镜正文、时长、景别、运镜和素材关联。")
+    ]
+
+
+class UpdateStandardShot(InputModel):
+    action: Annotated[
+        Literal["update_shot"], Field(description="修改分镜内容；固定为 update_shot。")
+    ]
+    shot: Annotated[ObjectReference, Field(description="分镜真实 ID，或本批更早创建分镜的 $key。")]
+    patch: Annotated[
+        StoryboardUpdate, Field(description="本次修改的分镜字段及最近读取的 row_version。")
+    ]
 
 
 class DeleteStandardShot(InputModel):
-    action: Literal["delete_shot"] = Field(description="动作分支标识；必须是 delete_shot。")
-    shot: ObjectReference = Field(description="待归档的已授权镜头 ID；不能用标题代替 ID。")
-    row_version: Identifier = Field(description="该镜头当前 row_version；来自最近一次分镜读取。")
+    action: Annotated[Literal["delete_shot"], Field(description="移除分镜；固定为 delete_shot。")]
+    shot: Annotated[ObjectReference, Field(description="分镜真实 ID，或本批更早创建分镜的 $key。")]
+    row_version: Annotated[Identifier, Field(description="最近读取的目标分镜 row_version。")]
 
 
-class StandardDialogueLine(NativeLine):
-    character_id: ObjectReference = Field(
-        description="说话角色的已授权素材 ID，或本批较早 create_asset 的 $key。"
-    )
+class ReorderStandardShots(InputModel):
+    action: Annotated[
+        Literal["reorder_shots"], Field(description="重排本集分镜；固定为 reorder_shots。")
+    ]
+    shot_ids: Annotated[
+        list[ObjectReference],
+        Field(description="本集所有分镜的完整最终顺序；允许真实 ID 或先前创建的 $key。"),
+    ] = Field(max_length=500)
 
 
-class StandardDialogueDocument(NativeDialogueDocument):
-    lines: Annotated[
-        list[StandardDialogueLine], Field(max_length=20, description="按说话顺序排列的对白行。")
-    ] = Field(default_factory=list)
+class SetStandardShotAssets(InputModel):
+    action: Annotated[
+        Literal["set_shot_assets"], Field(description="替换分镜素材关联；固定为 set_shot_assets。")
+    ]
+    shot: Annotated[ObjectReference, Field(description="分镜真实 ID，或本批更早创建分镜的 $key。")]
+    row_version: Annotated[Identifier, Field(description="最近读取的目标分镜 row_version。")]
+    asset_ids: Annotated[
+        list[ObjectReference],
+        Field(description="最终完整素材关联；允许真实 ID 或先前创建素材的 $key。"),
+    ] = Field(max_length=100)
 
 
-class EditStandardDialogue(InputModel):
-    action: Literal["edit_dialogue"] = Field(description="动作分支标识；必须是 edit_dialogue。")
-    shot: ObjectReference = Field(description="已授权镜头 ID 或本批新建镜头的临时 $key。")
-    row_version: Identifier = Field(
-        description="镜头当前 row_version；来自最近分镜读取或批内创建结果。"
-    )
-    dialogue_version: NonnegativeVersion = Field(
-        description="该镜头对白文档版本；未建稿时为 0，来自当前目标读取。"
-    )
-    document: StandardDialogueDocument = Field(description="要保存的完整对白文档；最多两位角色。")
-
-
-class StandardSoundRevision(InputModel):
-    row_version: NonnegativeVersion = Field(
-        description="声音文档 row_version；未建稿时为 0，来自当前声音读取结果。"
-    )
-    assembly_version: Identifier = Field(description="成片时间线版本；来自最近读取的成片快照。")
-    timeline_hash: Annotated[
-        str,
-        Field(
-            pattern=r"^[a-f0-9]{64}$",
-            description="同一成片快照返回的时间线 SHA-256；不能自行计算替代。",
-        ),
+class SaveGenerationSettings(InputModel):
+    action: Annotated[
+        Literal["save_generation_settings"],
+        Field(description="保存本人图片生成设置；固定为 save_generation_settings。"),
+    ]
+    purpose: Annotated[
+        Literal["asset_image", "storyboard_image"],
+        Field(description="素材图片 asset_image 或分镜图片 storyboard_image。"),
+    ]
+    object: Annotated[
+        ObjectReference, Field(description="对应素材或分镜真实 ID，或本批更早创建对象的 $key。")
+    ]
+    values: Annotated[
+        UserCreationDraftSave,
+        Field(description="本人生成设置；已有记录须提供最近读取的 row_version。"),
     ]
 
 
-SoundLineReference = Annotated[
-    str, Field(pattern=r"^(?:[a-zA-Z0-9_-]{1,64}|\$[A-Za-z][A-Za-z0-9_-]{0,39})$")
-]
-
-
-class StandardSoundValues(InputModel):
-    character: Annotated[
-        str, Field(min_length=1, max_length=100, description="台词说话人名称。")
-    ] = "旁白"
-    text: Annotated[
-        str, Field(min_length=1, max_length=4096, description="要加入声音时间线的台词正文。")
+class ClearCurrentImage(InputModel):
+    action: Annotated[
+        Literal["clear_current_image"],
+        Field(description="移除当前采用图片，保留历史候选；固定为 clear_current_image。"),
     ]
-    voice: Annotated[str, Field(max_length=128, description="可选音色名称/说明。")] = ""
-    config_id: Identifier | None = Field(
-        default=None, description="可选本人音频模型配置 ID；必须来自当前可用模型目录。"
-    )
-
-    @model_validator(mode="after")
-    def valid_content(self):
-        Dialogue(id="validation", **self.model_dump())
-        if not self.text.strip() or not self.character.strip():
-            raise ValueError("台词正文和角色不能只含空白")
-        return self
-
-
-class StandardSoundPatch(InputModel):
-    character: str | None = Field(
-        default=None, min_length=1, max_length=100, description="要更新的说话人名称。"
-    )
-    text: str | None = Field(
-        default=None, min_length=1, max_length=4096, description="要替换的台词正文。"
-    )
-    voice: str | None = Field(default=None, max_length=128, description="要更新的音色说明。")
-    config_id: Identifier | None = Field(
-        default=None, description="音频模型配置 ID；显式 null 清除模型，省略表示不修改。"
-    )
-
-    @model_validator(mode="after")
-    def has_changes(self):
-        if not self.model_fields_set:
-            raise ValueError("台词修改须包含至少一个字段")
-        for field in self.model_fields_set - {"config_id"}:
-            value = getattr(self, field)
-            if value is None or field in {"text", "character"} and not value.strip():
-                raise ValueError("台词正文和角色须非空，非模型字段不能为 null")
-        return self
-
-
-class CreateStandardSoundLine(InputModel):
-    action: Literal["create_sound_line"] = Field(
-        description="动作分支标识；必须是 create_sound_line。"
-    )
-    key: LocalKey = Field(description="本批声音台词临时键；后续动作可用 $<key> 引用。")
-    values: StandardSoundValues = Field(description="新增声音时间线台词的内容与可选音色。")
-
-
-class UpdateStandardSoundLine(InputModel):
-    action: Literal["update_sound_line"] = Field(
-        description="动作分支标识；必须是 update_sound_line。"
-    )
-    line: SoundLineReference = Field(
-        description="声音时间线中的真实台词行 ID，或本批较早创建的 $key。"
-    )
-    patch: StandardSoundPatch = Field(description="至少提供一个需要更新的台词字段。")
+    target_kind: Annotated[
+        Literal["asset", "shot"], Field(description="要清除当前图片的素材 asset 或分镜 shot。")
+    ]
+    target: Annotated[
+        ObjectReference, Field(description="对应对象真实 ID，或本批更早创建对象的 $key。")
+    ]
+    row_version: Annotated[Identifier, Field(description="最近读取的目标对象 row_version。")]
 
 
 StandardAction = Annotated[
-    CreateStandardAsset
+    SaveWorkspaceSettings
+    | UpdateStoryDocument
+    | CreateStandardEpisode
+    | UpdateStandardEpisode
+    | DeleteStandardEpisode
+    | ReorderStandardEpisodes
+    | CreateStandardSubject
+    | UpdateStandardSubject
+    | CreateStandardAsset
     | UpdateStandardAsset
+    | DeleteStandardAsset
     | CreateStandardShot
     | UpdateStandardShot
-    | SetStandardShotAssets
-    | ReorderStandardShots
-    | DeleteStandardAsset
     | DeleteStandardShot
-    | EditStandardDialogue
-    | CreateStandardSoundLine
-    | UpdateStandardSoundLine,
+    | ReorderStandardShots
+    | SetStandardShotAssets
+    | SaveGenerationSettings
+    | ClearCurrentImage,
     Field(discriminator="action"),
 ]
 
 
-class StandardPatch(InputModel):
-    storyboard_version: Identifier | None = Field(
-        default=None,
-        description=(
-            "项目分镜集合 storyboard_version；包含镜头动作时必填，来自 "
-            "runtime__describe_creation_target。"
-        ),
-    )
-    sound_revision: StandardSoundRevision | None = Field(
-        default=None, description="声音动作的文档/成片预期版本；不包含声音动作时省略。"
-    )
+class ApplyStandardPatch(InputModel):
+    project_id: Annotated[Identifier, Field(description="当前任务冻结目标中的作品 ID。")]
+    workspace_id: Annotated[Identifier, Field(description="当前任务冻结目标中的工作台 ID。")]
+    episode_id: Annotated[
+        Identifier | None, Field(description="分镜动作所属分集的真实 ID；涉及分镜时必填。")
+    ] = None
+    episodes_version: Annotated[
+        Identifier | None, Field(description="最近读取的分集集合版本；创建、删除或重排分集时必填。")
+    ] = None
+    shots_version: Annotated[
+        Identifier | None,
+        Field(description="最近读取的本集分镜集合版本；创建、移除或重排分镜时必填。"),
+    ] = None
     actions: Annotated[
-        list[StandardAction],
-        Field(
-            min_length=1,
-            max_length=50,
-            description="按顺序原子执行的素材、分镜、对白或声音动作；每项由 action 判别。",
-        ),
+        Annotated[list[StandardAction], Field(min_length=1, max_length=50)],
+        Field(description="按顺序执行的原生编辑动作；任一步失败则整批回滚。"),
     ]
 
     @model_validator(mode="after")
     def validate_batch(self):
-        known: dict[str, str] = {}
+        known = {}
         for item in self.actions:
-            if item.action in {"create_asset", "create_shot", "create_sound_line"}:
-                if item.key in known:
-                    raise ValueError("temporary keys must be unique across object kinds")
-                known[item.key] = item.action.removeprefix("create_")
-            references = []
-            if hasattr(item, "asset"):
-                references.append((item.asset, "asset"))
-            if hasattr(item, "shot"):
-                references.append((item.shot, "shot"))
-            if hasattr(item, "line"):
-                references.append((item.line, "sound_line"))
-            references.extend((ref, "shot") for ref in getattr(item, "shots", []))
-            references.extend((ref, "asset") for ref in getattr(item, "assets", []))
-            if item.action == "edit_dialogue":
-                references.extend((line.character_id, "asset") for line in item.document.lines)
-            for ref, kind in references:
-                if ref.startswith("$") and known.get(ref[1:]) != kind:
+            references = [
+                (getattr(item, kind, None), kind) for kind in ("subject", "asset", "shot")
+            ]
+            content = getattr(item, "values", getattr(item, "patch", None))
+            references.append((getattr(content, "subject_id", None), "subject"))
+            references.extend((ref, "asset") for ref in getattr(content, "asset_ids", []))
+            references.extend((ref, "asset") for ref in getattr(item, "asset_ids", []))
+            references.extend((ref, "shot") for ref in getattr(item, "shot_ids", []))
+            if item.action == "save_generation_settings":
+                references.append(
+                    (item.object, "asset" if item.purpose == "asset_image" else "shot")
+                )
+            if item.action == "clear_current_image":
+                references.append((item.target, item.target_kind))
+            for reference, kind in references:
+                if isinstance(reference, str) and known.get(reference[1:]) != kind:
                     raise ValueError(
                         "temporary reference must identify an earlier object of its kind"
                     )
-            if hasattr(item, "assets") and len(item.assets) != len(set(item.assets)):
-                raise ValueError("asset references must be unique")
+            if item.action in {"create_episode", "create_subject", "create_asset", "create_shot"}:
+                if item.key in known:
+                    raise ValueError("creation keys must be unique")
+                known[item.key] = item.action.removeprefix("create_")
+            if (
+                item.action
+                in {"create_shot", "update_shot", "delete_shot", "reorder_shots", "set_shot_assets"}
+                or item.action == "save_generation_settings"
+                and item.purpose == "storyboard_image"
+                or item.action == "clear_current_image"
+                and item.target_kind == "shot"
+            ) and self.episode_id is None:
+                raise ValueError("shot actions require episode_id")
         if (
-            any(item.action in {"create_sound_line", "update_sound_line"} for item in self.actions)
-            and self.sound_revision is None
+            any(
+                item.action in {"create_shot", "delete_shot", "reorder_shots"}
+                for item in self.actions
+            )
+            and self.shots_version is None
         ):
-            raise ValueError("sound text changes require sound_revision")
-        if any(
-            item.action.endswith("shot")
-            or item.action in {"set_shot_assets", "reorder_shots", "edit_dialogue"}
-            for item in self.actions
+            raise ValueError("shot collection changes require shots_version")
+        if (
+            any(
+                item.action in {"create_episode", "delete_episode", "reorder_episodes"}
+                for item in self.actions
+            )
+            and self.episodes_version is None
         ):
-            if self.storyboard_version is None:
-                raise ValueError("shot changes require storyboard_version")
+            raise ValueError("episode collection changes require episodes_version")
         if (
             len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False).encode("utf-8"))
             > 1048576
         ):
             raise ValueError("structural patch exceeds 1 MiB")
         return self
-
-
-class ApplyStandardPatch(InputModel):
-    project_id: Identifier = Field(description="当前获准标准项目 ID；使用任务目标中的真实 ID。")
-    patch: StandardPatch = Field(description="包含最新版本和一个或多个结构化动作的原子写入批次。")

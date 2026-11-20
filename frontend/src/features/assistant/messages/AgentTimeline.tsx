@@ -2,8 +2,7 @@ import { Bubble } from '@ant-design/x';
 import { AssistantMessage, AssistantReply } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantLoading } from '@host/features/assistant/messages/AssistantLoading';
 import { AssistantTraceBlock } from '@host/features/assistant/messages/AssistantTraceBlock';
-import { buildTimeline, isFailedOperation } from '@host/features/assistant/messages/agent-timeline';
-import { OperationResults } from '@host/features/assistant/operations/AssistantOperationResults';
+import { buildTimeline } from '@host/features/assistant/messages/agent-timeline';
 import type { BubbleItems, TimelineProps } from '@host/types/assistant/messages/AgentTimeline';
 import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/messages/agent-timeline';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -77,11 +76,6 @@ function AssistantAgentTurn({ entry, props }: { entry: Extract<TimelineEntry, { 
     previousRunning.current = running;
   }, [running]);
   const failedCount = processParts.filter(partFailed).length;
-  const resultProps = {
-    layout: props.layout,
-    onUndo: props.onUndo,
-    undoDisabled: props.undoDisabled,
-  };
   const label = running
     ? `正在处理 ${activities.length} 项`
     : failedCount
@@ -110,13 +104,6 @@ function AssistantAgentTurn({ entry, props }: { entry: Extract<TimelineEntry, { 
         </section>
       ) : null}
       {replyParts.map((part) => <div className="assistant-reply-part" key={part.key}>{renderPart(part, props, blocks)}</div>)}
-      {entry.results.length > 0 ? (
-        <div className="assistant-turn-results" aria-label="创作成果">
-          {entry.results.map((operation) => (
-            <OperationResults key={operation.id} operation={operation} {...resultProps} />
-          ))}
-        </div>
-      ) : null}
       {running && entry.parts.length === 0 ? (
         <AssistantLoading label={entry.status === 'queued' ? '等待回复' : '正在处理'} />
       ) : null}

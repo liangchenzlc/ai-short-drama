@@ -1,8 +1,8 @@
 import type { WritingWorkspace } from './useWritingWorkspace';
 import { Button } from 'antd';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
-export function SynopsisPage({ workspace, onNext }: { workspace: WritingWorkspace; onNext: () => void }) {
+export function SynopsisPage({ workspace }: { workspace: WritingWorkspace }) {
   const story = workspace.story.getSnapshot().value;
   const settings = workspace.settings.getSnapshot().value;
   if (!story || !settings) return null;
@@ -14,6 +14,5 @@ export function SynopsisPage({ workspace, onNext }: { workspace: WritingWorkspac
       <label className="writingTextField isSynopsis"><span>故事梗概</span><textarea aria-label="故事梗概" value={story.synopsis} rows={5} placeholder="从头到尾，写下这个故事" onChange={(event) => workspace.editStory({ synopsis: event.target.value })} /></label>
       <label className="writingTextField"><span>世界观设定/背景</span><textarea aria-label="世界观设定/背景" value={story.world_background} rows={3} placeholder="时代、地点与故事背景" onChange={(event) => workspace.editStory({ world_background: event.target.value })} /></label>
     </div></div>
-    <footer className="writingDocumentFooter"><Button onClick={onNext}>下一步：{settings.format === 'series' ? '剧本大纲' : '故事大纲'} <ArrowRight size={14} aria-hidden="true" /></Button></footer>
   </div>;
 }

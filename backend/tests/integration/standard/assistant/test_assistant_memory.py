@@ -31,7 +31,12 @@ from short_drama.domain import MediaFile
 from short_drama.domain.assistant.context.context import AgentAttachment
 from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
-from short_drama.domain.assistant.memory.memory import AgentMemoryItem, AgentMemoryJob
+from short_drama.domain.assistant.memory.memory import (
+    AgentMemoryForgetRule,
+    AgentMemoryItem,
+    AgentMemoryJob,
+    AgentMemorySource,
+)
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.schemas.assistant.memory.memory import MemoryCreate, MemoryJobRead
 from short_drama.service.ai_config.management.models import AIModelConfigService
@@ -1513,7 +1518,7 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
     factory, _projects, _conversations = memory_workspace
     model_id = seeded_run(memory_workspace, count=2).run.model_config_id
     text = "记住账号偏好：对白简短"
-    _accepted, _inputs, operations = run_memory_command(
+    remembered, _inputs, operations = run_memory_command(
         memory_workspace,
         model_id,
         text,
@@ -1545,6 +1550,19 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         key="forget",
     )
     assert operations[0].result["memory"]["state"] == "forgotten"
+    with factory() as session:
+        rule = session.scalar(
+            select(AgentMemoryForgetRule).where(AgentMemoryForgetRule.memory_id == identifier)
+        )
+        assert rule.active == 1 and rule.restored_at is None
+        forgotten_sources = set(
+            session.scalars(
+                select(AgentMemorySource.source_hash).where(
+                    AgentMemorySource.memory_id == identifier,
+                    AgentMemorySource.content_version == 3,
+                )
+            ).all()
+        )
     _accepted, _inputs, denied = run_memory_command(
         memory_workspace,
         model_id,
@@ -1559,7 +1577,7 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         key="old-remember",
     )
     assert denied[0].status == "failed" and denied[0].error["code"] == "assistant_input_scope"
-    _accepted, _inputs, operations = run_memory_command(
+    restored, _inputs, operations = run_memory_command(
         memory_workspace,
         model_id,
         "重新记住账号记忆“对白节奏”",
@@ -1577,6 +1595,29 @@ def test_explicit_memory_lifecycle_protects_old_sources_and_requires_new_restore
         )
         assert service(session).list_items().total == 1
         assert "sources" not in item.model_dump()
+        rule = session.scalar(
+            select(AgentMemoryForgetRule).where(AgentMemoryForgetRule.memory_id == identifier)
+        )
+        assert rule.active == 0 and rule.restored_at is not None
+        new_sources = source_rows(session, 1, restored.task.conversation_id, [restored.message.id])
+        hashes = set(
+            session.scalars(
+                select(AgentMemorySource.source_hash).where(
+                    AgentMemorySource.memory_id == identifier,
+                    AgentMemorySource.content_version == item.content_version,
+                )
+            ).all()
+        )
+        assert hashes == forgotten_sources | {new_sources[0]["hash"]}
+        history = history_projection_locked(
+            session,
+            session.get(AgentConversation, remembered.task.conversation_id),
+            session.get(AgentTask, remembered.task.id),
+            remembered.message.seq,
+            remembered.message.seq,
+        )
+        assert history["items"][0]["source_restricted"]
+        assert history["items"][0]["content"] != text
 
 
 @pytest.mark.parametrize("forgery", ["other_task", "hash", "identity", "project_scope"])

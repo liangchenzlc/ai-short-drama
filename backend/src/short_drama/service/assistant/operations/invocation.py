@@ -22,6 +22,7 @@ from short_drama.service.assistant.operations.authorization import (
     require_mcp_tool_locked,
 )
 from short_drama.service.base import BaseService
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
 
@@ -36,6 +37,8 @@ class InvocationScope:
     subject_snapshots: Mapping[str, dict] = field(default_factory=dict)
     script_reference: Mapping[str, Any] | None = None
     generation_ids: frozenset[int] = frozenset()
+    execution_target: Mapping[str, Any] | None = None
+    standard_workspace_scope: bool = False
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,14 @@ class BusinessInvocationService(BaseService):
         if project_id is not None:
             require_invocation_project(identity, int(project_id))
             require_project(self.session, project_id, lock=mutating)
+            target = identity.scope.execution_target or {}
+            if target.get("mode") == "standard":
+                workspace_id = getattr(values, "workspace_id", None)
+                if workspace_id is not None and str(workspace_id) != target["workspace_id"]:
+                    raise WorkflowError("business_workspace_scope", "工作台超出任务冻结范围", 403)
+                require_workspace(
+                    self.session, project_id, int(target["workspace_id"]), writable=mutating
+                )
         # 与原生 Worker/助手一致先锁作品，再锁账号；账号锁串行跨令牌首次受理。
         user = self.invocations.account(identity.actor.user_id, lock=mutating)
         if user is None or user.status != "active" or user.email_verified_at is None:
@@ -186,7 +197,24 @@ class BusinessInvocationService(BaseService):
                 raise Conflict("原受理结果待核实，请沿原身份查询")
             return deepcopy(receipt.result)
         result = handler(self.session, identity, values, receipt.id, self.settings)
+        target = identity.scope.execution_target or {}
+        if target.get("mode") == "standard":
+            result["workspace_id"] = target["workspace_id"]
         receipt.changes = result.pop("changes", [])
+        if (
+            target.get("mode") == "standard"
+            and receipt.changes
+            and "workbench_change" not in result
+        ):
+            from short_drama.service.creation.workspaces.changes import workbench_change
+
+            result["workbench_change"] = workbench_change(
+                identity.actor.user_id,
+                target["project_id"],
+                target["workspace_id"],
+                receipt.id,
+                receipt.changes,
+            )
         receipt.result_refs = result.get("result_refs", [])
         receipt.result = {**result, "business_invocation_id": str(receipt.id)}
         receipt.status, receipt.finished_at = "succeeded", utcnow()

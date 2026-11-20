@@ -1,3 +1,4 @@
+import type { WorkbenchSync } from '@host/features/creation/workspace/sync/workbenchSync';
 import { episodesApi } from '@host/api/creation/writing/episodes';
 import { settingsApi } from '@host/api/creation/writing/settings';
 import { storyApi } from '@host/api/creation/writing/story';
@@ -24,11 +25,11 @@ export type EpisodeEditingSession = ResourceEditingSession<EpisodeRead, EpisodeV
 export type WritingWorkspace = ReturnType<typeof useWritingWorkspace>;
 
 /** Each resource keeps its own acknowledged version, pending request and recovery. */
-export function useWritingWorkspace(projectId: string, workspaceId: string, accountId: string) {
+export function useWritingWorkspace(projectId: string, workspaceId: string, accountId: string, sync: WorkbenchSync, subscribed: boolean) {
   const resources = useMemo(() => {
     let revision = 0;
     const listeners = new Set<() => void>();
-    const entries = new Map<string, { session: ResourceEditingSession<unknown, unknown>; unsubscribe: () => void }>();
+    const entries = new Map<string, { session: ResourceEditingSession<unknown, unknown>; unsubscribe: () => void; unregister: () => void }>();
     let released = false;
     const publish = () => { revision += 1; listeners.forEach((listener) => listener()); };
     function retain<R extends { row_version: string }, D extends object>(
@@ -52,7 +53,9 @@ export function useWritingWorkspace(projectId: string, workspaceId: string, acco
           backup: (raw) => saveRecovery(`${scope}:previous`, { raw }),
         },
       }), { projectId, workspaceId, label });
-      entries.set(resourceKey, { session: session as ResourceEditingSession<unknown, unknown>, unsubscribe: session.subscribe(publish) });
+      const [kind, id] = name === 'settings' ? ['workspace_settings', workspaceId] : name === 'story' ? ['story', workspaceId] : name.split(':');
+      const unregister = sync.register(resourceKey, change => change.resources.some(item => item.kind === kind && item.id === id), () => session.load(false, true));
+      entries.set(resourceKey, { session: session as ResourceEditingSession<unknown, unknown>, unsubscribe: session.subscribe(publish), unregister });
       return session;
     }
     return {
@@ -77,12 +80,12 @@ export function useWritingWorkspace(projectId: string, workspaceId: string, acco
       forget(name: string) {
         const key = `writing:${projectId}:${workspaceId}:${name}`, entry = entries.get(key);
         if (!entry) return;
-        entry.unsubscribe(); releaseStandardSession(accountId, key); entries.delete(key);
+        entry.unsubscribe(); entry.unregister(); releaseStandardSession(accountId, key); entries.delete(key);
       },
       entries: () => [...entries.values()].map(({ session }) => session),
       peek: <R, D>(name: string) => entries.get(`writing:${projectId}:${workspaceId}:${name}`)?.session as ResourceEditingSession<R, D> | undefined,
     };
-  }, [accountId, projectId, workspaceId]);
+  }, [accountId, projectId, workspaceId, sync]);
   useSyncExternalStore(resources.subscribe, resources.getSnapshot);
   const [episodes, setEpisodes] = useState<EpisodeSummary[]>([]);
   const [episodesVersion, setEpisodesVersion] = useState('');
@@ -128,18 +131,25 @@ export function useWritingWorkspace(projectId: string, workspaceId: string, acco
         items.push(...page.items); total = page.total; offset += page.items.length;
       }
     }
+    items.forEach(item => resources.peek<SubjectRead, SubjectValues>(`subject:${item.id}`)?.initialize(item));
     setSubjects(items);
     return items;
   }
   useEffect(() => {
+    if (!subscribed) return;
     resources.connect();
     let active = true;
     void Promise.all([settings.load(true), story.load(true), readEpisodes(), refreshSubjects()]).then(([, , page]) => {
       if (!active) return;
-      setEpisodes(page.items); setEpisodesVersion(page.episodes_version); setLoaded(true);
+      setEpisodes(page.items); setEpisodesVersion(page.episodes_version); setLoaded(true); sync.baselineReady();
     }).catch((cause) => { if (active) setMessage(errorMessage(cause)); });
     return () => { active = false; resources.release(); };
-  }, [resources]);
+  }, [resources, subscribed, sync]);
+  useEffect(() => {
+    const unregisterEpisodes = sync.register('writing:episodes', change => change.collections.some(item => item.kind === 'episodes') || change.resources.some(item => item.kind === 'episode'), refreshEpisodes);
+    const unregisterSubjects = sync.register('writing:subjects', change => change.collections.some(item => item.kind === 'subjects') || change.resources.some(item => item.kind === 'subject'), refreshSubjects);
+    return () => { unregisterEpisodes(); unregisterSubjects(); };
+  }, [sync, resources]);
 
   async function mutate<T>(action: () => Promise<T>): Promise<T | null> {
     if (busy || !(await resources.flush())) return null;
@@ -188,10 +198,15 @@ export function useWritingWorkspace(projectId: string, workspaceId: string, acco
     const value = resources.peek<EpisodeRead, EpisodeValues>(`episode:${item.id}`)?.getSnapshot().value;
     return value ? { ...item, title: value.title, outline_excerpt: Array.from(value.outline).slice(0, 120).join(''), has_outline: value.outline !== '', has_script: value.script !== '', row_version: value.row_version } : item;
   });
+  const currentSettings = settings.getSnapshot().value;
+  const needsSetup = !!currentSettings && currentSettings.row_version === '1' && currentSettings.origin === null
+    && !currentSettings.source_text && currentSettings.format === 'single' && currentSettings.planned_episode_count === null
+    && currentSettings.target_episode_duration_seconds === null && currentSettings.aspect_ratio === null && !currentSettings.genre
+    && currentSettings.visual_style === '写实电影' && currentSettings.audience_gender === 'all' && currentSettings.audience_age === 'young';
   function editSettings(patch: Partial<WorkspaceSettingsValues>) { const value = settings.getSnapshot().value; if (value) settings.edit({ ...pick(value, settingsFields), ...patch }); }
   function editStory(patch: Partial<StoryDocumentValues>) { const value = story.getSnapshot().value; if (value) story.edit({ ...pick(value, storyFields), ...patch }); }
   function editEpisode(id: string, patch: Partial<EpisodeValues>) { const session = episodeSession(id), value = session.getSnapshot().value; if (value) session.edit({ ...pick(value, episodeFields), ...patch }); }
-  return { projectId, workspaceId, accountId, settings, story, episodes: summaries, episodesVersion, subjects, loaded, busy, message, setMessage, status,
+  return { projectId, workspaceId, accountId, settings, story, episodes: summaries, episodesVersion, subjects, loaded, busy, message, setMessage, status, needsSetup,
     editSettings, editStory, editEpisode,
     episodeSession, subjectSession, createEpisode, removeEpisode, reorderEpisodes, createSubject, saveSubject, refreshEpisodes, refreshSubjects,
     flush: resources.flush, hasUnsettled: resources.hasUnsettled, hasMemoryOnlyChanges: resources.hasMemoryOnlyChanges,

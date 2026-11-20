@@ -69,11 +69,11 @@ def workspace_path(path: str) -> str:
     return "/workspace/" + path
 
 
-def skill_path(scope_id: str, activation_id: str, path: str, checksum: str) -> str:
+def skill_path(scope_id: str, activation_id: str, path: str, package_checksum: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", activation_id):
         raise WorkflowError("agent_sandbox_activation", "方法激活身份无效", 422)
     workspace_path(path)
-    return f".skills/{scope_id}/{activation_id}/{checksum}/{path}"
+    return f".skills/{scope_id}/{activation_id}/{package_checksum}/{path}"
 
 
 class ImportEntry(BaseModel):
@@ -244,7 +244,10 @@ class SandboxResourceService:
         finally:
             storage.close()
         relative = skill_path(
-            str(self.context.scope_id), values.activation_id, values.path, reference.checksum
+            str(self.context.scope_id),
+            values.activation_id,
+            values.path,
+            manifest["package_checksum"],
         )
         backend = self.context.sandbox.backend(self.context.scope_id, fence=self.context.fence)
         with self.context.sandbox.lock(self.context.scope_id):

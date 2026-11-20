@@ -9,61 +9,46 @@ from short_drama.agent.runtime.delta_buffer import _DeltaBuffer
 from short_drama.tasks.celery_app import agent_queue, make_celery, topology
 
 
-@pytest.mark.parametrize(
-    "failure,expected_calls,expected_code",
-    [
-        ("malformed", 2, "invalid_agent_tool_selection"),
-        ("invalid_names", 3, "invalid_agent_tool_selection"),
-        ("unrelated", 0, "agent_execution_error"),
-        ("wrong_type", 0, "agent_execution_error"),
-    ],
-)
-def test_selector_output_failure_has_a_safe_public_run_error(
-    monkeypatch, failure, expected_calls, expected_code
-):
-    from langchain.agents import create_agent
-    from langchain.agents.middleware import LLMToolSelectorMiddleware, ModelRetryMiddleware
-    from langchain_core.messages import AIMessage, HumanMessage
-    from langchain_core.tools import tool
+def test_title_recovery_uses_one_total_timeout():
+    from short_drama.agent.gateway.contracts import AgentGatewayError
+    from short_drama.agent.runtime.executor import title_response
 
+    class Model:
+        calls = 0
+
+        async def ainvoke(self, *args, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise AgentGatewayError("agent_response_truncated")
+            await asyncio.Event().wait()
+
+    model = Model()
+
+    async def check():
+        with pytest.raises(TimeoutError):
+            await title_response(model, {}, "Title", timeout_seconds=0.01)
+        return model.calls
+
+    async def bounded_check():
+        return await asyncio.wait_for(check(), timeout=0.5)
+
+    assert asyncio.run(bounded_check()) == 2
+
+
+def test_fixed_context_capacity_failure_identifies_system_input():
+    from short_drama.agent.core.state import failure_message
+
+    message = failure_message("agent_context_budget_exhausted", context_budget={"phase": "fixed"})
+    assert "系统必需上下文" in message and "历史压缩无法解决" in message
+    assert "缩小范围" not in message
+
+
+@pytest.mark.parametrize("failure", [ValueError, TypeError])
+def test_internal_execution_failure_has_a_safe_public_run_error(monkeypatch, failure):
     from short_drama.agent.runtime import executor
-    from short_drama.agent.runtime.agent import assistant_middleware
     from short_drama.core.time import utcnow
     from short_drama.service.assistant.execution.run import read_run
-    from tests.support.assistant_model import ScriptedModel
 
-    @tool
-    def lookup() -> str:
-        """Look up a fact."""
-        raise AssertionError("selector failure must not execute tools")
-
-    reply = AIMessage(content="runtime__get_generation_policy\n{} PRIVATE_PROVIDER_CANARY")
-    if failure == "invalid_names":
-        reply = AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "ToolSelectionResponse",
-                    "id": "selection",
-                    "args": {"tools": ["PRIVATE_PROVIDER_CANARY"]},
-                }
-            ],
-        )
-    model = ScriptedModel(replies=[reply] * 3)
-    middleware = assistant_middleware(
-        model=model,
-        tools=[lookup],
-        snapshot={"assistant_settings": {"tool_selector_prompt": "Select"}},
-    )
-    graph = create_agent(
-        model,
-        tools=[lookup],
-        middleware=[
-            item
-            for item in middleware
-            if isinstance(item, (LLMToolSelectorMiddleware, ModelRetryMiddleware))
-        ],
-    )
     now = utcnow()
     run = SimpleNamespace(
         id=1,
@@ -90,31 +75,17 @@ def test_selector_output_failure_has_a_safe_public_run_error(
         run.status, run.error = kwargs["status"], kwargs["error"]
 
     async def execute(claim):
-        if failure == "unrelated":
-            raise ValueError("PRIVATE_PROVIDER_CANARY internal validation")
-        if failure == "wrong_type":
-            raise TypeError(
-                "LLMToolSelectorMiddleware: selection model returned a malformed response after "
-                "1 retries PRIVATE_PROVIDER_CANARY"
-            )
-        await graph.ainvoke({"messages": [HumanMessage(content="Check policy")]})
+        raise failure("PRIVATE_PROVIDER_CANARY internal validation")
 
     monkeypatch.setattr(runtime, "_service", service)
     monkeypatch.setattr(runtime, "_execute", execute)
     monkeypatch.setattr(executor, "cleanup_run", lambda *args: None)
     runtime.execute(run.id, 1)
-
     public = read_run(None, run, queue_position=0, stopping=False, waits={})
     assert public.status == "failed"
-    assert public.error["code"] == expected_code
+    assert public.error["code"] == "agent_execution_error"
     assert "PRIVATE_PROVIDER_CANARY" not in str(public.error)
-    if failure in {"malformed", "invalid_names"}:
-        assert public.error["message"] == (
-            "模型未能返回有效的工具选择，本次任务已停止。你的输入和已保存成果仍然保留。"
-        )
-    else:
-        assert "系统错误" in public.error["message"]
-    assert len(model.requests) == expected_calls
+    assert "系统错误" in public.error["message"]
 
 
 @pytest.mark.parametrize(

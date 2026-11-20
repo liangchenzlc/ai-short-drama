@@ -6,6 +6,23 @@ from pydantic import ValidationError
 from short_drama.schemas.assistant.memory.memory import MemoryCreate, MemoryRead
 
 
+def test_restore_memory_accepts_only_identity_version_and_real_source_ids():
+    from short_drama.agent.tools.registry import get_spec
+
+    schema = get_spec("runtime__restore_memory").args_schema
+    arguments = {"memory_id": "1", "content_version": "3", "source_message_ids": ["2"]}
+    values = schema.model_validate(arguments)
+    assert values.memory_id == 1 and values.source_message_ids == [2]
+    assert not hasattr(values, "content")
+    for change in (
+        {"content": "不能替换恢复正文"},
+        {"source_message_ids": []},
+        {"source_message_ids": ["伪造来源"]},
+    ):
+        with pytest.raises(ValidationError):
+            schema.model_validate({**arguments, **change})
+
+
 def test_memory_contract_has_no_conversation_or_project_scope():
     values = {
         "kind": "preference",

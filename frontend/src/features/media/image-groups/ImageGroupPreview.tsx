@@ -234,7 +234,9 @@ export function ImageGroupPreview({
   const displayedItems = assetCreation && group && (group.items.length > 1 || separatePrimary)
     ? group.items.filter((item) => item.id === selectedItem?.id)
     : group?.items;
-  const groupStatus = group?.status === 'partial' ? '图片部分完成' : group?.status === 'failed' ? '图片未完成' : '';
+  // 已关联的生成失败由任务反馈解释，不再重复提示图片组失败。
+  const groupStatus = group?.status === 'partial' ? '图片部分完成'
+    : group?.status === 'failed' && !group.task_id ? '图片未完成' : '';
   return (
     <div
       className={`standard-image-group${assetCreation ? ' is-asset-creation' : ''}`}
@@ -270,11 +272,11 @@ export function ImageGroupPreview({
           title={`${label} · 图片组`}
           noticeKey={`image-group-status:${group?.id}`}
           message={groupStatus}
-          actions={
+          actions={group?.status === 'partial' && (
             <Button size="small" onClick={onRefresh}>
               重新读取图片
             </Button>
-          }
+          )}
         />
       )}
       <div className={`image-subject-grid image-subject-grid-${count > 4 ? 'many' : count}`} data-image-count={count}>
@@ -292,7 +294,7 @@ export function ImageGroupPreview({
                 item={item}
                 label={label}
                 primary={isCurrentPrimary(item)}
-                onRetry={assetCreation ? onRefresh : undefined}
+                onRetry={assetCreation && item.status === 'ready' ? onRefresh : undefined}
                 skeleton={assetCreation}
               >
                 <div className="image-subject-toolbar" role="toolbar" aria-label={`第 ${item.output_index} 张图片工具`}>

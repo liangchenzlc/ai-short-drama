@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
 
 from short_drama.agent.tools.registry import TOOL_SPECS, available_specs
 from short_drama.core.exceptions import NotFound, WorkflowError
@@ -15,7 +14,6 @@ from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.operations.artifact import AgentArtifactService
 from short_drama.service.assistant.operations.script_read import bound_document
-from short_drama.service.assistant.operations.standard import AssistantStandardService
 from short_drama.service.assistant.tasks.task import AssistantTaskService
 from short_drama.service.base import utcnow
 from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
@@ -58,7 +56,12 @@ def assistant_history(
             conversation_id=10,
             goal="原始目标",
             status="succeeded",
-            execution_target={"project_id": str(project.id), "mode": project.workspace_mode},
+            execution_target={
+                "project_id": str(project.id),
+                "mode": project.workspace_mode,
+                **({"workspace_id": str(workspace_id)} if workspace_id else {}),
+                **({"episode_id": str(episode_id)} if episode_id else {}),
+            },
         )
         message = AgentMessage(
             id=12, conversation_id=10, task_id=11, seq=1, role="user", content="保留这条消息"
@@ -239,43 +242,13 @@ def test_describe_target_keeps_media_context_without_old_project_body_tokens(ses
             session.get(AgentOperation, history.operation.id),
             DescribeTarget(),
         )
-    assert result["target"] == {"project_id": str(project.id), "mode": "standard"}
+    assert result["target"] == {
+        "project_id": str(project.id),
+        "workspace_id": str(project.active_workspace_id),
+        "mode": "standard",
+    }
     assert result["image_models"][0:1] == []
     assert not {"content_version", "storyboard_version"}.intersection(result)
-
-
-def test_retired_standard_batch_checks_project_then_cannot_create_or_update(session):
-    project = new_workbench(session)
-    asset = new_asset(session, project, name="原资产", kind="character")
-    patch = {
-        "actions": [
-            {
-                "action": "create_asset",
-                "key": "new",
-                "values": {"name": "不可新建", "kind": "scene"},
-            },
-            {
-                "action": "update_asset",
-                "asset": str(asset.id),
-                "patch": {"row_version": asset.row_version, "name": "不可覆盖"},
-            },
-        ]
-    }
-    service = AssistantStandardService(session)
-    with session.begin(), pytest.raises(NotFound):
-        service.apply_locked(
-            999, patch, owner_user_id=1, operation_id=101, allowed_asset_ids=[asset.id]
-        )
-    with session.begin(), pytest.raises(WorkflowError) as caught:
-        service.apply_locked(
-            project.id, patch, owner_user_id=1, operation_id=101, allowed_asset_ids=[asset.id]
-        )
-    assert caught.value.code == "assistant_creation_tools_deferred"
-    with session.begin():
-        rows = session.scalars(select(Asset).where(Asset.project_id == project.id)).all()
-        assert [(row.id, row.name, row.row_version) for row in rows] == [
-            (asset.id, "原资产", asset.row_version)
-        ]
 
 
 def test_old_script_reference_is_explicitly_unavailable_after_project_check(session):
@@ -304,8 +277,6 @@ def test_history_reads_keep_content_and_stable_scope_but_cannot_adopt(session):
     with pytest.raises(WorkflowError) as caught:
         service.adopt(project.id, history.artifact.id, {"row_version": 1, "content_version": 1})
     assert caught.value.code == "assistant_creation_tools_deferred"
-    tasks = AssistantTaskService(session, SimpleNamespace(agent_enabled=True))
-    assert tasks.script_proposal(history.operation.id)["after"] == "原始候选正文"
     with session.begin():
         assert session.get(AgentMessage, history.message.id).content == "保留这条消息"
         assert session.get(Project, project.id).active_workspace_id == project.active_workspace_id
@@ -364,6 +335,8 @@ def test_canvas_history_keeps_its_legitimate_null_workspace_scope(session):
 
 
 def test_retired_standard_receipt_is_readable_but_cannot_be_undone(session):
+    from short_drama.agent.context.standard_scope import standard_result_keys
+
     project = new_workbench(session)
     asset = new_asset(session, project, name="保留资产", kind="character")
     with session.begin():
@@ -397,5 +370,8 @@ def test_retired_standard_receipt_is_readable_but_cannot_be_undone(session):
         )
     assert caught.value.code == "assistant_undo_conflict"
     with session.begin():
+        assert standard_result_keys(session, 1, session.get(AgentTask, history.task.id)) == {
+            f"{project.id}:{project.id}:{project.active_workspace_id}:asset:{asset.id}"
+        }
         assert session.get(Asset, asset.id).deleted_at is None
         assert session.get(AgentOperation, history.operation.id).changes[0]["after"] == after

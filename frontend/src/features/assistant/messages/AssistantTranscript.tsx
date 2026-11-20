@@ -17,7 +17,6 @@ export function AssistantTranscript({
   readOnly,
   busy,
   setDraft,
-  setUndoRequest,
   setHistoryRequest,
   stop,
 }: AssistantTranscriptProps) {
@@ -128,8 +127,6 @@ export function AssistantTranscript({
                 streamingRunId: runtime.run?.id,
                 conversationId,
                 layout,
-                onUndo: setUndoRequest,
-                undoDisabled: contextDisabled || runtime.accessEnded,
                 historyDisabled: contextDisabled || runtime.loading || runtime.accessEnded,
                 onHistory:
                   layout === 'standard'

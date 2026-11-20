@@ -29,15 +29,21 @@ class EpisodeService(BaseService):
         self.revision_service = EpisodeRevisionService(session)
 
     def list(self, project_id, workspace_id, offset=0, limit=20):
-        self.dao.validate_pagination(offset, limit)
         with self._transaction(read_only=True):
-            workspace = self._workspace(project_id, workspace_id)
-            return self._page(workspace, offset, limit)
+            return self.list_locked(project_id, workspace_id, offset, limit)
+
+    def list_locked(self, project_id, workspace_id, offset=0, limit=20, *, identifiers=None):
+        self.dao.validate_pagination(offset, limit)
+        workspace = self._workspace(project_id, workspace_id)
+        return self._page(workspace, offset, limit, identifiers=identifiers)
 
     def get(self, project_id, workspace_id, episode_id):
         with self._transaction(read_only=True):
-            workspace = self._workspace(project_id, workspace_id)
-            return self._read(self._episode(workspace.id, episode_id))
+            return self.get_locked(project_id, workspace_id, episode_id)
+
+    def get_locked(self, project_id, workspace_id, episode_id):
+        workspace = self._workspace(project_id, workspace_id)
+        return self._read(self._episode(workspace.id, episode_id))
 
     def create(self, project_id, workspace_id, payload, *, idempotency_key):
         values = {"title": "", "outline": "", "script": ""} | self._payload(EpisodeCreate, payload)
@@ -50,24 +56,8 @@ class EpisodeService(BaseService):
                 existing = self.dao.creation(key)
                 if existing is not None:
                     return self._replay(workspace, existing, digest), False
-                self._require_collection(workspace, values["episodes_version"])
-                count = self.dao.count_active(workspace.id)
-                episode = self.dao.create(
-                    self._creation_audit(
-                        {
-                            **{name: values[name] for name in ("title", "outline", "script")},
-                            "workspace_id": workspace.id,
-                            "position": count + 1,
-                            "row_version": 1,
-                            "shots_version": 1,
-                            "creation_key": key,
-                            "creation_hash": digest,
-                        }
-                    )
-                )
-                self._advance_collection(workspace)
-                return EpisodeMutationRead(
-                    episode=self._read(episode), episodes_version=workspace.episodes_version
+                return self.create_locked(
+                    workspace, values, creation_key=key, creation_hash=digest
                 ), True
         except Conflict:
             # A globally unique scoped key can race across different project locks.
@@ -78,6 +68,27 @@ class EpisodeService(BaseService):
                 if existing is None:
                     raise
                 return self._replay(workspace, existing, digest), False
+
+    def create_locked(self, workspace, values, *, creation_key=None, creation_hash=None):
+        """Create validated content inside the caller's project lock and transaction."""
+        self._require_collection(workspace, values["episodes_version"])
+        episode = self.dao.create(
+            self._creation_audit(
+                {
+                    **{name: values[name] for name in ("title", "outline", "script")},
+                    "workspace_id": workspace.id,
+                    "position": self.dao.count_active(workspace.id) + 1,
+                    "row_version": 1,
+                    "shots_version": 1,
+                    "creation_key": creation_key,
+                    "creation_hash": creation_hash,
+                }
+            )
+        )
+        self._advance_collection(workspace)
+        return EpisodeMutationRead(
+            episode=self._read(episode), episodes_version=workspace.episodes_version
+        )
 
     def patch(self, project_id, workspace_id, episode_id, payload):
         values = self._payload(EpisodePatch, payload)
@@ -123,22 +134,37 @@ class EpisodeService(BaseService):
             workspace = self._workspace(project_id, workspace_id)
             episode = self._episode(workspace.id, episode_id, for_update=True)
             self._workspace(project_id, workspace_id, writable=True)
-            self._require_collection(workspace, episodes_version)
-            self._require_entity(episode, row_version)
-            removed_position = episode.position
-            from short_drama.dao.creation.storyboard.management.storyboard import (
-                ProjectStoryboardDAO,
+            self.delete_locked(
+                workspace, episode, row_version=row_version, episodes_version=episodes_version
             )
 
-            ProjectStoryboardDAO(self.session).delete_episode_shots(episode.id, utcnow())
-            self.session.flush()
-            self._apply_update(
-                episode, {"deleted_at": utcnow(), "row_version": episode.row_version + 1}
-            )
-            for remaining in self.dao.ordered_for_update(workspace.id):
-                if remaining.position > removed_position:
-                    self.dao.update(remaining, {"position": remaining.position - 1})
-            self._advance_collection(workspace)
+    def delete_locked(self, workspace, episode, *, row_version, episodes_version):
+        """Remove the native episode and its shots in the caller's transaction."""
+        self._require_collection(workspace, episodes_version)
+        self._require_entity(episode, row_version)
+        removed_position = episode.position
+        from short_drama.dao.creation.storyboard.management.storyboard import ProjectStoryboardDAO
+
+        shots = ProjectStoryboardDAO(self.session).delete_episode_shots(episode.id, utcnow())
+        self.session.flush()
+        self._apply_update(
+            episode, {"deleted_at": utcnow(), "row_version": episode.row_version + 1}
+        )
+        shifted = []
+        for remaining in self.dao.ordered_for_update(workspace.id):
+            if remaining.position > removed_position:
+                before_position = remaining.position
+                self.dao.update(remaining, {"position": remaining.position - 1})
+                shifted.append(
+                    {
+                        "id": remaining.id,
+                        "row_version": remaining.row_version,
+                        "before_position": before_position,
+                        "after_position": remaining.position,
+                    }
+                )
+        self._advance_collection(workspace)
+        return {"shots": shots, "shifted_episodes": shifted}
 
     def reorder(self, project_id, workspace_id, payload):
         values = self._payload(EpisodeReorder, payload)
@@ -151,19 +177,50 @@ class EpisodeService(BaseService):
             if any(identifier not in by_id for identifier in ids):
                 raise NotFound("排序包含不属于本工作台的分集")
             self._workspace(project_id, workspace_id, writable=True)
-            self._require_collection(workspace, values["episodes_version"])
-            if len(ids) != len(set(ids)) or set(ids) != set(by_id):
-                raise WorkflowError("validation_error", "排序必须完整且每个分集仅出现一次", 422)
-            if ids != [row.id for row in rows]:
-                maximum = max(row.position for row in rows)
-                if maximum + len(rows) > 2**32 - 1:
-                    raise Conflict("Insufficient temporary ordering space")
-                for position, identifier in enumerate(ids, maximum + 1):
-                    self.dao.update(by_id[identifier], {"position": position})
-                for position, identifier in enumerate(ids, 1):
-                    self.dao.update(by_id[identifier], {"position": position})
-                self._advance_collection(workspace)
-            return self._page(workspace, 0, len(rows))
+            return self.reorder_locked(
+                workspace, rows, episode_ids=ids, episodes_version=values["episodes_version"]
+            )
+
+    def restore_locked(self, workspace, episode, position):
+        """Restore a receipt-checked deleted episode and its native collection order."""
+        rows = self.dao.ordered_for_update(workspace.id)
+        maximum = max((row.position for row in rows), default=0)
+        self._apply_update(
+            episode,
+            {
+                "deleted_at": None,
+                "position": maximum + 1,
+                "row_version": episode.row_version + 1,
+            },
+        )
+        ordered = [row.id for row in rows]
+        ordered.insert(position - 1, episode.id)
+        self.reorder_locked(
+            workspace,
+            [*rows, episode],
+            episode_ids=ordered,
+            episodes_version=workspace.episodes_version,
+        )
+        self._advance_collection(workspace)
+
+    def reorder_locked(self, workspace, rows, *, episode_ids, episodes_version):
+        """Reorder resolved native rows in the caller's project lock and transaction."""
+        by_id = {row.id: row for row in rows}
+        if any(identifier not in by_id for identifier in episode_ids):
+            raise NotFound("排序包含不属于本工作台的分集")
+        self._require_collection(workspace, episodes_version)
+        if len(episode_ids) != len(set(episode_ids)) or set(episode_ids) != set(by_id):
+            raise WorkflowError("validation_error", "排序必须完整且每个分集仅出现一次", 422)
+        if episode_ids != [row.id for row in rows]:
+            maximum = max(row.position for row in rows)
+            if maximum + len(rows) > 2**32 - 1:
+                raise Conflict("Insufficient temporary ordering space")
+            for position, identifier in enumerate(episode_ids, maximum + 1):
+                self.dao.update(by_id[identifier], {"position": position})
+            for position, identifier in enumerate(episode_ids, 1):
+                self.dao.update(by_id[identifier], {"position": position})
+            self._advance_collection(workspace)
+        return self._page(workspace, 0, len(rows))
 
     def revisions(self, project_id, workspace_id, episode_id, offset=0, limit=20, revision_id=None):
         self.dao.validate_pagination(offset, limit)
@@ -193,10 +250,10 @@ class EpisodeService(BaseService):
             raise NotFound("分集不存在或已删除")
         return episode
 
-    def _page(self, workspace, offset, limit):
+    def _page(self, workspace, offset, limit, *, identifiers=None):
         return EpisodePage(
-            items=self.dao.summaries(workspace.id, offset, limit),
-            total=self.dao.count_active(workspace.id),
+            items=self.dao.summaries(workspace.id, offset, limit, identifiers=identifiers),
+            total=self.dao.count_active(workspace.id, identifiers=identifiers),
             offset=offset,
             limit=limit,
             episodes_version=workspace.episodes_version,

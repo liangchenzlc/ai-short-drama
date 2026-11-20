@@ -185,6 +185,9 @@ class AgentExecutionScopeService:
         elif declared.subjects or declared.generation_ids or declared.script:
             raise WorkflowError("assistant_delegation_scope", "父任务没有所声明的业务范围", 403)
         return {
+            "execution_target": deepcopy(authority.execution_target)
+            if task.execution_target
+            else None,
             "task_sources": source_projection(
                 [{"id": str(call.id), "seq": 0, "content": request.description}], set()
             ),
@@ -205,7 +208,10 @@ class AgentExecutionScopeService:
             kind = source.get("kind") or key.split(":", 1)[0]
             kind = "node" if kind == "canvas_node" else kind
             reference = TaskSubjectReference(
-                project_id=target["project_id"],
+                project_id=source.get("project_id", target["project_id"]),
+                workspace_id=source.get("workspace_id"),
+                episode_id=source.get("episode_id"),
+                purpose=source.get("purpose"),
                 source_kind="canvas" if kind == "node" else "project",
                 source_id=target.get("canvas_id") or target["project_id"],
                 kind=kind,

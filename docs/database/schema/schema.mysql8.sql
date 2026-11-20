@@ -445,7 +445,7 @@ CREATE TABLE `agent_skill_versions` (
   PRIMARY KEY (`id`),
   CONSTRAINT ck_agent_skill_version_content CHECK (CHAR_LENGTH(TRIM(instructions)) > 0 AND OCTET_LENGTH(instructions) <= 65536),
   CONSTRAINT ck_agent_skill_version_identity CHECK ((skill_id IS NULL AND owner_user_id IS NULL) OR (skill_id IS NOT NULL AND owner_user_id IS NOT NULL AND skill_key = CONCAT('', skill_id))),
-  CONSTRAINT ck_agent_skill_version_package CHECK (JSON_TYPE(package_metadata) = 'OBJECT' AND JSON_TYPE(resources) = 'ARRAY' AND JSON_LENGTH(resources) <= 31),
+  CONSTRAINT ck_agent_skill_version_package CHECK (JSON_TYPE(package_metadata) = 'OBJECT' AND JSON_TYPE(resources) = 'ARRAY' AND JSON_LENGTH(resources) <= 63),
   CONSTRAINT ck_agent_skill_version_positive CHECK (content_version > 0),
   CONSTRAINT fk_agent_skill_version_owner FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_agent_skill_version_skill FOREIGN KEY (skill_id, owner_user_id) REFERENCES agent_skills (id, owner_user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,

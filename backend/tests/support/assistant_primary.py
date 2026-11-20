@@ -66,6 +66,8 @@ def primary_references(project_id, targets, *, kind="asset"):
     return [
         {
             "project_id": str(project_id),
+            "workspace_id": str(target.workspace_id),
+            **({"episode_id": str(target.episode_id)} if kind == "shot" else {}),
             "source_kind": "project",
             "source_id": str(project_id),
             "kind": kind,

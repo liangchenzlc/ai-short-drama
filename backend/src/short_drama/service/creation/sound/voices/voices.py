@@ -147,6 +147,8 @@ class NativeVoiceService(BaseService):
             "voice_prompt": source["voice_prompt"],
             "preview_text": source["preview_text"],
         }
+        if "speaker_id" in source:
+            payload["input"]["speaker_id"] = source["speaker_id"]
         payload["parameters"] = {}
         payload["source_snapshot"] = {
             "project_id": str(character.project_id),

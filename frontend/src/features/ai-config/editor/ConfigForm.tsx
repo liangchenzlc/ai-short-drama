@@ -2,7 +2,7 @@ import { aiModelConfigs } from '@host/api/ai-config/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { CredentialField } from '@host/features/ai-config/editor/CredentialField';
 import { createConfigDraft } from '@host/features/ai-config/editor/config-form-model';
-import { serviceLabels } from '@host/features/ai-config/editor/config-model';
+import { serviceLabels, VOLC_VOICE_DESIGN_INTERFACE } from '@host/features/ai-config/editor/config-model';
 import { ModelIdentifierField } from '@host/features/ai-config/editor/ModelIdentifierField';
 import { confirmAction } from '@host/shared/ui/confirm';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -32,6 +32,8 @@ export function ConfigForm({ existing, serviceType, onClose, onSave, onReload }:
   const dirty = JSON.stringify(form) !== initial.current || makeDefault !== (existing?.isDefault ?? false);
   const selectedInterface = options?.interfaces.find(item => item.id === form.runtime.protocol);
   const dualKey = selectedInterface?.requires_secret_key ?? false;
+  const voiceDesign = form.runtime.protocol === VOLC_VOICE_DESIGN_INTERFACE;
+  const ark = form.runtime.protocol.startsWith('volcengine-ark-');
   useEffect(() => {
     const controller = new AbortController();
     setOptionsError('');
@@ -53,7 +55,7 @@ export function ConfigForm({ existing, serviceType, onClose, onSave, onReload }:
   async function submit(event: FormEvent) {
     event.preventDefault();
     setPending(true); setError('');
-    try { await onSave(form, form.enabled && makeDefault, createKey.current); }
+    try { await onSave(form, form.enabled && makeDefault && !voiceDesign, createKey.current); }
     catch (cause) {
       setError(errorMessage(cause));
       setConflict(cause instanceof ApiError && cause.status === 409);
@@ -81,17 +83,18 @@ export function ConfigForm({ existing, serviceType, onClose, onSave, onReload }:
         </div>
         <label>服务地址<input aria-label="服务地址" type="url" value={form.baseUrl} required maxLength={2048} placeholder="https://" onChange={event => change({ baseUrl: event.target.value })} /></label>
         <div className={dualKey ? 'config-field-pair' : ''}>
-          <CredentialField label={dualKey ? 'Access Key' : 'API 密钥'} value={form.apiKey} stored={existing?.hasApiKey ?? false} cleared={form.clearApiKey} disabled={pending || uncertain}
+          <CredentialField label={dualKey ? 'Access Key' : voiceDesign ? '豆包语音 API 密钥' : ark ? '方舟 API 密钥' : 'API 密钥'}
+            placeholder={voiceDesign || ark ? '输入 API 密钥' : undefined} value={form.apiKey} stored={existing?.hasApiKey ?? false} cleared={form.clearApiKey} disabled={pending || uncertain}
             onChange={(apiKey, clearApiKey) => change({ apiKey, clearApiKey })} />
           {dualKey && <CredentialField label="Secret Key" value={form.secretKey} stored={existing?.hasSecretKey ?? false} cleared={form.clearSecretKey} disabled={pending || uncertain}
             onChange={(secretKey, clearSecretKey) => change({ secretKey, clearSecretKey })} />}
         </div>
-        <ModelIdentifierField form={form} existing={existing} disabled={pending || uncertain} onChange={modelKey => change({ modelKey })} />
+        <ModelIdentifierField form={form} existing={existing} officialModels={options?.models ?? []} disabled={pending || uncertain} onChange={modelKey => change({ modelKey })} />
         <label><span>显示名称 <span className="muted">（选填）</span></span><input aria-label="显示名称" value={form.name} maxLength={120} placeholder="默认使用模型标识" onChange={event => change({ name: event.target.value })} /></label>
         <div className="config-form-toggles"><label>启用模型<Switch aria-label="启用模型" checked={form.enabled} onChange={enabled => change({ enabled })} /></label>
-          <label>设为默认<Tooltip title={existing?.isDefault ? '当前默认模型，选择其他模型可更改' : undefined}>
+          {!voiceDesign && <label>设为默认<Tooltip title={existing?.isDefault ? '当前默认模型，选择其他模型可更改' : undefined}>
             <span><Switch aria-label="设为默认" checked={makeDefault} disabled={!form.enabled || existing?.isDefault} onChange={setMakeDefault} /></span>
-          </Tooltip></label></div>
+          </Tooltip></label>}</div>
       </fieldset>
       {optionsError && <StudioFeedback type="error" message={optionsError} noticeKey="model-options" actions={<Button onClick={() => setOptionsRevision(value => value + 1)}>重试</Button>} />}
       {error && <StudioFeedback persistent type="error" message={error} noticeKey="model-save" />}

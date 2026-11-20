@@ -3,10 +3,11 @@
 from short_drama.utils.json_digest import digest
 
 
-def subject_key(project_id, source_kind, source_id, kind, identifier):
-    return "subject:" + digest(
-        [str(project_id), source_kind, str(source_id), kind, str(identifier)]
-    )
+def subject_key(project_id, source_kind, source_id, kind, identifier, *, workspace_id=None):
+    identity = [str(project_id), source_kind, str(source_id), kind, str(identifier)]
+    if workspace_id is not None:
+        identity.append(str(workspace_id))
+    return "subject:" + digest(identity)
 
 
 def snapshot_subjects(snapshot):
@@ -49,7 +50,9 @@ def subject_catalog(snapshot):
 
 def subject_memory_keys(snapshot):
     return {
-        f"{item['project_id']}:{item['source_id']}:{item['kind']}:{item['id']}"
+        f"{item['project_id']}:{item['source_id']}:"
+        + (f"{item['workspace_id']}:" if item.get("workspace_id") is not None else "")
+        + f"{item['kind']}:{item['id']}"
         for item in snapshot_subjects(snapshot)
     }
 

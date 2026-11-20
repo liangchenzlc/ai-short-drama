@@ -2,6 +2,26 @@ import hashlib
 import json
 
 
+def creative_name(name: str) -> str:
+    value = name.strip()
+    return "" if value in {"未命名资产", "未命名素材", "未命名分镜", "未命名镜头"} else value
+
+
+def image_subject_content(subject: dict | None) -> dict:
+    if not subject:
+        return {}
+    return {
+        key: value
+        for key, value in {
+            "name": creative_name(subject["name"]),
+            "summary": subject.get("summary"),
+            "description": subject.get("description"),
+            "profile": {k: v for k, v in subject["profile"].items() if v},
+        }.items()
+        if value
+    }
+
+
 def subject_content(subject) -> dict | None:
     if subject is None:
         return None

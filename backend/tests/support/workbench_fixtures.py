@@ -1,9 +1,88 @@
+from copy import deepcopy
 from types import SimpleNamespace
 from uuid import uuid4
 
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.projects.management.project import ProjectService
+
+
+def saved_image_request(service, payload):
+    """Native request fixtures perform the same settings save as the creation UI."""
+    from contextlib import nullcontext
+
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+    source = payload.get("source") or {}
+    if source.get("scene") not in {"asset_image", "shot_image"} or source.get("draft_id"):
+        return payload
+    if not all(source.get(key) for key in ("project_id", "workspace_id", "row_version")):
+        return payload
+    request = deepcopy(payload)
+    purpose = "asset_image" if source["scene"] == "asset_image" else "storyboard_image"
+    identifier = source["asset_id"] if purpose == "asset_image" else source["shot_id"]
+    session = service.session
+    with nullcontext() if session.in_transaction() else session.begin():
+        drafts = UserCreationDraftService(session)
+        current = drafts.get_for_scope_locked(
+            source["project_id"], source["workspace_id"], purpose, identifier
+        )
+        model = service._config("image", payload.get("config_id"))
+        saved = drafts.save_for_scope_locked(
+            source["project_id"],
+            source["workspace_id"],
+            purpose,
+            identifier,
+            {
+                "row_version": current.row_version if current else None,
+                "model_config_id": model.id,
+                "input_text": (payload.get("input") or {}).get("prompt", ""),
+                "reference_media_ids": (payload.get("input") or {}).get("reference_media_ids", []),
+                "image_settings": {
+                    **payload.get("parameters", {}),
+                    "layout": source.get("layout", "single"),
+                },
+            },
+        )
+    request["source"].update(draft_id=str(saved.id), draft_version=str(saved.draft_version))
+    return request
+
+
+def assistant_image_request(session, project_id, item):
+    """Save the complete fixture settings, then use only their returned version."""
+    from contextlib import nullcontext
+
+    from short_drama.domain import Asset, ShotScript
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+    kind = item["target_kind"]
+    with nullcontext() if session.in_transaction() else session.begin():
+        target = session.get(Asset if kind == "asset" else ShotScript, int(item["target_id"]))
+        drafts = UserCreationDraftService(session)
+        purpose = "asset_image" if kind == "asset" else "storyboard_image"
+        current = drafts.get_for_scope_locked(project_id, target.workspace_id, purpose, target.id)
+        saved = drafts.save_for_scope_locked(
+            project_id,
+            target.workspace_id,
+            purpose,
+            target.id,
+            {
+                "row_version": current.row_version if current else None,
+                "model_config_id": item["model_config_id"],
+                "input_text": item["prompt"],
+                "reference_media_ids": item.get("reference_media_ids", []),
+                "image_settings": {
+                    key: item[key]
+                    for key in ("count", "aspect", "resolution", "layout")
+                    if key in item
+                },
+            },
+        )
+    return {
+        "target_kind": kind,
+        "target_id": str(target.id),
+        "expected_settings_version": str(saved.draft_version),
+    }
 
 
 def new_workbench(session):

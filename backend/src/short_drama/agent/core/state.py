@@ -99,7 +99,7 @@ def _safe_context_budget(facts: object) -> dict:
     return result
 
 
-def failure_message(code, *, accepted_unknown=False):
+def failure_message(code, *, accepted_unknown=False, context_budget=None):
     """Stable user-facing explanations never reflect raw provider errors."""
     if code == "agent_response_timeout":
         return (
@@ -112,6 +112,12 @@ def failure_message(code, *, accepted_unknown=False):
         "incomplete_agent_response",
     }:
         return "请求可能已经提交，但结果暂时无法确认。请先核对当前任务，避免重复生成和计费。"
+    if (
+        code == "agent_context_budget_exhausted"
+        and isinstance(context_budget, dict)
+        and context_budget.get("phase") == "fixed"
+    ):
+        return "系统必需上下文超过了当前模型容量，历史压缩无法解决。你的输入和已保存成果已保留。"
     messages = {
         "agent_connection_timeout": (
             "连接模型服务超时，已重试5次仍未能建立连接，请检查网络或模型服务后继续。"
@@ -166,10 +172,19 @@ def failure_message(code, *, accepted_unknown=False):
             "模型服务拒绝了身份认证，请检查该模型的密钥配置。你的输入已保留。"
         ),
         "agent_provider_rate_limited": (
-            "模型服务暂时限流或额度不足，请检查额度后再决定是否重试。你的输入已保留。"
+            "模型服务持续限流，本次自动恢复未完成。你的输入和已保存成果已保留。"
+        ),
+        "agent_provider_quota_exhausted": (
+            "模型服务的额度或余额不足，请补充额度或更换可用模型。你的输入和成果已保留。"
+        ),
+        "invalid_agent_request": (
+            "系统构造模型请求时发生错误，已停止发送。你的输入和已保存成果已保留。"
+        ),
+        "agent_provider_protocol_error": (
+            "模型接口的消息格式处理失败，本次任务未完成。你的输入和已保存成果已保留。"
         ),
         "agent_provider_rejected": (
-            "模型服务拒绝了当前任务，请检查模型配置或调整要求后继续。你的输入已保留。"
+            "模型接口拒绝了本次请求，具体原因已记录。你的输入和已保存成果已保留。"
         ),
         "agent_response_truncated": (
             "模型输出超过了长度限制，本次结果未完成。请缩小创作范围后继续。"
@@ -245,7 +260,9 @@ def append_failure_message(session, conversation, run, error):
         role="assistant",
         kind=KIND_NOTICE,
         content=failure_message(
-            error.get("code"), accepted_unknown=error.get("accepted_unknown", False)
+            error.get("code"),
+            accepted_unknown=error.get("accepted_unknown", False),
+            context_budget=error.get("context_budget"),
         ),
         references=[],
         artifacts=run_artifact_references(session, conversation, run),

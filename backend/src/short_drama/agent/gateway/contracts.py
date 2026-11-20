@@ -1,9 +1,12 @@
 """正式模型调用、能力证据与安全错误契约。"""
 
 import json
+import math
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from importlib.metadata import version
 from typing import Any, Literal
 
@@ -22,18 +25,28 @@ class AgentGatewayError(GenerationError):
     """A safe error whose acceptance flag never authorizes automatic resubmission."""
 
     def __init__(
-        self, code, *, requests=0, accepted_unknown=False, http_status=None, context_budget=None
+        self,
+        code,
+        *,
+        requests=0,
+        accepted_unknown=False,
+        http_status=None,
+        context_budget=None,
+        retry_after=None,
     ):
         self.requests = requests
         self.context_budget = context_budget
-        super().__init__(code, accepted_unknown=accepted_unknown, http_status=http_status)
+        super().__init__(
+            code,
+            accepted_unknown=accepted_unknown,
+            http_status=http_status,
+            retry_after=retry_after,
+        )
 
 
 def provider_failure_code(status, content):
     if status in {401, 403}:
         return "agent_provider_authentication"
-    if status == 429:
-        return "agent_provider_rate_limited"
     if status >= 500 or status == 408:
         return "agent_provider_unknown"
     try:
@@ -42,6 +55,33 @@ def provider_failure_code(status, content):
         details = " ".join(str(error.get(key, "")) for key in ("code", "type", "message")).lower()
     except (ValueError, TypeError, AttributeError):
         details = ""
+    if (
+        status == 402
+        or status == 429
+        and any(
+            word in details
+            for word in (
+                "insufficient_quota",
+                "quota_exceeded",
+                "insufficient balance",
+                "billing_hard_limit_reached",
+            )
+        )
+    ):
+        return "agent_provider_quota_exhausted"
+    if status == 429:
+        return "agent_provider_rate_limited"
+    if any(
+        word in details
+        for word in (
+            "insufficient tool messages",
+            "must be followed by tool messages",
+            "tool_call_id",
+            "tool_use_id",
+            "reasoning_content",
+        )
+    ):
+        return "agent_provider_protocol_error"
     unsupported = any(word in details for word in ("not support", "unsupported", "not allowed"))
     if "thinking" in details and "tool_choice" in details and unsupported:
         return "agent_tool_choice_conflict"
@@ -53,6 +93,20 @@ def provider_failure_code(status, content):
         if any(word in details for word in ("image", "vision")):
             return "agent_image_input_unsupported"
     return "agent_provider_rejected"
+
+
+def retry_after_seconds(headers):
+    value = next((value for key, value in headers.items() if key.lower() == "retry-after"), None)
+    if value is None:
+        return 1.0
+    try:
+        delay = float(value)
+    except (TypeError, ValueError):
+        try:
+            delay = parsedate_to_datetime(value).timestamp() - datetime.now(UTC).timestamp()
+        except (TypeError, ValueError, OverflowError):
+            return 1.0
+    return max(0.001, delay) if math.isfinite(delay) else 61.0
 
 
 @dataclass(frozen=True)
@@ -75,7 +129,7 @@ class ModelCallbacks:
     on_text_delta: Callable[[str], Awaitable[None]] | None = None
     on_model_content: Callable[[dict], Awaitable[None]] | None = None
     hydrate: Callable[[list], Awaitable[tuple]] | None = None
-    project_input: Callable[[list], list] | None = None
+    project_input: Callable[..., dict] | None = None
     input_scope: Callable[[list], AbstractContextManager[None]] | None = None
     max_output_tokens: int | None = None
     timeout_seconds: float = 120

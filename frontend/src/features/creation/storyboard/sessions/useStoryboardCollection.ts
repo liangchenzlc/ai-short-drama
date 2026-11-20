@@ -1,3 +1,4 @@
+import { useWorkbenchRefresh, WorkbenchSyncContext } from '@host/features/creation/workspace/sync/workbenchSync';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { ApiError, errorMessage } from '@host/api/http';
 import { releaseStandardSession, retainStandardSession } from '@host/features/creation/shared/sessions/registry';
@@ -6,7 +7,7 @@ import { StoryboardEditingSession, shotDraftValue } from '@host/features/creatio
 import { mergeStoryboardReload } from '@host/features/creation/storyboard/sessions/storyboard-session';
 import type { StoryboardCollectionOptions } from '@host/types/creation/storyboard/sessions/collection';
 import type { ShotRead, StoryboardPage } from '@host/types/creation/storyboard/shots';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 /** 列表、离页详情与本机草稿共享版本下限，旧响应不得重新带回已删除镜头。 */
 export function useStoryboardCollection({
   projectId,
@@ -14,6 +15,7 @@ export function useStoryboardCollection({
   episodeId,
   account,
   refreshToken,
+  collectionShots,
   subject,
   selectSubject,
   shotLocks,
@@ -21,6 +23,7 @@ export function useStoryboardCollection({
   setMessage,
 }: StoryboardCollectionOptions) {
   const api = storyboardApi(projectId, workspaceId, episodeId);
+  const sync = useContext(WorkbenchSyncContext);
   const contextKey = `${projectId}:${workspaceId}:${episodeId}`;
   const editingKey = `storyboard-edits:${contextKey}`;
 
@@ -102,10 +105,10 @@ export function useStoryboardCollection({
     return editing.get(id)?.shot ?? pageRef.current?.items.find((shot) => shot.id === id) ?? extraShots.current.get(id);
   }
 
-  function setShot(shot: ShotRead, storyboardVersion?: string) {
+  function setShot(shot: ShotRead, storyboardVersion?: string, acknowledged = true) {
     if (removedShotIds.current.has(shot.id)) return;
     if (storyboardVersion && BigInt(storyboardVersion) < BigInt(storyboardVersionFloor.current)) return;
-    editing.accept(shot);
+    if (acknowledged) editing.accept(shot);
     const current = pageRef.current;
     const version =
       storyboardVersion && (!current || BigInt(storyboardVersion) > BigInt(current.shots_version))
@@ -154,13 +157,8 @@ export function useStoryboardCollection({
     const items = remote.items
       .filter((item) => !removedShotIds.current.has(item.id))
       .map((item) => {
-        const extra = extraShots.current.get(item.id);
         extraShots.current.delete(item.id);
-        return extra && unsettled.has(item.id)
-          ? extra
-          : unsettled.has(item.id)
-            ? item
-            : restoreShotDraft(item, remote.shots_version);
+        return restoreShotDraft(item, remote.shots_version);
       });
     return mergeStoryboardReload({ ...remote, items }, pageRef.current, unsettled);
   }
@@ -279,6 +277,40 @@ export function useStoryboardCollection({
     }
   }
 
+  useWorkbenchRefresh(`shots:collection:${episodeId}`, change => change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId), async () => {
+    const epoch = contextEpoch.current;
+    try {
+      const remote = await loadLoadedShots(api, new AbortController().signal, pageRef.current?.items.length ?? 20);
+      if (!isCurrentContext(epoch)) return;
+      remote.items.forEach(item => removedShotIds.current.delete(item.id));
+      setPage(mergeLoadedPage(remote)); setLoadError('');
+    } catch (cause) { if (isCurrentContext(epoch)) setLoadError(errorMessage(cause)); }
+  });
+  async function refreshShot(id: string) {
+    const epoch = contextEpoch.current;
+    try {
+      const remote = await api.shot(id);
+      if (!isCurrentContext(epoch)) return;
+      if (remote.deleted_at) { if (selectedShotRef.current === id) unavailableShot(id, remote); }
+      else { setShot(restoreShotDraft(remote), undefined, false); if (selectedShotRef.current === id) setDetailError(''); }
+    } catch (cause) {
+      if (!isCurrentContext(epoch) || selectedShotRef.current !== id) return;
+      if (cause instanceof ApiError && cause.status === 404) unavailableShot(id);
+      else setDetailError(errorMessage(cause));
+    }
+  }
+  const loadedShotIds = [...new Set([...(page?.items ?? []), ...collectionShots, ...extraShots.current.values()].map(shot => shot.id))].sort().join(',');
+  useEffect(() => {
+    if (!sync) return;
+    const unregister = loadedShotIds.split(',').filter(Boolean).map(id => sync.register(`shots:resource:${episodeId}:${id}`, change =>
+      !change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId) && change.resources.some(item => item.kind === 'shot' && item.id === id && item.episodeId === episodeId), () => refreshShot(id), false));
+    return () => unregister.forEach(release => release());
+  }, [sync, contextKey, loadedShotIds]);
+  useWorkbenchRefresh(`shots:detail:${episodeId}:${selectedShotId ?? ''}`, () => false, () => {
+    const id = selectedShotRef.current;
+    if (id) return refreshShot(id);
+  });
+
   const selectedShotUnsettled = !!selectedShotId && unsettledIds().has(selectedShotId);
 
   useLayoutEffect(() => {
@@ -299,7 +331,7 @@ export function useStoryboardCollection({
       .then(async (result) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;
         if (result.deleted_at) { unavailableShot(id, result); return; }
-        setShot(restoreShotDraft(result));
+        setShot(restoreShotDraft(result), undefined, false);
       })
       .catch((cause) => {
         if (controller.signal.aborted || !isCurrentContext(epoch) || selectedShotRef.current !== id) return;

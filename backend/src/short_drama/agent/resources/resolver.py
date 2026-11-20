@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from short_drama.agent.context.media import materialize_prompt
+from short_drama.agent.context.media import has_transparency, materialize_prompt
 from short_drama.agent.resources.contracts import HydrationIntent, ResourceRef
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.utils.json_digest import digest
@@ -39,9 +39,12 @@ def attachment_ref(attachment: dict, *, source: str = "task_attachment") -> Reso
         source=source,
         checksum=attachment.get("checksum_sha256"),
         metadata={
-            key: attachment[key]
-            for key in ("name", "media_id", "mime_type", "byte_size")
-            if key in attachment
+            **attachment.get("metadata", {}),
+            **{
+                key: attachment[key]
+                for key in ("name", "media_id", "mime_type", "byte_size")
+                if key in attachment
+            },
         },
     )
 
@@ -170,7 +173,9 @@ class ResourceResolver:
             with Image.open(io.BytesIO(data)) as image:
                 if image.width * image.height > 40_000_000:
                     raise WorkflowError("agent_resource_too_large", "图片像素数超过 4000 万", 422)
-                image = ImageOps.exif_transpose(image).convert("RGB")
+                image = ImageOps.exif_transpose(image)
+                image_format = "PNG" if has_transparency(image) else "JPEG"
+                image = image.convert("RGBA" if image_format == "PNG" else "RGB")
                 if intent.crop:
                     if intent.crop[2] > image.width or intent.crop[3] > image.height:
                         raise WorkflowError(
@@ -184,7 +189,7 @@ class ResourceResolver:
                     edge = 1280 if intent.detail == "low" else 2560
                     image.thumbnail((edge, edge))
                 encoded = io.BytesIO()
-                image.save(encoded, "JPEG", quality=85)
+                image.save(encoded, image_format, quality=85)
                 data = encoded.getvalue()
                 dimensions = {"width": image.width, "height": image.height}
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
@@ -196,7 +201,7 @@ class ResourceResolver:
         if len(data) > MAX_HYDRATED_BYTES:
             raise WorkflowError("agent_resource_too_large", "处理后的图片超过 4 MiB", 422)
         return self._freeze_bytes(
-            intent, data, kind="image", mime="image/jpeg", metadata=dimensions
+            intent, data, kind="image", mime=Image.MIME[image_format], metadata=dimensions
         )
 
     def hydrate(

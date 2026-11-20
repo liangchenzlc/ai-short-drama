@@ -11,6 +11,7 @@ _PROOF_FIELDS = {
     "assistant_adoption_before",
     "assistant_adoption_snapshot",
     "assistant_shot_transition",
+    "manual_adoption",
 }
 
 

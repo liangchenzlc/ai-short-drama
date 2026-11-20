@@ -317,6 +317,16 @@ class ImageGroupService(BaseService):
                     ),
                 },
             )
+        if manual:
+            self._record_adoption_proof(
+                group,
+                {
+                    "manual_adoption": {
+                        "target_version": str(row.row_version),
+                        "context_hash": current_hash,
+                    }
+                },
+            )
         return True
 
     def _record_adoption_proof(self, group, proof):

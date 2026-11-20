@@ -8,8 +8,14 @@ DESCRIPTION = ToolDescription(
         "title 概括问题组，question 说明需要决策的事项；每个 field 提供 2–4 个具体 "
         "options 和推荐项。界面自动提供“其他”，不要把“其他”伪装成选项。"
     ),
-    effect="创建持久问题并挂起当前 Run，直到用户回答、跳过或任务被停止。",
-    returns="恢复后返回回答状态、结构化 values、补充文本及关联消息身份；跳过时返回 skipped 状态。",
-    recovery="等待期间不要重复调用创建第二组问题；答案过期或任务已停止时遵循返回状态并重新核对当前目标。",
-    example='{"title":"确定反转方向","question":"主角如何发现真相？","fields":[{"key":"reveal","label":"发现方式","type":"single_select","required":true,"options":[{"value":"recording","label":"录音证据","recommended":true},{"value":"witness","label":"证人出现","recommended":false}]}],"allow_skip":true}',
+    effect="创建持久问题并挂起当前 Run，直到用户提交回答、明确选择不回答或任务被停止。",
+    returns=(
+        "恢复后返回回答状态、结构化 values、补充文本及关联消息身份；"
+        "用户不回答时返回 skipped 和空 values。"
+    ),
+    recovery=(
+        "等待期间不要重复调用；用户不回答时，不把推荐项当成同意，也不要重复追问同一决定，"
+        "按已知信息继续，不执行必须由用户确认的动作。答案过期或任务已停止时重新核对目标。"
+    ),
+    example='{"title":"确定反转方向","question":"主角如何发现真相？","fields":[{"key":"reveal","label":"发现方式","type":"single_select","required":true,"options":[{"value":"recording","label":"录音证据","recommended":true},{"value":"witness","label":"证人出现","recommended":false}]}]}',
 ).render()

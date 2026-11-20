@@ -12,6 +12,8 @@
 
 # 旧数据库升级入口
 
+2026-11-18 的 [Skill 集合容量增量](2026-11-18-skill-collections/README.md)只扩展现有版本表 CHECK 到 63 个资源，不增加表或回填。已在当前应用库及原 UI 隔离库执行并重入核验；使用现有脚本的 `--skill-package-only` 窄入口，不重跑工作台或全部历史迁移。
+
 本轮唯一执行入口为 `backend/scripts/workbench_migration.py` 的 preview／verify／apply，详见[执行及恢复说明](2026-11-11-workbench-domain/README.md)。apply 强制核对目标库、完整预览与外部 mysqldump 备份，仅清理已获准普通创作测试图，保留 Project、账号、配置、个人资源、画布、原始任务／调用／批次与共享文件，建立空当前工作台。未知依赖拒绝执行；MySQL DDL 隐式提交，恢复依赖真实备份与阶段记录。
 
 **历史版本入口：[2026-10-21 创作模式切换](2026-10-21-creation-mode/README.md)。** 该阶段删除旧分集、素材库关联、成员和邀请；本轮已由工作台迁移替代，不运行其旧离线重建工具。

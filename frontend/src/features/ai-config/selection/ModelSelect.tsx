@@ -2,6 +2,7 @@ import { useConfigCatalog } from '@host/features/ai-config/catalog/ConfigCatalog
 import { useModelPreferences } from '@host/features/ai-config/preferences/ModelPreferences';
 import { resolveConfigSelection } from '@host/features/ai-config/selection/config-selection';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
+import type { AiConfig } from '@host/types/ai-config/editor/config-model';
 import type { GenerationKind } from '@host/types/generations/api';
 import { Alert, Button, Select } from 'antd';
 import { useEffect } from 'react';
@@ -19,6 +20,7 @@ export function ConfigSelect({
   optionLayout,
   presentation,
   feedbackContainer,
+  filterConfig,
 }: {
   kind: GenerationKind;
   value?: string;
@@ -32,12 +34,14 @@ export function ConfigSelect({
   optionLayout?: 'single' | 'detailed' | 'compact';
   presentation?: 'standard-creation';
   feedbackContainer?: HTMLElement | null;
+  filterConfig?: (item: AiConfig) => boolean;
 }) {
   const preferences = useModelPreferences();
   const remember = preferences.enabled && allowDefault && autoDefault;
   const key = preferenceKey ?? `model:${kind}:${label}`;
   const waiting = remember && !preferences.ready;
-  const { items, loading, error, refresh } = useConfigCatalog(kind);
+  const { items: catalog, loading, error, refresh } = useConfigCatalog(kind);
+  const items = filterConfig ? catalog.filter(filterConfig) : catalog;
   const selected = resolveConfigSelection(
     items,
     kind,
@@ -101,7 +105,7 @@ export function ConfigSelect({
     <div className="generation-config-select">
       <Select
         aria-label={label}
-        value={selected}
+        value={filterConfig && !items.some((item) => item.id === selected) ? undefined : selected}
         onChange={(id) => {
           onChange?.(id);
           if (remember) void preferences.save(key, id);

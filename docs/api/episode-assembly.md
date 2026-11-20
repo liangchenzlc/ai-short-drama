@@ -58,6 +58,14 @@ GET 返回活动 `clips` 和按分镜去重的 `sources` 素材列表。删除�
 
 `POST /api/v1/ai/generations/{audio|text}` 的声音来源必须显式提供 `project_id/workspace_id/row_version`：`character_voice_design` 另带 `asset_id/voice_prompt/preview_text`，版本为角色资产行版本；`dialogue_audio` 另带 `line_id`，版本为声音文档版本；`dialogue_extract` 使用成片行版本。受理时冻结真实 Assembly 与原始来源，不因后续切换重算。台词 ID 仅在本声音文档内唯一。
 
+资产详情的「角色声音」沿用上述双开关。选择 `volcengine-voice-design` 配置时，
+`character_voice_design` 还必须提供豆包语音控制台购买的 `speaker_id`，声音描述最多 200 字；
+试音文本沿用项目 15–200 字限制。一次设计消耗设计次数并更新对应音色槽。
+服务端提交官方音色设计请求，归档该次返回的 `demo_audio` 后再供试听／采用，不另发 TTS；
+未确认或仍未返回样音时不自动重发，需在豆包语音控制台核对。
+方舟 Seedance 可将已采用的 WAV/MP3 样音作为视频音频参考；2.0 系列还需添加参考图，
+2.5 系列允许仅使用音频参考。是否保留音色特征由模型输出决定。
+
 ## 多轨组合编辑
 
 标准前端使用 `/editor`。未初始化时 `assembly=null`，先调用 `/initialize` 后重新读取。已初始化时返回基础聚合字段及 `sound`、`materials`、`subtitle_font`、`voice_context_hash`。`sound` 包含声音版本、文档、媒体试听地址和原有配音信息。签名地址只用于读取，不写入草稿或保存请求。

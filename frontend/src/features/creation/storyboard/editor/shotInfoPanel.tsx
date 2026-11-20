@@ -1,7 +1,7 @@
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 import { Button, Tooltip } from 'antd';
 import { Image, PanelRightClose, PanelRightOpen } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 export function ShotInfoPanel({ shot, information, onImage }: {
   shot: ShotRead;
@@ -9,13 +9,7 @@ export function ShotInfoPanel({ shot, information, onImage }: {
   onImage: () => void;
 }) {
   const contentId = useId();
-  const [collapsed, setCollapsed] = useState(() => innerWidth < 1440);
-  useEffect(() => {
-    const media = matchMedia('(min-width: 1440px)');
-    const change = () => setCollapsed(!media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
-  }, []);
+  const [collapsed, setCollapsed] = useState(true);
   const label = collapsed ? '展开镜头资料' : '收起镜头资料';
   return (
     <aside className={'shotInfoPanel' + (collapsed ? ' isCollapsed' : '')} aria-label="镜头资料">

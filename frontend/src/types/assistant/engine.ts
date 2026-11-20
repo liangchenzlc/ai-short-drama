@@ -230,6 +230,7 @@ export interface AgentSkillResource {
 }
 export interface AgentSkillDetail extends AgentSkill {
   instructions: string;
+  source_markdown?: string | null;
   resources: AgentSkillResource[];
 }
 export interface AgentSkillContent {
@@ -237,6 +238,7 @@ export interface AgentSkillContent {
   slug: string;
   description: string;
   instructions: string;
+  source_markdown?: string | null;
   tags?: string[];
   modes?: ('standard' | 'infinite_canvas')[];
   exclusions?: string;
@@ -250,15 +252,21 @@ export interface AgentSkillContent {
     encoding?: 'utf-8' | 'base64';
   }[];
 }
-export interface AgentSkillImportPreview {
-  filename: string;
-  draft: AgentSkillContent;
+export interface AgentSkillImportUnit {
+  relative_root: string;
+  draft: AgentSkillContent | null;
   compatible: boolean;
   issues: string[];
   files: { path: string; byte_size: number; supported: boolean }[];
   byte_size: number;
   tags_provided: boolean;
   mode_issues: Record<string, string[]>;
+}
+export interface AgentSkillImportPreview {
+  filename: string;
+  units: AgentSkillImportUnit[];
+  ignored_paths: string[];
+  byte_size: number;
 }
 export interface AgentSkillResourceContent extends AgentSkillResource {
   skill_id: string;

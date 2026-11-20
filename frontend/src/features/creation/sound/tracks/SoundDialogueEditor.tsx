@@ -1,3 +1,4 @@
+import { VOLC_VOICE_DESIGN_INTERFACE } from '@host/features/ai-config/editor/config-model';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -128,6 +129,7 @@ export function SoundDialogueEditor({
               配音模型
               <ConfigSelect
                 kind="audio"
+                filterConfig={(item) => item.interfaceType !== VOLC_VOICE_DESIGN_INTERFACE}
                 optionLayout={inline ? 'compact' : undefined}
                 presentation={inline ? 'standard-creation' : undefined}
                 value={line.config_id ?? undefined}

@@ -8,18 +8,23 @@ from io import BytesIO
 from PIL import Image
 
 from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO, complete_audio_urls
+from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.capabilities import resolved_parameters, validate_request
 from short_drama.ai.adapters.catalog import select_adapter
+from short_drama.ai.adapters.image.aipai_images import AIPAI_ASYNC_IMAGES, NANO_BANANA_IMAGES
 from short_drama.ai.adapters.image.image_references import (
     inline_saved_image_references,
-    uses_canvas_inline_images,
+    is_stored_image_edit_request,
+    uses_inline_image_references,
 )
+from short_drama.ai.adapters.image.registry import MULTIPART_IMAGE_ADAPTERS
 from short_drama.ai.adapters.results import parse_result
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
 )
 from short_drama.ai.adapters.submission import build_submission
 from short_drama.ai.adapters.text.chat_protocols import (
+    is_ark_chat,
     is_compatible_chat,
     parse_compatible_chat_result,
 )
@@ -29,15 +34,27 @@ from short_drama.ai.adapters.tools.submission import (
     canvas_tool_resolved_parameters,
     is_canvas_tool_request,
 )
-from short_drama.ai.adapters.video.video_adapters import (
-    VIDEO_ADAPTERS,
-)
+from short_drama.ai.adapters.video.config import ARK_VIDEO, uses_canvas_video
 from short_drama.ai.gateway.base import GatewayBase
 from short_drama.ai.gateway.support import (
     _authentication,
     log,
 )
 from short_drama.ai.types import GenerationError, GenerationResult
+
+
+def _splits_image_batch(adapter, request):
+    count = request.get("parameters", {}).get("count", 1)
+    return (
+        type(count) is int
+        and count > 1
+        and (
+            adapter in {"gemini_images.v1", NANO_BANANA_IMAGES}
+            or (
+                "canvas_request" not in request and adapter in {"openai_images.v1", "ark_images.v1"}
+            )
+        )
+    )
 
 
 class GenerationSubmissions(GatewayBase):
@@ -57,13 +74,7 @@ class GenerationSubmissions(GatewayBase):
         agnes_reference_guard_writer=None,
     ):
         adapter = adapter or select_adapter(snapshot)
-        count = request_data.get("parameters", {}).get("count", 1)
-        if (
-            adapter in {"openai_images.v1", "ark_images.v1", "gemini_images.v1"}
-            and type(count) is int
-            and count > 1
-            and ("canvas_request" not in request_data or adapter == "gemini_images.v1")
-        ):
+        if _splits_image_batch(adapter, request_data):
             return self._submit_image_batch(
                 snapshot, request_data, credential, adapter, reference_loader, mask_reference_loader
             )
@@ -80,7 +91,7 @@ class GenerationSubmissions(GatewayBase):
             return self._submit_canvas_tool(
                 snapshot, request_data, credential, adapter, on_text_delta
             )
-        if adapter in VIDEO_ADAPTERS:
+        if uses_canvas_video(adapter, request_data):
             return self._submit_canvas_video(
                 snapshot,
                 request_data,
@@ -91,9 +102,7 @@ class GenerationSubmissions(GatewayBase):
                 agnes_reference_guard_writer,
             )
         url, headers, body = build_submission(snapshot, request_data, adapter)
-        from short_drama.ai.adapters.image.image_references import is_stored_image_edit_request
-
-        canvas_image = adapter == "openai_images.v1" and is_stored_image_edit_request(
+        canvas_image = adapter in MULTIPART_IMAGE_ADAPTERS and is_stored_image_edit_request(
             snapshot, request_data
         )
         if (
@@ -106,7 +115,7 @@ class GenerationSubmissions(GatewayBase):
             )
         ):
             raise GenerationError("unresolved_media_reference")
-        if uses_canvas_inline_images(snapshot, request_data, adapter):
+        if uses_inline_image_references(snapshot, request_data, adapter):
             deadline = time.monotonic() + float(snapshot.get("budget_seconds", 180))
             inline_saved_image_references(body, request_data, adapter, reference_loader, deadline)
             remaining = deadline - time.monotonic()
@@ -142,8 +151,9 @@ class GenerationSubmissions(GatewayBase):
                 frame_urls.append(
                     encoded if adapter == "kling_video.v4" else f"data:{mime};base64,{encoded}"
                 )
-            if adapter in {"ark_video.v1", "minimax_video.v2"}:
-                for item, url_value in zip(body["content"][1:], frame_urls, strict=True):
+            if adapter in {ARK_VIDEO, "minimax_video.v2"}:
+                images = (item for item in body["content"] if item["type"] == "image_url")
+                for item, url_value in zip(images, frame_urls, strict=True):
                     item["image_url"]["url"] = url_value
             elif adapter == "kling_video.v4":
                 for item, url_value in zip(body["contents"][1:], frame_urls, strict=True):
@@ -161,16 +171,30 @@ class GenerationSubmissions(GatewayBase):
                 and len(json.dumps(body, ensure_ascii=False).encode()) > 64 * 1024**2
             ):
                 raise GenerationError("reference_images_too_large")
+        if adapter == ARK_VIDEO:
+            if request_data["input"].get("audio_reference_media_ids"):
+                deadline = time.monotonic() + float(snapshot.get("budget_seconds", 180))
+                audios = (item for item in body["content"] if item["type"] == "audio_url")
+                for index, item in enumerate(audios):
+                    data, meta = self._native_audio_file(audio_reference_loader, index, deadline)
+                    if meta["ext"] not in {"wav", "mp3"}:
+                        raise GenerationError("invalid_audio_reference")
+                    payload = base64.b64encode(data).decode("ascii")
+                    item["audio_url"]["url"] = f"data:audio/{meta['ext']};base64,{payload}"
+            if len(json.dumps(body, ensure_ascii=False).encode()) > 64 * 1024**2:
+                raise GenerationError("reference_media_too_large")
         if snapshot.get("service_type") == "text" and body.get("stream"):
             headers["Accept"] = "text/event-stream, application/json"
         secret, headers, secrets = _authentication(snapshot, credential, headers, adapter=adapter)
+        if adapter == AIPAI_ASYNC_IMAGES and (key := snapshot.get("submission_key")):
+            headers["Idempotency-Key"] = key
         body_response = self._json_request(
             "POST",
             url,
             snapshot,
             headers,
             body,
-            multipart=adapter == "openai_images.v1" and bool(body.get("image")),
+            multipart=adapter in MULTIPART_IMAGE_ADAPTERS and bool(body.get("image")),
             modelhub_upload=adapter == "modelhub_video.v1"
             and bool(body.get("image_file_1") or body.get("audio_file_1")),
             reference_loader=reference_loader,
@@ -192,7 +216,8 @@ class GenerationSubmissions(GatewayBase):
             else body_response
             if isinstance(body_response, GenerationResult)
             else parse_compatible_chat_result(body_response, adapter)
-            if adapter == "openai_chat.v1" and is_compatible_chat(snapshot)
+            if adapter == "openai_chat.v1"
+            and (is_compatible_chat(snapshot) or is_ark_chat(snapshot))
             else parse_result(body_response, adapter, submitted=True)
         )
         result.resolved_parameters = (
@@ -202,7 +227,7 @@ class GenerationSubmissions(GatewayBase):
         )
         if adapter == ASYNC_AUDIO:
             result = complete_audio_urls(snapshot, result)
-        if adapter != "dashscope_voice_design.v1" and snapshot.get("service_type") == "audio":
+        if adapter not in VOICE_DESIGN_ADAPTERS and snapshot.get("service_type") == "audio":
             result.usage = {**result.usage, "input_characters": len(request_data["input"]["text"])}
         for value in secrets:
             result = self._sanitize(result, value, submitted=True)
@@ -290,16 +315,11 @@ class GenerationSubmissions(GatewayBase):
 
     def validate(self, snapshot, request_data, adapter=None):
         validated = validate_request(snapshot, request_data, adapter)
-        count = request_data.get("parameters", {}).get("count", 1)
-        if (
-            validated["adapter"] in {"openai_images.v1", "ark_images.v1", "gemini_images.v1"}
-            and count > 1
-            and ("canvas_request" not in request_data or validated["adapter"] == "gemini_images.v1")
-        ):
+        if _splits_image_batch(validated["adapter"], request_data):
             single = deepcopy(request_data)
             single["parameters"]["count"] = 1
             return {
                 **validate_request(snapshot, single, adapter)["resolved_parameters"],
-                "request_count": count,
+                "request_count": request_data["parameters"]["count"],
             }
         return validated["resolved_parameters"]

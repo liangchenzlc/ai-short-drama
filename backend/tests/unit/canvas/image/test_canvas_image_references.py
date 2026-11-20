@@ -36,15 +36,15 @@ def test_canvas_limit_defaults_record_source_per_image_and_host_total_budget():
 @pytest.mark.parametrize("field", ["source", "canvas_request", "canvas_parameters"])
 def test_inline_reader_requires_all_frozen_canvas_gates(field):
     settings, payload, _ = prepared()
-    assert references.uses_canvas_inline_images(settings, payload, "ark_images.v1")
+    assert references.uses_inline_image_references(settings, payload, "ark_images.v1")
     payload.pop(field)
-    assert not references.uses_canvas_inline_images(settings, payload, "ark_images.v1")
+    assert not references.uses_inline_image_references(settings, payload, "ark_images.v1")
 
 
 def test_wanx_public_url_contract_does_not_enter_inline_reader():
     settings, payload, _ = prepared()
     settings["model_key"] = "wanx-v1"
-    assert not references.uses_canvas_inline_images(settings, payload, "dashscope_images.v1")
+    assert not references.uses_inline_image_references(settings, payload, "dashscope_images.v1")
 
 
 @pytest.mark.parametrize("identifiers", [[], ["https://private/secret"], [12]])

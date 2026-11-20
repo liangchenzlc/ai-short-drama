@@ -14,20 +14,18 @@ from short_drama.schemas.base import Identifier, InputModel
 
 
 class WaitGenerationRequest(InputModel):
-    task_ids: Annotated[
+    generation_ids: Annotated[
         list[Identifier],
         Field(
             min_length=1,
             max_length=16,
-            description=(
-                "已受理生成回执中的原生 async task_id；不是 generation_id，且不自动提交任务。"
-            ),
+            description="已受理生成回执中的 generation_id；仅等待已有任务，不自动提交任务。",
         ),
     ]
 
     @model_validator(mode="after")
     def unique_ids(self):
-        if len(set(self.task_ids)) != len(self.task_ids):
+        if len(set(self.generation_ids)) != len(self.generation_ids):
             raise ValueError("生成任务身份不能重复")
         return self
 
@@ -40,7 +38,7 @@ async def wait_generation(runtime: ToolRuntime, **kwargs: Any):
         run_id=context.run_id,
         scope_id=context.scope_id,
         tool_call_id=runtime.tool_call_id,
-        task_ids=values.task_ids,
+        generation_ids=values.generation_ids,
         fence=context.fence,
     )
     if wait.satisfied_without_interrupt:

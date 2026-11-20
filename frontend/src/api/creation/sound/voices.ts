@@ -1,5 +1,6 @@
 import { http } from '@host/api/http';
 import type { CharacterVoice, NativeDialogue, SoundMode } from '@host/types/creation/sound/voices';
+import type { GenerationSource } from '@host/types/generations/api';
 export const nativeVoiceApi = {
   enabled: async () => (await http.get<{ enabled: boolean }>('/native-voice/capabilities')).data.enabled,
   mode: async (project: string, workspace: string) => (await http.get<SoundMode>(`/projects/${encodeURIComponent(project)}/workspaces/${encodeURIComponent(workspace)}/sound-mode`)).data,
@@ -15,29 +16,14 @@ export const nativeVoiceApi = {
       })
     ).data,
   design: async (
-    project: string, workspace: string,
-    character: string,
-    row_version: string,
     config_id: string,
-    voice_prompt: string,
-    preview_text: string,
+    source: Extract<GenerationSource, { scene: 'character_voice_design' }>,
     key: string,
   ) =>
     (
       await http.post<{ generation_id: string }>(
         '/ai/generations/audio',
-        {
-          config_id,
-          source: {
-            scene: 'character_voice_design',
-            project_id: project,
-            workspace_id: workspace,
-            row_version,
-            asset_id: character,
-            voice_prompt,
-            preview_text,
-          },
-        },
+        { config_id, source },
         { headers: { 'Idempotency-Key': key } },
       )
     ).data,

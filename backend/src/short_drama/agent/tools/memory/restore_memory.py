@@ -1,7 +1,7 @@
 from short_drama.agent.memory.commands import execute_memory_locked
 from short_drama.agent.tools.memory.restore_memory_description import DESCRIPTION
 from short_drama.agent.tools.runtime import runtime_spec
-from short_drama.schemas.assistant.operations.tool_inputs import ChangeMemory
+from short_drama.schemas.assistant.operations.tool_inputs import RestoreMemory
 
 
 def invoke_locked(
@@ -13,7 +13,7 @@ def invoke_locked(
 SPEC = runtime_spec(
     "runtime__restore_memory",
     DESCRIPTION,
-    ChangeMemory,
+    RestoreMemory,
     invoke_locked,
     effect="write",
     required_capability="memory_write",

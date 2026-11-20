@@ -103,4 +103,11 @@ def read_results_locked(
         if source.tool_name == "workbench__apply_canvas_patch"
         else read_standard_results_locked
     )
+    if source.tool_name == "workbench__apply_standard_patch":
+        from short_drama.agent.context.business_scope import assistant_invocation_locked
+
+        identity = assistant_invocation_locked(
+            session, conversation, task, session.get(AgentRun, operation.run_id), operation
+        )
+        return reader(session, conversation, task, values, identity=identity)
     return reader(session, conversation, task, values)

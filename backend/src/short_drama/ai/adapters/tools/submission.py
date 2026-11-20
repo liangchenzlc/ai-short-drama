@@ -109,7 +109,10 @@ def build_canvas_tool_submission(
         body = build_canvas_tool_body(canonical, adapter, image_references=references)
         body.update(
             thinking_parameters(
-                adapter, options.get("thinking", False), snapshot.get("canvas_text_capability")
+                adapter,
+                options.get("thinking", False),
+                snapshot.get("canvas_text_capability"),
+                snapshot=snapshot,
             )
         )
         if adapter == "openai_chat.v1" and options.get("thinking", False):

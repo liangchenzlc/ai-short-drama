@@ -253,12 +253,16 @@ def test_shared_subject_is_live_without_changing_production_facts_or_history():
                 saved.media_id,
             )
         with session.begin():
-            from short_drama.schemas.assistant.operations.projects import ReadProjectCollection
+            from short_drama.schemas.assistant.operations.projects import ReadAssets
             from short_drama.service.assistant.operations.projects import read_assets_locked
             from short_drama.service.creation.assets.management.version import AssetVersionService
 
             results = read_assets_locked(
-                session, None, ReadProjectCollection(project_id=p.id), None, None
+                session,
+                None,
+                ReadAssets(project_id=p.id, workspace_id=p.active_workspace_id),
+                None,
+                None,
             )
             current = next(item for item in results["items"] if item["id"] == str(a.id))
             assert current["subject_id"] == str(subject.id)

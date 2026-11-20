@@ -39,7 +39,6 @@ export interface AssistantTranscriptProps {
   readOnly: boolean;
   busy: boolean;
   setDraft: (text: string) => void;
-  setUndoRequest: (id: string) => void;
   setHistoryRequest: (request: HistoryRequest) => void;
   stop: (id: string) => Promise<unknown> | undefined;
 }

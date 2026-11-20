@@ -19,6 +19,29 @@ class AssistantContextDAO:
     def project(self, identifier):
         return self.session.scalar(select(Project).where(Project.id == identifier))
 
+    def native_subject(self, workspace_id, kind, identifier, owner, purpose):
+        from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
+        from short_drama.domain import Episode, StoryDocument, Subject, WorkspaceSettings
+
+        if kind == "generation_settings":
+            dao = UserCreationDraftDAO(self.session)
+            row = dao.scoped(owner, workspace_id, identifier, purpose, for_update=True)
+            return row
+        model = {
+            "workspace": WorkspaceSettings,
+            "story": StoryDocument,
+            "episode": Episode,
+            "subject": Subject,
+        }[kind]
+        statement = select(model).where(model.workspace_id == workspace_id)
+        if kind in {"episode", "subject"}:
+            statement = statement.where(model.id == identifier)
+        if kind == "episode":
+            statement = statement.where(model.deleted_at.is_(None))
+        return self.session.scalar(
+            statement.with_for_update().execution_options(populate_existing=True)
+        )
+
     def canvas_node(self, canvas_id, node_key):
         return self.session.scalar(
             select(CanvasNode)
@@ -108,7 +131,9 @@ class AssistantContextDAO:
             statement = statement.with_for_update().execution_options(populate_existing=True)
         return self.session.execute(statement).one_or_none()
 
-    def subject_directory(self, project_id, kind, query, offset, limit):
+    def subject_directory(
+        self, project_id, kind, query, offset, limit, *, workspace_id=None, episode_id=None
+    ):
         from short_drama.domain import ImageGroup, ImageGroupItem
         from short_drama.domain.canvas.document.canvas import CanvasNode
 
@@ -119,8 +144,18 @@ class AssistantContextDAO:
             model = Asset if kind == "asset" else ShotScript
             name = model.name if kind == "asset" else model.title
             statement = select(
-                model.id, model.row_version.label("revision"), name.label("name")
-            ).where(model.project_id == project_id, model.deleted_at.is_(None))
+                model.id,
+                model.row_version.label("revision"),
+                name.label("name"),
+                model.workspace_id,
+                *([model.episode_id] if kind == "shot" else []),
+            ).where(
+                model.project_id == project_id,
+                model.workspace_id == workspace_id,
+                model.deleted_at.is_(None),
+            )
+            if kind == "shot" and episode_id is not None:
+                statement = statement.where(model.episode_id == episode_id)
         elif kind == "node":
             name = CanvasNode.content_json["title"].as_string()
             statement = (
@@ -142,10 +177,19 @@ class AssistantContextDAO:
         else:
             available_target = (
                 select(Asset.id)
-                .where(Asset.id == ImageGroup.asset_id, Asset.deleted_at.is_(None))
+                .where(
+                    Asset.id == ImageGroup.asset_id,
+                    Asset.workspace_id == workspace_id,
+                    Asset.deleted_at.is_(None),
+                )
                 .exists()
                 | select(ShotScript.id)
-                .where(ShotScript.id == ImageGroup.shot_id, ShotScript.deleted_at.is_(None))
+                .where(
+                    ShotScript.id == ImageGroup.shot_id,
+                    ShotScript.workspace_id == workspace_id,
+                    *([ShotScript.episode_id == episode_id] if episode_id else []),
+                    ShotScript.deleted_at.is_(None),
+                )
                 .exists()
             )
             if kind == "image_group":
@@ -173,4 +217,22 @@ class AssistantContextDAO:
             .mappings()
             .all()
         )
+        if kind in {"image_group", "image_slot"}:
+            located = []
+            for row in rows:
+                group_id = row["id"] if kind == "image_group" else row["group_id"]
+                group = self.image_group(project_id, group_id)
+                parent = (
+                    self.asset(project_id, group.asset_id)
+                    if group.asset_id
+                    else self.shot(project_id, group.shot_id)
+                )
+                located.append(
+                    {
+                        **row,
+                        "workspace_id": workspace_id,
+                        **({"episode_id": parent.episode_id} if group.shot_id else {}),
+                    }
+                )
+            rows = located
         return rows, total

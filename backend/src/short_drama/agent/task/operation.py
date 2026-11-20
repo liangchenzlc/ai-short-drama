@@ -33,6 +33,7 @@ def read_operation(
         phase=row.phase,
         outcome=row.status,
         result_refs=display_refs(row.result_refs),
+        workbench_change=(row.result or {}).get("workbench_change"),
         skill_activations=(row.result or {}).get("skill_activations", []),
         undo_receipts=list(undo_receipts),
         error=display_safe(row.error),

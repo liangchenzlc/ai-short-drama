@@ -21,9 +21,8 @@ from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.tools.contracts import ToolSpec
 from short_drama.agent.tools.scope import task_tool_scope
 from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import Project
-from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
-from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
+from short_drama.domain.assistant.execution.models import AgentToolCall
+from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.service.assistant.operations.authorization import (
     require_assistant_capability_locked,
 )
@@ -123,19 +122,6 @@ def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
 
 
 def execution_locked(session, context, tool_call_id):
-    target = (
-        session.scalar(
-            select(AgentTask.execution_target)
-            .join(AgentRun, AgentRun.task_id == AgentTask.id)
-            .where(AgentRun.id == context.run_id)
-        )
-        or {}
-    )
-    if target.get("project_id"):
-        # 全局会话没有 project_id，仍须先锁可信任务目标，再锁 Run 与账号。
-        session.scalar(
-            select(Project.id).where(Project.id == int(target["project_id"])).with_for_update()
-        )
     rows = lock_run(session, context.run_id)
     if rows is None:
         raise WorkflowError("assistant_execution_scope", "执行范围不存在", 403)

@@ -7,6 +7,10 @@ from short_drama.schemas.creation.assets.management.assets import (
     AssetUpdate,
 )
 from short_drama.service.base import BaseService
+from short_drama.service.creation.assets.management.kinds import (
+    validate_asset_kind_change,
+    validate_subject_binding_locked,
+)
 from short_drama.service.creation.assets.management.version import AssetVersionService
 
 
@@ -18,6 +22,7 @@ class AssetService(BaseService):
 
     def create(self, payload, *, project_id):
         values = self._payload(self.create_schema, payload)
+        values.setdefault("name", self.create_schema.model_fields["name"].default)
         with self._transaction():
             from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
             from short_drama.db.access.identity import set_scope
@@ -32,12 +37,11 @@ class AssetService(BaseService):
             if values["position"] > 2**32 - 1:
                 raise Conflict("Asset position exhausted")
             set_scope(self.session, (None, project.id))
-            from short_drama.service.creation.assets.management.library import AssetLibraryService
             from short_drama.service.creation.workspaces.access import require_workspace
 
             require_workspace(self.session, project.id, project.active_workspace_id, writable=True)
-            AssetLibraryService(self.session).validate_binding_locked(
-                project.active_workspace_id, values["kind"], values.get("subject_id")
+            validate_subject_binding_locked(
+                self.session, project.active_workspace_id, values["kind"], values.get("subject_id")
             )
             self._validate_create(values)
             if values.get("media_id") is not None:
@@ -52,12 +56,9 @@ class AssetService(BaseService):
         self._validate_media(values.get("media_id"), "image")
 
     def _validate_update(self, entity, values):
-        from short_drama.service.creation.assets.management.kinds import validate_asset_kind_change
-
         validate_asset_kind_change(self.session, entity, values)
-        from short_drama.service.creation.assets.management.library import AssetLibraryService
-
-        AssetLibraryService(self.session).validate_binding_locked(
+        validate_subject_binding_locked(
+            self.session,
             entity.workspace_id,
             values.get("kind", entity.kind),
             values.get("subject_id", entity.subject_id),
@@ -89,13 +90,11 @@ class AssetService(BaseService):
             )
         self._validate_update(entity, values)
         changes = {key: value for key, value in values.items() if getattr(entity, key) != value}
-        if not changes:
-            return entity
         if entity.row_version >= UINT64_MAX:
             raise Conflict("Asset version exhausted")
-        changes.update(row_version=entity.row_version + 1)
-        self._apply_update(entity, changes)
+        self._apply_update(entity, changes | {"row_version": entity.row_version + 1})
         if "subject_id" in changes:
             self.session.expire(entity, ["subject"])
-        AssetVersionService(self.session).append_locked(entity)
+        if changes:
+            AssetVersionService(self.session).append_locked(entity)
         return entity

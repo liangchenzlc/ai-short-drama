@@ -147,7 +147,7 @@ def test_skill_markdown_import_reads_frontmatter_without_execution():
         b"metadata:\n  short-drama-display-name: Quiet writing\n---\n# Method\nKeep it short.",
         "SKILL.md",
         tool_lookup=get_spec,
-    )
+    ).units[0]
     assert preview.compatible and preview.issues == []
     assert preview.draft.slug == "quiet-writing"
     assert preview.draft.name == "Quiet writing"
@@ -158,9 +158,7 @@ def test_skill_markdown_import_reads_frontmatter_without_execution():
 @pytest.mark.parametrize(
     "resource",
     [
-        {"path": "scripts/guide.py", "kind": "reference", "content": "text"},
         {"path": "references/guide.md", "kind": "script", "content": "text"},
-        {"path": "references/run.py", "kind": "reference", "content": "text"},
     ],
 )
 def test_skill_direct_writes_require_matching_script_path_and_kind(resource):
@@ -181,8 +179,8 @@ def test_skill_direct_writes_require_matching_script_path_and_kind(resource):
 def test_skill_import_requires_metadata_and_distinguishes_absent_tags():
     from short_drama.service.skills.packages.skill_package import parse_skill_import
 
-    with pytest.raises(WorkflowError, match="缺少名称"):
-        parse_skill_import(b"# Method", "method.md", tool_lookup=get_spec)
+    invalid = parse_skill_import(b"# Method", "method.md", tool_lookup=get_spec).units[0]
+    assert invalid.draft is None and not invalid.compatible and invalid.issues
     absent = parse_skill_import(
         b"---\nname: method\ndescription: Method\n---\nBody", "method.md", tool_lookup=get_spec
     )
@@ -191,7 +189,52 @@ def test_skill_import_requires_metadata_and_distinguishes_absent_tags():
         "method.md",
         tool_lookup=get_spec,
     )
-    assert not absent.tags_provided and explicit.tags_provided
+    assert not absent.units[0].tags_provided and explicit.units[0].tags_provided
+
+
+@pytest.mark.parametrize("enabled,authenticated", [(True, False), (False, True)])
+def test_directory_preview_checks_actor_before_reading_files(enabled, authenticated):
+    session = SimpleNamespace(info={"actor": SimpleNamespace(user_id=1)} if authenticated else {})
+    service = AgentSkillService(
+        session, SimpleNamespace(agent_enabled=enabled), tool_lookup=get_spec
+    )
+    stream = SimpleNamespace(read=lambda *_: pytest.fail("未获权限前不能读取上传内容"))
+    with pytest.raises(WorkflowError) as caught:
+        service.preview_directory([("method/SKILL.md", stream)])
+    assert caught.value.code == ("agent_disabled" if authenticated else "authentication_required")
+
+
+def test_directory_preview_bounds_reads_including_unowned_files():
+    session = SimpleNamespace(info={"actor": SimpleNamespace(user_id=1)})
+    service = AgentSkillService(session, SimpleNamespace(agent_enabled=True), tool_lookup=get_spec)
+    main = b"---\nname: method\ndescription: Test\n---\nBody"
+    reads = []
+
+    class Stream(io.BytesIO):
+        def read(self, size=-1):
+            assert size > 0
+            reads.append(size)
+            return super().read(size)
+
+    files = [
+        ("collection/method/SKILL.md", Stream(main)),
+        ("collection/README.md", Stream(b"x" * (8 * 1048576))),
+        ("collection/last.txt", SimpleNamespace(read=lambda *_: pytest.fail("超限后应停止读取"))),
+    ]
+    with pytest.raises(WorkflowError) as caught:
+        service.preview_directory(files)
+    assert caught.value.code == "invalid_agent_skill_package"
+    assert reads == [8 * 1048576 + 1, 8 * 1048576 - len(main) + 1]
+    with pytest.raises(WorkflowError):
+        service.preview_directory([files[-1]] * 513)
+    assert len(reads) == 2
+    preview = service.preview_directory(
+        [
+            ("collection/method/SKILL.md", io.BytesIO(main)),
+            ("collection/README.md", io.BytesIO(b"ignored")),
+        ]
+    )
+    assert preview.units[0].compatible and preview.ignored_paths == ["collection/README.md"]
 
 
 def test_skill_zip_import_validates_complete_package_and_rejects_traversal():
@@ -219,6 +262,7 @@ def test_skill_zip_import_validates_complete_package_and_rejects_traversal():
         "shots.zip",
         tool_lookup=get_spec,
     )
+    preview = preview.units[0]
     assert preview.compatible and len(preview.draft.resources) == 1
     assert preview.draft.resources[0].path == "assets/shots.json"
     assert preview.draft.resources[0].kind == "template"
@@ -235,6 +279,7 @@ def test_skill_zip_import_validates_complete_package_and_rejects_traversal():
         "scripts.zip",
         tool_lookup=get_spec,
     )
+    scripts = scripts.units[0]
     assert scripts.compatible
     assert scripts.draft.resources[0].path == "scripts/run.py"
     assert scripts.draft.resources[0].kind == "script"
@@ -254,12 +299,11 @@ def test_skill_zip_import_validates_complete_package_and_rejects_traversal():
 def test_skill_import_rejects_ambiguous_or_executable_yaml(content):
     from short_drama.service.skills.packages.skill_package import parse_skill_import
 
-    with pytest.raises(WorkflowError) as caught:
-        parse_skill_import(content.encode(), "SKILL.md", tool_lookup=get_spec)
-    assert caught.value.code == "invalid_agent_skill_package"
+    unit = parse_skill_import(content.encode(), "SKILL.md", tool_lookup=get_spec).units[0]
+    assert unit.draft is None and not unit.compatible and unit.issues
 
 
-@pytest.mark.parametrize("case", ["duplicate", "symlink", "too-many", "large", "multiple-roots"])
+@pytest.mark.parametrize("case", ["duplicate", "symlink", "too-many", "large"])
 def test_skill_zip_import_enforces_archive_limits(case):
     from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -277,12 +321,10 @@ def test_skill_zip_import_enforces_archive_limits(case):
             entry.external_attr = 0o120777 << 16
             stream.writestr(entry, "../../private")
         elif case == "too-many":
-            for index in range(32):
+            for index in range(64):
                 stream.writestr(f"references/{index}.md", "x")
         elif case == "large":
-            stream.writestr("references/large.md", "x" * 131073)
-        else:
-            stream.writestr("another/SKILL.md", "# Other")
+            stream.writestr("references/large.md", "x" * 262145)
     with pytest.raises(WorkflowError):
         parse_skill_import(data.getvalue(), "package.zip", tool_lookup=get_spec)
 
@@ -295,7 +337,7 @@ def test_skill_exported_maximum_instructions_and_custom_resource_kind_round_trip
     )
 
     content = SkillCreate(
-        name="方法", slug="method", description="任务方法。", instructions="x" * 65536
+        name="方法", slug="method", description="任务方法。", instructions="x" * 65000
     )
     metadata = {
         key: value
@@ -304,12 +346,15 @@ def test_skill_exported_maximum_instructions_and_custom_resource_kind_round_trip
     }
     exported = package_markdown(metadata, content.instructions, [])
     preview = parse_skill_import(exported.encode(), "SKILL.md", tool_lookup=get_spec)
+    preview = preview.units[0]
     assert preview.compatible and preview.draft.instructions == content.instructions
     missing = parse_skill_import(
-        b"---\nname: method\ndescription: Test\nallowed-tools: execute_python\n---\nMethod",
+        b"---\nname: method\ndescription: Test\nmetadata:\n"
+        b"  short-drama-required-tools: [execute_python]\n---\nMethod",
         "SKILL.md",
         tool_lookup=get_spec,
     )
+    missing = missing.units[0]
     assert not missing.compatible and any("execute_python" in issue for issue in missing.issues)
 
 

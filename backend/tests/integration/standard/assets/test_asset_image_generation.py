@@ -39,7 +39,7 @@ from short_drama.service.media.library.assets import MediaAssetService
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.integration.identity import actor as fixture_actor
-from tests.support.workbench_fixtures import new_episode, new_shot
+from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -144,18 +144,21 @@ def create_asset(flow, kind="prop"):
 
 
 def request(flow, asset, count=1):
-    return {
-        "config_id": str(flow.config.id),
-        "input": {"prompt": "natural light"},
-        "parameters": {"count": count},
-        "source": {
-            "scene": "asset_image",
-            "project_id": str(flow.project.id),
-            "workspace_id": str(flow.project.active_workspace_id),
-            "asset_id": str(asset.id),
-            "row_version": str(asset.row_version),
+    return saved_image_request(
+        flow.generations,
+        {
+            "config_id": str(flow.config.id),
+            "input": {"prompt": "natural light"},
+            "parameters": {"count": count},
+            "source": {
+                "scene": "asset_image",
+                "project_id": str(flow.project.id),
+                "workspace_id": str(flow.project.active_workspace_id),
+                "asset_id": str(asset.id),
+                "row_version": str(asset.row_version),
+            },
         },
-    }
+    )
 
 
 def drain(flow, task_id):
@@ -176,7 +179,9 @@ def drain(flow, task_id):
 
 
 def submit(flow, asset, count=1):
-    task, created = flow.generations.create("image", request(flow, asset, count), str(uuid4()))
+    task, created = flow.generations.create(
+        "image", saved_image_request(flow.generations, request(flow, asset, count)), str(uuid4())
+    )
     assert created
     return task["generation_id"]
 
@@ -204,28 +209,31 @@ def submit_shot(flow, shot_id, count=1, *, reference_media_ids=()):
     image_settings = draft.image_settings
     task, created = flow.generations.create(
         "image",
-        {
-            "config_id": str(flow.config.id),
-            "input": {"prompt": "Render the saved shot with its reference assets"},
-            "parameters": {
-                "count": count,
-                "aspect": image_settings.aspect,
-                "resolution": image_settings.resolution,
+        saved_image_request(
+            flow.generations,
+            {
+                "config_id": str(flow.config.id),
+                "input": {"prompt": "Render the saved shot with its reference assets"},
+                "parameters": {
+                    "count": count,
+                    "aspect": image_settings.aspect,
+                    "resolution": image_settings.resolution,
+                },
+                "source": {
+                    "scene": "shot_image",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                    "episode_id": str(flow.episode.id),
+                    "shot_id": str(shot_id),
+                    "layout": image_settings.layout,
+                    "context_mode": "saved",
+                    "row_version": str(shot.row_version),
+                    "context_hash": shot.context_hash,
+                    "draft_id": str(draft.id),
+                    "draft_version": str(draft.draft_version),
+                },
             },
-            "source": {
-                "scene": "shot_image",
-                "project_id": str(flow.project.id),
-                "workspace_id": str(flow.project.active_workspace_id),
-                "episode_id": str(flow.episode.id),
-                "shot_id": str(shot_id),
-                "layout": image_settings.layout,
-                "context_mode": "saved",
-                "row_version": str(shot.row_version),
-                "context_hash": shot.context_hash,
-                "draft_id": str(draft.id),
-                "draft_version": str(draft.draft_version),
-            },
-        },
+        ),
         str(uuid4()),
     )
     assert created
@@ -604,17 +612,21 @@ def test_idempotent_replay_after_edit_keeps_frozen_input_and_one_group(flow):
 
     asset = create_asset(flow)
     body, key = request(flow, asset), str(uuid4())
-    task, _ = flow.generations.create("image", body, key)
+    task, _ = flow.generations.create("image", saved_image_request(flow.generations, body), key)
     changed = flow.library.patch(
         flow.project.id,
         flow.project.active_workspace_id,
         asset.id,
         {"row_version": str(asset.row_version), "name": "new green material"},
     )
-    replay, created = flow.generations.create("image", body, key)
+    replay, created = flow.generations.create(
+        "image", saved_image_request(flow.generations, body), key
+    )
     assert not created and replay["generation_id"] == task["generation_id"]
     with pytest.raises(Conflict):
-        flow.generations.create("image", request(flow, changed), key)
+        flow.generations.create(
+            "image", saved_image_request(flow.generations, request(flow, changed)), key
+        )
     assert drain(flow, task["generation_id"]) == "succeeded"
     with flow.factory() as session:
         assert session.scalar(select(func.count()).select_from(ImageGroup)) == 1
@@ -780,6 +792,46 @@ def test_concurrent_primary_allows_one_version_writer(flow):
     assert "image_version_conflict" in results
 
 
+def test_connect_timeout_closes_asset_slots_and_allows_explicit_retry(flow, monkeypatch):
+    from pydantic import SecretStr
+    from urllib3 import HTTPSConnectionPool
+    from urllib3.exceptions import ConnectTimeoutError
+
+    from short_drama.ai import GenerationGateway
+
+    flow.settings.encryption_key = SecretStr(base64.b64encode(b"t" * 32).decode())
+    flow.settings.model_discovery_allowed_hosts.append("127.0.0.1")
+    flow.config = AIModelConfigService(flow.session).create(
+        {
+            "service_type": "image",
+            "name": "unreachable image provider",
+            "model_key": "gpt-image-1",
+            "provider": "openai",
+            "base_url": "https://127.0.0.1/v1",
+            "interface_type": "openai-image",
+        }
+    )
+    calls = []
+
+    def connect_timeout(_pool, method, path, **_):
+        calls.append((method, path))
+        raise ConnectTimeoutError("controlled TCP connect timeout")
+
+    monkeypatch.setattr(HTTPSConnectionPool, "request", connect_timeout)
+    gateway = GenerationGateway(flow.settings)
+    flow.executor = GenerationExecutionService(flow.factory, flow.settings, gateway, flow.storage)
+    asset = create_asset(flow)
+    task_id = submit(flow, asset)
+
+    assert drain(flow, task_id) == "failed"
+    assert calls == [("POST", "/v1/images/generations")]
+    current = groups(flow).current("asset", asset.id)
+    assert current["status"] == "failed" and current["items"][0]["status"] == "failed"
+    detail = flow.generations.detail(task_id)
+    assert detail["can_retry"] is True
+    assert detail["error"]["code"] == "connection_error"
+
+
 def test_queued_cancel_closes_shared_placeholders(flow):
     asset = create_asset(flow)
     task_id = submit(flow, asset, 2)
@@ -799,7 +851,7 @@ def test_invalid_asset_admission_creates_no_task(flow, problem):
     elif problem == "version":
         body["source"]["row_version"] = "999"
     with pytest.raises((NotFound, WorkflowError, GenerationRequestError)) as error:
-        flow.generations.create("image", body, str(uuid4()))
+        flow.generations.create("image", saved_image_request(flow.generations, body), str(uuid4()))
     expected = {
         "missing": ("not_found", 404),
         "version": ("asset_version_conflict", 409),
@@ -813,7 +865,9 @@ def test_empty_supplement_still_uses_the_saved_asset_content(flow):
     asset = create_asset(flow)
     body = request(flow, asset)
     body["input"]["prompt"] = ""
-    task, _ = flow.generations.create("image", body, str(uuid4()))
+    task, _ = flow.generations.create(
+        "image", saved_image_request(flow.generations, body), str(uuid4())
+    )
     assert drain(flow, task["generation_id"]) == "succeeded"
     assert asset.name in flow.provider.calls[0]["input"]["prompt"]
     assert groups(flow).current("asset", asset.id)["primary_index"] == 1
@@ -835,3 +889,118 @@ def test_expired_worker_cannot_change_group_from_saved_output(flow):
     with pytest.raises(LeaseLost):
         flow.executor.archive.save_one(task, record, entry, task.message_version, "expired-token")
     assert groups(flow).current("asset", asset.id) == before
+
+
+@pytest.mark.parametrize(
+    "protocol,model,submit_path,poll_path,count",
+    [
+        (
+            "aipai-image-async",
+            "gpt-image-2",
+            "/v1/images/edits/tasks",
+            "/v1/images/edits/tasks/task_1",
+            1,
+        ),
+        ("nano-banana-image", "Nano Banana Pro", "/v1/images/edits", None, 1),
+        ("midjourney-image", "Midjourney-v8.2", "/mj/submit/imagine", "/mj/task/task_1/fetch", 4),
+    ],
+)
+def test_aipai_image_worker_archives_authorized_reference_jobs(
+    flow, monkeypatch, protocol, model, submit_path, poll_path, count
+):
+    import json
+    from datetime import timedelta
+    from urllib.parse import urlsplit
+
+    from pydantic import SecretStr
+
+    from short_drama.ai import GenerationGateway
+    from short_drama.ai.gateway.transport import MultipartBody
+
+    asset = create_asset(flow)
+    assert drain(flow, submit(flow, asset)) == "succeeded"
+    media_id = groups(flow).current("asset", asset.id)["items"][0]["media_id"]
+    flow.settings.encryption_key = SecretStr(base64.b64encode(b"i" * 32).decode())
+    flow.config = AIModelConfigService(flow.session, settings=flow.settings).create(
+        {
+            "service_type": "image",
+            "provider": "fixture",
+            "base_url": "https://images.example",
+            "name": protocol,
+            "model_key": model,
+            "interface_type": protocol,
+            "apikey": "test-aipai-token",
+        }
+    )
+    output = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(output, "PNG")
+    png = output.getvalue()
+    replies = {
+        "aipai-image-async": {"task_id": "task_1", "status": "queued"},
+        "nano-banana-image": {"data": [{"b64_json": base64.b64encode(png).decode()}]},
+        "midjourney-image": {"code": 1, "result": "task_1"},
+    }
+    urls = [f"https://cdn.example/{i}.png" for i in range(1, count + 1)]
+    calls = []
+
+    def request_provider(method, url, *, headers=None, body=None, **_):
+        parts = urlsplit(url)
+        calls.append((method, parts.path))
+        if parts.hostname == "cdn.example":
+            assert not (headers or {}).get("Authorization")
+            return 200, {"Content-Type": "image/png"}, png
+        assert (
+            parts.hostname == "images.example"
+            and headers["Authorization"] == "Bearer test-aipai-token"
+        )
+        if method == "POST":
+            assert parts.path == submit_path
+            if protocol == "aipai-image-async":
+                assert isinstance(body, MultipartBody) and headers.get("Idempotency-Key")
+                assert [name for name, value in body.fields if isinstance(value, tuple)] == [
+                    "image[]"
+                ]
+            else:
+                key = "image" if protocol == "nano-banana-image" else "base64Array"
+                assert len(body[key]) == 1 and body[key][0].startswith("data:image/png;base64,")
+            reply = replies[protocol]
+        else:
+            assert parts.path == poll_path
+            reply = (
+                {
+                    "task_id": "task_1",
+                    "status": "completed",
+                    "response": {"data": [{"url": urls[0]}]},
+                }
+                if protocol == "aipai-image-async"
+                else {
+                    "id": "task_1",
+                    "status": "SUCCESS",
+                    "splitStatus": "succeeded",
+                    "images": [{"index": i, "url": urls[i - 1]} for i in (4, 3, 2, 1)],
+                }
+            )
+        return 200, {"Content-Type": "application/json"}, json.dumps(reply).encode()
+
+    gateway = GenerationGateway(flow.settings)
+    monkeypatch.setattr(gateway.transport, "request", request_provider)
+    flow.executor = GenerationExecutionService(flow.factory, flow.settings, gateway, flow.storage)
+    shot = new_shot(flow.session, flow.project, flow.episode, script="A figure enters.")
+    task_id = submit_shot(flow, shot.id, reference_media_ids=[media_id])
+    assert groups(flow).current("shot", shot.id)["expected_count"] == count
+    flow.executor.execute(task_id, 1)
+    if poll_path:
+        with flow.factory.begin() as session:
+            task = session.get(AsyncTask, int(task_id))
+            assert task.next_action == "poll"
+            task.next_run_at = utcnow() - timedelta(seconds=1)
+    assert drain(flow, task_id) == "succeeded"
+    assert calls[0] == ("POST", submit_path)
+    if poll_path:
+        assert calls[1] == ("GET", poll_path)
+        assert calls[2:] == [("GET", urlsplit(url).path) for url in urls]
+    else:
+        assert len(calls) == 1
+    assert_retained_image_outputs(flow, task_id, count)
+    current = groups(flow).current("shot", shot.id)
+    assert current["status"] == "completed" and len(current["items"]) == count

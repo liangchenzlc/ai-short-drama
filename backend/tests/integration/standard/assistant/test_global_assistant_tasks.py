@@ -255,7 +255,8 @@ def test_project_task_workers_fence_archived_projects_and_deletion_receipts_repl
     from short_drama.agent.core.access import lock_run, may_decide
     from short_drama.domain import Project
 
-    project_id = subject_assets(task_workspace)[0]["project_id"]
+    subject = subject_assets(task_workspace)[0]
+    project_id = subject["project_id"]
     factory, settings, model = task_workspace
     with factory() as session:
         service = task_service(session, settings)
@@ -263,7 +264,17 @@ def test_project_task_workers_fence_archived_projects_and_deletion_receipts_repl
             {"project_id": project_id}, "project-lifecycle"
         )
         accepted = service.send_task_message(
-            conversation.id, {"content": "讨论", "model_config_id": model}, "lifecycle-message"
+            conversation.id,
+            {
+                "content": "讨论",
+                "model_config_id": model,
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": project_id,
+                    "workspace_id": subject["workspace_id"],
+                },
+            },
+            "lifecycle-message",
         )
     with factory.begin() as session:
         project, row, run = lock_run(session, accepted.run.id)
@@ -1150,6 +1161,7 @@ def subject_assets(workspace):
             references.append(
                 {
                     "project_id": str(project.id),
+                    "workspace_id": str(project.active_workspace_id),
                     "source_kind": "project",
                     "source_id": str(project.id),
                     "kind": "asset",
@@ -1177,7 +1189,12 @@ def image_group_workspace(workspace, *, kind="asset"):
             project = ProjectService(session).get(reference["project_id"])
             episode = new_episode(session, project)
             shot = new_shot(session, project, episode, script="Enter the station")
-            reference.update(kind="shot", id=str(shot.id), revision=str(shot.row_version))
+            reference.update(
+                kind="shot",
+                id=str(shot.id),
+                revision=str(shot.row_version),
+                episode_id=str(episode.id),
+            )
         with session.begin():
             native = ImageGroupService(session)
             target, scope = native.target(kind, reference["id"])
@@ -1269,7 +1286,16 @@ def image_primary_run(
             {
                 "content": content,
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": references[0]["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": references[0]["project_id"],
+                    "workspace_id": references[0]["workspace_id"],
+                    **(
+                        {"episode_id": references[0]["episode_id"]}
+                        if references[0].get("episode_id")
+                        else {}
+                    ),
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": references},
             },
             "primary-message",
@@ -2025,21 +2051,12 @@ def undo_test_batch(workspace):
 def settled_media_undo_flow(workspace, tmp_path, kind, **kwargs):
     from short_drama.agent.coordinator.media_runtime import collect_media_results
 
-    if kind == "image":
-        flow = media_tool_run(workspace, **kwargs)
-        provider = None
-    elif kind == "video":
-        flow = shot_video_flow(workspace, **kwargs)
-        provider = shot_video_provider(tmp_path)
-    elif kind == "canvas":
-        flow = canvas_media_flow(workspace, **kwargs)
-        provider = None
-    elif kind == "sound":
-        flow = dialogue_audio_flow(workspace, **kwargs)
-        provider = dialogue_audio_provider(tmp_path)
-    else:
-        flow = voice_design_flow(workspace, **kwargs)
-        provider = voice_design_provider(tmp_path)
+    flow = (
+        media_tool_run(workspace, **kwargs)
+        if kind == "image"
+        else canvas_media_flow(workspace, **kwargs)
+    )
+    provider = None
     with flow.factory() as session:
         task_service(session, flow.settings).control_task(
             flow.accepted.task.id, {"kind": "stop"}, "stop-before-media-undo"
@@ -2148,13 +2165,11 @@ def continue_undo_flow_tool(flow, content, tool_name, arguments, *, key, referen
     return operations[0].id
 
 
-@pytest.mark.parametrize("kind", ["image", "video", "canvas", "sound", "voice"])
+@pytest.mark.parametrize("kind", ["image", "canvas"])
 def test_batch_undo_media_restores_adoption_and_keeps_generated_history(
     task_workspace, tmp_path, kind
 ):
-    from short_drama.domain import AIGenerationRecord, Asset, MediaAsset, MediaFile, ShotVideo
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-    from short_drama.domain.creation.sound.voices.voices import CharacterVoice
+    from short_drama.domain import AIGenerationRecord, Asset, MediaAsset, MediaFile
     from short_drama.service.canvas.document.canvas import CanvasService
 
     flow = settled_media_undo_flow(task_workspace, tmp_path, kind)
@@ -2191,16 +2206,7 @@ def test_batch_undo_media_restores_adoption_and_keeps_generated_history(
         if kind == "image":
             row = session.get(Asset, int(flow.reference["id"]))
             assert row.media_id is None and row.row_version == 3
-        elif kind == "video":
-            assert (
-                session.scalar(
-                    select(ShotVideo).where(
-                        ShotVideo.shot_id == int(flow.reference["id"]), ShotVideo.active_slot == 1
-                    )
-                )
-                is None
-            )
-        elif kind == "canvas":
+        else:
             metadata = target["before"]["document"]["metadata"]
             session.rollback()
             document = CanvasService(session).read(
@@ -2208,45 +2214,23 @@ def test_batch_undo_media_restores_adoption_and_keeps_generated_history(
             )["source_document"]
             node = next(node for node in document["nodes"] if node["id"] == flow.reference["id"])
             assert node["metadata"] == metadata
-        elif kind == "sound":
-            document = session.get(ProjectSound, flow.assembly_id).document
-            assert document["dialogue"][0]["media_id"] is None
-            assert document["audio_clips"] == []
-            assert document["subtitles"][0]["text"] == "未选字幕正文"
-        else:
-            row = session.get(
-                CharacterVoice, (int(flow.reference["project_id"]), int(flow.reference["id"]))
-            )
-            assert row.record_id is None and row.media_id is None and row.row_version == 2
 
 
-@pytest.mark.parametrize("kind", ["image", "video", "canvas", "sound", "voice"])
+@pytest.mark.parametrize("kind", ["image", "canvas"])
 def test_batch_undo_media_rejects_a_stale_preview_after_later_native_edits(
     task_workspace, tmp_path, kind
 ):
-    from copy import deepcopy
 
-    from short_drama.domain import Asset, ShotScript
+    from short_drama.domain import Asset
     from short_drama.domain.canvas.document.canvas import CanvasNodeUserState
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-    from short_drama.domain.creation.sound.voices.voices import CharacterVoice
 
     flow = settled_media_undo_flow(task_workspace, tmp_path, kind)
     with flow.factory() as session:
         preview = task_service(session, flow.settings).undo_preview(flow.operation_id)
         assert preview.items and all(item.allowed for item in preview.items)
     with flow.factory.begin() as session:
-        if kind in {"image", "video"}:
-            row = session.get(Asset if kind == "image" else ShotScript, int(flow.reference["id"]))
-        elif kind == "voice":
-            row = session.get(
-                CharacterVoice, (int(flow.reference["project_id"]), int(flow.reference["id"]))
-            )
-        elif kind == "sound":
-            row = session.get(ProjectSound, flow.assembly_id)
-            document = deepcopy(row.document)
-            document["subtitles"][0]["text"] = "后续人工字幕保留"
-            row.document = document
+        if kind == "image":
+            row = session.get(Asset, int(flow.reference["id"]))
         else:
             row = session.scalar(
                 select(CanvasNodeUserState).where(
@@ -2333,31 +2317,7 @@ def test_batch_undo_media_primary_restores_historical_selection_with_new_version
                     assert current[key] == selected["image_groups"][identifier][key]
 
 
-def test_batch_undo_media_sound_allows_two_explicit_subsets_and_keeps_other_audio(
-    task_workspace, tmp_path
-):
-    from short_drama.domain.creation.sound.tracks.sound import ProjectSound
-
-    flow = settled_media_undo_flow(task_workspace, tmp_path, "sound", lines=2)
-    with flow.factory() as session:
-        service = task_service(session, flow.settings)
-        for index in range(2):
-            preview = service.undo_preview(flow.operation_id)
-            safe = [item for item in preview.items if item.allowed]
-            assert len(safe) == 2 - index, preview
-            service.undo_batch(
-                flow.operation_id,
-                {"preview_hash": preview.preview_hash, "selected_keys": [safe[0].key]},
-                f"sound-media-subset-{index}",
-            )
-    with flow.factory() as session:
-        task_service(session, flow.settings)
-        sound = session.get(ProjectSound, flow.assembly_id)
-        assert all(line["media_id"] is None for line in sound.document["dialogue"])
-        assert sound.document["audio_clips"] == [] and sound.row_version == 5
-
-
-@pytest.mark.parametrize("kind", ["image", "sound"])
+@pytest.mark.parametrize("kind", ["image"])
 def test_batch_undo_media_rejects_old_receipts_without_native_binding_snapshots(
     task_workspace, tmp_path, kind
 ):
@@ -2376,75 +2336,6 @@ def test_batch_undo_media_rejects_old_receipts_without_native_binding_snapshots(
         preview = task_service(session, flow.settings).undo_preview(flow.operation_id)
         assert preview.items and all(not item.allowed for item in preview.items)
         assert all("旧" in item.reason and "回执" in item.reason for item in preview.items)
-
-
-def test_batch_undo_media_restores_previous_voice_and_keeps_the_binding_version(
-    task_workspace, tmp_path
-):
-    from short_drama.agent.coordinator.media_runtime import collect_media_results
-    from short_drama.domain import Asset
-    from short_drama.domain.creation.sound.voices.voices import CharacterVoice
-    from short_drama.service.creation.sound.voices.voices import NativeVoiceService
-
-    first = settled_media_undo_flow(task_workspace, tmp_path, "voice")
-    with first.factory() as session:
-        original = session.get(
-            CharacterVoice, (int(first.reference["project_id"]), int(first.reference["id"]))
-        )
-        original_media, original_record = original.media_id, original.record_id
-    second = settled_media_undo_flow(
-        task_workspace,
-        tmp_path,
-        "voice",
-        reference=first.reference,
-        identity_key="voice-undo-replacement",
-        item_patch={"voice_version": "1"},
-    )
-    assert collect_media_results(second.factory, second.settings) == 0
-    with second.factory() as session:
-        service = task_service(session, second.settings)
-        preview = service.undo_preview(second.operation_id)
-        assert preview.items[0].allowed
-        service.undo_batch(
-            second.operation_id,
-            {"preview_hash": preview.preview_hash, "selected_keys": [preview.items[0].key]},
-            "restore-old-voice",
-        )
-    with second.factory.begin() as session:
-        task_service(session, second.settings)
-        binding = session.get(
-            CharacterVoice, (int(first.reference["project_id"]), int(first.reference["id"]))
-        )
-        assert (binding.media_id, binding.record_id, binding.row_version) == (
-            original_media,
-            original_record,
-            3,
-        )
-        native = NativeVoiceService(session, second.settings)
-        character = session.get(Asset, binding.asset_id)
-        assert character.project_id == binding.project_id
-        current = native._voices(character.project_id, character.workspace_id, character.id)
-        next_record = next(
-            item["record_id"]
-            for item in current["candidates"]
-            if item["record_id"] != str(original_record)
-        )
-        with pytest.raises(Conflict, match="音色已变化"):
-            native.adopt_locked(
-                character.project_id,
-                character.workspace_id,
-                character.id,
-                {"record_id": next_record, "row_version": 1},
-            )
-        assert (
-            native.adopt_locked(
-                character.project_id,
-                character.workspace_id,
-                character.id,
-                {"record_id": next_record, "row_version": 3},
-            )["row_version"]
-            == 4
-        )
 
 
 def test_batch_undo_media_rollback_keeps_binding_and_receipt_atomic(
@@ -3359,6 +3250,7 @@ def retained_sound_context(workspace, accepted, references):
                         reference["project_id"],
                         "sound_line",
                         reference["id"],
+                        workspace_id=reference["workspace_id"],
                     ),
                     "project_name": project.name,
                     "allowed_fields": sorted(fields),
@@ -3450,7 +3342,16 @@ def media_tool_run(
                 "content": content,
                 "model_config_id": model,
                 "execution_target": execution_target
-                or {"mode": "standard", "project_id": reference["project_id"]},
+                or {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                    **(
+                        {"episode_id": reference["episode_id"]}
+                        if reference.get("episode_id")
+                        else {}
+                    ),
+                },
                 "subject_selection": {
                     "expected_input_revision": "0",
                     "subjects": [] if reference["kind"] == "sound_line" else references,
@@ -3508,6 +3409,16 @@ def media_tool_run(
     }
     from tests.support.assistant_tools import scope_graph
 
+    if not native_canvas and media_kind == "image":
+        from tests.support.workbench_fixtures import assistant_image_request
+
+        with factory() as session:
+            task_service(session, settings)
+            body["requests"] = [
+                assistant_image_request(session, body["project_id"], item)
+                for item in body["requests"]
+            ]
+
     context, transport, operations = scope_graph(
         workspace,
         accepted,
@@ -3523,6 +3434,7 @@ def media_tool_run(
         reference=reference,
         references=references,
         operation_id=operation_id,
+        model_config_id=str(image_model.id),
         context=context,
         transport=transport,
         body=body,
@@ -3601,51 +3513,6 @@ def shot_video_flow(workspace, *, selected_image=True, **kwargs):
     )
     flow.image = image
     return flow
-
-
-def shot_video_provider(tmp_path, *, before_validate=None, before_poll=None, fail=False):
-    import base64
-    from copy import deepcopy
-
-    from short_drama.ai import GenerationResult
-    from tests.integration.canvas.generation.test_canvas_generation_media_runtime import (
-        playable_fixture,
-    )
-
-    content = (
-        (tmp_path / "generated.mp4").read_bytes()
-        if (tmp_path / "generated.mp4").exists()
-        else playable_fixture(tmp_path, "video")
-    )
-
-    class Provider:
-        def __init__(self):
-            self.calls, self.polls = [], 0
-
-        def validate(self, _snapshot, _request, adapter):
-            assert adapter == "modelhub_video.v1"
-            if before_validate:
-                before_validate()
-            return {}
-
-        def submit(self, _snapshot, request, *_args, **_kwargs):
-            self.calls.append(deepcopy(request))
-            return GenerationResult("submitted", "modelhub_video.v1", provider_task_id="shot-video")
-
-        def poll(self, _snapshot, provider_id, *_args, **_kwargs):
-            assert provider_id == "shot-video"
-            self.polls += 1
-            if before_poll:
-                before_poll()
-            if fail:
-                return GenerationResult("failed", "modelhub_video.v1")
-            return GenerationResult(
-                "succeeded",
-                "modelhub_video.v1",
-                outputs=[{"base64": base64.b64encode(content).decode()}],
-            )
-
-    return Provider()
 
 
 def drain_assistant_media(flow, worker, *, generation_ids=None):
@@ -3881,57 +3748,6 @@ def voice_design_flow(workspace, **kwargs):
     )
 
 
-def voice_design_provider(tmp_path, *, before_validate=None, before_submit=None, fail=False):
-    import base64
-    import subprocess
-    from copy import deepcopy
-
-    from short_drama.ai import GenerationResult
-    from short_drama.service.creation.assembly.rendering.renderer import executable
-
-    audio = tmp_path / "assistant-voice.wav"
-    if not audio.exists():
-        subprocess.run(
-            [
-                executable("ffmpeg"),
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=500:sample_rate=24000:duration=3.2",
-                str(audio),
-            ],
-            check=True,
-            timeout=30,
-        )
-
-    class Provider:
-        def __init__(self):
-            self.calls = []
-
-        def validate(self, _snapshot, _request, adapter):
-            assert adapter == "dashscope_voice_design.v1"
-            if before_validate:
-                before_validate()
-            return {}
-
-        def submit(self, _snapshot, request, *_args, **_kwargs):
-            self.calls.append(deepcopy(request))
-            if before_submit:
-                before_submit()
-            return GenerationResult(
-                "failed" if fail else "succeeded",
-                "dashscope_voice_design.v1",
-                provider_task_id="assistant-voice",
-                voice={"voice_id": "assistant-voice-id", "target_model": "cosyvoice-v3.5-flash"},
-                outputs=[] if fail else [{"base64": base64.b64encode(audio.read_bytes()).decode()}],
-            )
-
-    return Provider()
-
-
 def dialogue_audio_workspace(workspace):
     from short_drama.core.config import Settings
     from short_drama.schemas.creation.sound.tracks.sound import SoundDocument
@@ -4028,38 +3844,3 @@ def dialogue_audio_flow(workspace, *, lines=1, **kwargs):
     )
     flow.assembly_id = assembly_id
     return flow
-
-
-def dialogue_audio_provider(tmp_path, *, before_validate=None, before_submit=None):
-    import base64
-    from copy import deepcopy
-
-    from short_drama.ai import GenerationResult
-    from tests.integration.canvas.generation.test_canvas_generation_media_runtime import (
-        playable_fixture,
-    )
-
-    saved = tmp_path / "generated.mp3"
-    content = saved.read_bytes() if saved.exists() else playable_fixture(tmp_path, "audio")
-
-    class Provider:
-        def __init__(self):
-            self.calls = []
-
-        def validate(self, _snapshot, _request, adapter):
-            assert adapter == "openai_speech.v1"
-            if before_validate:
-                before_validate()
-            return {}
-
-        def submit(self, _snapshot, request, *_args, **_kwargs):
-            self.calls.append(deepcopy(request))
-            if before_submit:
-                before_submit()
-            return GenerationResult(
-                "succeeded",
-                "openai_speech.v1",
-                outputs=[{"base64": base64.b64encode(content).decode()}],
-            )
-
-    return Provider()

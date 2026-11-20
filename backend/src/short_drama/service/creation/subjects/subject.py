@@ -36,23 +36,44 @@ class SubjectService(BaseService):
             kind = TypeAdapter(SubjectKind).validate_python(kind)
         archived = TypeAdapter(bool).validate_python(archived)
         with self._transaction(read_only=True):
-            workspace = self._workspace(project_id, workspace_id)
-            return SubjectPage(
-                items=[
-                    self._read(subject)
-                    for subject in self.dao.list_for_workspace(
-                        workspace.id, kind, archived, offset, limit
-                    )
-                ],
-                total=self.dao.count_for_workspace(workspace.id, kind, archived),
-                offset=offset,
-                limit=limit,
+            return self.list_locked(
+                project_id, workspace_id, offset, limit, kind=kind, archived=archived
             )
+
+    def list_locked(
+        self,
+        project_id,
+        workspace_id,
+        offset=0,
+        limit=20,
+        *,
+        kind=None,
+        archived=False,
+        identifiers=None,
+    ):
+        self.dao.validate_pagination(offset, limit)
+        workspace = self._workspace(project_id, workspace_id)
+        return SubjectPage(
+            items=[
+                self._read(subject)
+                for subject in self.dao.list_for_workspace(
+                    workspace.id, kind, archived, offset, limit, identifiers=identifiers
+                )
+            ],
+            total=self.dao.count_for_workspace(
+                workspace.id, kind, archived, identifiers=identifiers
+            ),
+            offset=offset,
+            limit=limit,
+        )
 
     def get(self, project_id, workspace_id, subject_id):
         with self._transaction(read_only=True):
-            workspace = self._workspace(project_id, workspace_id)
-            return self._read(self._subject(workspace.id, subject_id))
+            return self.get_locked(project_id, workspace_id, subject_id)
+
+    def get_locked(self, project_id, workspace_id, subject_id):
+        workspace = self._workspace(project_id, workspace_id)
+        return self._read(self._subject(workspace.id, subject_id))
 
     def create(self, project_id, workspace_id, payload, *, idempotency_key):
         values = {"summary": "", "description": "", "profile": {}} | self._payload(
@@ -66,20 +87,9 @@ class SubjectService(BaseService):
                 existing = self.dao.creation(key)
                 if existing is not None:
                     return self._replay(workspace.id, existing, digest), False
-                normalized = self._available_name(workspace.id, values["kind"], values["name"])
-                subject = self.dao.create(
-                    self._creation_audit(
-                        values
-                        | {
-                            "workspace_id": workspace.id,
-                            "name_key": normalized,
-                            "row_version": 1,
-                            "creation_key": key,
-                            "creation_hash": digest,
-                        }
-                    )
-                )
-                return self._read(subject), True
+                return self.create_locked(
+                    workspace, values, creation_key=key, creation_hash=digest
+                ), True
         except Conflict:
             # Scoped creation keys remain globally unique across separate project locks.
             with self._transaction():
@@ -88,6 +98,23 @@ class SubjectService(BaseService):
                 if existing is None:
                     raise
                 return self._replay(workspace.id, existing, digest), False
+
+    def create_locked(self, workspace, values, *, creation_key=None, creation_hash=None):
+        """Create validated native content in the caller's project lock and transaction."""
+        normalized = self._available_name(workspace.id, values["kind"], values["name"])
+        subject = self.dao.create(
+            self._creation_audit(
+                values
+                | {
+                    "workspace_id": workspace.id,
+                    "name_key": normalized,
+                    "row_version": 1,
+                    "creation_key": creation_key,
+                    "creation_hash": creation_hash,
+                }
+            )
+        )
+        return self._read(subject)
 
     def patch(self, project_id, workspace_id, subject_id, payload):
         values = self._payload(SubjectPatch, payload)
@@ -98,23 +125,25 @@ class SubjectService(BaseService):
             self._subject(workspace.id, subject_id, with_text=False)
             self._workspace(project_id, workspace_id, writable=True)
             subject = self._subject(workspace.id, subject_id, for_update=True)
-            if subject.row_version != version:
-                raise WorkflowError("entity_version_conflict", "主体资料已更改，请重新核对", 409)
-            if "profile" in values:
-                values["profile"] = self._profile(subject.kind, values["profile"])
-            if "name" in values:
-                values["name_key"] = self._available_name(
-                    workspace.id, subject.kind, values["name"], subject.id
-                )
-            if "archived" in values:
-                archived = values.pop("archived")
-                values["archived_at"] = (subject.archived_at or utcnow()) if archived else None
-            changes = {
-                name: value for name, value in values.items() if getattr(subject, name) != value
-            }
-            if changes:
-                self._apply_update(subject, changes | {"row_version": subject.row_version + 1})
-            return self._read(subject)
+            return self.patch_locked(subject, values, row_version=version)
+
+    def patch_locked(self, subject, values, *, row_version):
+        """Patch resolved native fields inside the caller's project lock and transaction."""
+        if subject.row_version != row_version:
+            raise WorkflowError("entity_version_conflict", "主体资料已更改，请重新核对", 409)
+        if "profile" in values:
+            values["profile"] = self._profile(subject.kind, values["profile"])
+        if "name" in values:
+            values["name_key"] = self._available_name(
+                subject.workspace_id, subject.kind, values["name"], subject.id
+            )
+        if "archived" in values:
+            archived = values.pop("archived")
+            values["archived_at"] = (subject.archived_at or utcnow()) if archived else None
+        changes = {name: value for name, value in values.items() if getattr(subject, name) != value}
+        if changes:
+            self._apply_update(subject, changes | {"row_version": subject.row_version + 1})
+        return self._read(subject)
 
     def usage(self, project_id, workspace_id, subject_id):
         with self._transaction(read_only=True):

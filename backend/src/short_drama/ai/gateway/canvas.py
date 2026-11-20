@@ -23,8 +23,10 @@ from short_drama.ai.adapters.tools.adapters import (
 from short_drama.ai.adapters.tools.submission import (
     canvas_tool_resolved_parameters,
 )
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.seedance_preupload import (
     JSON_LIMIT,
+    MEDIA_LIMITS,
     inline_canvas_references,
     read_canvas_reference,
 )
@@ -38,6 +40,7 @@ from short_drama.ai.gateway.canvas_credentials import CanvasCredentials
 from short_drama.ai.gateway.support import _authentication
 from short_drama.ai.gateway.transport import (
     MultipartBody,
+    validated_url,
 )
 from short_drama.ai.types import GenerationError, GenerationResult
 
@@ -146,7 +149,16 @@ class CanvasGateway(GatewayBase):
                         reference_urls.append(url)
                         item.pop("storageKey")
                         item["url"] = url
-        elif adapter == RUNNINGHUB_WORKFLOW:
+        elif adapter in {ARK_VIDEO, RUNNINGHUB_WORKFLOW}:
+            if adapter == ARK_VIDEO:
+                for index, item in enumerate(
+                    prepared["canvas_request"]["input"].get("referenceVideos", [])
+                ):
+                    if item.get("storageKey"):
+                        if url_resolver is None:
+                            raise GenerationError("reference_media_requires_url")
+                        url = url_resolver("video", index, MEDIA_LIMITS["video"], deadline)
+                        item.update(storageKey="", url=validated_url(url, query=True))
             inline_canvas_references(self.transport, prepared, loader, deadline)
         url, _, body = build_submission(snapshot, prepared, adapter)
         if reference_urls:
@@ -166,7 +178,7 @@ class CanvasGateway(GatewayBase):
                 )
                 fields.append(("input_reference", ("input-reference.png", data, mime)))
             body = MultipartBody(fields)
-        if adapter == RUNNINGHUB_WORKFLOW:
+        if adapter in {ARK_VIDEO, RUNNINGHUB_WORKFLOW}:
             if len(json.dumps(body, ensure_ascii=False).encode()) > JSON_LIMIT:
                 raise GenerationError("reference_inline_too_large")
         remaining = deadline - time.monotonic()

@@ -63,7 +63,6 @@ export function useAssistantQuestion({ accountId, conversationId, question, disa
     if (lock.current || disabled || blocked || !question.can_answer || resolved !== 'pending') return;
     if (!retry && draft.pending) return;
     if (!retry && outcome === 'answered') { const invalid = questionError(question, draft); if (invalid) { setIssue(invalid); return; } }
-    if (outcome === 'skipped' && !question.request.allow_skip) return;
     const pending = retry ? draft.pending : { key: crypto.randomUUID(), body: questionAnswer(question, draft, outcome) };
     if (!pending || !remember({ ...draft, pending })) return;
     lock.current = true; setBusy(true); setIssue('');

@@ -4,9 +4,10 @@ import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { SubjectRead } from '@host/types/creation/subjects/subjects';
 import type { AssetKind, AssetScope } from '@host/types/creation/assets/management';
 import { SubjectInfo } from '@host/features/creation/shared/subjects/subjectInfo';
+import { subjectFieldValue, subjectSchema } from '@host/features/creation/writing/workbench/subjectModel';
 import { Button, Select, Tooltip } from 'antd';
 import { PanelRightClose, PanelRightOpen, Shapes } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import './assetResult.css';
 
 type AssetInfoValue = {
@@ -14,27 +15,6 @@ type AssetInfoValue = {
   subject: SubjectRead | null;
 };
 
-const metadataFields: Record<AssetKind, { key: string; label: string }[]> = {
-  character: [
-    { key: 'gender', label: '性别' }, { key: 'age', label: '年龄' },
-    { key: 'identity', label: '职业/身份' }, { key: 'role', label: '角色类型' },
-  ],
-  scene: [
-    { key: 'scene_type', label: '场景类型' }, { key: 'time', label: '时间' },
-    { key: 'location', label: '地点/空间' }, { key: 'lighting', label: '光线' },
-  ],
-  prop: [
-    { key: 'prop_type', label: '道具类型' }, { key: 'material', label: '材质' },
-    { key: 'color', label: '颜色' }, { key: 'size', label: '尺寸/规格' },
-    { key: 'condition', label: '状态' }, { key: 'appearance', label: '外观' },
-  ],
-};
-
-const descriptionFields: Record<AssetKind, { key: string; label: string }[]> = {
-  character: [{ key: 'appearance', label: '外貌' }, { key: 'personality', label: '性格' }, { key: 'relationships', label: '关系' }],
-  scene: [{ key: 'environment', label: '环境布置' }, { key: 'atmosphere', label: '氛围' }],
-  prop: [{ key: 'purpose', label: '剧情作用' }],
-};
 const kindLabels = { character: '角色', scene: '场景', prop: '道具' };
 
 export function AssetInfoPanel({ asset, scope, disabled = false, onBind }: {
@@ -44,13 +24,7 @@ export function AssetInfoPanel({ asset, scope, disabled = false, onBind }: {
   onBind?: (subjectId: string | null) => void;
 }) {
   const contentId = useId();
-  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1440);
-  useEffect(() => {
-    const media = window.matchMedia('(min-width: 1440px)');
-    const change = () => setCollapsed(!media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
-  }, []);
+  const [collapsed, setCollapsed] = useState(true);
   const [subjects, setSubjects] = useState<SubjectRead[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -70,12 +44,10 @@ export function AssetInfoPanel({ asset, scope, disabled = false, onBind }: {
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setLoading(false); }
   }
-  const metadata = asset && subject ? metadataFields[asset.kind].filter((field) => subject.profile[field.key]?.trim())
-    .map((field) => ({ label: field.label,
-      value: field.key === 'age' && /^\d+$/.test(subject.profile.age) ? `${subject.profile.age} 岁` : subject.profile[field.key] })) : [];
+  const metadata = asset && subject ? subjectSchema[asset.kind].fields.filter((field) => subject.profile[field.key]?.trim())
+    .map((field) => ({ label: field.label, value: subjectFieldValue(field.key, subject.profile[field.key]) })) : [];
   const sections = asset && subject ? [
     { label: '一句话设定', value: subject.summary },
-    ...descriptionFields[asset.kind].map((field) => ({ label: field.label, value: subject.profile[field.key] })),
     { label: '描述', value: subject.description },
   ].filter((field) => field.value?.trim()) : [];
   const collapseLabel = collapsed ? '展开资产资料' : '收起资产资料';

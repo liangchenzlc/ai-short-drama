@@ -22,6 +22,8 @@ export function videoBlockReason(
     if (!options?.audio_references || !options.generate_audio)
       return '当前模型不支持角色音频参考与原生声音，请更换视频模型；不会退回后期配音。';
     if (!shot.native_speech.reviewed) return '请先编辑并确认分镜对白，无对白镜头也需确认。';
+    if (!referenceCount && shot.native_speech.voices.length && options.audio_requires_visual)
+      return '当前模型需要搭配参考图才能使用角色样音，请添加一张参考图。';
     if (
       shot.native_speech.voices.some(
         (v) => !v.media_id || !v.duration_ms || v.duration_ms < 3000 || v.duration_ms > 7500,

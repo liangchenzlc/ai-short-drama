@@ -6,10 +6,12 @@ from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO
 from short_drama.ai.adapters.image.agnes_adapters import (
     AgnesReferenceEcho,
 )
+from short_drama.ai.adapters.image.registry import ASYNC_IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import (
     RUNNINGHUB_ADAPTERS,
     RUNNINGHUB_VIDEO,
 )
+from short_drama.ai.adapters.text.chat_protocols import is_ark_chat
 from short_drama.core.exceptions import BusinessError
 from short_drama.dao.generations.runtime.lifecycle import LeaseLost, latest_record, owned_task
 from short_drama.domain import AIGenerationRecord, AsyncTask
@@ -30,7 +32,11 @@ class ExecutionSettlement(ExecutionServiceBase):
             now = utcnow()
             safe_error = {
                 "code": error.code,
-                "message": "模型请求失败，请核对模型配置或稍后查看结果",
+                "message": (
+                    "透明背景需要一张带 Alpha 通道的参考图。"
+                    if error.code == "reference_alpha_required"
+                    else "模型请求失败，请核对模型配置或稍后查看结果"
+                ),
             }
             if error.http_status is not None:
                 safe_error["http_status"] = error.http_status
@@ -62,6 +68,8 @@ class ExecutionSettlement(ExecutionServiceBase):
                     data = deepcopy(call.response_data or {})
                     delay = poll_retry_delay(error, data)
                     call.response_data = data
+                elif call.adapter in ASYNC_IMAGE_ADAPTERS and not error.retryable:
+                    delay = None
                 if expired or delay is None:
                     finish(current, "failed", safe_error)
                 else:
@@ -79,6 +87,7 @@ class ExecutionSettlement(ExecutionServiceBase):
 
             elif (
                 error.protocol_mismatch
+                and not is_ark_chat(call.config_snapshot)
                 and not call.config_snapshot.get("agent_managed")
                 and call.call_no == 1
                 and call.adapter

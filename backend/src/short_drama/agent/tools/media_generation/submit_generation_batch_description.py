@@ -6,7 +6,9 @@ DESCRIPTION = ToolDescription(
     avoid="不要把受理当作生成完成；不要因响应未知而换请求身份再次提交；不要把普通文本创作交给此工具。",
     prerequisites=(
         "project_id 必须是获准项目；每个 request 的 target_kind "
-        "决定其专属字段。既有目标版本及模型版本须来自最近读取结果；引用媒体使用真实 ID。"
+        "决定其专属字段。标准 asset/shot 先用 save_generation_settings 保存完整设置，"
+        "传回 target_id/expected_settings_version；只支持图片。"
+        "画布 node 仍使用节点与模型版本、prompt 和真实参考媒体 ID。"
     ),
     effect="可能产生费用。成功只表示批次已受理并获得真实异步任务身份，不表示媒体已完成或已归档。",
     returns=(
@@ -14,5 +16,5 @@ DESCRIPTION = ToolDescription(
         "用 wait_generation 等待。"
     ),
     recovery="受理未知时按原请求/幂等身份查询回执，不生成新身份重发；失败项按返回的安全错误处理。",
-    example='{"project_id":"375104027219726336","requests":[{"target_kind":"asset","target_id":"375104027219726400","row_version":"1","model_config_id":"201","model_version":"1","prompt":"雨夜车站的角色立绘"}]}',
+    example='{"project_id":"375104027219726336","requests":[{"target_kind":"asset","target_id":"375104027219726400","expected_settings_version":"1"}]}',
 ).render()

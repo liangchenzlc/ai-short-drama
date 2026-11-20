@@ -1065,6 +1065,7 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
 ):
     from short_drama.agent.runtime.executor import AgentRuntime
     from short_drama.agent.tools.registry import get_spec
+    from short_drama.domain.assistant.execution.models import AgentToolCall
     from short_drama.service.media.files.storage import StorageService
     from short_drama.service.skills.catalog.skill import AgentSkillService
     from short_drama.storage.minio import MinioStorage
@@ -1076,6 +1077,12 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
     storage = MinioStorage(settings)
     managed = StorageService(storage, settings)
     skills = []
+    resource_paths = [
+        "scripts/run.py",
+        "scripts/helper.py",
+        "assets/template.json",
+        "scripts/optional.py",
+    ]
     for index in (1, 2):
         with factory() as session:
             session.info["actor"] = task_actor()
@@ -1088,15 +1095,65 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
                         "instructions": "显式物化后执行脚本，输出写工作目录。",
                         "resources": [
                             {
-                                "path": "scripts/check.py",
+                                "path": "scripts/run.py",
                                 "kind": "script",
-                                "content": f"print('SKILL_{index}')\n",
-                            }
+                                "content": (
+                                    "import json\nfrom pathlib import Path\n"
+                                    "from helper import value\n"
+                                    "template = json.loads((Path(__file__).parent / "
+                                    "'../assets/template.json').read_text())\n"
+                                    "print(value, template['version'])\n"
+                                ),
+                            },
+                            {
+                                "path": "scripts/helper.py",
+                                "kind": "script",
+                                "content": f"value = 'SKILL_{index}'\n",
+                            },
+                            {
+                                "path": "assets/template.json",
+                                "kind": "template",
+                                "content": '{"version":1}',
+                            },
+                            {
+                                "path": "scripts/optional.py",
+                                "kind": "script",
+                                "content": "import short_drama_missing_test_package\n",
+                            },
                         ],
                     },
                     uuid4().hex,
                 )
             )
+    conversation, accepted = new_task(configured)
+    with factory() as session:
+        session.info["actor"] = task_actor()
+        changed = AgentSkillService(session, settings, storage, tool_lookup=get_spec).patch(
+            skills[0].id,
+            {
+                "row_version": skills[0].row_version,
+                "resources": [
+                    {
+                        "path": "scripts/run.py",
+                        "kind": "script",
+                        "content": "print('NEW_VERSION')\n",
+                    },
+                    {"path": "scripts/helper.py", "kind": "script", "content": "value = 'NEW'\n"},
+                    {
+                        "path": "assets/template.json",
+                        "kind": "template",
+                        "content": '{"version":2}',
+                    },
+                    {
+                        "path": "scripts/optional.py",
+                        "kind": "script",
+                        "content": "import short_drama_missing_test_package\n",
+                    },
+                ],
+            },
+        )
+        assert changed.content_version == 2
+        assert changed.package_checksum != skills[0].package_checksum
     with factory() as session:
         from short_drama.domain.skills.catalog.skill import AgentSkillVersion
 
@@ -1105,7 +1162,6 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             for version in session.scalars(select(AgentSkillVersion))
             for item in version.resources
         ]
-    conversation, accepted = new_task(configured)
     captured = {}
 
     def materialize(body):
@@ -1115,24 +1171,31 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
         return calls(
             *[
                 (
-                    f"materialize-{index}",
+                    f"materialize-{index}-{path}",
                     "runtime__materialize_skill_resource",
-                    {"activation_id": activation, "path": "scripts/check.py"},
+                    {"activation_id": activation, "path": path},
                 )
                 for index, activation in enumerate(captured["activations"], 1)
+                for path in resource_paths
             ]
         )
 
     def repeat(body):
         captured["paths"] = [
-            tool_result(body, key)["path"] for key in ("materialize-1", "materialize-2")
+            tool_result(body, f"materialize-{index}-scripts/run.py")["path"] for index in (1, 2)
         ]
         assert len(set(captured["paths"])) == 2
+        for index, skill in enumerate(skills, 1):
+            root = captured["paths"][index - 1].removesuffix("scripts/run.py")
+            assert root.endswith(skill.package_checksum + "/")
+            for path in resource_paths:
+                assert tool_result(body, f"materialize-{index}-{path}")["path"] == root + path
+        captured["optional_path"] = tool_result(body, "materialize-1-scripts/optional.py")["path"]
         return calls(
             (
                 "repeat",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             )
         )
 
@@ -1154,12 +1217,28 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
         )
         return calls(("run-script", "execute", {"command": command}))
 
-    def conflicts(_body):
+    def missing_dependencies(_body):
+        return calls(
+            ("missing-command", "execute", {"command": "short_drama_missing_vendor_tool"}),
+            (
+                "missing-package",
+                "execute",
+                {"command": "python " + shlex.quote(captured["optional_path"])},
+            ),
+        )
+
+    def conflicts(body):
+        captured["dependency_errors"] = [
+            next(item["content"] for item in body["messages"] if item.get("tool_call_id") == key)
+            for key in ("missing-command", "missing-package")
+        ]
+        assert "short_drama_missing_vendor_tool" in captured["dependency_errors"][0]
+        assert "short_drama_missing_test_package" in captured["dependency_errors"][1]
         return calls(
             (
                 "conflict",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             ),
             ("escape", "runtime__export_artifacts", {"paths": ["escape"]}),
             ("binary-read", "read_file", {"file_path": "/workspace/binary.bin"}),
@@ -1207,12 +1286,11 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             (
                 "released",
                 "runtime__materialize_skill_resource",
-                {"activation_id": captured["activations"][0], "path": "scripts/check.py"},
+                {"activation_id": captured["activations"][0], "path": "scripts/run.py"},
             )
         )
 
-    def done(body):
-        assert tool_result(body, "released")["error"]
+    def done(_body):
         return {"text": "资源导入导出、物化与冲突边界验证完成"}
 
     transport = RuntimeTransport(
@@ -1234,6 +1312,7 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
             materialize,
             repeat,
             execute_resources,
+            missing_dependencies,
             conflicts,
             import_again,
             release,
@@ -1247,6 +1326,15 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
         AgentRuntime(factory, settings, transport=transport).execute(accepted.run.id, 1)
         with factory() as session:
             assert session.get(AgentRun, accepted.run.id).status == "succeeded"
+            released = session.scalar(
+                select(AgentOperation)
+                .join(AgentToolCall, AgentToolCall.id == AgentOperation.tool_call_id)
+                .where(
+                    AgentOperation.run_id == accepted.run.id,
+                    AgentToolCall.provider_call_id == "released",
+                )
+            )
+            assert released.status == "failed" and released.error["code"] == "not_found"
             operation = session.scalar(
                 select(AgentOperation)
                 .where(
@@ -1265,11 +1353,31 @@ def test_real_resource_tools_skill_idempotency_conflicts_authorization_and_log_a
                 )
             ).all()
             assert sum(len(row.payload["content"].encode()) for row in logs) <= 65536
+            finished = session.scalars(
+                select(AgentEvent)
+                .where(
+                    AgentEvent.run_id == accepted.run.id,
+                    AgentEvent.event_type == "sandbox.finished",
+                )
+                .order_by(AgentEvent.id)
+            ).all()
+            assert finished[0].payload["exit_code"] == 0
+            assert all(event.payload["exit_code"] != 0 for event in finished[1:3])
         with managed.open(log["uri"]) as stream:
-            assert b"SKILL_1" in stream.read()
+            output = stream.read()
+            assert b"SKILL_1 1" in output and b"SKILL_2 1" in output
+            assert b"NEW_VERSION" not in output
         tmp_path.joinpath("resource-evidence.json").write_text(
             json.dumps(
-                {"paths": captured["paths"], "references": captured["references"], "log": log}
+                {
+                    "paths": captured["paths"],
+                    "references": captured["references"],
+                    "log": log,
+                    "frozen_checksums": [skill.package_checksum for skill in skills],
+                    "new_checksum": changed.package_checksum,
+                    "dependency_errors": captured["dependency_errors"],
+                    "exit_codes": [event.payload["exit_code"] for event in finished],
+                }
             ),
             encoding="utf-8",
         )

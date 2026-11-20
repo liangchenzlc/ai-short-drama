@@ -1,13 +1,14 @@
 import { audienceAges, audienceGenders, briefAspects, briefGenres, briefStyles, episodePresets } from '@host/features/creation/writing/brief/briefOptions';
 import { GenerationDialog } from '@host/features/creation/writing/brief/generationDialog';
 import { SourceTextDialog } from '@host/features/creation/writing/brief/sourceTextDialog';
+import { confirmAction } from '@host/shared/ui/confirm';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { Icon } from '@host/shared/ui/Icon';
 import type { WorkspaceSettingsValues } from '@host/types/creation/writing/settings';
 import type { GenerationTarget } from '@host/features/creation/writing/brief/generationDialog';
-import { Button, Checkbox, InputNumber, Switch } from 'antd';
+import { Button, Checkbox, InputNumber, Switch, message } from 'antd';
 import { BookOpenText, FileText, Lightbulb, ListTree, Sparkles, Upload } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 const origins: { value: NonNullable<WorkspaceSettingsValues['origin']>; label: string; icon: typeof Lightbulb }[] = [
   { value: 'idea', label: '从想法开始', icon: Lightbulb },
@@ -18,16 +19,21 @@ const origins: { value: NonNullable<WorkspaceSettingsValues['origin']>; label: s
 const durations = [30, 60, 90, 120, 180];
 const sourceLabels = { novel: '小说', outline: '大纲', script: '剧本' };
 
-export function SetupPage({ settings, editing, saving, onChange, onSave, onArchives, onSubmit, onCancel }: {
+export function SetupPage({ settings: savedSettings, active, initial, saving, onDirtyChange, onSave, onArchives, onSubmit, onCancel }: {
   settings: WorkspaceSettingsValues;
-  editing: boolean;
+  active: boolean;
+  initial: boolean;
   saving: boolean;
-  onChange: (settings: WorkspaceSettingsValues) => void;
-  onSave: () => Promise<boolean>;
+  onDirtyChange: (dirty: boolean) => void;
+  onSave: (settings: WorkspaceSettingsValues, continueGeneration: boolean) => Promise<boolean>;
   onArchives: () => void;
-  onSubmit: (targets: GenerationTarget[]) => Promise<boolean>;
+  onSubmit: (targets: GenerationTarget[], archiveCurrent: boolean) => Promise<boolean>;
   onCancel: () => void;
 }) {
+  const [settings, setSettings] = useState<WorkspaceSettingsValues>(() => {
+    const value = settingsValues(savedSettings);
+    return initial && !value.origin ? { ...value, origin: 'idea' } : value;
+  });
   const [sourceOpen, setSourceOpen] = useState(false);
   const [generationOpen, setGenerationOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -35,21 +41,48 @@ export function SetupPage({ settings, editing, saving, onChange, onSave, onArchi
   const [customCount, setCustomCount] = useState(settings.planned_episode_count !== null && !episodePresets.includes(settings.planned_episode_count));
   const [customDuration, setCustomDuration] = useState(settings.target_episode_duration_seconds !== null && !durations.includes(settings.target_episode_duration_seconds));
   const [customGenre, setCustomGenre] = useState(!!settings.genre && !briefGenres.includes(settings.genre));
-  const patch = (change: Partial<WorkspaceSettingsValues>) => onChange({ ...settings, ...change });
+  const dirty = JSON.stringify(settings) !== JSON.stringify(settingsValues(savedSettings));
+  useEffect(() => { onDirtyChange(dirty); }, [dirty]);
+  const patch = (change: Partial<WorkspaceSettingsValues>) => {
+    const next = { ...settings, ...change };
+    setSettings(next);
+    onDirtyChange(JSON.stringify(next) !== JSON.stringify(settingsValues(savedSettings)));
+  };
   const sourceLabel = settings.origin && settings.origin !== 'idea' ? sourceLabels[settings.origin] : '';
   const sourceCount = Array.from(settings.source_text.replace(/\s/g, '')).length;
   const durationSeconds = settings.target_episode_duration_seconds;
 
   function openGeneration() {
     setArchiveCurrent(true);
-    if (editing) setConfirmOpen(true);
+    if (initial) void message.warning('请先保存作品设置');
+    else if (dirty) setConfirmOpen(true);
     else setGenerationOpen(true);
   }
+  async function finishSave(continueGeneration: boolean) {
+    if (initial && !dirty) { void message.warning('请先设置作品信息'); return; }
+    if (!(await onSave(settings, continueGeneration))) return;
+    onDirtyChange(false);
+    setConfirmOpen(false);
+    if (continueGeneration) setGenerationOpen(true);
+  }
+  function requestSave() {
+    if (!initial && dirty) { setArchiveCurrent(true); setConfirmOpen(true); }
+    else void finishSave(false);
+  }
+  async function discardInitial() {
+    if (!(await confirmAction('作品设置尚未保存，放弃后将丢弃本次修改。', { title: '未保存的作品设置', confirmText: '放弃修改' }))) return;
+    const saved = settingsValues(savedSettings);
+    setSettings(saved); onDirtyChange(false);
+    setCustomCount(saved.planned_episode_count !== null && !episodePresets.includes(saved.planned_episode_count));
+    setCustomDuration(saved.target_episode_duration_seconds !== null && !durations.includes(saved.target_episode_duration_seconds));
+    setCustomGenre(!!saved.genre && !briefGenres.includes(saved.genre));
+  }
 
-  return <div className="writingSetup">
+  return <div className="writingSetup" hidden={!active}>
     <header className="writingPageHeader"><h1>作品设置</h1>
       <Button type="text" onClick={onArchives}>归档记录</Button>
-      {editing && <Button type="text" onClick={onCancel}>返回</Button>}
+      {!initial && <Button type="text" onClick={onCancel}>返回</Button>}
+      {initial && dirty && <Button type="text" onClick={() => void discardInitial()}>放弃修改</Button>}
     </header>
     <div className="writingSetupScroll"><div className="writingSetupContent">
       <section className="writingSetupOrigins">
@@ -109,28 +142,35 @@ export function SetupPage({ settings, editing, saving, onChange, onSave, onArchi
       </div>
     </div></div>
     <footer className="writingSetupFooter">
-      <Button loading={saving} onClick={() => void onSave()}>保存</Button>
+      <Button loading={saving} onClick={requestSave}>保存</Button>
       <Button type="primary" icon={<Sparkles size={15} aria-hidden="true" />} onClick={openGeneration}>AI 生成</Button>
     </footer>
-    {confirmOpen && <Dialog title="重新 AI 生成" className="studio-confirm-dialog writingRegenerateConfirm" onClose={() => setConfirmOpen(false)}>
+    {active && confirmOpen && <Dialog title="保存作品设置" className="studio-confirm-dialog writingRegenerateConfirm" onClose={() => setConfirmOpen(false)}>
       <div className="studio-confirm-content is-danger">
         <span className="studio-confirm-icon"><Icon name="warning" size={22} /></span>
         <div className="writingArchiveChoice">
+          <p>作品设置已修改，是否重新 AI 生成？</p>
           <Checkbox checked={archiveCurrent} onChange={(event) => setArchiveCurrent(event.target.checked)}>归档当前工作台</Checkbox>
-          <p>{archiveCurrent ? '现有内容整套归档，可从归档记录回溯。' : '当前工作台内容将被替换，无法回溯。'}</p>
+          <p>{archiveCurrent ? '重新生成时归档现有内容，可从归档记录回溯。' : '重新生成时当前内容将被替换，无法回溯。'}</p>
         </div>
       </div>
       <div className="dialog-actions">
         <Button autoFocus data-dialog-autofocus onClick={() => setConfirmOpen(false)}>取消</Button>
-        <Button type="primary" danger onClick={() => { setConfirmOpen(false); setGenerationOpen(true); }}>继续</Button>
+        <Button loading={saving} onClick={() => void finishSave(false)}>仅保存</Button>
+        <Button type="primary" loading={saving} onClick={() => void finishSave(true)}>保存并继续生成</Button>
       </div>
     </Dialog>}
-    {sourceOpen && <SourceTextDialog presentation="drawer" title={`载入${sourceLabel}`} fieldLabel={`${sourceLabel}正文`}
+    {active && sourceOpen && <SourceTextDialog presentation="drawer" title={`载入${sourceLabel}`} fieldLabel={`${sourceLabel}正文`}
       placeholder={`粘贴${sourceLabel}正文，或导入文件`} value={settings.source_text} onClose={() => setSourceOpen(false)}
       onConfirm={(source) => { patch({ source_text: source }); setSourceOpen(false); }} />}
-    {generationOpen && <GenerationDialog series={(settings.format === 'series')} origin={settings.origin}
-      saving={saving} onClose={() => setGenerationOpen(false)} onSubmit={async (targets) => { if (await onSubmit(targets)) setGenerationOpen(false); }} />}
+    {active && generationOpen && <GenerationDialog series={(settings.format === 'series')} origin={settings.origin}
+      saving={saving} onClose={() => setGenerationOpen(false)} onSubmit={async (targets) => { if (await onSubmit(targets, archiveCurrent)) setGenerationOpen(false); }} />}
   </div>;
+}
+
+function settingsValues(value: WorkspaceSettingsValues): WorkspaceSettingsValues {
+  const { origin, source_text, format, planned_episode_count, target_episode_duration_seconds, aspect_ratio, genre, visual_style, audience_gender, audience_age } = value;
+  return { origin, source_text, format, planned_episode_count, target_episode_duration_seconds, aspect_ratio, genre, visual_style, audience_gender, audience_age };
 }
 
 function SetupRow({ label, children }: { label: string; children: ReactNode }) {

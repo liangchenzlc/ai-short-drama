@@ -145,6 +145,8 @@ class GenerationContextService:
         from short_drama.service.creation.assets.images.image_context import (
             asset_image_content,
             asset_image_content_hash,
+            creative_name,
+            image_subject_content,
         )
 
         source = request["source"]
@@ -163,13 +165,20 @@ class GenerationContextService:
         if str(asset.project_id) != str(source.get("project_id")) or asset.deleted_at is not None:
             raise WorkflowError("source_mismatch", "素材不属于当前作品", 422)
         content = asset_image_content(asset)
-        if not content["name"].strip():
-            raise WorkflowError(
-                "asset_content_required",
-                "Provide a name before generating",
-                400,
-            )
         supplement = request["input"].get("prompt", "")
+        visual_content = {
+            key: value
+            for key, value in {
+                "name": creative_name(content["name"]),
+                "subject": image_subject_content(content["subject"]),
+            }.items()
+            if value
+        }
+        references = request["input"].get("reference_media_ids", [])
+        if not supplement.strip() and not visual_content and not references:
+            raise WorkflowError(
+                "image_content_required", "请填写画面要求、主体内容或添加参考图片", 422
+            )
         request["source_snapshot"] = {
             "asset": content,
             "project_id": str(asset.project_id),
@@ -181,17 +190,20 @@ class GenerationContextService:
         }
         if request.get("creation_draft_snapshot"):
             request["source_snapshot"]["creation_draft"] = request["creation_draft_snapshot"]
-        visual_content = {
-            key: value for key, value in content.items() if key != "reference_media_ids" and value
-        }
         prompt = "\n".join(
             filter(
-                None, [supplement, "素材资料：" + json.dumps(visual_content, ensure_ascii=False)]
+                None,
+                [
+                    supplement,
+                    "素材资料：" + json.dumps(visual_content, ensure_ascii=False)
+                    if visual_content
+                    else "",
+                ],
             )
         )
         request["input"] = {
-            "prompt": prompt,
-            "reference_media_ids": request["input"].get("reference_media_ids", []),
+            "prompt": prompt or "根据参考图片生成",
+            "reference_media_ids": references,
         }
         return request
 
@@ -261,6 +273,11 @@ class GenerationContextService:
         )
 
     def prepare_shot_image(self, request, *, include_saved_references=True):
+        from short_drama.service.creation.assets.images.image_context import (
+            creative_name,
+            image_subject_content,
+        )
+
         source = request["source"]
         creation, shot, assets, snapshot, digest = self.locked_shot_context(source["shot_id"])
         if shot.row_version != int(source["row_version"]) or source["context_hash"] != digest:
@@ -310,6 +327,10 @@ class GenerationContextService:
             for key in ("title", "shot_size")
             if snapshot["shot"].get(key)
         }
+        visual_details.pop("title", None)
+        title = creative_name(snapshot["shot"].get("title", ""))
+        if title:
+            visual_details["title"] = title
         visual_details.update(
             {
                 key: value
@@ -320,19 +341,22 @@ class GenerationContextService:
         prompt_parts = [supplement, f"镜头内容：{shot.script}" if shot.script else ""]
         if visual_details:
             prompt_parts.append("镜头资料：" + json.dumps(visual_details, ensure_ascii=False))
-        for asset in snapshot["assets"]:
-            subject = asset["subject"]
-            profile = (
-                {key: value for key, value in subject["profile"].items() if value}
-                if subject
-                else {}
+        subjects = [image_subject_content(asset["subject"]) for asset in snapshot["assets"]]
+        if (
+            not supplement.strip()
+            and not shot.script.strip()
+            and not title
+            and not any(subjects)
+            and not references
+        ):
+            raise WorkflowError(
+                "image_content_required", "请填写画面要求、镜头内容或添加参考图片", 422
             )
-            if profile:
-                prompt_parts.append(
-                    f"{asset['name']}资料：{json.dumps(profile, ensure_ascii=False)}"
-                )
+        for subject in subjects:
+            if subject:
+                prompt_parts.append(f"主体资料：{json.dumps(subject, ensure_ascii=False)}")
         request["input"] = {
-            "prompt": "\n".join(filter(None, prompt_parts)),
+            "prompt": "\n".join(filter(None, prompt_parts)) or "根据参考图片生成",
             "reference_media_ids": references,
         }
         return request

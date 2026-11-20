@@ -59,7 +59,9 @@ export function createShotImageHistory({
   kind = 'image',
   schedule = (callback, delay) => setTimeout(callback, delay),
   cancel = (timer) => clearTimeout(timer),
+  observeTasks,
 }: {
+  observeTasks?: (tasks: GenerationSummary[]) => void;
   shotId: string;
   kind?: 'image' | 'video';
   api: HistoryApi;
@@ -183,15 +185,15 @@ export function createShotImageHistory({
     };
 
     if (refreshing) {
-      const previousActive = state.tasks.filter(active);
+      const previousActive = observeTasks ? [] : state.tasks.filter(active);
       await Promise.all([
         attempt(async () => {
           await taskPage(0);
         }),
-        attempt(() => activePages('queued')),
-        attempt(() => activePages('running')),
+        ...(observeTasks ? [] : [attempt(() => activePages('queued')), attempt(() => activePages('running'))]),
         attempt(refreshCandidates),
       ]);
+      observeTasks?.(state.tasks);
       for (const task of previousActive) {
         if (signal.aborted) return;
         if (observedActive.has(task.generation_id)) continue;
@@ -236,7 +238,7 @@ export function createShotImageHistory({
         pendingCount -= 1;
         if (pendingCount === 0) {
           publish({ loading: false });
-          timer = schedule(
+          if (!observeTasks) timer = schedule(
             () => {
               timer = undefined;
               void enqueue('poll');
@@ -251,6 +253,7 @@ export function createShotImageHistory({
   }
 
   return {
+    observe(tasks: GenerationSummary[]) { mergeTasks(tasks); },
     start() {
       if (!controller || controller.signal.aborted) controller = new AbortController();
       return enqueue('refresh');

@@ -22,6 +22,11 @@ ERROR_MESSAGES = {
     "invalid_reference_image": "参考图片损坏或格式不受支持，请使用 PNG、JPEG 或 WebP 图片。",
     "invalid_mask_image": "蒙版必须为带透明编辑区域的有效 PNG 图片，请重新绘制蒙版。",
     "mask_dimensions_mismatch": "蒙版与源图片的像素尺寸不同，请重新打开源图片绘制蒙版。",
+    "provider_rejected": "模型服务拒绝了生成请求，请检查令牌分组、模型与提示词参数。",
+    "voice_design_failed": "音色设计失败，请检查豆包语音控制台中的音色状态和剩余设计次数。",
+    "voice_design_preview_pending": "豆包尚未返回试听，请到控制台核对。不会自动重发。",
+    "reference_alpha_required": "Seedream 5.0 透明编辑需要带透明通道的参考图。",
+    "connection_error": "无法连接模型服务，请检查服务地址和后端网络，恢复后再重试。",
     "timeout": "等待模型响应超时，任务已失败；生成请求未自动重发，请核对服务商调用记录。",
     "generation_timeout": "生成任务超过等待时限，任务已失败；已停止自动查询和生成。",
     "upstream_unavailable": (
@@ -40,6 +45,8 @@ ERROR_MESSAGES = {
     "unknown_asset_reference": "模型引用了不存在于输入清单的素材，原文已保留。",
     "source_missing": "生成来源已不存在，原始结果已保留。",
     "shot_video_auto_apply_skipped": "视频已生成并保存，未替换当前确定视频。",
+    "midjourney_split_failed": "Midjourney 已出图，但四图拆分失败。请凭任务编号联系供应商。",
+    "midjourney_output_expired": "Midjourney 的图片链接已过期，无法继续保存本次结果。",
     "empty_result": "模型未返回有效正文。",
     "writing_target_changed": "目标正文已变化，生成结果未覆盖原文。请回到剧本工作台核对。",
     "writing_selection_changed": "原文选区已变化，生成结果未覆盖。请重新选择文字。",
@@ -75,6 +82,8 @@ def safe_error(error):
     if type(http_status) is int and 100 <= http_status <= 599:
         result["http_status"] = http_status
         result["message"] = result["message"].replace("HTTP 5xx", f"HTTP {http_status}")
+        if code == "provider_rejected":
+            result["message"] = f"HTTP {http_status}：{result['message']}"
     if code == "partial_result":
         expected, returned, saved = (
             error.get("expected_count"),
@@ -129,7 +138,12 @@ def can_retry(task, record):
         task.status in {"failed", "cancelled"}
         and record.status not in {"sent", "unknown"}
         and (task.error or {}).get("code")
-        not in {"message_delivery_unknown", "business_save_failed"}
+        not in {
+            "message_delivery_unknown",
+            "business_save_failed",
+            "midjourney_split_failed",
+            "midjourney_output_expired",
+        }
     )
 
 

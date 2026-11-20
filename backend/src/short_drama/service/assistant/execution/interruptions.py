@@ -165,5 +165,7 @@ def settle_interrupted_locked(session, conversation, run, code):
             outcome=operation.status,
             trace_version=str(operation.row_version),
             error=operation.error,
+            result_refs=operation.result_refs,
+            workbench_change=operation.result.get("workbench_change"),
         )
     session.flush()

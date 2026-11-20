@@ -201,8 +201,7 @@
 .ai-assistant-think-chevron[data-expanded='true'] {
   transform: rotate(90deg);
 }
-.ai-assistant-think-spin,
-.ai-assistant-artifact-spin {
+.ai-assistant-think-spin {
   animation: ai-assistant-spin 1s linear infinite;
 }
 @keyframes ai-assistant-spin {
@@ -211,8 +210,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-assistant-think-spin,
-  .ai-assistant-artifact-spin {
+  .ai-assistant-think-spin {
     animation: none;
   }
 }
@@ -249,31 +247,4 @@
 }
 .ai-assistant-think-note {
   color: var(--assistant-secondary, var(--sub));
-}
-.ai-assistant-artifact {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.ai-assistant-artifact-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--assistant-secondary, var(--sub));
-}
-.ai-assistant-artifact-title {
-  color: var(--assistant-foreground, var(--ink));
-  font-weight: 500;
-}
-.ai-assistant-artifact-state {
-  margin-left: auto;
-}
-.ai-assistant-artifact[data-state='error'] .ai-assistant-artifact-head {
-  color: var(--assistant-danger, #f87171);
-}
-.ai-assistant-artifact-error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--assistant-danger, #f87171);
 }

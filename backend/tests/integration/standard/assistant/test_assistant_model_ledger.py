@@ -3,12 +3,14 @@
 import asyncio
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, local
 
 import pytest
 from langchain.agents.middleware import LLMToolSelectorMiddleware
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import StructuredTool
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
@@ -22,6 +24,87 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
 from tests.support.assistant_http import provider as provider
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("reader_source", ["assistant", "conversation_title"])
+def test_concurrent_model_admissions_use_current_receipts_after_the_run_lock(
+    harness_workspace, monkeypatch, reader_source
+):
+    from short_drama.agent.runtime.model_ledger import RunModelLedger
+    from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
+
+    _, accepted = new_task(harness_workspace)
+    _, context = runtime(harness_workspace, accepted)
+    writer_locked, reader_snapshot = Event(), Event()
+    worker = local()
+    original = AgentModelLedgerDAO.next_number
+
+    def next_number(dao, scope_id):
+        if worker.role == "writer":
+            writer_locked.set()
+            assert reader_snapshot.wait(20)
+        return original(dao, scope_id)
+
+    def observe_parent_read(connection, _cursor, statement, *_args):
+        if getattr(worker, "role", None) == "reader" and not reader_snapshot.is_set():
+            assert "FOR UPDATE" not in statement
+            assert connection.get_isolation_level() == "REPEATABLE READ"
+            reader_snapshot.set()
+
+    def admit(role, source):
+        worker.role = role
+        try:
+            RunModelLedger(context).before_send(
+                {"model_call_id": role, "source": source, "body": {"max_tokens": 20}}
+            )
+        except AgentGatewayError as error:
+            return error.code
+        return None
+
+    monkeypatch.setattr(AgentModelLedgerDAO, "next_number", next_number)
+    engine = context.factory.kw["bind"]
+    event.listen(engine, "after_cursor_execute", observe_parent_read)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writer = pool.submit(admit, "writer", "conversation_title")
+            assert writer_locked.wait(20)
+            reader = pool.submit(admit, "reader", reader_source)
+            assert writer.result(timeout=30) is None
+            assert reader.result(timeout=30) == (
+                "agent_acceptance_unknown" if reader_source == "conversation_title" else None
+            )
+    finally:
+        event.remove(engine, "after_cursor_execute", observe_parent_read)
+    with context.factory() as session:
+        turns = session.scalars(
+            select(AgentTurn).where(AgentTurn.run_id == context.run_id).order_by(AgentTurn.turn_no)
+        ).all()
+        expected_numbers = [1] if reader_source == "conversation_title" else [1, 2]
+        assert [turn.turn_no for turn in turns] == expected_numbers
+        assert [turn.usage["model_call_id"] for turn in turns] == ["writer", "reader"][
+            : len(expected_numbers)
+        ]
+        usage = session.get(AgentRun, context.run_id).usage
+        assert usage["decision_calls"] == len(expected_numbers)
+        assert usage["reserved_output_tokens"] == 20 * len(expected_numbers)
+
+
+def test_stopping_after_concurrent_admission_keeps_the_confirmation_requirement(harness_workspace):
+    from short_drama.agent.core.access import lock_run
+    from short_drama.agent.core.state import finish_locked
+    from short_drama.agent.runtime.model_ledger import RunModelLedger
+
+    _, accepted = new_task(harness_workspace)
+    _, context = runtime(harness_workspace, accepted)
+    with context.factory.begin() as session:
+        assert session.connection().get_isolation_level() == "REPEATABLE READ"
+        assert session.scalar(select(AgentRun.id).where(AgentRun.id == context.run_id))
+        RunModelLedger(context).before_send(
+            {"model_call_id": "concurrent-call", "source": "assistant", "body": {"max_tokens": 20}}
+        )
+        _project, conversation, run = lock_run(session, context.run_id)
+        assert finish_locked(session, conversation, run, "cancelled", {"code": "agent_stopped"})
+        assert run.error.get("accepted_unknown") is True
 
 
 @pytest.mark.parametrize("termination", ["stop", "worker_loss"])

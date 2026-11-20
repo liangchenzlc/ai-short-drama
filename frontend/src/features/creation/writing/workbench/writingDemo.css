@@ -58,6 +58,11 @@
   outline: none;
   box-shadow: none;
 }
+.studio-detail .studio-projects .writingWorkbench :is(.writingEpisodeOutlineTitle, .writingScriptHeading input):not([type='checkbox']):not([type='file']) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
 .writingWorkbench :is(button, input, textarea, summary), .writingSetup :is(button, input, textarea), .writingDialog :is(button, input, textarea), .writingEpisodeDrawer :is(button, input) {
   transition: background-color var(--writing-transition), border-color var(--writing-transition), color var(--writing-transition), box-shadow var(--writing-transition);
 }
@@ -87,11 +92,10 @@
 .writingNavTitle button:hover { background: var(--surface-hover); color: var(--ink); }
 .writingNavItem { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 10px 12px; border: 0; border-radius: var(--writing-radius); background: transparent; color: var(--sub); font: inherit; text-align: left; cursor: pointer; }
 .writingNavItem:hover { background: var(--surface-hover); color: var(--ink); }
-.writingNavItem.isCurrent { background: var(--writing-selected); color: var(--ink); font-weight: 600; box-shadow: inset 1px 0 var(--writing-focus); }
+.writingNavItem.isCurrent { background: rgb(255 255 255 / 6%); color: var(--ink); font-weight: 500; }
 .writingNavItem:active { background: var(--surface-hover); }
 .writingNavItem span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.writingNavItem i { width: 5px; height: 5px; border-radius: 50%; background: var(--sub); }
-.writingWorkbench.isNavCollapsed .writingNavTitle span, .writingWorkbench.isNavCollapsed .writingNavItem span, .writingWorkbench.isNavCollapsed .writingNavItem i { display: none; }
+.writingWorkbench.isNavCollapsed .writingNavTitle span, .writingWorkbench.isNavCollapsed .writingNavItem span { display: none; }
 .writingWorkbench.isNavCollapsed .writingNavTitle, .writingWorkbench.isNavCollapsed .writingNavItem { justify-content: center; padding-inline: 0; }
 .writingWorkbenchMain { box-sizing: border-box; width: auto; max-width: none; min-width: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--writing-panel); }
 .writingDocument, .writingSetup { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--writing-panel); }
@@ -136,7 +140,7 @@
 .writingInput { box-sizing: border-box; min-height: var(--writing-control-height); padding: 8px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }
 .writingInput:hover { border-color: var(--writing-border-hover); }
 .writingInput:focus { border-color: var(--writing-focus); outline: none; }
-.writingSetupFooter, .writingDocumentFooter { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 8px; padding: 16px 28px; border-top: 1px solid var(--hair); background: var(--writing-panel); }
+.writingSetupFooter { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 8px; padding: 16px 28px; border-top: 1px solid var(--hair); background: var(--writing-panel); }
 .writingRegenerateConfirm {
   .writingArchiveChoice { min-width: 0; }
   .writingArchiveChoice .ant-checkbox-wrapper { color: var(--ink); }
@@ -246,9 +250,9 @@
   .writingEpisodeOutlineHead { display: flex; align-items: center; gap: 16px; min-width: 0; }
   h2 { display: flex; flex: 1; align-items: center; min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: 500; }
   .writingEpisodeOutlineNumber { flex: 0 0 auto; white-space: nowrap; cursor: grab; }
-  .writingEpisodeOutlineTitle { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 7px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }
+  .writingEpisodeOutlineTitle { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 7px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font: inherit; }
   .writingEpisodeOutlineActions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
-  .writingEpisodeOutlineActions .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; height: 32px; padding-inline: 10px; color: var(--sub); }
+  .writingEpisodeOutlineActions .ant-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; height: 32px; padding: 0; color: var(--sub); }
   .writingEpisodeOutlineActions .ant-btn:hover { color: var(--ink); }
   .writingEpisodeOutlineToggle svg { transition: transform var(--writing-transition); }
   &.isCollapsed .writingEpisodeOutlineToggle svg { transform: rotate(-90deg); }
@@ -256,8 +260,8 @@
   .writingEpisodeOutlineBody > div { min-height: 0; overflow: hidden; }
   &.isCollapsed .writingEpisodeOutlineBody { grid-template-rows: 0fr; margin-top: 0; opacity: 0; visibility: hidden; transition: grid-template-rows 180ms ease, margin-top 180ms ease, opacity 150ms ease, visibility 0ms 180ms; }
   textarea { display: block; box-sizing: border-box; width: 100%; min-height: calc(3lh + 34px); padding: 16px 18px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); caret-color: var(--ink); font: inherit; font-size: 14px; line-height: 1.85; field-sizing: content; overflow-wrap: anywhere; resize: vertical; }
-  .writingEpisodeOutlineTitle:hover, textarea:hover { border-color: var(--writing-border-hover); }
-  .writingEpisodeOutlineTitle:focus, textarea:focus { border-color: var(--writing-focus); outline: none; box-shadow: none; }
+  textarea:hover { border-color: var(--writing-border-hover); }
+  textarea:focus { border-color: var(--writing-focus); outline: none; box-shadow: none; }
   .writingEpisodeOutlineTitle::placeholder, textarea::placeholder { color: var(--placeholder); }
 }
 .writingEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 280px; color: var(--sub); }
@@ -292,6 +296,6 @@
 .writingDrawerRow { display: flex; align-items: center; gap: 4px; padding: 8px; }.writingDrawerRow input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }.writingDrawerRow input:hover { border-color: var(--writing-border-hover); }.writingDrawerRow input:focus { border-color: var(--writing-focus); outline: none; }.writingDrawerRow button { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--sub); cursor: pointer; }.writingDrawerRow button:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }.writingDrawerRow button:disabled { color: var(--disabled-ink); }.writingDragHandle { display: flex; color: var(--sub); cursor: grab; }.writingDrawerNumber { font-variant-numeric: tabular-nums; }
 .writingDrawerConfirm { display: grid; gap: 8px; padding: 10px; color: var(--warning); font-size: 12px; }.writingDrawerConfirm > div { display: flex; justify-content: flex-end; gap: 6px; }
 .standard-creation-layout.is-source.is-assistant-open .writingWorkbench { grid-template-columns: 48px minmax(0, 1fr); }
-.standard-creation-layout.is-source.is-assistant-open .writingNavTitle span, .standard-creation-layout.is-source.is-assistant-open .writingNavItem span, .standard-creation-layout.is-source.is-assistant-open .writingNavItem i { display: none; }
+.standard-creation-layout.is-source.is-assistant-open .writingNavTitle span, .standard-creation-layout.is-source.is-assistant-open .writingNavItem span { display: none; }
 .standard-creation-layout.is-source.is-assistant-open .writingNavTitle, .standard-creation-layout.is-source.is-assistant-open .writingNavItem { justify-content: center; padding-inline: 0; }
 @media (prefers-reduced-motion: reduce) { .writingWorkbench *, .writingSetup *, .writingDialog *, .writingEpisodeDrawer *, .writingSelectionBar *, .writingRewritePanel *, .writingSubjectPopover *, .writingSetupGeneration *, .wbSourceDrawer *, .wbNovelDialog * { scroll-behavior: auto; transition-duration: 0.01ms !important; } }

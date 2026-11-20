@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.domain import Asset, Project, Subject
+from short_drama.service.creation.assets.management.assets import AssetService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.projects.management.project import ProjectService
@@ -68,6 +69,27 @@ def test_library_idempotency_sharing_boundaries_and_in_use_removal(db_session):
         first_project.id, first_project.active_workspace_id, episode.id, shot.id
     )
     assert after.asset_ids == [] and after.row_version == shot.row_version + 1
+
+
+def test_unnamed_asset_is_persisted_and_retried_without_duplication(db_session):
+    p = new_workbench(db_session)
+    service = AssetLibraryService(db_session)
+    first, created = service.create(
+        p.id, p.active_workspace_id, {"kind": "scene"}, idempotency_key="unnamed"
+    )
+    replay, repeated = service.create(
+        p.id, p.active_workspace_id, {"kind": "scene"}, idempotency_key="unnamed"
+    )
+    assert created and not repeated and first.id == replay.id
+    assert service.get(p.id, p.active_workspace_id, first.id).name == "未命名资产"
+    assert service.list(p.id, p.active_workspace_id)["total"] == 1
+
+
+def test_native_asset_create_persists_schema_default_name(db_session):
+    p = new_workbench(db_session)
+    asset = AssetService(db_session).create({"kind": "scene"}, project_id=p.id)
+    saved = AssetLibraryService(db_session).get(p.id, p.active_workspace_id, asset.id)
+    assert saved.name == "未命名资产" and saved.kind == "scene"
 
 
 def test_deleted_asset_creation_key_remains_reserved_for_the_owner(db_session):

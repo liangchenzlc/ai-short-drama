@@ -22,6 +22,7 @@ export type GenerationSource = (
       asset_id: string;
       voice_prompt: string;
       preview_text: string;
+      speaker_id?: string;
     }
   | { scene: 'dialogue_extract'; project_id: string; workspace_id: string; row_version: string }
   | {

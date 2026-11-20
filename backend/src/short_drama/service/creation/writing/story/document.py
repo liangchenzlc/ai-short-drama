@@ -20,21 +20,26 @@ class StoryDocumentService(BaseService):
 
     def get(self, project_id, workspace_id):
         with self._transaction(read_only=True):
-            return self._read(self._document(project_id, workspace_id))
+            return self.get_locked(project_id, workspace_id)
+
+    def get_locked(self, project_id, workspace_id):
+        return self._read(self._document(project_id, workspace_id))
 
     def patch(self, project_id, workspace_id, payload):
         values = self._payload(StoryDocumentPatch, payload)
         version = values.pop("row_version")
         with self._transaction(lock_request_project=False):
             document = self._document(project_id, workspace_id, writable=True)
-            if document.row_version != version:
-                raise WorkflowError("entity_version_conflict", "故事文档已更改，请重新核对", 409)
-            changes = {
-                key: value for key, value in values.items() if getattr(document, key) != value
-            }
-            if changes:
-                self._apply_update(document, changes | {"row_version": document.row_version + 1})
-            return self._read(document)
+            return self.patch_locked(document, values, row_version=version)
+
+    def patch_locked(self, document, values, *, row_version):
+        """Patch validated fields inside the caller's workspace lock and transaction."""
+        if document.row_version != row_version:
+            raise WorkflowError("entity_version_conflict", "故事文档已更改，请重新核对", 409)
+        changes = {key: value for key, value in values.items() if getattr(document, key) != value}
+        if changes:
+            self._apply_update(document, changes | {"row_version": document.row_version + 1})
+        return self._read(document)
 
     def _document(self, project_id, workspace_id, *, writable=False):
         workspace = require_workspace(

@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from short_drama.ai.adapters.image.agnes_adapters import AGNES_VIDEO
+from short_drama.ai.adapters.video.config import ARK_VIDEO
 from short_drama.ai.adapters.video.video_adapters import VIDEO_ADAPTERS as VIDEO_ADAPTERS
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.db.scope.resource_scope import scope_of
@@ -44,6 +45,10 @@ def freeze_video_references(
                     "canvas_reference_not_saved", "参考媒体必须先保存为稳定资源", 422
                 )
             if match is None:
+                if adapter == ARK_VIDEO and re.fullmatch(
+                    r"asset://[A-Za-z0-9_-]+", reference.get("url") or ""
+                ):
+                    continue
                 if not _https_reference(reference.get("url") or ""):
                     raise WorkflowError(
                         "reference_media_requires_url", "参考媒体需要有效的 HTTPS 链接", 422
@@ -60,6 +65,14 @@ def freeze_video_references(
                     "reference_media_requires_url",
                     "该渠道需要参考媒体的 HTTPS 链接，尚未创建生成任务",
                     422,
+                )
+            if (
+                adapter == ARK_VIDEO
+                and kind == "video"
+                and not getattr(generation.settings, "provider_references_enabled", False)
+            ):
+                raise WorkflowError(
+                    "reference_media_requires_url", "参考视频需要可公开访问的 HTTPS 地址。", 422
                 )
             identifier = match.group(1)
             media = generation._validate_media(identifier, kind)

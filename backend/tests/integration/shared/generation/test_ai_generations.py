@@ -8,7 +8,7 @@ from short_drama.domain import AIGenerationRecord, ShotImage
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from tests.integration.standard.assets.test_asset_image_generation import choose, drain, groups
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
-from tests.support.workbench_fixtures import new_shot
+from tests.support.workbench_fixtures import new_shot, saved_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -34,11 +34,20 @@ def test_generation_source_history_candidates_and_explicit_adoption(flow):
         },
     }
     service = flow.generations
-    created, is_new = service.create("image", request, "mysql-generation")
+    created, is_new = service.create(
+        "image", saved_image_request(service, request), "mysql-generation"
+    )
     assert is_new
-    assert service.create("image", request, "mysql-generation")[1] is False
+    assert (
+        service.create("image", saved_image_request(service, request), "mysql-generation")[1]
+        is False
+    )
     with pytest.raises(Conflict):
-        service.create("image", request | {"input": {"prompt": "Sun"}}, "mysql-generation")
+        service.create(
+            "image",
+            saved_image_request(service, request | {"input": {"prompt": "Sun"}}),
+            "mysql-generation",
+        )
     filters = {
         "project_id": scope[0],
         "workspace_id": scope[1],

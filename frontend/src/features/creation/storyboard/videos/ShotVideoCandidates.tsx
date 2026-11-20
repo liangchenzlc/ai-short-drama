@@ -581,7 +581,8 @@ export function ShotVideoCandidates({
       </div>
       <ShotGenerationSettings id="storyboard-video-settings" active={active}>
         <ShotGenerationProgress task={progressTask} onRefresh={history.refresh} onBusy={setTaskBusy} quiet={!active} />
-        <div className="shotVideoReferences" aria-label="视频参考图片">
+        <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="镜头文本" prompt={shot.script} onPrompt={onTextChange}
+          header={<div className="shotVideoReferences" aria-label="视频参考图片">
           {shotReference && <div className="shotReference isStoryboard">
             {shot.image?.media_id === shotReference.media_id && shot.image.url && <img src={shot.image.url} alt="" />}
             <span>分镜图</span><button type="button" aria-label="移除参考：分镜图" disabled={inputDisabled}
@@ -606,9 +607,8 @@ export function ShotVideoCandidates({
               })}>{asset.image?.url && <img src={asset.image.url} alt="" />}{asset.name}</button>)}
             {!assets.some((asset) => asset.media_id && !selectedAssets.some((item) => item.asset_id === asset.id)) &&
               (!shot.image || shotReference) && <span className="shotReferenceEmpty">暂无可添加的参考图</span>}
-          </div>}><Button type="text" className="standard-reference-add-tile" aria-label="添加视频参考" disabled={inputDisabled} icon={<Plus size={16} />} /></Popover>
-        </div>
-        <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="镜头文本" prompt={shot.script} onPrompt={onTextChange}
+          </div>}><Button type="text" className="standard-reference-add-tile" aria-label="添加视频参考" disabled={inputDisabled} icon={<Plus size={16} />}>参考图</Button></Popover>
+        </div>}
           maxLength={16000} busy={busy} disabled={inputDisabled} sendDisabled={inputDisabled || !!sendReason}
           sendTitle={running ? '视频正在生成' : sendReason || undefined} sendLabel="生成视频" onSend={() => void generate()}
           model={<CreationModelSelect presentation="standard-creation" optionLayout="compact" feedbackContainer={modelFeedback}

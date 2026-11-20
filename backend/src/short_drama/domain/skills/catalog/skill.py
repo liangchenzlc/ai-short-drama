@@ -44,7 +44,7 @@ class AgentSkillVersion(Base):
         ),
         CheckConstraint(
             "JSON_TYPE(package_metadata) = 'OBJECT' AND JSON_TYPE(resources) = 'ARRAY' "
-            "AND JSON_LENGTH(resources) <= 31",
+            "AND JSON_LENGTH(resources) <= 63",
             name="ck_agent_skill_version_package",
         ),
         CheckConstraint(

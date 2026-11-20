@@ -7,16 +7,16 @@ from short_drama.agent.context.attachments import (
     task_attachments,
     validate_attachment_budget,
 )
+from short_drama.agent.context.standard_scope import task_execution_target
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.items import KIND_REPLY, allocate_item_seq
 from short_drama.agent.task.events import task_event
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.db.scope.resource_scope import require_project
-from short_drama.domain import Project, ProjectCanvas
+from short_drama.domain import Episode, Project, ProjectCanvas
 from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.tasks.task import AgentTaskInput
-from short_drama.schemas.assistant.tasks.task import TaskExecutionTarget
 from short_drama.service.assistant.context.attachment import freeze_attachments
 from short_drama.service.assistant.context.subject import (
     freeze_selection,
@@ -28,6 +28,7 @@ from short_drama.service.assistant.context.subject import (
 from short_drama.service.assistant.memory.memory_store import memory_capture_generation
 from short_drama.service.assistant.tasks.base import TaskServiceBase
 from short_drama.service.base import utcnow
+from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.skills.catalog.versions import freeze_skills
 from short_drama.utils.snowflake import next_id
 
@@ -35,27 +36,31 @@ from short_drama.utils.snowflake import next_id
 class TaskInputOperations(TaskServiceBase):
     def _project_inputs(self, conversation, task, inputs):
         """Bind new task defaults after replay lookup; accepted tasks keep their destination."""
-        if conversation.project_id is None:
-            return inputs
-        project = self.session.get(Project, conversation.project_id)
         target = task.execution_target if task else None
         if task:
             for item in AgentTaskDAO(self.session).inputs(task):
                 target = item.payload.get("execution_target", target)
-        frozen = TaskExecutionTarget.model_validate(target) if target else None
+        frozen = task_execution_target(target)
         requested = inputs.execution_target
+        target = frozen or requested
+        project_id = conversation.project_id or (target.project_id if target else None)
+        if project_id is None:
+            return inputs
+        require_project(self.session, project_id, lock=False)
+        project = self.session.get(Project, project_id)
         if requested is not None and (
             requested.project_id != project.id
             or requested.mode != project.workspace_mode
             or frozen is not None
             and requested != frozen
         ):
-            raise WorkflowError("scope_mismatch", "任务只能保存到所属项目及原画布", 422)
-        target = frozen or requested
+            raise WorkflowError(
+                "scope_mismatch", "任务只能保存到所属项目及原工作台、剧集或画布", 422
+            )
         if target is None:
-            if project.workspace_mode == "infinite_canvas":
-                raise WorkflowError("scope_mismatch", "新任务需要当前画布作为保存目标", 422)
-            target = TaskExecutionTarget(mode="standard", project_id=project.id)
+            raise WorkflowError(
+                "assistant_target_incomplete", "请明确当前工作台或画布后新建任务", 422
+            )
         return inputs.model_copy(update={"execution_target": target})
 
     def _validate_bindings(self, inputs):
@@ -66,6 +71,22 @@ class TaskInputOperations(TaskServiceBase):
             project = self.session.get(Project, target.project_id)
             if project.workspace_mode != target.mode:
                 raise WorkflowError("scope_mismatch", "写入目标的创作模式不匹配", 422)
+            if target.mode == "standard":
+                workspace = require_workspace(self.session, project.id, target.workspace_id)
+                if workspace.archived_at is not None or project.active_workspace_id != workspace.id:
+                    raise WorkflowError("workspace_archived", "此工作台已归档，内容只读", 409)
+                if (
+                    target.episode_id is not None
+                    and self.session.scalar(
+                        select(Episode.id).where(
+                            Episode.id == target.episode_id,
+                            Episode.workspace_id == workspace.id,
+                            Episode.deleted_at.is_(None),
+                        )
+                    )
+                    is None
+                ):
+                    raise NotFound("目标剧集不存在或不属于此工作台")
             if (
                 target.canvas_id is not None
                 and self.session.scalar(
@@ -103,6 +124,20 @@ class TaskInputOperations(TaskServiceBase):
                 raise WorkflowError(
                     "assistant_selection_changed", "任务引用或输入已变化，请核对后发送", 409
                 )
+            target = inputs.execution_target
+            if target and any(
+                reference.project_id != target.project_id
+                or target.mode == "standard"
+                and reference.workspace_id != target.workspace_id
+                or target.mode == "standard"
+                and target.episode_id is not None
+                and reference.episode_id is not None
+                and reference.episode_id != target.episode_id
+                or target.mode == "infinite_canvas"
+                and reference.source_id != target.canvas_id
+                for reference in selection.subjects
+            ):
+                raise WorkflowError("scope_mismatch", "引用不属于任务冻结的工作台或画布", 422)
             payload["context_snapshot"] = freeze_selection(
                 self.session, conversation.owner_user_id, selection, self._pending_selection(task)
             )
@@ -118,9 +153,12 @@ class TaskInputOperations(TaskServiceBase):
         payload["video_audio"] = inputs.video_audio
         if "skills" in inputs.model_fields_set:
             payload["selected_skills"] = self._freeze_task_skills(conversation, task, inputs.skills)
-        for field in ("execution_target",):
-            if field in inputs.model_fields_set:
-                payload[field] = inputs.model_dump(mode="json")[field]
+        if "execution_target" in inputs.model_fields_set:
+            payload["execution_target"] = (
+                inputs.execution_target.model_dump(mode="json", exclude_none=True)
+                if inputs.execution_target
+                else None
+            )
         target = task.execution_target
         for item in AgentTaskDAO(self.session).inputs(task):
             target = item.payload.get("execution_target", target)
@@ -257,10 +295,20 @@ class TaskInputOperations(TaskServiceBase):
                 ],
             }
 
-    def subject_directory(self, project_id, kind, query, offset, limit):
+    def subject_directory(
+        self, project_id, kind, query, offset, limit, *, workspace_id=None, episode_id=None
+    ):
         with self._transaction(read_only=True):
             return subject_directory(
-                self.session, self._actor().user_id, project_id, kind, query, offset, limit
+                self.session,
+                self._actor().user_id,
+                project_id,
+                kind,
+                query,
+                offset,
+                limit,
+                workspace_id=workspace_id,
+                episode_id=episode_id,
             )
 
     def inspect_subjects(self, payload):

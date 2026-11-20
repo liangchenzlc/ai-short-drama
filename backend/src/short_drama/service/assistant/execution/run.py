@@ -108,7 +108,9 @@ def read_run(session, run, *, queue_position=None, stopping=None, blocker=None, 
         error={
             **safe_error(run.error.get("code")),
             "message": failure_message(
-                run.error.get("code"), accepted_unknown=run.error.get("accepted_unknown") is True
+                run.error.get("code"),
+                accepted_unknown=run.error.get("accepted_unknown") is True,
+                context_budget=run.error.get("context_budget"),
             ),
             **({"accepted_unknown": True} if run.error.get("accepted_unknown") is True else {}),
         }

@@ -79,6 +79,124 @@ def test_malformed_design_result_never_allows_automatic_paid_retry(output):
     assert caught.value.accepted_unknown and not caught.value.retryable
 
 
+@pytest.mark.parametrize("status", [1, 2])
+def test_doubao_character_voice_is_archived_or_left_unconfirmed_without_resubmission(
+    tmp_path, status
+):
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from short_drama.core.exceptions import BusinessError, GenerationRequestError, WorkflowError
+    from short_drama.db.session import session_factory
+    from short_drama.domain import AIGenerationRecord
+    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from short_drama.service.creation.sound.voices.voices import NativeVoiceService
+    from short_drama.service.generations.admission.generation import AIGenerationService
+    from short_drama.service.generations.execution.execution import GenerationExecutionService
+    from tests.integration.standard.assets.test_asset_image_generation import MemoryStorage, drain
+    from tests.support.generation_fixtures import generation_session
+    from tests.support.workbench_fixtures import new_asset, new_workbench
+
+    settings = Settings(
+        _env_file=None,
+        native_video_enabled=True,
+        audio_production_enabled=True,
+        encryption_key=base64.b64encode(b"n" * 32).decode(),
+    )
+    gateway = GenerationGateway(settings)
+    url = "https://media.invalid/preview.mp3?signature=ephemeral"
+    calls, downloads = [], []
+    audio = tmp_path / "preview.mp3"
+    run_ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=3.2", audio)
+
+    def submit(method, endpoint, *, headers, **_):
+        assert (
+            method == "POST"
+            and endpoint == "https://openspeech.bytedance.com/api/v3/tts/voice_design"
+        )
+        assert headers["X-Api-Key"] == "speech-fixture" and "Authorization" not in headers
+        calls.append(endpoint)
+        body = {"status": status, "speaker_id": "S_fixture"}
+        if status == 2:
+            body["demo_audio"] = url
+        return 200, {}, json.dumps(body).encode()
+
+    def download(source, _limit, **_):
+        assert source == url
+        downloads.append(source)
+        return audio.read_bytes(), "audio/mpeg"
+
+    gateway.transport.request = submit
+    gateway.download_media = download
+    with generation_session() as session:
+        project = new_workbench(session)
+        asset = new_asset(session, project, kind="character", name="林岸")
+        configs = AIModelConfigService(session, settings=settings)
+        model = configs.create(
+            {
+                "service_type": "audio",
+                "name": "豆包音色设计",
+                "model_key": "Doubao-Seed-VoiceDesign-1.0",
+                "provider": "volcengine-voice-design",
+                "base_url": "https://openspeech.bytedance.com/api/v3",
+                "interface_type": "volcengine-voice-design",
+                "apikey": "speech-fixture",
+            }
+        )
+        with pytest.raises(BusinessError, match="不能设为默认"):
+            configs.set_default(model.id, model.row_version)
+        body = {
+            "config_id": str(model.id),
+            "source": {
+                "scene": "character_voice_design",
+                "project_id": str(project.id),
+                "workspace_id": str(project.active_workspace_id),
+                "asset_id": str(asset.id),
+                "row_version": str(asset.row_version),
+                **REQUEST["input"],
+            },
+        }
+        generations = AIGenerationService(session, settings)
+        with pytest.raises(GenerationRequestError, match="音色 ID"):
+            generations.create("audio", body, "missing-voice-slot")
+        body["source"]["speaker_id"] = "S_fixture"
+        accepted, created = generations.create("audio", body, "design-once")
+        replay, replayed = generations.create("audio", body, "design-once")
+        task_id = accepted["generation_id"]
+        assert created and not replayed and replay["generation_id"] == task_id
+
+        factory, storage = session_factory(session.get_bind()), MemoryStorage()
+        executor = GenerationExecutionService(factory, settings, gateway, storage)
+        assert drain(SimpleNamespace(factory=factory, executor=executor), task_id) == (
+            "succeeded" if status == 2 else "failed"
+        )
+        with factory() as read:
+            record = read.scalar(select(AIGenerationRecord))
+            assert record.adapter == "volc_voice_design.v1"
+            assert url not in repr(record.response_data)
+            assert record.credential_cipher != "speech-fixture"
+            if status == 1:
+                assert record.status == "unknown" and not storage.objects
+        if status == 1:
+            with pytest.raises(WorkflowError, match="已有活动或待恢复"):
+                generations.create("audio", body, "do-not-post-again")
+        else:
+            voices = NativeVoiceService(session, settings, storage)
+            workspace = project.active_workspace_id
+            candidate = voices.voices(project.id, workspace, asset.id)["candidates"][0]
+            assert candidate["adoptable"] and 3100 <= candidate["duration_ms"] <= 3300
+            with session.no_autoflush:
+                adopted = voices.adopt(
+                    project.id,
+                    workspace,
+                    asset.id,
+                    {"row_version": 0, "record_id": candidate["record_id"]},
+                )
+            assert str(adopted["current_voice"]["media_id"]) == candidate["media_id"]
+        assert len(calls) == 1 and downloads == ([url] if status == 2 else [])
+
+
 def test_disabled_native_does_not_touch_unmigrated_database():
     assert (
         native_context(None, None, settings=Settings(_env_file=None, native_video_enabled=False))

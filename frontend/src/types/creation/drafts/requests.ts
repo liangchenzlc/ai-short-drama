@@ -1,4 +1,9 @@
 export type CreationPurpose = 'asset_image' | 'storyboard_image' | 'storyboard_video';
+export interface GenerationSettingsSummary {
+  prompt_summary: string;
+  row_version: string;
+  settings_version: string;
+}
 export type DraftVideoReference =
   | { type: 'asset'; asset_id: string }
   | { type: 'shot_image'; media_id: string };

@@ -56,6 +56,11 @@ def image_batch_flow():
     session.commit()
     project = new_workbench(session)
     asset = new_asset(session, project, kind="prop", name="Lantern")
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+    UserCreationDraftService(session).save_for_scope(
+        project.id, asset.workspace_id, "asset_image", asset.id, {"model_config_id": model.id}
+    )
     batch_settings = SimpleNamespace(
         **vars(settings),
         encryption_key=SecretStr(key),
@@ -487,3 +492,15 @@ def test_legacy_batch_history_remains_readable_and_retry_refuses_missing_scope(i
     with pytest.raises(WorkflowError) as single_mismatch:
         flow.service.generations.retry(task_id, {}, "legacy-task-retry")
     assert single_mismatch.value.code == "source_mismatch"
+
+
+def test_midjourney_batch_preflight_counts_four_outputs_for_one_task(image_batch_flow):
+    flow = image_batch_flow
+    flow.model.base_url = "https://aipaiai.cn"
+    flow.model.model_key = "Midjourney-v8.2"
+    flow.model.runtime_profile = {"protocol": "midjourney-image"}
+    flow.session.commit()
+
+    preview = flow.service.preflight(flow.body)
+    assert preview["task_count"] == 1 and preview["output_count"] == 4
+    assert preview["items"][0]["parameters"]["count"] == 4

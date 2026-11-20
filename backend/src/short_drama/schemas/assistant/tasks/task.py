@@ -24,6 +24,7 @@ from short_drama.schemas.base import (
     parse_identifier,
 )
 from short_drama.schemas.common import PageResponse
+from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
 
 TaskStatus = Literal[
     "queued",
@@ -73,9 +74,24 @@ class GlobalConversationDelete(InputModel):
 
 class TaskSubjectReference(InputModel):
     project_id: Identifier
+    workspace_id: Identifier | None = None
+    episode_id: Identifier | None = None
+    purpose: Literal["asset_image", "storyboard_image"] | None = None
     source_kind: Literal["project", "canvas"]
     source_id: Annotated[str, Field(min_length=1, max_length=128)]
-    kind: Literal["asset", "shot", "node", "image_group", "image_slot", "sound_line"]
+    kind: Literal[
+        "workspace",
+        "story",
+        "episode",
+        "subject",
+        "generation_settings",
+        "asset",
+        "shot",
+        "node",
+        "image_group",
+        "image_slot",
+        "sound_line",
+    ]
     id: Annotated[str, Field(min_length=1, max_length=128)]
     revision: Identifier
     content_revision: Identifier | None = None
@@ -87,6 +103,28 @@ class TaskSubjectReference(InputModel):
             raise ValueError("Subject must belong to the source kind")
         if self.source_kind == "project" and parse_identifier(self.source_id) != self.project_id:
             raise ValueError("Subject source must identify its owning project")
+        if (self.source_kind == "project") != (self.workspace_id is not None):
+            raise ValueError("Native subjects require an explicit workspace")
+        if self.kind == "node" and self.episode_id is not None:
+            raise ValueError("Canvas nodes cannot identify a native episode")
+        if self.kind == "shot" and self.episode_id is None:
+            raise ValueError("Shots require an explicit episode")
+        if self.episode_id is not None and self.kind not in {
+            "episode",
+            "shot",
+            "image_group",
+            "image_slot",
+            "generation_settings",
+        }:
+            raise ValueError("This subject has no episode location")
+        if self.kind == "episode" and self.episode_id != parse_identifier(self.id):
+            raise ValueError("Episode identity must match its location")
+        if self.kind in {"workspace", "story"} and self.workspace_id != parse_identifier(self.id):
+            raise ValueError("Workspace documents must identify their owning workspace")
+        if (self.kind == "generation_settings") != (self.purpose is not None):
+            raise ValueError("Only generation settings require a purpose")
+        if self.purpose == "storyboard_image" and self.episode_id is None:
+            raise ValueError("Shot generation settings require an episode")
         if self.kind == "sound_line" and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.id):
             raise ValueError("Sound lines require a real saved line identifier")
         if self.kind not in {"node", "sound_line"}:
@@ -111,7 +149,10 @@ class TaskSubjectSelection(InputModel):
             raise ValueError("Retained subjects require real subject keys")
         if len(set(self.retain_keys)) != len(self.retain_keys):
             raise ValueError("Retained subjects must be unique")
-        keys = [(s.project_id, s.source_kind, s.source_id, s.kind, s.id) for s in self.subjects]
+        keys = [
+            (s.project_id, s.source_kind, s.source_id, s.workspace_id, s.kind, s.id)
+            for s in self.subjects
+        ]
         if len(set(keys)) != len(keys):
             raise ValueError("Selected subjects must be unique")
         return self
@@ -120,25 +161,30 @@ class TaskSubjectSelection(InputModel):
 class TaskSubjectLocation(ReadModel):
     project_id: Identifier
     workspace_id: Identifier | None = None
+    episode_id: Identifier | None = None
+    purpose: Literal["asset_image", "storyboard_image"] | None = None
     assembly_id: Identifier | None = None
-    kind: Literal["asset", "shot", "node", "sound_line"]
+    kind: Literal[
+        "workspace",
+        "story",
+        "episode",
+        "subject",
+        "generation_settings",
+        "asset",
+        "shot",
+        "node",
+        "sound_line",
+    ]
     id: str
     canvas_id: str | None = None
     image_group_id: Identifier | None = None
     image_slot_id: Identifier | None = None
 
 
-class TaskSubjectRead(ReadModel):
+class TaskSubjectRead(TaskSubjectReference, ReadModel):
     subject_key: str
     snapshot_id: str
-    project_id: Identifier
     project_name: str
-    source_kind: Literal["project", "canvas"]
-    source_id: str
-    kind: Literal["asset", "shot", "node", "image_group", "image_slot", "sound_line"]
-    id: str
-    revision: Identifier
-    content_revision: Identifier | None = None
     checksum: str
     name: str
     allowed_fields: list[str]
@@ -173,12 +219,18 @@ class TaskSubjectInspect(InputModel):
 class TaskExecutionTarget(InputModel):
     mode: Literal["standard", "infinite_canvas"]
     project_id: Identifier
+    workspace_id: Identifier | None = None
+    episode_id: Identifier | None = None
     canvas_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
 
     @model_validator(mode="after")
     def matching_canvas(self):
         if (self.mode == "infinite_canvas") != (self.canvas_id is not None):
             raise ValueError("Only a canvas target requires an explicit canvas identity")
+        if (self.mode == "standard") != (self.workspace_id is not None):
+            raise ValueError("Standard targets require an explicit workspace")
+        if self.mode == "infinite_canvas" and self.episode_id is not None:
+            raise ValueError("Canvas targets cannot identify a native episode")
         return self
 
 
@@ -234,6 +286,7 @@ class TaskControlRequest(InputModel):
 
 
 class OperationRead(ReadModel):
+    workbench_change: WorkbenchChange | None = None
     action: str = ""
     target: ExecutionTarget | None = None
     title: str = ""

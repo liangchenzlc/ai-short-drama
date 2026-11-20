@@ -22,14 +22,9 @@ export function ShotInformation({
   const details = shot.details ?? {};
   return (
     <div className="storyboard-shot-information">
-      <label className="writing-control">
-        <span>镜头名称</span>
-        <Input
-          aria-label="镜头名称"
-          value={shot.title ?? ''}
-          disabled={disabled}
-          onChange={(event) => onChange({ title: event.target.value })}
-        />
+      <label><span>分镜脚本</span>
+        <Input.TextArea className="shotScriptReadout" aria-label="分镜脚本" value={shot.script} disabled={disabled}
+          onChange={(event) => onChange({ script: event.target.value })} />
       </label>
       <div className="storyboardFieldRow">
         <label>景别<Select aria-label="景别" value={shot.shot_size ?? undefined} allowClear disabled={disabled}
@@ -38,10 +33,6 @@ export function ShotInformation({
         <label>时长（秒）<InputNumber aria-label="时长（秒）" value={shot.duration_ms / 1000} min={1} max={3600} precision={0}
           disabled={disabled} onChange={(value) => { if (value !== null && value >= 1 && value <= 3600) onChange({ duration_ms: Math.round(value) * 1000 }); }} /></label>
       </div>
-      <label><span>分镜脚本</span>
-        <Input.TextArea className="shotScriptReadout" aria-label="分镜脚本" value={shot.script} disabled={disabled}
-          onChange={(event) => onChange({ script: event.target.value })} />
-      </label>
       <label><span>机位角度</span><Input.TextArea aria-label="机位角度" value={details.camera_angle ?? ''}
         autoSize={{ minRows: 1, maxRows: 3 }} disabled={disabled}
         onChange={(event) => onChange({ details: { ...details, camera_angle: event.target.value } })} /></label>

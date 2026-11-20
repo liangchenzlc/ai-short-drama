@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel, nonblank
+from short_drama.schemas.creation.drafts.drafts import GenerationSettingsSummary
 from short_drama.schemas.creation.subjects.subject import SubjectRead
 
 
@@ -23,8 +24,8 @@ class AssetImageRead(ReadModel):
 
 
 class AssetCreate(InputModel):
-    kind: AssetKind
-    name: Name
+    kind: Annotated[AssetKind, Field(description="素材类型：人物、场景或道具。")]
+    name: Annotated[Name, Field(description="素材名称；省略使用未命名资产。")] = "未命名资产"
     subject_id: Identifier | None = None
     media_id: Identifier | None = None
 
@@ -38,9 +39,9 @@ class AssetUpdate(InputModel):
 
 
 class AssetPatch(InputModel):
-    row_version: Identifier
-    kind: AssetKind = None
-    name: Name = None
+    row_version: Annotated[Identifier, Field(description="最近读取的素材 row_version。")]
+    kind: Annotated[AssetKind, Field(description="新的素材类型；省略不修改。")] = None
+    name: Annotated[Name, Field(description="新的素材名称；省略不修改。")] = None
     subject_id: Identifier | None = None
 
     @model_validator(mode="before")
@@ -59,6 +60,7 @@ class AssetRead(ReadModel):
     name: Name
     subject_id: Identifier | None = None
     subject: SubjectRead | None = None
+    generation_settings: GenerationSettingsSummary | None = None
     row_version: Identifier = 1
     media_id: Identifier | None = None
     current_version_id: Identifier | None = None

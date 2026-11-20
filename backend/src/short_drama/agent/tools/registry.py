@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from short_drama.agent.tools.ask_user.ask_user import SPEC as RUNTIME__ASK_USER
 from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH__APPLY_CANVAS_PATCH
+from short_drama.agent.tools.context.enable_tools import SPEC as RUNTIME__ENABLE_TOOLS
 from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
@@ -72,7 +73,13 @@ from short_drama.agent.tools.skill.load_skill import SPEC as RUNTIME__LOAD_SKILL
 from short_drama.agent.tools.skill.read_skill_resource import SPEC as RUNTIME__READ_SKILL_RESOURCE
 from short_drama.agent.tools.skill.release_skill import SPEC as RUNTIME__RELEASE_SKILL
 from short_drama.agent.tools.skill.search_skills import SPEC as RUNTIME__SEARCH_SKILLS
+from short_drama.agent.tools.standard.apply_standard_patch import (
+    SPEC as WORKBENCH__APPLY_STANDARD_PATCH,
+)
 from short_drama.agent.tools.standard.read_assets import SPEC as WORKBENCH__READ_ASSETS
+from short_drama.agent.tools.standard.read_workspace import (
+    SPEC as WORKBENCH__READ_STANDARD_WORKSPACE,
+)
 
 
 def build_catalog(specs: Iterable[ToolSpec]) -> dict[str, ToolSpec]:
@@ -89,6 +96,8 @@ TOOL_SPECS = (
     WORKBENCH__LIST_PROJECTS,
     WORKBENCH__READ_PROJECT,
     WORKBENCH__READ_ASSETS,
+    WORKBENCH__READ_STANDARD_WORKSPACE,
+    WORKBENCH__APPLY_STANDARD_PATCH,
     TASK,
     RUNTIME__ASK_USER,
     RUNTIME__WAIT_GENERATION,
@@ -118,6 +127,7 @@ TOOL_SPECS = (
     RUNTIME__READ_CONVERSATION_HISTORY,
     RUNTIME__RECORD_TASK_OBSERVATION,
     RUNTIME__UPDATE_PLAN,
+    RUNTIME__ENABLE_TOOLS,
     EXECUTE,
     LS,
     READ_FILE,

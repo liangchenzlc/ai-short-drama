@@ -1,4 +1,5 @@
 import type { Page } from '@host/types/generations/api';
+import type { GenerationSettingsSummary } from '@host/types/creation/drafts/requests';
 
 export interface ShotImage {
   media_id: string;
@@ -23,6 +24,7 @@ export interface ShotVideo {
 }
 export type ShotSize = 'full_shot' | 'medium_shot' | 'close_up' | 'extreme_close_up' | 'wide_shot' | 'two_shot';
 export interface ShotRead {
+  generation_settings?: GenerationSettingsSummary | null;
   id: string;
   project_id: string;
   workspace_id: string;

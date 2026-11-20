@@ -77,20 +77,30 @@ def test_canvas_openai_auto_omits_size_and_quality_and_transparent_background_is
 
 
 @pytest.mark.parametrize(
-    "size,expected", [("16:9", "2560x1440"), ("auto", "2k"), ("2752x1536", "2752x1536")]
+    "size,expected", [("16:9", "2560x1440"), ("auto", "2K"), ("2752x1536", "2752x1536")]
 )
 def test_canvas_ark_uses_actual_declarative_manifest_without_legacy_pixel_rescaling(size, expected):
     payload = frozen_request(request("image", {"size": size, "quality": "2k"}), "ark_images.v1")
     _, _, body = build_submission(
-        snapshot("image", "doubao-seedream-5-0"), payload, "ark_images.v1"
+        snapshot("image", "doubao-seedream-5-5-261028"), payload, "ark_images.v1"
     )
     assert body == {
-        "model": "doubao-seedream-5-0",
+        "model": "doubao-seedream-5-5-261028",
         "prompt": "原版提示词",
         "size": expected,
         "response_format": "b64_json",
+        "output_format": "png",
         "watermark": False,
     }
+
+
+def test_seedream_55_transparent_text_to_image_uses_native_png():
+    payload = frozen_request(request("image", {"transparentBackground": True}), "ark_images.v1")
+    _, _, body = build_submission(
+        snapshot("image", "doubao-seedream-5-5-261028"), payload, "ark_images.v1"
+    )
+    assert body["background"] == "transparent" and body["output_format"] == "png"
+    assert "image" not in body and "sequential_image_generation" not in body
 
 
 def test_canvas_qwen_image_uses_source_async_endpoint_and_preserves_reference_order():
@@ -171,10 +181,16 @@ def test_canvas_image_options_are_strict_and_do_not_echo_invalid_values(option, 
     assert "private-quality" not in error.value.message
 
 
-@pytest.mark.parametrize("adapter", ["ark_images.v1", "dashscope_images.v1"])
-def test_source_channels_without_transparency_reject_explicit_transparent_request(adapter):
+def test_source_channels_without_transparency_reject_explicit_transparent_request():
+    value = request("image", {"transparentBackground": True})
     with pytest.raises(WorkflowError, match="transparentBackground"):
-        generation_payload(request("image", {"transparentBackground": True}), 2, adapter)
+        generation_payload(value, 2, "dashscope_images.v1")
+    with pytest.raises(GenerationError, match="unsupported_parameters"):
+        build_submission(
+            snapshot("image", "doubao-seedream-4-5-251128"),
+            frozen_request(value, "ark_images.v1"),
+            "ark_images.v1",
+        )
 
 
 def test_canvas_image_frozen_options_cannot_supply_credentials_or_replace_standard_parameters():
@@ -278,7 +294,7 @@ def test_canvas_ark_video_preserves_explicit_boolean_flags(enabled):
         request("video", {"videoGenerateAudio": enabled, "videoWatermark": enabled}), "ark_video.v1"
     )
     _, _, body = build_submission(
-        snapshot("video", "doubao-seedance-1-5-pro"), payload, "ark_video.v1"
+        snapshot("video", "doubao-seedance-2-0-260128"), payload, "ark_video.v1"
     )
     assert body["generate_audio"] is (enabled in {True, "true"})
     assert body["watermark"] is (enabled in {True, "true"})
@@ -313,16 +329,12 @@ def test_ark_image_to_video_uses_explicit_source_frame_ids_instead_of_list_order
         "first_frame_media_id": "12",
         "last_frame_media_id": "13",
     }
-    payload["input"].update(
-        first_frame_url="https://example.test/start.png",
-        last_frame_url="https://example.test/end.png",
-    )
     _, _, body = build_submission(
-        snapshot("video", "doubao-seedance-1-5-pro"), payload, "ark_video.v1"
+        snapshot("video", "doubao-seedance-1-0-pro-250528"), payload, "ark_video.v1"
     )
     assert [(item["role"], item["image_url"]["url"]) for item in body["content"][1:]] == [
-        ("first_frame", "https://example.test/start.png"),
-        ("last_frame", "https://example.test/end.png"),
+        ("first_frame", "resource:12"),
+        ("last_frame", "resource:13"),
     ]
 
 

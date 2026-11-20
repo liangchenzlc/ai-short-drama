@@ -224,6 +224,8 @@ class _ProtectedHTTPTransport(httpx2.AsyncBaseTransport):
                 requests=self.requests,
                 accepted_unknown=bool(self.requests) or error.accepted_unknown,
                 context_budget=error.context_budget,
+                http_status=error.http_status,
+                retry_after=error.retry_after,
             )
             raise self.last_error from None
         except Exception:
@@ -244,11 +246,14 @@ class _ProtectedHTTPTransport(httpx2.AsyncBaseTransport):
             )
             raise self.last_error
         if status >= 400:
+            from short_drama.agent.gateway.contracts import retry_after_seconds
+
             self.last_error = AgentGatewayError(
                 provider_failure_code(status, content),
                 requests=self.requests,
                 accepted_unknown=status >= 500 or status == 408,
                 http_status=status,
+                retry_after=retry_after_seconds(headers) if status == 429 else None,
             )
 
     async def handle_async_request(self, request):

@@ -2,13 +2,17 @@
 
 from copy import deepcopy
 
+from sqlalchemy import select
+
 from short_drama.agent.context.delegation import delegated_inputs_locked
 from short_drama.agent.context.delegation_results import visible_business_outputs_locked
+from short_drama.agent.context.standard_scope import task_execution_target
 from short_drama.agent.context.subjects import eligible_snapshot, snapshot_subjects
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
 from short_drama.domain.assistant.execution.models import AgentToolCall
+from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.service.assistant.operations.image import freeze_image_catalog
 from short_drama.service.assistant.operations.invocation import (
     BusinessInvocation,
@@ -19,7 +23,8 @@ from short_drama.service.identity.authentication.actor import business_actor_loc
 
 
 def assistant_invocation_locked(session, conversation, task, run, operation):
-    target = task.execution_target or {}
+    frozen_target = task_execution_target(task.execution_target)
+    target = frozen_target.model_dump(mode="json", exclude_none=True) if frozen_target else {}
     if not target.get("project_id"):
         raise WorkflowError("assistant_business_scope", "当前任务没有业务作品范围", 403)
     project_id = str(target["project_id"])
@@ -27,9 +32,29 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
     prior = visible_business_outputs_locked(session, run, operation.scope_id)
     restricted, _ = restricted_messages(session, conversation.id)
     snapshot = delegated.get("context_snapshot") if delegated is not None else task.context_snapshot
+    subjects = snapshot_subjects(eligible_snapshot(snapshot, restricted))
+    if target.get("mode") == "standard":
+        read_revision = (
+            task.effective_state.get("subject_selection_revision", 0)
+            if delegated is None and not task.effective_state.get("standard_workspace_scope")
+            else 0
+        )
+        subjects = [
+            *subjects,
+            *_read_subjects_locked(session, run, operation.scope_id, target, read_revision),
+        ]
     allowed, catalogs, snapshots = selected_scope_subjects(
-        snapshot_subjects(eligible_snapshot(snapshot, restricted)), project_id, prior
+        subjects, project_id, prior, execution_target=target
     )
+    if (
+        target.get("mode") == "standard"
+        and delegated is None
+        and task.effective_state.get("standard_workspace_scope")
+    ):
+        allowed["workspace"].add(target["workspace_id"])
+        allowed["story"].add(target["workspace_id"])
+        if target.get("episode_id"):
+            allowed["episode"].add(target["episode_id"])
     generations = _generation_ids(prior, int(project_id)) | {
         int(identifier) for identifier in (delegated or {}).get("generation_ids", [])
     }
@@ -61,15 +86,63 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
                 else task.effective_state.get("script_reference")
             ),
             generation_ids=frozenset(generations),
+            execution_target=deepcopy(target),
+            standard_workspace_scope=bool(
+                target.get("mode") == "standard"
+                and delegated is None
+                and task.effective_state.get("standard_workspace_scope")
+            ),
         ),
     )
 
 
-def selected_scope_subjects(subjects, project_id, prior):
-    allowed = {kind: set() for kind in ("asset", "shot", "sound_line", "canvas_node")}
+def _read_subjects_locked(session, run, scope_id, target, input_revision):
+    """Only a completed native read may contribute server-produced subject snapshots."""
+    rows = session.scalars(
+        select(AgentOperation)
+        .where(
+            AgentOperation.run_id == run.id,
+            AgentOperation.task_id == run.task_id,
+            AgentOperation.scope_id == scope_id,
+            AgentOperation.tool_name == "workbench__read_standard_workspace",
+            AgentOperation.status == "succeeded",
+            AgentOperation.input_revision >= input_revision,
+        )
+        .order_by(AgentOperation.id)
+    )
+    return [
+        deepcopy(subject)
+        for row in rows
+        if (row.result or {}).get("project_id") == target["project_id"]
+        and row.result.get("workspace_id") == target["workspace_id"]
+        for subject in row.result.get("scope_subjects", [])
+    ]
+
+
+def selected_scope_subjects(subjects, project_id, prior, *, execution_target=None):
+    allowed = {
+        kind: set()
+        for kind in (
+            "workspace",
+            "story",
+            "episode",
+            "subject",
+            "generation_settings",
+            "asset",
+            "shot",
+            "sound_line",
+            "canvas_node",
+        )
+    }
     catalogs, snapshots = {}, {}
     for subject in subjects:
         if subject["project_id"] != project_id:
+            continue
+        if (
+            execution_target
+            and execution_target.get("mode") == "standard"
+            and (subject.get("workspace_id") != execution_target["workspace_id"])
+        ):
             continue
         kind = "canvas_node" if subject["kind"] == "node" else subject["kind"]
         if kind in allowed:
@@ -85,8 +158,19 @@ def selected_scope_subjects(subjects, project_id, prior):
     for saved in prior:
         if (saved.result or {}).get("project_id") != project_id:
             continue
+        if (
+            execution_target
+            and execution_target.get("mode") == "standard"
+            and (saved.result.get("workspace_id") != execution_target["workspace_id"])
+        ):
+            continue
         for change in saved.changes:
             kind = "canvas_node" if change["kind"] == "node" else change["kind"]
+            if change["after"] is None:
+                allowed.get(kind, set()).discard(change["id"])
+                snapshots.pop(f"{kind}:{change['id']}", None)
+                catalogs.pop(f"{kind}:{change['id']}", None)
+                continue
             if kind == "sound_line" and not change["after"].get("workspace_id"):
                 continue
             if kind in allowed and change["before"] is None:
@@ -100,9 +184,23 @@ def selected_scope_subjects(subjects, project_id, prior):
                         "id": change["id"],
                         "project_id": project_id,
                         "source_id": saved.result.get("canvas_id", project_id),
+                        "source_kind": "canvas" if kind == "canvas_node" else "project",
+                        "kind": "node" if kind == "canvas_node" else kind,
+                        **{
+                            field: change.get(
+                                field, change["after"].get(field, saved.result.get(field))
+                            )
+                            for field in ("workspace_id", "episode_id", "purpose")
+                            if change.get(
+                                field, change["after"].get(field, saved.result.get(field))
+                            )
+                            is not None
+                        },
                     },
                 )
                 after = change["after"]
+                if kind == "episode":
+                    snapshot["episode_id"] = change["id"]
                 if int(after["row_version"]) > int(snapshot.get("revision", "0")) or (
                     kind == "canvas_node"
                     and int(after["private_revision"])
@@ -241,6 +339,8 @@ def _updated_catalog(subject, prior):
         if (operation.result or {}).get("project_id") != subject["project_id"]:
             continue
         for change in operation.changes:
+            if change["after"] is None:
+                continue
             if (change["kind"], change["id"]) == (catalog["target_kind"], catalog["target_id"]):
                 catalog["target_version"] = str(
                     max(int(catalog["target_version"]), int(change["after"]["row_version"]))

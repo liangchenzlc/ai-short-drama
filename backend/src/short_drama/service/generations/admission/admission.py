@@ -2,7 +2,14 @@ import copy
 
 from sqlalchemy import select
 
-from short_drama.ai import GenerationError, validate_request
+from short_drama.ai import GenerationError, select_adapter, validate_request
+from short_drama.ai.adapters.audio.voice_design import (
+    DASHSCOPE_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN,
+    VOLC_VOICE_DESIGN_INTERFACE,
+)
+from short_drama.ai.adapters.image.registry import FIXED_IMAGE_OUTPUT_COUNTS
+from short_drama.ai.adapters.text.chat_protocols import ARK_CHAT
 from short_drama.ai.model_identity import model_credential_identity
 from short_drama.core.exceptions import (
     BusinessError,
@@ -73,7 +80,16 @@ class GenerationAdmission(GenerationServiceBase):
                 self.settings, "generation_archive_budget_seconds", 86400
             ),
         )
-        if preflight and config.runtime_profile is not None:
+        profile = getattr(config, "runtime_profile", None)
+        protocol = (profile or {}).get("protocol")
+        if protocol in {
+            ARK_CHAT,
+            "volcengine-ark-image",
+            "volcengine-ark-video",
+            VOLC_VOICE_DESIGN_INTERFACE,
+        }:
+            snapshot["runtime_profile"] = {"protocol": protocol}
+        if preflight and profile is not None:
             from short_drama.service.ai_config.management.runtime import (
                 resolved_runtime_capability_cache,
             )
@@ -354,15 +370,18 @@ class GenerationAdmission(GenerationServiceBase):
                     422,
                 )
         try:
-            validated = validate_request(
-                snapshot,
-                payload,
-                "dashscope_voice_design.v1"
-                if (payload.get("source") or {}).get("scene") == "character_voice_design"
-                else None,
-            )
+            adapter = None
+            if (payload.get("source") or {}).get("scene") == "character_voice_design":
+                adapter = select_adapter(snapshot)
+                if adapter == "dashscope_speech.v1":
+                    adapter = DASHSCOPE_VOICE_DESIGN
+                elif adapter != VOLC_VOICE_DESIGN:
+                    raise GenerationError("unsupported_voice_design")
+            validated = validate_request(snapshot, payload, adapter)
         except GenerationError as error:
             raise GenerationRequestError(error.code) from None
+        if count := FIXED_IMAGE_OUTPUT_COUNTS.get(validated["adapter"]):
+            payload["parameters"]["count"] = count
         payload["resolved_parameters"] = validated["resolved_parameters"]
         if agent_managed:
             snapshot["agent_managed"] = True

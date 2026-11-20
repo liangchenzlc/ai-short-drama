@@ -5,6 +5,11 @@ from short_drama.ai.adapters.audio.canvas_audio import (
     canvas_audio_options,
     canvas_audio_voice,
 )
+from short_drama.ai.adapters.audio.voice_design import (
+    VOICE_DESIGN_ADAPTERS,
+    VOLC_VOICE_DESIGN,
+    build_volc_voice_design,
+)
 from short_drama.ai.adapters.catalog import _unsupported, select_adapter
 from short_drama.ai.adapters.constants import ADAPTER_TYPES
 from short_drama.ai.adapters.image.image_operations import (
@@ -19,6 +24,7 @@ from short_drama.ai.adapters.runninghub.adapters import (
 from short_drama.ai.adapters.text.chat_protocols import (
     apply_compatible_chat_options,
     compatible_chat_endpoint,
+    is_ark_chat,
     is_compatible_chat,
 )
 from short_drama.ai.adapters.text.claude_adapters import (
@@ -35,11 +41,12 @@ from short_drama.ai.adapters.tools.submission import (
     build_canvas_tool_submission,
     is_canvas_tool_request,
 )
+from short_drama.ai.adapters.video.ark_video import ark_video_item, build_ark_video
+from short_drama.ai.adapters.video.config import ARK_VIDEO, uses_canvas_video
 from short_drama.ai.adapters.video.input_capabilities import video_input_capabilities
 from short_drama.ai.adapters.video.kling_video import KLING_VIDEO, build_kling_submission
 from short_drama.ai.adapters.video.minimax_video import MINIMAX_VIDEO, build_minimax_submission
 from short_drama.ai.adapters.video.video_adapters import (
-    VIDEO_ADAPTERS,
     build_canvas_video_submission,
 )
 from short_drama.ai.gateway.endpoints import endpoint as endpoint
@@ -76,7 +83,7 @@ def build_submission(snapshot, request, adapter):
         return build_gemini_text_submission(snapshot, request)
     if adapter in RUNNINGHUB_ADAPTERS:
         return runninghub_submission(snapshot, request, adapter)
-    if adapter in VIDEO_ADAPTERS:
+    if uses_canvas_video(adapter, request):
         return build_canvas_video_submission(snapshot, request, adapter)
     kind = ADAPTER_TYPES.get(adapter)
     if kind != snapshot.get("service_type"):
@@ -109,18 +116,25 @@ def build_submission(snapshot, request, adapter):
         _unsupported()
     model = snapshot["model_key"]
     body, headers = {"model": model}, {}
-    if adapter == "dashscope_voice_design.v1":
-        if select_adapter(snapshot) != "dashscope_speech.v1" or model != "cosyvoice-v3.5-flash":
+    if adapter in VOICE_DESIGN_ADAPTERS:
+        volc = adapter == VOLC_VOICE_DESIGN
+        if volc and (request.get("source") or {}).get("scene") != "character_voice_design":
             raise GenerationError("unsupported_voice_design")
-        value = _input(request, {"voice_prompt", "preview_text"})
+        fields = {"voice_prompt", "preview_text"}
+        value = _input(request, fields | {"speaker_id"} if volc else fields)
         if (
             params
+            or canvas_parameters is not None
             or not isinstance(value.get("voice_prompt"), str)
             or not 1 <= len(value["voice_prompt"].strip()) <= 500
             or not isinstance(value.get("preview_text"), str)
             or not 15 <= len(value["preview_text"].strip()) <= 200
         ):
             _unsupported()
+        if volc:
+            return build_volc_voice_design(snapshot, value)
+        if select_adapter(snapshot) != "dashscope_speech.v1" or model != "cosyvoice-v3.5-flash":
+            raise GenerationError("unsupported_voice_design")
         return (
             endpoint(snapshot["base_url"], "/services/audio/tts/customization", adapter),
             {},
@@ -224,6 +238,11 @@ def build_submission(snapshot, request, adapter):
                     body["instructions"] = instructions
         elif is_image_operation(request):
             messages = operation_text_messages(snapshot, request, adapter, messages)
+        if adapter == "openai_chat.v1" and is_ark_chat(snapshot):
+            messages = [
+                {**message, "role": "system"} if message.get("role") == "developer" else message
+                for message in messages
+            ]
         body["input" if responses else "messages"] = messages
         # The worker collects SSE internally; the browser still uses task polling.
         body["stream"] = True
@@ -243,7 +262,10 @@ def build_submission(snapshot, request, adapter):
                 _unsupported()
             body.update(
                 thinking_parameters(
-                    adapter, options.get("thinking", False), snapshot.get("canvas_text_capability")
+                    adapter,
+                    options.get("thinking", False),
+                    snapshot.get("canvas_text_capability"),
+                    snapshot=snapshot,
                 )
             )
             body["stream"] = options.get("stream", True)
@@ -252,6 +274,8 @@ def build_submission(snapshot, request, adapter):
                 body["stream"] = False
             if adapter == "openai_chat.v1" and body["stream"]:
                 body["stream_options"] = {"include_usage": True}
+        elif adapter == "openai_chat.v1" and is_ark_chat(snapshot):
+            body.update(thinking_parameters(adapter, False, None, snapshot=snapshot))
         if "temperature" in params:
             body["temperature"] = params["temperature"]
         if "max_output_tokens" in params:
@@ -292,13 +316,13 @@ def build_submission(snapshot, request, adapter):
         if (
             not isinstance(audio_refs, list)
             or len(audio_refs) > 2
-            or (audio_refs and (adapter != "modelhub_video.v1" or first or last))
+            or (audio_refs and (adapter not in {"modelhub_video.v1", ARK_VIDEO} or first or last))
             or (value.get("audio_reference_media_ids") and not audio_refs)
         ):
             _unsupported()
         if "generate_audio" in params and (
             (
-                adapter != "modelhub_video.v1"
+                adapter not in {"modelhub_video.v1", ARK_VIDEO}
                 and not isinstance(canvas_parameters, CanvasVideoParameters)
             )
             or type(params["generate_audio"]) is not bool
@@ -310,7 +334,7 @@ def build_submission(snapshot, request, adapter):
             _unsupported()
         if value.get("reference_media_ids") and not refs:
             raise GenerationError("unresolved_media_reference")
-        if refs and (adapter != "modelhub_video.v1" or first or last):
+        if refs and (adapter not in {"modelhub_video.v1", ARK_VIDEO} or first or last):
             _unsupported()
         for ref in refs:
             validated_url(ref, query=True)
@@ -366,24 +390,25 @@ def build_submission(snapshot, request, adapter):
             if "generate_audio" in params:
                 body["generate_audio"] = params["generate_audio"]
             suffix = "/videos/generations"
-        elif adapter == "ark_video.v1":
-            body["content"] = [{"type": "text", "text": prompt}]
-            for role, ref in (("first_frame", first), ("last_frame", last)):
-                if ref:
-                    body["content"].append(
-                        {"type": "image_url", "image_url": {"url": ref}, "role": role}
-                    )
-            if "aspect" in params:
-                native_params["ratio"] = params["aspect"]
-            if "resolution" in params:
-                native_params["resolution"] = params["resolution"].lower()
-            if isinstance(canvas_parameters, CanvasVideoParameters):
-                if canvas_parameters.generate_audio is not None:
-                    native_params["generate_audio"] = canvas_parameters.generate_audio
-                if canvas_parameters.watermark is not None:
-                    native_params["watermark"] = canvas_parameters.watermark
-            body.update(native_params)
-            suffix = "/contents/generations/tasks"
+        elif adapter == ARK_VIDEO:
+            media = [ark_video_item("image", "reference_image", ref) for ref in refs]
+            media.extend(ark_video_item("audio", "reference_audio", ref) for ref in audio_refs)
+            media.extend(
+                ark_video_item("image", role, ref)
+                for role, ref in (("first_frame", first), ("last_frame", last))
+                if ref
+            )
+            native_params.update(
+                ratio=params.get("aspect"),
+                resolution=params.get("resolution"),
+                generate_audio=params.get("generate_audio"),
+            )
+            if (
+                isinstance(canvas_parameters, CanvasVideoParameters)
+                and canvas_parameters.watermark is not None
+            ):
+                native_params["watermark"] = canvas_parameters.watermark
+            return build_ark_video(snapshot, prompt, media, native_params)
         else:
             body["input"] = {"prompt": prompt}
             if first:

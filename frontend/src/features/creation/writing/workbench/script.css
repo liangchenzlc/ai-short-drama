@@ -18,9 +18,7 @@
   .writingPageHeader { gap: 16px; }
   .writingScriptBack { flex: 0 0 auto; color: var(--sub); }
   .writingScriptHeading { gap: 12px; }
-  .writingScriptHeading input { padding: 6px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); }
-  .writingScriptHeading input:hover { border-color: var(--writing-border-hover); }
-  .writingScriptHeading input:focus { border-color: var(--writing-focus); outline: none; box-shadow: none; }
+  .writingScriptHeading input { padding: 6px 0; border: 0; background: transparent; }
 }
 
 .writingScriptGeneration {

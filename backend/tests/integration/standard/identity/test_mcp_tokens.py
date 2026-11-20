@@ -17,6 +17,7 @@ from short_drama.domain import AgentRun, Asset, AuditEvent, BusinessToolInvocati
 from short_drama.main import create_app
 from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -175,15 +176,19 @@ def test_mcp_generation_and_real_image_content_survive_token_revocation_without_
                                 "arguments": {
                                     "project_id": str(flow.project.id),
                                     "requests": [
-                                        {
-                                            "target_kind": "asset",
-                                            "target_id": str(asset.id),
-                                            "row_version": str(asset.row_version),
-                                            "model_config_id": str(flow.config.id),
-                                            "model_version": str(flow.config.row_version),
-                                            "prompt": "controlled local image",
-                                            "count": 1,
-                                        }
+                                        assistant_image_request(
+                                            flow.session,
+                                            flow.project.id,
+                                            {
+                                                "target_kind": "asset",
+                                                "target_id": str(asset.id),
+                                                "row_version": str(asset.row_version),
+                                                "model_config_id": str(flow.config.id),
+                                                "model_version": str(flow.config.row_version),
+                                                "prompt": "controlled local image",
+                                                "count": 1,
+                                            },
+                                        )
                                     ],
                                 },
                             },
@@ -312,15 +317,19 @@ def test_mcp_worker_checks_its_token_before_sending_independently_of_assistant_s
     values = SubmitGenerationBatch(
         project_id=str(flow.project.id),
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "controlled token authorization image",
-                "count": 1,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "controlled token authorization image",
+                    "count": 1,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -577,6 +586,16 @@ def test_real_client_scoped_catalog_business_idempotency_read_audit_and_session_
                             assert not result.is_error, result
                             assets = await client.call_tool(
                                 "workbench__read_assets", {"project_id": str(project.id)}
+                            )
+                            assert assets.is_error
+                            assets = await client.call_tool(
+                                "workbench__read_assets",
+                                {
+                                    "project_id": str(project.id),
+                                    "workspace_id": str(project.active_workspace_id),
+                                    "kind": "character",
+                                    "q": "主角",
+                                },
                             )
                             assert not assets.is_error and assets.structured_content["total"] == 1
                             assert assets.structured_content["items"][0]["name"] == "外部主角"

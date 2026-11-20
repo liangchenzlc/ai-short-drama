@@ -5,7 +5,6 @@ from copy import deepcopy
 from short_drama.ai.prompts.registry import (
     PROMPT_VERSIONS,
     assistant_prompt,
-    assistant_tool_selection_prompt,
 )
 from short_drama.core.exceptions import Conflict, NotFound
 from short_drama.core.identity import require_actor
@@ -72,7 +71,6 @@ def freeze_run_settings_locked(session, owner: int, settings, *, tool_catalog_ve
         "settings_version": str(current.settings_version),
         "instructions": instructions,
         "system_prompt": assistant_prompt(instructions),
-        "tool_selector_prompt": assistant_tool_selection_prompt(),
         "prompt_versions": deepcopy(PROMPT_VERSIONS),
         "tool_catalog_version": str(tool_catalog_version),
         **deployment_limits(settings).model_dump(),

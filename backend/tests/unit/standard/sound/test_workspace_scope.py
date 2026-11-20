@@ -174,9 +174,17 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
         assembly_id = saved_sound(session, project, "A台词")
         fields, binding = sound_line_state(session, project.id, assembly_id, "same")
         session.commit()
-        key = subject_key(project.id, "project", project.id, "sound_line", "same")
+        key = subject_key(
+            project.id,
+            "project",
+            project.id,
+            "sound_line",
+            "same",
+            workspace_id=project.active_workspace_id,
+        )
         reference = TaskSubjectReference(
             project_id=project.id,
+            workspace_id=project.active_workspace_id,
             source_kind="project",
             source_id=str(project.id),
             kind="sound_line",
@@ -192,6 +200,7 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
             "subjects": [
                 {
                     "project_id": str(project.id),
+                    "workspace_id": str(project.active_workspace_id),
                     "source_kind": "project",
                     "source_id": str(project.id),
                     "kind": "sound_line",
@@ -223,6 +232,8 @@ def test_frozen_sound_history_reads_its_original_assembly_when_b_reuses_the_line
         assert payload["items"][0]["source_location"] == {
             "project_id": str(project.id),
             "workspace_id": str(project.active_workspace_id),
+            "episode_id": None,
+            "purpose": None,
             "assembly_id": str(assembly_id),
             "kind": "sound_line",
             "id": "same",
@@ -253,6 +264,7 @@ def test_new_project_only_sound_selection_is_unavailable_without_disabling_nativ
         saved_sound(session, project, "保留原有声音能力")
         reference = TaskSubjectReference(
             project_id=project.id,
+            workspace_id=project.active_workspace_id,
             source_kind="project",
             source_id=str(project.id),
             kind="sound_line",
@@ -261,7 +273,19 @@ def test_new_project_only_sound_selection_is_unavailable_without_disabling_nativ
         )
         with pytest.raises(NotFound):
             freeze_subject(AssistantContextDAO(session), 1, reference)
-        assert subject_directory(session, 1, project.id, "sound_line", "", 0, 20)["items"] == []
+        assert (
+            subject_directory(
+                session,
+                1,
+                project.id,
+                "sound_line",
+                "",
+                0,
+                20,
+                workspace_id=project.active_workspace_id,
+            )["items"]
+            == []
+        )
         assert BusinessInvocationDAO(session).subjects(project.id)["sound_line"] == frozenset()
         session.commit()
         sound = ProjectSoundService(

@@ -55,8 +55,12 @@ def subject_directory(
     query: Annotated[str, Query(max_length=120)] = "",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    workspace_id: Identifier | None = None,
+    episode_id: Identifier | None = None,
 ):
-    return service.subject_directory(project_id, kind, query, offset, limit)
+    return service.subject_directory(
+        project_id, kind, query, offset, limit, workspace_id=workspace_id, episode_id=episode_id
+    )
 
 
 @router.post("/subjects/metadata", response_model=list[TaskSubjectReference])

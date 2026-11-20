@@ -35,7 +35,7 @@ from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.integration.identity import actor as fixture_actor
 from tests.support.integration.identity import session_factory
-from tests.support.workbench_fixtures import new_episode
+from tests.support.workbench_fixtures import new_episode, saved_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -233,22 +233,25 @@ def test_script_to_storyboard_and_automatic_image_primary(mysql_engine, db_sessi
             context = board.get_shot_context(p, shot_id)
             task, _ = generations.create(
                 "image",
-                {
-                    "config_id": str(configs["image"]),
-                    "input": {"prompt": ""},
-                    "parameters": {"count": 1, "aspect": "16:9", "resolution": "2K"},
-                    "source": {
-                        "scene": "shot_image",
-                        "project_id": str(p),
-                        "workspace_id": str(workspace_id),
-                        "episode_id": str(episode.id),
-                        "shot_id": shot_id,
-                        "layout": "single",
-                        "context_mode": "saved",
-                        "row_version": "1",
-                        "context_hash": context["context_hash"],
+                saved_image_request(
+                    generations,
+                    {
+                        "config_id": str(configs["image"]),
+                        "input": {"prompt": ""},
+                        "parameters": {"count": 1, "aspect": "16:9", "resolution": "2K"},
+                        "source": {
+                            "scene": "shot_image",
+                            "project_id": str(p),
+                            "workspace_id": str(workspace_id),
+                            "episode_id": str(episode.id),
+                            "shot_id": shot_id,
+                            "layout": "single",
+                            "context_mode": "saved",
+                            "row_version": "1",
+                            "context_hash": context["context_hash"],
+                        },
                     },
-                },
+                ),
                 "image-smoke",
             )
             drain(task["generation_id"], "image")

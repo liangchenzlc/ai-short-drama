@@ -15,9 +15,6 @@ import type {
   AssistantTaskAccepted,
   AssistantTaskSendInput,
   AssistantTaskSnapshot,
-  AssistantUndoInput,
-  AssistantUndoPreview,
-  AssistantUndoReceipt,
   DiscussionEligibility,
   DiscussionRevision,
   DiscussionRevisionInput,
@@ -55,18 +52,6 @@ export const assistantApi = {
   },
   async updateSettings(body: AssistantSettingsPatch) {
     return (await http.patch<AssistantSettings>(`${root}/settings`, body)).data;
-  },
-  async undoPreview(id: string, signal?: AbortSignal) {
-    return (
-      await http.get<AssistantUndoPreview>(`${root}/operations/${encodeURIComponent(id)}/undo-preview`, { signal })
-    ).data;
-  },
-  async undoBatch(id: string, body: AssistantUndoInput, key: string) {
-    return (
-      await http.post<AssistantUndoReceipt>(`${root}/operations/${encodeURIComponent(id)}/undo`, body, {
-        headers: { 'Idempotency-Key': key },
-      })
-    ).data;
   },
   async discussionEligibility(id: string, messageId: string, signal?: AbortSignal) {
     return (
@@ -180,10 +165,10 @@ export const assistantApi = {
       await http.get<AssistantAttachmentMetadata>(`${root}/tasks/${encodeURIComponent(taskId)}/attachments`, { signal })
     ).data;
   },
-  async subjectDirectory(projectId: string, kind: AssistantSubjectKind, query = '', offset = 0, signal?: AbortSignal) {
+  async subjectDirectory(projectId: string, kind: Extract<AssistantSubjectKind, 'asset' | 'shot' | 'node' | 'image_group' | 'image_slot' | 'sound_line'>, query = '', offset = 0, signal?: AbortSignal, location?: { workspace_id: string; episode_id?: string }) {
     return (
       await http.get<Page<AssistantSubjectOption>>(`${root}/subjects`, {
-        params: { project_id: projectId, kind, query, offset, limit: 20 },
+        params: { project_id: projectId, kind, query, offset, limit: 20, ...location },
         signal,
       })
     ).data;

@@ -9,6 +9,7 @@ from short_drama.agent.context.delegation_results import visible_business_output
 from short_drama.agent.context.tool_results import (
     SKILL_BODY_TOOLS,
     eligible_scope_keys,
+    public_tool_content,
     result_page,
     source_context_eligible,
 )
@@ -94,7 +95,7 @@ def _read_result_locked(session, conversation, task, operation, receipt, values,
     return {
         **{key: context[key] for key in ("source_message_ids", "skill_activation_ids")},
         "result_page": result_page(
-            call.result["message"]["data"]["content"],
+            public_tool_content(call.result["message"]["data"]["content"], receipt.tool_name),
             values.character_offset,
             values.character_limit,
         ),

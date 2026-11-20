@@ -173,7 +173,7 @@ def test_requests_reject_old_identity_details_and_duplicate_ordering():
 
 @pytest.mark.parametrize("operation", ["create_shot", "reorder_shots", "delete_shot"])
 def test_legacy_assistant_structure_is_rejected_before_any_batch_changes(operation):
-    from short_drama.service.assistant.operations.standard import AssistantStandardService
+    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
     from short_drama.service.creation.assets.management.library import AssetLibraryService
 
     with generation_session() as session:
@@ -191,24 +191,23 @@ def test_legacy_assistant_structure_is_rejected_before_any_batch_changes(operati
             },
             "delete_shot": {"action": "delete_shot", "shot": str(first.id), "row_version": "1"},
         }[operation]
-        with pytest.raises(WorkflowError) as denied, session.begin():
-            AssistantStandardService(session).apply_locked(
-                p.id,
+        with pytest.raises(ValidationError):
+            ApplyStandardPatch.model_validate(
                 {
-                    "storyboard_version": "1",
-                    "actions": [
-                        {
-                            "action": "create_asset",
-                            "key": "untouched",
-                            "values": {"kind": "prop", "name": "blocked"},
-                        },
-                        action,
-                    ],
-                },
-                owner_user_id=1,
-                operation_id=99001,
-                allowed_shot_ids=[first.id, second.id],
+                    "project_id": p.id,
+                    "workspace_id": p.active_workspace_id,
+                    "patch": {
+                        "storyboard_version": "1",
+                        "actions": [
+                            {
+                                "action": "create_asset",
+                                "key": "untouched",
+                                "values": {"kind": "prop", "name": "blocked"},
+                            },
+                            action,
+                        ],
+                    },
+                }
             )
-        assert denied.value.code == "assistant_creation_tools_deferred"
         assert board.list(p.id, p.active_workspace_id, episode.id) == before
         assert AssetLibraryService(session).list(p.id, p.active_workspace_id)["total"] == 0

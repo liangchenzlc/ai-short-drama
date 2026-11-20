@@ -355,39 +355,3 @@
 .standard-assistant-suggestions {
   max-width: calc(100vw - 24px);
 }
-.assistant-undo-dialog {
-  width: min(560px, calc(100vw - 32px));
-}
-.assistant-undo-body {
-  padding: 16px 20px;
-  max-height: min(65vh, 640px);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-.assistant-undo-body > p {
-  color: var(--sub);
-  line-height: 1.6;
-  margin: 0 0 12px;
-}
-.assistant-undo-body ul {
-  list-style: none;
-  margin: 16px 0;
-  padding: 0;
-  display: grid;
-  gap: 12px;
-}
-.assistant-undo-body li {
-  display: grid;
-  gap: 4px;
-}
-.assistant-undo-body .ant-checkbox-checked .ant-checkbox-inner::after {
-  border-color: var(--on-accent);
-}
-.assistant-undo-body li > span,
-.assistant-undo-body li > small {
-  padding-left: 24px;
-  color: var(--sub);
-}
-.assistant-undo-body h4 {
-  margin: 20px 0 8px;
-}

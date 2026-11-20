@@ -29,22 +29,24 @@ class SubjectDAO(BaseDAO):
             statement = statement.where(Subject.id != exclude_id)
         return self.session.execute(statement).one_or_none()
 
-    def list_for_workspace(self, workspace_id, kind, archived, offset, limit):
+    def list_for_workspace(self, workspace_id, kind, archived, offset, limit, *, identifiers=None):
         return list(
             self.session.scalars(
                 select(Subject)
                 .where(*self._filters(workspace_id, kind, archived))
+                .where(Subject.id.in_(identifiers) if identifiers is not None else True)
                 .order_by(Subject.id)
                 .offset(offset)
                 .limit(limit)
             )
         )
 
-    def count_for_workspace(self, workspace_id, kind, archived):
+    def count_for_workspace(self, workspace_id, kind, archived, *, identifiers=None):
         return self.session.scalar(
             select(func.count())
             .select_from(Subject)
             .where(*self._filters(workspace_id, kind, archived))
+            .where(Subject.id.in_(identifiers) if identifiers is not None else True)
         )
 
     def bound_asset_count(self, workspace_id, subject_id):

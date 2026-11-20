@@ -7,8 +7,9 @@ export type SkillResourceDraft = Pick<AgentSkillResource, 'path' | 'kind'> & {
   encoding?: 'utf-8' | 'base64';
 };
 
-export type SkillFormValues = Required<Omit<AgentSkillContent, 'resources'>> & {
+export type SkillFormValues = Required<Omit<AgentSkillContent, 'resources' | 'source_markdown'>> & {
   resources: SkillResourceDraft[];
+  source_markdown?: string | null;
 };
 
 export interface SkillSubmission {
@@ -27,6 +28,23 @@ export interface SkillDraft {
   conflict: boolean;
   imported?: boolean;
   tags_provided?: boolean;
+}
+
+export interface SkillImportSession {
+  schema_version: 1;
+  key: string;
+  filename: string;
+  ignored_paths: string[];
+  active_root: string;
+  units: {
+    relative_root: string;
+    selected: boolean;
+    draft: SkillDraft | null;
+    issues: string[];
+    mode_issues: Record<string, string[]>;
+    receipt: AgentSkillDetail | null;
+    error: string;
+  }[];
 }
 
 export type SkillPendingAction =

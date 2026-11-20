@@ -9,11 +9,14 @@
   font-size: var(--assistant-caption-size);
   animation: assistantPlanEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
 
+  .planTop { display: flex; align-items: center; padding-right: 6px; }
+
   .planHeader {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     min-height: 36px;
     padding: 8px 10px;
     border: 0;

@@ -1,36 +1,32 @@
 import { Icon } from '@host/shared/ui/Icon';
 import type { LibraryAssetRead } from '@host/types/creation/assets/management';
-import type { LocalAssetDraft } from '@host/types/creation/assets/sessions/local-asset-draft-model';
 import { Button, Dropdown } from 'antd';
 import { Image as ImageIcon } from 'lucide-react';
-import { useRef, useState, type RefCallback } from 'react';
+import { useRef, useState } from 'react';
 export function ProjectAssetCard({
   asset,
   selected,
   disabled,
   readOnly,
   removing,
-  entryRef,
   onOpen,
   onRemove,
 }: {
-  asset: LibraryAssetRead | LocalAssetDraft;
+  asset: LibraryAssetRead;
   selected: boolean;
   disabled: boolean;
   readOnly: boolean;
   removing?: boolean;
-  entryRef: RefCallback<HTMLButtonElement>;
   onOpen: () => void;
   onRemove?: () => void;
 }) {
-  const image = 'image' in asset ? asset.image : null;
+  const image = asset.image;
   const moreTrigger = useRef<HTMLButtonElement | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   return (
     <article className={`standard-asset-card${selected ? ' is-selected' : ''}`}>
       <button
         type="button"
-        ref={entryRef}
         className="standard-asset-card-button"
         aria-label={asset.name || '未命名素材'}
         aria-pressed={selected}

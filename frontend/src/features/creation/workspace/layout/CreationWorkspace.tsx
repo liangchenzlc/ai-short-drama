@@ -23,7 +23,7 @@ const CreationContext = createContext<{
   revealPanel: () => void;
   setEditor: (stage: CreationStage, active: boolean) => void;
   subject: AgentSubject | null;
-  selectSubject: (subject: AgentSubject | null) => void;
+  selectSubject: (stage: CreationStage, subject: AgentSubject | null) => void;
   panelOpen: boolean;
   setPanelOpen: (open: boolean) => void;
   assistantOpen: boolean;
@@ -33,12 +33,14 @@ export function useCreationWorkspace() {
   return useContext(CreationContext) !== null;
 }
 
-export function useCreationControls() {
+export function useCreationControls(stage: CreationStage) {
   const workspace = useContext(CreationContext);
+  const onSubject = workspace?.selectSubject;
+  const selectSubject = useCallback((subject: AgentSubject | null) => onSubject?.(stage, subject), [onSubject, stage]);
   return {
     revealPanel: workspace?.revealPanel,
     subject: workspace?.subject ?? null,
-    selectSubject: workspace?.selectSubject,
+    selectSubject,
     panelOpen: workspace?.panelOpen ?? true,
     setPanelOpen: workspace?.setPanelOpen,
     assistantOpen: workspace?.assistantOpen ?? false,
@@ -50,7 +52,6 @@ export function CreationWorkspace({
   stage,
   assistantOpen,
   assistantPanel,
-  workRequest,
   children,
   subject,
   onSubject,
@@ -59,10 +60,9 @@ export function CreationWorkspace({
   stage: CreationStage;
   assistantOpen: boolean;
   assistantPanel: ReactNode;
-  workRequest: number;
   children: ReactNode;
   subject: AgentSubject | null;
-  onSubject: (subject: AgentSubject | null) => void;
+  onSubject: (stage: CreationStage, subject: AgentSubject | null) => void;
 }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
@@ -179,7 +179,7 @@ export function CreationWorkspace({
         ref={frame}
         style={{ '--creation-assistant-width': `${visibleWidth}px` } as CSSProperties}
         className={`standard-creation-layout is-${stage}${assistantOpen ? ' is-assistant-open' : ''}${panelOpen ? ' is-panel-open' : ' is-panel-closed'}`}
-        data-panel-request={panelRequest + workRequest}
+        data-panel-request={panelRequest}
       >
         <div className="standard-creation-work">{stage === 'source' ? workStage : [workStage, mainPanel]}</div>
         {assistantOpen && (

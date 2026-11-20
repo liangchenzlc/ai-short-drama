@@ -133,7 +133,7 @@ class CanvasProviderQueryService(BaseService):
 
                 if (
                     adapter
-                    not in {"ark_video.v1", "dashscope_video.v1", "modelhub_video.v1"}
+                    not in {"dashscope_video.v1", "modelhub_video.v1"}
                     | VIDEO_ADAPTERS
                 ):
                     raise GenerationError("unsupported_poll")

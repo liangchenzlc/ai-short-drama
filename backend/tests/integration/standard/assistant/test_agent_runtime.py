@@ -70,8 +70,6 @@ def assert_stopped_model_result(session, run, turn_id, transport, content):
         "assistant",
         "assistant",
         "conversation_title",
-        "tool_selection",
-        "tool_selection",
     ]
     assert run.usage["decision_calls"] == len(turns) == len(transport.requests)
     stopped = session.get(AgentTurn, turn_id)
@@ -113,6 +111,103 @@ def assert_stopped_model_result(session, run, turn_id, transport, content):
     return False
 
 
+def test_runtime_enables_tools_internally_and_persists_parallel_state(task_workspace):
+    factory, settings, _model = task_workspace
+    conversation, accepted = new_task(task_workspace)
+    policy, receipt = "runtime__get_generation_policy", "runtime__read_operation_receipt"
+    transport = RuntimeTransport(
+        [
+            {"text": "镜头讨论"},
+            calls(
+                ("enable-policy", "runtime__enable_tools", {"names": [policy]}),
+                ("enable-receipt", "runtime__enable_tools", {"names": [receipt]}),
+            ),
+            calls(("policy", policy, {})),
+            {"text": "已读取当前策略，讨论完成。"},
+        ]
+    )
+    runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
+    initial = {item["function"]["name"] for item in transport.main_requests[1]["tools"]}
+    following = {item["function"]["name"] for item in transport.main_requests[2]["tools"]}
+    assert policy not in initial and receipt not in initial
+    assert {policy, receipt} <= following
+    with factory() as session:
+        run = session.get(AgentRun, accepted.run.id)
+        assert run.status == "succeeded", run.error
+        turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
+        assert sorted(turn.usage["source"] for turn in turns) == ["assistant"] * 3 + [
+            "conversation_title"
+        ]
+        records = session.scalars(
+            select(AgentToolCall).where(
+                AgentToolCall.run_id == run.id, AgentToolCall.tool_name == "runtime__enable_tools"
+            )
+        ).all()
+        assert len(records) == 2
+        assert {tuple(record.result["update"]["enabled_tool_names"]) for record in records} == {
+            (policy,),
+            (receipt,),
+        }
+        assert all(record.status == "succeeded" for record in records)
+        messages = session.scalars(
+            select(AgentMessage).where(AgentMessage.conversation_id == conversation.id)
+        ).all()
+        assert sum(message.role == "user" for message in messages) == 1
+        session.rollback()
+        assert (
+            not task_service(session, settings)
+            .task_runtime_state(conversation.id)
+            .pending_questions
+        )
+
+
+def test_worker_rebuild_replays_tool_enablement_without_reexecuting_operation(
+    task_workspace, monkeypatch
+):
+    from short_drama.service.assistant.execution.tools import AgentToolExecutionService
+
+    _, accepted = new_task(task_workspace)
+    factory, settings, _ = task_workspace
+    policy = "runtime__get_generation_policy"
+    original = AgentToolExecutionService.finish_tool
+
+    def crash(service, operation_id, output):
+        original(service, operation_id, output)
+        raise WorkerLost("activation committed before graph checkpoint")
+
+    monkeypatch.setattr(AgentToolExecutionService, "finish_tool", crash)
+    first = RuntimeTransport(
+        [calls(("enable", "runtime__enable_tools", {"names": [policy]}))],
+        title_reply={"text": "Controlled conversation"},
+    )
+    with pytest.raises(WorkerLost):
+        runtime_for(factory, settings, first).execute(accepted.run.id, 1)
+    with factory() as session:
+        operation = session.scalars(
+            select(AgentOperation).where(AgentOperation.run_id == accepted.run.id)
+        ).one()
+        assert operation.status == "succeeded"
+        operation_id = operation.id
+    monkeypatch.setattr(AgentToolExecutionService, "finish_tool", original)
+    version = expire(task_workspace, accepted)
+    resumed = RuntimeTransport(
+        [calls(("policy", policy, {})), {"text": "Recovered"}],
+        title_reply={"text": "Controlled conversation"},
+    )
+    runtime_for(factory, settings, resumed).execute(accepted.run.id, version)
+    assert policy in {item["function"]["name"] for item in resumed.main_requests[0]["tools"]}
+    with factory() as session:
+        run = session.get(AgentRun, accepted.run.id)
+        assert run.status == "succeeded", run.error
+        operations = session.scalars(
+            select(AgentOperation).where(AgentOperation.run_id == run.id)
+        ).all()
+        activations = [item for item in operations if item.tool_name == "runtime__enable_tools"]
+        assert len(activations) == 1 and activations[0].id == operation_id
+        assert len(operations) == 2 and all(item.status == "succeeded" for item in operations)
+        assert run.usage["decision_calls"] == len(first.requests) + len(resumed.requests) == 4
+
+
 def test_runtime_summarizes_against_bound_schema_budget_and_keeps_active_skill(
     task_workspace, monkeypatch, tmp_path
 ):
@@ -152,7 +247,11 @@ def test_runtime_summarizes_against_bound_schema_budget_and_keeps_active_skill(
             {
                 "content": "讨论镜头节奏",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                },
             },
             uuid4().hex,
         )
@@ -173,29 +272,30 @@ def test_runtime_summarizes_against_bound_schema_budget_and_keeps_active_skill(
                         "content_version": str(item.content_version),
                         "purpose": "保留方法并核对真实策略",
                     },
-                )
+                ),
+                ("enable-budget-tools", "runtime__enable_tools", {"names": names}),
             )
         if rounds <= 5:
             return {
-                **calls((f"policy-{rounds}", "runtime__get_generation_policy", {})),
+                **calls(
+                    (
+                        f"progress-{rounds}",
+                        "runtime__get_generation_policy" if rounds == 2 else "runtime__update_plan",
+                        {}
+                        if rounds == 2
+                        else {"steps": [{"title": f"完成排演阶段 {rounds}", "status": "done"}]},
+                    )
+                ),
                 "text": "已完成的排演过程可压缩。" * 400,
             }
         return {"text": "已保留活动方法并完成实际策略核对"}
 
     names = [
         "runtime__read_resource",
-        "runtime__read_selected_subjects",
-        "runtime__describe_creation_target",
         "runtime__get_generation_policy",
         "runtime__read_operation_receipt",
-        "workbench__read_image_group",
-        "runtime__read_task_results",
-        "runtime__read_conversation_history",
-        "runtime__record_task_observation",
     ]
-    transport = RuntimeTransport(
-        [reply] * 24, selections=[names] * 12, title_reply={"text": "Controlled conversation"}
-    )
+    transport = RuntimeTransport([reply] * 24, title_reply={"text": "Controlled conversation"})
     bodies, original = [], RunModelLedger.before_send
 
     def capture(ledger, request):
@@ -236,13 +336,13 @@ def test_runtime_summarizes_against_bound_schema_budget_and_keeps_active_skill(
         operations = session.scalars(
             select(AgentOperation).where(AgentOperation.run_id == run.id)
         ).all()
-        assert len(operations) == 5 and all(row.status == "succeeded" for row in operations)
+        assert len(operations) == 6 and all(row.status == "succeeded" for row in operations)
     assert rounds == len(bodies) == 6
-    assert "ACTIVE_SCHEMA_BUDGET_SKILL" in json.dumps(bodies[-1], ensure_ascii=False)
     assert all(
-        "讨论镜头节奏" in json.dumps(body, ensure_ascii=False)
-        for body in transport.selection_requests
+        set(names) <= {item["function"]["name"] for item in body["tools"]} for body in bodies[1:]
     )
+    assert "ACTIVE_SCHEMA_BUDGET_SKILL" in json.dumps(bodies[-1], ensure_ascii=False)
+    assert all("讨论镜头节奏" in json.dumps(body, ensure_ascii=False) for body in bodies)
 
 
 def test_runtime_large_l3_groups_compact_twice_and_read_original_cursor(
@@ -474,90 +574,91 @@ def test_summary_command_replays_after_durable_model_receipt(task_workspace, mon
         )
 
 
-def test_selector_invalid_name_retries_with_real_usage_before_main(task_workspace):
+def test_invalid_activation_is_corrected_by_main_model_with_accounted_usage(task_workspace):
+    from tests.support.assistant_runtime import tool_result
+
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
+    policy = "runtime__get_generation_policy"
     transport = RuntimeTransport(
-        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "实际核对完成"}],
-        selections=[
-            ["workbench__read_selected_subjects"],
-            ["runtime__get_generation_policy"],
-            [],
+        [
+            calls(("invalid", "runtime__enable_tools", {"names": ["not_authorized"]})),
+            calls(("enable", "runtime__enable_tools", {"names": [policy]})),
+            calls(("policy", policy, {})),
+            {"text": "实际核对完成"},
         ],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
+    assert (
+        tool_result(transport.main_requests[1], "invalid")["error"]["code"]
+        == "agent_tools_unavailable"
+    )
+    assert policy not in json.dumps(transport.main_requests[1].get("tools", []))
+    assert policy in json.dumps(transport.main_requests[2]["tools"])
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
-        assert sum(turn.usage["source"] == "tool_selection" for turn in turns) == 3
-        assert sum(turn.usage["source"] == "assistant" for turn in turns) == 2
-        assert sum(turn.usage["source"] == "conversation_title" for turn in turns) == 1
-        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 6
+        assert sorted(turn.usage["source"] for turn in turns) == ["assistant"] * 4 + [
+            "conversation_title"
+        ]
+        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 5
         assert run.usage["output_tokens"] == 3 * len(turns)
         assert run.usage["reserved_output_tokens"] == 0
         operations = session.scalars(
             select(AgentOperation).where(AgentOperation.run_id == run.id)
         ).all()
-        assert len(operations) == 1 and operations[0].status == "succeeded"
-    assert all(
-        "workbench__read_selected_subjects" not in json.dumps(body.get("tools", []))
-        for body in transport.main_requests
-    )
+        assert [item.status for item in sorted(operations, key=lambda item: item.id)] == [
+            "failed",
+            "succeeded",
+            "succeeded",
+        ]
 
 
-def test_selector_invalid_name_exhaustion_is_terminal_without_main(task_workspace):
+def test_single_main_answer_needs_no_auxiliary_tool_selection(task_workspace):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
     transport = RuntimeTransport(
-        [],
-        selections=[["workbench__read_selected_subjects"]] * 8,
+        [{"text": "直接完成讨论"}],
         title_reply={"text": "Controlled conversation"},
     )
     runtime = runtime_for(factory, settings, transport)
     runtime.execute(accepted.run.id, 1)
-    requests_after_failure = len(transport.requests)
     runtime.execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
-        assert run.status == "failed" and run.error["code"] == "invalid_agent_tool_selection"
-        assert run.lease_token is None and run.message_status == "idle"
+        assert run.status == "succeeded", run.error
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
-        assert sum(turn.usage["source"] == "conversation_title" for turn in turns) == 1
-        assert sum(turn.usage["source"] == "tool_selection" for turn in turns) == 3
-        assert not any(turn.usage["source"] == "assistant" for turn in turns)
-        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 4
-        assert len(transport.requests) == requests_after_failure
-        assert run.usage["output_tokens"] == 3 * len(transport.requests)
-        assert run.usage["reserved_output_tokens"] == 0
+        assert sorted(turn.usage["source"] for turn in turns) == ["assistant", "conversation_title"]
+        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 2
         assert not session.scalar(select(AgentOperation.id).where(AgentOperation.run_id == run.id))
-    assert not transport.main_requests
+    assert len(transport.main_requests) == 1
 
 
-def test_selector_invalid_name_child_retry_keeps_usage_in_child_scope(task_workspace):
+def test_child_activation_and_usage_stay_in_child_scope(task_workspace):
     from short_drama.domain.assistant.execution.scope import AgentExecutionScope
     from tests.integration.standard.assistant.test_agent_subtasks import delegation
 
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
+    policy = "runtime__get_generation_policy"
     transport = RuntimeTransport(
         [
             calls(delegation("child")),
-            calls(("policy", "runtime__get_generation_policy", {})),
+            calls(("enable", "runtime__enable_tools", {"names": [policy]})),
+            calls(("policy", policy, {})),
             {"text": "子范围完成核验"},
             {"text": "父范围整合完成"},
-        ],
-        selections=[
-            [],
-            ["workbench__read_selected_subjects"],
-            ["runtime__get_generation_policy"],
-            [],
-            [],
         ],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
+    bound = [
+        {item["function"]["name"] for item in body["tools"]} for body in transport.main_requests
+    ]
+    assert policy not in bound[0] and policy not in bound[1] and policy in bound[2]
+    assert policy not in bound[-1]
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
@@ -566,29 +667,15 @@ def test_selector_invalid_name_child_retry_keeps_usage_in_child_scope(task_works
         ).all()
         child = next(scope for scope in scopes if scope.parent_scope_id is not None)
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
-        assert (
-            sum(
-                turn.scope_id == child.id and turn.usage["source"] == "tool_selection"
-                for turn in turns
-            )
-            == 3
+        child_turns = [turn for turn in turns if turn.scope_id == child.id]
+        assert len(child_turns) == 3 and all(
+            turn.usage["source"] == "assistant" for turn in child_turns
         )
-        assert (
-            sum(turn.scope_id == child.id and turn.usage["source"] == "assistant" for turn in turns)
-            == 2
-        )
-        assert sum(turn.usage["source"] == "conversation_title" for turn in turns) == 1
-        assert all(
-            turn.scope_id != child.id
-            for turn in turns
-            if turn.usage["source"] == "conversation_title"
-        )
-        assert len([turn for turn in turns if turn.scope_id == child.id]) == 5
-        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 10
-        assert run.usage["output_tokens"] == 30 and run.usage["reserved_output_tokens"] == 0
+        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 6
+        assert run.usage["output_tokens"] == 18 and run.usage["reserved_output_tokens"] == 0
 
 
-def test_selector_retry_stops_after_first_settled_invalid_selection(task_workspace, monkeypatch):
+def test_stop_after_activation_response_prevents_tool_execution(task_workspace, monkeypatch):
     from short_drama.agent.runtime.model_ledger import RunModelLedger
 
     _, accepted = new_task(task_workspace)
@@ -597,17 +684,16 @@ def test_selector_retry_stops_after_first_settled_invalid_selection(task_workspa
 
     def stop(ledger, payload):
         original(ledger, payload)
-        if not settled and payload["source"] == "tool_selection":
+        if not settled and payload["source"] == "assistant":
             settled.append(payload)
             with factory() as session:
                 task_service(session, settings).control_task(
-                    accepted.task.id, {"kind": "stop"}, "stop-selector-retry"
+                    accepted.task.id, {"kind": "stop"}, "stop-before-activation"
                 )
 
     monkeypatch.setattr(RunModelLedger, "settle_usage", stop)
     transport = RuntimeTransport(
-        [],
-        selections=[["workbench__read_selected_subjects"]] * 8,
+        [calls(("enable", "runtime__enable_tools", {"names": ["runtime__get_generation_policy"]}))],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
@@ -615,9 +701,7 @@ def test_selector_retry_stops_after_first_settled_invalid_selection(task_workspa
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "cancelled" and run.lease_token is None
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
-        assert sum(turn.usage["source"] == "conversation_title" for turn in turns) == 1
-        assert sum(turn.usage["source"] == "tool_selection" for turn in turns) == 1
-        assert not any(turn.usage["source"] == "assistant" for turn in turns)
+        assert sorted(turn.usage["source"] for turn in turns) == ["assistant", "conversation_title"]
         assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 2
         assert run.usage["output_tokens"] == 6 and run.usage["reserved_output_tokens"] == 0
         assert not session.scalar(select(AgentOperation.id).where(AgentOperation.run_id == run.id))
@@ -687,21 +771,14 @@ def test_32k_context_rejection_persists_safe_facts_and_sent_usage(
             {
                 "content": "讨论镜头节奏",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": project.id},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                },
             },
             uuid4().hex,
         )
-    names = [
-        "runtime__read_resource",
-        "runtime__read_selected_subjects",
-        "runtime__describe_creation_target",
-        "runtime__get_generation_policy",
-        "workbench__read_image_group",
-        "workbench__set_image_group_primary",
-        "runtime__read_task_results",
-        "runtime__read_conversation_history",
-        "runtime__record_task_observation",
-    ]
     rounds = 0
 
     def reply(body):
@@ -768,9 +845,7 @@ def test_32k_context_rejection_persists_safe_facts_and_sent_usage(
         return original_finish(service, claim, **kwargs)
 
     monkeypatch.setattr(AgentRunService, "finish", finish)
-    transport = RuntimeTransport(
-        [reply] * 12, selections=[names] * 8, title_reply={"text": "Controlled conversation"}
-    )
+    transport = RuntimeTransport([reply] * 12, title_reply={"text": "Controlled conversation"})
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -802,8 +877,7 @@ def test_32k_context_rejection_persists_safe_facts_and_sent_usage(
             assert run.usage["last_context_budget"]["estimated_input_tokens"] <= 18432
         else:
             assert sum(turn.usage["source"] == "conversation_title" for turn in turns) == 1
-            assert sum(turn.usage["source"] == "tool_selection" for turn in turns) == 2
-            assert len(turns) == 4
+            assert len(turns) == 2
         expected = {
             "actual": observed["facts"],
             "invalid_values": {
@@ -833,7 +907,7 @@ def test_32k_context_rejection_persists_safe_facts_and_sent_usage(
         session.info["actor"] = task_actor()
         assert AgentRunService(session, settings).get_run(accepted.run.id).error == {
             "code": "agent_context_budget_exhausted",
-            "message": failure_message("agent_context_budget_exhausted"),
+            "message": failure_message("agent_context_budget_exhausted", context_budget=expected),
         }
 
 
@@ -1029,14 +1103,7 @@ def test_acceptance_runner_uses_separate_worker_process_and_memory_only_key(
     report_text = (case.directory / "controlled-worker.json").read_text(encoding="utf-8")
     report = json.loads(report_text)
     diagnostics = report["model_diagnostics"]
-    selectors = [item for item in diagnostics if item["source"] == "tool_selection"]
-    assert selectors and all(
-        "实际采用已选角色图片" in item["query"]["preview"] for item in selectors
-    )
-    assert all(item["selection_parsed"] for item in selectors)
-    assert all(
-        set(item["selected_tool_names"]) <= set(item["candidate_tool_names"]) for item in selectors
-    )
+    assert not any(item["source"] == "tool_selection" for item in diagnostics)
     mains = [item for item in diagnostics if item["source"] == "assistant"]
     assert all("runtime__load_skill" in item["bound_tool_names"] for item in mains)
     assert any(item.get("final_reply", {}).get("preview") for item in mains)
@@ -1099,10 +1166,10 @@ def test_execute_finishes_two_model_rounds_without_broker_reschedule(
         version = expire(task_workspace, accepted)
     runtime.execute(accepted.run.id, version)
     runtime.execute(accepted.run.id, version)
-    assert len(transport.selection_requests) == 2
+    assert len(transport.main_requests) == 2
     assert all(
         "讨论镜头节奏" in json.dumps(body["messages"], ensure_ascii=False)
-        for body in transport.selection_requests
+        for body in transport.main_requests
     )
     assert all(
         any(
@@ -1165,7 +1232,6 @@ def test_first_tool_creates_one_operation_and_preserves_turn_identity(task_works
     name = "runtime__ask_user" if question else "runtime__describe_creation_target"
     transport = RuntimeTransport(
         [calls(("first-tool", name, QUESTION if question else {})), {"text": "已核对目标"}],
-        selections=[[name], []],
         title_reply={"text": "Controlled conversation"},
     )
     runtime = runtime_for(factory, settings, transport)
@@ -1321,9 +1387,9 @@ def test_database_disconnect_resumes_prepared_first_tool_without_repeating_model
         assert operation.status == "succeeded" and operation.tool_call_id == call.id
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
         assert settled_turn_ids < {turn.id for turn in turns}
-        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 5
+        assert run.usage["decision_calls"] == len(turns) == len(transport.requests) == 3
         assert sorted(turn.usage["source"] for turn in turns) == sorted(
-            ["conversation_title", "tool_selection", "tool_selection", "assistant", "assistant"]
+            ["conversation_title", "assistant", "assistant"]
         )
         assert run.usage["output_tokens"] == 3 * len(turns)
         assert run.usage["reserved_output_tokens"] == 0
@@ -1471,7 +1537,7 @@ def test_active_skill_tools_union_survives_summaries_and_release_removes_only_it
 
     transport = RuntimeTransport([route] * 25, title_reply={"text": "Controlled conversation"})
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
-    assert len(mains) == len(transport.selection_requests) == 6
+    assert len(mains) == 6
     for number, body in enumerate(mains, 1):
         bound = {item["function"]["name"] for item in body["tools"]}
         assert (required[0] in bound) is (2 <= number <= 4)
@@ -1479,9 +1545,8 @@ def test_active_skill_tools_union_survives_summaries_and_release_removes_only_it
         content = json.dumps(body["messages"], ensure_ascii=False)
         assert ("ACTIVE_SKILL_BODY_0" in content) is (2 <= number <= 4)
         assert ("ACTIVE_SKILL_BODY_1" in content) is (number >= 2)
-    for body in transport.selection_requests:
-        query = json.dumps(body["messages"], ensure_ascii=False)
-        assert "讨论镜头节奏" in query and "task_working_notes" not in query
+    for body in mains:
+        assert source_payload(body)["task_user_sources"]["items"][0]["content"] == "讨论镜头节奏"
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert run.status == "succeeded", run.error
@@ -1583,22 +1648,21 @@ def test_input_arriving_during_model_is_consumed_once_by_next_round(task_workspa
         task = session.get(AgentTask, accepted.task.id)
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
         assert task.applied_input_revision == task.input_revision == 2
-    for requests in (transport.selection_requests, transport.main_requests):
-        for body in requests:
-            assert source_payload(body)["current_run"] == {
-                "run_id": str(accepted.run.id),
-                "trigger_message_id": str(accepted.message.id),
-                "trigger_seq": accepted.message.seq,
-            }
-        sources = source_payload(requests[-1])["task_user_sources"]["items"]
-        assert [row["content"] for row in sources] == ["讨论镜头节奏", "新增要求：保留雨声"]
+    for body in transport.main_requests:
+        assert source_payload(body)["current_run"] == {
+            "run_id": str(accepted.run.id),
+            "trigger_message_id": str(accepted.message.id),
+            "trigger_seq": accepted.message.seq,
+        }
+    sources = source_payload(transport.main_requests[-1])["task_user_sources"]["items"]
+    assert [row["content"] for row in sources] == ["讨论镜头节奏", "新增要求：保留雨声"]
     messages = transport.main_requests[1]["messages"]
     assert sum(item.get("content") == "新增要求：保留雨声" for item in messages) == 1
     assert sum(item.get("content") == "讨论镜头节奏" for item in messages) == 1
     assert "新增要求：保留雨声" not in json.dumps(
-        transport.selection_requests[0]["messages"], ensure_ascii=False
+        transport.main_requests[0]["messages"], ensure_ascii=False
     )
-    query = json.dumps(transport.selection_requests[1]["messages"], ensure_ascii=False)
+    query = json.dumps(transport.main_requests[1]["messages"], ensure_ascii=False)
     assert "讨论镜头节奏" in query and "新增要求：保留雨声" in query
     for body in transport.main_requests:
         assert (
@@ -1699,7 +1763,7 @@ def test_final_input_handoff_preserves_the_framework_call_budget(task_workspace,
         for event_id, payload in original_deltas.items():
             assert session.get(AgentEvent, event_id).payload == payload
         added = [turn for turn in turns if turn.id not in original_turns]
-        assert sorted(turn.usage["source"] for turn in added) == ["assistant", "tool_selection"]
+        assert sorted(turn.usage["source"] for turn in added) == ["assistant"]
         assert len({turn.usage["model_call_id"] for turn in turns}) == len(turns)
         assert run.usage["decision_calls"] == charged["decision_calls"] + len(added)
         for field in ("input_tokens", "output_tokens"):
@@ -1791,7 +1855,7 @@ def test_final_reply_hands_off_every_accepted_input(task_workspace, monkeypatch,
 
 
 @pytest.mark.parametrize("limit", ["ledger", "framework"])
-def test_persistent_budget_pauses_without_a_reviewer_retry(task_workspace, limit):
+def test_formal_execution_does_not_use_legacy_cumulative_call_limits(task_workspace, limit):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
     with factory.begin() as session:
@@ -1807,20 +1871,16 @@ def test_persistent_budget_pauses_without_a_reviewer_retry(task_workspace, limit
                 },
             }
     transport = RuntimeTransport(
-        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "不能超额发送"}],
+        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "完成实际任务"}],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
-        assert run.status == "failed" and run.error["code"] == "agent_budget_exhausted"
-        assert session.get(AgentTask, accepted.task.id).status == "paused_budget"
-        assert (
-            run.usage["decision_calls"]
-            == len(transport.requests)
-            == (3 if limit == "ledger" else 2)
-        )
-        assert len(transport.main_requests) == 1
+        assert run.status == "succeeded", run.error
+        assert session.get(AgentTask, accepted.task.id).status == "succeeded"
+        assert run.usage["decision_calls"] == len(transport.requests) == 3
+        assert len(transport.main_requests) == 2
         assert run.usage["output_tokens"] == 3 * len(transport.requests)
         assert run.usage["reserved_output_tokens"] == 0
         assert len(
@@ -1834,7 +1894,13 @@ def test_execute_runs_fifty_tool_rounds_in_one_delivery(task_workspace):
     transport = RuntimeTransport(
         [
             *[
-                calls((f"policy-{index}", "runtime__get_generation_policy", {}))
+                calls(
+                    (
+                        f"plan-{index}",
+                        "runtime__update_plan",
+                        {"steps": [{"title": f"完成第 {index + 1} 项镜头核对", "status": "done"}]},
+                    )
+                )
                 for index in range(50)
             ],
             {"text": "连续五十轮已完成"},
@@ -2049,24 +2115,23 @@ def test_stopped_question_new_run_exposes_current_trigger_to_selector_and_main(
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, resumed).execute(newer.run.id, 1)
-    assert len(resumed.selection_requests) == len(resumed.main_requests) == 2
-    for requests in (resumed.selection_requests, resumed.main_requests):
-        for index, body in enumerate(requests):
-            payload = source_payload(body)
-            assert payload["current_run"] == expected
-            assert list(payload)[0] == "task_user_sources"
-            sources = payload["task_user_sources"]
-            assert sources["estimated_tokens"] <= sources["quota_tokens"] == 4000
-            if bounded_omission and index == 1:
-                assert sources["omitted_messages"] > 0
-                assert str(newer.message.id) not in {row["id"] for row in sources["items"]}
-                assert sources["items"][0]["content"] == goal
-                assert sources["items"][-1]["id"] == str(supplements[-1].id)
-            else:
-                assert [(row["id"], row["content"]) for row in sources["items"]] == [
-                    (str(accepted.message.id), goal),
-                    (str(newer.message.id), followup),
-                ]
+    assert len(resumed.main_requests) == 2
+    for index, body in enumerate(resumed.main_requests):
+        payload = source_payload(body)
+        assert payload["current_run"] == expected
+        assert list(payload)[0] == "task_user_sources"
+        sources = payload["task_user_sources"]
+        assert sources["estimated_tokens"] <= sources["quota_tokens"] == 4000
+        if bounded_omission and index == 1:
+            assert sources["omitted_messages"] > 0
+            assert str(newer.message.id) not in {row["id"] for row in sources["items"]}
+            assert sources["items"][0]["content"] == goal
+            assert sources["items"][-1]["id"] == str(supplements[-1].id)
+        else:
+            assert [(row["id"], row["content"]) for row in sources["items"]] == [
+                (str(accepted.message.id), goal),
+                (str(newer.message.id), followup),
+            ]
     assert observed and all(
         len(row["pinned_source_ids"]) == 1 and str(newer.message.id) in row["pinned_source_ids"][0]
         for row in observed
@@ -2321,11 +2386,11 @@ def test_wait_settlement_cannot_overwrite_stop_or_access_revocation(
         assert run.message_status == "idle" and run.next_run_at is None
         assert task.control_state == "none"
     assert recover(factory, settings) == 0
-    assert not transport.main_requests and not transport.selection_requests
+    assert not transport.main_requests
     assert len(transport.requests) == 1
     title = transport.requests[0]
     assert not title.get("tools")
-    assert title.get("max_tokens", title.get("max_completion_tokens")) == 64
+    assert title.get("max_tokens", title.get("max_completion_tokens")) == 1024
     with factory() as session:
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
         assert [turn.usage["source"] for turn in turns] == ["conversation_title"]
@@ -2458,11 +2523,25 @@ def test_image_directory_read_hydrates_only_the_next_model_input(
             {
                 "content": "查看冻结图位，再讨论画面",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": reference["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
             },
             uuid4().hex,
         )
+        if compact:
+            for index in range(2):
+                service.send_task_message(
+                    conversation.id,
+                    {
+                        "task_id": accepted.task.id,
+                        "content": f"排演背景 {index}：保留原图位，稍后核对像素。",
+                    },
+                    uuid4().hex,
+                )
 
     def read_image(body):
         arguments = json.loads(tool_result(body, "catalog")["content"])["groups"][0]["items"][0][
@@ -2629,6 +2708,17 @@ def test_skill_image_hydrates_after_summary_and_audits_only_successful_pixel_del
         {f"minio://{bucket}/{key}": data for (bucket, key), data in packages.objects.items()}
     )
     _, accepted = new_task(task_workspace)
+    with factory() as session:
+        service = task_service(session, settings)
+        for index in range(4):
+            service.send_task_message(
+                accepted.task.conversation_id,
+                {
+                    "task_id": accepted.task.id,
+                    "content": f"可压缩的历史排演 {index}，以方法参考图为准。",
+                },
+                uuid4().hex,
+            )
     original = executor.assistant_middleware
 
     def summarize_before_pixels(**kwargs):

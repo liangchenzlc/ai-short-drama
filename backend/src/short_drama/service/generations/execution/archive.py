@@ -1,5 +1,6 @@
 from short_drama.ai import GenerationError, capability_fingerprint
 from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO, ASYNC_AUDIO_POLL_SECONDS
+from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.image.agnes_adapters import (
     agnes_has_stored_references,
     check_agnes_reference_echo,
@@ -53,7 +54,7 @@ class ResultArchiving(ExecutionServiceBase):
             call.updated_at = now
             if result.status in {"submitted", "succeeded"}:
                 config = session.get(AIModelConfig, call.config_id)
-                if config and result.adapter != "dashscope_voice_design.v1":
+                if config and result.adapter not in VOICE_DESIGN_ADAPTERS:
                     current_snapshot = {
                         field: getattr(config, field)
                         for field in (

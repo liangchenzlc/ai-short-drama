@@ -5,13 +5,6 @@ import type { StreamingTextPart } from '@host/types/assistant/runtime/agent-even
 import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/messages/agent-timeline';
 
 const FINISHED_RUNS = new Set(['succeeded', 'failed', 'cancelled']);
-const FINISHED_OPERATIONS = new Set(['succeeded', 'failed', 'conflict']);
-
-export const isFinishedOperation = (operation: AssistantOperation) =>
-  FINISHED_OPERATIONS.has(operation.outcome);
-
-export const isFailedOperation = (operation: AssistantOperation) =>
-  operation.outcome === 'failed' || operation.outcome === 'conflict';
 
 function orderedParts(parts: AssistantTurnPart[]) {
   return parts
@@ -46,7 +39,7 @@ export function buildTimeline(
   streamingParts: readonly StreamingTextPart[] = [],
   streamingRunId?: string,
 ): TimelineEntry[] {
-  const buckets = new Map<string, { parts: AssistantTurnPart[]; results: AssistantOperation[] }>();
+  const buckets = new Map<string, AssistantTurnPart[]>();
   const runById = new Map(runs.map((run) => [run.id, run]));
   const operationById = new Map(operations.map((operation) => [operation.id, operation]));
   const tracedOperations = new Set(
@@ -56,7 +49,7 @@ export function buildTimeline(
   const bucketFor = (runId: string) => {
     const existing = buckets.get(runId);
     if (existing) return existing;
-    const bucket = { parts: [] as AssistantTurnPart[], results: [] as AssistantOperation[] };
+    const bucket: AssistantTurnPart[] = [];
     buckets.set(runId, bucket);
     return bucket;
   };
@@ -71,7 +64,7 @@ export function buildTimeline(
         message,
       });
     } else if (message.run_id) {
-      addMessagePart(bucketFor(message.run_id).parts, message);
+      addMessagePart(bucketFor(message.run_id), message);
     } else {
       entries.push({
         kind: 'message',
@@ -85,9 +78,8 @@ export function buildTimeline(
   for (const block of traceBlocks) {
     if (block.parent_call_id !== null) continue;
     const operation = block.operation_id ? operationById.get(block.operation_id) : undefined;
-    const bucket = bucketFor(block.run_id);
     if (block.kind === 'reasoning' || block.trace_visibility !== ToolTraceVisibility.HIDDEN) {
-      bucket.parts.push({
+      bucketFor(block.run_id).push({
         kind: 'activity',
         key: `activity:${block.operation_id ?? block.block_id}`,
         seq: block.started_seq,
@@ -95,16 +87,12 @@ export function buildTimeline(
         operation,
       });
     }
-    if (operation && operation.result_refs.length > 0) bucket.results.push(operation);
   }
 
   for (const operation of operations) {
-    const bucket = bucketFor(operation.run_id);
-    if (operation.result_refs.length > 0 && !bucket.results.some((item) => item.id === operation.id))
-      bucket.results.push(operation);
     if (tracedOperations.has(operation.id) || operation.trace_visibility === ToolTraceVisibility.HIDDEN)
       continue;
-    bucket.parts.push({
+    bucketFor(operation.run_id).push({
       kind: 'activity',
       key: `activity:${operation.id}`,
       seq: operation.event_seq ?? null,
@@ -114,11 +102,11 @@ export function buildTimeline(
 
   if (streamingRunId && streamingParts.length) {
     const bucket = bucketFor(streamingRunId);
-    const persistedTurns = new Set(bucket.parts.flatMap((part) =>
+    const persistedTurns = new Set(bucket.flatMap((part) =>
       part.kind === 'text' ? (part.message?.text_parts ?? []).map((text) => text.turn_id) : []));
     for (const part of streamingParts) {
       if (!persistedTurns.has(part.turn)) {
-        bucket.parts.push({
+        bucket.push({
           kind: 'text',
           key: `stream:${streamingRunId}:${part.turn}`,
           seq: part.seq,
@@ -136,32 +124,25 @@ export function buildTimeline(
     ? [{ seq: entry.seq, id: entry.message.id }] : []).sort((a, b) => a.seq - b.seq);
   const segmentAt = (seq: number | null) => seq === null ? userBoundaries.length : userBoundaries.filter((boundary) => boundary.seq < seq).length;
   for (const [runId, bucket] of buckets) {
-    const parts = orderedParts(bucket.parts);
-    const seqs = parts.flatMap((part) => (part.seq === null ? [] : [part.seq]));
-    const results = [...new Map(bucket.results.map((item) => [item.id, item])).values()].sort(
-      (left, right) => (left.result_seq ?? left.event_seq ?? Number.MAX_SAFE_INTEGER) -
-        (right.result_seq ?? right.event_seq ?? Number.MAX_SAFE_INTEGER),
-    );
+    const parts = orderedParts(bucket);
     const status = runById.get(runId)?.status ?? null;
-    if (!parts.length && !results.length && status && FINISHED_RUNS.has(status)) continue;
+    if (!parts.length && status && FINISHED_RUNS.has(status)) continue;
     // 用户插话是同一 Run 的显示分界；trace 本身身份及子 scope 仍由原块维护。
-    const segments = new Map<number, { parts: AssistantTurnPart[]; results: AssistantOperation[] }>();
-    const segmentFor = (index: number) => {
-      if (!segments.has(index)) segments.set(index, { parts: [], results: [] });
-      return segments.get(index)!;
-    };
-    for (const part of parts) segmentFor(segmentAt(part.seq)).parts.push(part);
-    for (const result of results) segmentFor(segmentAt(result.result_seq ?? result.event_seq ?? null)).results.push(result);
-    if (!segments.size) segmentFor(userBoundaries.length);
+    const segments = new Map<number, AssistantTurnPart[]>();
+    for (const part of parts) {
+      const index = segmentAt(part.seq);
+      if (!segments.has(index)) segments.set(index, []);
+      segments.get(index)!.push(part);
+    }
+    if (!segments.size) segments.set(userBoundaries.length, []);
     const lastSegment = Math.max(...segments.keys());
-    for (const [segment, content] of segments) entries.push({
+    for (const [segment, parts] of segments) entries.push({
       kind: 'assistant_turn',
       key: `turn:${runId}:${segment ? `user:${userBoundaries[segment - 1].id}` : 'start'}`,
-      seq: content.parts.find((part) => part.seq !== null)?.seq ?? content.results[0]?.result_seq ?? (seqs.length ? Math.min(...seqs) : null),
+      seq: parts.find((part) => part.seq !== null)?.seq ?? null,
       run_id: runId,
       status: segment === lastSegment ? status : null,
-      parts: content.parts,
-      results: content.results,
+      parts,
     });
   }
 

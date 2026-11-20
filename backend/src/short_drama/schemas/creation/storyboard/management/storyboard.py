@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
+from short_drama.schemas.creation.drafts.drafts import GenerationSettingsSummary
 from short_drama.schemas.creation.storyboard.management.script import (
     ShotDetails,
     ShotSizeEnum,
@@ -20,13 +21,18 @@ def shot_script_text(value: str) -> str:
 ShotScriptText = Annotated[str, AfterValidator(shot_script_text)]
 
 
-class StoryboardCreate(InputModel):
-    shots_version: Identifier
-    title: ShotTitle = ""
-    shot_size: ShotSizeEnum | None = None
-    script: ShotScriptText = ""
-    details: ShotDetails = Field(default_factory=dict)
-    duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
+class StoryboardValues(InputModel):
+    title: Annotated[ShotTitle, Field(description="分镜标题；省略使用未命名分镜。")] = "未命名分镜"
+    shot_size: Annotated[ShotSizeEnum | None, Field(description="镜头景别；null 表示未设置。")] = (
+        None
+    )
+    script: Annotated[ShotScriptText, Field(description="分镜镜头正文。")] = ""
+    details: Annotated[ShotDetails, Field(description="原生机位与运镜字段。")] = Field(
+        default_factory=dict
+    )
+    duration_ms: Annotated[int, Field(description="镜头建议时长，单位毫秒；必须为整秒。")] = Field(
+        default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000
+    )
     asset_ids: list[Identifier] = Field(default_factory=list, max_length=100)
 
     @field_validator("asset_ids")
@@ -35,6 +41,10 @@ class StoryboardCreate(InputModel):
         if len(value) != len(set(value)):
             raise ValueError("asset_ids must not contain duplicates")
         return value
+
+
+class StoryboardCreate(StoryboardValues):
+    shots_version: Identifier
 
 
 class StoryboardUpdate(InputModel):
@@ -162,6 +172,7 @@ class ShotVideoRead(ReadModel):
 
 
 class ShotRead(ReadModel):
+    generation_settings: GenerationSettingsSummary | None = None
     id: Identifier
     project_id: Identifier
     workspace_id: Identifier

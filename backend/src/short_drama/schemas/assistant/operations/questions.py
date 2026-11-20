@@ -73,9 +73,6 @@ class AskUserRequest(InputModel):
         list[QuestionField],
         Field(min_length=1, max_length=12, description="需要用户回答的结构化单选/多选字段。"),
     ]
-    allow_skip: StrictBool = Field(
-        default=True, description="是否允许用户跳过整组问题；不确定时保留 true。"
-    )
 
     @model_validator(mode="after")
     def unique_fields(self):
@@ -92,13 +89,13 @@ class AskUserAnswer(InputModel):
 
 
 def validate_answer(question: AskUserRequest, answer: AskUserAnswer) -> None:
+    if answer.outcome == "skipped":
+        if answer.values or answer.additional_text:
+            raise ValueError("选择不回答时不能提交回答或补充文本")
+        return
     fields = {item.key: item for item in question.fields}
     if answer.values.keys() - fields.keys():
         raise ValueError("回答包含未知字段")
-    if answer.outcome == "skipped":
-        if not question.allow_skip or answer.values:
-            raise ValueError("此问题不能跳过，跳过时 values 必须为空")
-        return
     for key, field in fields.items():
         value = answer.values.get(key)
         empty = value is None or isinstance(value, str) and not value.strip() or value == []

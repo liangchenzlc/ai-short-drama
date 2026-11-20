@@ -15,10 +15,10 @@ from short_drama.agent.gateway.contracts import AgentGatewayError
         ValueError("Model selected malformed response"),
     ],
 )
-def test_selector_retry_predicate_rejects_unrelated_failures(error):
-    from short_drama.agent.runtime.agent import invalid_tool_selection
+def test_model_retry_predicate_rejects_unrelated_failures(error):
+    from short_drama.agent.runtime.model_retry import retryable_model_output
 
-    assert invalid_tool_selection(error) is False
+    assert retryable_model_output(error) is False
 
 
 def test_capacity_declaration_is_bound_to_identity_without_platform_ceiling():
@@ -90,10 +90,8 @@ def test_request_output_tokens_respects_auxiliary_roles_and_declared_capacity():
     assert request_output_tokens(official, "main") == 393216
     assert request_output_tokens(official, "main", requested=500000) == 393216
     assert request_output_tokens(official, "main", requested=256) == 256
-    assert request_output_tokens(official, "tool_selection") == 2048
     assert request_output_tokens(official, "summarization") == 8192
-    assert request_output_tokens(official, "conversation_title") == 64
-    assert request_output_tokens(official, "tool_selection", requested=4096) == 2048
+    assert request_output_tokens(official, "conversation_title") == 1024
 
 
 def test_unknown_model_output_can_grow_within_context_window():

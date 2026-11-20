@@ -11,7 +11,7 @@ npm run install:all
 npm run dev
 ```
 
-开发地址 `http://127.0.0.1:8080`。`dev` 在一个 Node 进程内创建标准工作台和画布两台独立 Vite 服务器，画布默认监听 8082，通过宿主 `/canvas-app/` 同源访问；退出时关闭这两台服务器。可用 `CANVAS_DEV_PORT` 调整画布端口；`dev` 接受 `--port`、`--host`、`--mode`、`--open`、`--force`、`--strictPort`。API 默认代理至 `http://127.0.0.1:8000`。修改代理时使用 `.env.local`，参照 [.env.example](.env.example)，禁止在 VITE 变量放凭据。只运行一个包时使用 `npm run dev:standard` 或 `npm run dev:canvas`。
+开发地址 `http://127.0.0.1:9090`。`dev` 在一个 Node 进程内创建标准工作台和画布两台独立 Vite 服务器，画布默认监听 8082，通过宿主 `/canvas-app/` 同源访问；退出时关闭这两台服务器。可用 `CANVAS_DEV_PORT` 调整画布端口；`dev` 接受 `--port`、`--host`、`--mode`、`--open`、`--force`、`--strictPort`。API 默认代理至 `http://127.0.0.1:8888`。修改代理时使用 `.env.local`，参照 [.env.example](.env.example)，禁止在 VITE 变量放凭据。只运行一个包时使用 `npm run dev:standard` 或 `npm run dev:canvas`。
 
 ```powershell
 npm test -- --feature standard.assets

@@ -34,8 +34,11 @@ class AssetLibraryDAO:
         query="",
         offset=0,
         limit=20,
+        identifiers=None,
     ):
         conditions = self.scope_conditions(project_id, workspace_id)
+        if identifiers is not None:
+            conditions.append(Asset.id.in_(identifiers))
         if asset_kind:
             conditions.append(Asset.kind == asset_kind)
         if subject_id is not None:

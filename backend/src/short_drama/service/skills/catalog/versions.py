@@ -84,6 +84,8 @@ def builtin_skills(session, *, summary=False):
         metadata = dict(row["package_metadata"])
         issues = metadata.pop("issues", [])
         checksum = metadata.pop("instructions_checksum_sha256", None)
+        source = metadata.pop("source_markdown", None)
+        metadata.pop("source_checksum_sha256", None)
         # 旧迁移只回填短提示；目录必须由完整方法包显式发布。
         if not checksum:
             continue
@@ -107,6 +109,7 @@ def builtin_skills(session, *, summary=False):
         else:
             values.update(
                 instructions=row["instructions"],
+                source_markdown=source,
                 checksum_sha256=skill_digest(row["instructions"]),
                 resources=[read_resource_manifest(item) for item in row["resources"]],
             )
@@ -165,6 +168,8 @@ def read_skill(
         raise WorkflowError("agent_skill_version_missing", "Skill 内容版本不存在，请重新导入", 409)
     metadata = dict(version.package_metadata)
     stored_issues = metadata.pop("issues", [])
+    source = metadata.pop("source_markdown", None)
+    metadata.pop("source_checksum_sha256", None)
     resources = [] if summary else version.resources
     values = dict(
         **metadata,
@@ -186,6 +191,7 @@ def read_skill(
         return SkillSummary.model_validate(values)
     values.update(
         instructions=version.instructions,
+        source_markdown=source,
         resources=[read_resource_manifest(item) for item in resources],
     )
     values["issues"] = skill_issues(

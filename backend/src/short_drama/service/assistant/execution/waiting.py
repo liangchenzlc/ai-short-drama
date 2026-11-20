@@ -42,13 +42,13 @@ def bound_run(session, run_id, fence):
     return conversation, task, run
 
 
-def generation_result_locked(session, conversation, task, run, operation, task_ids):
+def generation_result_locked(session, conversation, task, run, operation, generation_ids):
     identity = assistant_invocation_locked(session, conversation, task, run, operation)
     return get_generation_status_locked(
         session,
         identity,
         GetGenerationStatus(
-            project_id=task.execution_target["project_id"], generation_ids=task_ids
+            project_id=task.execution_target["project_id"], generation_ids=generation_ids
         ),
         operation.id,
         None,
@@ -61,7 +61,7 @@ def refresh_ready_locked(session, conversation, task, run, operation):
         return state["ready"]
     if state["kind"] == "generation":
         result = generation_result_locked(
-            session, conversation, task, run, operation, state["task_ids"]
+            session, conversation, task, run, operation, state["generation_ids"]
         )
         if result["settled"]:
             operation.wait_state = {**state, "ready": True}
@@ -126,17 +126,19 @@ class GenerationWaitService:
     def __init__(self, context):
         self.context = context
 
-    def inspect_and_register(self, run_id, scope_id, tool_call_id, task_ids, *, fence):
+    def inspect_and_register(self, run_id, scope_id, tool_call_id, generation_ids, *, fence):
         with self.context.factory.begin() as session:
             conversation, task, run = bound_run(session, run_id, fence)
             operation = AgentWaitingDAO(session).operation(run.id, scope_id, tool_call_id)
             if operation is None or operation.tool_name != "runtime__wait_generation":
                 raise NotFound("等待工具调用不存在")
-            result = generation_result_locked(session, conversation, task, run, operation, task_ids)
+            result = generation_result_locked(
+                session, conversation, task, run, operation, generation_ids
+            )
             if operation.wait_state is None:
                 operation.wait_state = {
                     "kind": "generation",
-                    "task_ids": [str(i) for i in task_ids],
+                    "generation_ids": [str(i) for i in generation_ids],
                     "scope_id": str(scope_id),
                     "tool_call_id": str(operation.tool_call_id),
                     "requires_interrupt": not result["settled"],
@@ -155,11 +157,11 @@ class GenerationWaitService:
                             "operation_id": str(operation.id),
                             "scope_id": str(scope_id),
                             "kind": "generation",
-                            "task_ids": operation.wait_state["task_ids"],
+                            "generation_ids": operation.wait_state["generation_ids"],
                         },
                         run_id=run.id,
                     )
-            elif operation.wait_state["task_ids"] != [str(i) for i in task_ids]:
+            elif operation.wait_state["generation_ids"] != [str(i) for i in generation_ids]:
                 raise Conflict("等待依赖不能在重放时改变")
             return WaitSnapshot(
                 operation.id, not operation.wait_state["requires_interrupt"], result
@@ -176,7 +178,7 @@ class GenerationWaitService:
             ):
                 raise NotFound("等待不存在")
             result = generation_result_locked(
-                session, conversation, task, run, operation, operation.wait_state["task_ids"]
+                session, conversation, task, run, operation, operation.wait_state["generation_ids"]
             )
             if not result["settled"]:
                 raise Conflict("生成任务尚未完成")

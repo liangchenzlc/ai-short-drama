@@ -13,7 +13,12 @@ from short_drama.service.generations.admission.business import GenerationBusines
 from short_drama.service.generations.admission.generation import AIGenerationService
 from tests.support.generation_fixtures import config, settings
 from tests.support.integration.identity import session_factory
-from tests.support.workbench_fixtures import new_asset, new_episode, new_workbench
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_workbench,
+    saved_image_request,
+)
 from tests.unit.shared.generation.test_workspace_sources import (
     finish_image,
     storyboard_task,
@@ -91,16 +96,19 @@ def test_mysql_late_image_retains_paid_output_without_business_registration(
     asset = new_asset(db_session, project, kind="prop", name="信纸")
     task, _ = AIGenerationService(db_session, settings).create(
         "image",
-        {
-            "source": {
-                "scene": "asset_image",
-                "project_id": project.id,
-                "workspace_id": project.active_workspace_id,
-                "asset_id": asset.id,
-                "row_version": asset.row_version,
+        saved_image_request(
+            AIGenerationService(db_session, settings),
+            {
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                    "asset_id": asset.id,
+                    "row_version": asset.row_version,
+                },
+                "input": {"prompt": "暖光"},
             },
-            "input": {"prompt": "暖光"},
-        },
+        ),
         "mysql-late-image",
     )
     switch_workspace(db_session, project, archive=archive)
@@ -263,16 +271,19 @@ def test_mysql_retry_reads_subject_after_waiting_for_project_lock(db_session, mo
     asset = new_asset(db_session, project, kind="prop", name="信纸", subject_id=subject.id)
     task, _ = AIGenerationService(db_session, settings).create(
         "image",
-        {
-            "source": {
-                "scene": "asset_image",
-                "project_id": project.id,
-                "workspace_id": project.active_workspace_id,
-                "asset_id": asset.id,
-                "row_version": asset.row_version,
+        saved_image_request(
+            AIGenerationService(db_session, settings),
+            {
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                    "asset_id": asset.id,
+                    "row_version": asset.row_version,
+                },
+                "input": {"prompt": "暖光"},
             },
-            "input": {"prompt": "暖光"},
-        },
+        ),
         "mysql-retry-source",
     )
     task_id = int(task["generation_id"])
@@ -342,16 +353,19 @@ def accepted_image_worker(db_session):
     asset = new_asset(db_session, project, kind="prop", name="信纸", subject_id=subject.id)
     summary, _ = AIGenerationService(db_session, settings).create(
         "image",
-        {
-            "source": {
-                "scene": "asset_image",
-                "project_id": project.id,
-                "workspace_id": project.active_workspace_id,
-                "asset_id": asset.id,
-                "row_version": asset.row_version,
+        saved_image_request(
+            AIGenerationService(db_session, settings),
+            {
+                "source": {
+                    "scene": "asset_image",
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                    "asset_id": asset.id,
+                    "row_version": asset.row_version,
+                },
+                "input": {"prompt": "暖光"},
             },
-            "input": {"prompt": "暖光"},
-        },
+        ),
         "mysql-accepted-image",
     )
     factory = session_factory(db_session.get_bind())

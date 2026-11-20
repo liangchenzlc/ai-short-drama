@@ -2,6 +2,7 @@ import hashlib
 import json
 from urllib.parse import urlsplit
 
+from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS
 from short_drama.ai.adapters.constants import ADAPTER_TYPES, RESOLVER_VERSION
 from short_drama.ai.adapters.image.selection import select_image_protocol
 from short_drama.ai.adapters.model_protocols import PROTOCOL_ADAPTERS
@@ -36,7 +37,7 @@ def select_adapter(snapshot):
     if isinstance(cache, dict) and isinstance(identity, str):
         cached_adapter = cache.get("adapter")
         if (
-            cached_adapter != "dashscope_voice_design.v1"
+            cached_adapter not in VOICE_DESIGN_ADAPTERS
             and ADAPTER_TYPES.get(cached_adapter) == kind
             and cache.get("fingerprint") == capability_fingerprint(snapshot, identity)
         ):

@@ -97,12 +97,21 @@ class TaskMessageOperations(TaskServiceBase):
                     control_seq=0,
                     applied_control_seq=0,
                     control_state="none",
-                    execution_target=None,
+                    execution_target=inputs.execution_target.model_dump(
+                        mode="json", exclude_none=True
+                    )
+                    if inputs.execution_target
+                    else None,
                     context_snapshot=None,
                     selected_skills=[],
                     effective_state={
                         "engine": ENGINE_VERSION,
                         "agent_policy": {"stop": "boundary.v1"},
+                        "standard_workspace_scope": bool(
+                            inputs.execution_target
+                            and inputs.execution_target.mode == "standard"
+                            and not (inputs.subject_selection and inputs.subject_selection.subjects)
+                        ),
                     },
                     media_usage={},
                     created_at=now,

@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, SecretStr, ValidationError, model_validator
 
+from short_drama.ai.adapters.audio.voice_design import VOICE_DESIGN_ADAPTERS, VOLC_VOICE_DESIGN
+from short_drama.ai.adapters.image.registry import IMAGE_ADAPTERS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
 from short_drama.ai.adapters.video.video_adapters import VIDEO_ADAPTERS
 from short_drama.ai.types import GenerationError
@@ -25,23 +27,16 @@ CANVAS_AUTH_ADAPTERS = frozenset(
         "openai_responses.v1",
         "claude_messages.v1",
         "gemini_generate_content.v1",
-        "openai_images.v1",
-        "gemini_images.v1",
-        "grok_images.v1",
+        *IMAGE_ADAPTERS,
         "openai_speech.v1",
         "canvas_async_audio.v1",
-        "ark_images.v1",
-        "ark_video.v1",
-        "dashscope_images.v1",
         "dashscope_video.v1",
         "modelhub_video.v1",
         "minimax_video.v2",
         "kling_video.v4",
     }
 )
-MODEL_AUTH_ADAPTERS = CANVAS_AUTH_ADAPTERS | frozenset(
-    {"dashscope_speech.v1", "modelhub_video.v1", "dashscope_voice_design.v1"}
-)
+MODEL_AUTH_ADAPTERS = CANVAS_AUTH_ADAPTERS | VOICE_DESIGN_ADAPTERS | {"dashscope_speech.v1"}
 
 
 class CanvasCredentials(InputModel):
@@ -151,8 +146,19 @@ def canvas_authentication(
         )
         secrets.extend(item for item in (key, upload_key) if item)
         return key, result, sorted(set(secrets), key=len, reverse=True)
-    if gemini and not key:
+    voice_design = adapter == VOLC_VOICE_DESIGN
+    if (gemini or voice_design) and not key:
         raise GenerationError("invalid_credential")
+    if voice_design:
+        result = {
+            name: value
+            for name, value in result.items()
+            if name.lower() not in {"authorization", "x-api-key", "x-api-request-id"}
+        }
+        result.update(headers)
+        result["X-Api-Key"] = key
+        secrets.append(key)
+        return key, result, sorted(set(secrets), key=len, reverse=True)
     if key:
         if claude or gemini:
             auth_header = "x-api-key" if claude else "x-goog-api-key"

@@ -11,11 +11,14 @@ from short_drama.ai.adapters.runninghub.workflow import (
     RUNNINGHUB_WORKFLOW,
     parse_workflow_result,
 )
+from short_drama.ai.adapters.video.ark_video import ARK_VIDEO_TASKS
 from short_drama.ai.adapters.video.config import (
+    ARK_VIDEO,
     NEWAPI_VIDEO_GENERATIONS,
     _invalid,
     canvas_video_endpoint,
 )
+from short_drama.ai.gateway.endpoints import endpoint
 from short_drama.ai.gateway.transport import validated_url
 from short_drama.ai.types import GenerationError, GenerationResult
 
@@ -29,6 +32,8 @@ def canvas_video_poll_endpoint(snapshot: dict, task_id: str, adapter: str) -> st
         return canvas_video_endpoint(snapshot["base_url"], "/task/openapi/status")
     if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,512}", task_id):
         _invalid("invalid_provider_task")
+    if adapter == ARK_VIDEO:
+        return endpoint(snapshot["base_url"], ARK_VIDEO_TASKS + "/" + task_id, ARK_VIDEO)
     route = "/v1/video/generations" if adapter == NEWAPI_VIDEO_GENERATIONS else "/v1/videos"
     return canvas_video_endpoint(snapshot["base_url"], route + "/" + quote(task_id, safe=""))
 
@@ -187,6 +192,8 @@ def canvas_video_resolved_parameters(body: dict) -> dict:
             "duration",
             "size",
             "aspect_ratio",
+            "ratio",
+            "omni_reference_task_type",
             "resolution",
             "resolution_name",
             "generate_audio",

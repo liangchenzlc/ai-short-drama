@@ -9,7 +9,8 @@ import subprocess
 import pytest
 from sqlalchemy import select
 
-from short_drama.ai import GenerationResult
+from short_drama.ai import GenerationGateway, GenerationResult
+from short_drama.ai.adapters.results import parse_result
 from short_drama.domain import AsyncTask, MediaFile
 from short_drama.service.creation.assembly.rendering.renderer import executable
 from short_drama.service.generations.execution.execution import GenerationExecutionService
@@ -68,13 +69,28 @@ def playable_fixture(tmp_path, kind):
 def test_playable_media_executes_archives_materializes_then_publishes_on_bind(
     resource_app, tmp_path, kind
 ):
-    client, _, project, path, request = seed(resource_app, "canvas_media_runtime_author", kind=kind)
+    adapter = "ark_video.v1" if kind == "video" else "openai_speech.v1"
+    model_options = (
+        {
+            "model_key": "doubao-seedance-2-5-flash-261115",
+            "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+            "runtime_profile": {
+                "version": 1,
+                "api_format": "openai",
+                "protocol": "volcengine-ark-video",
+            },
+        }
+        if kind == "video"
+        else {}
+    )
+    client, _, project, path, request = seed(
+        resource_app, "canvas_media_runtime_author", kind=kind, model_options=model_options
+    )
     member, other = account(resource_app, "canvas_media_runtime_reader")
     member.headers["X-Canvas-Actor"] = other["id"]
     task = admit(client, request)
     before = client.get(path + "/my-document").json()
     content = playable_fixture(tmp_path, kind)
-    adapter = "ark_video.v1" if kind == "video" else "openai_speech.v1"
 
     class Gateway:
         submissions = 0
@@ -86,24 +102,34 @@ def test_playable_media_executes_archives_materializes_then_publishes_on_bind(
             assert frozen["canvas_parameters"]["mode"] == kind
             if kind == "audio":
                 assert frozen["canvas_parameters"]["format"] == "mp3"
-            return {}
+            return GenerationGateway(resource_app[2]).validate(_snapshot, frozen, actual_adapter)
 
         def submit(self, *_args, **_kwargs):
             self.submissions += 1
             if kind == "video":
-                return GenerationResult("submitted", adapter, provider_task_id="controlled-video")
-            return self.completed()
+                return parse_result({"id": "controlled-video"}, adapter, submitted=True)
+            return GenerationResult(
+                "succeeded", adapter, outputs=[{"base64": base64.b64encode(content).decode()}]
+            )
 
         def poll(self, _snapshot, provider_id, _credential, actual_adapter):
             self.polls += 1
             assert kind == "video" and provider_id == "controlled-video"
             assert actual_adapter == adapter
-            return self.completed()
-
-        def completed(self):
-            return GenerationResult(
-                "succeeded", adapter, outputs=[{"base64": base64.b64encode(content).decode()}]
+            return parse_result(
+                {
+                    "id": provider_id,
+                    "status": "succeeded",
+                    "content": {"video_url": "https://provider.invalid/result.mp4"},
+                },
+                adapter,
+                submitted=False,
+                task_id=provider_id,
             )
+
+        def download_media(self, url, _limit, **_kwargs):
+            assert url == "https://provider.invalid/result.mp4"
+            return content, "video/mp4"
 
     gateway = Gateway()
     executor = GenerationExecutionService(

@@ -1,12 +1,34 @@
 """The model and MCP consume the same concrete, uniquely named tool definitions."""
 
 import asyncio
+import json
 from dataclasses import dataclass, fields
 from importlib import import_module
 
 import pytest
+from jsonschema import validate
 
 from short_drama.core.identity import ActorContext
+
+
+def test_catalog_examples_validate_against_their_public_input_schema():
+    from short_drama.agent.tools.registry import TOOL_SPECS
+
+    for spec in TOOL_SPECS:
+        example = next(
+            (
+                line.removeprefix("调用示例：")
+                for line in spec.description.splitlines()
+                if line.startswith("调用示例：")
+            ),
+            None,
+        )
+        assert example is not None, spec.name
+        arguments = json.loads(example)
+        if isinstance(spec.args_schema, dict):
+            validate(arguments, spec.args_schema)
+        else:
+            spec.args_schema.model_validate(arguments)
 
 
 def test_business_identity_does_not_require_a_browser_session():
@@ -36,7 +58,7 @@ def test_catalog_has_one_spec_per_retained_capability_and_explicit_mcp_boundary(
         "The single SPEC catalog has not replaced duplicate tables"
     )
     specs = registry.TOOL_SPECS
-    assert len(specs) == 42
+    assert len(specs) == 45
     assert len({spec.name for spec in specs}) == len(specs)
     assert {spec.name for spec in specs if spec.expose_mcp} == {
         "workbench__apply_canvas_patch",
@@ -209,7 +231,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
     )
 
     runtime = [spec for spec in TOOL_SPECS if spec.source == "runtime"]
-    assert len(runtime) == 33
+    assert len(runtime) == 34
     from short_drama.agent.sandbox.native import FILESYSTEM
 
     native = {tool.name: tool for tool in FILESYSTEM.tools}
@@ -231,7 +253,11 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
         )
         if spec.name in native:
             assert spec.handler is native[spec.name]
-        elif spec.name in {"runtime__ask_user", "runtime__wait_generation"} | resources:
+        elif (
+            spec.name
+            in {"runtime__ask_user", "runtime__wait_generation", "runtime__enable_tools"}
+            | resources
+        ):
             assert isinstance(spec.handler, BaseTool)
             assert spec.name == spec.handler.name
             assert spec.handler.args_schema == spec.args_schema.model_json_schema()
@@ -376,7 +402,9 @@ def test_projectless_policy_uses_runtime_transaction_without_business_invocation
     monkeypatch.setattr(
         get_generation_policy,
         "generation_policy_locked",
-        lambda _session, owner: SimpleNamespace(model_dump=lambda **_: {"owner": owner}),
+        lambda _session, owner, *, execution_target: SimpleNamespace(
+            model_dump=lambda **_: {"owner": owner}
+        ),
     )
     tool = create_langchain_tool(spec)
     result = asyncio.run(
@@ -494,21 +522,44 @@ def test_child_scope_filters_by_spec_policy_instead_of_tool_name():
         execution_scope.reset(token)
 
 
-def test_selector_keeps_fixed_runtime_controls_when_catalog_is_large():
-    from langchain.agents.middleware import LLMToolSelectorMiddleware
+def test_visibility_keeps_fixed_runtime_controls_when_catalog_is_large():
+    import asyncio
+    from types import SimpleNamespace
+
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from langchain_core.messages import AIMessage
 
     from short_drama.agent.runtime.agent import assistant_middleware
+    from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
     from short_drama.agent.tools.langchain import create_langchain_tool
     from short_drama.agent.tools.registry import TOOL_SPECS
     from tests.support.assistant_model import ScriptedModel
 
+    tools = [create_langchain_tool(spec) for spec in TOOL_SPECS]
     middleware = assistant_middleware(
         model=ScriptedModel(replies=[]),
-        tools=[create_langchain_tool(spec) for spec in TOOL_SPECS],
-        snapshot={"assistant_settings": {"tool_selector_prompt": "select"}},
+        tools=tools,
+        snapshot={},
     )
-    selector = next(item for item in middleware if isinstance(item, LLMToolSelectorMiddleware))
-    assert set(selector.always_include) == {
+    visibility = next(item for item in middleware if isinstance(item, ToolVisibilityMiddleware))
+    visible = set()
+
+    async def capture(request):
+        visible.update(tool.name for tool in request.tools)
+        return ModelResponse(result=[AIMessage(content="ready")])
+
+    asyncio.run(
+        visibility.awrap_model_call(
+            ModelRequest(
+                model=SimpleNamespace(),
+                tools=tools,
+                messages=[],
+                state={"permitted_tool_names": [tool.name for tool in tools]},
+            ),
+            capture,
+        )
+    )
+    assert visible == {
         "runtime__ask_user",
         "runtime__wait_generation",
         "task",
@@ -521,4 +572,15 @@ def test_selector_keeps_fixed_runtime_controls_when_catalog_is_large():
         "runtime__import_resources",
         "runtime__export_artifacts",
         "runtime__update_plan",
+        "runtime__enable_tools",
     }
+
+
+def test_generation_wait_uses_the_submit_receipt_generation_ids():
+    from pydantic import ValidationError
+
+    from short_drama.agent.tools.media_generation.wait_generation import WaitGenerationRequest
+
+    assert WaitGenerationRequest.model_validate({"generation_ids": ["42"]}).generation_ids == [42]
+    with pytest.raises(ValidationError):
+        WaitGenerationRequest.model_validate({"task_ids": ["42"]})

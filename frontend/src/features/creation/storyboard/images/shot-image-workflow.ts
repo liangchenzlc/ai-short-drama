@@ -95,8 +95,9 @@ export function imageGenerationBlockReason(
   if (!modelId) return '请先选择一个已启用的分镜生图模型。';
   if (loading) return '正在核对模型能力…';
   if (!capabilities?.known) return '模型能力尚未确认，请刷新能力或更换模型。';
-  if (referenceCount > 16)
-    return `素材图片与手动参考图去重后共 ${referenceCount} 张，最多允许 16 张。请减少参考图后再生成。`;
+  const maximum = capabilities.image_input?.max_references ?? 16;
+  if (referenceCount > maximum)
+    return `素材图片与手动参考图去重后共 ${referenceCount} 张，最多允许 ${maximum} 张。请减少参考图后再生成。`;
   if (referenceCount && !capabilities.reference_images)
     return '当前模型接入方式暂不支持参考图，请更换已支持参考图的模型配置；不会自动丢弃关联图片。';
   return '';

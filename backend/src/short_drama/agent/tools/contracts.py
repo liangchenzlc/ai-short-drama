@@ -14,7 +14,7 @@ ToolEffect = Literal[
     "read", "write", "submit", "context", "wait", "ask_user", "execute", "delegate"
 ]
 ToolCapability = Literal["none", "workbench_write", "media_generate", "memory_read", "memory_write"]
-TOOL_VERSION = 6
+TOOL_VERSION = 7
 
 
 @dataclass(frozen=True)

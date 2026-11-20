@@ -70,7 +70,7 @@ export function PrivateReferenceImages({ projectId, draft, disabled, references 
         { key: 'library', label: '从素材库选择', onClick: () => setPickerOpen(true) },
         { key: 'upload', label: '上传本地图片', onClick: () => fileInput.current?.click() },
       ] }}><Button type="text" className="standard-reference-add-tile" aria-label="添加参考图片"
-        title="添加参考图片" loading={busy} disabled={unavailable || images.length >= 16} icon={<Plus size={16} />} /></Dropdown>
+        title="添加参考图片" loading={busy} disabled={unavailable || images.length >= 16} icon={<Plus size={16} />}>参考图</Button></Dropdown>
       <input ref={fileInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(event) => {
         const file = event.target.files?.[0]; event.target.value = ''; if (file) void upload(file);
       }} />

@@ -7,7 +7,7 @@ from short_drama.agent.context.attachments import (
 )
 from short_drama.agent.context.canvas_scope import canvas_result_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
-from short_drama.agent.context.standard_scope import standard_result_keys
+from short_drama.agent.context.standard_scope import standard_result_keys, task_execution_target
 from short_drama.agent.context.subjects import (
     eligible_snapshot,
     snapshot_subjects,
@@ -19,6 +19,7 @@ from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.tools.contracts import MEMORY_READ_LIMIT as MEMORY_READ_LIMIT
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import AIModelConfig, Project, ProjectCanvas
+from short_drama.domain.assistant.execution.models import AgentToolCall
 from short_drama.schemas.assistant.operations.tool_inputs import DescribeTarget as DescribeTarget
 from short_drama.schemas.assistant.operations.tool_inputs import MemoryCatalog as MemoryCatalog
 from short_drama.schemas.assistant.operations.tool_inputs import ReadHistory as ReadHistory
@@ -33,9 +34,10 @@ from short_drama.service.assistant.operations.canvas import CANVAS_NODE_SPECS
 
 
 def _describe(session, conversation, task, operation, values):
-    target = task.execution_target
-    if target is None:
+    frozen_target = task_execution_target(task.execution_target)
+    if frozen_target is None:
         return {"target": None, "write_authorized": False}
+    target = frozen_target.model_dump(mode="json", exclude_none=True)
     project = session.scalar(
         select(Project).where(
             Project.id == int(target["project_id"]),
@@ -211,8 +213,16 @@ def _describe(session, conversation, task, operation, values):
         limit=values.result_limit,
         operation=operation,
     )
-    result["write_authorized"] = True
-    result["available_tools"] = task.effective_state.get("available_tool_names", [])
+    call = session.get(AgentToolCall, operation.tool_call_id)
+    result["available_tools"] = (
+        (call.result or {}).get("source_context", {}).get("permitted_tool_names", [])
+    )
+    writer = (
+        "workbench__apply_standard_patch"
+        if target["mode"] == "standard"
+        else "workbench__apply_canvas_patch"
+    )
+    result["write_authorized"] = writer in result["available_tools"]
     return result
 
 

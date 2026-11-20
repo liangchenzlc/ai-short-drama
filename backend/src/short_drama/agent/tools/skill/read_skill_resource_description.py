@@ -6,7 +6,7 @@ DESCRIPTION = ToolDescription(
     avoid="不要读取未激活 Skill 的文件；不要把 Skill 路径交给普通附件工具或直接执行脚本。",
     prerequisites=(
         "activation_id 来自 load_skill；path 必须是该激活 manifest "
-        "中列出的相对路径；offset/limit 用于分段读取。"
+        "中列出的相对路径；offset/limit 均按文本字符计数，用 next_offset 继续。"
     ),
     effect="只读，版本由 activation 冻结；图片按需水合，不会执行文件。",
     returns="返回文件种类、冻结版本引用、正文/图片内容或分页游标。",

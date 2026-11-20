@@ -56,6 +56,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     task_service,
 )
 from tests.integration.standard.assistant.test_graph_checkpointer import bound
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -156,15 +157,19 @@ def admit_business_image(flow, request_id="business-image", *, source="mcp"):
     values = SubmitGenerationBatch(
         project_id=flow.project.id,
         requests=[
-            {
-                "target_kind": "asset",
-                "target_id": str(asset.id),
-                "row_version": str(asset.row_version),
-                "model_config_id": str(flow.config.id),
-                "model_version": str(flow.config.row_version),
-                "prompt": "受控图片提示词",
-                "count": 1,
-            }
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "受控图片提示词",
+                    "count": 1,
+                },
+            )
         ],
     )
     with flow.factory() as session:
@@ -344,6 +349,7 @@ def image_primary_write(flow):
     )
     reference = {
         "project_id": str(flow.project.id),
+        "workspace_id": str(asset.workspace_id),
         "source_kind": "project",
         "source_id": str(flow.project.id),
         "kind": "asset",
@@ -385,7 +391,11 @@ def test_business_write_and_native_claim_share_project_first_lock_order(flow, or
                 {
                     "content": "创建一个并发保存的道具",
                     "model_config_id": model,
-                    "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                    "execution_target": {
+                        "mode": "standard",
+                        "project_id": str(flow.project.id),
+                        "workspace_id": str(flow.project.active_workspace_id),
+                    },
                     "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
                 },
                 uuid4().hex,
@@ -548,7 +558,12 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
     factory, settings, model = workspace
     actor = flow.session.info["actor"]
     values, reference, adopted_media_id = image_primary_write(flow)
-    target = {"mode": "standard", "project_id": str(flow.project.id), "canvas_id": None}
+    target = {
+        "mode": "standard",
+        "project_id": str(flow.project.id),
+        "canvas_id": None,
+        "workspace_id": str(flow.project.active_workspace_id),
+    }
     references = {"execution_target": target}
     attachment_source = None
     if binding == "subject_selection":
@@ -559,6 +574,7 @@ def test_global_message_and_tool_have_consistent_lock_order(flow, binding):
                 reference,
                 {
                     "project_id": str(flow.project.id),
+                    "workspace_id": str(asset.workspace_id),
                     "source_kind": "project",
                     "source_id": str(flow.project.id),
                     "kind": "asset",
@@ -817,12 +833,17 @@ def test_persisted_image_read_survives_model_projection_and_new_session(flow):
             {
                 "content": "保留已核对的图片并继续创作",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(flow.project.id)},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": str(flow.project.id),
+                    "workspace_id": str(flow.project.active_workspace_id),
+                },
                 "subject_selection": {
                     "expected_input_revision": "0",
                     "subjects": [
                         {
                             "project_id": str(flow.project.id),
+                            "workspace_id": str(flow.project.active_workspace_id),
                             "source_kind": "project",
                             "source_id": str(flow.project.id),
                             "kind": "asset",

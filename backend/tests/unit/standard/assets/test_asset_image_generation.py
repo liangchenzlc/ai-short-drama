@@ -11,6 +11,7 @@ from tests.support.workbench_fixtures import (
     new_shot,
     new_subject,
     new_workbench,
+    saved_image_request,
 )
 
 
@@ -32,7 +33,9 @@ def request(**overrides):
 def test_asset_image_accepts_empty_supplement_and_defaults_to_one():
     from short_drama.schemas.generations.admission.generation import ImageGenerationCreate
 
-    parsed = ImageGenerationCreate.model_validate(request())
+    body = request()
+    body["source"].update(draft_id="8", draft_version="1")
+    parsed = ImageGenerationCreate.model_validate(body)
     assert parsed.source.scene == "asset_image"
     assert parsed.parameters.count == 1
 
@@ -169,15 +172,18 @@ def test_asset_image_create_freezes_saved_content_without_mutating_asset():
         )
         summary, created = AIGenerationService(session, settings).create(
             "image",
-            request(
-                input={"prompt": "umbrella studio photo"},
-                source={
-                    "scene": "asset_image",
-                    "asset_id": str(asset.id),
-                    "row_version": str(asset.row_version),
-                    "project_id": str(project.id),
-                    "workspace_id": str(project.active_workspace_id),
-                },
+            saved_image_request(
+                AIGenerationService(session, settings),
+                request(
+                    input={"prompt": "umbrella studio photo"},
+                    source={
+                        "scene": "asset_image",
+                        "asset_id": str(asset.id),
+                        "row_version": str(asset.row_version),
+                        "project_id": str(project.id),
+                        "workspace_id": str(project.active_workspace_id),
+                    },
+                ),
             ),
             "asset-image-1",
         )
@@ -223,7 +229,7 @@ def test_asset_image_generation_freezes_subject_profile_while_new_sources_use_li
             },
         )
         service = AIGenerationService(session, settings)
-        service.create("image", body, "asset-profile-image-1")
+        service.create("image", saved_image_request(service, body), "asset-profile-image-1")
         with session.begin():
             first = session.scalar(select(AIGenerationRecord))
             original = deepcopy(first.request_data)
@@ -239,7 +245,7 @@ def test_asset_image_generation_freezes_subject_profile_while_new_sources_use_li
             subject.id,
             {"row_version": subject.row_version, "profile": {"identity": "detective"}},
         )
-        service.create("image", body, "asset-profile-image-2")
+        service.create("image", saved_image_request(service, body), "asset-profile-image-2")
         with session.begin():
             records = list(
                 session.scalars(select(AIGenerationRecord).order_by(AIGenerationRecord.id))
@@ -271,9 +277,9 @@ def test_asset_image_generation_freezes_subject_profile_while_new_sources_use_li
 def test_asset_image_accepts_reference_inputs():
     from short_drama.schemas.generations.admission.generation import ImageGenerationCreate
 
-    parsed = ImageGenerationCreate.model_validate(
-        request(input={"prompt": "", "reference_media_ids": ["9"]})
-    )
+    body = request(input={"prompt": "", "reference_media_ids": ["9"]})
+    body["source"].update(draft_id="8", draft_version="1")
+    parsed = ImageGenerationCreate.model_validate(body)
     assert parsed.input.reference_media_ids == [9]
 
 
@@ -360,11 +366,12 @@ def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_cur
         }
         original_body = deepcopy(body)
         generations = AIGenerationService(session, settings)
-        task, created = generations.create("image", body, "shot-subject-image")
+        saved_body = saved_image_request(generations, body)
+        task, created = generations.create("image", saved_body, "shot-subject-image")
         detail = generations.detail(task["generation_id"])
         assert created and body == original_body
         assert detail["input"]["reference_media_ids"] == (
-            ["701", "702", "703"] if with_current_media else []
+            ["703", "701"] if with_current_media else []
         )
         snapshot = detail["source_snapshot"]
         assets = {asset["id"]: asset for asset in snapshot["assets"]}
@@ -386,7 +393,7 @@ def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_cur
         ).model_dump(mode="json")
         assert current["row_version"] == shot["row_version"]
         assert current["context_hash"] != snapshot["context_hash"]
-        replay, created = generations.create("image", original_body, "shot-subject-image")
+        replay, created = generations.create("image", saved_body, "shot-subject-image")
         assert not created and replay["generation_id"] == task["generation_id"]
         frozen = generations.detail(task["generation_id"])
         assert frozen["source_snapshot"] == snapshot

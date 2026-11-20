@@ -22,7 +22,7 @@ export async function readSkillResourceText(
         part.checksum_sha256 !== resource.checksum_sha256 ||
         part.offset !== 0 ||
         part.next_offset !== null ||
-        part.content.length > 174764
+        part.content.length > 349528
       )
         throw new Error('图片响应与冻结版本不一致。');
       if ((await resourceChecksum(part.content, 'base64')) !== resource.checksum_sha256)

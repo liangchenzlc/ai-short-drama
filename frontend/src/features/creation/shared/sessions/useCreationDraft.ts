@@ -1,3 +1,4 @@
+import { useWorkbenchRefresh } from '@host/features/creation/workspace/sync/workbenchSync';
 import { creationDraftsApi } from '@host/api/creation/drafts/requests';
 import {
   clearRecovery,
@@ -92,6 +93,7 @@ export function useCreationDraft({
       { label: '生成设置', projectId, workspaceId },
     );
   }, [projectId, workspaceId, objectId, purpose, actor, resourceKey]);
+  useWorkbenchRefresh(resourceKey, change => change.resources.some(item => item.kind === 'generation_settings' && item.target?.id === objectId && item.target.purpose === purpose), session.refetch);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   useEffect(() => {
     void session.load();

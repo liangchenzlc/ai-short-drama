@@ -77,7 +77,7 @@ OperationRead、轨迹块、快照和详情共用 `action/target/title`；target
 
 内部 `task` 沿上游 TaskToolSchema 接受 `description/subagent_type`，只允许 `workbench-task`。仅一层，冻结并发值为1–3；父子共用 Run、租约及内部模型预算，媒体用量按真实受理收据统计，不新增子会话、后台子任务接口或 MCP 暴露。工具调用和活动块都带真实 `turn_id`，子范围仍由 `parent_call_id/scope_id` 确定归属；`step.started/step.updated/step.finished` 带 `scope_id`，父委派等待由实际叶子等待派生，wait_state 仍只有 generation／user_input。
 
-description 末尾可附唯一的 `workbench-inputs` JSON 围栏块：只允许 `subjects`（subject_key 或 kind:id 列表）、`resources`（完整 ResourceRef 列表）、`generation_ids`（生成ID字符串列表）及 `script`（布尔）；每列表最多16项，块最多32768字符，description最多40000字符。声明与父当前真实授权求交并冻结到父委派 Operation.result，恢复使用同一交接，不从 description 推导 scope 身份。生成结果读取须同时交接生成身份及所属主体。未交接的父对象、剧本、文件、收据和兄弟成果不能读取；子任务可在原授权目标新建。子图不提供 task、会话历史或全局记忆工具，Skill 依赖不能重新加入这些能力。
+description 末尾可附唯一的 `workbench-inputs` JSON 围栏块：只允许 `subjects`（subject_key 或 kind:id 列表）、`resources`（完整 ResourceRef 列表）、`generation_ids`（生成ID字符串列表）及 `script`（布尔）；每列表最多16项，块最多32768字符，description最多40000字符。声明与父当前真实授权求交并冻结到父委派 Operation.result，恢复使用同一交接，不从 description 推导 scope 身份。生成结果读取须同时交接生成身份及所属主体。未交接的父对象、剧本、文件、收据和兄弟成果不能读取；标准工作台的分集、主体和素材由主助手新增，子任务对既有对象只取得明确交接的权限，新增分镜须明确交接所属分集，单个镜头引用不授予分集容器权限，其他目标的新建仍受原授权范围约束。子图不提供 task、会话历史或全局记忆工具，Skill 依赖不能重新加入这些能力。
 
 成功 task 返回摘要、`scope_id`、实际成果 `result_refs` 及 `business_receipts=[{operation_id,tool_name}]`。后两者只由该子 scope 的真实成功业务收据生成；父收到后可按原 operation_id 读回对应成果／收据，继续修改或再次明确交接主体，查询／等待已交付生成身份。摘要自报 ID 不授予权限，其他子 Operation 和兄弟成果仍不可读。文件仍通过完整 ResourceRef 导入归档成果。剧本提案与正文读取均要求显式 `script=true`，遵守交接时冻结的身份、版本和选区，跨 Worker 恢复不改取父当前引用。子问题通过主会话 pending_questions 展示并按 interrupt 身份恢复，已完成兄弟不重跑。停止取消全部子分支、未答问题与可取消代码命令；删除会话沿现有 purge 清除委派说明、交接正文、摘要与等待正文。
 
@@ -91,7 +91,7 @@ description 末尾可附唯一的 `workbench-inputs` JSON 围栏块：只允许 
 | --- | --- |
 | `runtime__import_resources` | `resources=[{resource: ResourceRef, path: 相对路径}]`；引用必须与当前会话授权记录完整匹配，返回实际导入路径 |
 | `runtime__export_artifacts` | `paths=[相对路径]`；仅当前工作区清单，拒绝越界symlink及超过4MiB的单文件，返回 `resources/result_refs`；PNG/JPEG/WebP、MP4/WebM、MP3/WAV/M4A 经既有内容检查／上传，引用 metadata 含真实 `media_id`，同 Operation／路径／checksum 重投复用身份 |
-| `runtime__materialize_skill_resource` | `activation_id/path`；仅当前scope活动Skill冻结资源，按scope／activation／checksum独立物化，重投复用，修改后409冲突，release后拒读 |
+| `runtime__materialize_skill_resource` | `activation_id/path`；仅当前scope活动Skill冻结资源，按scope／activation／package_checksum共用相对目录，每文件校验自身SHA；物化的是冻结来源的工作副本，重投复用，修改后409冲突，release后拒读 |
 
 普通成果ResourceRef使用 `text/script/file`，包含checksum、MIME、大小、operation_id及scope_id；未知二进制file不直接水合模型。资源归档关联Operation与AgentEvent，读回继续校验会话／Run／块引用，不接受任意MinIO locator。媒体成果通过原媒体服务，代码导出不创建MediaFile或AgentArtifact。删除会话先保存私有产物／日志对象定位，再由既有purge作业回收。
 
@@ -133,25 +133,25 @@ Harness 处于 `stopped/paused_error/paused_budget` 时，向原任务发送普�
 
 `RunRead.wait_summary` 按真实未消费等待提供 `pending_questions`、`media_batches`、`generation_tasks`、`since`、`elapsed_seconds` 和安全 `message`，无等待时为 null；父级状态枚举不代替混合等待计数。排队项的 `waiting_reason` 说明前序任务目标，`blocking_run_id`／`blocking_task_id` 指向实际阻塞项，ID仍为十进制字符串。等待不强制过期；可回答问题、等待媒体或通过原任务停止入口结束等待。
 
-`runtime__ask_user` 只在缺少必要信息或选择时创建结构化问题；`runtime__wait_generation` 等待本次范围内已受理的原生媒体任务。提交立即返回身份，普通工具可继续执行；等待不再次提交。等待多个任务时全部进入 succeeded／failed／cancelled 才恢复，结果保留各项成功引用及失败码，由主模型判断后续动作。
+`runtime__ask_user` 只在缺少必要信息或选择时创建结构化问题；`runtime__wait_generation {generation_ids}` 等待本次范围内已受理的原生媒体任务。提交立即返回身份，普通工具可继续执行；等待不再次提交。等待多个任务时全部进入 succeeded／failed／cancelled 才恢复，结果保留各项成功引用及失败码，由主模型判断后续动作。
 
 全部可执行分支退出后，有未答问题则 Run／Task 为 `waiting_input`，只有生成等待时 Run 为 `waiting_generation`、Task 为 `waiting_media`；其他分支仍执行时保持 `running`。Operation 分别为 `waiting_input`／`waiting_media`，ToolCall 分别为 `waiting_input`／`waiting_generation`。两者复用 Operation.wait_state 和真实 MySQL 图持久 interrupt；最终结果从数据库读取，不信任通知 payload。每次恢复按 interrupt id 定向，沿原 Run、scope、图线程及预算继续。重复通知和迟到完成不复活终态 Run。
 
 | 方法 | 路径（相对 `/api/v1`） | 契约 |
 | --- | --- | --- |
 | POST | `/assistant/operations/{operation_id}/answer` | Cookie、同源 Origin、X-CSRF-Token 和 Idempotency-Key 必填；返回 `{operation_id,answer_message_id,run_id,cursor}` |
-| GET | `/assistant/global/conversations/{id}/state` | `pending_questions` 为当前快照任务内的问题列表，包括待答、已答、跳过和取消事实 |
+| GET | `/assistant/global/conversations/{id}/state` | `pending_questions` 为当前快照任务内的问题列表，包括待答、已答、不回答和取消事实 |
 
 答案正文为 `{question_version,outcome,values,additional_text?}`。question_version 使用十进制字符串，outcome 为 answered／skipped，values 为字段 key 到答案的对象，additional_text 最多8000字符且默认为空。JSON 拒绝额外字段，客户端不提交 scope、回答者、interrupt id 或 ready。服务端用已保存的问题校验未知字段、required、类型、长度及选项。
 
-问题为 `{title,question,fields,allow_skip}`：标题1–100字符，问题1–4000字符，fields为1–12项；字段 key 匹配 `[A-Za-z][A-Za-z0-9_]{0,63}` 且互不重复，label为1–100字符，placeholder可空且最多200字符，required默认false。title、question、label和选项标签不可纯空白。allow_skip默认true。
+问题为 `{title,question,fields}`：标题1–100字符，问题1–4000字符，fields为1–12项；字段 key 匹配 `[A-Za-z][A-Za-z0-9_]{0,63}` 且互不重复，label为1–100字符，placeholder可空且最多200字符，required默认false。title、question、label和选项标签不可纯空白。
 
 | 字段 type | 值与边界 |
 | --- | --- |
 | single_select | 一个选项 value 或“其他”的非空自定义字符串，最多8000字符 |
 | multi_select | 不重复的选项 value 列表，可额外包含一个非空自定义字符串；每项最多8000字符 |
 
-每题必须提供2–4项 `{value,label,recommended,description?}`，value、label均1–100字符且不可纯空白，value互不重复；description可空且最多200字符。recommended是布尔值，单选恰好一项推荐，多选至少一项推荐。Agent不生成“其他”候选，界面统一追加，选中后才展开输入框；自定义内容直接写入原values，不使用特殊哨兵。answered时required字段不能缺失、null、空白或空列表。skipped只在allow_skip=true时允许且values必须为空，不填充required，也不表示同意。新界面不提供整组补充输入，additional_text提交空串。
+每题必须提供2–4项 `{value,label,recommended,description?}`，value、label均1–100字符且不可纯空白，value互不重复；description可空且最多200字符。recommended是布尔值，单选恰好一项推荐，多选至少一项推荐。Agent不生成“其他”候选，界面统一追加，选中后才展开输入框；自定义内容直接写入原values，不使用特殊哨兵。answered时required字段不能缺失、null、空白或空列表。关闭待答问题表示明确不回答：提交 skipped、空 values 和空 additional_text，保存用户决定并恢复原 Run，不填充必答字段，不表示同意。新界面不提供整组补充输入，additional_text提交空串。
 
 验权后先重放已成功受理的相同答案，再判断待答、版本及 Run 状态；同答案换键也返回原回执，Run后来完成或停止不影响重放。不同答案、旧问题版本、已停止或已解决的未答问题返回409；越账号404，字段无效422。答案保存一条role=user、kind=tool_answer的真实消息，正文为“问题标签：选项标签／自定义回答”的自然语言，结构化values保存在等待状态与工具结果中；消息含回答人及答案来源，不创建TaskInput或第二Run。工具结果携带answer_message_id／source_message_ids，遗忘后历史审计保留，正文和摘要资格撤回。
 
@@ -169,7 +169,7 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 | `trace_visibility` | ToolSpec、操作与轨迹块 | `ToolTraceVisibility.VISIBLE` 进入过程段；`HIDDEN` 只省略过程段，执行、后端状态、事件游标与成果仍保留 |
 | `label` | 操作 | 面向用户的一行文案，前端不再维护工具名映射 |
 
-可见性由后端 `ToolTraceVisibility` 枚举和工具注册配置单点决定。内部方法检索、记忆读写、读回执及读生成策略配置为 `HIDDEN`；其他工具显式或默认 `VISIBLE`，未配置与未知工具均可见。显隐仅作用于前端过程投影；工具仍执行，AgentOperation、AgentEvent、工具结果关联及 SSE 水位均照常保存。业务成果与工具行显隐分离，关联成果在过程折叠后继续显示。前端按 Run/AgentTurn 将消息文本段与活动段按 `event_seq` 排列，工具开始时固定位置，结果和状态原位更新。正在流式输出、执行活动或等待关联生成任务时过程组展开且不能收起；全部结束后默认折叠，历史回复默认折叠。普通工具行显示结构化动作、对象、必要业务摘要、状态及脱敏错误；不显示原始参数、JSON、版本、私有路径和耗时。只有本身带步骤的 sandbox 活动可展开执行输出。
+可见性由后端 `ToolTraceVisibility` 枚举和工具注册配置单点决定。内部方法检索、记忆读写、读回执及读生成策略配置为 `HIDDEN`；其他工具显式或默认 `VISIBLE`，未配置与未知工具均可见。显隐仅作用于前端过程投影；工具仍执行，AgentOperation、AgentEvent、工具结果关联及 SSE 水位均照常保存。前端不再展示创作成果卡和定位链接；业务成果仍保存，供工作台同步和 Agent 使用。前端按 Run/AgentTurn 将消息文本段与活动段按 `event_seq` 排列，工具开始时固定位置，结果和状态原位更新。正在流式输出、执行活动或等待关联生成任务时过程组展开且不能收起；全部结束后默认折叠，历史回复默认折叠。普通工具行显示结构化动作、对象、必要业务摘要、状态及脱敏错误；不显示原始参数、JSON、版本、私有路径和耗时。只有本身带步骤的 sandbox 活动可展开执行输出。
 
 ## 上下文与用量
 
@@ -218,9 +218,6 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 | POST | `/subjects/metadata` | `{subjects:[主体引用]}`，只核对元数据，返回当前版本和校验值；不授予读取／写入权限，不调用模型 |
 | GET | `/operations/{id}` | 本人操作及真实结果详情，不返回供应商原始请求／回执 |
 | POST | `/operations/{id}/answer` | 定向问题答案，Cookie／CSRF／幂等键及字段见“问题与生成等待” |
-| GET | `/operations/{id}/script-proposal` | 原操作冻结的本人剧本建议与历史回执 |
-
-`POST /operations/{id}/apply-script` 已退役。`script-proposal` 不读取当前分集替代原建议，继续校验原作者、项目与冻结工作台归属；归档历史可读，丢弃后不可读。普通创作助手新工具及旧建议采用延期，不根据当前页面推断写入目标。
 
 `state` 默认取最近 20 个任务、50 条消息及最多 200 个操作，使用分页补齐，不能将有界快照当成全部历史。轨迹由操作账本和类型化事件生成，不根据回复文本猜测执行。
 
@@ -236,7 +233,7 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 执行以会话、任务、操作与作品锁重新核对整份预览。预览过期返回 `assistant_undo_stale`，保护项返回 `assistant_undo_conflict`，未明确选择依赖项返回 `assistant_undo_dependencies`；这些情况均不部分执行。用户明确选中的安全子集在一个事务内逆向；行版本前进，不恢复旧版本号。原工具回执和生成费用保留，停止／改向不自动撤销。
 
-当前接入 `apply_canvas_patch` 的节点和连线、`set_image_group_primary` 的主图，以及 `submit_generation_batch` 实际已采用的图片、视频、角色音色、台词配音和画布媒体绑定。旧 `apply_standard_patch` 结构化回执保留读取，撤销预览明确不可用。保留路径使用原操作的实际目标身份，检查当前对象、版本、媒体、活动 Run 与原生任务；旧回执缺少必要采用快照时拒绝，不扩大普通查询权限。
+当前接入原生 `apply_standard_patch` 的字段与集合修改、`apply_canvas_patch` 的节点和连线、`set_image_group_primary` 的主图，以及 `submit_generation_batch` 实际已采用的图片、视频、角色音色、台词配音和画布媒体绑定。标准批次按字段差异与依赖选择逆操作，核对当前行／集合版本，后续人工修改不被覆盖；旧结构化回执缺少原生差异证明时不可撤销。保留路径使用原操作的实际目标身份，检查当前对象、版本、媒体、活动 Run 与原生任务；旧回执缺少必要采用快照时拒绝，不扩大普通查询权限。
 
 画布保守核对整份共享图版本，并校验选中节点的私人参数版本、连线顺序及依赖；后续图修改、引用、环或容量冲突均受保护。只合并选中差异，经原生保存服务写入，保留无关节点、视口和私人根数据；旧连线回执缺少恢复顺序时拒绝。声音文本及配音核对声音／成片双版本和时间线，保护后来媒体与多轨引用，只恢复选中行及其配音轨道。同一原操作可分次明确撤销安全子集，后续预览沿已保存的逆向版本链核对；不同操作之间的反序依赖撤销仍待专项验证。
 
@@ -248,7 +245,7 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 图片只经原图片组／图位采用，视频只经原视频历史选择或撤下。保留的助手图片生成先建历史组，成功采用时才同步切换当前组和主图。后续图位保存仅在采用证明仍匹配时延续证明；人工改动保持冲突。撤销切回原选择或撤下当前槽，保留新组的主图选择、图位和文件，不用历史快照覆盖组内选择或无条件递增其版本。
 
-操作快照、分页与详情增加独立 `undo_receipts`；`operation.undo.completed` 携带 `receipt` 和真实逆向结果引用。客户端按回执身份去重，并在旧分页／终态事件重放时保留较新的撤销状态。原成果卡标示已撤销，已删除对象不再提供旧定位链接。模型上下文与 `read_operation_receipt` 同样附真实撤销回执，不能把历史创建结果当成仍存在的成果。
+操作快照、分页与详情增加独立 `undo_receipts`；`operation.undo.completed` 携带 `receipt` 和真实逆向结果引用。客户端按回执身份去重，并在旧分页／终态事件重放时保留较新的撤销状态。助手会话不再提供批次撤销入口。模型上下文与 `read_operation_receipt` 同样附真实撤销回执，不能把历史创建结果当成仍存在的成果。
 
 ## 纯讨论历史编辑与重新回答
 
@@ -296,81 +293,32 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 ## 标准图片批次生成
 
-`submit_generation_batch` 是模型工具，授权目录为 `generation_requests`。当前接受“为已选素材生成图片：要求”“请给已选分镜各生成两张图片”“为本任务素材生成4张图”“为分镜 ID 123生成图片”等有界直接表达。缺省每目标一张；疑问、引文、否定、只搭建、模糊全量范围及超过四张不构成授权。每批最多 16 个唯一目标，每目标 1–4 张，必须一次包含原指令全部明确目标。任务目标和主动主体不互相扩权。
-
-参数示例：
+标准工作台助手仅开放素材和分镜图片。先用 `save_generation_settings` 保存本人目标的模型、prompt、参考图和图片设置，再将回执的 `settings_version` 传给 `submit_generation_batch`：
 
 ```json
 {
-  "request_message_id": "123",
-  "request_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-  "retry_operation_id": null,
+  "project_id": "123",
   "requests": [{
     "target_kind": "asset",
     "target_id": "456",
-    "row_version": "1",
-    "model_config_id": "789",
-    "model_version": "1",
-    "prompt": "雨中的人物",
-    "count": 1,
-    "aspect": null,
-    "resolution": "2K",
-    "reference_media_ids": []
+    "expected_settings_version": "2"
   }]
 }
 ```
 
-`request_hash` 必须来自目录中的真实原消息摘要。执行端核对已应用输入水位、最新撤回、原指令和当前主体交集、本任务真实成果、目标／本人图片模型版本；分镜图片参数须与已保存设置一致。模型不能传 owner、URL 或内部生成任务身份。参考图可显式指定仍选入的明确图片主体，或本逻辑任务已完整结算回执中的真实图片 `media_id`。后者同时核对原生 `MediaAsset` 的任务、输出序号和本人持久媒体，跨任务、其他账号、未结算或伪造回执不授予使用权限。保存参考图和未选入关联素材不会自动进入供应商输入。
+分镜使用 `target_kind:"shot"`。请求不接受 inline prompt、model、count、refs 或目标 row_version；服务端按本人、真实目标和图片用途读取现有设置，校验 `expected_settings_version` 对应 `draft_version`，内部复用 `draft_id/draft_version` 与原生 `freeze_for_generation`，冻结设置和真实创作内容。保存版本 `row_version` 与内容版本 `settings_version` 不可混用。目标仍须位于本次工作台、分集及授权范围内。
 
-标准目标的 `describe_creation_target` 返回本人启用图片模型的 `image_models` 和视频模型的 `video_models`，仅含真实 `id/name/model_key/row_version`；两类分别按 `model_offset/model_limit`（默认 10、最多 20）分页，续页分别为 `next_model_offset/next_video_model_offset`。不包含端点和凭据，工具的 `model_version` 必须匹配该版本，执行时再次核对配置；目录存在不代表供应商已通过真实验收。
+前端点击生成先完成对象和本人设置的自动保存，再走相同原生受理核心；无须先改名或手动保存。默认“未命名资产／未命名分镜”不进入提示词回退；没有实际 prompt、主体内容或参考图时返回 `image_content_required`，不创建付费任务。缺模型要求选择可用模型；缺设置或设置变化分别返回 `generation_settings_required`、`generation_settings_conflict`。
 
-全批预检通过后先预占总数量，再逐项本地受理。`media_usage.images` 包含 `reserved/submitted/succeeded`：已外发的新尝试计入 submitted，明确未外发才释放，成功图位计入 succeeded。上限不足进入 `paused_budget`，不部分受理；本地单项受理失败释放该项并保留其他项。受理和私人 `agent_media_requests` 账本同事务提交，公共生成记录不携带私人操作关联。
+提交立即返回 `items:[{generation_id,target_kind,target_id,count,status:"submitted"}]`。同一业务受理身份及参数重放返回原任务，不重复提交。`get_generation_status` 使用 `{project_id,generation_ids}`；`wait_generation` 使用 `{generation_ids}`，直接沿用提交回执中的 ID。等待状态也持久化 `generation_ids`，中断恢复继续查询原受理记录，不换键重发。
 
-已受理工具进入 `waiting_media`，scheduler 根据真实原生任务与图片组结算，不占用 Agent Worker 等待，也不重复调用模型。成功图片按原序号归档并直接写入作品主图；用户可再通过明确的主图设置操作改选其他图片。全部项结算后才完成工具并应用停止／改向／删除；结果卡显示真实图片组、已生成／请求数量和来源入口。
+状态包含原生 `generation_status` 和交付 `status`：`submitted/running/candidate_available/adopted/adoption_conflict/failed/cancelled`。`result_refs` 携带真实项目、工作台、分集、目标、图片组、图位、媒体及输出序号。归档完成不等于采用；当前绑定仍与采用快照一致才返回 `adopted`。人工修改后保留候选并报告 `adoption_conflict`，不会占用新版本。失败、取消也不会报告完成采用。
 
-图片及视频成功后结果引用为 `adopted`；只有权限失效或作品已删除时才保留产物并报告冲突。
+`get_generation_policy.available_media` 同时检查本人开关、启用模型和执行场景：标准工作台只含 image，画布保留其已配置的 image/video/audio。图片批次面板同样要求本人已保存设置，显式批次模型、张数、比例和分辨率会同步进入有效冻结快照；视频批次沿用原生协议。
 
-`get_generation_status {operation_id}` 只读取本任务原批次及其真实生成 ID、图位、预占和错误；重复调用返回原回执，不换键提交。部分失败先暂停；明确继续后，目录提供 `retry_operation_id/retry_targets`，新工具只能精确补齐已知缺失数量，并再次检查当前范围、版本、开关及预算。已保存结果不重新生成，新尝试计入用量，原失败回执不改写。供应商受理不明进入 `reconciling`，保留原身份和预占；没有可验证回执或查询能力时保持待核实，不以超时释放或盲目重发。尚未提供通用的人工核实供应商结果接口。
+## 标准音视频的历史记录
 
-## 标准分镜视频批次生成
-
-`submit_generation_batch` 接受“为已选分镜生成一段视频”“为本任务分镜生成视频”“为分镜 ID 123 生成视频”等有界指令。每目标一段，整批须包含原指令全部目标。每项使用 `target_kind:"shot_video"`、`target_id/row_version`、`media_kind:"video"`、`model_config_id/model_version`、`prompt`、`count:1` 和最多 9 个 `reference_media_ids`。空数组表示文生视频；非空引用必须已主动授权或来自本任务完整结算的真实图片，且符合模型能力。仅选入分镜不自动授权关联图片。
-
-沿用已保存视频时长、分辨率及原生参考图能力校验，不接受工具暗中修改设置。只有明确工具提示词和获准参考图进入供应商输入；旧分镜正文、私人提示词和未选入角色不会自动拼接。普通视频指令在原生有声模式下拒绝受理；有声生成使用下节的明确指令和来源契约，也不自动切换作品声音模式。
-
-`media_usage.videos` 沿用整批预占、已外发计数和明确继续后缺失项新尝试规则。Worker 领取及最终提交前核对本人、作品、分镜版本、视频上下文和当前视频；失效返回 `assistant_shot_video_source_changed`，尚未外发才释放预占。助手视频使用 FFprobe 检查真实轨道、尺寸和时长，永久归档后自动写入镜头当前视频，替换原视频并保留历史。受理不明保留原请求和预占，不盲目重发。
-
-工具等待归档结算后才应用停止／改向／删除；回执包含真实原生输出、采用状态和目标版本。用户在分镜视频面板核对后明确采用候选。有效来源链接使用 `source_media=video` 打开真实分镜的视频面板，失效来源不提供链接。没有新表或数据库迁移。
-
-## 标准原生有声视频
-
-“为已选分镜生成一段有声视频”“为本任务分镜生成原生有声视频”等明确指令沿用 `target_kind:"shot_video"`，增加十进制字符串 `native_dialogue_version` 与 `native_voice_versions:[{character_id,row_version,voice_version}]`。目录 `generation_requests.targets` 返回可信版本，最多两位说话角色，不接受模型自报台词、供应商音色 ID 或音频 URL。普通视频指令不能使用这些字段附带有声来源；有声指令缺少版本同样拒绝。
-
-作品须已明确保存为原生模式，且 `NATIVE_VIDEO_ENABLED/AUDIO_PRODUCTION_ENABLED` 均开启。对白来自仍选入分镜的冻结快照或本任务真实保存成果，须已确认；每个说话角色及音色须主动选入或来自本任务真实创建／采用的可信来源。选入分镜不授权未选角色。受理核对素材、对白和独立音色版本以及音色记录／媒体身份；旧回执不会降低主动刷新的可信版本，猜中人工新版本也不能覆盖旧授权。
-
-仅本次工具提示词、获准参考图、已确认对白和对应样音进入生成请求，复用原生对白提示和样音 checksum 读取。Worker 领取及最终外发前复核声音模式、对白、全部角色／音色和视频来源；已外发后变化继续归档，采用时保护人工内容。归档保留真实视频／音轨技术检查，对白镜头缺音轨或静音时保留候选并拒绝采用；已确认的无对白镜头允许无音轨。音色还原、表演和台词准确性仍需人工与真实供应商验收。
-
-视频数量、稳定结果、旧视频历史、原身份核实、缺失项继续和完整工具控制边界与普通视频一致；成果卡及来源链接复用分镜视频入口。没有新增 HTTP 写接口、表或 DDL。
-
-## 标准声音台词配音
-
-任务已有或通过 API 明确选入声音草稿内已保存的 `sound_line` 后，可发送“为已选台词生成配音”或“为台词 ID line_a-9生成配音”。前端原“管理任务引用”目录已移除。`id` 是真实台词字符串（1–64 个英文字母、数字、下划线或连字符），不是数据库整数或分镜 ID；`revision` 是声音文档版本。主体目录仅提供角色与条目标识，正文、音色、已保存模型及开始时间由 `read_selected_subjects` 按需读取，不装入其他台词、字幕、声音轨或成片文档。选入分镜不授予旧声音文档权限。
-
-媒体工具使用 `target_kind:"dialogue_audio"`、`target_id:line_id`、`media_kind:"audio"`，并传 `generation_requests.targets` 的 `row_version/assembly_version/timeline_hash`、本人模型目录的 `model_config_id/model_version`。每条固定一个结果，计入音频上限；不接受 `prompt/text/voice`、媒体地址或参考图。只能使用该台词已保存的模型、正文与音色，不由模型临时改写生成来源。原生有声视频模式不接受独立配音。
-
-受理、Worker 领取和最终外发前复核作品归属、所选台词、声音文档、画面时间线和 `AUDIO_PRODUCTION_ENABLED`。同批及本任务已提交的真实配音采用可沿连续版本推进；人工编辑或版本断点不能冒充任务成果。已经外发的请求按原身份归档，scheduler 在同一事务内采用、更新真实声音文档及 v2 对白轨、保留历史媒体引用并写操作回执。既有片段保留稳定 UUID、音量及关联规则，不用旧文档覆盖多轨数据；未选条目与字幕保持原内容。采用冲突保留候选，受理不明保留请求身份和数量预占，不换键补发。
-
-停止、改向和删除等待完整生成及采用。成果引用含 `kind:"sound_line"`、真实条目标识、`generation_id/media_id` 和声音版本；前端显示“已自动采用”或真实冲突状态，`/projects/{project_id}/assembly?source_line={line_id}` 打开原生声音面板并选中保存台词，失效来源不猜测其他条目。本文能力没有新增表或 DDL；新增主体 HTTP 契约须由同版 API 与前端使用。隔离数据库、真实 FFmpeg／ffprobe、Gateway／存储替身和浏览器夹具验证分别记录，不代表真实配音供应商或真人试听验收。
-
-## 标准角色音色批次生成
-
-同一工具接受“为已选角色生成一个音色：要求”“给本任务角色生成音色”“为角色 ID 123 生成音色”等有界指令，仅针对真实角色，每目标一个音色。角色须主动选入或为本任务真实新建／已采用音色的成果；场景、道具和仅选入图片的主体不扩大角色授权。`describe_creation_target.audio_models` 提供本人启用的音频模型及版本，使用 `next_audio_model_offset` 分页。
-
-每项使用 `target_kind:"character_voice"`、`target_id/row_version`、独立的 `voice_version`、`media_kind:"audio"`、`model_config_id/model_version`、`prompt`、`preview_text`、`count:1` 和空 `reference_media_ids`。`prompt` 为最多 500 字符的声音描述，试音文本为 15–200 字符；均不可全空白，不接受调用方指定音色 ID、URL 或媒体参考。音色版本使用十进制字符串，无当前音色为 `"0"`；与素材版本分别校验，不推进素材正文版本。主动角色快照只投影音色版本和媒体身份，内部另冻结完整音色绑定；缺少可信音色版本的旧引用须主动刷新，模型猜中当前版本也不能覆盖人工变化。
-
-受理、Worker 领取与最终外发前复核本人、角色／音色版本、模型版本及 `NATIVE_VIDEO_ENABLED/AUDIO_PRODUCTION_ENABLED`；供应商输入只含本次声音描述和试音文本，不附带旧角色正文。计入 `media_usage.audio`，沿用整批预占、原身份核实和明确继续仅补缺失项的规则。原生归档后复用角色音色采用，校验真实音色 ID、3–7.5 秒且不超过 10 MiB 的样音及校验值，自动采用与助手结算同事务保存，旧样音保留历史。角色／音色变化或采用失败保留产物并返回冲突；媒体总开关关闭不阻止已外发请求结算，原生部署开关关闭仍可能阻止采用。停止／改向／删除等待生成和采用完整结束。
-
-成果引用含真实 `generation_id/media_id`、`media_role:"character_voice"`、素材版本和独立音色版本。前端显示“已自动采用”、音色数量和“试听生成音色”，通过既有原生候选接口同时匹配原生成任务与媒体身份，不能播放后来替换的当前音色；局部弹窗提供读取、错误、重试和关闭操作。失效来源不提供定位或试听。此能力没有新增 HTTP 写契约、表或 DDL。
+本轮标准助手不新受理 `shot_video/character_voice/dialogue_audio`，即使已有模型和部署开关也返回 `assistant_standard_images_only`，不会创建任务。原生 HTTP 音视频入口、画布节点协议和已持久化记录的归档、查询及恢复继续使用各自已有契约；不能把这些历史能力解释为标准助手当前可新建的流程。
 
 ## 画布媒体批次生成
 
@@ -384,11 +332,25 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 ## 标准结构批次工具
 
-本轮延期提供新的普通创作助手工具。`workbench__apply_standard_patch` 已从助手与 MCP 工具目录移除，整个旧批次协议（含资产、镜头、对白及声音动作）在项目存在性与权限校验后返回 409 `assistant_creation_tools_deferred`，不执行部分动作。人工保存与普通生成结果采用继续使用工作台原生接口。
+`workbench__apply_standard_patch` 仅向标准作品助手及获准子任务开放，`effect=write`、`required_capability=workbench_write`，不向 MCP 暴露。入口为可信 `project_id/workspace_id` 和按顺序执行的 `actions`，限 1–50 项、合计 1 MiB；全部动作与回执同一事务提交，任一归属、权限或版本冲突整批回滚。
 
-`workbench__read_current_script`、`workbench__read_storyboard`、`runtime__propose_script_patch` 同时移出助手工具目录；不再用项目正文或项目分镜令牌猜测当前工作台和分集。`read_assets`、消息历史、长期记忆、画布及已保留媒体能力继续使用其独立权限。旧结构回执仍可查看，撤销预览明确不可用，不恢复旧写入口。
+18 个动作沿用原生字段与服务：`save_workspace_settings/update_story_document`；`create_episode/update_episode/delete_episode/reorder_episodes`；`create_subject/update_subject`；`create_asset/update_asset/delete_asset`；`create_shot/update_shot/delete_shot/reorder_shots/set_shot_assets`；`save_generation_settings/clear_current_image`。新建对象使用批内唯一 `key`，后续以 `$key` 引用，不接受向前引用或异类引用。更新、删除、素材关联及清除当前图均核对对象 `row_version`；分集新增、删除、排序核对外层 `episodes_version`，镜头对应动作核对外层 `shots_version`。所有镜头动作必填外层 `episode_id`，关联素材须属于同一工作台。
 
-待办：按稳定 Workspace/Episode 身份接入正文读取、修改提案、明确采用及完整撤销；明确跨集结构化动作与 `episode_versions` 集合令牌契约，并设计新媒体工具和撤销接入。本轮不新增工具 schema、动作语言、工具示例或批量能力。
+`create_shot.values` 接受 `title/script/shot_size/details/duration_ms/asset_ids`；省略标题真实保存“未命名分镜”，3 秒使用 `duration_ms=3000`。`save_generation_settings` 接受 `purpose=asset_image/storyboard_image`、父对象引用 `object` 及原生 `UserCreationDraftSave` 类型的 `values`；首次 `row_version=null`，已有记录必须匹配。内容版本 `settings_version` 对应内部 `draft_version`，不能代替保存版本；图片张数仅 1/2/4，模型及参考媒体必须真实可用。图片 prompt 保存在本人生成设置，不写入 `Shot.script`。`clear_current_image` 仅解除当前采用，保留图片组与历史来源。
+
+返回 `temporary_ids/collection_versions/result_refs/workbench_change`；对外摘要使用 snake_case 且不含正文，完整 before/after 留在内部回执。集合新增、排序仅接受可信整工作台范围或实际获准的分集容器；选入单个镜头不能扩大为全集创建／排序权限，子任务必须显式交接分集。`workbench__read_current_script/workbench__read_storyboard/runtime__propose_script_patch` 及旧批次协议继续退役，历史撤销仍不恢复旧写入口；声音与成片不属于这 18 个动作。
+
+### Skill 到原生内容的交付
+
+标准任务按冻结 `execution_target.mode=standard` 使用同一套原生读取／批次写入工具。Skill 可以直接指导创作，也可以先产出 Markdown、JSON、CSV 或沙箱文件；助手读取内容后按当前原生 schema 保存，不把源文件标签当数据库 ID，不按 Skill 名称、路径或文件格式选择业务写入器。工作台只保留自身需要的字段，文件和方法说明不成为第二份正式稿；下一阶段读取最新已保存内容及人工改稿。
+
+单集流程沿现有 `update_plan` 分阶段提交剧本、主体／素材、素材图、分镜和分镜图。新建即取得真实 ID，名称可省略并使用“未命名资产／未命名分镜”，名称不代替图片提示词。图片走原生成设置、原生受理、等待、候选与采用；受理不等于完成，停止后不再新增受理，明确继续时回读成功结果。文本方法的导入、加载、读文件或保存不授予媒体生成权限。
+
+### 工作台变更与订阅来源
+
+`workbench_change` 在成功写入回执、操作事件和恢复投影中使用同一摘要：`account_id/project_id/workspace_id/episode_id?`、`source={kind:operation|request|generation,id,version?}`、`resources[]`、`collections[]` 和可选 `generations[]`。资源项为 `kind/id/action/row_version?/settings_version?/episode_id?/target?`；`action` 为 `created/updated/deleted/reordered`，生成设置的 `target` 指明真实素材或分镜及用途。集合项为 `kind/episode_id?/version?`；生成项为 `generation_id/target_kind/target_id`。摘要不携带正文，不作为授权或前端内容副本。
+
+`GET /assistant/workbench-sources?project_id=...&workspace_id=...&offset=0&limit=20` 返回 `PageResponse`，每项为 `conversation_id/task_ids/cursor`，仅包含本人在指定冻结工作台中的活动任务；分页最大100，不读聊天正文。工作台与聊天复用同会话 SSE，并按 source 身份去重、按资源／集合定向回读。断线或游标失效后从真实回执及原生读取恢复。干净编辑器跟随更新，未保存输入保留并进入现有冲突处理；不同集的镜头更新不替换当前集，工作台级素材仍同步。
 
 声音主体选择同样延期：现有 `TaskSubjectReference` 的 Project 来源没有 Assembly 身份，新 `sound_line` 选择不可用，目录为空，项目级 invocation 不授予含糊的台词集合。保留历史仅使用既有冻结 `sound_binding.assembly_id`；后续新工具须明确工作台及声音文档身份，不能复用项目级台词 ID 推断。
 
@@ -404,7 +366,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 增量在锁内合并并复用原生保存、私人状态和历史；失败连同内部差异一起回滚。重复原参数返回原回执。新增节点按依赖确定性分层布局，保留所有原节点的位置／大小及当前视口。内部账本记录删除产生的机械排序变化，不能借此读取或修改其他节点。
 
-`read_task_results` 也支持成功画布创建操作：`ids` 保留节点原字符串，只能读取本批实际新建节点在首次保存后的白名单快照，不读取旧节点、私人对话、任意 metadata 或后续人工正文。后续移动／修改回执不作为私人正文读取来源，仍需引用原创建批次；避免从必要的撤销快照读入后来私人编辑。结果另含 `private_revision/current_private_revision`；编辑只提示版本变化，删除、画布归档或失权拒绝读取。成果来源同样受历史和发送前可用性屏障保护。前端节点成果卡显示保存／参数版本、真实定位及批次，已删除项无链接。此链路不改变原生画布生成回填或提议确认边界。
+`read_task_results` 也支持成功画布创建操作：`ids` 保留节点原字符串，只能读取本批实际新建节点在首次保存后的白名单快照，不读取旧节点、私人对话、任意 metadata 或后续人工正文。后续移动／修改回执不作为私人正文读取来源，仍需引用原创建批次；避免从必要的撤销快照读入后来私人编辑。结果另含 `private_revision/current_private_revision`；编辑只提示版本变化，删除、画布归档或失权拒绝读取。成果来源同样受历史和发送前可用性屏障保护。此链路不改变原生画布生成回填或提议确认边界。
 
 ## 图片组目录与主图工具
 
@@ -436,6 +398,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
     "retain_keys": [],
     "subjects": [{
       "project_id": "456",
+      "workspace_id": "457",
       "source_kind": "project",
       "source_id": "456",
       "kind": "asset",
@@ -443,18 +406,18 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
       "revision": "3"
     }]
   },
-  "execution_target": null,
+  "execution_target": {"mode": "standard", "project_id": "456", "workspace_id": "457"},
   "attachment_ids": [],
   "skills": [],
   "video_audio": "include"
 }
 ```
 
-已有任务的补充可使用 `task_id`；不能同时设置 `task_id` 和 `new_task=true`。项目 V3 新任务在幂等回执查找之后补入所属项目的 `execution_target`，不改变原请求哈希；创作模式可省略目标，画布新任务须指定真实当前画布。补充从任务及待应用输入恢复原目标，拒绝跨项目、跨模式或改绑原画布。引用不自动授予写入，设置目标不读取其他正文，新任务不继承原任务主体，不自动载入小说、剧本或整图。长期记忆始终归账号，不使用项目或会话范围参数。
+已有任务的补充可使用 `task_id`；不能同时设置 `task_id` 和 `new_task=true`。项目 V3 新任务必须显式提供 `execution_target`：标准作品提供 `project_id/workspace_id`，单集页面同时提供 `episode_id`；画布提供真实 `canvas_id`。服务端核对实际归属与工作台可写状态。补充从任务及待应用输入恢复原目标，拒绝跨项目、跨模式或改绑原工作台、剧集及画布；页面切换不移动任务。旧标准目标缺少工作台时返回 `assistant_target_incomplete`（409），不回退到当前工作台。账号级纯讨论仍可不设目标。长期记忆始终归账号，不使用项目或会话范围参数。
 
 `subject_selection` 是本条输入希望保留的完整引用集合：`retain_keys` 仅保留本任务已存在的冻结快照；`subjects` 新选入或主动刷新指定主体；二者合计最多 16 项。省略整个字段沿用当前选择，空集合明确移除全部。`expected_input_revision` 必须等于当前任务输入水位（新任务为 `"0"`），并核对待应用输入，防止另一标签页的选择被静默覆盖；同幂等键重放先返回原回执。刷新不能同时 retain 同一主体。引用与其他补充同事务保存，在完整工具边界应用；停止时只保留输入，继续后才应用。
 
-主体引用使用 `project_id/source_kind/source_id/kind/id/revision`。标准作品 source_id 必须等于项目 ID，支持 asset/shot/image_group/image_slot/sound_line；画布 source_id 是 source_key，仅支持 node。图位 ID 是真实 ImageGroupItem.id，不能用展示序号代替；同名节点在不同画布有不同 subject_key。可附当前 checksum；画布可附 content_revision，以正文版本校验而不因单纯移动位置拒绝。服务端记录实际版本、allowed_fields、checksum、snapshot_id 和完整允许字段，合计最多 1 MiB，超限明确拒绝，不静默截去正文。图片组不读取私人生成参数；组引用附主图，单图位引用只附该图位。画布图片结果按原生节点身份引用，不冒用标准图片组表。
+主体引用使用 `project_id/source_kind/source_id/kind/id/revision`。标准作品还必须提供 `workspace_id`，source_id 等于项目 ID；支持 workspace/story/episode/subject/generation_settings/asset/shot/image_group/image_slot/sound_line。workspace/story 的 id 等于工作台 ID；episode 的 id 与 episode_id 一致；shot 必须提供 episode_id，镜头图片组／图位也保留其真实 episode_id。generation_settings 的 id 是父素材／镜头 ID，purpose 为 asset_image/storyboard_image，仅冻结本人已保存的设置，镜头设置同时提供 episode_id；其 revision 为设置 row_version，快照另含 settings_version/source_version。画布 source_id 是 source_key，仅支持 node，不带原生工作台定位。图位 ID 是真实 ImageGroupItem.id，不能用展示序号代替；同名节点在不同画布有不同 subject_key。可附当前 checksum；画布可附 content_revision，以正文版本校验而不因单纯移动位置拒绝。服务端记录实际版本、allowed_fields、checksum、snapshot_id 和完整允许字段，合计最多 1 MiB，超限明确拒绝，不静默截去正文。图片组不读取私人生成参数；组引用附主图，单图位引用只附该图位。画布图片结果按原生节点身份引用，不冒用标准图片组表。
 
 任务目录返回 current/changed/unavailable。正文编辑或媒体变化只显示新版本，原快照保持；新增无关对象、节点布局变化不自动视为正文变化。前端在页面变化、重新聚焦或主动核对时只读这些元数据；用户主动刷新才提交新版本。删除／权限失效阻止新读取，发送模型前再次复核可用性，失效输入重新装配且不增加调用次数。助手历史回复保存当时的主体范围；移除后不借旧回复或摘要重新注入该主体正文。
 
@@ -462,9 +425,9 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 `read_selected_subjects` 使用目录中的 subject_key（裸 ID 只兼容唯一匹配），支持 character_offset/character_limit，单次最多 6000 字符。content 是允许字段的 JSON 文本；range 给实际读取范围，next 给继续所需的 ids 与偏移，可无损回查长正文。未选择、同名歧义、已删除或无权限明确拒绝；不递归读取邻居或其他图位的提示词，不返回存储定位和凭据。
 
-发送时使用 `subject_selection`，每个主体按自身版本校验；数据库 ID 不转数值，节点与画布键保留原字符串。服务端只读取已保存内容，不接受客户端正文或图文档；失效的新引用整条输入拒绝。当前页面选入／发送前等待来源编辑保存成功，409、未确认恢复及等待期间的新编辑保留草稿并阻止发送。
+发送时使用 `subject_selection`，每个主体按自身版本校验；数据库 ID 不转数值，节点与画布键保留原字符串。服务端只读取已保存内容，不接受客户端正文或图文档；失效的新引用整条输入拒绝。普通文字与引用消息发送前均等待所属工作台编辑 session 保存成功，引用在 flush 后重新取得版本；保存失败、409、未确认恢复及等待期间的新编辑保留草稿并阻止发送。重试复用原始载荷和幂等键，不重新捕获页面。
 
-执行目标为 `{mode:'standard',project_id}` 或 `{mode:'infinite_canvas',project_id,canvas_id}`，仅声明任务目标，不自动授予任意业务操作。`memory_project_ids` 与 `media_limits` 已从消息和任务 DTO 移除，传入返回 422；没有媒体数量配置或默认数量继承。实际媒体受理数量保留在 `media_usage`，原生生成任务、系统预算与并发保护继续生效。
+执行目标为 `{mode:'standard',project_id,workspace_id,episode_id?}` 或 `{mode:'infinite_canvas',project_id,canvas_id}`。工作台任务、精确选入、真实读取快照和已提交成果构成授权；模型传入 ID 不能自行扩权，精确对象任务不会因当前页面而放大为整工作台。子任务保存原目标并仅接收显式授权交接的快照。主体目录 `/assistant/subjects` 查询标准作品时须带 workspace_id，可用 episode_id 过滤镜头；metadata 接口按完整定位核验真实归属。`memory_project_ids` 与 `media_limits` 已从消息和任务 DTO 移除，传入返回 422；没有媒体数量配置或默认数量继承。实际媒体受理数量保留在 `media_usage`，原生生成任务、系统预算与并发保护继续生效。
 
 前端任务设置和上下文管理入口及弹窗已移除，新任务使用当前项目／画布目标，补充不发送新目标；受理不明仍逐字重放原请求及原幂等键。引用通过 `@`、当前主体和画布选择添加，已有引用标签支持移除、主动刷新和来源定位，来源版本与任务输入水位校验保留。添加图标只列图片、文本、当前画布和资产库，创作模式禁用当前画布项；原视频／音频附件 API 为兼容保留。
 
@@ -551,11 +514,9 @@ memory_selections 最多 200 项、不能重复，非空选择要求 clear_deriv
 
 升级须先执行[全局任务与记忆迁移](../database/migrations/2026-10-21-agent-system/README.md)，再执行[项目会话约束增量](../database/migrations/2026-10-22-project-assistant/README.md)，部署同版 API、scheduler 与 Agent Worker。应用不自动建表／迁移。历史真实供应商证据见[原验收记录](../reviews/Agent模式实施与真实模型验收.md)，不能替代本次系统的真实运行验收。
 
-## 当前剧本引用与待审修改
+## 当前剧本引用
 
-普通消息不建立新的项目级剧本引用。历史 `script_reference` 不转换为当前 Episode 引用；提交该旧引用时先检查项目权限，再返回 409 `assistant_creation_tools_deferred`。原消息、原始候选正文和已保存建议仍可读取。
-
-`GET /assistant/operations/{operation_id}/script-proposal` 保留历史预览，原采用端点在读取原操作并校验权限后返回相同的明确延期错误，不覆盖正文，也不创建新修订。新的分集正文由工作台保存。
+普通消息不建立新的项目级剧本引用。历史 `script_reference` 不转换为当前 Episode 引用；提交该旧引用时先检查项目权限，再返回 409 `assistant_creation_tools_deferred`。仍保留原消息与已存档业务记录。
 
 任务停止尚未生效返回 `assistant_task_stopping`；前一 Run 尚未结算返回 `assistant_task_settling`。这些明确未受理状态和已知 admission 422 可解除本机 pending 并保留输入；未知4xx、鉴权和普通冲突不能推定原消息未受理。请求已受理或仍不明确时继续使用冻结体与原键。需求 draft key 含真实消息身份，跨消息不会碰撞；明确缩减只接受更新、已应用的真实用户来源，模型不能自行缩水。
 
@@ -610,3 +571,24 @@ memory_selections 最多 200 项、不能重复，非空选择要求 clear_deriv
 RunRead.recovery_states默认为[]，元素为{scope_id,model_call_id,kind:output_continuation|context_compaction}。run.recovery事件payload为{recovery_states:[当前完整列表]}，关联event.run_id，终态返回空列表。前端对应“正在继续生成”／“正在整理上下文”；连接超时仍仅提示“连接超时，正在重试 1/5”。
 
 工具runtime__read_operation_receipt增加include_result=false、character_offset=0、character_limit=4000（最大6000），通过result_page返回content、total_characters、checksum_sha256和next_offset；checksum针对整份原文。回读保持原scope／交接／来源资格；Skill正文须用原专用工具。
+
+## 标准工作台原生读取
+
+`workbench__read_standard_workspace` 仅在标准作品任务中按需启用，可用于子任务，不向 MCP 暴露。入口必填 `project_id`、`workspace_id`、`query`，任务冻结身份、选入对象和显式子任务交接共同约束读取范围。切换当前工作台不会移动任务目标。`runtime__describe_creation_target` 返回可信 `target`、`available_queries`、`collection_versions`；当前任务未启用标准写入工具时 `write_authorized=false`。
+
+| query.kind | 其他参数 | 内容 |
+| --- | --- | --- |
+| workspace_context | 无 | 工作台身份、获准的 settings/story、episodes_version |
+| episodes | offset/limit | 分集摘要、episodes_version |
+| episode | episode_id | outline/script、row_version/shots_version |
+| subjects | subject_kind?/archived?/offset/limit | 主体摘要、row_version |
+| subject | subject_id | 原生主体字段、row_version |
+| assets | asset_kind?/subject_id?/q?/offset/limit | 素材摘要、主体绑定、当前图身份及版本 |
+| asset | asset_id | 单个素材原生字段及版本 |
+| shots | episode_id/offset/limit | 镜头摘要、关联素材、shots_version |
+| shot | episode_id/shot_id | 镜头正文、原生字段及版本 |
+| generation_settings | purpose(asset_image/storyboard_image)/object_id | 本人生成设置或可编辑默认值 |
+
+目录沿用 `offset/limit`（默认20、最大100），响应有 `next_offset`。单项正文使用公共 `character_offset/character_limit`（默认4000、最大6000）；`text_pages` 按字段给出 `total_characters/next_offset`。每次读取只授予实际返回对象，内部授权快照不进入模型正文或模型回执分页。
+
+生成设置返回 `row_version/settings_version/source_version`，其中 `settings_version` 对应内部 `draft_version`。尚未保存时三个版本均为 null，不创建草稿记录；首次保存沿已授权父素材或镜头范围进行。图片组目录和像素继续使用现有图片工具。

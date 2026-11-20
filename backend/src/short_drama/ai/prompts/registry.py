@@ -6,8 +6,7 @@ from short_drama.core.branding import get_brand
 _ASSET_KINDS = frozenset({"character", "scene", "prop"})
 
 PROMPT_VERSIONS = {
-    "assistant": "assistant-runtime-v20",
-    "assistant_tool_selection": "assistant-tool-selection-v1",
+    "assistant": "assistant-runtime-v23",
     "script_rewrite": "script-rewrite-v2",
     "script_shots": "script-shots-v2",
     "asset_image": "asset-image-v2",
@@ -56,10 +55,6 @@ def system_prompt(scene: str) -> str:
 
 def assistant_prompt(instructions: str) -> str:
     return system_prompt("assistant") + "\n\n## 本次冻结的用户指令\n\n" + instructions
-
-
-def assistant_tool_selection_prompt() -> str:
-    return load_prompt("assistant/tool_selection.md")
 
 
 def asset_image_system_prompt(kind: str) -> str:

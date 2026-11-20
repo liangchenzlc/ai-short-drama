@@ -5,6 +5,7 @@ import { ApiError, errorMessage } from '@host/api/http';
 import { AI_CONFIGS_CHANGED } from '@host/features/ai-config/catalog/config-events';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
 import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
+import { hasAssetImageContent, imageResolutionForModel } from '@host/features/creation/assets/images/asset-image-generation';
 import { AssetGenerationParameters } from '@host/features/creation/assets/images/StandardAssetGeneration';
 import {
   remapAssetPromptReferences,
@@ -88,6 +89,7 @@ export function ShotImageCandidates({
   prepareShot: (purpose?: 'generation' | 'adoption') => Promise<PreparedShot | null>;
 }) {
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
+  const promptId = useRef('');
   const draft = useCreationDraft({
     projectId,
     workspaceId: shot.workspace_id,
@@ -103,6 +105,13 @@ export function ShotImageCandidates({
     },
   });
   const referencesReady = assetsReady;
+  const savedSettingsVersion = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const version = draft.saved?.row_version;
+    if (!version || version === savedSettingsVersion.current) return;
+    savedSettingsVersion.current = version;
+    onChanged();
+  }, [draft.saved?.row_version]);
   const [selectedModelId, setSelectedModelId] = useState<string>();
   const actualModelId = selectedModelId;
   const resolved = useRef({ onResolvedModel, draft });
@@ -219,6 +228,14 @@ export function ShotImageCandidates({
   async function generate() {
     if (mutation.current || running || disabled || toolBusy || referenceBusy || blockReason || uncertain || recoveryBlocked)
       return;
+    if (!draft.value.input_text.trim() && !shot.script.trim() &&
+      (!shot.title?.trim() || ['未命名分镜', '未命名镜头'].includes(shot.title.trim())) &&
+      !draft.value.reference_media_ids.length && !assets.some((asset) =>
+        shot.asset_ids.includes(asset.id) && hasAssetImageContent({ name: '', subject: asset.subject }))) {
+      setMessage('请填写画面要求、镜头内容或添加参考图片。');
+      document.getElementById(promptId.current)?.focus();
+      return;
+    }
     mutation.current = true;
     setBusy(true);
     setMessage('');
@@ -227,14 +244,18 @@ export function ShotImageCandidates({
     try {
       prepared = await prepareShot();
       if (!prepared || !alive.current || !prepared.isCurrent()) return;
-      const savedDraft = await draft.flush();
-      if (!savedDraft || !prepared.isCurrent() || !alive.current) return;
       const current = prepared.shot;
-      const latestCaps = await aiModelConfigs.capabilities(savedDraft.model_config_id ?? actualModelId!);
+      const latestCaps = await aiModelConfigs.capabilities(draft.value.model_config_id ?? actualModelId!);
       if (!alive.current || !prepared.isCurrent()) return;
       setPrivateCapabilities(latestCaps);
-      const reason = imageGenerationBlockReason(actualModelId, latestCaps, savedDraft.reference_media_ids.length, false);
+      const reason = imageGenerationBlockReason(actualModelId, latestCaps, draft.value.reference_media_ids.length, false);
       if (reason) { setMessage(reason); return; }
+      const settings = draft.value.image_settings;
+      if (settings?.resolution && !imageResolutionForModel(settings.resolution, latestCaps)) {
+        draft.edit({ image_settings: { ...settings, resolution: null } });
+      }
+      const savedDraft = await draft.flush();
+      if (!savedDraft || !prepared.isCurrent() || !alive.current) return;
       const body = {
         config_id: savedDraft.model_config_id ?? actualModelId,
         source: {
@@ -393,12 +414,12 @@ export function ShotImageCandidates({
       </div>
       <ShotGenerationSettings id="storyboard-image-settings" active={active}>
         <ShotGenerationProgress task={activeTask ?? history.tasks[0]} onRefresh={refreshGeneration} onBusy={setTaskBusy} quiet={!active} />
-        <PrivateReferenceImages projectId={projectId} draft={draft} disabled={inputDisabled} onBusy={setReferenceBusy}
-          references={referenceMetadata} onImagesChange={setReferenceImages} />
         <GenerationComposer feedbackRef={setModelFeedback} prompt={draft.value.input_text} label="分镜图画面要求"
+          header={<PrivateReferenceImages projectId={projectId} draft={draft} disabled={inputDisabled} onBusy={setReferenceBusy}
+            references={referenceMetadata} onImagesChange={setReferenceImages} />}
           onPrompt={(input_text) => draft.edit({ input_text })} busy={busy} disabled={inputDisabled}
-          promptInput={(id) => <AssetPromptInput id={id} value={draft.value.input_text}
-            onChange={(input_text) => draft.edit({ input_text })} references={referenceImages} disabled={inputDisabled} />}
+          promptInput={(id) => { promptId.current = id; return <AssetPromptInput id={id} value={draft.value.input_text}
+            onChange={(input_text) => draft.edit({ input_text })} references={referenceImages} disabled={inputDisabled} />; }}
           sendLabel="生成分镜图" sendDisabled={inputDisabled || !!sendReason} sendTitle={running ? '分镜图正在生成' : sendReason || undefined}
           onSend={() => void generate()} model={<CreationModelSelect presentation="standard-creation" optionLayout="compact"
             feedbackContainer={modelFeedback} kind="image" label="分镜生图模型" value={draft.value.model_config_id ?? modelSelection}

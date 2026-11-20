@@ -16,6 +16,7 @@ from short_drama.schemas.assistant.undo.undo import (
     BatchUndoRequest,
 )
 from short_drama.schemas.base import parse_identifier
+from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
 from short_drama.service.assistant.context.attachment import attachment_key
 from short_drama.service.assistant.undo.canvas_undo import (
     canvas_undo_context,
@@ -30,14 +31,39 @@ from short_drama.service.assistant.undo.sound_undo import (
     preview_sound_change,
     restore_sound_locked,
 )
+from short_drama.service.assistant.undo.standard_undo import (
+    consolidated_changes,
+    preview_standard_change,
+    restore_standard_locked,
+)
 from short_drama.service.assistant.undo.undo_chain import record_restorations
 from short_drama.service.base import utcnow
+from short_drama.service.creation.workspaces.changes import workbench_change
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
 
 
 def undo_read(row):
-    return BatchUndoRead.model_validate(row, from_attributes=True)
+    result = BatchUndoRead.model_validate(row, from_attributes=True)
+    native = next(
+        (
+            change
+            for change in row.changes
+            if change.get("account_id") and change.get("workspace_id")
+        ),
+        None,
+    )
+    if native:
+        result.workbench_change = WorkbenchChange.model_validate(
+            workbench_change(
+                native["account_id"],
+                native["project_id"],
+                native["workspace_id"],
+                row.id,
+                row.changes,
+            )
+        )
+    return result
 
 
 def item_name(change: dict, changes: dict) -> str:
@@ -92,7 +118,10 @@ def preview_locked(service, conversation, task, operation):
     session = service.session
     dao = AgentUndoDAO(session)
     receipts = dao.receipts(operation.id)
-    source_target = {key: (operation.result or {}).get(key) for key in ("project_id", "canvas_id")}
+    source_target = {
+        key: (operation.result or {}).get(key)
+        for key in ("project_id", "workspace_id", "canvas_id")
+    }
     history = [
         receipt
         for receipt, source in dao.task_receipts(conversation.id, task.id)
@@ -150,6 +179,8 @@ def preview_locked(service, conversation, task, operation):
         if change["kind"] not in {"sound_document", "canvas_document", "storyboard_document"}
         and not (grouped_image and change["kind"] == "image_group")
     }
+    if operation.tool_name == "workbench__apply_standard_patch":
+        by_key = consolidated_changes(changes)
     canvas_context = (
         canvas_undo_context(session, project, operation, history)
         if project is not None and (operation.result or {}).get("canvas_id")
@@ -171,7 +202,9 @@ def preview_locked(service, conversation, task, operation):
         elif project is None:
             reason = "写入目标已不可用"
         elif operation.tool_name == "workbench__apply_standard_patch":
-            reason = "创作助手结构化修改及其撤销本轮延期"
+            reason, current, requires = preview_standard_change(
+                service, project, operation, change, by_key, history
+            )
         elif kind in {"canvas_node", "canvas_edge"} and operation.tool_name in {
             "workbench__apply_canvas_patch",
             "workbench__submit_generation_batch",
@@ -290,6 +323,8 @@ def apply(service, identifier, payload, idempotency_key):
             inverse, refs = restore_canvas_locked(
                 service, project, rows["canvas_context"], changes, selected
             )
+        elif operation.tool_name == "workbench__apply_standard_patch":
+            inverse, refs = restore_standard_locked(service, project, operation, changes, selected)
         elif operation.tool_name in {
             "workbench__submit_generation_batch",
             "workbench__set_image_group_primary",
@@ -307,6 +342,14 @@ def apply(service, identifier, payload, idempotency_key):
                 "assistant_creation_tools_deferred", "创作助手结构化修改及其撤销本轮延期", 409
             )
         record_restorations(operation, changes, selected, current.receipts, inverse)
+        summary = (operation.result or {}).get("workbench_change")
+        if summary:
+            for change in inverse:
+                change.update(
+                    account_id=conversation.owner_user_id,
+                    project_id=summary["project_id"],
+                    workspace_id=summary["workspace_id"],
+                )
         if operation.tool_name in {
             "workbench__submit_generation_batch",
             "workbench__set_image_group_primary",
@@ -347,5 +390,10 @@ def apply(service, identifier, payload, idempotency_key):
             undo_id=str(receipt.id),
             result_refs=refs,
             receipt=undo_read(receipt).model_dump(mode="json"),
+            workbench_change=undo_read(receipt).workbench_change.model_dump(
+                mode="json", exclude_none=True
+            )
+            if undo_read(receipt).workbench_change
+            else None,
         )
         return undo_read(receipt)

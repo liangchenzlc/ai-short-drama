@@ -265,3 +265,83 @@ def test_minimax_fast_variant_does_not_accept_2k():
             {"input": {"prompt": "A room"}, "parameters": {"resolution": "2K"}},
             "minimax_video.v2",
         )
+
+
+@pytest.mark.parametrize(
+    "kind, protocol, path, size",
+    [
+        ("image", "volcengine-ark-image", "/images/generations", 5),
+        ("video", "volcengine-ark-video", "/contents/generations/tasks", 5),
+        ("text", "volcengine-ark-chat", "/chat/completions", 2),
+        ("audio", "volcengine-voice-design", "/tts/voice_design", 1),
+    ],
+)
+def test_volcengine_catalog_options_build_current_official_requests(kind, protocol, path, size):
+    from short_drama.ai.adapters.catalog import select_adapter
+    from short_drama.ai.adapters.model_protocols import interface_options
+
+    options = interface_options(kind)
+    preset = next(item for item in options["providers"] if item["interface_type"] == protocol)
+    models = [item["id"] for item in options["models"] if item["interface_type"] == protocol]
+    assert len(models) == size and len(set(models)) == size
+    for model in models:
+        saved = {
+            "base_url": preset["base_url"],
+            "service_type": kind,
+            "model_key": model,
+            "runtime_profile": {"version": 1, "api_format": "openai", "protocol": protocol},
+        }
+        request = {
+            "image": {"input": {"prompt": "scene"}, "parameters": {"count": 1}},
+            "video": {"input": {"prompt": "scene"}},
+            "text": {"input": {"messages": [{"role": "user", "content": "hello"}]}},
+            "audio": {
+                "source": {"scene": "character_voice_design"},
+                "input": {
+                    "voice_prompt": "沉稳自然",
+                    "preview_text": "清晨的风吹过窗前，今天又是新的开始。",
+                    "speaker_id": "S_fixture",
+                },
+            },
+        }[kind]
+        url, headers, body = build_submission(saved, request, select_adapter(saved))
+        assert url == preset["base_url"] + path
+        if kind == "audio":
+            assert model == "Doubao-Seed-VoiceDesign-1.0"
+            assert headers["X-Api-Request-Id"] and body["speaker_id"] == "S_fixture"
+            assert "model" not in body
+        else:
+            assert body["model"] == model
+
+
+def test_ark_discovery_filters_by_kind_not_model_name_or_account_enablement():
+    import json
+
+    from short_drama.service.ai_config.discovery.catalog import parse_models
+
+    data = json.dumps(
+        {
+            "data": [
+                {"id": "live-video", "domain": "VideoGeneration", "status": "Published"},
+                {"id": "retiring-video", "domain": "VideoGeneration", "status": "Retiring"},
+                {"id": "retired-video", "domain": "VideoGeneration", "status": "Retired"},
+                {
+                    "id": "vlm-chat",
+                    "domain": "VLM",
+                    "task_type": ["TextGeneration"],
+                    "status": "Published",
+                },
+                {
+                    "id": "vlm-embedding",
+                    "domain": "VLM",
+                    "task_type": ["Embedding"],
+                    "status": "Published",
+                },
+            ]
+        }
+    )
+    assert [item.id for item in parse_models(data, ark_kind="video").items] == [
+        "live-video",
+        "retiring-video",
+    ]
+    assert [item.id for item in parse_models(data, ark_kind="text").items] == ["vlm-chat"]

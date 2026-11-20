@@ -16,16 +16,19 @@ def policy_state_locked(session, owner: int, *, lock=False) -> tuple[bool, int]:
     )
 
 
-def generation_policy_locked(session, owner: int) -> GenerationPolicyRead:
+def generation_policy_locked(session, owner: int, *, execution_target=None) -> GenerationPolicyRead:
     row = AssistantSettingsDAO(session).preference(owner)
     workbench = bool(row.workbench_enabled) if row else True
     enabled = workbench and (bool(row.media_generation_enabled) if row else True)
     configured = AIModelConfigDAO(session).enabled_service_types(owner)
+    supported = (
+        MEDIA_KINDS if (execution_target or {}).get("mode") == "infinite_canvas" else ("image",)
+    )
     return GenerationPolicyRead(
         workbench_enabled=workbench,
         long_term_memory_enabled=bool(row.long_term_memory_enabled) if row else True,
         media_generation_enabled=enabled,
         settings_version=row.settings_version if row else 0,
         configured_media=[kind for kind in MEDIA_KINDS if kind in configured],
-        available_media=[kind for kind in MEDIA_KINDS if kind in configured] if enabled else [],
+        available_media=[kind for kind in supported if kind in configured] if enabled else [],
     )

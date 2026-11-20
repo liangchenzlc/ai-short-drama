@@ -2,20 +2,16 @@
 
 from deepagents.middleware.subagents import SubAgentMiddleware
 from langchain.agents import create_agent
-from langchain.agents.middleware import (
-    LLMToolSelectorMiddleware,
-    ModelRetryMiddleware,
-)
 
-from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.runtime.context import AssistantState, RuntimeContext
 from short_drama.agent.runtime.middleware import (
     ContextMiddleware,
     SkillSummarizationMiddleware,
     SkillToolsMiddleware,
 )
+from short_drama.agent.runtime.model_retry import ModelRecoveryMiddleware
 from short_drama.agent.runtime.output_recovery import OutputRecoveryMiddleware
-from short_drama.agent.tools.registry import fixed_tool_names
+from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
 
 
 def build_agent(*, model, tools, middleware, checkpointer, system_prompt):
@@ -32,31 +28,10 @@ def build_agent(*, model, tools, middleware, checkpointer, system_prompt):
 
 
 def bound_model_middleware(middleware):
-    # Selector、Skill依赖及委派system扩展均先完成，摘要才得到当轮真实包络。
+    # 工具可见性、Skill依赖及委派system扩展均先完成，摘要才得到当轮真实包络。
     return [item for item in middleware if not isinstance(item, SkillSummarizationMiddleware)] + [
         item for item in middleware if isinstance(item, SkillSummarizationMiddleware)
     ]
-
-
-def invalid_tool_selection(error):
-    # The pinned official selector exposes this distinct error only after name validation.
-    return type(error) is ValueError and str(error).startswith("Model selected invalid tools: [")
-
-
-def malformed_tool_selection(error):
-    # The pinned selector raises this only after its own malformed-output retries are exhausted.
-    return type(error) is ValueError and str(error).startswith(
-        "LLMToolSelectorMiddleware: selection model returned a malformed response after "
-    )
-
-
-def retryable_model_output(error: Exception) -> bool:
-    return invalid_tool_selection(error) or (
-        isinstance(error, AgentGatewayError)
-        and error.code == "invalid_agent_tool_calls"
-        and not error.accepted_unknown
-        and error.requests > 0
-    )
 
 
 def delegation_middleware(
@@ -96,8 +71,6 @@ def delegation_middleware(
 
 
 def assistant_middleware(*, model, tools, snapshot):
-    names = {tool.name for tool in tools}
-    limits = snapshot["assistant_settings"]
     return [
         ContextMiddleware(),
         OutputRecoveryMiddleware(snapshot),
@@ -105,17 +78,7 @@ def assistant_middleware(*, model, tools, snapshot):
             model=model,
             trim_tokens_to_summarize=None,
         ),
-        ModelRetryMiddleware(
-            max_retries=2,
-            retry_on=retryable_model_output,
-            on_failure="error",
-            initial_delay=0,
-        ),
-        LLMToolSelectorMiddleware(
-            model=model,
-            system_prompt=limits["tool_selector_prompt"],
-            max_tools=16,
-            always_include=sorted(fixed_tool_names() & names),
-        ),
+        ModelRecoveryMiddleware(),
+        ToolVisibilityMiddleware(tools),
         SkillToolsMiddleware(tools),
     ]

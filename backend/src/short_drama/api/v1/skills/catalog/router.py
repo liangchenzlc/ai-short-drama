@@ -11,6 +11,7 @@ from short_drama.schemas.assistant.context.context import (
 from short_drama.schemas.base import Identifier
 from short_drama.schemas.common import PageResponse
 from short_drama.schemas.skills.catalog.skill import (
+    MAX_RESOURCE_BYTES,
     SkillCopy,
     SkillCreate,
     SkillImportPreview,
@@ -58,6 +59,11 @@ def preview_skill_import(service: Skills, file: Annotated[UploadFile, File()]):
     return service.preview_import(file.file, file.filename or "")
 
 
+@router.post("/skills/imports/directories/preview", response_model=SkillImportPreview)
+def preview_skill_directory(service: Skills, files: Annotated[list[UploadFile], File()]):
+    return service.preview_directory([(file.filename or "", file.file) for file in files])
+
+
 @router.post("/skills/uploads", response_model=SkillRead, status_code=201)
 def upload_skill(service: Skills, file: Annotated[UploadFile, File()]):
     return service.upload(file.file, file.filename or "")
@@ -98,7 +104,7 @@ def read_skill_resource(
     content_version: Identifier,
     service: Skills,
     path: Annotated[str, Query(min_length=1, max_length=255)],
-    offset: Annotated[int, Query(ge=0, le=131072)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_RESOURCE_BYTES)] = 0,
     limit: Annotated[int, Query(ge=1, le=6000)] = 6000,
 ):
     return service.resource_content(skill_id, content_version, path, offset=offset, limit=limit)

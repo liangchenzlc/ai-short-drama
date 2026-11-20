@@ -1,3 +1,4 @@
+import type { WorkbenchChangeWire } from '@host/types/creation/workspaces/changes';
 import type {
   AgentConversation,
   AgentMessagePage,
@@ -22,14 +23,19 @@ export interface AssistantMessageContext {
   kind: 'project' | 'canvas';
   id: string;
   revision: string;
+  workspace_id?: string;
+  episode_id?: string;
   include_document?: boolean;
   stage?: 'source' | 'assets' | 'storyboard' | 'assembly';
   storyboard_revision?: string;
   script_reference?: AssistantScriptReference;
   selected?: {
-    kind: 'asset' | 'shot' | 'node';
+    kind: AssistantSubjectKind;
     id: string;
     revision?: string;
+    workspace_id?: string | null;
+    episode_id?: string | null;
+    purpose?: 'asset_image' | 'storyboard_image' | null;
   }[];
 }
 
@@ -45,11 +51,9 @@ export interface ProjectAssistantConversation extends Omit<AgentConversation, 'p
   scope_version: 3;
   status: 'active' | 'deleting' | 'deleted';
 }
-export interface TaskExecutionTarget {
-  mode: 'standard' | 'infinite_canvas';
-  project_id: string;
-  canvas_id?: string | null;
-}
+export type TaskExecutionTarget =
+  | { mode: 'standard'; project_id: string; workspace_id: string; episode_id?: string | null; canvas_id?: null }
+  | { mode: 'infinite_canvas'; project_id: string; canvas_id: string; workspace_id?: null; episode_id?: null };
 export interface AssistantPreferences {
   custom_instructions: string | null;
   workbench_enabled: boolean;
@@ -61,9 +65,12 @@ export interface AssistantSettings extends AssistantPreferences {
   settings_version: string;
   default_instructions: string;
 }
-export type AssistantSubjectKind = 'asset' | 'shot' | 'node' | 'image_group' | 'image_slot' | 'sound_line';
+export type AssistantSubjectKind = 'workspace' | 'story' | 'episode' | 'subject' | 'generation_settings' | 'asset' | 'shot' | 'node' | 'image_group' | 'image_slot' | 'sound_line';
 export interface AssistantSubjectReference {
   project_id: string;
+  workspace_id?: string | null;
+  episode_id?: string | null;
+  purpose?: 'asset_image' | 'storyboard_image' | null;
   source_kind: 'project' | 'canvas';
   source_id: string;
   kind: AssistantSubjectKind;
@@ -88,7 +95,10 @@ export interface AssistantSelectedSubject extends AssistantSubjectReference {
 }
 export interface AssistantSubjectLocation {
   project_id: string;
-  kind: 'asset' | 'shot' | 'node' | 'sound_line';
+  workspace_id?: string | null;
+  episode_id?: string | null;
+  purpose?: 'asset_image' | 'storyboard_image' | null;
+  kind: AssistantSubjectKind;
   id: string;
   canvas_id?: string | null;
   image_group_id?: string | null;
@@ -178,15 +188,14 @@ export interface AssistantOperation extends Partial<Omit<AssistantExecutionDispl
   item_seq?: number | null;
   trace_visibility?: ToolTraceVisibility;
   event_seq?: number | null;
-  result_seq?: number | null;
   label?: string;
   tool_version: string;
   plan_revision: string;
   state_version: string;
   phase: AssistantTaskPhase;
   outcome: 'running' | 'waiting_media' | 'waiting_input' | 'reconciling' | 'succeeded' | 'failed' | 'conflict';
-  result_refs: Record<string, unknown>[];
   error: { code: string; message?: string } | null;
+  workbench_change?: WorkbenchChangeWire | null;
   undo_receipts?: AssistantUndoReceipt[];
   skill_activations?: AssistantSkillActivation[];
   created_at: string;
@@ -254,17 +263,6 @@ export interface AssistantScriptReference {
   start?: number | null;
   end?: number | null;
 }
-export interface AssistantScriptProposal {
-  operation_id: string;
-  project_id: string;
-  script_id: string | null;
-  content_version: string;
-  start: number;
-  end: number;
-  before: string;
-  after: string;
-  applied_version: string | null;
-}
 export interface AssistantTaskAccepted extends AgentSendResult {
   task: AssistantTask;
 }
@@ -314,7 +312,6 @@ export interface AssistantQuestionRequest {
   title: string;
   question: string;
   fields: AssistantQuestionField[];
-  allow_skip: boolean;
 }
 export interface AssistantPendingQuestion {
   operation_id: string;
@@ -362,29 +359,11 @@ export interface DiscussionRevision {
   run_id: string;
   created_at: string;
 }
-export interface AssistantUndoInput {
-  preview_hash: string;
-  selected_keys: string[];
-}
-export interface AssistantUndoItem {
-  key: string;
-  kind: string;
-  id: string;
-  name: string;
-  allowed: boolean;
-  reason: string | null;
-  requires: string[];
-}
 export interface AssistantUndoReceipt {
+  workbench_change?: WorkbenchChangeWire | null;
   id: string;
   operation_id: string;
   selected_keys: string[];
   result_refs: Record<string, unknown>[];
   created_at: string;
-}
-export interface AssistantUndoPreview {
-  operation_id: string;
-  preview_hash: string;
-  items: AssistantUndoItem[];
-  receipts: AssistantUndoReceipt[];
 }

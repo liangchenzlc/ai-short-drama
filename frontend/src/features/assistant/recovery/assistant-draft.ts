@@ -82,8 +82,9 @@ export function saveAssistantDraft(
         executionTarget: draft.executionTarget,
         settingsDirty: draft.settingsDirty,
         materials: draft.materials?.map(
-          ({ project_id, source_kind, source_id, kind, id, revision, content_revision, checksum, name }) => ({
+          ({ project_id, workspace_id, episode_id, purpose, source_kind, source_id, kind, id, revision, content_revision, checksum, name }) => ({
             project_id,
+            workspace_id, episode_id, purpose,
             source_kind,
             source_id,
             kind,
@@ -112,10 +113,12 @@ const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(val
 function validTarget(value: unknown): value is TaskExecutionTarget {
   return (
     record(value) &&
-    only(value, ['mode', 'project_id', 'canvas_id']) &&
+    only(value, ['mode', 'project_id', 'workspace_id', 'episode_id', 'canvas_id']) &&
     identifier(value.project_id) &&
-    ((value.mode === 'standard' && value.canvas_id == null) ||
+    ((value.mode === 'standard' && identifier(value.workspace_id) &&
+        (value.episode_id == null || identifier(value.episode_id)) && value.canvas_id == null) ||
       (value.mode === 'infinite_canvas' &&
+        value.workspace_id == null && value.episode_id == null &&
         typeof value.canvas_id === 'string' &&
         value.canvas_id.length > 0 &&
         value.canvas_id.length <= 128))
@@ -126,6 +129,9 @@ const subjectKey = (value: unknown): value is string =>
   typeof value === 'string' && /^subject:[0-9a-f]{64}$/.test(value);
 const subjectFields = [
   'project_id',
+  'workspace_id',
+  'episode_id',
+  'purpose',
   'source_kind',
   'source_id',
   'kind',
@@ -151,14 +157,24 @@ export function validSubjectReference(value: unknown): value is AssistantSubject
     typeof value.id !== 'string' ||
     !value.id ||
     value.id.length > 128 ||
-    !['asset', 'shot', 'node', 'image_group', 'image_slot', 'sound_line'].includes(String(value.kind)) ||
+    !['workspace', 'story', 'episode', 'subject', 'generation_settings', 'asset', 'shot', 'node', 'image_group', 'image_slot', 'sound_line'].includes(String(value.kind)) ||
+    (value.episode_id != null && !identifier(value.episode_id)) ||
+    (value.kind === 'shot' && !identifier(value.episode_id)) ||
+    (value.episode_id != null && !['episode', 'shot', 'image_group', 'image_slot', 'generation_settings'].includes(String(value.kind))) ||
+    (value.kind === 'episode' && value.episode_id !== value.id) ||
+    (['workspace', 'story'].includes(String(value.kind)) && value.workspace_id !== value.id) ||
+    (value.kind === 'generation_settings'
+      ? !['asset_image', 'storyboard_image'].includes(String(value.purpose)) ||
+        (value.purpose === 'storyboard_image' && !identifier(value.episode_id))
+      : value.purpose != null) ||
     (value.checksum != null && (typeof value.checksum !== 'string' || !/^[0-9a-f]{64}$/.test(value.checksum))) ||
     (value.content_revision != null && (!identifier(value.content_revision) || value.kind !== 'node'))
   )
     return false;
   return value.kind === 'node'
-    ? value.source_kind === 'canvas'
+    ? value.source_kind === 'canvas' && value.workspace_id == null && value.episode_id == null
     : value.source_kind === 'project' &&
+        identifier(value.workspace_id) &&
         value.source_id === value.project_id &&
         (value.kind === 'sound_line' ? /^[a-zA-Z0-9_-]{1,64}$/.test(value.id) : identifier(value.id));
 }
@@ -218,7 +234,7 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
       selection.subjects.length + selection.retain_keys.length > 16 ||
       new Set(
         selection.subjects.map(
-          (item) => `${item.project_id}:${item.source_kind}:${item.source_id}:${item.kind}:${item.id}`,
+          (item) => `${item.project_id}:${item.source_kind}:${item.source_id}:${item.workspace_id ?? ''}:${item.kind}:${item.id}`,
         ),
       ).size !== selection.subjects.length
     )

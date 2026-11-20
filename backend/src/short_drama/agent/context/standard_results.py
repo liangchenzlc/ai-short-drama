@@ -1,145 +1,123 @@
-"""Existing frozen scope and source rules, kept with their actual responsibility."""
+"""Read current native results while retaining the original receipt's source versions."""
 
 import json
-from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from short_drama.agent.context.standard_scope import _successful_operations
 from short_drama.agent.context.subjects import snapshot_subjects
+from short_drama.agent.tools.contracts import STANDARD_TOOL
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import Asset, Project, ShotScript
-from short_drama.domain.assistant.conversations.models import AgentConversation
-from short_drama.domain.assistant.tasks.task import AgentTask
-from short_drama.schemas.assistant.operations.tool_inputs import ReadTaskResults as ReadTaskResults
-from short_drama.service.assistant.operations.dialogue import sound_line_state
+from short_drama.dao.assistant.tasks.task import AgentTaskDAO
+from short_drama.service.creation.assets.management.library import AssetLibraryService
+from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
+from short_drama.service.creation.subjects.subject import SubjectService
+from short_drama.service.creation.workspaces.access import require_workspace
+from short_drama.service.creation.writing.episodes.episode import EpisodeService
+from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
+from short_drama.service.creation.writing.story.document import StoryDocumentService
 
 
-def read_standard_results_locked(
-    session: Session, conversation: AgentConversation, task: AgentTask, values: ReadTaskResults
-) -> dict[str, Any]:
-    """Read saved public fields from task-created or still-selected, task-updated objects."""
-    prior = _successful_operations(session, task)
+def native_result_locked(session, project_id, workspace_id, reference):
+    kind, identifier = reference["kind"], reference["id"]
+    match kind:
+        case "workspace_settings":
+            result = WorkspaceSettingsService(session).get_locked(project_id, workspace_id)
+        case "story":
+            result = StoryDocumentService(session).get_locked(project_id, workspace_id)
+        case "episode":
+            result = EpisodeService(session).get_locked(project_id, workspace_id, identifier)
+        case "subject":
+            result = SubjectService(session).get_locked(project_id, workspace_id, identifier)
+        case "asset":
+            result = AssetLibraryService(session).get_locked(project_id, workspace_id, identifier)
+        case "shot":
+            result = ProjectStoryboardService(session).get_locked(
+                project_id, workspace_id, reference["episode_id"], identifier
+            )
+        case "generation_settings":
+            return UserCreationDraftService(session).generation_settings_locked(
+                project_id, workspace_id, reference["target"]["purpose"], identifier
+            )
+        case _:
+            raise NotFound("此成果不是原生工作台资源")
+    return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
+
+
+def read_standard_results_locked(session, conversation, task, values, *, identity=None):
+    prior = AgentTaskDAO(session).successful_operations(task.id, STANDARD_TOOL)
     operation = next((item for item in prior if item.id == values.operation_id), None)
     if operation is None:
         raise NotFound("本任务没有此成功的标准操作回执")
     if (operation.result or {}).get("already_applied"):
-        original = (operation.result or {}).get("operation_id")
+        original = operation.result["operation_id"]
         operation = next((item for item in prior if str(item.id) == original), None)
         if operation is None:
             raise NotFound("本任务的原始标准操作回执不可用")
+    pid, wid = operation.result["project_id"], operation.result["workspace_id"]
+    require_workspace(session, pid, wid)
     created = {
         (change["kind"], change["id"])
         for item in prior
         for change in item.changes
         if change["before"] is None
     }
-    readable = created | {
-        (item["kind"], item["id"])
+    selected = {
+        ("workspace_settings" if item["kind"] == "workspace" else item["kind"], item["id"])
         for item in snapshot_subjects(task.context_snapshot)
-        if item["source_kind"] == "project"
-        and item["project_id"] == str((operation.result or {}).get("project_id"))
-        and item["kind"] in {"asset", "shot"}
+        if item["project_id"] == pid and item.get("workspace_id") == wid
     }
-    visible = {(item["kind"], item["id"]) for item in operation.result_refs} & readable
-    changes = {
-        change["id"]: change
-        for change in operation.changes
-        if (change["kind"], change["id"]) in visible
+    if identity is not None:
+        selected = {
+            ("workspace_settings" if kind == "workspace" else kind, identifier)
+            for kind, identifiers in identity.scope.allowed_subjects.items()
+            for identifier in identifiers
+        }
+    refs = {
+        f"{ref['kind']}:{ref['id']}": ref
+        for ref in operation.result_refs
+        if (
+            (
+                identity.scope.standard_workspace_scope
+                if identity is not None
+                else task.effective_state.get("standard_workspace_scope")
+            )
+            or (ref["kind"], ref["id"]) in created | selected
+        )
     }
-    requested = [str(identifier) for identifier in values.ids] or list(changes)
+    requested = []
+    for identifier in values.ids:
+        matches = [key for key, ref in refs.items() if key == identifier or ref["id"] == identifier]
+        if len(matches) != 1:
+            raise WorkflowError(
+                "assistant_result_scope", "成果身份不唯一或不在范围内，请使用 kind:id", 403
+            )
+        requested.extend(matches)
+    requested = requested or list(refs)
     if len(set(requested)) != len(requested):
         raise WorkflowError("invalid_tool_arguments", "成果引用不能重复", 422)
-    if not requested or any(identifier not in changes for identifier in requested):
-        raise WorkflowError(
-            "assistant_result_scope",
-            "请求对象不在该保存批次的可读成果中，请核对原始保存 operation_id 和结果 ID",
-            403,
-        )
-    project_id = (operation.result or {}).get("project_id")
-    project = session.scalar(
-        select(Project.id).where(
-            Project.id == int(project_id),
-            Project.owner_user_id == conversation.owner_user_id,
-            Project.workspace_mode == "standard",
-            Project.archived_at.is_(None),
-        )
-    )
-    if project is None:
-        raise NotFound("成果作品已删除或不再可访问")
-    result, remaining, continuation = [], values.character_limit, None
+    if not requested or any(identifier not in refs for identifier in requested):
+        raise WorkflowError("assistant_result_scope", "请求对象不在该保存批次的可读成果中", 403)
+    results, remaining, continuation = [], values.character_limit, None
     for index, identifier in enumerate(requested):
-        change = changes[identifier]
-        if change["kind"] == "sound_line":
-            _fields, binding = sound_line_state(
-                session, project, (change.get("after") or {}).get("assembly_id"), identifier
-            )
-            current_revision = binding["row_version"]
-        else:
-            model = Asset if change["kind"] == "asset" else ShotScript
-            current_revision = session.scalar(
-                select(model.row_version).where(
-                    model.id == int(identifier),
-                    model.project_id == project,
-                    model.deleted_at.is_(None),
-                )
-            )
-        if current_revision is None:
-            raise NotFound("成果已删除或不再可访问")
-        saved = change["after"]
-        source_changed = str(current_revision) != saved["row_version"]
-        if change["kind"] == "sound_line":
-            source_changed = source_changed or any(
-                binding[key] != saved[key]
-                for key in ("assembly_version", "timeline_hash", "line_checksum")
-            )
-        fields = {
-            key: value
-            for key, value in saved.items()
-            if key
-            in {
-                "name",
-                "kind",
-                "subject_id",
-                "label",
-                "description",
-                "prompt",
-                "tags",
-                "scene_time",
-                "state",
-                "position",
-                "title",
-                "script",
-                "duration_ms",
-                "shot_size",
-                "image_settings",
-                "video_prompt",
-                "video_settings",
-                "asset_ids",
-                "dialogue",
-                "id",
-                "character",
-                "text",
-                "voice",
-                "config_id",
-                "start_ms",
-                "media_id",
-                "adopted_hash",
-            }
-        }
-        text = json.dumps(fields, ensure_ascii=False, sort_keys=True)
+        ref = refs[identifier]
+        try:
+            current = native_result_locked(session, pid, wid, ref)
+        except NotFound:
+            current = {"id": ref["id"], "deleted": True, "row_version": None}
+        text = json.dumps(current, ensure_ascii=False, sort_keys=True)
         offset = values.character_offset if index == 0 else 0
         content = text[offset : offset + remaining]
         end = min(offset + len(content), len(text))
-        result.append(
+        current_revision = current.get("row_version")
+        results.append(
             {
-                "id": identifier,
-                "kind": change["kind"],
-                "project_id": str(project),
-                "row_version": saved["row_version"],
-                "current_revision": str(current_revision),
-                "source_changed": source_changed,
+                "id": ref["id"],
+                "result_key": identifier,
+                "kind": ref["kind"],
+                "project_id": pid,
+                "workspace_id": wid,
+                "row_version": ref.get("row_version"),
+                "current_revision": current_revision,
+                "source_changed": current_revision != ref.get("row_version"),
                 "content": content,
                 "range": {"offset": offset, "length": len(content), "total": len(text)},
             }
@@ -152,4 +130,4 @@ def read_standard_results_locked(
                 "character_offset": end if end < len(text) else 0,
             }
             break
-    return {"operation_id": str(operation.id), "results": result, "next": continuation}
+    return {"operation_id": str(operation.id), "results": results, "next": continuation}

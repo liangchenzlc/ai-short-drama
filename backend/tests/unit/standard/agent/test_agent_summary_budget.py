@@ -61,9 +61,7 @@ def test_retry_commits_only_successful_summary_for_replay(record_property):
             for item in assistant_middleware(
                 model=model,
                 tools=[],
-                snapshot={
-                    "assistant_settings": {"tool_selector_prompt": "unused", "model_call_limit": 9}
-                },
+                snapshot={"assistant_settings": {"model_call_limit": 9}},
             )
             if isinstance(item, ModelRetryMiddleware)
         )
@@ -359,6 +357,57 @@ async def exercise(
     )
 
 
+@pytest.mark.parametrize("requests,unknown", [(0, False), (1, False), (0, True)])
+def test_final_budget_recovery_only_compacts_a_proven_unsent_request(requests, unknown):
+    from langchain.agents.middleware.types import ModelResponse
+    from langgraph.runtime import Runtime
+
+    from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
+    from tests.support.assistant_model import ScriptedModel
+
+    history = [
+        HumanMessage(content="历史" * 3000, id="old"),
+        AIMessage(content="旧结果", id="old-result"),
+        HumanMessage(content="继续", id="goal"),
+    ]
+    model = ScriptedModel(replies=[AIMessage(content="已保存结果及当前目标")])
+    request = ModelRequest(
+        model=model, messages=history, state={"messages": history}, runtime=Runtime()
+    )
+    attempts = []
+
+    async def handler(actual):
+        attempts.append(actual.messages)
+        if len(attempts) == 1:
+            raise AgentGatewayError(
+                "agent_context_budget_exhausted",
+                requests=requests,
+                accepted_unknown=unknown,
+                context_budget={
+                    "phase": "main",
+                    "source": "assistant",
+                    "input_limit_tokens": 50000,
+                    "estimated_input_tokens": 51000,
+                },
+            )
+        return ModelResponse(result=[AIMessage(content="Complete")])
+
+    async def exercise():
+        return await SkillSummarizationMiddleware(model=model).awrap_model_call(request, handler)
+
+    if requests or unknown:
+        with pytest.raises(AgentGatewayError):
+            asyncio.run(exercise())
+        assert len(attempts) == 1 and model.requests == []
+    else:
+        asyncio.run(exercise())
+        assert len(attempts) == 2
+        assert len(model.requests) == 1
+        assert sum(len(message.text) for message in attempts[1]) < sum(
+            len(message.text) for message in history
+        )
+
+
 def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
     scenes, tools, pinned, activations = summary_fixture()
     pinned[0].additional_kwargs["reasoning_content"] = "保留冻结方法的推理。"
@@ -398,7 +447,10 @@ def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
         }
         if payload["source"] == "assistant":
             record["projection_estimate"] = estimate_input_tokens(
-                {**body, "messages": resources.project_input(main_inputs[-1])}, references=True
+                resources.project_input(
+                    main_inputs[-1], tools=tools, stream=False, output_tokens=8192
+                ),
+                references=True,
             )
         admissions.append(record)
         assert body["max_tokens"] == 8192

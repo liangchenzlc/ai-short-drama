@@ -12,6 +12,9 @@ export async function inspectMaterials(
   const inspected = await assistantApi.inspectSubjects(
     context.selected.map((item) => ({
       project_id: projectId,
+      workspace_id: item.workspace_id ?? context.workspace_id,
+      episode_id: item.episode_id,
+      purpose: item.purpose,
       source_kind: context.kind,
       source_id: context.id,
       kind: item.kind,

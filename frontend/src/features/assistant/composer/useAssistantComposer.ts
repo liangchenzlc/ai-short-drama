@@ -52,9 +52,6 @@ export function useAssistantComposer({
   const [historyRequest, setHistoryRequest] = useState<HistoryRequest | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyPending, setHistoryPending] = useState(false);
-  const [undoRequest, setUndoRequest] = useState<string | null>(null);
-  const [undoBusy, setUndoBusy] = useState(false);
-  const [undoPending, setUndoPending] = useState(false);
   const [restored] = useState(() => readAssistantDraft(accountId, conversation.id, workflowStorage()));
   const [restoredSend, setRestoredSend] = useState(() => readAssistantPendingSend(accountId, conversation.id, workflowStorage()));
   const [restoredControl, setRestoredControl] = useState(() =>
@@ -204,9 +201,9 @@ export function useAssistantComposer({
     return () => controller.abort();
   }, [restoreMaterials, materialsRevision]);
   useEffect(() => {
-    onSendingChange(!!busy || historyBusy || undoBusy);
+    onSendingChange(!!busy || historyBusy);
     return () => onSendingChange(false);
-  }, [busy, historyBusy, undoBusy, onSendingChange]);
+  }, [busy, historyBusy, onSendingChange]);
   useEffect(() => {
     if (restored.materialsInvalid && materialsError) return;
     setDraftError(
@@ -252,8 +249,6 @@ export function useAssistantComposer({
       locked.current ||
       historyBusy ||
       historyPending ||
-      undoBusy ||
-      undoPending ||
       contextBusy ||
       restoringMaterials ||
       materialsError ||
@@ -513,8 +508,6 @@ export function useAssistantComposer({
     !!busy ||
     historyBusy ||
     historyPending ||
-    undoBusy ||
-    undoPending ||
     !!uncertain ||
     !!pendingControl ||
     !!restoredControl.error ||
@@ -534,8 +527,6 @@ export function useAssistantComposer({
     !!busy ||
     historyBusy ||
     historyPending ||
-    undoBusy ||
-    undoPending ||
     contextBusy ||
     restoringMaterials ||
     !!materialsError ||
@@ -561,16 +552,8 @@ export function useAssistantComposer({
     pinned,
     historyRequest,
     setHistoryRequest,
-    historyBusy,
     setHistoryBusy,
-    historyPending,
     setHistoryPending,
-    undoRequest,
-    setUndoRequest,
-    undoBusy,
-    setUndoBusy,
-    undoPending,
-    setUndoPending,
     restored,
     draft,
     setDraft,

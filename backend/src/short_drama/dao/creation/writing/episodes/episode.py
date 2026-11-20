@@ -27,7 +27,7 @@ class EpisodeDAO(BaseDAO):
             statement = statement.with_for_update()
         return self.session.scalar(statement)
 
-    def summaries(self, workspace_id, offset, limit):
+    def summaries(self, workspace_id, offset, limit, *, identifiers=None):
         return (
             self.session.execute(
                 select(
@@ -41,6 +41,7 @@ class EpisodeDAO(BaseDAO):
                     Episode.shots_version,
                 )
                 .where(Episode.workspace_id == workspace_id, Episode.deleted_at.is_(None))
+                .where(Episode.id.in_(identifiers) if identifiers is not None else True)
                 .order_by(Episode.position, Episode.id)
                 .offset(offset)
                 .limit(limit)
@@ -49,11 +50,12 @@ class EpisodeDAO(BaseDAO):
             .all()
         )
 
-    def count_active(self, workspace_id):
+    def count_active(self, workspace_id, *, identifiers=None):
         return self.session.scalar(
             select(func.count())
             .select_from(Episode)
             .where(Episode.workspace_id == workspace_id, Episode.deleted_at.is_(None))
+            .where(Episode.id.in_(identifiers) if identifiers is not None else True)
         )
 
     def ordered_for_update(self, workspace_id):
@@ -65,6 +67,7 @@ class EpisodeDAO(BaseDAO):
                         Episode.id,
                         Episode.workspace_id,
                         Episode.position,
+                        Episode.row_version,
                         Episode.created_by,
                         Episode.updated_by,
                     )

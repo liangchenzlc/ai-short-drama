@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapper, with_loader_criteria
 from sqlalchemy.orm.interfaces import ORMOption
 
 from short_drama.db.access.policies.canvas_recycle_access import CanvasRecycleScope
+from short_drama.db.access.policies.native_restore_access import NativeRestoreScope
 from short_drama.db.scope.resource_scope import (
     require_project as require_project,
 )
@@ -351,6 +352,7 @@ def _scope_options(
     mappers: tuple[Mapper, ...],
     restore: CanvasRecycleScope | None = None,
     deletion_receipt_id: int | None = None,
+    native_restore: NativeRestoreScope | None = None,
 ) -> tuple[ORMOption, ...]:
     # Reuse immutable SQL expressions, never membership or query results. The
     # database still checks current ownership, membership and archive state.
@@ -358,7 +360,7 @@ def _scope_options(
         with_loader_criteria(
             mapper.class_,
             or_(
-                _recycle_condition(mapper.local_table, user_id, restore),
+                _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
                 and_(
                     mapper.local_table.c.id == deletion_receipt_id,
                     mapper.local_table.c.owner_user_id == user_id,
@@ -370,10 +372,34 @@ def _scope_options(
                 ),
             )
             if deletion_receipt_id is not None and mapper.local_table.name == "agent_conversations"
-            else _recycle_condition(mapper.local_table, user_id, restore),
+            else _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
             include_aliases=True,
         )
         for mapper in mappers
+    )
+
+
+def _native_restore_condition(table, user_id, recycle, native):
+    ordinary = _recycle_condition(table, user_id, recycle)
+    if (
+        native is None
+        or table.name != native.table
+        or table.name not in {"episodes", "assets", "shot_scripts"}
+    ):
+        return ordinary
+    workspaces = Base.metadata.tables["project_workspaces"].alias("native_restore_workspace")
+    return or_(
+        ordinary,
+        and_(
+            table.c.id.in_(native.identifiers),
+            table.c.workspace_id == native.workspace_id,
+            table.c.workspace_id.in_(
+                select(workspaces.c.id).where(
+                    workspaces.c.project_id.in_(project_ids(user_id)),
+                    workspaces.c.deleted_at.is_(None),
+                )
+            ),
+        ),
     )
 
 

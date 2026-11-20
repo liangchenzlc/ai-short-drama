@@ -6,7 +6,7 @@ from short_drama.domain import AIGenerationRecord, EpisodeScriptRevision
 from short_drama.schemas.generations.admission.generation import ScriptShotsSource
 from short_drama.service.generations.admission.generation import AIGenerationService
 from tests.support.generation_fixtures import config, generation_session, settings
-from tests.support.workbench_fixtures import new_episode, new_workbench
+from tests.support.workbench_fixtures import new_episode, new_workbench, saved_image_request
 
 
 def test_deferred_assistant_storyboard_adoption_refuses_before_legacy_token_access():
@@ -280,7 +280,11 @@ def test_late_image_success_keeps_private_output_without_mutating_invalid_busine
                 context_hash=target.context_hash,
             )
         task, _ = AIGenerationService(session, settings).create(
-            "image", {"input": {"prompt": ""}, "source": source}, f"late-{kind}-{change}"
+            "image",
+            saved_image_request(
+                AIGenerationService(session, settings), {"input": {"prompt": ""}, "source": source}
+            ),
+            f"late-{kind}-{change}",
         )
         group = session.scalar(select(ImageGroup))
         group_id = group.id
@@ -477,18 +481,21 @@ def test_private_image_draft_edit_does_not_change_accepted_request_or_auto_adopt
         )
         task, _ = AIGenerationService(session, settings).create(
             "image",
-            {
-                "input": {"prompt": ""},
-                "source": {
-                    "scene": "asset_image",
-                    "project_id": project.id,
-                    "workspace_id": project.active_workspace_id,
-                    "asset_id": asset.id,
-                    "row_version": asset.row_version,
-                    "draft_id": draft.id,
-                    "draft_version": draft.draft_version,
+            saved_image_request(
+                AIGenerationService(session, settings),
+                {
+                    "input": {"prompt": ""},
+                    "source": {
+                        "scene": "asset_image",
+                        "project_id": project.id,
+                        "workspace_id": project.active_workspace_id,
+                        "asset_id": asset.id,
+                        "row_version": asset.row_version,
+                        "draft_id": draft.id,
+                        "draft_version": draft.draft_version,
+                    },
                 },
-            },
+            ),
             "frozen-private-image",
         )
         frozen = deepcopy(session.scalar(select(AIGenerationRecord)).request_data)
@@ -524,16 +531,19 @@ def test_subject_change_keeps_image_history_without_automatic_primary_selection(
         asset = new_asset(session, project, kind="character", name="雨衣", subject_id=subject.id)
         task, _ = AIGenerationService(session, settings).create(
             "image",
-            {
-                "input": {"prompt": ""},
-                "source": {
-                    "scene": "asset_image",
-                    "project_id": project.id,
-                    "workspace_id": project.active_workspace_id,
-                    "asset_id": asset.id,
-                    "row_version": asset.row_version,
+            saved_image_request(
+                AIGenerationService(session, settings),
+                {
+                    "input": {"prompt": ""},
+                    "source": {
+                        "scene": "asset_image",
+                        "project_id": project.id,
+                        "workspace_id": project.active_workspace_id,
+                        "asset_id": asset.id,
+                        "row_version": asset.row_version,
+                    },
                 },
-            },
+            ),
             "subject-image",
         )
         SubjectService(session).patch(
@@ -580,16 +590,19 @@ def test_legacy_generated_image_history_is_readable_but_cannot_be_adopted():
         asset = new_asset(session, project, kind="prop", name="信纸")
         task, _ = AIGenerationService(session, settings).create(
             "image",
-            {
-                "input": {"prompt": "暖光"},
-                "source": {
-                    "scene": "asset_image",
-                    "project_id": project.id,
-                    "workspace_id": project.active_workspace_id,
-                    "asset_id": asset.id,
-                    "row_version": asset.row_version,
+            saved_image_request(
+                AIGenerationService(session, settings),
+                {
+                    "input": {"prompt": "暖光"},
+                    "source": {
+                        "scene": "asset_image",
+                        "project_id": project.id,
+                        "workspace_id": project.active_workspace_id,
+                        "asset_id": asset.id,
+                        "row_version": asset.row_version,
+                    },
                 },
-            },
+            ),
             "legacy-image-history",
         )
         finish_image(session, task)
@@ -637,7 +650,9 @@ def test_retry_rejects_unproven_or_removed_sources_without_changing_raw_history(
         project = new_workbench(session)
         source = {**source, "project_id": str(project.id)}
         service = AIGenerationService(session, settings)
-        task, _ = service.create("image", {"input": {"prompt": "private"}}, "legacy-retry")
+        task, _ = service.create(
+            "image", saved_image_request(service, {"input": {"prompt": "private"}}), "legacy-retry"
+        )
         task_id = int(task["generation_id"])
         raw = session.get(AsyncTask, task_id)
         record = session.scalar(select(AIGenerationRecord))

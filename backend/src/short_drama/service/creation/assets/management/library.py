@@ -4,7 +4,6 @@ import json
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.base import BaseDAO
 from short_drama.dao.creation.assets.management.library import AssetLibraryDAO
-from short_drama.dao.creation.subjects.subject import SubjectDAO
 from short_drama.domain import Asset, Project
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
 from short_drama.schemas.creation.assets.management.assets import (
@@ -17,9 +16,13 @@ from short_drama.schemas.creation.assets.management.library import (
     LibraryAssetRead,
 )
 from short_drama.service.base import BaseService, utcnow
+from short_drama.service.creation.assets.management.kinds import validate_subject_binding_locked
+from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.creation.subjects.subject import SubjectService
 from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.media.files.storage import StorageService
+
+_UNSET = object()
 
 
 def creation_fingerprint(project_id, workspace_id, payload):
@@ -73,21 +76,12 @@ class AssetLibraryService(BaseService):
             raise NotFound("Asset does not exist in this workspace")
         return asset
 
-    def validate_binding_locked(self, workspace_id, kind, subject_id, *, current_subject_id=None):
-        if subject_id is None:
-            return
-        subject = SubjectDAO(self.session).for_workspace(workspace_id, subject_id, for_update=True)
-        if subject is None:
-            raise NotFound("Subject does not exist in this workspace")
-        if subject.kind != kind:
-            raise WorkflowError("subject_kind_mismatch", "Subject kind must match the asset", 422)
-        if subject.archived_at is not None and subject.id != current_subject_id:
-            raise WorkflowError("subject_archived", "Restore the subject before binding", 409)
-
     def _url(self, media):
         return self.storage.download_url(media.storage_locator) if self.storage and media else None
 
-    def _read(self, asset, media=None, *, library=False, reference_count=None):
+    def _read(
+        self, asset, media=None, *, library=False, reference_count=None, generation_settings=_UNSET
+    ):
         schema = LibraryAssetRead if library else AssetRead
         values = {
             name: getattr(asset, name)
@@ -96,6 +90,13 @@ class AssetLibraryService(BaseService):
         }
         values["subject"] = (
             SubjectService(self.session)._read(asset.subject) if asset.subject else None
+        )
+        values["generation_settings"] = (
+            UserCreationDraftService(self.session)
+            .summaries_locked(asset.workspace_id, "asset_image", [asset.id])
+            .get(asset.id)
+            if generation_settings is _UNSET
+            else generation_settings
         )
         values["reference_count"] = (
             self.library.reference_count(asset.id) if reference_count is None else reference_count
@@ -144,6 +145,7 @@ class AssetLibraryService(BaseService):
         q="",
         offset=0,
         limit=20,
+        identifiers=None,
     ):
         self.assets.validate_pagination(offset, limit)
         workspace = self._workspace(project_id, workspace_id)
@@ -157,11 +159,21 @@ class AssetLibraryService(BaseService):
             query=q,
             offset=offset,
             limit=limit,
+            identifiers=identifiers,
         )
         counts = self.library.reference_counts([asset.id for _link, asset, _media in rows])
+        summaries = UserCreationDraftService(self.session).summaries_locked(
+            workspace.id, "asset_image", [asset.id for _link, asset, _media in rows]
+        )
         return {
             "items": [
-                self._read(asset, media, library=True, reference_count=counts[asset.id])
+                self._read(
+                    asset,
+                    media,
+                    library=True,
+                    reference_count=counts[asset.id],
+                    generation_settings=summaries.get(asset.id),
+                )
                 for _link, asset, media in rows
             ],
             "total": total,
@@ -201,10 +213,12 @@ class AssetLibraryService(BaseService):
                     raise
                 return self._creation_replay(workspace, existing, digest)
 
-    def create_locked(self, project_id, workspace_id, parsed, key, digest):
+    def create_locked(self, project_id, workspace_id, parsed, key=None, digest=None):
         """Caller holds the project lock and has checked writable workspace and intent."""
         values = parsed.model_dump(exclude={"media_id"})
-        self.validate_binding_locked(workspace_id, values["kind"], values["subject_id"])
+        validate_subject_binding_locked(
+            self.session, workspace_id, values["kind"], values["subject_id"]
+        )
         values.update(
             project_id=project_id,
             workspace_id=workspace_id,
@@ -271,10 +285,17 @@ class AssetLibraryService(BaseService):
 
     def get(self, project_id, workspace_id, asset_id):
         with self._transaction(read_only=True):
-            self._workspace(project_id, workspace_id)
-            asset = self._asset(project_id, workspace_id, asset_id)
-            media = self.library.media(asset.media_id) if asset.media_id else None
-            return self._read(asset, media)
+            return self.get_locked(project_id, workspace_id, asset_id)
+
+    def restore_locked(self, asset):
+        """Restore the checked native asset; callers restore captured shot links separately."""
+        self._apply_update(asset, {"deleted_at": None, "row_version": asset.row_version + 1})
+
+    def get_locked(self, project_id, workspace_id, asset_id):
+        self._workspace(project_id, workspace_id)
+        asset = self._asset(project_id, workspace_id, asset_id)
+        media = self.library.media(asset.media_id) if asset.media_id else None
+        return self._read(asset, media)
 
     def patch(self, project_id, workspace_id, asset_id, payload):
         parsed = AssetPatch.model_validate(payload)
@@ -284,27 +305,9 @@ class AssetLibraryService(BaseService):
             self._workspace(project_id, workspace_id)
             asset = self._asset(project_id, workspace_id, asset_id, for_update=True)
             self._workspace(project_id, workspace_id, writable=True)
-            self._check_version(asset, parsed.row_version)
-            from short_drama.service.creation.assets.management.kinds import (
-                validate_asset_kind_change,
-            )
-            from short_drama.service.creation.assets.management.version import AssetVersionService
+            from short_drama.service.creation.assets.management.assets import AssetService
 
-            validate_asset_kind_change(self.session, asset, values)
-            self.validate_binding_locked(
-                asset.workspace_id,
-                values.get("kind", asset.kind),
-                values.get("subject_id", asset.subject_id),
-                current_subject_id=asset.subject_id,
-            )
-            changes = {
-                name: value for name, value in values.items() if getattr(asset, name) != value
-            }
-            self._apply_update(asset, changes | {"row_version": asset.row_version + 1})
-            if "subject_id" in changes:
-                self.session.expire(asset, ["subject"])
-            if changes:
-                AssetVersionService(self.session).append_locked(asset)
+            AssetService(self.session).apply_patch_locked(asset, values, parsed.row_version)
             media = self.library.media(asset.media_id) if asset.media_id else None
             return self._read(asset, media)
 

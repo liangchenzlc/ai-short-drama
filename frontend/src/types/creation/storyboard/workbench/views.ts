@@ -4,6 +4,8 @@ import type { ReactNode, RefObject } from 'react';
 export type StoryboardEditorHeaderProps = {
   selectedShot: ShotRead | undefined;
   children: ReactNode;
+  disabled: boolean;
+  onTitleChange: (title: string) => void;
 };
 
 export type StoryboardShotActionsProps = {

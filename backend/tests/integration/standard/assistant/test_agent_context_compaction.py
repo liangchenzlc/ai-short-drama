@@ -4,7 +4,7 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from short_drama.domain.assistant.tasks.task import AgentTask
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
@@ -42,33 +42,16 @@ def runtime(workspace, accepted):
     )
 
 
-def selector_for(context):
-    from langchain.agents.middleware import LLMToolSelectorMiddleware
-
-    from short_drama.agent.gateway.langchain import build_chat_model
-    from short_drama.agent.runtime.model_ledger import RunModelLedger
+def discovery_tools():
+    from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
     from short_drama.agent.tools.langchain import create_langchain_tool
     from short_drama.agent.tools.registry import get_spec
-    from short_drama.domain.assistant.execution.models import AgentRun
-    from short_drama.service.ai_config.management.assistant_models import model_credentials
-    from tests.support.assistant_runtime import RuntimeTransport
 
-    transport = RuntimeTransport([])
-    with context.factory() as session:
-        run = session.get(AgentRun, context.run_id)
-        model = build_chat_model(
-            run.config_snapshot,
-            model_credentials(run.config_snapshot, context.settings.encryption_key),
-            callbacks=RunModelLedger(context).callbacks(
-                max_output_tokens=run.budget["output_tokens_per_call"]
-            ),
-            transport=transport,
-        )
-    return (
-        [create_langchain_tool(get_spec("runtime__get_generation_policy"))],
-        LLMToolSelectorMiddleware(model=model, max_tools=16),
-        transport,
-    )
+    tools = [
+        create_langchain_tool(get_spec(name))
+        for name in ("runtime__enable_tools", "runtime__get_generation_policy")
+    ]
+    return tools, ToolVisibilityMiddleware(tools)
 
 
 def test_resume_consumes_only_new_input_ids_and_does_not_advance_product_early(harness_workspace):
@@ -328,7 +311,7 @@ def test_framework_summaries_keep_bounded_original_goal_and_latest_correction(
             conversation.id, {"task_id": accepted.task.id, "content": latest}, "source-correction"
         )
     saver, context = runtime(harness_workspace, accepted)
-    tools, selector, transport = selector_for(context)
+    tools, visibility = discovery_tools()
     main = ScriptedModel(replies=[AIMessage(content="第一次讨论"), AIMessage(content="第二次讨论")])
     summary = ScriptedModel(
         replies=[AIMessage(content="未复述原约束的摘要"), AIMessage(content="第二次摘要")]
@@ -344,7 +327,7 @@ def test_framework_summaries_keep_bounded_original_goal_and_latest_correction(
                 keep=("messages", 2),
                 trim_tokens_to_summarize=None,
             ),
-            selector,
+            visibility,
         ],
         checkpointer=saver,
         system_prompt="按原文和最新更正继续",
@@ -378,16 +361,28 @@ def test_framework_summaries_keep_bounded_original_goal_and_latest_correction(
         assert sources["items"][-1]["content"] == latest
         assert sources["omitted_messages"] > 0
         assert sources["estimated_tokens"] <= sources["quota_tokens"] == 4000
-    assert len(transport.selection_requests) == 2
-    for body in transport.selection_requests:
-        query = json.dumps(body["messages"], ensure_ascii=False)
+        query = json.dumps(sources, ensure_ascii=False)
         assert "主角不能杀人。背景是城市。" in query and latest in query
-        assert "task_working_notes" not in query
+        directory = next(message.text for message in request if isinstance(message, SystemMessage))
+        assert "task_working_notes" not in directory
+        assert "runtime__enable_tools" in directory
+        assert "- runtime__get_generation_policy:" in directory
+    assert len(main.requests) == 2
 
 
-@pytest.mark.parametrize("withdrawal", [None, "selection", "forget", "revocation"])
+@pytest.mark.parametrize(
+    "source_tool,withdrawal",
+    [
+        ("selected", None),
+        ("selected", "selection"),
+        ("selected", "forget"),
+        ("selected", "revocation"),
+        pytest.param("native", None, id="native"),
+    ],
+)
 def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligible(
     harness_workspace,
+    source_tool,
     withdrawal,
 ):
     from short_drama.agent.context.graph import scope_context
@@ -405,6 +400,7 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
         subject_assets,
         task_service,
     )
+    from tests.support.assistant_runtime import tool_result
     from tests.support.assistant_tools import invoke_tool_locked, scope_graph
 
     factory, settings, model_id = harness_workspace
@@ -417,7 +413,11 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
             {
                 "content": "核对选入人物并保留有来源的工作笔记",
                 "model_config_id": model_id,
-                "execution_target": {"mode": "standard", "project_id": reference["project_id"]},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                },
                 "subject_selection": {"expected_input_revision": "0", "subjects": [reference]},
             },
             "working-note-input",
@@ -426,14 +426,30 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
         harness_workspace,
         accepted,
         [
-            ("read-source", "runtime__read_selected_subjects", {}),
+            (
+                "read-source",
+                "workbench__read_standard_workspace",
+                {
+                    "project_id": reference["project_id"],
+                    "workspace_id": reference["workspace_id"],
+                    "query": {"kind": "asset", "asset_id": reference["id"]},
+                },
+            )
+            if source_tool == "native"
+            else ("read-source", "runtime__read_selected_subjects", {}),
         ],
     )
     source = operations[0]
     assert source.status == "succeeded", source.error
+    if source_tool == "native":
+        visible = tool_result(_transport.main_requests[-1], "read-source")
+        assert visible["receipt_operation_id"] == str(source.id)
+        assert "scope_subjects" not in visible
     arguments = {
         "operation_id": str(source.id),
-        "source_quote": source.result["subjects"][0]["content"][:80],
+        "source_quote": source.result["asset"]["name"]
+        if source_tool == "native"
+        else source.result["subjects"][0]["content"][:80],
         "note": "PRIVATE_WORKING_NOTE_人物动机已核对",
     }
     _context, _transport, recorded = scope_graph(
@@ -467,7 +483,7 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
     finally:
         execution_scope.reset(token)
     saver = saver_for(context.scopes.graph)
-    tools, selector, transport = selector_for(context)
+    tools, visibility = discovery_tools()
     main = ScriptedModel(replies=[AIMessage(content="第一次核对"), AIMessage(content="第二次核对")])
     summary = ScriptedModel(
         replies=[
@@ -486,7 +502,7 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
                 keep=("messages", 2),
                 trim_tokens_to_summarize=None,
             ),
-            selector,
+            visibility,
         ],
         checkpointer=saver,
         system_prompt="使用仍合格的工作笔记",
@@ -550,12 +566,21 @@ def test_working_notes_survive_summaries_only_while_source_and_scope_are_eligibl
             assert notes["items"][0]["operation_id"] == str(source.id)
         else:
             assert arguments["note"] not in str(main.requests[-1])
-        query = json.dumps(transport.selection_requests[-1]["messages"], ensure_ascii=False)
-        assert arguments["note"] not in query
+        request = main.requests[-1]
+        directory = next(message.text for message in request if isinstance(message, SystemMessage))
+        assert "- runtime__get_generation_policy:" in directory
+        assert arguments["note"] not in directory
+        source_message = next(
+            message
+            for message in request
+            if message.id and message.id.startswith(f"task-sources:{accepted.task.id}:")
+        )
+        sources = json.loads(source_message.text)["task_user_sources"]["items"]
+        assert arguments["note"] not in str(sources)
         if withdrawal == "forget" and index:
-            assert "核对选入人物并保留有来源的工作笔记" not in query
+            assert not sources
         else:
-            assert "核对选入人物并保留有来源的工作笔记" in query
+            assert sources[0]["content"] == "核对选入人物并保留有来源的工作笔记"
     assert len(summary.requests) == (1 if withdrawal == "forget" else 2)
     assert all(
         not message.id.startswith("task-notes:")

@@ -28,6 +28,7 @@ from tests.support.assistant_primary import (
     selected_primary_catalog,
 )
 from tests.support.assistant_runtime import RuntimeTransport, calls, tool_result
+from tests.support.workbench_fixtures import assistant_image_request
 
 pytestmark = pytest.mark.integration
 task_workspace = harness_workspace
@@ -64,6 +65,17 @@ class SubtaskTransport(RuntimeTransport):
                 for message in body["messages"]
             ):
                 return {"text": "完成:" + name}
+            if not any(
+                item["function"]["name"] == "runtime__get_generation_policy"
+                for item in body["tools"]
+            ):
+                return calls(
+                    (
+                        "enable-policy",
+                        "runtime__enable_tools",
+                        {"names": ["runtime__get_generation_policy"]},
+                    )
+                )
             return calls(("policy", "runtime__get_generation_policy", {}))
         self.parent_rounds += 1
         if self.parent_reply:
@@ -102,28 +114,43 @@ def test_frozen_root_tool_pool_does_not_gain_native_task(task_workspace):
         run = session.get(AgentRun, accepted.run.id)
         run.checkpoint = {
             **run.checkpoint,
-            "permitted_tool_names": ["runtime__get_generation_policy"],
+            "permitted_tool_names": ["runtime__enable_tools", "runtime__get_generation_policy"],
         }
         run.config_snapshot = {
             **run.config_snapshot,
             "assistant_settings": {
                 **run.config_snapshot["assistant_settings"],
                 "tool_descriptions": {
-                    "runtime__get_generation_policy": get_spec(
-                        "runtime__get_generation_policy"
-                    ).description
+                    name: get_spec(name).description
+                    for name in ("runtime__enable_tools", "runtime__get_generation_policy")
                 },
             },
         }
     transport = RuntimeTransport(
-        [calls(("policy", "runtime__get_generation_policy", {})), {"text": "冻结工具池已核对"}],
+        [
+            calls(
+                (
+                    "enable-policy",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy"]},
+                )
+            ),
+            calls(("policy", "runtime__get_generation_policy", {})),
+            {"text": "冻结工具池已核对"},
+        ],
         title_reply={"text": "Controlled conversation"},
     )
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
-    for body in transport.main_requests:
-        assert {item["function"]["name"] for item in body["tools"]} == {
-            "runtime__get_generation_policy"
-        }
+    with factory() as session:
+        run = session.get(AgentRun, accepted.run.id)
+        assert run.status == "succeeded", run.error
+    for index, body in enumerate(transport.main_requests):
+        assert {item["function"]["name"] for item in body["tools"]} == (
+            {"runtime__enable_tools", "runtime__get_generation_policy"}
+            if index
+            else {"runtime__enable_tools"}
+        )
+        assert "- task:" not in body["messages"][0]["content"]
 
 
 def test_native_task_returns_to_parent_with_isolated_history_and_shared_ledger(task_workspace):
@@ -139,7 +166,24 @@ def test_native_task_returns_to_parent_with_isolated_history_and_shared_ledger(t
                 + "\n冻结指令：所有交付保留雨声。",
             },
         }
-    transport = SubtaskTransport(["one"])
+    policy, receipt = "runtime__get_generation_policy", "runtime__read_operation_receipt"
+
+    def parent(_body, number):
+        if number == 1:
+            return calls(("enable-policy", "runtime__enable_tools", {"names": [policy]}))
+        if number == 2:
+            return calls(delegation("one"))
+        return {"text": "已整合子任务成果"}
+
+    def child_reply(_name, body):
+        completed = {item["tool_call_id"] for item in body["messages"] if item["role"] == "tool"}
+        if "policy" in completed:
+            return {"text": "完成:one"}
+        if "enable-child" in completed:
+            return calls(("policy", policy, {}))
+        return calls(("enable-child", "runtime__enable_tools", {"names": [policy, receipt]}))
+
+    transport = SubtaskTransport([], child_reply=child_reply, parent_reply=parent)
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
@@ -152,40 +196,49 @@ def test_native_task_returns_to_parent_with_isolated_history_and_shared_ledger(t
         assert child.scope_key == f"tool:{child.parent_tool_call_id}"
         assert len(session.scalars(select(AgentConversation)).all()) == 1
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
-        child_selections = [
+        child_requests = [
             turn.request_messages[0]["body"]["messages"]
             for turn in turns
-            if turn.scope_id == child.id and turn.usage.get("source") == "tool_selection"
+            if turn.scope_id == child.id and turn.usage.get("source") == "assistant"
         ]
-        assert len(child_selections) == 2
+        assert len(child_requests) == 3
         assert all(
-            "子任务:one" in json.dumps(query, ensure_ascii=False) for query in child_selections
+            "子任务:one" in json.dumps(query, ensure_ascii=False) for query in child_requests
         )
         assert all(
-            "讨论镜头节奏" not in json.dumps(query, ensure_ascii=False)
-            for query in child_selections
+            "讨论镜头节奏" not in json.dumps(query, ensure_ascii=False) for query in child_requests
         )
+        assert {turn.usage["source"] for turn in turns} == {"assistant", "conversation_title"}
         assert {turn.scope_id for turn in turns} == {child.id, child.parent_scope_id}
         assert run.usage["decision_calls"] == len(transport.requests) == len(turns)
         assert run.usage["output_tokens"] == 3 * len(turns)
         operations = session.scalars(
             select(AgentOperation).where(AgentOperation.run_id == run.id)
         ).all()
-        assert len(operations) == 2 and all(row.status == "succeeded" for row in operations)
+        assert len(operations) == 4 and all(row.status == "succeeded" for row in operations)
         task = next(row for row in operations if row.tool_name == "task")
         assert "完成:one" in task.result["content"]
     children = [body for body in transport.main_requests if child_name(body)]
-    assert len(children) == 2
+    assert len(children) == 3
+    assert {policy, receipt}.isdisjoint(item["function"]["name"] for item in children[0]["tools"])
+    assert all(
+        {policy, receipt} <= {item["function"]["name"] for item in body["tools"]}
+        for body in children[1:]
+    )
+    assert all(f"- {name}:" in children[0]["messages"][0]["content"] for name in (policy, receipt))
     for body in children:
         assert "冻结指令：所有交付保留雨声。" in body["messages"][0]["content"]
         assert "讨论镜头节奏" not in json.dumps(body["messages"], ensure_ascii=False)
         assert all(item["function"]["name"] != "task" for item in body["tools"])
-    assert transport.parent_rounds == 2
+        assert "- task:" not in body["messages"][0]["content"]
+    assert transport.parent_rounds == 3
+    parent_tools = {item["function"]["name"] for item in transport.main_requests[-1]["tools"]}
+    assert policy in parent_tools and receipt not in parent_tools
     assert "完成:one" in json.dumps(transport.main_requests[-1]["messages"], ensure_ascii=False)
 
 
 @pytest.mark.parametrize("forget", [False, True])
-def test_child_selector_keeps_scoped_goal_through_summaries_and_withholds_forgotten_origin(
+def test_child_model_keeps_scoped_goal_through_summaries_and_withholds_forgotten_origin(
     task_workspace, monkeypatch, forget
 ):
     from short_drama.agent.runtime import executor
@@ -230,6 +283,14 @@ def test_child_selector_keeps_scoped_goal_through_summaries_and_withholds_forgot
                 if rounds[key] == 1
                 else {"text": "父任务整合完成"}
             )
+        if rounds[key] == 1:
+            return calls(
+                (
+                    "enable-policy",
+                    "runtime__enable_tools",
+                    {"names": ["runtime__get_generation_policy"]},
+                )
+            )
         if forget and rounds[key] == 3:
             with factory.begin() as session:
                 memory = create_memory_locked(
@@ -265,13 +326,12 @@ def test_child_selector_keeps_scoped_goal_through_summaries_and_withholds_forgot
             select(AgentTurn).where(AgentTurn.scope_id == child.id).order_by(AgentTurn.turn_no)
         ).all()
         assert sum(turn.usage.get("source") == "summarization" for turn in turns) >= 2
-        selections = [turn for turn in turns if turn.usage.get("source") == "tool_selection"]
-        assert len(selections) == 6
-        for index, turn in enumerate(selections):
+        main = [turn for turn in turns if turn.usage.get("source") == "assistant"]
+        assert len(main) == 6
+        for index, turn in enumerate(main):
             query = json.dumps(turn.request_messages[0]["body"]["messages"], ensure_ascii=False)
             assert ("SCOPED_GOAL_雨声" in query) is (not forget or index < 3)
             assert "讨论镜头节奏" not in query
-        main = [turn for turn in turns if turn.usage.get("source") == "assistant"]
         if forget:
             assert "SCOPED_GOAL_雨声" not in json.dumps(
                 main[-1].request_messages, ensure_ascii=False
@@ -351,6 +411,14 @@ def test_three_real_child_tools_enter_together_and_fourth_queues(task_workspace,
             release.set()
         running.result(timeout=30)
     assert len(set(entered)) == 4 and peak == 3 and not active
+    for name in ("one", "two", "three", "four"):
+        child_requests = [body for body in transport.main_requests if child_name(body) == name]
+        assert "runtime__get_generation_policy" not in {
+            item["function"]["name"] for item in child_requests[0]["tools"]
+        }
+        assert "runtime__get_generation_policy" in {
+            item["function"]["name"] for item in child_requests[1]["tools"]
+        }
     with factory() as session:
         assert session.get(AgentRun, accepted.run.id).status == "succeeded"
         assert len(session.scalars(select(AgentConversation)).all()) == 1
@@ -516,7 +584,13 @@ def new_project_task(workspace, *, project_id=None, subjects=(), kind="asset"):
             {
                 "content": "分工核对角色",
                 "model_config_id": model,
-                "execution_target": {"mode": "standard", "project_id": str(project_id)},
+                "execution_target": {
+                    "mode": "standard",
+                    "project_id": str(project_id),
+                    "workspace_id": str(
+                        ProjectService(session).get(project_id).active_workspace_id
+                    ),
+                },
                 **(
                     {
                         "subject_selection": {
@@ -533,7 +607,109 @@ def new_project_task(workspace, *, project_id=None, subjects=(), kind="asset"):
         return accepted, str(project_id)
 
 
-def test_child_model_admission_exhausts_the_parent_run_budget(task_workspace):
+def test_native_subject_handoff_preserves_target_without_granting_workspace(task_workspace):
+    from uuid import uuid4
+
+    from short_drama.agent.context.business_scope import assistant_invocation_locked
+    from short_drama.agent.task.state import apply_inputs_locked
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.core.time import utcnow
+    from short_drama.domain.assistant.tasks.task import AgentTask
+    from short_drama.service.assistant.execution.scope import AgentExecutionScopeService
+    from tests.integration.standard.assistant.test_business_invocations import scope_operation
+    from tests.integration.standard.assistant.test_graph_checkpointer import bound
+    from tests.support.workbench_fixtures import new_subject, new_workbench
+
+    factory, settings, _model = task_workspace
+    with factory() as session:
+        task_service(session, settings)
+        project = new_workbench(session)
+        subject = new_subject(session, project, kind="character", name="交接主角")
+        foreign = new_subject(session, project, kind="character", name="未选主角")
+    accepted, _ = new_project_task(
+        task_workspace, project_id=project.id, subjects=[subject], kind="subject"
+    )
+    graph = bound(task_workspace, accepted)
+    scopes, target = AgentExecutionScopeService(graph), accepted.task.execution_target
+    root = scopes.root()
+    with factory.begin() as session:
+        task = session.get(AgentTask, accepted.task.id)
+        apply_inputs_locked(
+            session,
+            session.get(AgentConversation, task.conversation_id),
+            task,
+            session.get(AgentRun, accepted.run.id),
+        )
+    for name, subjects in (
+        ("selected", [f"subject:{subject.id}"]),
+        ("empty", []),
+        ("forged", [f"subject:{foreign.id}"]),
+    ):
+        _name, _tool, arguments = delegation(name, {"subjects": subjects})
+        operation_id = scope_operation(factory, accepted, root.id, "task", {"parsed": arguments})
+        with factory() as session:
+            operation = session.get(AgentOperation, operation_id)
+            provider_id = session.get(AgentToolCall, operation.tool_call_id).provider_call_id
+        if name == "forged":
+            with pytest.raises(WorkflowError) as caught:
+                scopes.for_delegation(
+                    accepted.run.id, root.id, provider_id, fence=graph.fence, memory_epoch=0
+                )
+            assert caught.value.code == "assistant_delegation_scope"
+            continue
+        child = scopes.for_delegation(
+            accepted.run.id, root.id, provider_id, fence=graph.fence, memory_epoch=0
+        )
+        read_id = scope_operation(factory, accepted, child, "workbench__read_standard_workspace")
+        with factory.begin() as session:
+            task = session.get(AgentTask, accepted.task.id)
+            authority = assistant_invocation_locked(
+                session,
+                session.get(AgentConversation, task.conversation_id),
+                task,
+                session.get(AgentRun, accepted.run.id),
+                session.get(AgentOperation, read_id),
+            ).scope
+            assert authority.execution_target == target.model_dump(mode="json", exclude_none=True)
+            assert authority.allowed_subjects["subject"] == frozenset(
+                [str(subject.id)] if name == "selected" else []
+            )
+            assert not authority.allowed_subjects["workspace"]
+            frozen = session.get(AgentOperation, operation_id).result["delegation_inputs"]
+            assert frozen["execution_target"] == authority.execution_target
+    with factory.begin() as session:
+        for operation in session.scalars(
+            select(AgentOperation).where(AgentOperation.task_id == accepted.task.id)
+        ):
+            operation.status, operation.finished_at = "failed", utcnow()
+    with factory() as session:
+        service = task_service(session, settings)
+        service.send_task_message(
+            accepted.task.conversation_id,
+            {
+                "task_id": accepted.task.id,
+                "content": "移除引用",
+                "subject_selection": {"expected_input_revision": "1", "subjects": []},
+            },
+            uuid4().hex,
+        )
+    with factory.begin() as session:
+        task = session.get(AgentTask, accepted.task.id)
+        conversation = session.get(AgentConversation, task.conversation_id)
+        run = session.get(AgentRun, accepted.run.id)
+        assert apply_inputs_locked(session, conversation, task, run)
+        authority = assistant_invocation_locked(
+            session,
+            conversation,
+            task,
+            run,
+            session.get(AgentOperation, operation_id),
+        ).scope
+        assert not authority.allowed_subjects["subject"]
+        assert not authority.allowed_subjects["workspace"]
+
+
+def test_child_model_admission_shares_parent_run_usage_without_selector_calls(task_workspace):
     _, accepted = new_task(task_workspace)
     factory, settings, _ = task_workspace
     with factory.begin() as session:
@@ -543,9 +719,12 @@ def test_child_model_admission_exhausts_the_parent_run_budget(task_workspace):
     runtime_for(factory, settings, transport).execute(accepted.run.id, 1)
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
-        assert run.status == "failed" and run.error["code"] == "agent_budget_exhausted"
-        assert run.usage["decision_calls"] == len(transport.requests) == 3
+        assert run.status == "succeeded", run.error
         turns = session.scalars(select(AgentTurn).where(AgentTurn.run_id == run.id)).all()
+        assert run.usage["decision_calls"] == len(transport.requests) == len(turns) == 6
+        assert sorted(row.usage["source"] for row in turns) == ["assistant"] * 5 + [
+            "conversation_title"
+        ]
         assert len({row.scope_id for row in turns}) == 2
         assert run.usage["reserved_output_tokens"] == 0
 
@@ -563,15 +742,19 @@ def submit_asset_call(flow, body, *, call_id="adopt"):
             {
                 "project_id": str(flow.project.id),
                 "requests": [
-                    {
-                        "target_kind": "asset",
-                        "target_id": reference["id"],
-                        "row_version": reference["row_version"],
-                        "model_config_id": str(flow.config.id),
-                        "model_version": str(flow.config.row_version),
-                        "prompt": "子任务数量边界",
-                        "count": 1,
-                    }
+                    assistant_image_request(
+                        flow.session,
+                        flow.project.id,
+                        {
+                            "target_kind": "asset",
+                            "target_id": reference["id"],
+                            "row_version": reference["row_version"],
+                            "model_config_id": str(flow.config.id),
+                            "model_version": str(flow.config.row_version),
+                            "prompt": "子任务数量边界",
+                            "count": 1,
+                        },
+                    )
                 ],
             },
         )
@@ -692,7 +875,7 @@ def test_mixed_child_waits_restore_frozen_handoff_and_do_not_rerun_completed_sib
             return {"text": "完成:" + name}
         if name == "asker":
             return calls(("question", "runtime__ask_user", QUESTION))
-        return calls(("wait", "runtime__wait_generation", {"task_ids": generation}))
+        return calls(("wait", "runtime__wait_generation", {"generation_ids": generation}))
 
     first = SubtaskTransport([], child_reply=child, parent_reply=parent)
     runtime_for(factory, settings, first).execute(accepted.run.id, 1)

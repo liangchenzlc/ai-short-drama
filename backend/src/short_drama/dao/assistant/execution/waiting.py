@@ -51,7 +51,7 @@ class AgentWaitingDAO:
             select(AsyncTask.id)
             .where(
                 func.json_contains(
-                    AgentOperation.wait_state["task_ids"],
+                    AgentOperation.wait_state["generation_ids"],
                     func.json_quote(cast(AsyncTask.id, String)),
                 )
                 == 1,

@@ -26,6 +26,30 @@ class UserCreationDraftDAO(BaseDAO):
             query = query.with_for_update()
         return self.session.scalar(query)
 
+    def summaries(self, user_id, workspace_id, purpose, object_ids):
+        if not object_ids:
+            return {}
+        return {
+            row.object_id: {
+                "prompt_summary": row.input_text[:240],
+                "row_version": row.row_version,
+                "settings_version": row.draft_version,
+            }
+            for row in self.session.execute(
+                select(
+                    self.model.object_id,
+                    self.model.input_text,
+                    self.model.row_version,
+                    self.model.draft_version,
+                ).where(
+                    self.model.user_id == user_id,
+                    self.model.workspace_id == workspace_id,
+                    self.model.purpose == purpose,
+                    self.model.object_id.in_(object_ids),
+                )
+            )
+        }
+
     def object_for_scope(self, project_id, workspace_id, object_id, purpose, *, for_update=False):
         model = Asset if purpose == "asset_image" else ShotScript
         statement = (

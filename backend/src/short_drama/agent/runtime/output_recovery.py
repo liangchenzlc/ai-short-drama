@@ -1,12 +1,12 @@
 """Checkpointed length continuation, independent of cumulative token/call meters."""
 
 import asyncio
-import json
 
 from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from short_drama.agent.context.capabilities import request_output_tokens
+from short_drama.agent.context.tool_results import result_evidence
 from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.runtime.model_ledger import RunModelLedger
 from short_drama.utils.json_digest import digest
@@ -88,24 +88,32 @@ def tool_failure_update(state):
         if isinstance(message, AIMessage)
         for call in message.tool_calls
     }
-    errors = []
-    for message in results:
-        try:
-            error = json.loads(message.content).get("error")
-        except (ValueError, TypeError, AttributeError):
-            error = None
-        if message.status != "error" and not error:
-            return {"tool_failure_streak": {}}
-        error = error or message.content
-        errors.append([message.name or "", calls[message.tool_call_id]["args"], error])
-    fingerprint = digest(sorted(errors, key=digest))
     group = sorted(message.tool_call_id for message in results)
-    count = previous.get("count", 0) if previous.get("fingerprint") == fingerprint else 0
-    if previous.get("group") != group:
-        count += 1
+    if previous.get("group") == group:
+        return {"tool_failure_streak": previous}
+    seen = list(previous.get("evidence", []))
+    progressed = False
+    for message in results:
+        fingerprint = _tool_evidence(message, calls[message.tool_call_id])
+        if fingerprint is not None and fingerprint not in seen:
+            seen.append(fingerprint)
+            progressed = True
+    count = 0 if progressed else previous.get("count", 0) + 1
     if count >= 3:
         raise AgentGatewayError("agent_tool_no_progress")
-    return {"tool_failure_streak": {"fingerprint": fingerprint, "count": count, "group": group}}
+    return {"tool_failure_streak": {"evidence": seen[-32:], "count": count, "group": group}}
+
+
+def _tool_evidence(message, call):
+    if message.status == "error":
+        return None
+    evidence = message.additional_kwargs.get("tool_result_evidence") or result_evidence(
+        message.content
+    )
+    if evidence is None:
+        return None
+    arguments = {key: value for key, value in call["args"].items() if key != "purpose"}
+    return digest([message.name or "", arguments, evidence])
 
 
 class OutputRecoveryMiddleware(AgentMiddleware):
