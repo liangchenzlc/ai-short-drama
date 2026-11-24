@@ -17,8 +17,7 @@
 .assistant-trace-summary { min-width: 0; color: var(--assistant-secondary, var(--sub)); overflow-wrap: anywhere; }
 .assistant-trace-block[data-status='running'] .assistant-trace-title { opacity: .3; }
 .assistant-trace-block[data-status='succeeded'] .assistant-trace-title { opacity: .5; }
-.assistant-trace-status[data-status='failed'], .assistant-trace-status[data-status='conflict'], .assistant-trace-error { color: var(--assistant-danger, #f87171); }
-.assistant-trace-error { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.assistant-trace-error { color: var(--assistant-secondary, var(--sub)); min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .assistant-sandbox-activity > summary { list-style: none; cursor: pointer; }
 .assistant-sandbox-activity > summary::-webkit-details-marker { display: none; }
 .assistant-sandbox-activity > summary:focus-visible { outline: 2px solid var(--assistant-ring, var(--accent-border)); outline-offset: 2px; border-radius: 3px; }

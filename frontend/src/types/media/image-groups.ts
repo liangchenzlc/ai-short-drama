@@ -23,7 +23,7 @@ export interface ImageGroupItem {
   width: number | null;
   height: number | null;
   item_version: string;
-  status: 'ready' | 'generating' | 'failed';
+  status: 'ready' | 'generating' | 'failed' | 'needs_review';
   error: string | null;
   prompt: string | null;
   history: ImageMedia[];
@@ -32,7 +32,7 @@ export interface ImageGroupItem {
 export interface ImageGroup {
   id: string;
   kind: string;
-  status: 'generating' | 'completed' | 'partial' | 'failed';
+  status: 'generating' | 'completed' | 'partial' | 'failed' | 'needs_review';
   target_kind: ImageTargetKind;
   target_id: string;
   target_version: string;

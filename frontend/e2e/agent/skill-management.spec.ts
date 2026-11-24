@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { AgentSkillContent, AgentSkillDetail } from '../../src/types/assistant/engine';
 import { fixture } from '../support/studio-fixture';
@@ -228,6 +230,43 @@ test('script packages reject the whole import and cannot be confirmed', async ({
   await expect(page.getByText('暂不支持脚本：scripts/run.py', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '确认导入' })).toHaveCount(0);
   expect(writes(state).filter(call => call.path === '/skills')).toEqual([]);
+});
+test('folder import uploads only Skill files from a repository over the selection limits', async ({ page }, testInfo) => {
+  await skillFixture(page);
+  const root = testInfo.outputPath('repository');
+  const skill = join(root, 'skills', 'method');
+  const unrelated = join(root, 'skills', 'method-docs');
+  await mkdir(join(skill, 'references'), { recursive: true });
+  await mkdir(unrelated, { recursive: true });
+  const instructions = '# 示例方法';
+  const source = `---\nname: method\ndescription: 测试方法\n---\n${instructions}\n`;
+  await Promise.all([
+    writeFile(join(skill, 'SKILL.md'), source),
+    writeFile(join(skill, 'references', 'notes.md'), 'notes'),
+    writeFile(join(root, 'demo.bin'), Buffer.alloc(9 * 1048576)),
+    ...Array.from({ length: 512 }, (_, index) => writeFile(join(unrelated, `${index}.txt`), 'not a resource')),
+  ]);
+  const relativeRoot = 'repository/skills/method';
+  await page.route('**/skills/imports/directories/preview', async (route) => {
+    const multipart = route.request().postDataBuffer()!.toString('utf8');
+    expect(Array.from(multipart.matchAll(/filename="([^"]+)"/g), (part) => part[1]).sort()).toEqual([
+      `${relativeRoot}/SKILL.md`, `${relativeRoot}/references/notes.md`,
+    ]);
+    const resources = [{ path: 'references/notes.md', kind: 'reference', encoding: 'utf-8', content: 'notes' }];
+    await route.fulfill({ json: { filename: 'repository', ignored_paths: [], units: [{
+      relative_root: relativeRoot, draft: { ...metadata, name: '示例方法', slug: 'method', instructions, source_markdown: source, resources },
+      compatible: true, issues: [], mode_issues: {}, tags_provided: false,
+    }] } });
+  });
+  await page.goto('/skills');
+  await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click();
+  await page.locator('input[webkitdirectory]').setInputFiles(root);
+  await expect(page.getByRole('heading', { name: '示例方法', exact: true })).toBeVisible();
+  await expect(page.getByText('已跳过 513 个未归属文件')).toBeVisible();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '恢复导入记录' }).click();
+  await expect(page.getByText('已跳过 513 个未归属文件')).toBeVisible();
 });
 test('unknown accepted create survives refresh and reconciles by original receipt without duplicating', async ({ page }) => {
   const { state } = await skillFixture(page); state.abortCreate = true;

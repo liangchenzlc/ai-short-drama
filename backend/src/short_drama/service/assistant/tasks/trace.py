@@ -67,6 +67,12 @@ class AssistantTraceService(AgentRunService):
         )
         if binding is None:
             raise NotFound("轨迹详情不可访问")
+        if (
+            row.payload.get("error")
+            and binding["kind"] == "archive"
+            and binding["name"] in {"input", "output"}
+        ):
+            raise NotFound("轨迹详情不可访问")
         return conversation, deepcopy(binding)
 
     def _version(self, conversation, binding):

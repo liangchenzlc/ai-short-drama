@@ -197,6 +197,7 @@ def submit_shot(flow, shot_id, count=1, *, reference_media_ids=()):
         shot_id,
         {
             "model_config_id": flow.config.id,
+            "input_text": "Render the saved shot with its reference assets",
             "reference_media_ids": list(reference_media_ids),
             "image_settings": {
                 "aspect": "16:9",
@@ -213,7 +214,7 @@ def submit_shot(flow, shot_id, count=1, *, reference_media_ids=()):
             flow.generations,
             {
                 "config_id": str(flow.config.id),
-                "input": {"prompt": "Render the saved shot with its reference assets"},
+                "input": {"prompt": draft.input_text},
                 "parameters": {
                     "count": count,
                     "aspect": image_settings.aspect,

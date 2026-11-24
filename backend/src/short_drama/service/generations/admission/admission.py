@@ -147,7 +147,7 @@ class GenerationAdmission(GenerationServiceBase):
             require_project(self.session, scope[1])
         set_scope(self.session, scope)
 
-    def _prepare(self, kind, payload, *, include_saved_references=True):
+    def _prepare(self, kind, payload, *, include_saved_references=True, frozen_tool_input=False):
         from short_drama.service.generations.admission.project_scope import (
             require_generation_source,
         )
@@ -182,7 +182,7 @@ class GenerationAdmission(GenerationServiceBase):
             from short_drama.service.generations.admission.context import GenerationContextService
 
             payload = GenerationContextService(self.session, self.settings).prepare_shot_video(
-                payload
+                payload, frozen_tool_input=frozen_tool_input
             )
         elif source:
             if kind != "image" or source["scene"] not in {"shot_image", "asset_image"}:
@@ -515,6 +515,7 @@ class GenerationAdmission(GenerationServiceBase):
             kind,
             request,
             include_saved_references=not assistant_managed,
+            frozen_tool_input=assistant_managed and prepare_transform is not None,
         )
         if prepare_transform is not None:
             request = prepare_transform(request)

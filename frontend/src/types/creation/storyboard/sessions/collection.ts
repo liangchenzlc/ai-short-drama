@@ -7,7 +7,6 @@ export interface StoryboardCollectionOptions {
   episodeId: string;
   account: string;
   refreshToken: number;
-  collectionShots: ShotRead[];
   subject: AgentSubject | null;
   selectSubject?: (subject: AgentSubject | null) => void;
   shotLocks: RefObject<Map<string, symbol>>;

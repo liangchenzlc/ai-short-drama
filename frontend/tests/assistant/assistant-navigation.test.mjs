@@ -55,7 +55,10 @@ test('editing selection preserves the project chat and clears only the current o
   assert.equal(selected.get('conversation'), '301');
   assert.equal(selected.get('shot'), '9007199254740997');
   assert.equal(selected.get('asset'), '501');
+  selected.set('source_media', 'image');
+  assert.equal(selectCreationObject(selected.toString(), 'storyboard', '9007199254740997').get('source_media'), 'image');
   const cleared = selectCreationObject(selected.toString(), 'storyboard', null);
+  assert.equal(cleared.has('source_media'), false);
   assert.equal(cleared.has('shot'), false);
   assert.equal(cleared.get('asset'), '501');
   assert.equal(cleared.get('conversation'), '301');

@@ -6,6 +6,7 @@ from short_drama.agent.context.subjects import snapshot_subjects
 from short_drama.agent.tools.contracts import STANDARD_TOOL
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
+from short_drama.schemas.creation.workspaces.changes import workbench_key, workbench_resource_key
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
@@ -55,24 +56,28 @@ def read_standard_results_locked(session, conversation, task, values, *, identit
     pid, wid = operation.result["project_id"], operation.result["workspace_id"]
     require_workspace(session, pid, wid)
     created = {
-        (change["kind"], change["id"])
+        workbench_resource_key(change)
         for item in prior
         for change in item.changes
         if change["before"] is None
     }
     selected = {
-        ("workspace_settings" if item["kind"] == "workspace" else item["kind"], item["id"])
+        workbench_key(
+            "workspace_settings" if item["kind"] == "workspace" else item["kind"],
+            item["id"],
+            item.get("purpose"),
+        )
         for item in snapshot_subjects(task.context_snapshot)
         if item["project_id"] == pid and item.get("workspace_id") == wid
     }
     if identity is not None:
         selected = {
-            ("workspace_settings" if kind == "workspace" else kind, identifier)
+            workbench_key("workspace_settings" if kind == "workspace" else kind, identifier)
             for kind, identifiers in identity.scope.allowed_subjects.items()
             for identifier in identifiers
         }
     refs = {
-        f"{ref['kind']}:{ref['id']}": ref
+        workbench_resource_key(ref): ref
         for ref in operation.result_refs
         if (
             (
@@ -80,7 +85,7 @@ def read_standard_results_locked(session, conversation, task, values, *, identit
                 if identity is not None
                 else task.effective_state.get("standard_workspace_scope")
             )
-            or (ref["kind"], ref["id"]) in created | selected
+            or workbench_resource_key(ref) in created | selected
         )
     }
     requested = []
@@ -88,7 +93,9 @@ def read_standard_results_locked(session, conversation, task, values, *, identit
         matches = [key for key, ref in refs.items() if key == identifier or ref["id"] == identifier]
         if len(matches) != 1:
             raise WorkflowError(
-                "assistant_result_scope", "成果身份不唯一或不在范围内，请使用 kind:id", 403
+                "assistant_result_scope",
+                "成果身份不唯一或不在范围内，请使用带用途的 result_key",
+                403,
             )
         requested.extend(matches)
     requested = requested or list(refs)

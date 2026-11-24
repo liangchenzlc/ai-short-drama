@@ -13,6 +13,7 @@ from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
 from short_drama.domain.assistant.execution.models import AgentToolCall
 from short_drama.domain.assistant.tasks.task import AgentOperation
+from short_drama.schemas.creation.workspaces.changes import workbench_key
 from short_drama.service.assistant.operations.image import freeze_image_catalog
 from short_drama.service.assistant.operations.invocation import (
     BusinessInvocation,
@@ -146,8 +147,9 @@ def selected_scope_subjects(subjects, project_id, prior, *, execution_target=Non
             continue
         kind = "canvas_node" if subject["kind"] == "node" else subject["kind"]
         if kind in allowed:
-            allowed[kind].add(subject["id"])
-            snapshots[f"{kind}:{subject['id']}"] = deepcopy(subject)
+            key = workbench_key(kind, subject["id"], subject.get("purpose"))
+            allowed[kind].add(key.partition(":")[2])
+            snapshots[key] = deepcopy(subject)
         if subject.get("image_catalog"):
             catalog = _updated_catalog(subject, prior)
             key = f"{catalog['target_kind']}:{catalog['target_id']}"
@@ -166,17 +168,19 @@ def selected_scope_subjects(subjects, project_id, prior, *, execution_target=Non
             continue
         for change in saved.changes:
             kind = "canvas_node" if change["kind"] == "node" else change["kind"]
+            purpose = (change.get("target") or {}).get("purpose")
+            key = workbench_key(kind, change["id"], purpose)
+            scope_id = key.partition(":")[2]
             if change["after"] is None:
-                allowed.get(kind, set()).discard(change["id"])
-                snapshots.pop(f"{kind}:{change['id']}", None)
-                catalogs.pop(f"{kind}:{change['id']}", None)
+                allowed.get(kind, set()).discard(scope_id)
+                snapshots.pop(key, None)
+                catalogs.pop(key, None)
                 continue
             if kind == "sound_line" and not change["after"].get("workspace_id"):
                 continue
             if kind in allowed and change["before"] is None:
-                allowed[kind].add(change["id"])
-            key = f"{kind}:{change['id']}"
-            if kind in allowed and change["id"] in allowed[kind]:
+                allowed[kind].add(scope_id)
+            if kind in allowed and scope_id in allowed[kind]:
                 snapshot = snapshots.setdefault(
                     key,
                     {
@@ -190,12 +194,13 @@ def selected_scope_subjects(subjects, project_id, prior, *, execution_target=Non
                             field: change.get(
                                 field, change["after"].get(field, saved.result.get(field))
                             )
-                            for field in ("workspace_id", "episode_id", "purpose")
+                            for field in ("workspace_id", "episode_id")
                             if change.get(
                                 field, change["after"].get(field, saved.result.get(field))
                             )
                             is not None
                         },
+                        **({"purpose": purpose} if purpose else {}),
                     },
                 )
                 after = change["after"]

@@ -1,1 +1,1 @@
-export type ResourceView = 'single' | 'grid' | 'list';
+export type ResourceView = 'grid' | 'list';

@@ -53,6 +53,20 @@ REQUEST_CODEC = "agent.langchain-request"
 logger = logging.getLogger(__name__)
 
 
+def _invalid_stream_tools(chunks, protocol):
+    for chunk in chunks:
+        args = chunk.get("args")
+        if args == "" and protocol == "claude_messages.v1":
+            # Claude's empty input object starts without any JSON argument delta.
+            continue
+        try:
+            if isinstance(json.loads(args), dict):
+                continue
+        except (TypeError, ValueError):
+            pass
+        yield chunk.get("name")
+
+
 def _endpoints(snapshot, protocol):
     if protocol == "claude_messages.v1":
         from short_drama.ai.gateway.transport import validated_url
@@ -286,6 +300,7 @@ class ProtectedChatModel(BaseChatModel):
             if visible and channel == "text" and callbacks.on_text_delta and not replay:
                 await callbacks.on_text_delta(visible)
 
+        streamed_tools = ()
         try:
             async with (
                 model_timeout,
@@ -343,6 +358,7 @@ class ProtectedChatModel(BaseChatModel):
                                 await visible_content("text", chunk.text)
                     if aggregate is None:
                         raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
+                    streamed_tools = aggregate.tool_call_chunks
                     result = message_chunk_to_message(aggregate)
                     if finish_reason:
                         # Chunk addition concatenates metadata strings, including finish reasons.
@@ -435,8 +451,13 @@ class ProtectedChatModel(BaseChatModel):
                 and not terminal
             ):
                 raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
-            if result.invalid_tool_calls:
-                raise AgentGatewayError("invalid_agent_tool_calls")
+            if not truncated:
+                # SDK chunk aggregation tolerates partial JSON; a finished tool call may not.
+                invalid_tools = tuple(
+                    item.get("name") for item in result.invalid_tool_calls
+                ) + tuple(_invalid_stream_tools(streamed_tools, protocol))
+                if invalid_tools:
+                    raise AgentGatewayError("invalid_agent_tool_calls", invalid_tools=invalid_tools)
             # Only the transient provider request contains hydrated media or credentials.
             values = result.model_dump()
 

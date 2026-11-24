@@ -245,6 +245,9 @@ def scope_context(context, state, namespace):
         _restore_skill_bodies(build)
         _restore_working_notes(build)
         if task.plan["steps"]:
+            from short_drama.service.assistant.execution.delivery import current_delivery
+
+            delivery = current_delivery(task_view)
             update["messages"].append(
                 HumanMessage(
                     content=json.dumps(
@@ -252,6 +255,7 @@ def scope_context(context, state, namespace):
                             "task_plan": {
                                 "revision": str(task.plan_revision),
                                 "steps": task.plan["steps"],
+                                **({"delivery": delivery["values"]} if delivery else {}),
                             }
                         },
                         ensure_ascii=False,

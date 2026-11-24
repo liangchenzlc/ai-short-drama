@@ -148,6 +148,7 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
         "invalid_agent_checkpoint": "原执行记录无法恢复，请新建任务。",
         "invalid_agent_memory_result": "模型未能整理会话记忆，请检查模型配置或新建任务。",
         "invalid_agent_tool_calls": "模型没有返回可执行的操作，请缩小范围或切换模型。",
+        "standard_delivery_incomplete": "这次还没补齐，已保存的内容仍在。可以从缺少的内容继续。",
         "invalid_agent_replay": "原执行记录无法核对，请检查任务，确认后再继续。",
         "agent_replay_request_mismatch": "请求和原执行记录不一致，请检查任务，确认后再继续。",
         "unsupported_agent_request": "模型不支持当前任务的请求方式，请换用其他模型。",
@@ -300,6 +301,15 @@ def run_artifact_references(session, conversation, run):
 
 
 def append_failure_message(session, conversation, run, error):
+    message_text = failure_message(
+        error.get("code"),
+        accepted_unknown=error.get("accepted_unknown", False),
+        context_budget=error.get("context_budget"),
+    )
+    if issues := error.get("delivery_issues"):
+        message_text += "\n\n- " + "\n- ".join(issues[:4])
+        if len(issues) > 4:
+            message_text += f"\n- 另有 {len(issues) - 4} 项待补齐。"
     message = AgentMessage(
         id=next_id(),
         conversation_id=conversation.id,
@@ -307,11 +317,7 @@ def append_failure_message(session, conversation, run, error):
         item_seq=allocate_item_seq(conversation),
         role="assistant",
         kind=KIND_NOTICE,
-        content=failure_message(
-            error.get("code"),
-            accepted_unknown=error.get("accepted_unknown", False),
-            context_budget=error.get("context_budget"),
-        ),
+        content=message_text,
         references=[],
         artifacts=run_artifact_references(session, conversation, run),
         created_at=utcnow(),

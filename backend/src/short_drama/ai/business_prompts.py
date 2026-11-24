@@ -17,37 +17,11 @@ def text_messages(scene, snapshot, instructions=""):
     ]
 
 
-def video_default_prompt(snapshot):
-    if snapshot.get("input_mode") == "text_to_video" or snapshot.get("has_shot_reference") is False:
-        return "\n".join(
-            [
-                "人物动作、表演与结束状态：",
-                snapshot["shot"]["script"].strip(),
-                "运镜：遵循镜头说明；未指定时使用稳定机位，完整呈现主体动作。",
-                "场景与光线：依据镜头描述和素材设定安排空间与光线。",
-                "动作结束后保持本镜终点，自然停留，不进入下一镜。",
-            ]
-        )
-    return "\n".join(
-        [
-            "参考图用途：将分镜图作为全能参考，提取人物、道具、场景和动作关系；单图或宫格均不强制作为视频首帧。",
-            "宫格理解：参考各格的动作和构图，按下述叙事顺序组织视频，不把整张宫格、边框或编号直接显示在视频中。",
-            "人物动作、表演与结束状态：",
-            snapshot["shot"]["script"].strip(),
-            "运镜：遵循上述镜头说明；未指定时使用稳定机位，完整呈现主体动作。",
-            "场景与光线：参考分镜图的环境、光源方向和色温，按上述内容组织空间和光线变化。",
-            "动作结束后保持本镜终点，自然停留，不进入下一镜。",
-        ]
-    )
-
-
 def video_prompt_parts(snapshot, user_prompt):
     from short_drama.ai.prompts.registry import shot_video_system_prompt
 
-    parts = [user_prompt.strip() or video_default_prompt(snapshot)]
+    parts = [user_prompt]
     shot = snapshot["shot"]
-    if user_prompt.strip() and shot.get("script"):
-        parts.append(f"镜头内容：{shot['script']}")
     if shot.get("title"):
         parts.append(f"镜头名称：{shot['title']}")
     if shot.get("shot_size"):

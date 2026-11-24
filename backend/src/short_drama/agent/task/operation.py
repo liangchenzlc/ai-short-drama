@@ -1,6 +1,6 @@
 """Project an operation using the caller's trusted tool catalog."""
 
-from short_drama.agent.runtime.trace_content import display_refs, display_safe
+from short_drama.agent.runtime.trace_content import display_refs, public_tool_error
 from short_drama.agent.tools.presentation import label as tool_label
 from short_drama.schemas.assistant.operations.trace import ToolTraceVisibility
 from short_drama.schemas.assistant.tasks.task import OperationRead
@@ -36,7 +36,7 @@ def read_operation(
         workbench_change=(row.result or {}).get("workbench_change"),
         skill_activations=(row.result or {}).get("skill_activations", []),
         undo_receipts=list(undo_receipts),
-        error=display_safe(row.error),
+        error=public_tool_error(row.error),
         created_at=row.created_at,
         finished_at=row.finished_at,
     )

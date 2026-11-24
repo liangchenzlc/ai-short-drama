@@ -212,7 +212,6 @@ class ProjectStoryboardService(BaseService):
         native_speech=_UNSET,
         generation_settings=_UNSET,
     ):
-        from short_drama.ai.business_prompts import video_default_prompt
         from short_drama.ai.prompts.registry import shot_video_system_prompt
         from short_drama.service.creation.sound.voices.context import native_context
 
@@ -220,7 +219,7 @@ class ProjectStoryboardService(BaseService):
             self.dao.asset_ids(shot.id) if assets is None else [asset.id for asset in assets]
         )
         assets = self.dao.assets(shot.id) if assets is None else assets
-        _context, digest = self._context(creation, shot, assets)
+        _, digest = self._context(creation, shot, assets)
         if image_row is _UNSET:
             image_row = self.dao.image_row(shot.id)
         image = self._image(creation, shot, digest, image_row)
@@ -295,7 +294,6 @@ class ProjectStoryboardService(BaseService):
             image=image,
             has_image=image is not None,
             has_video=video is not None,
-            video_default_prompt=video_default_prompt(_context),
             video_system_prompt=shot_video_system_prompt(),
             video_context_hash=video_hash,
             native_speech=public_voice_context(native_speech),

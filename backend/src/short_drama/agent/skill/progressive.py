@@ -1,7 +1,9 @@
 """Method indexes and canonical load receipts for the Harness context window."""
 
 import hashlib
+import re
 from copy import deepcopy
+from unicodedata import normalize
 
 from sqlalchemy import or_, select, tuple_
 
@@ -90,26 +92,32 @@ def catalog_locked(
     query="",
     offset=0,
     limit=12,
-    include_manual=True,
     search=False,
 ):
     frozen = run.config_snapshot["skill_catalog"]
-    method_name = query.removeprefix("$") if query.startswith("$") else None
+    query = query.strip()
+    exact_only = query.startswith(("$", "skill://"))
     excluded = set(state.get("excluded_skill_ids", []))
-    candidates = [
-        item
-        for item in frozen
-        if item["id"] not in excluded
-        and (
-            method_name in {item.get(key) for key in ("id", "name", "slug")}
-            if method_name is not None
-            else not query
-            or query.casefold()
-            in " ".join(
-                str(item.get(key, "")) for key in ("name", "slug", "description", "exclusions")
-            ).casefold()
-        )
-    ]
+    available = [item for item in frozen if item["id"] not in excluded]
+    exact = list(exact_skills(available, query).values()) if query else []
+    terms = set(re.findall(r"[^\W_]+", _skill_text(query)))
+    if exact_only:
+        candidates = exact
+    elif terms:
+        ranked = []
+        for item in available:
+            title = _skill_text(f"{item['name']} {item.get('slug') or ''}")
+            description = _skill_text(item.get("description") or "")
+            rank = (
+                item in exact,
+                sum(term in title for term in terms),
+                sum(term in description for term in terms),
+            )
+            if any(rank):
+                ranked.append((rank, item))
+        candidates = [item for _, item in sorted(ranked, key=lambda pair: pair[0], reverse=True)]
+    else:
+        candidates = available if not query else []
     total = len(candidates)
     candidates = candidates[offset : offset + limit]
     items, used = [], 0
@@ -122,9 +130,9 @@ def catalog_locked(
         item["exclusions"] = exclusions[:maximum]
         item["truncated"] = len(description) > maximum or len(exclusions) > maximum
         if search:
-            text = description + "\n" + exclusions
-            hit = max(0, text.casefold().find(query.casefold()) - 120) if query else 0
-            item["match_excerpt"] = text[hit : hit + 480]
+            hits = [description.casefold().find(term) for term in terms]
+            start = max(0, min((hit for hit in hits if hit >= 0), default=0) - 120)
+            item["match_excerpt"] = description[start : start + 480]
         item["issues"] = candidate.get("issues", [])
         item["uri"] = f"skill://{item.get('slug') or item['id']}"
         cost = (len(str(item).encode()) + 2) // 3
@@ -139,21 +147,28 @@ def catalog_locked(
         "total": total,
         "estimated_tokens": used,
         "issues": (
-            [f"目录中没有方法：{query}"]
-            if method_name is not None and total == 0
+            [f"没有找到匹配的方法：{query}。请改用短关键词，或用 $名称、$ID 指定。"]
+            if query and total == 0
             else [f"方法名称存在歧义：{query}，请使用目录中的唯一 id"]
-            if method_name is not None and total > 1
+            if len(exact) > 1
             else []
         ),
     }
 
 
-def _matches(item, name, version):
-    return name.removeprefix("skill://").removeprefix("$") in {
-        item.get("id"),
-        item.get("name"),
-        item.get("slug"),
-    } and str(item["content_version"]) == str(version)
+def _skill_text(value):
+    return " ".join(re.sub(r"[-_]+", " ", normalize("NFKC", value).casefold()).split())
+
+
+def exact_skills(items, name):
+    name = name.strip().removeprefix("$").removeprefix("skill://").strip()
+    ids = {item["id"]: item for item in items if item["id"] == name}
+    target = _skill_text(name)
+    return ids or {
+        item["id"]: item
+        for item in items
+        if target and any(target == _skill_text(item.get(key) or "") for key in ("name", "slug"))
+    }
 
 
 def eligible_skill_group_sources(group, state, restricted, scope_keys):
@@ -193,15 +208,12 @@ def load_locked(
     known = list(run.config_snapshot["skill_catalog"])
     records = deepcopy(activations(state))
     known.extend(row["skill"] for row in records)
-    excluded = set(state.get("excluded_skill_ids", []))
-    if any(
-        item["id"] in excluded and _matches(item, values.name, values.content_version)
-        for item in [*known, *(entry["skill"] for entry in records)]
-    ):
+    matches = exact_skills(
+        [item for item in known if str(item["content_version"]) == str(values.content_version)],
+        values.name,
+    )
+    if matches.keys() & set(state.get("excluded_skill_ids", [])):
         raise WorkflowError("assistant_skill_excluded", "用户已移除此方法，不能自动重新加载", 409)
-    matches = {
-        item["id"]: item for item in known if _matches(item, values.name, values.content_version)
-    }
     if len(matches) > 1:
         raise WorkflowError(
             "assistant_skill_ambiguous", "方法名称存在歧义，请使用目录中的唯一 id", 409
@@ -212,7 +224,8 @@ def load_locked(
             for item in records
             if item["active"]
             and item.get("scope_id") == str(operation.scope_id)
-            and _matches(item["skill"], values.name, values.content_version)
+            and item["skill"]["id"] in matches
+            and str(item["skill"]["content_version"]) == str(values.content_version)
         ),
         None,
     )
@@ -232,12 +245,7 @@ def load_locked(
         }
     indexed = next(iter(matches.values()), None)
     if indexed is None:
-        if any(
-            item.get("active")
-            and values.name.removeprefix("skill://").removeprefix("$")
-            in {item["skill"].get(key) for key in ("id", "name", "slug")}
-            for item in records
-        ):
+        if exact_skills([item["skill"] for item in records if item["active"]], values.name):
             raise WorkflowError(
                 "assistant_skill_version_frozen", "方法版本已冻结；更换版本须由用户明确选择", 409
             )
@@ -360,7 +368,9 @@ def load_locked(
         (
             row
             for row in reversed(records)
-            if not row["active"] and _matches(row["skill"], values.name, values.content_version)
+            if not row["active"]
+            and row["skill"]["id"] == indexed["id"]
+            and str(row["skill"]["content_version"]) == str(values.content_version)
         ),
         None,
     )

@@ -103,8 +103,10 @@ class AgentToolExecutionService:
             return task.input_revision > state.get("applied_input_revision", 0)
 
     def model_result(self, signature, message):
+        from short_drama.service.assistant.execution.delivery import current_delivery
+
         with self.context.factory.begin() as session:
-            conversation, _task, run = self._bound(session)
+            conversation, task, run = self._bound(session)
             call_id = message.response_metadata.get("protected_usage", {}).get("model_call_id")
             turn = AgentModelLedgerDAO(session, run.id).call(call_id)
             if (
@@ -128,6 +130,7 @@ class AgentToolExecutionService:
                 self.context.scope_id == self.context.root_scope_id
                 and message.text.strip()
                 and message.tool_calls
+                and (run.checkpoint.get("discussion_revision") or not current_delivery(task))
             ):
                 from short_drama.domain.assistant.conversations.models import AgentMessage
 
@@ -364,7 +367,12 @@ class AgentToolExecutionService:
         if not isinstance(result, dict):
             result = {"value": result}
         if message.status == "error" and not result.get("error"):
-            result = {"error": {"code": "invalid_tool_arguments", "message": message.text}}
+            result = {
+                "error": {
+                    "code": "tool_execution_failed",
+                    "message": "这一步未完成。核对工具契约与已保存结果后，只处理未完成的部分。",
+                }
+            }
             message.content = json.dumps(result, ensure_ascii=False)
         with self.context.factory.begin() as session:
             conversation, task, run = self._bound(session, admission=False)

@@ -12,6 +12,11 @@ import { Check, Expand, Image as ImageIcon, MoreHorizontal, Pencil, RefreshCw } 
 import { useEffect, useRef, useState } from 'react';
 import '../image-tools/image-tools.css';
 import './imageGroupGallery.css';
+
+const imageStatusLabel: Record<ImageGroupItem['status'], string> = {
+  ready: '暂无预览', generating: '生成中', failed: '未完成', needs_review: '待核实',
+};
+
 export function ImageGroupPreview({
   group,
   loading = false,
@@ -83,12 +88,10 @@ export function ImageGroupPreview({
       const latest = await imageGroups.detail(group.id);
       const latestItem = latest.items.find((entry) => entry.id === item.id)!;
       await imageGroups.primary(latest, latestItem);
+      await onChanged();
       if (alive.current) {
-        setMessage({
-          type: 'success',
-          text: `第 ${item.output_index} 张已设为主图。`,
-        });
-        changed();
+        onRefresh();
+        setMessage({ type: 'success', text: `第 ${item.output_index} 张已设为主图。` });
       }
     });
   }
@@ -416,10 +419,10 @@ export function ImageGroupPreview({
                 className={!showCurrent && item.id === selectedItem?.id ? 'isSelected' : undefined}
                 aria-label={isCurrentPrimary(item)
                   ? `图片 ${item.output_index}，主图`
-                  : `查看图片 ${item.output_index}`}
+                  : item.status === 'needs_review' ? `图片 ${item.output_index}，待核实` : `查看图片 ${item.output_index}`}
                 onClick={() => setSelectedItemId(item.id)}
               >
-                {item.url ? <img src={item.url} alt="" /> : <span>{item.status === 'generating' ? '生成中' : '未完成'}</span>}
+                {item.url ? <img src={item.url} alt="" /> : <span>{imageStatusLabel[item.status]}</span>}
                 {isCurrentPrimary(item) && <i>主图</i>}
               </button>
             ))}
@@ -475,7 +478,7 @@ export function ImageGroupPreview({
           <div className="imageGalleryCompare">
             {group.items.map((item) => (
               <button type="button" key={item.id} onClick={() => { setSelectedItemId(item.id); setShowAll(false); }}>
-                {item.url ? <img src={item.url} alt={`图片 ${item.output_index}`} /> : <span>{item.status === 'generating' ? '生成中' : '未完成'}</span>}
+                {item.url ? <img src={item.url} alt={`图片 ${item.output_index}`} /> : <span>{imageStatusLabel[item.status]}</span>}
                 <span>图片 {item.output_index}{isCurrentPrimary(item) ? ' · 主图' : ''}</span>
               </button>
             ))}
@@ -582,7 +585,7 @@ function ImageSubject({
             <>
               <ImageIcon size={24} />
               <span>
-                {failed ? (onRetry ? '预览加载失败' : '预览加载失败，请刷新图片组') : item.error || '此位置尚无图片'}
+                {failed ? (onRetry ? '预览加载失败' : '预览加载失败，请刷新图片组') : item.status === 'needs_review' ? '待核实' : item.error || '此位置尚无图片'}
               </span>
               {onRetry && (
                 <Button

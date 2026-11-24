@@ -105,6 +105,18 @@ def safe_error(error):
     return result
 
 
+def generation_result_needs_review(task, record):
+    return (
+        record is not None
+        and record.status in {"unknown", "sent"}
+        and task.status in {"succeeded", "failed", "cancelled"}
+    ) or (task.error or {}).get("code") in {
+        "provider_acceptance_unknown",
+        "acceptance_unknown",
+        "message_delivery_unknown",
+    }
+
+
 def can_retry(task, record):
     from short_drama.ai.adapters.audio.canvas_audio import ASYNC_AUDIO
     from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS

@@ -317,9 +317,9 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 前端点击生成先完成对象和本人设置的自动保存，再走相同原生受理核心；无须先改名或手动保存。默认“未命名资产／未命名分镜”不进入提示词回退；没有实际 prompt、主体内容或参考图时返回 `image_content_required`，不创建付费任务。缺模型要求选择可用模型；缺设置或设置变化分别返回 `generation_settings_required`、`generation_settings_conflict`。
 
-提交立即返回 `items:[{generation_id,target_kind,target_id,count,status:"submitted"}]`。同一业务受理身份及参数重放返回原任务，不重复提交。`get_generation_status` 使用 `{project_id,generation_ids}`；`wait_generation` 使用 `{generation_ids}`，直接沿用提交回执中的 ID。等待状态也持久化 `generation_ids`，中断恢复继续查询原受理记录，不换键重发。
+提交立即返回 `items:[{generation_id,target_kind,target_id,count,status:"submitted"}]`。同一业务受理身份及参数重放返回原任务，不重复提交。`get_generation_status` 使用 `{project_id,generation_ids}`；`wait_generation` 使用 `{generation_ids}`，直接沿用提交回执中的 ID。等待状态也持久化 `generation_ids`，中断恢复继续查询原受理记录，不换键重发。`needs_review` 表示原请求待核实，`settled=false`，不能当成失败重提。 图片任务结束时，`result_refs` 提供图片组、已保存张数和是否已设为主图；部分输出或原请求待核实不会被显示为全部完成。
 
-状态包含原生 `generation_status` 和交付 `status`：`submitted/running/candidate_available/adopted/adoption_conflict/failed/cancelled`。`result_refs` 携带真实项目、工作台、分集、目标、图片组、图位、媒体及输出序号。归档完成不等于采用；当前绑定仍与采用快照一致才返回 `adopted`。人工修改后保留候选并报告 `adoption_conflict`，不会占用新版本。失败、取消也不会报告完成采用。
+状态包含原生 `generation_status` 和交付 `status`：`submitted/running/candidate_available/adopted/adoption_conflict/partial/failed/cancelled/needs_review`。`result_refs` 携带真实项目、工作台、分集、目标、图片组、图位、媒体及输出序号。归档完成不等于采用；当前绑定仍与采用快照一致才返回 `adopted`。人工修改后保留候选并报告 `adoption_conflict`，不会占用新版本。`partial` 不表示全部生成成功；各结果引用分别标记是否已采用。
 
 `get_generation_policy.available_media` 同时检查本人开关、启用模型和执行场景：标准工作台只含 image，画布保留其已配置的 image/video/audio。图片批次面板同样要求本人已保存设置，显式批次模型、张数、比例和分辨率会同步进入有效冻结快照；视频批次沿用原生协议。
 
@@ -348,6 +348,8 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 返回 `temporary_ids/collection_versions/result_refs/workbench_change`；对外摘要使用 snake_case 且不含正文，完整 before/after 留在内部回执。集合新增、排序仅接受可信整工作台范围或实际获准的分集容器；选入单个镜头不能扩大为全集创建／排序权限，子任务必须显式交接分集。`workbench__read_current_script/workbench__read_storyboard/runtime__propose_script_patch` 及旧批次协议继续退役，历史撤销仍不恢复旧写入口；声音与成片不属于这 18 个动作。
 
 ### Skill 到原生内容的交付
+
+重做时先用 `update_plan.delivery` 锁定本轮交付，能沿用 ID 则更新。必须归档旧素材或镜头时，可以分批先保存新内容；归档批次提交前使用同一套原生校验核对已保存版本及本批改动。漏填约定的正文、原文引用、关联或任一种提示词时，返回 `standard_replacement_incomplete`，当前归档批次整批回滚。普通删除不需要声明重做交付。
 
 标准任务按冻结 `execution_target.mode=standard` 使用同一套原生读取／批次写入工具。Skill 可以直接指导创作，也可以先产出 Markdown、JSON、CSV 或沙箱文件；助手读取内容后按当前原生 schema 保存，不把源文件标签当数据库 ID，不按 Skill 名称、路径或文件格式选择业务写入器。工作台只保留自身需要的字段，文件和方法说明不成为第二份正式稿；下一阶段读取最新已保存内容及人工改稿。
 
@@ -594,7 +596,7 @@ RunRead.recovery_states默认为[]，元素为{scope_id,model_call_id,kind:outpu
 | asset | asset_id | 单个素材原生字段及版本 |
 | shots | episode_id/offset/limit | 镜头摘要、关联素材、shots_version |
 | shot | episode_id/shot_id | 镜头正文、原生字段及版本 |
-| generation_settings | purpose(asset_image/storyboard_image)/object_id | 本人生成设置或可编辑默认值 |
+| generation_settings | purpose(asset_image/storyboard_image/storyboard_video)、object_ids（1–20 个同用途对象） | 按对象 ID 索引的本人生成设置或可编辑默认值 |
 
 目录沿用 `offset/limit`（默认20、最大100），响应有 `next_offset`。单项正文使用公共 `character_offset/character_limit`（默认4000、最大6000）；`text_pages` 按字段给出 `total_characters/next_offset`。每次读取只授予实际返回对象，内部授权快照不进入模型正文或模型回执分页。
 

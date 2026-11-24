@@ -99,10 +99,8 @@ async function connect(channel: Channel, controller: AbortController, attempt: n
       }
       if (chunk.done) break;
     }
-  } catch (cause) {
+  } catch {
     if (controller.signal.aborted) return;
-    const message = cause instanceof Error ? cause.message : '网络异常';
-    channel.listeners.forEach(listener => listener.state?.('reconnecting', `对话连接暂不可用，正在按已读位置重试（${message}）。`));
   } finally {
     controller.signal.removeEventListener('abort', abortRequest);
     request.abort();

@@ -165,8 +165,12 @@ def operation_block_locked(session, conversation, run, operation, *, spec=None, 
         conversation.id, run.id, operation.id, conversation.next_event_seq - 1
     )
     channels = deepcopy(prior.payload["channels"]) if prior else {}
-    channels["input"] = channel(display_text(operation.arguments))
-    if operation.finished_at:
+    if operation.error:
+        channels.pop("input", None)
+        channels.pop("output", None)
+    else:
+        channels["input"] = channel(display_text(operation.arguments))
+    if operation.finished_at and not operation.error:
         channels["output"] = channel(
             display_text(
                 {
@@ -409,6 +413,14 @@ class AgentEventAdapter:
                 and event["source"] == "assistant"
                 and turn.scope_id == self.context.root_scope_id
             ):
+                if offset == 0 and not run.checkpoint.get("discussion_revision"):
+                    from short_drama.agent.task.queries import task_for_run
+                    from short_drama.service.assistant.execution.delivery import current_delivery
+
+                    task = task_for_run(session, run)
+                    # Only publish a planned delivery's answer after the native readback.
+                    if task is not None and current_delivery(task):
+                        return "withheld"
                 for start in range(0, len(text), 2048):
                     piece = text[start : start + 2048]
                     append_event(

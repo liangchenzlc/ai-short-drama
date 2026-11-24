@@ -7,6 +7,7 @@ export function StoryboardShotActions({
   readOnly,
   selectedShot,
   total,
+  canReorder,
   open,
   selectionDisabled,
   triggerRef,
@@ -32,12 +33,12 @@ export function StoryboardShotActions({
               {
                 key: 'up',
                 label: '上移',
-                disabled: selectedShot.position <= 1,
+                disabled: !canReorder || selectedShot.position <= 1,
               },
               {
                 key: 'down',
                 label: '下移',
-                disabled: total === null || selectedShot.position >= total,
+                disabled: !canReorder || total === null || selectedShot.position >= total,
               },
             ]
             : []),

@@ -475,6 +475,7 @@ def test_shot_creation_replay_never_resurrects_deleted_shots():
 
 
 def test_existing_shot_image_and_video_admission_use_stable_membership():
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
     from short_drama.service.generations.admission.generation import AIGenerationService
     from tests.support.generation_fixtures import config, settings
 
@@ -502,7 +503,7 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
                         "row_version": "1",
                         "context_hash": shot.context_hash,
                     },
-                    "input": {"prompt": ""},
+                    "input": {"prompt": "固定机位远景"},
                     "parameters": {"resolution": "2K"},
                 },
             ),
@@ -513,6 +514,15 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
         assert image_read["source"]["episode_id"] == str(episode.id)
         assert image_read["source_snapshot"]["episode_id"] == str(episode.id)
         assert "episode_number" not in image_read["source"]
+        assert "固定机位远景" in image_read["effective_prompt"]
+        assert "hold" not in image_read["effective_prompt"]
+        draft = UserCreationDraftService(session).save_for_scope(
+            p.id,
+            p.active_workspace_id,
+            "storyboard_video",
+            shot.id,
+            {"model_config_id": "2", "input_text": "固定镜头，人物向前走。"},
+        )
         video, _ = generations.create(
             "video",
             {
@@ -525,6 +535,8 @@ def test_existing_shot_image_and_video_admission_use_stable_membership():
                     "shot_id": str(shot.id),
                     "row_version": "1",
                     "context_hash": shot.video_context_hash,
+                    "draft_id": draft.id,
+                    "draft_version": draft.draft_version,
                 },
                 "parameters": {"resolution": "720p", "duration_ms": 3000},
             },

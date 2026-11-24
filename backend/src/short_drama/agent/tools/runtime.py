@@ -18,7 +18,7 @@ from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.runtime.context import merge_activations
 from short_drama.agent.task.queries import task_for_run
-from short_drama.agent.tools.contracts import ToolSpec
+from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
 from short_drama.agent.tools.scope import task_tool_scope
 from short_drama.core.exceptions import WorkflowError
 from short_drama.domain.assistant.execution.models import AgentToolCall
@@ -65,7 +65,7 @@ def runtime_spec(
 
 def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
     async def invoke(runtime: ToolRuntime, **kwargs: Any) -> dict:
-        values = spec.args_schema.model_validate(kwargs)
+        values = validate_tool_arguments(spec.args_schema, kwargs)
         state = deepcopy(runtime.state) if spec.skill_state else None
         if spec.skill_state and state.get("scope_id") != str(runtime.context.scope_id):
             raise WorkflowError("assistant_skill_scope", "方法状态与当前执行范围不匹配", 409)

@@ -1,6 +1,6 @@
 from sqlalchemy import func, select
 
-from short_drama.agent.runtime.trace_content import display_safe
+from short_drama.agent.runtime.trace_content import display_safe, public_tool_error
 from short_drama.agent.task.state import (
     read_operations,
     read_task,
@@ -149,9 +149,12 @@ class TaskQueryOperations(TaskServiceBase):
                 raise NotFound("操作不存在")
             task = AgentTaskDAO(self.session).task(row.task_id)
             self._conversation(task.conversation_id)
+            result = display_safe(row.result)
+            if result and result.get("error"):
+                result["error"] = public_tool_error(result["error"])
             return OperationDetailRead(
                 **read_operations(self.session, [row])[0].model_dump(),
-                result=display_safe(row.result),
+                result=result,
             )
 
     def revise_discussion(self, identifier, message_id, payload, idempotency_key):

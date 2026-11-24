@@ -63,7 +63,7 @@ function fromWorkbenchWire(value: unknown): WorkbenchChange | null {
     if (!record(item) || !['workspace_settings', 'story', 'episode', 'subject', 'asset', 'shot', 'generation_settings'].includes(String(item.kind)) || !identifier(item.id) || !['created', 'updated', 'deleted', 'reordered'].includes(String(item.action)) || !optionalId(item.row_version) || !optionalId(item.settings_version) || !optionalId(item.episode_id)) return null;
     if (item.kind === 'shot' && !identifier(item.episode_id ?? value.episode_id)) return null;
     if (item.kind === 'generation_settings') {
-      if (!record(item.target) || !identifier(item.target.id) || !(item.target.kind === 'asset' && item.target.purpose === 'asset_image' || item.target.kind === 'shot' && item.target.purpose === 'storyboard_image')) return null;
+      if (!record(item.target) || !identifier(item.target.id) || !(item.target.kind === 'asset' && item.target.purpose === 'asset_image' || item.target.kind === 'shot' && (item.target.purpose === 'storyboard_image' || item.target.purpose === 'storyboard_video'))) return null;
     } else if (item.target != null) return null;
   }
   for (const item of value.collections) if (!record(item) || !['episodes', 'subjects', 'assets', 'shots'].includes(String(item.kind)) || !optionalId(item.episode_id) || !optionalId(item.version) || item.kind === 'shots' && !identifier(item.episode_id)) return null;
@@ -99,7 +99,7 @@ function observeNativeResponses(sync: WorkbenchSync) {
       resources.push({ kind: parts[0] === 'settings' ? 'workspace_settings' : 'story', id: sync.workspaceId, action, row_version: data?.row_version });
     } else if (parts[0] === 'creation-drafts') {
       const purpose = parts[1];
-      if (purpose === 'asset_image' || purpose === 'storyboard_image') resources.push({ kind: 'generation_settings', id: parts[2], action: 'updated', row_version: data.row_version, settings_version: data.draft_version, target: { kind: purpose === 'asset_image' ? 'asset' : 'shot', id: parts[2], purpose } });
+      if (purpose === 'asset_image' || purpose === 'storyboard_image' || purpose === 'storyboard_video') resources.push({ kind: 'generation_settings', id: parts[2], action: 'updated', row_version: data.row_version, settings_version: data.draft_version, target: { kind: purpose === 'asset_image' ? 'asset' : 'shot', id: parts[2], purpose } });
     } else if (['episodes', 'subjects', 'assets'].includes(parts[0])) {
       const shots = parts[0] === 'episodes' && parts[2] === 'shots';
       const kind = shots ? 'shot' : parts[0] === 'episodes' ? 'episode' : parts[0] === 'subjects' ? 'subject' : 'asset';

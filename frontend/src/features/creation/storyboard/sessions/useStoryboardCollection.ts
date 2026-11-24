@@ -15,7 +15,6 @@ export function useStoryboardCollection({
   episodeId,
   account,
   refreshToken,
-  collectionShots,
   subject,
   selectSubject,
   shotLocks,
@@ -69,22 +68,11 @@ export function useStoryboardCollection({
 
   const selectedShotRef = useRef<string | null>(null);
 
-  const initialSelectionPending = useRef(true);
-
   const selectionEpoch = useRef(0);
-
-  const locateShot = useRef<string | null>(null);
-
-  const [moreLoading, setMoreLoading] = useState(false);
-
-  const [moreError, setMoreError] = useState('');
-
-  const moreLock = useRef(false);
 
   const [storyboardRevision, setStoryboardRevision] = useState(0);
 
   useLayoutEffect(() => {
-    initialSelectionPending.current = true;
     setPage(null);
     removedShotIds.current.clear();
     storyboardVersionFloor.current = '0';
@@ -92,7 +80,6 @@ export function useStoryboardCollection({
     setDetailError('');
     setDetailLoading(false);
     setUnavailableDraftId(null);
-    locateShot.current = null;
     selectShotId(subject?.type === 'shot' ? subject.id : null);
   }, [contextKey]);
 
@@ -139,7 +126,6 @@ export function useStoryboardCollection({
   }, [editing, editingSnapshot.savedRevision]);
 
   function selectShotId(id: string | null) {
-    if (id) initialSelectionPending.current = false;
     if (selectedShotRef.current !== id) {
       selectionEpoch.current++;
       setDetailLoading(false);
@@ -234,8 +220,7 @@ export function useStoryboardCollection({
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
-    setMoreError('');
-    loadLoadedShots(api, controller.signal, pageRef.current?.items.length ?? 20)
+    loadLoadedShots(api, controller.signal, Number.POSITIVE_INFINITY)
       .then((remote) => {
         if (controller.signal.aborted) return;
         setPage(mergeLoadedPage(remote));
@@ -249,38 +234,10 @@ export function useStoryboardCollection({
     return () => controller.abort();
   }, [contextKey, storyboardRevision, refreshToken]);
 
-  async function loadMoreShots() {
-    const current = pageRef.current;
-    if (!current || loading || moreLock.current || current.items.length >= current.total) return;
-    const epoch = contextEpoch.current;
-    moreLock.current = true;
-    setMoreLoading(true);
-    setMoreError('');
-    try {
-      const next = await api.shots(undefined, false, current.items.length);
-      if (!isCurrentContext(epoch)) return;
-      const latest = pageRef.current!;
-      if (next.shots_version !== latest.shots_version)
-        throw new Error('分镜列表已变化，请重新加载分镜列表后继续。');
-      setPage(
-        mergeLoadedPage({
-          ...latest,
-          total: next.total,
-          items: [...latest.items, ...next.items.filter((item) => !latest.items.some((own) => own.id === item.id))],
-        }),
-      );
-    } catch (cause) {
-      if (isCurrentContext(epoch)) setMoreError(errorMessage(cause));
-    } finally {
-      moreLock.current = false;
-      if (isCurrentContext(epoch)) setMoreLoading(false);
-    }
-  }
-
   useWorkbenchRefresh(`shots:collection:${episodeId}`, change => change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId), async () => {
     const epoch = contextEpoch.current;
     try {
-      const remote = await loadLoadedShots(api, new AbortController().signal, pageRef.current?.items.length ?? 20);
+      const remote = await loadLoadedShots(api, new AbortController().signal, Number.POSITIVE_INFINITY);
       if (!isCurrentContext(epoch)) return;
       remote.items.forEach(item => removedShotIds.current.delete(item.id));
       setPage(mergeLoadedPage(remote)); setLoadError('');
@@ -299,7 +256,7 @@ export function useStoryboardCollection({
       else setDetailError(errorMessage(cause));
     }
   }
-  const loadedShotIds = [...new Set([...(page?.items ?? []), ...collectionShots, ...extraShots.current.values()].map(shot => shot.id))].sort().join(',');
+  const loadedShotIds = [...new Set([...(page?.items ?? []), ...extraShots.current.values()].map(shot => shot.id))].sort().join(',');
   useEffect(() => {
     if (!sync) return;
     const unregister = loadedShotIds.split(',').filter(Boolean).map(id => sync.register(`shots:resource:${episodeId}:${id}`, change =>
@@ -345,14 +302,6 @@ export function useStoryboardCollection({
     return () => controller.abort();
   }, [contextKey, selectedShotId, selectedShotUnsettled, storyboardRevision, refreshToken, detailRetry]);
 
-  useEffect(() => {
-    if (!locateShot.current || !page || loading || moreLoading) return;
-    const id = locateShot.current;
-    if (page.items.some((shot) => shot.id === id)) {
-      document.getElementById(`storyboard-shot-${id}`)?.scrollIntoView({ block: 'nearest' });
-      locateShot.current = null;
-    } else if (page.items.length < page.total && !moreError) void loadMoreShots();
-  }, [page, loading, moreLoading, moreError]);
   return {
     editing,
     editingSnapshot,
@@ -371,11 +320,7 @@ export function useStoryboardCollection({
     setLoadError,
     selectedShotId,
     selectedShotRef,
-    initialSelectionPending,
     selectionEpoch,
-    locateShot,
-    moreLoading,
-    moreError,
     storyboardRevision,
     setStoryboardRevision,
     setPage,
@@ -386,6 +331,6 @@ export function useStoryboardCollection({
     restoreShotDraft,
     downloadShotDraft,
     downloadShotRecovery,
-    loadMoreShots,
+    refreshShot,
   };
 }

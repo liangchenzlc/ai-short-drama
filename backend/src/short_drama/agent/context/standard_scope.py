@@ -8,6 +8,7 @@ from short_drama.agent.tools.contracts import STANDARD_TOOL as STANDARD_TOOL
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
+from short_drama.schemas.creation.workspaces.changes import workbench_resource_key
 
 
 def task_execution_target(target):
@@ -52,7 +53,7 @@ def standard_result_keys(session: Session, owner: int, task: AgentTask) -> set[s
         if not project_id or not workspace_id:
             continue
         created = {
-            (change["kind"], str(change["id"]))
+            workbench_resource_key(change)
             for change in operation.changes
             if change["before"] is None
         }
@@ -61,15 +62,15 @@ def standard_result_keys(session: Session, owner: int, task: AgentTask) -> set[s
         except NotFound:
             continue
         for reference in operation.result_refs:
-            if (reference["kind"], str(reference["id"])) not in created:
+            key = workbench_resource_key(reference)
+            if key not in created:
                 continue
             try:
-                native_result_locked(session, project_id, workspace_id, reference)
+                native = native_result_locked(session, project_id, workspace_id, reference)
             except NotFound:
                 continue
-            result.add(
-                f"{project_id}:{project_id}:{workspace_id}:{reference['kind']}:{reference['id']}"
-            )
+            if native.get("row_version") is not None:
+                result.add(f"{project_id}:{project_id}:{workspace_id}:{key}")
     return result
 
 

@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from 'react';
 export type StoryboardEditorHeaderProps = {
   selectedShot: ShotRead | undefined;
   children: ReactNode;
+  back: ReactNode;
   disabled: boolean;
   onTitleChange: (title: string) => void;
 };
@@ -11,6 +12,7 @@ export type StoryboardEditorHeaderProps = {
 export type StoryboardShotActionsProps = {
   readOnly: boolean;
   selectedShot: ShotRead | undefined;
+  canReorder: boolean;
   total: number | null;
   open: boolean;
   selectionDisabled: boolean;

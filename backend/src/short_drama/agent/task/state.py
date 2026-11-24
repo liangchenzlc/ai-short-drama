@@ -276,6 +276,12 @@ def apply_inputs_locked(session, conversation, task, run, *, through_revision=No
     if task.applied_input_revision:
         task.plan_revision += 1
         close_unstarted_calls(session, run)
+        if "standard_delivery" in task.plan:
+            from short_drama.service.assistant.execution.delivery import DELIVERY_STEP
+
+            steps = [step for step in task.plan["steps"] if step["title"] != DELIVERY_STEP]
+            task.plan = {"steps": steps}
+            task_event(session, conversation, task, "plan.updated", run=run, steps=steps)
     for item in inputs:
         payload = item.payload
         if "script_reference" in payload:

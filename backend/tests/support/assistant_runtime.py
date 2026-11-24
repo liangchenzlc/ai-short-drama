@@ -11,10 +11,11 @@ class WorkerLost(BaseException):
 
 
 class RuntimeTransport:
-    def __init__(self, replies, *, before_reply=None, title_reply=None):
+    def __init__(self, replies, *, before_reply=None, title_reply=None, summary_reply=None):
         self.replies = iter(replies)
         self.before_reply = before_reply
         self.title_reply = title_reply
+        self.summary_reply = summary_reply
         self.requests = []
         self.main_requests = []
 
@@ -30,6 +31,12 @@ class RuntimeTransport:
             )
         ):
             reply = self.title_reply
+        elif (
+            self.summary_reply is not None
+            and not body.get("tools")
+            and "<progressive_summary>" in str(body["messages"][0].get("content", ""))
+        ):
+            reply = self.summary_reply
         else:
             self.main_requests.append(body)
             if self.before_reply:
@@ -43,7 +50,12 @@ class RuntimeTransport:
                 {
                     "id": call_id,
                     "type": "function",
-                    "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+                    "function": {
+                        "name": name,
+                        "arguments": args
+                        if isinstance(args, str)
+                        else json.dumps(args, ensure_ascii=False),
+                    },
                 }
                 for call_id, name, args in reply["calls"]
             ]

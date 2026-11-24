@@ -282,7 +282,8 @@ def test_late_image_success_keeps_private_output_without_mutating_invalid_busine
         task, _ = AIGenerationService(session, settings).create(
             "image",
             saved_image_request(
-                AIGenerationService(session, settings), {"input": {"prompt": ""}, "source": source}
+                AIGenerationService(session, settings),
+                {"input": {"prompt": "信纸特写，暖色侧光"}, "source": source},
             ),
             f"late-{kind}-{change}",
         )

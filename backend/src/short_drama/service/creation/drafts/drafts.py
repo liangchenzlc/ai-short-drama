@@ -22,6 +22,7 @@ from short_drama.schemas.base import UINT64_MAX, parse_identifier
 from short_drama.schemas.creation.drafts.drafts import (
     DraftImageSettings,
     DraftPurpose,
+    DraftVideoSettings,
     UserCreationDraftCreate,
     UserCreationDraftRead,
     UserCreationDraftSave,
@@ -144,9 +145,11 @@ class UserCreationDraftService(BaseService):
             key: getattr(row, key) for key in self.read_schema.model_fields if hasattr(row, key)
         }
         ids = [int(value) for value in row.reference_media_ids or []]
-        media = {
-            m.id: m for m in self.session.scalars(select(MediaFile).where(MediaFile.id.in_(ids)))
-        }
+        media = (
+            {m.id: m for m in self.session.scalars(select(MediaFile).where(MediaFile.id.in_(ids)))}
+            if ids
+            else {}
+        )
         values["reference_images"] = [
             {
                 "media_id": str(m.id),
@@ -173,16 +176,23 @@ class UserCreationDraftService(BaseService):
         return self.dao.summaries(actor.user_id, workspace_id, purpose, object_ids) if actor else {}
 
     def generation_settings_locked(self, project_id, workspace_id, purpose, object_id):
-        row = self.get_for_scope_locked(project_id, workspace_id, purpose, object_id)
+        actor, _project, obj = self._scope(project_id, workspace_id, purpose, object_id)
+        row = self.dao.scoped(actor.user_id, obj.workspace_id, obj.id, purpose)
+        return self.generation_settings_read(project_id, workspace_id, purpose, object_id, row)
+
+    def generation_settings_read(self, project_id, workspace_id, purpose, object_id, row):
         if row is not None:
-            values = row.model_dump(mode="json")
+            values = self._read(row).model_dump(mode="json")
             values["settings_version"] = values.pop("draft_version")
             return values
-        values = UserCreationDraftCreate(
-            object_id=object_id, purpose=purpose, image_settings=DraftImageSettings()
-        ).model_dump(mode="json")
+        defaults = (
+            {"video_settings": DraftVideoSettings()}
+            if purpose == "storyboard_video"
+            else {"image_settings": DraftImageSettings()}
+        )
+        values = UserCreationDraftCreate(object_id=object_id, purpose=purpose, **defaults)
         return {
-            **values,
+            **values.model_dump(mode="json"),
             "id": None,
             "project_id": str(project_id),
             "workspace_id": str(workspace_id),

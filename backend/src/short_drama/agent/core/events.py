@@ -80,9 +80,23 @@ def append_event(session, conversation, event_type, payload, *, run_id=None):
 
 
 def public_event_payload(event_type, payload):
-    from short_drama.agent.runtime.trace_content import display_refs, display_safe, utf8_preview
+    from short_drama.agent.runtime.trace_content import (
+        display_refs,
+        display_safe,
+        public_tool_error,
+        utf8_preview,
+    )
 
     public = display_safe(payload)
+    if (event_type.startswith("step.") or event_type == "trace.block") and public.get("error"):
+        public["error"] = public_tool_error(public["error"])
+        channels = public.get("channels", {})
+        channels.pop("input", None)
+        channels.pop("output", None)
+        if "resources" in public:
+            public["resources"] = [
+                item for item in public["resources"] if item["name"] not in {"input", "output"}
+            ]
     if "result_refs" in public:
         public["result_refs"] = display_refs(public["result_refs"])
     if event_type == "sandbox.log":

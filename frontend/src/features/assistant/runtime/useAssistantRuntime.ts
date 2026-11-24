@@ -10,6 +10,7 @@ import { registerWorkbenchTask } from '@host/features/creation/workspace/sync/wo
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import {
   applyTaskEvent,
+  applyTaskTraceEvents,
   applyRunRecoveryEvent,
   emptyTaskProjection,
   mergeAssistantRun,
@@ -51,6 +52,7 @@ export function useAssistantRuntime(conversationId: string) {
   const [projection, setProjection] = useState(() => emptyTaskProjection(conversationId));
   const [conversationTitle, setConversationTitle] = useState<{ title: string; row_version: string } | null>(null);
   const traceBlocks = useMemo(() => Object.values(projection.traceBlocks), [projection.traceBlocks]);
+  const operations = useMemo(() => Object.values(projection.operations), [projection.operations]);
   const [inputs, setInputs] = useState<AssistantTaskInputState[]>([]);
   const [hasMoreTasks, setHasMoreTasks] = useState(false);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
@@ -91,7 +93,8 @@ export function useAssistantRuntime(conversationId: string) {
     }
   }
   const [transportError, setTransportError] = useState('');
-  const currentDeltas = useMemo(() => run ? streamingParts(deltas[run.id] ?? []) : [], [run?.id, deltas]);
+  const currentRunId = run?.error?.code === 'standard_delivery_incomplete' ? undefined : run?.id;
+  const currentDeltas = useMemo(() => currentRunId ? streamingParts(deltas[currentRunId] ?? []) : [], [currentRunId, deltas]);
   const [streamRevision, setStreamRevision] = useState(0);
   const [streamReady, setStreamReady] = useState(false);
   const [accessEnded, setAccessEnded] = useState(false);
@@ -341,6 +344,16 @@ export function useAssistantRuntime(conversationId: string) {
     const controller = new AbortController();
     streamController.current = controller;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let traceTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingTrace: AgentEvent[] = [];
+    function flushTrace() {
+      clearTimeout(traceTimer);
+      traceTimer = undefined;
+      const batch = pendingTrace;
+      pendingTrace = [];
+      if (batch.length && !accessEndedRef.current) setProjection(old => applyTaskTraceEvents(old, batch));
+    }
+    controller.signal.addEventListener('abort', () => clearTimeout(traceTimer), { once: true });
     const scheduleRefresh = () => {
       if (refreshTimer) return;
       refreshTimer = setTimeout(() => {
@@ -350,6 +363,7 @@ export function useAssistantRuntime(conversationId: string) {
     };
     function resync() {
       if (controller.signal.aborted || accessEndedRef.current) return;
+      flushTrace();
       controller.abort();
       clearTimeout(refreshTimer);
       const held = deltaState.current;
@@ -373,6 +387,13 @@ export function useAssistantRuntime(conversationId: string) {
         return;
       }
       cursor.current = event.seq;
+      if (event.event_type === 'trace.block' || event.event_type === 'trace.delta') {
+        pendingTrace.push(event);
+        // Batch presentation only; the transport cursor and replay watermark advance in receive order.
+        traceTimer ??= setTimeout(flushTrace, 80);
+        finishDeltaRecovery();
+        return;
+      }
       setProjection((old) => applyTaskEvent(old, event));
       if (event.run_id && ['run.recovery', 'run.finished'].includes(event.event_type) && event.seq > snapshotCursor.current) {
         runRecoveryEvents.current[event.run_id] = event;
@@ -385,10 +406,6 @@ export function useAssistantRuntime(conversationId: string) {
         typeof event.payload.row_version === 'string'
       ) {
         setConversationTitle({ title: event.payload.title, row_version: event.payload.row_version });
-      }
-      if (event.event_type === 'trace.block' || event.event_type === 'trace.delta') {
-        finishDeltaRecovery();
-        return;
       }
       if (event.event_type === 'assistant.delta' && event.run_id) {
         const recovery = deltaRecovery.current;
@@ -434,7 +451,8 @@ export function useAssistantRuntime(conversationId: string) {
         if (event.event_type.startsWith('artifact')) window.dispatchEvent(new Event('agent-artifacts-updated'));
         if (['message.created', 'message.updated'].includes(event.event_type) && event.payload.role === 'assistant' && event.run_id && completedTextParts.length > 0)
           retirePersistedDeltas([{ role: 'assistant', run_id: event.run_id, text_parts: completedTextParts } as AgentMessage]);
-        scheduleRefresh();
+        if (event.payload.tool_name !== 'workbench__read_standard_workspace' || !event.event_type.startsWith('step.'))
+          scheduleRefresh();
       }
       finishDeltaRecovery();
     }
@@ -534,7 +552,7 @@ export function useAssistantRuntime(conversationId: string) {
     acceptControl,
     task: selectedTask(projection.tasks),
     tasks: Object.values(projection.tasks),
-    operations: Object.values(projection.operations),
+    operations,
     traceBlocks,
     pendingQuestions,
     refreshQuestion,

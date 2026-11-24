@@ -8,12 +8,13 @@ DESCRIPTION = ToolDescription(
     effect="只读，不会再次调用供应商或产生新生成费用。",
     returns=(
         "逐项返回 generation_status 与交付状态 submitted/running/candidate_available/"
-        "adopted/adoption_conflict/failed/cancelled，以及图组、图位、媒体和目标定位引用；"
+        "adopted/adoption_conflict/partial/failed/cancelled/needs_review，以及图组、图位、媒体和目标定位引用；"
+        "partial 表示只保存了部分结果，查看各 result_refs；"
         "只有 adopted 表示当前目标仍采用该结果，候选可用或生成成功不等于已采用。"
     ),
     recovery=(
-        "状态仍为 submitted/running 时继续查询或调用 wait_generation；受理未知时仍使用原 "
-        "generation_id 查询。"
+        "状态仍为 submitted/running 时继续查询或调用 wait_generation；"
+        "needs_review 表示原请求待核实，settled=false，不得当成失败重提。"
     ),
     example='{"project_id":"375104027219726336","generation_ids":["375104027219726500"]}',
 ).render()

@@ -9,7 +9,7 @@ export interface ImageGroupPreviewProps {
   imageModelId?: string;
   onRefresh: () => void;
   onBeforeChange: () => Promise<boolean>;
-  onChanged: () => void;
+  onChanged: () => void | Promise<void>;
   onAddReference?: (mediaId: string) => Promise<void>;
   onUseForVideo?: (mediaId: string) => void;
   onBusyChange?: (busy: boolean) => void;

@@ -1,5 +1,5 @@
 import { ReasoningBlock } from '@host/features/assistant/messages/ReasoningBlock';
-import { traceChildren, traceStatus, traceTitle } from '@host/features/assistant/messages/trace-presentation';
+import { activityStatus, activityTool, generationSubmitTool, generationWaitTool, imagePrimaryTool, imageResultRefs, isSavedWorkspaceRead, traceChildren, traceStatus, traceTitle } from '@host/features/assistant/messages/trace-presentation';
 import type { TraceBlockProps } from '@host/types/assistant/messages/trace';
 import type { AssistantTraceBlock as Block } from '@host/types/assistant/trace';
 import { ToolTraceVisibility as Visibility } from '@host/types/assistant/trace';
@@ -7,7 +7,8 @@ import { BookOpen, Clock3, GitBranch, Terminal, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 function messageError(block?: Block, operation?: TraceBlockProps['operation']) {
-  const error = block?.error ?? operation?.error;
+  const error = operation?.error ?? block?.error;
+  if (error?.code === 'invalid_tool_arguments') return '这一步的内容格式有误，没有保存。';
   return error && typeof error.message === 'string' ? error.message : '';
 }
 
@@ -27,10 +28,24 @@ function ActivityIcon({ kind }: { kind: string }) {
   return <Wrench {...common} />;
 }
 
+export function WorkbenchReadSummary({ count }: { count: number }) {
+  return <span className="assistant-trace-row">
+    <ActivityIcon kind="tool" />
+    <span className="assistant-trace-title">读取工作台内容 · {count} 次</span>
+  </span>;
+}
+
+function imageSummary(images: readonly Record<string, unknown>[]) {
+  const count = images.reduce((total, ref) => total + Number(ref.generated_count), 0);
+  if (!count) return '';
+  const adopted = images.filter(ref => ref.adopted === true || ref.status === 'adopted').length;
+  return `已保存 ${count} 张图片${adopted === images.length ? '，已设为主图' : adopted ? `，${adopted} 组已设为主图` : '，未设为主图'}`;
+}
+
 function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
   const block = props.block;
   const operation = props.operation;
-  const status = block?.status ?? operation?.outcome ?? 'running';
+  const status = activityStatus(block, operation);
   const id = block?.block_id ?? operation?.id ?? '';
   const kind = block?.kind ?? 'tool';
   const expansionId = `sandbox:${block?.run_id ?? operation?.run_id}:${id}`;
@@ -49,31 +64,48 @@ function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
   if (!shown || (block && block.kind !== 'reasoning' && block.trace_visibility === Visibility.HIDDEN))
     return null;
   const title = titleFor(block, operation);
-  const summary = block?.summary || operation?.summary || '';
-  const error = messageError(block, operation);
+  const tool = activityTool(block, operation);
+  const imageResults = tool === generationWaitTool || tool === generationSubmitTool ? imageResultRefs(block, operation) : [];
+  const images = imageSummary(imageResults);
+  const inReview = imageResults.some(ref => ref.status === 'needs_review');
+  const incomplete = imageResults.some(ref => ['partial', 'failed', 'cancelled'].includes(String(ref.status)));
+  const reconciling = tool === generationSubmitTool && ['reconciling', 'unknown'].includes(status);
+  const summary = [
+    images || block?.summary || operation?.summary,
+    reconciling || inReview ? '请查看原生成任务，无需重新提交。' : '',
+  ].filter(Boolean).join(' ');
+  let receiptStatus = traceStatus(status);
+  if (inReview) receiptStatus = '结果待核实';
+  else if (incomplete)
+    receiptStatus = images ? '部分完成' : '未完成';
+  else if (tool === generationSubmitTool && status === 'succeeded' && !images) receiptStatus = '已提交';
+  else if (tool === imagePrimaryTool && status === 'succeeded') receiptStatus = '已设为主图';
+  const error = ['failed', 'conflict'].includes(status) ? messageError(block, operation) : '';
   const children = block?.kind === 'subtask' ? traceChildren(block, props.blocks ?? []) : [];
+  const reads = children.filter(child => isSavedWorkspaceRead(child));
   const logs = block?.kind === 'sandbox'
     ? ['stdout', 'stderr'].flatMap((name) => {
         const channel = block.channels[name];
         return channel?.preview ? [{ name, channel }] : [];
       })
     : [];
+  const imageReceipt = tool === generationWaitTool && imageResults.length > 0;
+  const showSavedOnly = imageReceipt && status === 'succeeded' && !inReview && !incomplete && !!images;
   const row = (
     <span className="assistant-trace-row">
       <ActivityIcon kind={kind} />
-      <span className="assistant-trace-title">{title}</span>
-      <span className="assistant-trace-status" data-status={status} aria-live="polite">
-        {(block?.tool_name ?? operation?.tool_name) === 'workbench__submit_generation_batch' && status === 'succeeded'
-          ? '已提交'
-          : traceStatus(status)}
-      </span>
-      {summary ? <span className="assistant-trace-summary">{summary}</span> : null}
-      {error ? <span className="assistant-trace-error" role="alert">{error}</span> : null}
+      {!imageReceipt && <span className="assistant-trace-title">{title}</span>}
+      {!showSavedOnly && <span className="assistant-trace-status" data-status={status} aria-live="polite">
+        {receiptStatus}
+      </span>}
+      {summary ? <span className="assistant-trace-summary" role={showSavedOnly ? 'status' : undefined}>{summary}</span> : null}
+      {error ? <span className="assistant-trace-error">{error}</span> : null}
     </span>
   );
   const childRows = children.length ? (
     <div className="assistant-subtask-children" aria-label="子任务轨迹">
-      {children.map((child) => (
+      {reads.length > 1 && <WorkbenchReadSummary count={reads.length} />}
+      {children.filter(child => reads.length < 2 || !isSavedWorkspaceRead(child)).map((child) => (
         <AssistantTraceBlock
           key={child.block_id}
           block={child}

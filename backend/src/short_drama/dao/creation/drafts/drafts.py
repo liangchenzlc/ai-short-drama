@@ -12,19 +12,28 @@ class UserCreationDraftDAO(BaseDAO):
         super().__init__(session, self.model)
 
     def scoped(self, user_id, workspace_id, object_id, purpose, *, for_update=False):
-        query = (
+        query = self._scoped(user_id, workspace_id, [object_id], purpose)
+        return self.session.scalar(query.with_for_update() if for_update else query)
+
+    def scoped_batch(self, user_id, workspace_id, object_ids, purpose):
+        return {
+            row.object_id: row
+            for row in self.session.scalars(
+                self._scoped(user_id, workspace_id, object_ids, purpose)
+            )
+        }
+
+    def _scoped(self, user_id, workspace_id, object_ids, purpose):
+        return (
             select(self.model)
             .where(
                 self.model.user_id == user_id,
                 self.model.workspace_id == workspace_id,
-                self.model.object_id == object_id,
+                self.model.object_id.in_(object_ids),
                 self.model.purpose == purpose,
             )
             .execution_options(populate_existing=True)
         )
-        if for_update:
-            query = query.with_for_update()
-        return self.session.scalar(query)
 
     def summaries(self, user_id, workspace_id, purpose, object_ids):
         if not object_ids:
@@ -51,18 +60,29 @@ class UserCreationDraftDAO(BaseDAO):
         }
 
     def object_for_scope(self, project_id, workspace_id, object_id, purpose, *, for_update=False):
+        statement = self._scope_objects(project_id, workspace_id, [object_id], purpose)
+        return self.session.scalar(statement.with_for_update() if for_update else statement)
+
+    def objects_for_scope(self, project_id, workspace_id, object_ids, purpose):
+        return {
+            obj.id: obj
+            for obj in self.session.scalars(
+                self._scope_objects(project_id, workspace_id, object_ids, purpose)
+            )
+        }
+
+    def _scope_objects(self, project_id, workspace_id, object_ids, purpose):
         model = Asset if purpose == "asset_image" else ShotScript
-        statement = (
+        return (
             select(model)
             .where(
-                model.id == object_id,
+                model.id.in_(object_ids),
                 model.project_id == project_id,
                 model.workspace_id == workspace_id,
                 model.deleted_at.is_(None),
             )
             .execution_options(populate_existing=True)
         )
-        return self.session.scalar(statement.with_for_update() if for_update else statement)
 
     def owned(self, user_id, draft_id, *, for_update=False):
         statement = (

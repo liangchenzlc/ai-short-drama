@@ -124,7 +124,9 @@ def test_fifty_native_changes_reach_live_events_snapshot_results_and_inverse(tas
         assert SubjectService(session).list(project_id, target["workspace_id"]).total == 0
 
 
-def authority(session, project, *, allowed=None, request_id="patch", episode_id=None):
+def authority(
+    session, project, *, allowed=None, request_id="patch", episode_id=None, prompt_replacements=()
+):
     target = {
         "mode": "standard",
         "project_id": str(project.id),
@@ -143,6 +145,7 @@ def authority(session, project, *, allowed=None, request_id="patch", episode_id=
             allowed_subjects=allowed or {},
             execution_target=target,
             standard_workspace_scope=allowed is None,
+            prompt_replacements=frozenset(prompt_replacements),
         ),
     )
 
@@ -949,6 +952,9 @@ def test_generation_setting_content_version_is_not_save_row_version_and_media_is
                 "values": {"row_version": "2", "input_text": "修改稿"},
             }
         ],
+        identity=authority(
+            db_session, p, prompt_replacements=[f"generation_settings:{asset.id}:asset_image"]
+        ),
     )
     assert result["result_refs"][0]["settings_version"] == "2"
     assert result["result_refs"][0]["row_version"] == "3"
@@ -1280,7 +1286,12 @@ def test_seven_result_kinds_read_current_native_content_and_paginate(db_session)
             },
         ],
         episode_id=graph.episodes[0].id,
-        identity=authority(db_session, p, request_id="current-native"),
+        identity=authority(
+            db_session,
+            p,
+            request_id="current-native",
+            prompt_replacements=[f"generation_settings:{graph.assets[0].id}:asset_image"],
+        ),
     )
     with db_session.begin():
         task = db_session.get(AgentTask, history.task.id)
@@ -1505,7 +1516,12 @@ def test_generation_settings_inverse_uses_current_version_after_proven_later_und
                         "values": {"row_version": str(index), "input_text": prompt},
                     }
                 ],
-                identity=authority(db_session, project, request_id=prompt),
+                identity=authority(
+                    db_session,
+                    project,
+                    request_id=prompt,
+                    prompt_replacements=[f"generation_settings:{asset.id}:asset_image"],
+                ),
             )
         )
     with db_session.begin():
@@ -1521,8 +1537,10 @@ def test_generation_settings_inverse_uses_current_version_after_proven_later_und
         inverse, _ = restore_standard_locked(
             service, project, operations[1], changes[1], set(changes[1])
         )
+        from short_drama.schemas.creation.workspaces.changes import workbench_resource_key
+
         for item in inverse:
-            item["restored_from"] = deepcopy(changes[1][f"{item['kind']}:{item['id']}"]["before"])
+            item["restored_from"] = deepcopy(changes[1][workbench_resource_key(item)]["before"])
         proofs = [SimpleNamespace(operation_id=operations[1].id, changes=inverse)]
         previews = [
             preview_standard_change(service, project, operations[0], change, changes[0], proofs)
@@ -1532,3 +1550,136 @@ def test_generation_settings_inverse_uses_current_version_after_proven_later_und
         restore_standard_locked(service, project, operations[0], changes[0], set(changes[0]))
         settings = drafts.get_for_scope_locked(project.id, wid, "asset_image", asset.id)
         assert settings.input_text == "initial" and settings.row_version == 5
+
+
+def test_same_shot_private_drafts_write_read_and_undo_by_purpose(db_session):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from short_drama.schemas.assistant.operations.workspace import ReadStandardWorkspace
+    from short_drama.schemas.creation.workspaces.changes import workbench_key
+    from short_drama.service.assistant.operations.workspace import read_standard_workspace_locked
+    from short_drama.service.assistant.undo.standard_undo import (
+        consolidated_changes,
+        preview_standard_change,
+        restore_standard_locked,
+    )
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+
+    project = new_workbench(db_session)
+    episode = new_episode(db_session, project)
+    shot = new_shot(db_session, project, episode, script="共享脚本")
+    vid, img = "storyboard_video", "storyboard_image"
+    values = {vid: "往前推进", img: "低机位静态构图"}
+    keys = {purpose: workbench_key("generation_settings", shot.id, purpose) for purpose in values}
+    settings_ids = {purpose: f"{shot.id}:{purpose}" for purpose in values}
+    selected = authority(
+        db_session,
+        project,
+        allowed={"generation_settings": {settings_ids[vid]}},
+        request_id="video-only",
+        episode_id=episode.id,
+    )
+    selected = replace(
+        selected,
+        scope=replace(
+            selected.scope, subject_snapshots={keys[vid]: {"purpose": vid, "id": str(shot.id)}}
+        ),
+    )
+    both = replace(
+        selected,
+        request_id="both",
+        scope=replace(
+            selected.scope,
+            allowed_subjects={"generation_settings": frozenset(settings_ids.values())},
+            subject_snapshots={
+                key: {"purpose": purpose, "id": str(shot.id)} for purpose, key in keys.items()
+            },
+        ),
+    )
+
+    def draft_action(purpose, text, version=None):
+        return {
+            "action": "save_generation_settings",
+            "purpose": purpose,
+            "object": shot.id,
+            "values": {"row_version": version, "input_text": text},
+        }
+
+    with pytest.raises(WorkflowError) as caught:
+        apply(
+            db_session,
+            project,
+            [draft_action(img, "不应保存")],
+            episode_id=episode.id,
+            identity=selected,
+        )
+    assert caught.value.code == "business_subject_scope"
+    result = apply(
+        db_session,
+        project,
+        [draft_action(p, text) for p, text in values.items()],
+        episode_id=episode.id,
+        identity=both,
+    )
+    assert {ref["target"]["purpose"] for ref in result["result_refs"]} == {img, vid}
+
+    read_tool = "workbench__read_standard_workspace"
+    for purpose, expected in values.items():
+        read_identity = replace(
+            both,
+            request_id=f"read-{purpose}",
+            scope=replace(both.scope, tool_names=frozenset({read_tool})),
+        )
+        response = BusinessInvocationService(db_session).execute(
+            read_identity,
+            read_tool,
+            ReadStandardWorkspace.model_validate(
+                {
+                    "project_id": project.id,
+                    "workspace_id": project.active_workspace_id,
+                    "query": {
+                        "kind": "generation_settings",
+                        "purpose": purpose,
+                        "object_ids": [shot.id],
+                    },
+                }
+            ),
+            read_standard_workspace_locked,
+            mutating=False,
+        )
+        assert response["generation_settings"][str(shot.id)]["input_text"] == expected
+    for name, version, code, replacements in (
+        ("preserve", 1, "generation_prompt_preserved", ()),
+        ("stale", 9, "entity_version_conflict", (keys[vid],)),
+    ):
+        identity = replace(
+            both,
+            request_id=name,
+            scope=replace(both.scope, prompt_replacements=frozenset(replacements)),
+        )
+        with pytest.raises(WorkflowError) as caught:
+            apply(
+                db_session,
+                project,
+                [draft_action(vid, "不应覆盖", version)],
+                episode_id=episode.id,
+                identity=identity,
+            )
+        assert caught.value.code == code
+
+    with db_session.begin():
+        receipt = db_session.get(BusinessToolInvocation, int(result["business_invocation_id"]))
+        operation = SimpleNamespace(id=receipt.id, result=result)
+        service = SimpleNamespace(session=db_session)
+        changes = consolidated_changes(receipt.changes)
+        assert set(changes) == set(keys.values())
+        reason, _, _ = preview_standard_change(
+            service, project, operation, changes[keys[img]], changes, []
+        )
+        assert reason is None
+        restore_standard_locked(service, project, operation, changes, {keys[img]})
+        drafts = UserCreationDraftService(db_session)
+        scope = project.id, project.active_workspace_id
+        assert drafts.get_for_scope_locked(*scope, img, shot.id) is None
+        assert drafts.get_for_scope_locked(*scope, vid, shot.id).input_text == values[vid]

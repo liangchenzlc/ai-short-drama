@@ -357,28 +357,6 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.standard-object-panel.creation-asset-detail {
-  margin: 0;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  padding: 0;
-}
-.standard-object-panel.creation-asset-detail > .standard-object-heading {
-  justify-content: space-between;
-  padding: 12px;
-  min-height: 56px;
-  gap: 12px;
-}
-.creation-asset-detail .standard-object-heading h3 {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 16px;
-  font-weight: 600;
-}
 .standard-asset-object-actions {
   display: flex;
   align-items: center;
@@ -414,16 +392,6 @@
   color: var(--warning, #ecd2a5);
   background: #30291e;
   border-color: #584932;
-}
-.creation-asset-detail .standard-object-preview {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  justify-content: stretch;
 }
 .standard-asset-adoption {
   flex-shrink: 0;
@@ -463,16 +431,6 @@
   min-height: 32px;
   width: 32px;
   padding: 0;
-}
-.creation-asset-detail .standard-object-settings {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.creation-asset-detail .standard-object-settings[hidden] {
-  display: none;
 }
 .standard-asset-settings-content {
   flex: 1;
@@ -552,44 +510,6 @@
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
-.standard-reference-strip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 2px 0 5px;
-  overscroll-behavior: contain;
-}
-.standard-reference-strip figure {
-  position: relative;
-  flex: 0 0 64px;
-  width: 64px;
-  height: 58px;
-  margin: 0;
-}
-.standard-reference-strip figure > button {
-  width: 64px;
-  height: 58px;
-  border-radius: 6px;
-  padding: 0;
-  overflow: hidden;
-}
-.standard-reference-strip figure img {
-  width: 64px;
-  height: 58px;
-  object-fit: cover;
-}
-.standard-reference-strip .standard-reference-remove {
-  position: absolute;
-  top: -2px;
-  right: -3px;
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  border: 1px solid #555;
-  border-radius: 50%;
-  background: #252525;
-  color: var(--ink, #f3f3f5);
-}
 .standard-asset-references .standard-reference-add-tile {
   flex: 0 0 64px;
   width: 64px;
@@ -609,20 +529,6 @@
 }
 .standard-asset-settings-content > .generation-inputs {
   margin-top: 0;
-}
-.creation-asset-detail .generation-composer-parameters .standard-image-output {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-  height: 30px;
-  padding: 0 6px;
-  border: 1px solid #393939;
-  border-radius: 7px;
-  background: #202020;
-  color: var(--ink, #f3f3f5);
-  font-size: 11px;
 }
 .standard-image-count {
   width: 44px;

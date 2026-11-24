@@ -708,6 +708,7 @@ def test_current_state_uses_selected_result_only_and_native_quality_blocks_adopt
                     "row_version": str(current.row_version),
                     "context_hash": current.video_context_hash,
                 },
+                "creation_draft_snapshot": {"input_text": "固定镜头", "video_references": []},
                 "parameters": {},
             }
         )

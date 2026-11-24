@@ -24,6 +24,7 @@ from short_drama.schemas.base import (
     parse_identifier,
 )
 from short_drama.schemas.common import PageResponse
+from short_drama.schemas.creation.drafts.drafts import DraftPurpose
 from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
 
 TaskStatus = Literal[
@@ -76,7 +77,7 @@ class TaskSubjectReference(InputModel):
     project_id: Identifier
     workspace_id: Identifier | None = None
     episode_id: Identifier | None = None
-    purpose: Literal["asset_image", "storyboard_image"] | None = None
+    purpose: DraftPurpose | None = None
     source_kind: Literal["project", "canvas"]
     source_id: Annotated[str, Field(min_length=1, max_length=128)]
     kind: Literal[
@@ -123,7 +124,7 @@ class TaskSubjectReference(InputModel):
             raise ValueError("Workspace documents must identify their owning workspace")
         if (self.kind == "generation_settings") != (self.purpose is not None):
             raise ValueError("Only generation settings require a purpose")
-        if self.purpose == "storyboard_image" and self.episode_id is None:
+        if self.purpose in {"storyboard_image", "storyboard_video"} and self.episode_id is None:
             raise ValueError("Shot generation settings require an episode")
         if self.kind == "sound_line" and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.id):
             raise ValueError("Sound lines require a real saved line identifier")
@@ -150,7 +151,7 @@ class TaskSubjectSelection(InputModel):
         if len(set(self.retain_keys)) != len(self.retain_keys):
             raise ValueError("Retained subjects must be unique")
         keys = [
-            (s.project_id, s.source_kind, s.source_id, s.workspace_id, s.kind, s.id)
+            (s.project_id, s.source_kind, s.source_id, s.workspace_id, s.kind, s.id, s.purpose)
             for s in self.subjects
         ]
         if len(set(keys)) != len(keys):
@@ -162,7 +163,7 @@ class TaskSubjectLocation(ReadModel):
     project_id: Identifier
     workspace_id: Identifier | None = None
     episode_id: Identifier | None = None
-    purpose: Literal["asset_image", "storyboard_image"] | None = None
+    purpose: DraftPurpose | None = None
     assembly_id: Identifier | None = None
     kind: Literal[
         "workspace",

@@ -1,4 +1,4 @@
-import './assetView.css';
+import { WorkbenchTitle } from '@host/features/creation/shared/resource-view/workbenchTitle';
 import { assetImagesApi, projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssetInfoPanel } from '@host/features/creation/assets/editor/assetInfoPanel';
@@ -25,9 +25,9 @@ import { confirmAction } from '@host/shared/ui/confirm';
 import type { AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { MediaAsset } from '@host/types/generations/api';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Button, Input, Popover, Skeleton, Upload } from 'antd';
-import { Check, History, ImageUp, Mic, MoreHorizontal, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, Popover, Skeleton, Upload } from 'antd';
+import { History, ImageUp, Mic, MoreHorizontal, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 const labels = { character: '角色', scene: '场景', prop: '道具' };
 
 export function ProjectAssetEditor({
@@ -38,6 +38,7 @@ export function ProjectAssetEditor({
   registerBarrier,
   onArtwork,
   onRemove,
+  back,
 }: {
   asset: LibraryAssetRead;
   scope: Extract<AssetScope, { kind: 'project' }>;
@@ -46,6 +47,7 @@ export function ProjectAssetEditor({
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   onArtwork: (asset: LibraryAssetRead) => void;
   onRemove: () => void;
+  back: ReactNode;
 }) {
   const resourceKey = `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`;
   const session = useMemo(
@@ -94,6 +96,7 @@ export function ProjectAssetEditor({
   const [busy, setBusy] = useState(false);
   const [toolBusy, setToolBusy] = useState(false);
   const [artworkError, setArtworkError] = useState('');
+  const [previewFeedback, setPreviewFeedback] = useState<HTMLDivElement | null>(null);
   const [generationBusy, setGenerationBusy] = useState(false);
   const [showImages, setShowImages] = useState(false);
   const [toolsOrigin, setToolsOrigin] = useState<'main' | 'history' | null>(null);
@@ -163,12 +166,12 @@ export function ProjectAssetEditor({
   }, [state.status, state.message, scope.projectId, asset.id]);
   const blocked = ['conflict', 'error'].includes(state.status);
   const artworkChanged = useCallback(() => {
-    void projectAssetsApi
+    return projectAssetsApi
       .detail(scope, asset.id)
       .then((next) => {
         if (!alive.current) return;
         const current = session.getSnapshot();
-        if (next.row_version === current.saved.row_version) return;
+        if (BigInt(next.row_version) <= BigInt(current.saved.row_version)) return;
         if (session.hasUnsettled()) session.conflict('素材主图已更新，本页输入已保留，请核对最新版本。');
         else session.accept(next);
       })
@@ -357,11 +360,6 @@ export function ProjectAssetEditor({
       )}
     </>
   );
-  const status = (
-    <span className={`standard-asset-status${state.saved.media_id ? ' is-success' : ''}`}>
-      {state.saved.media_id && <Check size={12} />} {state.saved.media_id ? '已生图' : '缺图'}
-    </span>
-  );
   const candidateHistory = (
     <ImageGroupHistory
       presentation="asset-creation"
@@ -369,9 +367,10 @@ export function ProjectAssetEditor({
       targetId={asset.id}
       disabled={readOnly || busy || generationBusy || blocked}
       onBeforeChange={beforeImageChange}
-      onChanged={() => {
-        artworkChanged();
-        void images.refresh();
+      onBusyChange={setToolBusy}
+      onChanged={async () => {
+        await artworkChanged();
+        await images.refresh();
       }}
     />
   );
@@ -467,12 +466,13 @@ export function ProjectAssetEditor({
   const historyActions = <div className="standard-asset-history-actions">{renderActions('history')}</div>;
   return (
     <>
-      <section className="assetView creation-asset-detail productionAssetView" aria-label={`素材 ${state.asset.name || '未命名素材'}`}>
-        <header className="assetViewHeader">
-          <h2>{state.asset.name || '未命名素材'}</h2>
+      <section className="productionAssetView" aria-label={`素材 ${state.asset.name || '未命名素材'}`}>
+        <header className="workbenchDetailHeader">
+          {back}
+          <WorkbenchTitle value={state.asset.name} label="修改资产名称" fallback="未命名资产" disabled={readOnly || busy || blocked}
+            onCommit={(name) => { session.edit({ name }); void session.flush(); }} />
           <span>{labels[state.asset.kind]}</span>
           <div className="standard-asset-object-actions">
-            {status}
             {readOnly && <span>只读</span>}
             {voiceEnabled && (
               <Button type="text" className="assetHeaderButton" aria-label="角色声音" icon={<Mic size={15} />}
@@ -483,9 +483,17 @@ export function ProjectAssetEditor({
             {renderActions('main')}
           </div>
         </header>
-        <div className="assetResultBody">
-          <div className="assetResultMain">
-            <section className="productionAssetPreview" aria-label="素材图片预览">{preview}</section>
+        <div className="workbenchBody">
+          <div className="workbenchCompose" aria-label="素材生成设置">
+            <StandardAssetGeneration
+              asset={state.asset} scope={scope} draft={draft} readOnly={readOnly} disabled={blocked || busy || toolBusy}
+              currentGroup={images.group} historyOpen={historyOpen} onCloseHistory={closeHistory}
+              onSaveBeforeGenerate={saveBeforeGenerate} onCandidatesChanged={candidatesChanged} onSubmissionBusyChange={setGenerationBusy}
+              onVersionConflict={versionConflict} candidateHistory={candidateHistory} historyActions={historyActions} feedbackTarget={previewFeedback} />
+          </div>
+          <div className="workbenchInspector">
+            <section className="workbenchPreview" aria-label="素材图片预览">{preview}<div ref={setPreviewFeedback} className="workbenchPreviewFeedback" /></section>
+            <div className="workbenchInfo">
             {state.status === 'error' && (
               <StudioFeedback
                 type="error"
@@ -531,27 +539,10 @@ export function ProjectAssetEditor({
                 }
               />
             )}
-            <div className="standard-object-settings productionAssetSettings" aria-label="素材生成设置">
-              <StandardAssetGeneration
-                asset={state.asset}
-                scope={scope}
-                draft={draft}
-                readOnly={readOnly}
-                disabled={blocked || busy || toolBusy}
-                currentGroupTaskId={images.group?.task_id ?? null}
-                historyOpen={historyOpen}
-                onCloseHistory={closeHistory}
-                onSaveBeforeGenerate={saveBeforeGenerate}
-                onCandidatesChanged={candidatesChanged}
-                onSubmissionBusyChange={setGenerationBusy}
-                onVersionConflict={versionConflict}
-                candidateHistory={candidateHistory}
-                historyActions={historyActions}
-              />
+              <AssetInfoPanel asset={state.saved} scope={scope} disabled={readOnly || busy || blocked}
+                onBind={(subjectId) => void bindSubject(subjectId)} />
             </div>
           </div>
-          <AssetInfoPanel asset={state.saved} scope={scope} disabled={readOnly || busy || blocked}
-            onBind={(subjectId) => void bindSubject(subjectId)} />
         </div>
       </section>
       {voiceEnabled && voiceOpen && (

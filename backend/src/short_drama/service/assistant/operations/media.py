@@ -8,12 +8,15 @@ from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
 from short_drama.domain import Asset, ShotScript
 from short_drama.schemas.base import UINT64_MAX
+from short_drama.schemas.creation.workspaces.changes import workbench_key
 from short_drama.service.assistant.operations.image import image_adoption_state
 from short_drama.service.generations.admission.context import GenerationContextService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.admission.project_scope import lock_media_project
+from short_drama.service.generations.admission.task_policy import generation_result_needs_review
 from short_drama.service.identity.authentication.actor import business_actor_locked
 from short_drama.service.media.image_tools.adoption import media_target_identity
+from short_drama.tasks.runtime.state import TERMINAL
 
 
 def prepare_image_locked(session, owner, project_id, values, trusted_version=None):
@@ -422,7 +425,9 @@ def _require_image_scope(identity, kind, identifier, target):
     ):
         raise NotFound("图片生成目标超出本次工作台或分集")
     purpose = "asset_image" if kind == "asset" else "storyboard_image"
-    selected_settings = scope.subject_snapshots.get(f"generation_settings:{identifier}", {})
+    settings_selected = (
+        workbench_key("generation_settings", identifier, purpose) in scope.subject_snapshots
+    )
     if (
         scope.subject_policy == "project"
         or scope.standard_workspace_scope
@@ -430,8 +435,7 @@ def _require_image_scope(identity, kind, identifier, target):
             str(identifier) in scope.allowed_subjects.get(kind, ())
             or kind == "shot"
             and target["episode_id"] in scope.allowed_subjects.get("episode", ())
-            or str(identifier) in scope.allowed_subjects.get("generation_settings", ())
-            and selected_settings.get("purpose") == purpose
+            or settings_selected
         )
     ):
         return
@@ -497,15 +501,36 @@ def get_generation_status_locked(session, identity, values, receipt_id, settings
             identity.actor.user_id, values.project_id, set(values.generation_ids)
         )
     }
+    items = [
+        _generation_status(
+            session, row, records.get(row.id), groups.get(row.id), outputs.get(row.id, [])
+        )
+        for row in rows
+    ]
     return {
         "project_id": str(values.project_id),
-        "settled": all(row.status in {"succeeded", "failed", "cancelled"} for row in rows),
-        "items": [
-            _generation_status(
-                session, row, records.get(row.id), groups.get(row.id), outputs.get(row.id, [])
-            )
-            for row in rows
+        "settled": all(
+            item["generation_status"] in TERMINAL and item["status"] != "needs_review"
+            for item in items
+        ),
+        "items": items,
+        "result_refs": [
+            _image_result_receipt(groups[row.id], item)
+            for row, item in zip(rows, items, strict=True)
+            if row.id in groups and item["generation_status"] in TERMINAL
         ],
+    }
+
+
+def _image_result_receipt(group, item):
+    outputs = [ref for ref in item["result_refs"] if "image_group_id" in ref]
+    return {
+        "kind": "generation",
+        "id": item["generation_id"],
+        "image_group_id": str(group.id),
+        "status": item["status"],
+        "generated_count": len(outputs),
+        "adopted": any(ref["status"] == "adopted" for ref in outputs),
     }
 
 
@@ -554,6 +579,8 @@ def _generation_status(session, task, record, group, outputs):
         if standard_image
         else task.status
     )
+    if standard_image and task.status == "failed" and slots:
+        status = "partial" if len(slots) < group.expected_count else delivery
     refs = []
     for output in outputs:
         slot = slots.get((output["output_index"], output["media_id"]))
@@ -583,7 +610,7 @@ def _generation_status(session, task, record, group, outputs):
     return {
         "generation_id": str(task.id),
         "generation_status": task.status,
-        "status": status,
+        "status": "needs_review" if generation_result_needs_review(task, record) else status,
         **location,
         "result_refs": refs,
         "error": {"code": (task.error or {}).get("code")} if task.error else None,

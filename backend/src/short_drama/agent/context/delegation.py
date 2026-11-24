@@ -12,6 +12,7 @@ from short_drama.agent.resources.contracts import ResourceRef
 from short_drama.core.exceptions import WorkflowError
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.tasks.task import AgentOperation
+from short_drama.schemas.creation.workspaces.changes import workbench_key, workbench_resource_key
 
 HANDOFF = re.compile(r"\n```workbench-inputs\n([^`]+)\n```\s*\Z")
 
@@ -73,14 +74,16 @@ def receipt_is_handed_off(inputs, receipt):
     if inputs is None:
         return False
     subjects = {
-        f"{'canvas_node' if item['kind'] == 'node' else item['kind']}:{item['id']}"
+        workbench_key("canvas_node", item["id"])
+        if item["kind"] == "node"
+        else workbench_resource_key(item)
         for item in (inputs.get("context_snapshot") or {}).get("subjects", [])
     }
     generations = set(inputs.get("generation_ids", []))
     resources = inputs.get("resources", [])
     return bool(receipt.result_refs) and all(
         reference in resources
-        or f"{reference.get('kind')}:{reference.get('id')}" in subjects
+        or workbench_resource_key(reference) in subjects
         or reference.get("kind") == "generation"
         and reference.get("id") in generations
         for reference in receipt.result_refs

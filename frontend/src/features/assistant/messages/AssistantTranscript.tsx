@@ -3,9 +3,10 @@ import { timelineBubbles } from '@host/features/assistant/messages/AgentTimeline
 import { AssistantLoading } from '@host/features/assistant/messages/AssistantLoading';
 import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
+import { activityStatus, generationSubmitTool, isProductOutcome } from '@host/features/assistant/messages/trace-presentation';
 import type { AssistantTranscriptProps } from '@host/types/assistant/messages/transcript';
 import { Button, Skeleton } from 'antd';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /** 过程状态默认静默；只有持续到阈值才占用一行，避免短动作反复闪现。 */
 function useDelayed(active: boolean, delay: number) {
@@ -52,11 +53,24 @@ export function AssistantTranscript({
     });
   }, []);
   const [newContent, setNewContent] = useState(false);
-  const running = runtime.run?.status === 'running';
+  const running = !stopping && runtime.run?.status === 'running';
+  const operationsById = useMemo(() => new Map(runtime.operations.map(operation => [operation.id, operation])), [runtime.operations]);
+  const resultVersion = useMemo(() => runtime.operations.filter(operation => isProductOutcome(undefined, operation))
+    .map(operation => `${operation.id}:${operation.state_version}`).join(','), [runtime.operations]);
+  const checkingImages = useDelayed(running && runtime.traceBlocks.some(block =>
+    block.run_id === runtime.run?.id && block.target.kind === 'image_generation_settings' &&
+    activityStatus(block, operationsById.get(block.operation_id ?? '')) === 'running',
+  ), 8000);
+  const submitted = checkingImages && runtime.operations.some(operation =>
+    operation.run_id === runtime.run?.id && operation.tool_name === generationSubmitTool,
+  );
   const continuing = useDelayed(!!(running && (runtime.run?.recovery_states?.length ?? 0) > 0), 8000);
   const waiting = useDelayed(!!runtime.run?.wait_summary, 8000);
   const stalled = useDelayed(runtime.run?.status === 'queued', 20000);
   const reconnecting = useDelayed(runtime.connection === 'reconnecting' && !runtime.error, 3000);
+  const lastMessage = runtime.messages.at(-1);
+  const lastStream = runtime.streamingParts.at(-1);
+  const questionsKey = runtime.pendingQuestions.map(item => `${item.operation_id}:${item.status}`).join(',');
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = transcript.current;
@@ -72,11 +86,12 @@ export function AssistantTranscript({
     const node = transcript.current;
     if (!node) return;
     if (prepend.current) {
+      if (runtime.olderLoading) return;
       node.scrollTop = prepend.current.top + node.scrollHeight - prepend.current.height;
       prepend.current = null;
     } else if (pinned.current) node.scrollTop = node.scrollHeight;
     else setNewContent(true);
-  }, [localMessage?.text, runtime.messages, runtime.streamingParts, runtime.traceBlocks, runtime.pendingQuestions, runtime.run?.status, runtime.run?.recovery_states]);
+  }, [localMessage?.text, runtime.messages.length, lastMessage?.id, lastMessage?.event_seq, lastMessage?.row_version, lastStream?.turn, lastStream?.text, resultVersion, checkingImages, runtime.olderLoading, questionsKey, runtime.run?.status, continuing]);
   return (
     <>
       <div
@@ -146,7 +161,9 @@ export function AssistantTranscript({
             ]}
           />
         ) : null}
-        {active && runtime.run?.status !== 'waiting_input' && !runtime.streamingParts.length && <AssistantLoading />}
+        {active && runtime.run?.status !== 'waiting_input' && (checkingImages || !runtime.streamingParts.length) && (
+          <AssistantLoading label={checkingImages ? (submitted ? '正在核对图片设置' : '正在核对图片设置，尚未提交生图') : undefined} />
+        )}
         {!stopping && running && runtime.run?.connection_retries?.map((retry) => (
           <div className="ai-assistant-meta" role="status" key={retry.model_call_id}>
             连接超时，正在重试 {retry.retry_no}/{retry.max_retries}
@@ -157,7 +174,7 @@ export function AssistantTranscript({
             {state.kind === 'output_continuation' ? '正在继续生成' : '正在整理上下文'}
           </div>
         ))}
-        {waiting && runtime.run?.wait_summary ? (
+        {waiting && !checkingImages && runtime.run?.wait_summary ? (
           <p className="ai-assistant-meta" role="status">{runtime.run.wait_summary.message}</p>
         ) : null}
         {reconnecting && (

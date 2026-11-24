@@ -105,9 +105,9 @@ class PreflightOperations(GenerationBatchServiceBase):
                     },
                 },
             }
-        creation, shot, assets, _, context_hash = GenerationContextService(
-            self.session
-        ).locked_shot_context(row.id)
+        _, shot, _, _, context_hash = GenerationContextService(self.session).locked_shot_context(
+            row.id
+        )
         source = {
             "scene": request.scene,
             "shot_id": str(row.id),
@@ -130,11 +130,6 @@ class PreflightOperations(GenerationBatchServiceBase):
                 "config_id": request.config_id,
                 "parameters": {},
                 "source": source,
-                "default_video_references": [
-                    {"type": "asset", "asset_id": str(asset.id)}
-                    for asset in assets
-                    if asset.kind in {"character", "scene", "prop"} and asset.media_id
-                ],
             }
         settings = {
             "aspect": None,

@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from short_drama.agent.tools.presentation import project_display
+from short_drama.core.exceptions import WorkflowError
 from short_drama.schemas.assistant.operations.trace import ToolTraceVisibility
 
 ToolEffect = Literal[
@@ -15,6 +16,28 @@ ToolEffect = Literal[
 ]
 ToolCapability = Literal["none", "workbench_write", "media_generate", "memory_read", "memory_write"]
 TOOL_VERSION = 7
+
+
+def validate_tool_arguments(schema, arguments):
+    try:
+        return schema.model_validate(arguments)
+    except ValidationError as error:
+        raise WorkflowError(
+            "invalid_tool_arguments",
+            "工具参数不符合契约，此次未执行。请只修正出错的字段。",
+            422,
+            details={
+                "fields": [
+                    {
+                        "path": ".".join(str(part)[:80] for part in item["loc"][:8]) or "$",
+                        "reason": item["type"],
+                    }
+                    for item in error.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )[:12]
+                ]
+            },
+        ) from None
 
 
 @dataclass(frozen=True)

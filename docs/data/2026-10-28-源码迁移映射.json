@@ -31,12 +31,12 @@
     "frontend/src/types/creation/writing/sessions/writing-navigation.ts"
   ],
   "frontend/src/pages/projects/episode/StoryboardStage.tsx": [
-    "frontend/src/features/creation/storyboard/editor/ShotGenerationSettings.tsx",
+    "frontend/src/features/creation/shared/resource-view/workbenchCollection.css",
     "frontend/src/features/creation/storyboard/editor/ShotInformation.tsx",
     "frontend/src/features/creation/storyboard/editor/shot-generation-submission.ts",
     "frontend/src/features/creation/storyboard/editor/shot-mutations.ts",
     "frontend/src/features/creation/storyboard/history/StoryboardHistory.tsx",
-    "frontend/src/features/creation/storyboard/list/StoryboardShotList.tsx",
+    "frontend/src/features/creation/shared/resource-view/workbenchCollection.tsx",
     "frontend/src/features/creation/storyboard/sessions/collection.ts",
     "frontend/src/features/creation/storyboard/sessions/editing-session.ts",
     "frontend/src/features/creation/storyboard/sessions/storyboard-session.ts",
@@ -694,7 +694,7 @@
     "frontend/src/features/creation/assets/list/index.css"
   ],
   "frontend/src/features/assets/EpisodeAssetCard.tsx": [
-    "frontend/src/features/creation/assets/list/ProjectAssetCard.tsx",
+    "frontend/src/features/creation/shared/resource-view/workbenchCollection.tsx",
     "frontend/src/types/creation/assets/management.ts"
   ],
   "frontend/src/features/assets/EpisodeAssetEditor.tsx": [
@@ -1096,7 +1096,7 @@
   ],
   "frontend/src/features/projects/ShotAssetPicker.tsx": [],
   "frontend/src/features/projects/ShotGenerationSettings.tsx": [
-    "frontend/src/features/creation/storyboard/editor/ShotGenerationSettings.tsx"
+    "frontend/src/features/creation/shared/resource-view/workbenchCollection.css"
   ],
   "frontend/src/features/projects/ShotImageCandidates.tsx": [
     "frontend/src/features/creation/storyboard/images/ShotImageCandidates.tsx",
@@ -1165,7 +1165,7 @@
     "frontend/src/types/creation/storyboard/shots.ts"
   ],
   "frontend/src/features/projects/StoryboardShotCard.tsx": [
-    "frontend/src/features/creation/storyboard/list/StoryboardShotCard.tsx",
+    "frontend/src/features/creation/shared/resource-view/workbenchCollection.tsx",
     "frontend/src/types/creation/storyboard/shots.ts"
   ],
   "frontend/src/features/projects/timeline-view.ts": [

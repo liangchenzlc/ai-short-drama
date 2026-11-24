@@ -1,4 +1,5 @@
 import type { WorkbenchChangeWire } from '@host/types/creation/workspaces/changes';
+import type { CreationPurpose } from '@host/types/creation/drafts/requests';
 import type {
   AgentConversation,
   AgentMessagePage,
@@ -35,7 +36,7 @@ export interface AssistantMessageContext {
     revision?: string;
     workspace_id?: string | null;
     episode_id?: string | null;
-    purpose?: 'asset_image' | 'storyboard_image' | null;
+    purpose?: CreationPurpose | null;
   }[];
 }
 
@@ -70,7 +71,7 @@ export interface AssistantSubjectReference {
   project_id: string;
   workspace_id?: string | null;
   episode_id?: string | null;
-  purpose?: 'asset_image' | 'storyboard_image' | null;
+  purpose?: CreationPurpose | null;
   source_kind: 'project' | 'canvas';
   source_id: string;
   kind: AssistantSubjectKind;
@@ -97,7 +98,7 @@ export interface AssistantSubjectLocation {
   project_id: string;
   workspace_id?: string | null;
   episode_id?: string | null;
-  purpose?: 'asset_image' | 'storyboard_image' | null;
+  purpose?: CreationPurpose | null;
   kind: AssistantSubjectKind;
   id: string;
   canvas_id?: string | null;
@@ -196,6 +197,7 @@ export interface AssistantOperation extends Partial<Omit<AssistantExecutionDispl
   outcome: 'running' | 'waiting_media' | 'waiting_input' | 'reconciling' | 'succeeded' | 'failed' | 'conflict';
   error: { code: string; message?: string } | null;
   workbench_change?: WorkbenchChangeWire | null;
+  result_refs?: Record<string, unknown>[];
   undo_receipts?: AssistantUndoReceipt[];
   skill_activations?: AssistantSkillActivation[];
   created_at: string;

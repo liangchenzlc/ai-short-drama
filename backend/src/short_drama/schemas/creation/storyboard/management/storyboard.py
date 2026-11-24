@@ -19,6 +19,9 @@ def shot_script_text(value: str) -> str:
 
 
 ShotScriptText = Annotated[str, AfterValidator(shot_script_text)]
+ShotSourceExcerpt = Annotated[
+    str, Field(max_length=8000, description="对应剧本的连续原文；无来源时留空。")
+]
 
 
 class StoryboardValues(InputModel):
@@ -27,6 +30,7 @@ class StoryboardValues(InputModel):
         None
     )
     script: Annotated[ShotScriptText, Field(description="分镜镜头正文。")] = ""
+    source_excerpt: ShotSourceExcerpt = ""
     details: Annotated[ShotDetails, Field(description="原生机位与运镜字段。")] = Field(
         default_factory=dict
     )
@@ -56,6 +60,7 @@ class StoryboardUpdate(InputModel):
     script: ShotScriptText = Field(
         default=None, description="分镜镜头/分场正文；不是 ProjectScript 整篇剧本。"
     )
+    source_excerpt: ShotSourceExcerpt = None
     details: ShotDetails = Field(default=None, description="机位与运镜。")
     duration_ms: int = Field(
         default=None,
@@ -69,6 +74,7 @@ class StoryboardUpdate(InputModel):
     @field_validator(
         "title",
         "script",
+        "source_excerpt",
         "details",
         "duration_ms",
     )
@@ -94,7 +100,7 @@ class StoryboardOrder(InputModel):
 class StoryboardGeneratedShot(InputModel):
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
-    source_excerpt: Annotated[str, Field(max_length=8000)] = ""
+    source_excerpt: ShotSourceExcerpt = ""
     story_beat: Annotated[str, Field(max_length=8000)] = ""
     script: ShotScriptText
     duration_ms: int = Field(default=3000, strict=True, ge=1000, le=3600000, multiple_of=1000)
@@ -190,7 +196,6 @@ class ShotRead(ReadModel):
     image: ShotImageRead | None
     has_image: bool
     has_video: bool
-    video_default_prompt: str = ""
     video_system_prompt: str = ""
     video_context_hash: str = ""
     native_speech: dict | None = None

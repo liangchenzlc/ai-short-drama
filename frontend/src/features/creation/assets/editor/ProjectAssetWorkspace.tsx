@@ -3,30 +3,29 @@ import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { attemptStorage, clearAttempt, hasAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { ProjectAssetEditor } from '@host/features/creation/assets/editor/ProjectAssetEditor';
-import { ProjectAssetCard } from '@host/features/creation/assets/list/ProjectAssetCard';
 import { useAssetLibrary } from '@host/features/creation/assets/list/useAssetLibrary';
 import {
   AssetEditingSession,
   assetRecoveryKey,
   assetRecoveryStorage,
 } from '@host/features/creation/assets/sessions/asset-editing-session';
-import { ResourceCollection } from '@host/features/creation/shared/resource-view/resourceCollection';
-import { ResourceViewToggle, useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
+import { WorkbenchCollection, type WorkbenchItem } from '@host/features/creation/shared/resource-view/workbenchCollection';
+import { useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
 import {
   getStandardSaveSnapshot,
   releaseStandardSession,
   retainStandardSession,
 } from '@host/features/creation/shared/sessions/registry';
 import { useCollectionBatchProgress } from '@host/features/generations/batches/useCollectionBatchProgress';
-import { CreationEditorSlot, useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
+import { useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { ProjectAssetScope } from '@host/types/creation/assets/editor/ProjectAssetWorkspace';
 import type { AssetKind, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Button, Dropdown, Input, Pagination, Skeleton, Spin } from 'antd';
-import { Image as ImageIcon, Plus, Search, TriangleAlert } from 'lucide-react';
+import { Button, Dropdown, Spin } from 'antd';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import '../list/index.css';
 const labels = { character: '角色', scene: '场景', prop: '道具' };
@@ -80,33 +79,11 @@ function ScopedProjectAssets({
   const sync = useContext(WorkbenchSyncContext);
   const [view, setView] = useResourceView('assets');
   const [query, setQuery] = useState('');
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [filter, setFilter] = useState('all');
   const [visibleCollectionIds, setVisibleCollectionIds] = useState<string[]>([]);
   const { statuses: batchProgress, candidates: batchCandidates, onCandidateState } = useCollectionBatchProgress({ library: 'project', project_id: scope.projectId, workspace_id: scope.workspaceId }, actor, 'asset_image', visibleCollectionIds);
-  const [collectionAssets, setCollectionAssets] = useState<LibraryAssetRead[]>([]);
-  const [collectionError, setCollectionError] = useState('');
-  const [offset, setOffset] = useState(0);
-  const { items, total, loading, error, refresh: refreshItems } = useAssetLibrary(scope, 'all', query, offset);
-  const collectionRequest = useRef<AbortController | null>(null);
-  const refreshCollection = useCallback(async () => {
-    collectionRequest.current?.abort();
-    const controller = new AbortController(); collectionRequest.current = controller;
-    setCollectionError('');
-    try {
-      const items: LibraryAssetRead[] = [];
-      let offset = 0, total = 1;
-      while (offset < total) {
-        const page = await projectAssetsApi.list(scope, { q: query.trim() || undefined, offset, limit: 100 }, controller.signal);
-        items.push(...page.items); offset += page.items.length; total = page.total;
-        if (!page.items.length) break;
-      }
-      if (!controller.signal.aborted) setCollectionAssets(items);
-    } catch (cause) { if (!controller.signal.aborted) setCollectionError(errorMessage(cause)); }
-  }, [scope.kind, scope.projectId, scope.workspaceId, query]);
-  const refresh = useCallback(async () => { await Promise.all([refreshItems(), refreshCollection()]); }, [refreshItems, refreshCollection]);
-  useEffect(() => { void refreshCollection(); return () => collectionRequest.current?.abort(); }, [refreshCollection]);
-  useWorkbenchRefresh('assets:page', change => change.collections.some(item => item.kind === 'assets'), refreshItems);
-  useWorkbenchRefresh('assets:collection', change => change.collections.some(item => item.kind === 'assets'), refreshCollection);
+  const { items, loading, error, refresh } = useAssetLibrary(scope);
+  useWorkbenchRefresh('assets:collection', change => change.collections.some(item => item.kind === 'assets'), refresh);
   const createScope = `asset-create:${scope.projectId}:${scope.workspaceId}`;
   const [creatingKind, setCreatingKind] = useState<AssetKind | null>(null);
   const creating = useRef(false);
@@ -148,7 +125,7 @@ function ScopedProjectAssets({
     };
   }, []);
   useEffect(() => {
-    const incoming = [...items, ...collectionAssets];
+    const incoming = items;
     incoming.forEach(item => removedIds.current.delete(item.id));
     setOverrides(current => {
       let next = current;
@@ -158,9 +135,9 @@ function ScopedProjectAssets({
       }
       return next;
     });
-  }, [items, collectionAssets]);
+  }, [items]);
   const loadedAssets = useRef<LibraryAssetRead[]>([]);
-  loadedAssets.current = [...items, ...collectionAssets, ...(detail ? [detail] : [])].map(item => overrides[item.id] ?? item);
+  loadedAssets.current = [...items, ...(detail ? [detail] : [])].map(item => overrides[item.id] ?? item);
   const loadedAssetIds = [...new Set(loadedAssets.current.map(item => item.id))].sort().join(',');
   useEffect(() => {
     if (!sync) return;
@@ -208,8 +185,7 @@ function ScopedProjectAssets({
     [creation.selectSubject],
   );
 
-  async function selectAsset(id: string, seed?: LibraryAssetRead, reveal = true) {
-    if (reveal) setDetailOpen(true);
+  async function selectAsset(id: string, seed?: LibraryAssetRead) {
     if (switching.current || removing.current || id === selection.current) return;
     switching.current = true;
     try {
@@ -218,19 +194,17 @@ function ScopedProjectAssets({
       selection.current = id;
       setSelectedId(id);
       setDetailError('');
-      if (reveal) creation.revealPanel?.();
       creation.selectSubject?.({
         type: 'asset',
         id,
         label: seed ? `${labels[seed.kind]} · ${seed.name}` : '当前素材',
         revision: seed?.row_version,
       });
-      void readDetail(id, seed);
     } finally {
       switching.current = false;
     }
   }
-  async function readDetail(id: string, seed?: LibraryAssetRead) {
+  async function readDetail(id: string) {
     requests.current.detail?.abort();
     const controller = new AbortController();
     requests.current.detail = controller;
@@ -240,9 +214,8 @@ function ScopedProjectAssets({
     try {
       const remote = await projectAssetsApi.detail(scope, id, controller.signal);
       if (controller.signal.aborted || selection.current !== id || !alive.current) return;
-      const asset = { ...seed, ...remote };
-      setDetail(asset);
-      receiveArtwork(asset);
+      setDetail(remote);
+      receiveArtwork(remote);
     } catch (cause) {
       if (!controller.signal.aborted && alive.current) setDetailError(errorMessage(cause));
     } finally {
@@ -250,37 +223,31 @@ function ScopedProjectAssets({
     }
   }
   useEffect(() => {
+    if (selectedId) void readDetail(selectedId);
+  }, [selectedId]);
+
+  async function closeDetail() {
+    if (switching.current || removing.current) return;
+    switching.current = true;
+    try {
+      if (editorBarrier.current?.hasUnsettled() && !(await editorBarrier.current.flush())) return;
+      requests.current.detail?.abort();
+      selection.current = null;
+      setSelectedId(null);
+      setDetail(null);
+      setDetailError('');
+      setDetailLoading(false);
+      creation.selectSubject(null);
+    } finally { switching.current = false; }
+  }
+  useEffect(() => {
     const requested = creation.subject?.type === 'asset' ? creation.subject.id : null;
-    const changed = requested !== requestedSubject.current;
-    requestedSubject.current = requested;
-    const activeId = selection.current;
-    if (changed && requested && requested !== selection.current) {
-      void selectAsset(
-        requested,
-        known.find((item) => item.id === requested),
-        true,
-      );
-      return;
+    if (requested !== requestedSubject.current) {
+      requestedSubject.current = requested;
+      if (requested) void selectAsset(requested, known.find(item => item.id === requested));
     }
-    if (activeId && requests.current.detail?.signal.aborted) {
-      void readDetail(
-        activeId,
-        known.find((item) => item.id === activeId),
-      );
-      return;
-    }
-    if (!selection.current && !requested && !loading && !error) {
-      if (known[0]) void selectAsset(known[0].id, known[0], false);
-    }
-  }, [
-    creation.subject?.type,
-    creation.subject?.id,
-    selectedId,
-    loading,
-    items,
-    query,
-    error,
-  ]);
+    if (creation.active && !requested && selection.current) void closeDetail();
+  }, [creation.active, creation.subject?.type, creation.subject?.id]);
 
   async function createAsset(kind: AssetKind) {
     if (readOnly || creating.current || removing.current || (createNotice?.unknown && createNotice.kind !== kind)) return;
@@ -390,7 +357,6 @@ function ScopedProjectAssets({
         setDetailLoading(false);
         creation.selectSubject?.(null);
       }
-      if (offset > 0 && known.length === 1) setOffset((value) => Math.max(0, value - 20));
       refresh();
     } catch (cause) {
       if (alive.current)
@@ -406,69 +372,30 @@ function ScopedProjectAssets({
     }
   }
 
-  const editor = detail && detail.id === selectedId ? (
-    <ProjectAssetEditor
-      key={detail.id}
-      asset={detail}
-      scope={scope}
-      actor={actor}
-      readOnly={readOnly || !!removingId}
-      registerBarrier={registerEditor}
-      onArtwork={receiveArtwork}
-      onRemove={() => void removeSaved(overrides[detail.id] ?? detail)}
-    />
-  ) : (
-    <section className="standard-object-panel standard-asset-empty" aria-label="素材工作区">
-      {detailLoading ? (
-        <div className="standard-asset-workspace-state" role="status">
-          <Spin />
-          <strong>正在加载作品</strong>
-        </div>
-      ) : detailError ? (
-        <div className="standard-asset-workspace-state" role="alert">
-          <TriangleAlert size={30} />
-          <strong>作品加载失败</strong>
-          <StudioFeedback type="error" title="素材工作区" noticeKey="asset-detail" message={detailError}
-            actions={<Button onClick={() => selectedId && void readDetail(selectedId)}>重新读取素材</Button>} />
-          <Button onClick={() => selectedId && void readDetail(selectedId)}>重新读取素材</Button>
-        </div>
-      ) : (
-        <div className="standard-asset-workspace-state">
-          <ImageIcon size={30} />
-          <strong>选择一个对象开始制作</strong>
-          {!readOnly && <Dropdown menu={createMenu} trigger={['click']} disabled={!!creatingKind || !!createNotice?.unknown}>
-            <Button loading={!!creatingKind}>新增素材</Button>
-          </Dropdown>}
-        </div>
-      )}
-    </section>
-  );
-
-  return (
-    <section className={`standard-assets-list resource-view-${view}`} aria-label={title}>
-      <header className="standard-assets-heading">
-        <h2>
-          <span className="standard-assets-title-text">资产库</span>{' '}
-          <small>{total}</small>
-        </h2>
-        <div className="standard-assets-tools">
-          <ResourceViewToggle value={view} onChange={setView} options={['list', 'grid']} />
-          {toolbar}
-        </div>
-      </header>
-      <div className="standard-assets-filters">
-        <Input
-          prefix={<Search size={15} aria-hidden="true" />}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setOffset(0);
-          }}
-          aria-label="搜索素材"
-          placeholder="搜索名称或描述"
-          allowClear
-        />
-      </div>
+  function galleryItem(item: LibraryAssetRead): WorkbenchItem {
+    return { id: item.id, title: item.name, label: `选择资产：${item.name}`,
+      image: item.image?.url, candidate: batchCandidates[item.id]?.url,
+      description: item.subject?.description || item.subject?.summary,
+      status: [labels[item.kind], item.media_id ? '已制作' : '未制作', batchProgress.asset_image[item.id]].filter(Boolean).join(' · ') };
+  }
+  const keyword = query.trim().toLowerCase();
+  const visible = known.filter(item => (filter === 'all' || item.kind === filter) &&
+    (!keyword || [item.name, item.subject?.description, item.subject?.summary].some(text => text?.toLowerCase().includes(keyword))));
+  const current = selectedId ? overrides[selectedId] ?? detail ?? known.find(item => item.id === selectedId) : null;
+  const selected = selectedId ? current?.id === selectedId ? galleryItem(current) : { id: selectedId, title: '资产', status: '' } : null;
+  const back = <Button type="text" data-workbench-back aria-label="返回资产" icon={<ArrowLeft size={18} />} onClick={() => void closeDetail()} />;
+  const editor = detail && detail.id === selectedId ?
+    <ProjectAssetEditor key={detail.id} back={back} asset={detail} scope={scope} actor={actor} readOnly={readOnly || !!removingId}
+      registerBarrier={registerEditor} onArtwork={receiveArtwork} onRemove={() => void removeSaved(overrides[detail.id] ?? detail)} />
+  : <>
+    <header className="workbenchToolbar">{back}</header>
+    <div className="standard-asset-workspace-state" role="status">
+      {detailLoading && <Spin />}
+      {detailError && <StudioFeedback type="error" title="资产" noticeKey="asset-detail" message={detailError}
+        actions={<Button onClick={() => selectedId && void readDetail(selectedId)}>重新读取素材</Button>} />}
+    </div>
+  </>;
+  return <section className="assetWorkbench" aria-label={title}>
       {notice && (
         <StudioFeedback
           type={notice.type}
@@ -493,97 +420,17 @@ function ScopedProjectAssets({
         actions={<Button loading={!!creatingKind} onClick={() => void createAsset(createNotice.kind)}>
           {createNotice.unknown ? '核对原创建请求' : '重试创建'}
         </Button>} />}
-      <div className="standard-assets-scroll" aria-busy={loading}>
-        {error && (
-            <StudioFeedback
-              type="error"
-              title="素材列表"
-              noticeKey={`asset-list`}
-              message={error}
-              actions={<Button onClick={refresh}>重新加载素材</Button>}
-            />
-          )}
-        {loading && !known.length ? (
-          <div role="status" aria-label="正在加载素材列表">
-            {[0, 1, 2].map((index) => (
-              <div className="standard-asset-skeleton" key={index}>
-                <Skeleton.Image active />
-                <Skeleton active title={false} paragraph={{ rows: 1 }} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          known.map((item) => (
-            <ProjectAssetCard
-              key={item.id}
-              asset={item}
-              selected={selectedId === item.id}
-              disabled={!!removingId}
-              readOnly={readOnly}
-              removing={removingId === item.id}
-              onOpen={() => void selectAsset(item.id, item)}
-              onRemove={() => void removeSaved(item)}
-            />
-          ))
-        )}
-        {!loading && !error && !known.length && (
-          <div className="standard-assets-list-state">
-            <ImageIcon size={30} />
-            <strong>{query ? '没有匹配的条目' : '还没有资产'}</strong>
-            <p>{query ? '试试其他关键词。' : '点击下方创建，添加角色、场景或道具。'}</p>
-          </div>
-        )}
-        <Pagination
-          size="small"
-          current={Math.floor(offset / 20) + 1}
-          pageSize={20}
-          total={total}
-          hideOnSinglePage
-          showSizeChanger={false}
-          onChange={(page) => setOffset((page - 1) * 20)}
-        />
-      </div>
-      <Dropdown menu={createMenu} trigger={['click']} disabled={readOnly || !!creatingKind || !!createNotice?.unknown || !!removingId}>
-        <Button className="resource-create-button" type="text" aria-label="创建资产"
-          icon={<Plus size={16} />} loading={!!creatingKind}
-          disabled={readOnly || !!createNotice?.unknown || !!removingId}>
-          {creatingKind ? '正在新增' : '创建'}
-        </Button>
-      </Dropdown>
-      <CreationEditorSlot stage="assets">
-        <ResourceCollection
-          title="资产工作区"
-          mode="grid"
-          selectedIds={selectedId ? [selectedId] : []}
-          detailOpen={detailOpen}
-          onCloseDetail={() => { void (async () => {
-            if (!editorBarrier.current?.hasUnsettled() || await editorBarrier.current.flush()) setDetailOpen(false);
-          })(); }}
-          selectable={false}
-          onVisibleChange={setVisibleCollectionIds}
-          onCandidateState={onCandidateState}
-          onToggle={() => {}}
-          onOpen={(id) => {
-            void selectAsset(id, collectionAssets.find((item) => item.id === id));
-          }}
-          items={collectionAssets.filter((item) => !removedIds.current.has(item.id)).map((source) => {
-            const item = overrides[source.id] ?? source;
-            const candidate = batchCandidates[item.id];
-            const showCandidate = !!candidate && candidate.mediaId !== item.media_id;
-            return {
-              id: item.id,
-              label: item.name,
-              selectionLabel: `选择资产：${item.name}`,
-              description: [item.subject?.summary || item.subject?.description, item.generation_settings?.prompt_summary].filter(Boolean).join(' · '),
-              image: showCandidate ? candidate.url : item.image?.url ?? null,
-              imageCandidate: showCandidate,
-              status: `主图：${item.media_id ? '已设置' : '未设置'}${batchProgress.asset_image[item.id] ? ` · ${batchProgress.asset_image[item.id]}` : ''}`,
-            };
-          })}
-          toolbar={collectionError && <StudioFeedback type="error" title="资产工作区"
-            noticeKey="asset-collection" message={collectionError} actions={<Button onClick={refresh}>重新加载素材</Button>} />}
-        >{editor}</ResourceCollection>
-      </CreationEditorSlot>
-    </section>
-  );
+    {error && <StudioFeedback type="error" title="资产" noticeKey="asset-list" message={error}
+      actions={<Button onClick={refresh}>重新加载素材</Button>} />}
+    <WorkbenchCollection title="资产" items={visible.map(galleryItem)} selected={selected} loading={loading} disabled={!!removingId}
+      view={view} onView={setView} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}
+      filters={[{ key: 'all', label: '全部' }, ...Object.entries(labels).map(([key, label]) => ({ key, label }))]}
+      detail={editor} onOpen={id => void selectAsset(id, known.find(item => item.id === id))}
+      onVisibleChange={setVisibleCollectionIds} onCandidateState={onCandidateState}
+      onRemove={readOnly ? undefined : id => { const item = known.find(item => item.id === id); if (item) void removeSaved(item); }}
+      actions={<>{toolbar}{!readOnly && <Dropdown menu={createMenu} trigger={['click']} disabled={!!creatingKind || !!createNotice?.unknown || !!removingId}>
+        <Button type="primary" aria-label="创建资产" icon={<Plus size={16} />} loading={!!creatingKind}
+          disabled={!!createNotice?.unknown || !!removingId}>新建资产</Button>
+      </Dropdown>}</>} />
+  </section>;
 }

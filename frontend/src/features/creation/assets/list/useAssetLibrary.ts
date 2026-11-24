@@ -1,10 +1,9 @@
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { errorMessage } from '@host/api/http';
-import type { AssetKind, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
+import type { AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import { useCallback, useEffect, useRef, useState } from 'react';
-export function useAssetLibrary(scope: AssetScope, kind: AssetKind | 'all', query: string, offset = 0) {
+export function useAssetLibrary(scope: AssetScope) {
   const [items, setItems] = useState<LibraryAssetRead[]>([]);
-  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -13,11 +12,18 @@ export function useAssetLibrary(scope: AssetScope, kind: AssetKind | 'all', quer
     const controller = new AbortController(); request.current = controller;
     setLoading(true); setError('');
     try {
-      const page = await projectAssetsApi.list(scope, { kind: kind === 'all' ? undefined : kind, q: query.trim() || undefined, offset, limit: 20 }, controller.signal);
-      if (!controller.signal.aborted) { setItems(page.items); setTotal(page.total); }
+      const items: LibraryAssetRead[] = [];
+      let total = 0;
+      do {
+        const page = await projectAssetsApi.list(scope, { offset: items.length, limit: 100 }, controller.signal);
+        items.push(...page.items);
+        total = page.total;
+        if (!page.items.length) break;
+      } while (items.length < total);
+      if (!controller.signal.aborted) setItems(items);
     } catch (cause) { if (!controller.signal.aborted) setError(errorMessage(cause)); }
     finally { if (!controller.signal.aborted) setLoading(false); }
-  }, [scope.kind, scope.projectId, scope.workspaceId, kind, query, offset]);
+  }, [scope.kind, scope.projectId, scope.workspaceId]);
   useEffect(() => { void refresh(); return () => request.current?.abort(); }, [refresh]);
-  return { items, total, loading, error, refresh };
+  return { items, loading, error, refresh };
 }

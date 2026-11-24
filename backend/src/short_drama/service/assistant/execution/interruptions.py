@@ -103,13 +103,16 @@ def save_interrupted_text_locked(session, conversation, run, reason):
 
 
 def settle_interrupted_locked(session, conversation, run, code, *, reason=None):
-    save_interrupted_text_locked(
-        session,
-        conversation,
-        run,
-        reason
-        or {"agent_stopped": "stopped", "access_revoked": "server_interrupted"}.get(code, "failed"),
-    )
+    if code != "standard_delivery_incomplete":
+        save_interrupted_text_locked(
+            session,
+            conversation,
+            run,
+            reason
+            or {"agent_stopped": "stopped", "access_revoked": "server_interrupted"}.get(
+                code, "failed"
+            ),
+        )
     task = task_for_run(session, run)
     for operation in AgentTaskDAO(session).active_operations(task.id):
         if operation.run_id != run.id:

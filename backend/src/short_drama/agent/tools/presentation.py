@@ -14,6 +14,7 @@ _LABELS = {
     "workbench__read_image_group": "读取图片组",
     "workbench__read_image_content": "读取图片",
     "workbench__get_generation_status": "查询生成进度",
+    "runtime__wait_generation": "生成结果",
     "workbench__apply_standard_patch": "保存到正文",
     "workbench__apply_canvas_patch": "更新画布",
     "workbench__submit_generation_batch": "生成媒体",
@@ -207,6 +208,18 @@ def _subtask(*, operation, **_facts):
     )
 
 
+def _standard_workspace(*, operation, **facts):
+    action, target, bindings = _default_target(operation=operation, **facts)
+    query = operation.arguments.get("query")
+    if (
+        isinstance(query, dict)
+        and query.get("kind") == "generation_settings"
+        and query.get("purpose") in {"asset_image", "storyboard_image"}
+    ):
+        target = target.model_copy(update={"kind": "image_generation_settings"})
+    return action, target, bindings
+
+
 def _workspace(*, spec, operation, **_facts):
     from short_drama.schemas.assistant.operations.trace import ExecutionTarget
 
@@ -252,6 +265,7 @@ def _workspace_transfer(*, spec, operation, **_facts):
 
 
 _PRESENTATIONS = {
+    "workbench__read_standard_workspace": (_standard_workspace, "tool"),
     "runtime__load_skill": (_load_skill, "skill"),
     "runtime__read_skill_resource": (_skill_resource, "skill"),
     "runtime__release_skill": (_skill_resource, "skill"),

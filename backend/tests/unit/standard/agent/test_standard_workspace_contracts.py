@@ -1,8 +1,54 @@
+import asyncio
 import json
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+
+
+def test_bad_read_tool_arguments_are_field_level_not_echoed():
+    from short_drama.agent.tools.langchain import invoke_business_tool
+    from short_drama.agent.tools.registry import get_spec
+    from short_drama.core.exceptions import WorkflowError
+
+    spec = get_spec("workbench__read_standard_workspace", standard=True)
+    with pytest.raises(WorkflowError) as caught:
+        asyncio.run(
+            invoke_business_tool(
+                spec,
+                {
+                    "project_id": "不要回显的原始参数",
+                    "workspace_id": "201",
+                    "query": {"kind": "asset"},
+                },
+                None,
+                "read",
+            )
+        )
+    assert caught.value.code == "invalid_tool_arguments"
+    assert "project_id" in str(caught.value.details)
+    assert "不要回显的原始参数" not in str(caught.value.details)
+
+
+@pytest.mark.parametrize("code", ["invalid_tool_arguments", "tool_execution_failed"])
+def test_saved_failed_tool_trace_exposes_only_readable_error(code):
+    from short_drama.agent.core.events import public_event_payload
+
+    payload = {
+        "error": {
+            "code": code,
+            "message": "input_value=原始批次",
+            "details": {},
+        },
+        "channels": {"input": {"preview": "原始参数"}, "output": {"preview": "原始批次"}},
+        "resources": [{"name": "input"}, {"name": "output"}],
+    }
+    for event_type in ("trace.block", "step.finished"):
+        public = public_event_payload(event_type, payload)
+        assert "原始批次" not in str(public)
+        assert "原始参数" not in str(public)
+        assert public["resources"] == []
+        assert public["error"]["code"] == code
 
 
 def test_workspace_read_is_a_closed_query():
@@ -17,10 +63,46 @@ def test_workspace_read_is_a_closed_query():
         {"kind": "raw_sql", "sql": "select 1"},
         {"kind": "workspace_context", "path": "/anything"},
         {"kind": "episode", "episode_id": "301", "extra": True},
-        {"kind": "generation_settings", "purpose": "storyboard_video", "object_id": "401"},
+        {"kind": "generation_settings", "purpose": "canvas_video", "object_ids": ["401"]},
     ):
         with pytest.raises(ValidationError):
             ReadStandardWorkspace.model_validate(values | {"query": query})
+
+
+def test_standard_tools_accept_shot_source_and_independent_video_settings():
+    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
+    from short_drama.schemas.assistant.operations.workspace import ReadStandardWorkspace
+
+    scope = {"project_id": "1", "workspace_id": "2"}
+    patch = ApplyStandardPatch.model_validate(
+        {
+            **scope,
+            "episode_id": "3",
+            "shots_version": "1",
+            "actions": [
+                {
+                    "action": "create_shot",
+                    "key": "arrival",
+                    "values": {"script": "镜头正文", "source_excerpt": "分集原文"},
+                },
+                {
+                    "action": "save_generation_settings",
+                    "purpose": "storyboard_video",
+                    "object": "$arrival",
+                    "values": {"input_text": "缓慢推近"},
+                },
+            ],
+        }
+    )
+    assert patch.actions[0].values.source_excerpt == "分集原文"
+    query = {"kind": "generation_settings", "purpose": "storyboard_video", "object_ids": ["4"]}
+    assert ReadStandardWorkspace.model_validate({**scope, "query": query}).query.purpose == (
+        "storyboard_video"
+    )
+    with pytest.raises(ValidationError):
+        ApplyStandardPatch.model_validate(
+            {**scope, "actions": [patch.actions[1].model_copy(update={"object": "4"})]}
+        )
 
 
 def test_workspace_read_is_progressive_standard_assistant_only():
@@ -185,3 +267,119 @@ def test_native_reads_are_eligible_working_note_sources_without_internal_snapsho
     )
     assert any(quote in text for text in evidence)
     assert not any("仅供内部授权" in text for text in evidence)
+
+
+def test_plan_delivery_is_standard_only_and_frozen_for_the_input_revision():
+    from short_drama.agent.tools.registry import get_spec
+    from short_drama.core.exceptions import WorkflowError
+    from short_drama.service.assistant.execution.delivery import current_delivery, freeze_delivery
+
+    normal = get_spec("runtime__update_plan")
+    standard = get_spec("runtime__update_plan", standard=True)
+    assert "delivery" not in normal.args_schema.model_fields
+    payload = {
+        "steps": [{"title": "Save script", "status": "in_progress"}],
+        "delivery": {"episode_script": "written"},
+    }
+    values = standard.args_schema.model_validate(payload)
+    task = SimpleNamespace(
+        plan={},
+        applied_input_revision=1,
+        execution_target={"mode": "standard", "episode_id": "10"},
+    )
+    operation = SimpleNamespace(id=11)
+    record = freeze_delivery(task, operation, values.delivery)
+    task.plan = {"standard_delivery": record}
+    changed = values.delivery.model_copy(update={"episode_script": "present"})
+    assert freeze_delivery(task, operation, None) == record
+    with pytest.raises(WorkflowError) as caught:
+        freeze_delivery(task, operation, changed)
+    assert caught.value.code == "standard_delivery_frozen"
+    task.applied_input_revision = 2
+    assert current_delivery(task) is None
+    assert freeze_delivery(task, operation, changed)["input_revision"] == 2
+    task.applied_input_revision = 1
+    task.execution_target = {"mode": "standard", "episode_id": "12"}
+    assert current_delivery(task) is None
+
+
+def test_skill_search_accepts_exact_name_slug_or_id_and_composite_short_terms():
+    from short_drama.agent.skill.progressive import catalog_locked
+
+    rhythm = {
+        "id": "42",
+        "name": "金缮节拍",
+        "slug": "kintsugi-beats",
+        "description": "用留白调整节拍",
+        "content_version": "1",
+        "package_checksum": "rhythm",
+    }
+    blocking = {
+        "id": "43",
+        "name": "远景的安排",
+        "slug": "blocking-scene",
+        "description": "安排取景",
+        "content_version": "1",
+        "package_checksum": "blocking",
+    }
+    run = SimpleNamespace(config_snapshot={"skill_catalog": [rhythm, blocking]})
+
+    def search(text):
+        return catalog_locked(None, 1, None, state={}, run=run, query=text, search=True)
+
+    for term in ("$42", "金缮节拍", "$KINTSUGI_BEATS"):
+        assert search(term)["items"][0]["id"] == rhythm["id"]
+    assert [item["id"] for item in search("节拍、取景")["items"]] == ["42", "43"]
+    assert search("$失效的方法")["issues"] and not search("$失效的方法")["items"]
+
+
+@pytest.mark.parametrize("wire", ["chat", "responses", "messages"])
+def test_skill_delivery_requires_the_actual_frozen_body_in_the_same_scope(wire):
+    from hashlib import sha256
+
+    from short_drama.agent.skill.delivery import skill_delivery
+
+    instructions = "以全景静止下的远处动作承接上一个镜头。"
+    checksum = sha256(instructions.encode()).hexdigest()
+    skill = {"id": "42", "name": "另一个新方法", "content_version": "1", "package_checksum": "pack"}
+    reference = {"metadata": {"body_checksum": checksum}}
+    activation = {
+        "scope_id": "6",
+        "active": True,
+        "skill": skill,
+        "body_operation_id": "9",
+        "reference": reference,
+    }
+
+    def turn(content):
+        serialized = json.dumps({"skill_ref": reference, "body_operation_id": "9", **content})
+        body = {
+            "chat": {"messages": [{"role": "tool", "content": serialized}]},
+            "responses": {"input": [{"type": "function_call_output", "output": serialized}]},
+            "messages": {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "content": [{"type": "text", "text": serialized}],
+                            }
+                        ],
+                    }
+                ]
+            },
+        }[wire]
+        return SimpleNamespace(
+            request_messages=[{"body": body}], id=7, run_id=5, scope_id=6, status="succeeded"
+        )
+
+    run = SimpleNamespace(id=5)
+    wanted = {skill["id"]: skill}
+    assert not skill_delivery(turn({"description": instructions}), run, 6, wanted, [activation])
+    outgoing = turn({"instructions": instructions})
+    assert not skill_delivery(outgoing, run, 8, wanted, [activation])
+    assert not skill_delivery(
+        outgoing, run, 6, {"42": {**skill, "content_version": "2"}}, [activation]
+    )
+    assert skill_delivery(outgoing, run, 6, wanted, [activation])["42"]["body_checksum"] == checksum

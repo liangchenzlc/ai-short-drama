@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fixture, image, root } from '../support/studio-fixture';
 import type { ImageGroup } from '../../src/api/media/image-groups';
 
@@ -8,6 +8,12 @@ async function openToolDetails(dialog: Locator) {
   const details = dialog.locator('.studio-feedback-details');
   await expect(details).toBeVisible();
   return details;
+}
+
+async function selectAssetImageCount(page: Page, count: number) {
+  const select = page.getByRole('combobox', { name: '生成张数', exact: true });
+  await select.press('Space');
+  await page.locator('.ant-select-dropdown:visible').getByText(`${count} 张`, { exact: true }).click();
 }
 
 function artwork(count: number, kind: 'asset' | 'shot' = 'asset'): ImageGroup {
@@ -21,20 +27,60 @@ function artwork(count: number, kind: 'asset' | 'shot' = 'asset'): ImageGroup {
     })) };
 }
 
-test('asset image group switches the large preview and adopts a selected image', async ({ page }, info) => {
+test('asset image results awaiting verification do not look like ongoing generation', async ({ page }, info) => {
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
-  data.imageGroups.set('asset:501', artwork(4));
+  const group = artwork(1);
+  Object.assign(group, {
+    status: 'needs_review', primary_index: null, task_id: '601',
+    notice: '图片结果待核实，请查看原任务，暂勿重复生成。',
+  });
+  Object.assign(group.items[0], { status: 'needs_review', media_id: null, url: null, width: null, height: null });
+  data.imageGroups.set('asset:501', group);
+  await page.goto(`${root}/assets?asset=501`);
+  const preview = page.getByRole('region', { name: '素材图片预览' });
+  await expect(preview.getByText('待核实', { exact: true })).toBeVisible();
+  await expect(preview.getByRole('progressbar')).toHaveCount(0);
+  await expect(preview.getByText(/生成中|生成失败/)).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: /设为主图|重试本组/ })).toHaveCount(0);
+  await preview.screenshot({ path: info.outputPath('asset-image-verification.png') });
+  expect(data.requests.filter(request => request.path.endsWith('/primary') || request.path.endsWith('/generations/image'))).toHaveLength(0);
+  expect(data.errors).toEqual([]); expect(data.unexpected).toEqual([]);
+});
+
+test('asset preview is independent of the primary and any of three images can be adopted again', async ({ page }, info) => {
+  const data = await fixture(page, true, String(test.info().project.use.baseURL));
+  const group = artwork(3);
+  for (const item of group.items) item.url = image + '#image-' + item.output_index;
+  Object.assign(data.asset, { image: { media_id: '9901', url: group.items[0].url } });
+  data.imageGroups.set('asset:501', group);
   await page.goto(`${root}/assets?asset=501`);
   const preview = page.getByRole('region', { name: '素材图片预览' });
   await expect(preview.locator('.image-subject')).toHaveCount(1);
   await preview.getByRole('button', { name: '查看图片 2', exact: true }).click();
   await expect(preview.getByRole('img', { name: '林晚第 2 张', exact: true })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('asset-image-group.png'), animations: 'disabled' });
+  expect(data.asset.media_id).toBe('9901');
+  expect(data.requests.filter(request => request.path.endsWith('/primary'))).toHaveLength(0);
+  const film = page.getByRole('navigation', { name: '资产胶片带' }).locator('[aria-current="true"] img');
+  for (const index of [2, 3, 1]) {
+    await preview.getByRole('button', { name: `查看图片 ${index}`, exact: true }).click();
+    await preview.getByRole('button', { name: '设为主图', exact: true }).click();
+    await expect(preview.getByRole('button', { name: `图片 ${index}，主图`, exact: true })).toBeVisible();
+    await expect(film).toHaveAttribute('src', group.items[index - 1].url!);
+    await expect(preview.locator('.imageGalleryThumbs button')).toHaveCount(3);
+  }
+  await page.route('**/api/v1/image-groups/600501/primary', route => route.fulfill({ status: 409,
+    json: { error: { code: 'image_version_conflict', message: '主图已变化，请刷新核对' } } }));
+  await preview.getByRole('button', { name: '查看图片 2', exact: true }).click();
   await preview.getByRole('button', { name: '设为主图', exact: true }).click();
-  await expect.poll(() => data.asset.media_id).toBe('9902');
-  await expect(preview.getByRole('button', { name: '图片 2，主图', exact: true })).toBeVisible();
-  await preview.getByRole('button', { name: '查看全部', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '全部图片' }).getByRole('img')).toHaveCount(4);
+  await expect(preview.getByRole('button', { name: '图片 1，主图', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('数据已被修改');
+  await expect(film).toHaveAttribute('src', group.items[0].url!);
+  await page.getByRole('button', { name: '返回资产' }).click();
+  await expect(page.locator('.workbenchGallery [data-open-item="501"] img')).toHaveAttribute('src', group.items[0].url!);
+  await page.reload();
+  await page.locator('.workbenchGallery [data-open-item="501"]').click();
+  await expect(preview.getByRole('button', { name: '图片 1，主图', exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('asset-image-group.png'), animations: 'disabled' });
   expect(data.errors).toEqual([]); expect(data.unexpected).toEqual([]);
 });
 
@@ -69,18 +115,16 @@ test('a first generated image can be explicitly adopted', async ({ page }) => {
 });
 
 for (const count of [1, 2, 4]) {
-  test(`${count} images keep their own subjects, hover toolbars and immediate primary`, async ({ page }) => {
+  test(`${count} images keep their own subjects, visible toolbars and independent primary`, async ({ page }) => {
     const data = await fixture(page, true, String(test.info().project.use.baseURL));
     data.imageGroups.set('asset:501', artwork(count));
     await page.goto(`${root}/assets?asset=501`);
-    const grid = page.locator('.creation-asset-detail .image-subject-grid');
+    const grid = page.locator('.productionAssetView .image-subject-grid');
     await expect(grid).toHaveAttribute('data-image-count', String(count));
     const subjects = grid.locator('.image-subject');
     await expect(subjects).toHaveCount(1);
-    await expect(page.locator('.creation-asset-detail .image-group-caption')).toHaveCount(0);
-    await page.locator('.assetViewHeader').hover();
-    await expect(subjects.first().locator('.image-subject-toolbar')).toHaveCSS('opacity', '0');
-    await subjects.first().hover();
+    await expect(page.locator('.productionAssetView .image-group-caption')).toHaveCount(0);
+    await page.locator('.workbenchDetailHeader').hover();
     await expect(subjects.first().locator('.image-subject-toolbar')).toHaveCSS('opacity', '1');
     await expect(subjects.first().locator('.image-subject-open')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect.poll(() => subjects.first().locator('img').evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
@@ -88,7 +132,6 @@ for (const count of [1, 2, 4]) {
     await expect(subjects.first().locator('.image-primary-badge')).toHaveText('主图');
     if (count > 1) {
       await page.getByRole('button', { name: '查看图片 2', exact: true }).click();
-      await subjects.first().hover();
       await subjects.first().getByRole('button', { name: '将第 2 张设为主图', exact: true }).click();
       await expect(subjects.first().locator('.image-primary-badge')).toHaveText('主图');
       expect(data.asset.media_id).toBe('9902');
@@ -109,16 +152,15 @@ test('changing count preserves artwork until admission then reserves four fixed 
     return route.fulfill({ status: 202, json: { generation_id: '99001', service_type: 'image', status: 'queued', image_group_id: group.id } });
   });
   await page.goto(`${root}/assets?asset=501`);
-  await page.getByRole('button', { name: '比例与分辨率', exact: true }).click();
-  await page.getByRole('dialog', { name: '生成选项', exact: true }).getByRole('button', { name: '生成 4 张图片', exact: true }).click();
+  await selectAssetImageCount(page, 4);
   await expect.poll(() => data.creationDrafts.get('501:asset_image')?.image_settings?.count).toBe(4);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.creation-asset-detail .image-subject')).toHaveCount(1);
+  await expect(page.locator('.productionAssetView .image-subject')).toHaveCount(1);
+  await page.getByRole('textbox', { name: '资产图片提示词', exact: true }).fill('生成四张车站概念图');
   await page.getByRole('button', { name: '生成图片', exact: true }).click();
-  await expect(page.locator('.creation-asset-detail .image-subject')).toHaveCount(1);
-  await expect(page.locator('.creation-asset-detail .imageGalleryThumbs button')).toHaveCount(4);
+  await expect(page.locator('.productionAssetView .image-subject')).toHaveCount(1);
+  await expect(page.locator('.productionAssetView .imageGalleryThumbs button')).toHaveCount(5);
   await page.getByRole('button', { name: '查看图片 4', exact: true }).click();
-  await expect(page.locator('.creation-asset-detail .image-group-state')).toHaveCount(0);
+  await expect(page.locator('.productionAssetView .image-group-state')).toHaveCount(0);
   await expect(page.getByText('第 4 张生成中…', { exact: true })).toBeVisible();
   expect(data.errors).toEqual([]);
 });
@@ -128,24 +170,21 @@ for (const kind of ['asset', 'shot'] as const) {
     const data = await fixture(page, true, String(test.info().project.use.baseURL));
     if (kind === 'shot') {
       data.shots[0].image = null;
-      await page.goto(`${root}/storyboard`);
-      await page.locator('.storyboard-shot-card').first().click();
+      await page.goto(`${root}/storyboard?shot=101&source_media=image`);
     } else {
       Object.assign(data.asset, { image: null, media_id: null, state: 'unconfirmed' });
       await page.goto(`${root}/assets?asset=501`);
     }
-    const grid = page.locator(kind === 'asset' ? '.creation-asset-detail .image-subject-grid' : '.shot-image-candidates .image-subject-grid');
+    const grid = page.locator(kind === 'asset' ? '.productionAssetView .image-subject-grid' : '.shotImageDialog .image-subject-grid');
     await expect(grid.locator('.image-subject')).toHaveCount(1);
     for (const count of [2, 4, 1]) {
       if (kind === 'asset') {
-        await page.getByRole('button', { name: '比例与分辨率', exact: true }).click();
-        await page.getByRole('dialog', { name: '生成选项', exact: true }).getByRole('button', { name: `生成 ${count} 张图片`, exact: true }).click();
+        await selectAssetImageCount(page, count);
         await expect.poll(() => data.creationDrafts.get('501:asset_image')?.image_settings?.count).toBe(count);
-        await page.keyboard.press('Escape');
         await expect(grid).toHaveAttribute('data-image-count', '1');
         await expect(grid.locator('.image-subject-empty')).toHaveCount(1);
-        await expect(grid.getByText('还没有生成图片', { exact: true })).toHaveCount(1);
-        await expect(grid.locator('.image-subject-label, .image-subject-state p, .image-subject-state button, .image-subject-state svg')).toHaveCount(0);
+        await expect(grid.getByText('暂无图片', { exact: true })).toBeVisible();
+        await expect(grid.getByRole('button', { name: '上传图片', exact: true })).toBeEnabled();
       } else {
         await page.getByRole('button', { name: '比例与分辨率', exact: true }).click();
         await page.getByRole('dialog', { name: '生成选项', exact: true }).getByRole('button', { name: `生成 ${count} 张图片`, exact: true }).click();
@@ -173,7 +212,7 @@ test('an asset preview retries its failed image in place without losing the othe
     return offline ? route.fulfill({ status: 503, body: '' }) : route.fulfill({ contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64') });
   });
   await page.goto(`${root}/assets?asset=501`);
-  const preview = page.locator('.creation-asset-detail .standard-image-group');
+  const preview = page.locator('.productionAssetView .standard-image-group');
   await expect(preview.locator('.imageGalleryThumbs button')).toHaveCount(2);
   await expect(preview.locator('.image-group-state')).toHaveCount(0);
   const saveStatus = page.getByRole('button', { name: /^保存状态：/ });
@@ -208,7 +247,7 @@ test('image tools save one position with the original version and no model task 
   });
   await page.goto(`${root}/assets?asset=501`);
   await page.getByRole('button', { name: '查看图片 2', exact: true }).click();
-  const second = page.locator('.creation-asset-detail .image-subject').first();
+  const second = page.locator('.productionAssetView .image-subject').first();
   await second.hover(); await second.getByRole('button', { name: '编辑第 2 张图片', exact: true }).click();
   await page.getByRole('menuitem', { name: '调整尺寸', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '调整尺寸', exact: true });
@@ -228,12 +267,12 @@ test('four-image shot preview is shared with asset tools and works at the minimu
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
   data.imageGroups.set('shot:101', artwork(4, 'shot'));
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.goto(`${root}/storyboard`);
-  await page.locator('.storyboard-shot-card').first().click();
-  const grid = page.locator('.shot-image-candidates .image-subject-grid');
+  await page.goto(`${root}/storyboard?shot=101`);
+  await page.getByRole('button', { name: '分镜图', exact: true }).click();
+  const grid = page.locator('.shotImageDialog .image-subject-grid');
   await expect(grid).toHaveAttribute('data-image-count', '4');
   await expect(grid.locator('.image-subject')).toHaveCount(1);
-  await expect(page.locator('.shot-image-candidates .imageGalleryThumbs i')).toHaveCount(1);
+  await expect(page.locator('.shotImageDialog .imageGalleryThumbs i')).toHaveCount(1);
   await page.getByRole('button', { name: '查看图片 2', exact: true }).click();
   await grid.locator('.image-subject').first().focus();
   await expect(grid.locator('.image-subject').first().locator('.image-subject-toolbar')).toHaveCSS('opacity', '1');
@@ -243,6 +282,7 @@ test('four-image shot preview is shared with asset tools and works at the minimu
 });
 
 test('an uncertain AI edit only reconciles the original key across a reload', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
   data.imageGroups.set('asset:501', artwork(1));
   let submissions = 0; let lookups = 0;
@@ -253,7 +293,7 @@ test('an uncertain AI edit only reconciles the original key across a reload', as
   await page.route('**/api/v1/ai/generations/image', route => { submissions++; return route.fulfill({ status: 503, json: { error: { code: 'OFFLINE' } } }); });
   await page.route('**/api/v1/ai/generations/by-idempotency-key**', route => { lookups++; return route.fulfill({ json: null }); });
   async function openTexture() {
-    const first = page.locator('.creation-asset-detail .image-subject').first();
+    const first = page.locator('.productionAssetView .image-subject').first();
     await first.hover(); await first.getByRole('button', { name: '编辑第 1 张图片', exact: true }).click();
     await page.getByRole('menuitem', { name: '质感', exact: true }).click();
     return page.getByRole('dialog', { name: '质感', exact: true });
@@ -286,7 +326,7 @@ test('source read failure keeps resize disabled and can be retried', async ({ pa
     ? route.fulfill({ status: 503, json: { error: { code: 'OFFLINE' } } })
     : route.fulfill({ contentType: 'image/png', body: Buffer.from(image.split(',')[1], 'base64') }));
   await page.goto(`${root}/assets?asset=501`);
-  const first = page.locator('.creation-asset-detail .image-subject').first();
+  const first = page.locator('.productionAssetView .image-subject').first();
   await first.hover(); await first.getByRole('button', { name: '编辑第 1 张图片', exact: true }).click();
   await page.getByRole('menuitem', { name: '调整尺寸', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '调整尺寸', exact: true });
@@ -314,7 +354,7 @@ test('crop and keyboard annotation save the chosen position and retain original 
   await page.goto(`${root}/assets?asset=501`);
   async function openTool(name: string) {
     await page.getByRole('button', { name: '查看图片 2', exact: true }).click();
-    const second = page.locator('.creation-asset-detail .image-subject').first();
+    const second = page.locator('.productionAssetView .image-subject').first();
     await second.hover(); await second.getByRole('button', { name: '编辑第 2 张图片', exact: true }).click();
     await page.getByRole('menuitem', { name, exact: true }).click();
     const dialog = page.getByRole('dialog', { name, exact: true });
@@ -347,7 +387,7 @@ test('keyboard focus exposes image tools and opens crop on the desktop', async (
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
   data.imageGroups.set('asset:501', artwork(4));
   await page.goto(root + '/assets?asset=501');
-  const subjects = page.locator('.creation-asset-detail .image-subject');
+  const subjects = page.locator('.productionAssetView .image-subject');
   await page.getByRole('button', { name: '查看图片 2', exact: true }).click();
   await expect(subjects).toHaveCount(1);
   await subjects.first().focus();
@@ -367,7 +407,7 @@ test('edit and more stay one level and historical groups omit editing', async ({
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
   data.imageGroups.set('asset:501', artwork(2));
   await page.goto(`${root}/assets?asset=501`);
-  const subject = page.locator('.creation-asset-detail .image-subject').first();
+  const subject = page.locator('.productionAssetView .image-subject').first();
   await subject.hover();
   await subject.getByRole('button', { name: '编辑第 1 张图片', exact: true }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(10);
@@ -379,7 +419,7 @@ test('edit and more stay one level and historical groups omit editing', async ({
   await expect(page.getByRole('menuitem', { name: '看图反推', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '裁切', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.locator('.creation-asset-detail').getByRole('button', { name: '生成记录', exact: true }).click();
+  await page.locator('.productionAssetView').getByRole('button', { name: '生成记录', exact: true }).click();
   const history = page.locator('.asset-generation-history-dialog');
   const historicSubject = history.locator('.image-subject').first();
   await historicSubject.hover();
@@ -398,7 +438,7 @@ for (const viewport of [{ width: 1440, height: 600 }, { width: 1280, height: 720
     data.imageGroups.set('asset:501', artwork(1));
     await page.setViewportSize(viewport);
     await page.goto(`${root}/assets?asset=501`);
-    const subject = page.locator('.creation-asset-detail .image-subject').first();
+    const subject = page.locator('.productionAssetView .image-subject').first();
     for (const name of ['上传替换', '裁切', '标注', '调整尺寸', '宫格切分', '局部重绘', '表情', '质感', '多角度', '打光', '看图反推']) {
       await subject.hover();
       await subject.getByRole('button', { name: name === '看图反推' ? '第 1 张图片更多工具' : '编辑第 1 张图片', exact: true }).click();

@@ -1,11 +1,18 @@
+from dataclasses import replace
+
 from pydantic import Field, model_validator
 
 from short_drama.agent.task.events import task_event
-from short_drama.agent.tools.context.update_plan_description import DESCRIPTION
+from short_drama.agent.tools.context.update_plan_description import (
+    DESCRIPTION,
+    STANDARD_DESCRIPTION,
+)
 from short_drama.agent.tools.runtime import runtime_spec
 from short_drama.domain.assistant.execution.models import AgentRun
+from short_drama.schemas.assistant.operations.delivery import StandardDelivery
 from short_drama.schemas.assistant.tasks.task import PlanStep
 from short_drama.schemas.base import InputModel
+from short_drama.service.assistant.execution.delivery import DELIVERY_STEP, freeze_delivery
 from short_drama.service.base import utcnow
 
 
@@ -21,13 +28,24 @@ class UpdatePlanInput(InputModel):
         return self
 
 
+class StandardUpdatePlanInput(UpdatePlanInput):
+    delivery: StandardDelivery | None = Field(
+        default=None,
+        description="标准工作台写入前登记本轮原生交付；提交一次，后续更新进度不传此字段。",
+    )
+
+
 def invoke_locked(
     session, conversation, task, operation, values, settings, *, resource_prepared=None
 ):
-    steps = [step.model_dump() for step in values.steps]
-    updated = steps != task.plan["steps"]
+    delivery = freeze_delivery(task, operation, getattr(values, "delivery", None))
+    steps = [step.model_dump() for step in values.steps if step.title != DELIVERY_STEP]
+    if delivery:
+        steps.append({"title": DELIVERY_STEP, "status": "pending"})
+    plan = {"steps": steps, **({"standard_delivery": delivery} if delivery else {})}
+    updated = plan != task.plan
     if updated:
-        task.plan = {"steps": steps}
+        task.plan = plan
         task.plan_revision += 1
         task.row_version += 1
         task.updated_at = utcnow()
@@ -52,3 +70,5 @@ SPEC = runtime_spec(
     child_allowed=False,
     hidden=True,
 )
+
+STANDARD_SPEC = replace(SPEC, description=STANDARD_DESCRIPTION, args_schema=StandardUpdatePlanInput)

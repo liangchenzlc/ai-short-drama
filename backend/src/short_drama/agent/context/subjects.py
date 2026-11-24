@@ -1,12 +1,17 @@
 """Stable subject identities and bounded projections for task snapshots."""
 
+from short_drama.schemas.creation.workspaces.changes import workbench_key, workbench_resource_key
 from short_drama.utils.json_digest import digest
 
 
-def subject_key(project_id, source_kind, source_id, kind, identifier, *, workspace_id=None):
+def subject_key(
+    project_id, source_kind, source_id, kind, identifier, *, workspace_id=None, purpose=None
+):
     identity = [str(project_id), source_kind, str(source_id), kind, str(identifier)]
     if workspace_id is not None:
         identity.append(str(workspace_id))
+    if purpose is not None:
+        identity.append(purpose)
     return "subject:" + digest(identity)
 
 
@@ -52,11 +57,15 @@ def subject_memory_keys(snapshot):
     return {
         f"{item['project_id']}:{item['source_id']}:"
         + (f"{item['workspace_id']}:" if item.get("workspace_id") is not None else "")
-        + f"{item['kind']}:{item['id']}"
+        + workbench_resource_key(item)
         for item in snapshot_subjects(snapshot)
     }
 
 
 def visible_result_reference(reference: dict, scope_keys: set[str]) -> bool:
-    kind = "node" if reference.get("kind") == "canvas_node" else reference.get("kind")
-    return any(key.endswith(f":{kind}:{reference.get('id')}") for key in scope_keys)
+    suffix = (
+        workbench_key("node", reference.get("id"))
+        if reference.get("kind") == "canvas_node"
+        else workbench_resource_key(reference)
+    )
+    return any(key.endswith(f":{suffix}") for key in scope_keys)

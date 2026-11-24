@@ -5,7 +5,7 @@ import { ApiError, errorMessage } from '@host/api/http';
 import { AI_CONFIGS_CHANGED } from '@host/features/ai-config/catalog/config-events';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
 import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
-import { hasAssetImageContent, imageResolutionForModel } from '@host/features/creation/assets/images/asset-image-generation';
+import { imageResolutionForModel } from '@host/features/creation/assets/images/asset-image-generation';
 import { AssetGenerationParameters } from '@host/features/creation/assets/images/StandardAssetGeneration';
 import {
   remapAssetPromptReferences,
@@ -20,7 +20,6 @@ import {
 } from '@host/features/creation/shared/recovery/creation-recovery';
 import { PrivateReferenceImages } from '@host/features/creation/shared/references/PrivateReferenceImages';
 import { useCreationDraft } from '@host/features/creation/shared/sessions/useCreationDraft';
-import { ShotGenerationSettings } from '@host/features/creation/storyboard/editor/ShotGenerationSettings';
 import { isPendingShotGeneration } from '@host/features/creation/storyboard/editor/shot-generation-submission';
 import {
   imageGenerationBlockReason,
@@ -43,7 +42,7 @@ import type { ImageCapabilities, PreparedShot } from '@host/types/creation/story
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { ReferenceImage } from '@host/types/generations/references/requests';
-import { Button } from 'antd';
+import { Button, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 export function ShotImageCandidates({
   shot,
@@ -61,21 +60,17 @@ export function ShotImageCandidates({
   registerBarrier,
   assets,
   assetsReady,
-  active,
   historyOpen,
   onHistoryOpenChange,
   availableReferences,
-  onMediaActions,
 }: {
   projectId: string;
-  onMediaActions: (actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => void;
   modelSelection: string;
   onModelChange: (id: string) => void;
   onResolvedModel: (id: string | undefined) => void;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   assets: AssetRead[];
   assetsReady: boolean;
-  active: boolean;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
   availableReferences: ReferenceImage[];
@@ -201,12 +196,13 @@ export function ShotImageCandidates({
     if (disabled || !draft.loaded || !referencesReady || initialized.current === draft.session) return;
     initialized.current = draft.session;
     if (draft.status === 'idle') draft.edit({
-      input_text: draft.value.input_text || shot.script,
       reference_media_ids: [...new Set(defaultReferences.map((item) => item.media_id))],
     });
-  }, [disabled, draft.loaded, draft.session, draft.status, referencesReady, defaultReferences, shot.script]);
+  }, [disabled, draft.loaded, draft.session, draft.status, referencesReady, defaultReferences]);
   const activeTask = history.tasks.find((task) => task.status === 'queued' || task.status === 'running');
   const running = !!activeTask || images.group?.status === 'generating';
+  const progressTask = activeTask ?? history.tasks[0];
+  const resultNeedsReview = images.group?.status === 'needs_review' && images.group.task_id === progressTask?.generation_id;
   const [taskBusy, setTaskBusy] = useState(false);
   const inputDisabled = disabled || busy || toolBusy || referenceBusy || taskBusy || running || !draft.loaded || !referencesReady;
   const refreshGeneration = useCallback(async () => { await Promise.all([history.refresh(), images.refresh()]); }, [history.refresh, images.refresh]);
@@ -228,11 +224,8 @@ export function ShotImageCandidates({
   async function generate() {
     if (mutation.current || running || disabled || toolBusy || referenceBusy || blockReason || uncertain || recoveryBlocked)
       return;
-    if (!draft.value.input_text.trim() && !shot.script.trim() &&
-      (!shot.title?.trim() || ['未命名分镜', '未命名镜头'].includes(shot.title.trim())) &&
-      !draft.value.reference_media_ids.length && !assets.some((asset) =>
-        shot.asset_ids.includes(asset.id) && hasAssetImageContent({ name: '', subject: asset.subject }))) {
-      setMessage('请填写画面要求、镜头内容或添加参考图片。');
+    if (!draft.value.input_text.trim() && !draft.value.reference_media_ids.length) {
+      setMessage('请填写分镜图画面要求或添加参考图片。');
       document.getElementById(promptId.current)?.focus();
       return;
     }
@@ -282,7 +275,6 @@ export function ShotImageCandidates({
       if (!alive.current || currentScope.current !== attemptScope) return;
       clearAttempt(scope, attemptStorage());
       setUncertain(null);
-      setMessage('分镜图已开始生成。');
       await refreshGeneration();
     } catch (cause) {
       const rejected = cause instanceof ApiError && !!cause.status && cause.status < 500 && cause.status !== 408;
@@ -373,7 +365,6 @@ export function ShotImageCandidates({
     } catch (cause) { if (alive.current) setMessage(errorMessage(cause)); }
     finally { prepared?.release(); mutation.current = false; if (alive.current) setBusy(false); }
   }
-  useEffect(() => { onMediaActions({ upload: uploadArtwork, withdraw: withdrawArtwork }); return () => onMediaActions(null); });
   const pending = useRef(false);
   pending.current = busy || toolBusy || referenceBusy || taskBusy || !!uncertain || recoveryBlocked;
   useEffect(() => {
@@ -405,20 +396,13 @@ export function ShotImageCandidates({
     [draft.loaded, draft.session, draft.edit, draft.flush, referenceImages],
   );
   return (
-    <section className="shot-image-candidates standard-shot-media">
-      <div className="standard-object-preview" aria-label="分镜图片预览">
-        <ImageGroupPreview presentation="asset-creation" group={images.group} loading={images.loading} error={images.error}
-          label="分镜图" currentImage={shot.image} primaryStale={shot.image?.is_stale} disabled={disabled || busy}
-          imageModelId={actualModelId} onRefresh={() => void images.refresh()} onBeforeChange={beforeImageChange}
-          onChanged={onChanged} onAddReference={addReference} onUseForVideo={onUseForVideo} onBusyChange={imageBusy} />
-      </div>
-      <ShotGenerationSettings id="storyboard-image-settings" active={active}>
-        <ShotGenerationProgress task={activeTask ?? history.tasks[0]} onRefresh={refreshGeneration} onBusy={setTaskBusy} quiet={!active} />
+    <section className="shotImageDialogBody">
+      <div className="workbenchCompose" aria-label="分镜图生成设置">
         <GenerationComposer feedbackRef={setModelFeedback} prompt={draft.value.input_text} label="分镜图画面要求"
           header={<PrivateReferenceImages projectId={projectId} draft={draft} disabled={inputDisabled} onBusy={setReferenceBusy}
             references={referenceMetadata} onImagesChange={setReferenceImages} />}
           onPrompt={(input_text) => draft.edit({ input_text })} busy={busy} disabled={inputDisabled}
-          promptInput={(id) => { promptId.current = id; return <AssetPromptInput id={id} value={draft.value.input_text}
+          promptInput={(id) => { promptId.current = id; return <AssetPromptInput id={id} ariaLabel="分镜图画面要求" value={draft.value.input_text}
             onChange={(input_text) => draft.edit({ input_text })} references={referenceImages} disabled={inputDisabled} />; }}
           sendLabel="生成分镜图" sendDisabled={inputDisabled || !!sendReason} sendTitle={running ? '分镜图正在生成' : sendReason || undefined}
           onSend={() => void generate()} model={<CreationModelSelect presentation="standard-creation" optionLayout="compact"
@@ -427,13 +411,29 @@ export function ShotImageCandidates({
               draft.edit({ model_config_id: id || null }); onModelChange(id);
             }} />} parameters={<AssetGenerationParameters countPlacement="options" value={draft.value}
               disabled={inputDisabled || privateCapsLoading} onChange={draft.edit} capabilities={privateCapabilities} />} />
+      </div>
+      <section className="workbenchPreview" aria-label="分镜图片预览">
+        <div className="shotImageActions">
+          {!disabled && <>
+            <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false} disabled={busy || toolBusy}
+              beforeUpload={file => { void uploadArtwork(file); return false; }}><Button size="small" type="text">上传图片</Button></Upload>
+            {shot.image && <Button size="small" type="text" disabled={busy || toolBusy} onClick={() => void withdrawArtwork()}>撤下当前图片</Button>}
+          </>}
+          <Button size="small" type="text" onClick={() => setHistoryOpen(true)}>生成记录</Button>
+        </div>
+        <ImageGroupPreview presentation="asset-creation" group={images.group} loading={images.loading} error={images.error}
+          label="分镜图" currentImage={shot.image} primaryStale={shot.image?.is_stale} disabled={disabled || busy}
+          imageModelId={actualModelId} onRefresh={() => void images.refresh()} onBeforeChange={beforeImageChange}
+          onChanged={onChanged} onAddReference={addReference} onUseForVideo={onUseForVideo} onBusyChange={imageBusy} />
+        {!resultNeedsReview && <ShotGenerationProgress task={progressTask} onRefresh={refreshGeneration} onBusy={setTaskBusy} quiet={false} disabled={disabled} />}
         <CreationDraftFeedback draft={draft} />
-        {privateCapsError && <Alert quiet={!active} type="error" message={privateCapsError}
+        {privateCapsError && <Alert type="error" message={privateCapsError}
           action={<Button onClick={() => { setPrivateCapsRevision((value) => value + 1); onRefreshCapabilities(); }}>重新读取</Button>} />}
-        {uncertain && !busy && <Alert quiet={!active} type="warning" message="上次图片请求仍待核对，已保留原请求。"
+        {uncertain && !busy && <Alert type="warning" message="上次图片请求仍待核对，已保留原请求。"
           action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原图片请求</Button>} />}
-        {message && <Alert quiet={!active} type={feedbackType(message)} message={message} />}
-      </ShotGenerationSettings>
+        {message && <Alert type={feedbackType(message)} message={message} />}
+
+      </section>
       {historyOpen && <ShotMediaHistory title="分镜图生成记录" mediaLabel="历史图片" busy={busy || toolBusy || taskBusy}
         loading={history.loading} error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks}
         onMoreTasks={history.loadMoreTasks} onTask={(id) => { setHistoryOpen(false); setTaskId(id); }}

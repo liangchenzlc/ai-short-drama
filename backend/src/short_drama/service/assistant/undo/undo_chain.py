@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from short_drama.domain.assistant.undo.undo import AgentBatchUndo
+from short_drama.schemas.creation.workspaces.changes import workbench_resource_key
 from short_drama.service.assistant.operations.dialogue import COMMON_VERSIONS
 
 
@@ -103,9 +104,10 @@ def advance_snapshot(
     earlier_receipts = []
     for receipt in receipts:
         for inverse in receipt.changes:
-            if inverse["id"] != change["id"] or not (
-                inverse["kind"] == change["kind"]
-                or change["kind"] == "asset"
+            if not (
+                workbench_resource_key(inverse) == workbench_resource_key(change)
+                or inverse["id"] == change["id"]
+                and change["kind"] == "asset"
                 and inverse["kind"] == "character_voice"
             ):
                 continue
@@ -172,7 +174,7 @@ def record_restorations(operation, changes, selected, receipts, inverse):
     """Prove selected objects; shared versions require the entire domain restored."""
     completed = selected | {key for receipt in receipts for key in receipt.selected_keys}
     for item in inverse:
-        key = f"{item['kind']}:{item['id']}"
+        key = workbench_resource_key(item)
         if key in selected:
             item["restored_from"] = deepcopy(changes[key]["before"])
             if operation.tool_name == "workbench__apply_standard_patch":

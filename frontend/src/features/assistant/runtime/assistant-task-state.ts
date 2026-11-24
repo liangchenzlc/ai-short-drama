@@ -9,7 +9,7 @@ import type {
 import type { AgentEvent, AgentMessage, AgentRun, AgentRunRecoveryState } from '@host/types/assistant/engine';
 import { ToolTraceVisibility } from '@host/types/assistant/trace';
 import type { OperationPagination, TaskProjection } from '@host/types/assistant/runtime/assistant-task-state';
-import { applyTraceEvent, mergeTraceBlocks } from '@host/features/assistant/runtime/assistant-trace';
+import { applyTraceEvents, mergeTraceBlocks } from '@host/features/assistant/runtime/assistant-trace';
 export const emptyTaskProjection = (conversationId: string): TaskProjection => ({
   conversationId,
   snapshotCursor: -1,
@@ -173,17 +173,22 @@ export function mergeTaskSnapshot(
 }
 
 /** Replay fences follow actual entity coverage; versions still protect omitted entities from rewind. */
+export function applyTaskTraceEvents(state: TaskProjection, events: readonly AgentEvent[]): TaskProjection {
+  if (state.deleted) return state;
+  return applyTraceEvents(state, events.filter(event =>
+    event.seq > (state.traceSnapshotCursors[String(event.payload.block_id)] ?? -1),
+  ));
+}
+
 export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskProjection {
   if (state.deleted) return state;
   const p = event.payload;
-  const snapshotCursor = event.event_type === 'trace.block' || event.event_type === 'trace.delta'
-    ? state.traceSnapshotCursors[String(p.block_id)] ?? -1
-    : event.event_type.startsWith('step.') || event.event_type === 'operation.undo.completed'
-      ? state.operationSnapshotCursors[String(p.operation_id)] ?? -1
-      : state.snapshotCursor;
+  if (event.event_type === 'trace.block' || event.event_type === 'trace.delta') return applyTaskTraceEvents(state, [event]);
+  const snapshotCursor = event.event_type.startsWith('step.') || event.event_type === 'operation.undo.completed'
+    ? state.operationSnapshotCursors[String(p.operation_id)] ?? -1
+    : state.snapshotCursor;
   if (event.seq <= snapshotCursor) return state;
   if (event.event_type === 'conversation.deleted') return { ...state, deleted: true, tasks: {}, operations: {}, traceBlocks: {}, traceDeltas: {}, operationSnapshotCursors: {}, traceSnapshotCursors: {} };
-  if (event.event_type === 'trace.block' || event.event_type === 'trace.delta') return applyTraceEvent(state, event);
   if (event.event_type === 'plan.updated') {
     const old = typeof p.task_id === 'string' ? state.tasks[p.task_id] : undefined;
     const plan = { revision: p.plan_revision, steps: p.steps };
@@ -277,9 +282,10 @@ export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskPr
       : (old?.skill_activations ?? []),
     workbench_change: p.workbench_change && typeof p.workbench_change === 'object' ? p.workbench_change as AssistantOperation['workbench_change'] : old?.workbench_change,
     undo_receipts: old?.undo_receipts ?? [],
+    result_refs: Array.isArray(p.result_refs) ? p.result_refs : old?.result_refs,
     error:
       p.error && typeof p.error === 'object' && 'code' in p.error && typeof p.error.code === 'string'
-        ? { code: p.error.code }
+        ? { code: p.error.code, message: 'message' in p.error && typeof p.error.message === 'string' ? p.error.message : undefined }
         : null,
     created_at: old?.created_at ?? event.created_at,
     finished_at: event.event_type === 'step.finished' ? event.created_at : null,

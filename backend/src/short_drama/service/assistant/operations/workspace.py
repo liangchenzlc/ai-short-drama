@@ -2,9 +2,11 @@
 
 from pydantic import TypeAdapter
 
-from short_drama.core.exceptions import WorkflowError
+from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.context.context import AssistantContextDAO
+from short_drama.domain import Project
 from short_drama.schemas.assistant.tasks.task import TaskSubjectReference
+from short_drama.schemas.creation.workspaces.changes import workbench_key
 from short_drama.service.assistant.context.subject import freeze_subject
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
@@ -70,7 +72,7 @@ class WorkspaceReader:
             values.add(int(self.target["episode_id"]))
         return values
 
-    def freeze(self, kind, item, *, episode_id=None, purpose=None):
+    def freeze(self, kind, item, *, episode_id=None, purpose=None, resolved_settings=None):
         reference = TaskSubjectReference(
             project_id=self.values.project_id,
             workspace_id=self.values.workspace_id,
@@ -84,7 +86,10 @@ class WorkspaceReader:
         )
         self.subjects.append(
             freeze_subject(
-                AssistantContextDAO(self.session), self.identity.actor.user_id, reference
+                AssistantContextDAO(self.session),
+                self.identity.actor.user_id,
+                reference,
+                resolved_settings=resolved_settings,
             )
         )
 
@@ -264,29 +269,39 @@ class WorkspaceReader:
     def generation_settings(self):
         query, pid, wid = self.values.query, self.values.project_id, self.values.workspace_id
         service = UserCreationDraftService(self.session)
-        _actor, _project, obj = service._scope(pid, wid, query.purpose, query.object_id)
-        kind = "asset" if query.purpose == "asset_image" else "shot"
-        snapshot = self.identity.scope.subject_snapshots.get(f"generation_settings:{obj.id}")
-        settings_selected = (
-            str(obj.id) in self.allowed.get("generation_settings", ())
-            and snapshot is not None
-            and snapshot.get("purpose") == query.purpose
-        )
-        if not settings_selected and kind == "shot":
-            if not self.permitted("episode", obj.episode_id):
-                if str(obj.id) not in self.allowed.get("shot", ()):
-                    raise WorkflowError("business_subject_scope", "生成设置的分镜未选入", 403)
-        elif not settings_selected:
-            self.require(kind, obj.id)
-        item = service.generation_settings_locked(pid, wid, query.purpose, query.object_id)
-        if item["row_version"] is not None:
-            self.freeze(
-                "generation_settings",
-                {**item, "id": str(obj.id)},
-                episode_id=getattr(obj, "episode_id", None),
-                purpose=query.purpose,
-            )
-        return {"generation_settings": item}
+        ids = list(dict.fromkeys(query.object_ids))
+        objects = service.dao.objects_for_scope(pid, wid, ids, query.purpose)
+        if objects.keys() != set(ids):
+            raise NotFound("生成设置的对象不存在或不属于此工作台")
+        for obj in objects.values():
+            self.require_generation_settings(obj, query.purpose)
+        drafts = service.dao.scoped_batch(self.identity.actor.user_id, wid, ids, query.purpose)
+        project = self.session.get(Project, pid)
+        result = {}
+        for identifier in ids:
+            obj, draft = objects[identifier], drafts.get(identifier)
+            item = service.generation_settings_read(pid, wid, query.purpose, identifier, draft)
+            result[str(identifier)] = item
+            if draft is not None:
+                self.freeze(
+                    "generation_settings",
+                    {**item, "id": str(identifier)},
+                    episode_id=getattr(obj, "episode_id", None),
+                    purpose=query.purpose,
+                    resolved_settings=(project, obj, draft),
+                )
+        return {"generation_settings": result}
+
+    def require_generation_settings(self, obj, purpose):
+        key = workbench_key("generation_settings", obj.id, purpose)
+        if key in self.identity.scope.subject_snapshots:
+            return
+        if purpose == "asset_image":
+            self.require("asset", obj.id)
+        elif not self.permitted("episode", obj.episode_id) and str(obj.id) not in self.allowed.get(
+            "shot", ()
+        ):
+            raise WorkflowError("business_subject_scope", "生成设置的分镜未选入", 403)
 
     def page_text(self, result):
         pages = {}
@@ -312,7 +327,6 @@ class WorkspaceReader:
                         "description",
                         "input_text",
                         "source_excerpt",
-                        "video_default_prompt",
                         "video_system_prompt",
                     }
                 ):

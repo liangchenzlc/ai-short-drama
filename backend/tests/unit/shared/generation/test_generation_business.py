@@ -128,7 +128,7 @@ def test_generic_text_still_requires_messages_and_forbids_business_instructions(
         )
 
 
-def test_saved_image_allows_empty_supplement_but_requires_context_tokens():
+def test_saved_image_accepts_prompt_from_private_draft_and_requires_context_tokens():
     body = {
         "input": {"prompt": ""},
         "source": {
@@ -141,6 +141,8 @@ def test_saved_image_allows_empty_supplement_but_requires_context_tokens():
             "context_mode": "saved",
             "row_version": "2",
             "context_hash": "a" * 64,
+            "draft_id": "15",
+            "draft_version": "3",
         },
     }
     assert ImageGenerationCreate.model_validate(body).input.prompt == ""

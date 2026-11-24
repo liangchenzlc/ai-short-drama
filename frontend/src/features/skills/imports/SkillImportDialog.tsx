@@ -99,8 +99,13 @@ export function SkillImportDialog({
       setIssue('请选择非空且不超过 8 MiB 的 Markdown 或 ZIP 文件');
       return;
     }
-    if (directory && (files.length > 512 || files.reduce((total, item) => total + item.size, 0) > 8 * 1048576)) {
-      setIssue('文件夹不能超过 512 个文件或 8 MiB');
+    const folder = directory ? splitSkillDirectory(files) : null;
+    if (folder && !folder.entries.length) {
+      setIssue('所选文件夹未找到 SKILL.md');
+      return;
+    }
+    if (folder && (folder.entries.length > 512 || folder.entries.reduce((total, item) => total + item.size, 0) > 8 * 1048576)) {
+      setIssue('Skill 文件合计不能超过 512 个文件或 8 MiB');
       return;
     }
     check.current?.abort();
@@ -109,13 +114,13 @@ export function SkillImportDialog({
     setChecking(true);
     setIssue('');
     try {
-      const result = directory
-        ? await skillsApi.previewSkillDirectory(files, controller.signal)
+      const result = folder
+        ? await skillsApi.previewSkillDirectory(folder.entries, controller.signal)
         : await skillsApi.previewSkillImport(file, controller.signal);
       if (controller.signal.aborted || !live.current) return;
       const value: SkillImportSession = {
         schema_version: 1, key: crypto.randomUUID(), filename: result.filename,
-        ignored_paths: result.ignored_paths,
+        ignored_paths: [...(folder?.ignored ?? []), ...result.ignored_paths],
         active_root: result.units[0].relative_root,
         units: result.units.map((unit, index) => {
           const initial = unit.draft ? createSkillDraft(target ?? undefined, unit.draft) : null;
@@ -245,7 +250,7 @@ export function SkillImportDialog({
         </div>
         <details><summary>格式要求</summary>
           <p>每个 SKILL.md 是独立单元，可选择导入。代码、HTML 和脚本仅按文本预览。</p>
-          <p>主文件 64 KiB，单资源 256 KiB；每单元最多 64 文件、1 MiB。集合最多 32 单元、512 文件，上传及解包最多 8 MiB。</p>
+          <p>主文件 64 KiB，单资源 256 KiB；每单元最多 64 文件、1 MiB。集合最多 32 单元、512 文件、8 MiB，选择文件夹时只计入 Skill 单元内的文件。</p>
         </details>
       </div>}
       {checking && <div className="skill-file-state" role="status"><p>正在检查文件…</p><Skeleton active /></div>}
@@ -306,4 +311,20 @@ export function SkillImportDialog({
       </footer>
     </Dialog>
   );
+}
+
+function splitSkillDirectory(files: File[]) {
+  const roots = new Set(files.filter((file) => file.name === 'SKILL.md').map((file) =>
+    file.webkitRelativePath.normalize('NFC').slice(0, -'/SKILL.md'.length),
+  ));
+  const entries: File[] = [];
+  const ignored: string[] = [];
+  for (const file of files) {
+    const path = file.webkitRelativePath.normalize('NFC');
+    const parent = path.split('/').slice(0, -1);
+    while (parent.length && !roots.has(parent.join('/'))) parent.pop();
+    if (parent.length) entries.push(file);
+    else ignored.push(path);
+  }
+  return { entries, ignored };
 }

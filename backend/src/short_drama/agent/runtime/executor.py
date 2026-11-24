@@ -42,6 +42,7 @@ from short_drama.agent.runtime.model_ledger import RunModelLedger
 from short_drama.agent.runtime.waiting import RuntimeQuestions
 from short_drama.agent.sandbox.backend import ScopedBackend
 from short_drama.agent.sandbox.workspace import SandboxWorkspaceService, cleanup_run
+from short_drama.agent.tools.contracts import STANDARD_TOOL
 from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
 from short_drama.ai.prompts.loader import load_prompt
@@ -96,13 +97,35 @@ def recoverable_persistence_error(error: Exception) -> bool:
 
 
 async def stream_run(
-    graph, *, claim, context, config, snapshot, initial_messages, waits=None, events=None
+    graph,
+    *,
+    claim,
+    context,
+    config,
+    snapshot,
+    initial_messages,
+    waits=None,
+    events=None,
+    delivery_issues=None,
 ):
     resume_values = waits.resume_values(claim, snapshot) if waits is not None else {}
     if snapshot is not None and snapshot.interrupts and not resume_values:
         return snapshot
     graph_input = (
-        {"messages": initial_messages}
+        {
+            "messages": [
+                HumanMessage(
+                    content=(
+                        "服务端读回发现以下交付缺项。只补本轮获准的缺项，保留现有脚本/提示词和已经提交的内容；"
+                        "只补已有对象的空字段或增加缺少的素材关联；同镜的原文与关联在一批保存。"
+                        "不要新建对象、提交媒体任务或改清单。补完后如实回复。\n- "
+                        + "\n- ".join(delivery_issues)
+                    )
+                )
+            ],
+        }
+        if delivery_issues
+        else {"messages": initial_messages}
         if snapshot is None or not snapshot.next and claim.pending_input
         else Command(resume=resume_values)
         if resume_values
@@ -230,7 +253,10 @@ class AgentRuntime:
         )
         descriptions = claim.snapshot["assistant_settings"]["tool_descriptions"]
         tools = [
-            create_langchain_tool(get_spec(name), description=descriptions[name])
+            create_langchain_tool(
+                get_spec(name, standard=STANDARD_TOOL in claim.tool_names),
+                description=descriptions[name],
+            )
             for name in claim.tool_names
             if name != "task"
         ]
@@ -360,35 +386,50 @@ class AgentRuntime:
                 )
                 if title_task:
                     await title_task
-                if saved.interrupts:
-                    await asyncio.to_thread(
-                        context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
-                    )
-                    await asyncio.to_thread(self._service, "wait", claim)
-                    return
-                message = saved.values["messages"][-1]
-                if (
-                    not isinstance(message, AIMessage)
-                    or message.tool_calls
-                    or not message.text.strip()
-                ):
-                    raise AgentGatewayError("empty_agent_response")
                 from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
-                content, fragment_turn_ids = await asyncio.to_thread(
-                    AgentToolExecutionService(context).model_output, saved.values, message
-                )
-                await asyncio.to_thread(
-                    self._service,
-                    "finish",
-                    claim,
-                    status="succeeded",
-                    content=content,
-                    fragment_turn_ids=fragment_turn_ids,
-                    model_call_id=message.response_metadata.get("protected_usage", {}).get(
-                        "model_call_id"
-                    ),
-                )
+                while True:
+                    if saved.interrupts:
+                        await asyncio.to_thread(
+                            context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
+                        )
+                        await asyncio.to_thread(self._service, "wait", claim)
+                        return
+                    message = saved.values["messages"][-1]
+                    if (
+                        not isinstance(message, AIMessage)
+                        or message.tool_calls
+                        or not message.text.strip()
+                    ):
+                        raise AgentGatewayError("empty_agent_response")
+                    content, fragment_turn_ids = await asyncio.to_thread(
+                        AgentToolExecutionService(context).model_output, saved.values, message
+                    )
+                    decision = await asyncio.to_thread(
+                        self._service,
+                        "finish",
+                        claim,
+                        status="succeeded",
+                        content=content,
+                        fragment_turn_ids=fragment_turn_ids,
+                        model_call_id=message.response_metadata.get("protected_usage", {}).get(
+                            "model_call_id"
+                        ),
+                        skill_activations=saved.values.get("skill_activations", []),
+                    )
+                    if not isinstance(decision, list):
+                        return
+                    saved = await stream_run(
+                        graph,
+                        claim=claim,
+                        context=context,
+                        config=config,
+                        snapshot=saved,
+                        initial_messages=initial_messages,
+                        waits=context.waits,
+                        events=events,
+                        delivery_issues=decision,
+                    )
             finally:
                 if title_task and not title_task.done():
                     title_task.cancel()

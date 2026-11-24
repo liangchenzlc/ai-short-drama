@@ -303,7 +303,9 @@ class GenerationContextService:
         references = list(dict.fromkeys([*references, *map(str, extra)]))
         if len(references) > 16:
             raise WorkflowError("reference_limit_exceeded", "参考图片不能超过16张", 422)
-        supplement = request["input"].get("prompt", "")
+        supplement = request["input"].get("prompt", "").strip()
+        if not supplement and not references:
+            raise WorkflowError("image_content_required", "请填写分镜图画面要求或添加参考图片", 422)
         source.update(
             project_id=str(creation.id),
             source_id=str(shot.id),
@@ -338,30 +340,20 @@ class GenerationContextService:
                 if key in {"camera_angle", "camera_movement"} and value
             }
         )
-        prompt_parts = [supplement, f"镜头内容：{shot.script}" if shot.script else ""]
+        prompt_parts = [supplement or "根据参考图片生成"]
         if visual_details:
             prompt_parts.append("镜头资料：" + json.dumps(visual_details, ensure_ascii=False))
         subjects = [image_subject_content(asset["subject"]) for asset in snapshot["assets"]]
-        if (
-            not supplement.strip()
-            and not shot.script.strip()
-            and not title
-            and not any(subjects)
-            and not references
-        ):
-            raise WorkflowError(
-                "image_content_required", "请填写画面要求、镜头内容或添加参考图片", 422
-            )
         for subject in subjects:
             if subject:
                 prompt_parts.append(f"主体资料：{json.dumps(subject, ensure_ascii=False)}")
         request["input"] = {
-            "prompt": "\n".join(filter(None, prompt_parts)) or "根据参考图片生成",
+            "prompt": "\n".join(prompt_parts),
             "reference_media_ids": references,
         }
         return request
 
-    def prepare_shot_video(self, request):
+    def prepare_shot_video(self, request, *, frozen_tool_input=False):
         from short_drama.ai.business_prompts import video_prompt_parts
         from short_drama.domain import ShotImage, ShotVideo
         from short_drama.service.creation.sound.voices.context import native_context, native_prompt
@@ -375,8 +367,12 @@ class GenerationContextService:
             select(ShotImage).where(ShotImage.shot_id == shot.id).with_for_update()
         )
         private_draft = request.get("creation_draft_snapshot")
-        defaults = request.pop("default_video_references", None)
-        selection = private_draft["video_references"] if private_draft else defaults
+        if not private_draft and not frozen_tool_input:
+            raise WorkflowError("generation_settings_required", "请先保存分镜视频生成设置", 422)
+        prompt = private_draft["input_text"].strip() if private_draft else ""
+        if private_draft and not prompt:
+            raise WorkflowError("video_content_required", "请填写分镜视频提示词", 422)
+        selection = private_draft["video_references"] if private_draft else None
         requested_reference = source.get("reference_media_id")
         reference_id = requested_reference if selection is None else None
         if requested_reference is not None and image is None:
@@ -394,7 +390,7 @@ class GenerationContextService:
             and int(requested_reference) != image.media_id
         ):
             raise WorkflowError("shot_version_conflict", "分镜、提示词或参考图已变化，请刷新后生成")
-        personal = (private_draft.get("video_settings") or {}) if private_draft else {}
+        personal = (private_draft or {}).get("video_settings") or {}
         duration = personal.get("duration_ms") or shot.duration_ms
         requested_duration = request["parameters"].get("duration_ms")
         if requested_duration is not None and requested_duration != duration:
@@ -405,7 +401,6 @@ class GenerationContextService:
             or request["parameters"].get("resolution")
             or "720p",
         }
-        prompt = private_draft["input_text"] if private_draft else ""
         references = [str(reference_id)] if reference_id is not None else []
         reference_assets = []
         if selection is not None:
@@ -438,11 +433,7 @@ class GenerationContextService:
             "input_mode": "omni_reference" if references else "text_to_video",
             "has_shot_reference": reference_id is not None,
         }
-        effective_aspect = request["parameters"].get("aspect")
-        if private_draft:
-            effective_aspect = (private_draft.get("video_settings") or {}).get(
-                "aspect", effective_aspect
-            )
+        effective_aspect = personal.get("aspect", request["parameters"].get("aspect"))
         parts = video_prompt_parts(
             {**prompt_snapshot, "output": {"aspect": effective_aspect}}, prompt
         )
@@ -466,7 +457,8 @@ class GenerationContextService:
                 session=self.session,
                 shot=shot,
             ),
-            "reference_tracks_primary": selection is None and requested_reference is not None,
+            "reference_tracks_primary": requested_reference is not None
+            and str(reference_id) == str(requested_reference),
             "confirmed_video_media_id": str(current_video.media_id) if current_video else None,
             "shot_context_hash": image_hash,
             "reference_media_id": str(reference_id) if reference_id is not None else None,

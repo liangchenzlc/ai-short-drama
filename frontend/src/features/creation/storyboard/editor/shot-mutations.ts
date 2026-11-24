@@ -16,51 +16,35 @@ export function createShotMutations({
     pageRef,
     getShot,
     setPage,
-    setShot,
     mergeLoadedPage,
-    restoreShotDraft,
     removedShotIds,
     storyboardVersionFloor,
     extraShots,
     editing,
   } = collection;
-  const { selectedShotRef, selectionEpoch, selectShotId, selectSubject } = selection;
+  const { selectedShotRef, selectShotId, selectSubject } = selection;
   const { contextEpoch, isCurrentContext, currentAccess } = lifecycle;
   const { shotMutation, shotLocks } = locks;
   const { setBusy, setMessage, setDeletingShotId, setDeleteNotice, setLoading, setLoadError, setStoryboardRevision } =
     state;
-  async function mutateShot(id: string, action: 'up' | 'down') {
+  async function mutateShot(id: string, target: string) {
     const access = currentAccess.current;
-    if (
-      shotMutation.current ||
-      access.readOnly ||
-      access.busy ||
-      access.loading ||
-      access.loadError ||
-      shotLocks.current.size ||
-      selectedShotRef.current !== id
-    )
-      return;
+    if (shotMutation.current || access.readOnly || access.busy || access.loading || access.loadError || shotLocks.current.size) return;
     const epoch = contextEpoch.current;
     const token = Symbol(id);
     shotMutation.current = token;
     setBusy(true);
     setMessage('');
     try {
-      if (!(await flushAll()) || !isCurrentContext(epoch) || selectedShotRef.current !== id || shotLocks.current.size)
-        return;
-      const shot = getShot(id);
+      if (!(await flushAll()) || !isCurrentContext(epoch) || currentAccess.current.readOnly || shotLocks.current.size) return;
       const current = pageRef.current;
-      if (!shot || shot.deleted_at || !current || currentAccess.current.readOnly) return;
-      if ((action === 'up' && shot.position <= 1) || (action === 'down' && shot.position >= current.total)) return;
-      const full = await loadLoadedShots(api, new AbortController().signal, Number.POSITIVE_INFINITY);
-      const ids = full.items.map((item) => item.id);
-      const index = ids.indexOf(id), target = index + (action === 'up' ? -1 : 1);
-      if (index < 0 || target < 0 || target >= ids.length) return;
-      [ids[index], ids[target]] = [ids[target], ids[index]];
-      await api.order(full.shots_version, ids);
-      if (!isCurrentContext(epoch)) return;
-      setStoryboardRevision((revision) => revision + 1);
+      if (!current) return;
+      const ids = current.items.map(item => item.id);
+      const from = ids.indexOf(id), to = ids.indexOf(target);
+      if (ids.length !== current.total || from < 0 || to < 0 || from === to) return;
+      ids.splice(to, 0, ...ids.splice(from, 1));
+      await api.order(current.shots_version, ids);
+      if (isCurrentContext(epoch)) setStoryboardRevision(revision => revision + 1);
     } catch (cause) {
       if (isCurrentContext(epoch)) setMessage(errorMessage(cause));
     } finally {
@@ -123,12 +107,7 @@ export function createShotMutations({
         shots_version: current.shots_version,
       });
       if (!isCurrentContext(epoch)) return;
-      const latest = pageRef.current ?? current;
-      const remaining = latest.items.filter((item) => item.id !== id);
       const wasSelected = selectedShotRef.current === id;
-      const nextId = wasSelected
-        ? (remaining.find((item) => item.position > saved.position) ?? remaining.at(-1))?.id
-        : selectedShotRef.current;
       removedShotIds.current.add(id);
       storyboardVersionFloor.current = String(BigInt(current.shots_version) + 1n);
       for (const savedId of editing.ids()) editing.forget(savedId);
@@ -140,38 +119,12 @@ export function createShotMutations({
         selectShotId(null);
         selectSubject?.(null);
       }
-      const selection = selectionEpoch.current;
       try {
-        const remote = await loadLoadedShots(api, new AbortController().signal, latest.items.length);
+        const remote = await loadLoadedShots(api, new AbortController().signal, Number.POSITIVE_INFINITY);
+        if (!isCurrentContext(epoch)) return;
         if (BigInt(remote.shots_version) < BigInt(storyboardVersionFloor.current))
           throw new Error('分镜列表仍是删除前版本，请重新加载。');
-        const detail = nextId && !remote.items.some((item) => item.id === nextId) ? await api.shot(nextId) : null;
-        if (!isCurrentContext(epoch)) return;
         setPage(mergeLoadedPage(remote));
-        if (detail && !detail.deleted_at) setShot(restoreShotDraft(detail));
-        if (selectionEpoch.current === selection) {
-          const next = nextId ? getShot(nextId) : undefined;
-          selectShotId(next?.id ?? null);
-          selectSubject?.(
-            next
-              ? {
-                  type: 'shot',
-                  id: next.id,
-                  label: `分镜 ${String(next.position).padStart(2, '0')}`,
-                  revision: next.row_version,
-                }
-              : null,
-          );
-          requestAnimationFrame(() =>
-            document
-              .querySelector<HTMLButtonElement>(
-                next
-                  ? `#storyboard-shot-${next.id} .storyboard-summary`
-                  : '.standard-storyboard-list .storyboard-heading-actions button',
-              )
-              ?.focus(),
-          );
-        }
       } catch (cause) {
         if (isCurrentContext(epoch)) {
           setLoadError(errorMessage(cause));

@@ -2,8 +2,8 @@ import { useWorkbenchRefresh } from '@host/features/creation/workspace/sync/work
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage } from '@host/api/http';
-import { ResourceCollection } from '@host/features/creation/shared/resource-view/resourceCollection';
-import { ResourceViewToggle, useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
+import { WorkbenchCollection, type WorkbenchItem } from '@host/features/creation/shared/resource-view/workbenchCollection';
+import { useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
 import { createShotMutations } from '@host/features/creation/storyboard/editor/shot-mutations';
 import { ShotInformation } from '@host/features/creation/storyboard/editor/ShotInformation';
 import { StoryboardGenerateDialog } from '@host/features/creation/storyboard/history/storyboardGenerateDialog';
@@ -14,20 +14,18 @@ import { prepareShotOperation } from '@host/features/creation/storyboard/images/
 import { ShotImageCandidates } from '@host/features/creation/storyboard/images/ShotImageCandidates';
 import { useShotImageCapabilities } from '@host/features/creation/storyboard/images/useShotImageCapabilities';
 import '@host/features/creation/storyboard/list/index.css';
-import { StoryboardShotList } from '@host/features/creation/storyboard/list/StoryboardShotList';
 import { StoryboardPreviewDialog } from '@host/features/creation/storyboard/preview/storyboardPreviewDialog';
 import { useStoryboardAssets } from '@host/features/creation/storyboard/references/useStoryboardAssets';
 import { useStoryboardCollection } from '@host/features/creation/storyboard/sessions/useStoryboardCollection';
 import { ShotVideoCandidates } from '@host/features/creation/storyboard/videos/ShotVideoCandidates';
 import { StoryboardEditorHeader } from '@host/features/creation/storyboard/workbench/views/StoryboardEditorHeader';
 import { StoryboardShotActions } from '@host/features/creation/storyboard/workbench/views/StoryboardShotActions';
-import { CreationEditorSlot, useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
+import { useCreationControls } from '@host/features/creation/workspace/layout/CreationWorkspace';
 import '@host/features/creation/workspace/layout/refinement.css';
 import { TaskDetail } from '@host/features/generations/tasks/TaskDetail';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { confirmAction } from '@host/shared/ui/confirm';
-import { Icon } from '@host/shared/ui/Icon';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback as Alert, feedbackType } from '@host/shared/ui/StudioFeedback';
 import type { ShotDeleteNotice } from '@host/types/creation/storyboard/editor/mutations';
@@ -38,11 +36,10 @@ import type { DraftVideoReference } from '@host/types/creation/drafts/requests';
 import type { StoryboardWorkspaceProps } from '@host/types/creation/storyboard/workbench';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { GenerationSummary } from '@host/types/generations/api';
-import { Button, Checkbox, Input, Skeleton, Tooltip } from 'antd';
-import { Clapperboard, History, MonitorPlay, Plus, WandSparkles } from 'lucide-react';
+import { Button, Checkbox, Skeleton, Tooltip } from 'antd';
+import { ArrowLeft, Clapperboard, History, MonitorPlay, Plus, WandSparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ShotInfoPanel } from '../editor/shotInfoPanel';
-import './storyboardView.css';
 import './storyboardResult.css';
 
 /** 保存、切镜头、采用与离页共享版本围栏和锁；子视图只接收事件，不另建编辑状态。 */
@@ -92,11 +89,7 @@ function EpisodeStoryboard({
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous';
   const [view, setView] = useResourceView('storyboard');
-  const [detailOpen, setDetailOpen] = useState(new URLSearchParams(window.location.search).has('shot'));
-  const [collectionShots, setCollectionShots] = useState<ShotRead[]>([]);
-  const [collectionLoading, setCollectionLoading] = useState(true);
-  const [collectionError, setCollectionError] = useState('');
-  const { revealPanel, subject, selectSubject } = useCreationControls('storyboard');
+  const { subject, selectSubject } = useCreationControls('storyboard');
   const [candidate, setCandidate] = useState<GenerationSummary | null>(null);
   const [taskDetailId, setTaskDetailId] = useState<string | null>(null);
   const shotMutation = useRef<symbol | null>(null);
@@ -109,10 +102,11 @@ function EpisodeStoryboard({
   const [actionsOrigin, setActionsOrigin] = useState<'main' | 'history' | null>(null);
   const [assetsShot, setAssetsShot] = useState<ShotRead | null>(null);
   const actionsTrigger = useRef<HTMLButtonElement | null>(null);
-  const [mediaHistoryOpen, setMediaHistoryOpen] = useState<'image' | 'video' | null>(null);
-  const [mediaTab, setMediaTab] = useState<'image' | 'video'>(sourceMedia ?? 'video');
+  const [mediaHistoryOpen, setMediaHistoryOpen] = useState(false);
+  const [imageHistoryOpen, setImageHistoryOpen] = useState(false);
+  const [imageShotId, setImageShotId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [filter, setFilter] = useState('all');
 
   const privateBarriers = useRef(new Map<string, NavigationBarrier>());
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -122,13 +116,8 @@ function EpisodeStoryboard({
   }, []);
   const submitted = useCallback(() => { setTaskRevision((revision) => revision + 1); setGenerateOpen(false); }, []);
   const generation = useStoryboardGeneration({ projectId, workspaceId, episodeId, account }, submitted, registerGeneration);
-  const mediaActions = useRef(new Map<'image' | 'video', { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> }>());
-  const registerImageActions = useCallback((actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => {
-    if (actions) mediaActions.current.set('image', actions); else mediaActions.current.delete('image');
-  }, []);
-  const registerVideoActions = useCallback((actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => {
-    if (actions) mediaActions.current.set('video', actions); else mediaActions.current.delete('video');
-  }, []);
+  const videoActions = useRef<{ upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null>(null);
+  const registerVideoActions = useCallback((actions: typeof videoActions.current) => { videoActions.current = actions; }, []);
   const artworkInput = useRef<HTMLInputElement>(null);
   const pendingUpload = useRef<((file: File) => Promise<void>) | undefined>(undefined);
   const registerImageDraft = useCallback((barrier: NavigationBarrier | null) => {
@@ -171,10 +160,7 @@ function EpisodeStoryboard({
     setLoadError,
     selectedShotId,
     selectedShotRef,
-    initialSelectionPending,
     selectionEpoch,
-    locateShot,
-    moreLoading,
     storyboardRevision,
     setStoryboardRevision,
     setPage,
@@ -185,13 +171,13 @@ function EpisodeStoryboard({
     restoreShotDraft,
     downloadShotDraft,
     downloadShotRecovery,
+    refreshShot,
   } = useStoryboardCollection({
     projectId,
     workspaceId,
     episodeId,
       account,
     refreshToken,
-    collectionShots,
     subject,
     selectSubject,
     shotLocks,
@@ -201,40 +187,6 @@ function EpisodeStoryboard({
   const currentAccess = useRef({ readOnly, busy, loading, loadError });
   const { imageModelId, imageCapabilities, onResolvedImageModel, refreshCapabilities } =
     useShotImageCapabilities(value.models.storyboardImage, preparationEpoch);
-
-  const collectionRequest = useRef<AbortController | null>(null);
-  const refreshCollection = useCallback(async () => {
-    collectionRequest.current?.abort();
-    const controller = new AbortController(); collectionRequest.current = controller;
-      setCollectionLoading(true);
-      setCollectionError('');
-      try {
-        const items: ShotRead[] = [];
-        let total = 0;
-        let loadedVersion = '0';
-        do {
-          const result = await storyboardApi(projectId, workspaceId, episodeId).shots(controller.signal, false, items.length, 100);
-          items.push(...result.items);
-          total = result.total;
-          loadedVersion = result.shots_version;
-          if (!result.items.length) break;
-        } while (items.length < total);
-        if (!controller.signal.aborted && BigInt(loadedVersion) >= BigInt(storyboardVersionFloor.current)) {
-          for (const shot of items) {
-            if (getShot(shot.id) && !shotLocks.current.has(shot.id))
-              setShot(restoreShotDraft(shot, loadedVersion), loadedVersion, false);
-          }
-          setCollectionShots(items);
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) setCollectionError(errorMessage(cause));
-      } finally {
-        if (!controller.signal.aborted) setCollectionLoading(false);
-      }
-  }, [contextKey]);
-  useEffect(() => { void refreshCollection(); return () => collectionRequest.current?.abort(); }, [refreshCollection, storyboardRevision, refreshToken, page?.shots_version]);
-  useWorkbenchRefresh(`shots:grid:${episodeId}`, change => change.collections.some(item => item.kind === 'shots' && item.episodeId === episodeId), refreshCollection);
-
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -251,12 +203,13 @@ function EpisodeStoryboard({
     setTasksError('');
     setCandidate(null);
     setMessage('');
+    setImageShotId(null);
+    setImageHistoryOpen(false);
     setBusy(false);
     setLockedShots(new Set());
     setTaskDetailId(null);
     setPreviewOpen(false);
     shotMutation.current = null;
-    setMediaTab(sourceMedia ?? 'video');
     setVideoReferenceRequest(null);
     handledVideoReference.current = 0;
     return () => {
@@ -445,8 +398,6 @@ function EpisodeStoryboard({
           id: result.shot.id,
           label: `分镜 ${String(result.shot.position).padStart(2, '0')}`,
         });
-        revealPanel?.();
-        locateShot.current = result.shot.id;
       }
       setStoryboardRevision((revision) => revision + 1);
     } catch (cause) {
@@ -519,12 +470,10 @@ function EpisodeStoryboard({
         revision: selectedShot.row_version,
       });
   }, [selectedShot?.id, selectedShot?.position, selectedShot?.row_version, subject?.id, selectSubject]);
-  const selectionDisabled = loading || !!loadError || moreLoading || deletingShotId !== null;
+  const selectionDisabled = (loading && !page) || !!loadError || deletingShotId !== null;
 
   async function selectShot(id: string) {
-    if (selectionDisabled) return;
-    const loaded = collectionShots.find((shot) => shot.id === id);
-    if (loaded && !getShot(id)) setShot(loaded);
+    if (selectionDisabled || selectedShotId === id) return;
     const epoch = contextEpoch.current;
     const selection = selectionEpoch.current;
     if (!(await flushAll())) return;
@@ -538,40 +487,36 @@ function EpisodeStoryboard({
         label: `分镜 ${String(shot.position).padStart(2, '0')}`,
         revision: shot.row_version,
       });
-    revealPanel?.();
-    setDetailOpen(true);
   }
 
-  useEffect(() => { if (subject?.type === 'shot') { setDetailOpen(true); revealPanel?.(); } }, [subject?.type, subject?.id]);
+  async function closeDetail() {
+    if (shotLocks.current.size || !(await flushAll())) return;
+    setImageShotId(null);
+    selectShotId(null);
+    selectSubject(null);
+  }
   useEffect(() => {
-    if (sourceMedia) setMediaTab(sourceMedia);
-  }, [sourceMedia]);
+    if (sourceMedia === 'image' && subject?.type === 'shot') setImageShotId(subject.id);
+  }, [sourceMedia, subject?.type, subject?.id]);
   const { mutateShot, deleteShot } = createShotMutations({
     api,
     collection: {
       pageRef,
       getShot,
       setPage,
-      setShot,
       mergeLoadedPage,
-      restoreShotDraft,
       removedShotIds,
       storyboardVersionFloor,
       extraShots,
       editing,
     },
-    selection: { selectedShotRef, selectionEpoch, selectShotId, selectSubject },
+    selection: { selectedShotRef, selectShotId, selectSubject },
     lifecycle: { contextEpoch, isCurrentContext, currentAccess },
     locks: { shotMutation, shotLocks },
     state: { setBusy, setMessage, setDeletingShotId, setDeleteNotice, setLoading, setLoadError, setStoryboardRevision },
     flushAll,
   });
 
-  async function refreshShot(id: string) {
-    const epoch = contextEpoch.current;
-    try { const shot = await api.shot(id); if (isCurrentContext(epoch)) setShot(shot); }
-    catch (cause) { if (isCurrentContext(epoch)) setMessage(errorMessage(cause)); }
-  }
   async function generateStoryboard(options: { modelId: string; durationMs: number; instructions: string }) {
     if (!(await writingSession.flush()) || !(await flushAll())) return;
     const episode = writingSession.getSnapshot().value;
@@ -582,25 +527,26 @@ function EpisodeStoryboard({
   }
   const renderShotActions = (origin: 'main' | 'history') => (
     <StoryboardShotActions readOnly={readOnly} selectedShot={selectedShot}
-      total={page?.total ?? null} open={actionsOrigin === origin} selectionDisabled={selectionDisabled}
-      mediaLabel={mediaTab === 'image' ? '图片' : '视频'} hasMedia={!!(mediaTab === 'image' ? selectedShot?.image : selectedShot?.video)}
+      canReorder={canReorder} total={page?.total ?? null} open={actionsOrigin === origin} selectionDisabled={selectionDisabled}
+      mediaLabel="视频" hasMedia={!!selectedShot?.video}
       mediaDisabled={selectedDisabled} onUpload={() => {
-        pendingUpload.current = mediaActions.current.get(mediaTab)?.upload;
-        if (artworkInput.current) { artworkInput.current.accept = mediaTab === 'image' ? 'image/png,image/jpeg,image/webp' : 'video/*'; artworkInput.current.click(); }
-      }} onWithdraw={() => void mediaActions.current.get(mediaTab)?.withdraw()}
+        pendingUpload.current = videoActions.current?.upload;
+        artworkInput.current?.click();
+      }} onWithdraw={() => void videoActions.current?.withdraw()}
       onAssets={() => { if (selectedShot) setAssetsShot(selectedShot); }}
       triggerRef={actionsTrigger} onOpenChange={(open) => setActionsOrigin(open ? origin : null)}
-      onAction={(action) => { setActionsOrigin(null); if (selectedShot) void mutateShot(selectedShot.id, action); }} />
+      onAction={(action) => { setActionsOrigin(null); if (selectedShot) void moveShot(selectedShot, action); }} />
   );
-  const viewByShot = useRef(new Map<string, 'image' | 'video'>());
   useEffect(() => {
     setActionsOrigin(null);
-    setMediaHistoryOpen(null);
-    setMediaTab(viewByShot.current.get(selectedShotId ?? '') ?? sourceMedia ?? 'video');
+    setMediaHistoryOpen(false);
   }, [selectedShotId]);
-  function changeMedia(tab: 'image' | 'video') {
-    if (selectedShotId) viewByShot.current.set(selectedShotId, tab);
-    setMediaTab(tab);
+  async function closeImageDialog(mediaId?: string) {
+    if (shotLocks.current.size || !(await flushAll())) return;
+    setImageHistoryOpen(false);
+    setImageShotId(null);
+    if (mediaId && selectedShotId) setVideoReferenceRequest(current => ({ shotId: selectedShotId,
+      reference: { type: 'shot_image', media_id: mediaId }, sequence: (current?.sequence ?? 0) + 1 }));
   }
   const availableReferences = useMemo(() => assets.filter((asset) => asset.media_id && asset.image?.url)
     .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image!.url })), [assets]);
@@ -609,27 +555,22 @@ function EpisodeStoryboard({
     hasPrevious={editing.hasPrevious(selectedShot.id)} status={editing.status(selectedShot.id)}
     onDownloadRecovery={() => downloadShotRecovery(selectedShot.id)}
     onRetry={() => editing.retry()} onReload={(keep) => reloadShot(selectedShot.id, keep)} /> : null;
-  const allShots = collectionShots.filter((shot) => !removedShotIds.current.has(shot.id))
-    .map((shot) => getShot(shot.id) ?? shot).sort((left, right) => left.position - right.position);
-  const visibleShots = allShots.filter((shot) =>
-    (!search.trim() || `${shot.position} ${shot.title ?? ''} ${shot.script}`.toLowerCase().includes(search.trim().toLowerCase())) &&
-    (filter === 'all' || (filter === 'image' ? !shot.image : !shot.video)));
-  useEffect(() => {
-    if (!initialSelectionPending.current || loading || loadError || !page || selectedShotRef.current || subject?.type === 'shot') return;
-    const first = page.items[0];
-    if (first) { selectShotId(first.id); selectSubject?.({ type: 'shot', id: first.id, label: `分镜 ${String(first.position).padStart(2, '0')}`, revision: first.row_version }); }
-  }, [page, loading, loadError, subject?.id]);
-
-  async function reorderShots(id: string, target: string) {
-    if (readOnly || busy || collectionLoading || collectionError || shotLocks.current.size || !(await flushAll())) return;
-    const ids = allShots.map((shot) => shot.id);
-    const from = ids.indexOf(id), to = ids.indexOf(target);
-    if (from < 0 || to < 0 || from === to || !pageRef.current) return;
-    ids.splice(to, 0, ...ids.splice(from, 1));
-    setBusy(true);
-    try { await api.order(pageRef.current.shots_version, ids); setStoryboardRevision((revision) => revision + 1); }
-    catch (cause) { setMessage(errorMessage(cause)); }
-    finally { setBusy(false); }
+  const allShots = (page?.items ?? []).filter(shot => !shot.deleted_at);
+  const keyword = search.trim().toLowerCase();
+  const canReorder = filter === 'all' && !keyword && !readOnly && !selectionDisabled && !busy && !loading;
+  const visibleShots = allShots.filter(shot =>
+    (!keyword || `${String(shot.position).padStart(2, '0')} ${shot.title ?? ''} ${shot.script}`.toLowerCase().includes(keyword)) &&
+    (filter === 'all' || (filter === 'made') === !!(shot.video || shot.has_video)));
+  function galleryItem(shot: ShotRead): WorkbenchItem {
+    const position = String(shot.position).padStart(2, '0');
+    return { id: shot.id, title: shot.title || '未命名镜头', number: position, label: `选择分镜 ${position}`,
+      description: shot.script, image: shot.image?.url, video: shot.video?.url,
+      status: shot.video || shot.has_video ? '已制作' : '未制作', duration: `${shot.duration_ms / 1000} 秒` };
+  }
+  function moveShot(shot: ShotRead, action: 'up' | 'down') {
+    const index = allShots.findIndex(item => item.id === shot.id);
+    const target = allShots[index + (action === 'up' ? -1 : 1)];
+    if (canReorder && target) return mutateShot(shot.id, target.id);
   }
   const clearFilter = () => { setSearch(''); setFilter('all'); };
   const openHistory = () => { setHistoryOpen(true); setCandidate(null); setTaskRevision((revision) => revision + 1); };
@@ -652,7 +593,7 @@ function EpisodeStoryboard({
     } finally { prepared.release(); }
   }
   return <div className="storyboard-workspace">
-    <input ref={artworkInput} type="file" hidden onChange={(event) => {
+    <input ref={artworkInput} type="file" accept="video/*" hidden onChange={(event) => {
       const file = event.target.files?.[0]; event.target.value = ''; if (file) void pendingUpload.current?.(file);
     }} />
     {generation.error && <Alert type="warning" message={generation.error} action={<>
@@ -665,81 +606,53 @@ function EpisodeStoryboard({
     {message && <Alert type={feedbackType(message)} message={message} action={unavailableDraftId ? <Button onClick={downloadShotDraft}>下载分镜草稿</Button> : undefined} />}
     {detailError && <Alert type="error" message={'分镜详情加载失败：' + detailError} action={<Button onClick={() => setDetailRetry((revision) => revision + 1)}>重新加载详情</Button>} />}
     {assetsError && <Alert type="error" message={'素材加载失败：' + assetsError} action={<Button onClick={() => setAssetsRevision((revision) => revision + 1)}>重新加载素材</Button>} />}
-    {(loadError || collectionError) && <Alert type="error" message={loadError || collectionError} action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}
-    <CreationEditorSlot stage="storyboard">
-      <ResourceCollection title="分镜工作区" mode="grid" selectable={false} selectedIds={selectedShotId ? [selectedShotId] : []} onToggle={() => {}}
-        detailOpen={detailOpen} onCloseDetail={() => { void (async () => { if (await flushAll()) setDetailOpen(false); })(); }}
-        onOpen={(id) => { void selectShot(id); }}
-        items={visibleShots.map((shot) => ({ id: shot.id, label: `${String(shot.position).padStart(2, '0')} · ${shot.title || '未命名分镜'}`,
-          selectionLabel: `选择分镜 ${shot.position}`, description: [shot.script, shot.generation_settings?.prompt_summary].filter(Boolean).join(' · '), image: shot.image?.url ?? null,
-          status: [`${shot.duration_ms / 1000} 秒 · 分镜图：${shot.image ? shot.image.is_stale ? '待更新' : '已生成' : '未生成'}`, `视频：${shot.video ? shot.video.is_stale ? '待更新' : '已生成' : '未生成'}`] }))}
-        toolbar={<span className="storyboardScope">第 {String(episodePosition).padStart(2, '0')} 集<span>{allShots.length} 个镜头</span></span>}>
-        <div className="standard-storyboard-panel storyboardView storyboardProduction">
-          <StoryboardEditorHeader selectedShot={selectedShot} disabled={selectedDisabled}
-            onTitleChange={(title) => { if (selectedShot) updateLocal(selectedShot.id, { title }); }}>
-            <div className="storyboardMediaTabs" role="tablist" aria-label="镜头制作视图">
-              {(['video', 'image'] as const).map((tab) => <button type="button" key={tab} role="tab" id={`shot-${tab}-tab`}
-                aria-selected={mediaTab === tab} aria-controls={`shot-${tab}-panel`} tabIndex={mediaTab === tab ? 0 : -1}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-                  event.preventDefault();
-                  const next = event.key === 'Home' ? 'video' : event.key === 'End' ? 'image' : tab === 'video' ? 'image' : 'video';
-                  changeMedia(next);
-                  document.getElementById(`shot-${next}-tab`)?.focus();
-                }} onClick={() => changeMedia(tab)}>{tab === 'video' ? '视频' : '分镜图'}</button>)}
-            </div>
-            <div className="storyboardEditorActions"><Button type="text" icon={<History size={15} />}
-              disabled={!selectedShot} onClick={() => setMediaHistoryOpen(mediaTab)}>生成记录</Button>{renderShotActions('main')}</div>
+    {loadError && <Alert type="error" message={loadError} action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}
+    <WorkbenchCollection title="分镜" items={visibleShots.map(galleryItem)}
+      selected={selectedShotId ? selectedShot ? galleryItem(selectedShot) : { id: selectedShotId, title: '分镜', status: '' } : null}
+      view={view} onView={setView} query={search} onQuery={setSearch} filter={filter} onFilter={setFilter}
+      filters={[{ key: 'all', label: '全部' }, { key: 'made', label: '已制作' }, { key: 'unmade', label: '未制作' }]}
+      loading={loading} disabled={selectionDisabled || busy} onOpen={id => void selectShot(id)}
+      onRemove={readOnly ? undefined : id => void deleteShot(id)} onReorder={canReorder ? (id, target) => void mutateShot(id, target) : undefined}
+      actions={<>
+        <Button type="text" aria-label="查看分镜拆分记录" title="分镜拆分记录" icon={<History size={16} />} onClick={openHistory} />
+        <Button type="text" aria-label="分镜预览" title="分镜预览" icon={<MonitorPlay size={16} />} disabled={loading || !!loadError} onClick={openPreview} />
+        {!readOnly && <>
+          <Tooltip title={!currentScript.trim() ? '请先完成本集正文' : '从正文生成分镜'}><Button type="text"
+            aria-label="从正文生成分镜" icon={<WandSparkles size={16} />} disabled={busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)} /></Tooltip>
+          <Button type="primary" icon={<Plus size={16} />} disabled={busy || loading || !!loadError}
+            onClick={() => { clearFilter(); void add(); }}>新增镜头</Button>
+        </>}
+      </>} detail={
+        <div className="storyboardProduction">
+          <StoryboardEditorHeader key={`header:${selectedShotId}`} selectedShot={selectedShot} disabled={selectedDisabled}
+            back={<Button type="text" data-workbench-back aria-label="返回分镜" icon={<ArrowLeft size={18} />} onClick={() => void closeDetail()} />}
+            onTitleChange={title => { if (selectedShot) { updateLocal(selectedShot.id, { title }); void saveShot(selectedShot.id); } }}>
+            {selectedShot && <div className="storyboardEditorActions">
+              <Button type="text" icon={<History size={15} />} onClick={() => setMediaHistoryOpen(true)}>生成记录</Button>
+              {renderShotActions('main')}
+            </div>}
           </StoryboardEditorHeader>
-          {selectedShot ? <div className="storyboardResultBody">
-            <div className="storyboardResultMain">
-              <div role="tabpanel" id="shot-video-panel" aria-labelledby="shot-video-tab" hidden={mediaTab !== 'video'}>
-                <ShotVideoCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerVideoActions} assets={assets} assetsReady={!assetsLoading && !assetsError} referenceRequest={videoReferenceRequest}
-                  handledReference={handledVideoReference} active={mediaTab === 'video'}
-                  historyOpen={mediaHistoryOpen === 'video'} onHistoryOpenChange={(open) => setMediaHistoryOpen(open ? 'video' : null)}
-                  registerBarrier={registerVideoDraft} shot={selectedShot} disabled={selectedDisabled}
-                  onTextChange={(script) => updateLocal(selectedShot.id, { script })}
-                  onDurationChange={(duration_ms) => updateLocal(selectedShot.id, { duration_ms })}
-                  model={value.models.video} onModelChange={(id) => onChange({ ...value, models: { ...value.models, video: id } })}
-                  prepareShot={() => prepareShot(selectedShot.id, 'adoption')} onChanged={() => void refreshShot(selectedShot.id)} />
-              </div>
-              <div role="tabpanel" id="shot-image-panel" aria-labelledby="shot-image-tab" hidden={mediaTab !== 'image'}>
-                <ShotImageCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerImageActions} assets={assets} assetsReady={!assetsLoading && !assetsError}
-                  active={mediaTab === 'image'}
-                  historyOpen={mediaHistoryOpen === 'image'} onHistoryOpenChange={(open) => setMediaHistoryOpen(open ? 'image' : null)}
-                  availableReferences={availableReferences} registerBarrier={registerImageDraft}
-                  modelSelection={value.models.storyboardImage} onModelChange={(id) => onChange({ ...value, models: { ...value.models, storyboardImage: id } })}
-                  onResolvedModel={onResolvedImageModel} shot={selectedShot} disabled={selectedDisabled} modelId={imageModelId}
-                  capabilities={imageCapabilities} onRefreshCapabilities={refreshCapabilities}
-                  prepareShot={(purpose) => prepareShot(selectedShot.id, purpose)} onChanged={() => void refreshShot(selectedShot.id)}
-                  onUseForVideo={(mediaId) => { setVideoReferenceRequest((current) => ({ shotId: selectedShot.id,
-                    reference: { type: 'shot_image', media_id: mediaId }, sequence: (current?.sequence ?? 0) + 1 })); changeMedia('video'); }} />
-              </div>
-            </div>
-            <ShotInfoPanel shot={selectedShot} information={shotInformation} onImage={() => changeMedia('image')} />
-          </div> : <div className="storyboardEmpty"><Clapperboard size={36} strokeWidth={1.3} /><span>{detailLoading || loading ? '正在载入镜头…' : '开始制作这一集'}</span>
-            {!loading && <div><Button disabled={readOnly || busy} onClick={() => void add()}>新增镜头</Button><Button type="primary" disabled={readOnly || busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成分镜</Button></div>}</div>}
+          {selectedShot ? <ShotVideoCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerVideoActions}
+            assets={assets} assetsReady={!assetsLoading && !assetsError} referenceRequest={videoReferenceRequest} handledReference={handledVideoReference}
+            historyOpen={mediaHistoryOpen} onHistoryOpenChange={setMediaHistoryOpen} registerBarrier={registerVideoDraft}
+            shot={selectedShot} disabled={selectedDisabled}
+            onDurationChange={duration_ms => updateLocal(selectedShot.id, { duration_ms })}
+            model={value.models.video} onModelChange={id => onChange({ ...value, models: { ...value.models, video: id } })}
+            prepareShot={() => prepareShot(selectedShot.id, 'adoption')} onChanged={() => void refreshShot(selectedShot.id)}
+            information={<ShotInfoPanel shot={selectedShot} information={shotInformation} onImage={() => setImageShotId(selectedShot.id)} />} />
+          : (detailLoading || loading) && <div className="storyboardEmpty" role="status">正在载入镜头…</div>}
         </div>
-      </ResourceCollection>
-    </CreationEditorSlot>
-    <section className={`standard-storyboard-list resource-view-${view}`} aria-label="分镜创作区域">
-      <header className="storyboard-editor-heading"><h3>分镜表 <span className="shotCount">{allShots.length}</span></h3>
-        <div className="storyboard-heading-actions"><ResourceViewToggle value={view} onChange={setView} options={['list', 'grid']} />
-          <Button type="text" aria-label="查看分镜拆分记录" title="分镜拆分记录" icon={<History size={16} />} onClick={openHistory} />
-          <Button type="text" aria-label="分镜预览" title="分镜预览" icon={<MonitorPlay size={16} />}
-            disabled={collectionLoading || !!collectionError} onClick={openPreview} /></div></header>
-      <div className="standard-storyboard-filters"><Input prefix={<Icon name="search" size={14} />} aria-label="搜索镜头" value={search}
-        placeholder="搜索镜头" allowClear onChange={(event) => setSearch(event.target.value)} />
-        <div className="storyboardFilterTabs" aria-label="镜头筛选">{([{ key: 'all', label: '全部' }, { key: 'video', label: '缺视频' }, { key: 'image', label: '缺图' }] as const)
-          .map((item) => <button type="button" key={item.key} aria-pressed={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}</button>)}</div></div>
-      <StoryboardShotList shots={visibleShots} loading={collectionLoading} selectedId={selectedShotId} disabled={selectionDisabled || busy}
-        readOnly={readOnly} onSelect={(id) => { void selectShot(id); }} onDelete={(id) => void deleteShot(id)}
-        onReorder={(id, target) => void reorderShots(id, target)} onClearFilter={clearFilter} deletingId={deletingShotId} />
-      <div className="storyboardCreateActions"><Button type="text" icon={<Plus size={15} />} disabled={readOnly || busy || loading || !!loadError}
-        onClick={() => { clearFilter(); void add(); }}>新增镜头</Button>
-        <Tooltip title={!currentScript.trim() ? '请先完成本集正文' : undefined}><span><Button type="text" icon={<WandSparkles size={15} />}
-          disabled={readOnly || busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)}>从正文生成</Button></span></Tooltip></div>
-    </section>
+      } />
+    {selectedShot && imageShotId === selectedShot.id && <Dialog title="分镜图" className="standard-creation-dialog shotImageDialog"
+      onClose={() => void closeImageDialog()}>
+      <ShotImageCandidates key={selectedShot.id} projectId={projectId} assets={assets} assetsReady={!assetsLoading && !assetsError}
+        historyOpen={imageHistoryOpen} onHistoryOpenChange={setImageHistoryOpen} availableReferences={availableReferences} registerBarrier={registerImageDraft}
+        modelSelection={value.models.storyboardImage} onModelChange={id => onChange({ ...value, models: { ...value.models, storyboardImage: id } })}
+        onResolvedModel={onResolvedImageModel} shot={selectedShot} disabled={selectedDisabled} modelId={imageModelId}
+        capabilities={imageCapabilities} onRefreshCapabilities={refreshCapabilities}
+        prepareShot={purpose => prepareShot(selectedShot.id, purpose)} onChanged={() => void refreshShot(selectedShot.id)}
+        onUseForVideo={mediaId => void closeImageDialog(mediaId)} />
+    </Dialog>}
     {generateOpen && <StoryboardGenerateDialog episodePosition={episodePosition} script={currentScript} existingCount={page?.total ?? 0}
       model={value.models.storyboardText} onModel={(id) => onChange({ ...value, models: { ...value.models, storyboardText: id } })}
       onClose={() => setGenerateOpen(false)} onGenerate={generateStoryboard} error={generation.error} blocked={generation.uncertain || generation.blocked} />}

@@ -40,6 +40,7 @@ export function Dialog({
       ref={ref}
       className={['ui-dialog', className].filter(Boolean).join(' ')}
       onKeyDownCapture={(event) => {
+        if ((event.target as Element).closest('dialog') !== event.currentTarget) return;
         if (event.key === 'Tab') {
           const controls = Array.from(
             ref.current?.querySelectorAll<HTMLElement>('a[href], button, input, textarea, select, [tabindex]') ?? [],
@@ -70,6 +71,7 @@ export function Dialog({
         }
       }}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (document.fullscreenElement && ref.current?.contains(document.fullscreenElement)) {
           void document.exitFullscreen();

@@ -35,7 +35,8 @@ NATIVE_FIELDS = {
     "episode": "position title outline script shots_version".split(),
     "subject": "kind name summary description profile archived_at".split(),
     "generation_settings": (
-        "model_config_id input_text image_settings reference_media_ids source_version"
+        "model_config_id input_text image_settings reference_media_ids "
+        "video_settings video_references source_version"
     ).split(),
 }
 
@@ -71,11 +72,15 @@ def _slot_fields(row):
     }
 
 
-def _current(dao, owner, reference, *, sound_binding=None):
+def _current(dao, owner, reference, *, sound_binding=None, resolved_settings=None):
     """Read only the selected object; layout and unrelated objects are not content versions."""
-    project = _project(dao, owner, reference.project_id, reference.source_kind)
+    project = (
+        _project(dao, owner, reference.project_id, reference.source_kind)
+        if resolved_settings is None
+        else resolved_settings[0]
+    )
     project_id = project.id
-    if reference.source_kind == "project":
+    if reference.source_kind == "project" and resolved_settings is None:
         require_workspace(dao.session, project_id, reference.workspace_id)
     content_revision, media_ids, write_versions, voice_binding = None, [], None, None
     location = {
@@ -88,14 +93,22 @@ def _current(dao, owner, reference, *, sound_binding=None):
         **({"canvas_id": reference.source_id} if reference.kind == "node" else {}),
     }
     if reference.kind in NATIVE_FIELDS:
-        row = dao.native_subject(
-            reference.workspace_id, reference.kind, int(reference.id), owner, reference.purpose
+        row = (
+            dao.native_subject(
+                reference.workspace_id, reference.kind, int(reference.id), owner, reference.purpose
+            )
+            if resolved_settings is None
+            else resolved_settings[2]
         )
         if row is None:
             raise NotFound("已选对象不存在或不属于此工作台")
         if reference.kind == "generation_settings":
-            parent = UserCreationDraftDAO(dao.session).object_for_scope(
-                project_id, reference.workspace_id, int(reference.id), reference.purpose
+            parent = (
+                UserCreationDraftDAO(dao.session).object_for_scope(
+                    project_id, reference.workspace_id, int(reference.id), reference.purpose
+                )
+                if resolved_settings is None
+                else resolved_settings[1]
             )
             if parent is None or reference.episode_id != getattr(parent, "episode_id", None):
                 raise NotFound("生成设置的父对象不属于此工作台或剧集")
@@ -252,8 +265,10 @@ def _current(dao, owner, reference, *, sound_binding=None):
     )
 
 
-def freeze_subject(dao, owner, reference):
-    project, node, current, media_ids = _current(dao, owner, reference)
+def freeze_subject(dao, owner, reference, *, resolved_settings=None):
+    project, node, current, media_ids = _current(
+        dao, owner, reference, resolved_settings=resolved_settings
+    )
     expected = (
         reference.content_revision if reference.content_revision is not None else reference.revision
     )
@@ -278,6 +293,7 @@ def freeze_subject(dao, owner, reference):
         reference.kind,
         reference.id,
         workspace_id=reference.workspace_id,
+        purpose=reference.purpose,
     )
     media = []
     if node is not None:

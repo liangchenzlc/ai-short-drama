@@ -12,7 +12,7 @@ const storedSession = (value: unknown): unknown =>
 function validSession(value: unknown): value is SkillImportSession {
   if (!record(value) || value.schema_version !== 1 || typeof value.key !== 'string' ||
       typeof value.filename !== 'string' || typeof value.active_root !== 'string' ||
-      !strings(value.ignored_paths) || value.ignored_paths.length > 512 ||
+      !strings(value.ignored_paths) ||
       !Array.isArray(value.units) || !value.units.length || value.units.length > 32) return false;
   let files = 0;
   let size = 0;

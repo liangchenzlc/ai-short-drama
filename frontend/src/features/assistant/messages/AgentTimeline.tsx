@@ -1,23 +1,15 @@
 import { Bubble } from '@ant-design/x';
 import { AssistantMessage, AssistantReply } from '@host/features/assistant/messages/AssistantMessage';
-import { AssistantTraceBlock } from '@host/features/assistant/messages/AssistantTraceBlock';
+import { AssistantTraceBlock, WorkbenchReadSummary } from '@host/features/assistant/messages/AssistantTraceBlock';
 import { buildTimeline } from '@host/features/assistant/messages/agent-timeline';
+import { activityStatus, isProductOutcome, isResultTool, isSavedWorkspaceRead } from '@host/features/assistant/messages/trace-presentation';
 import type { BubbleItems, TimelineProps } from '@host/types/assistant/messages/AgentTimeline';
 import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/messages/agent-timeline';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-const RESULT_TOOLS = new Set([
-  'workbench__apply_standard_patch',
-  'workbench__apply_canvas_patch',
-  'workbench__submit_generation_batch',
-  'workbench__set_image_group_primary',
-]);
-
 function visibleOutcome(part: AssistantTurnPart) {
   if (part.kind === 'text') return part.message?.interrupted || part.message?.kind === 'notice';
-  return part.kind === 'activity' &&
-    RESULT_TOOLS.has(part.block?.tool_name ?? part.operation?.tool_name ?? '') &&
-    ['succeeded', 'failed', 'conflict', 'interrupted'].includes(part.block?.status ?? part.operation?.outcome ?? '');
+  return isProductOutcome(part.block, part.operation);
 }
 
 function renderPart(
@@ -57,12 +49,20 @@ function AssistantAgentTurn({ entry, props }: { entry: Extract<TimelineEntry, { 
     -1,
   ) : -1;
   const beforeReply = entry.parts.slice(0, lastActivityIndex + 1);
-  const receipts = beforeReply.filter(visibleOutcome);
-  const processParts = beforeReply.filter((part) => !visibleOutcome(part));
+  const lastWrite = entry.status === 'succeeded'
+    ? [...beforeReply].reverse().find(part => part.kind === 'activity' && isResultTool(part.block, part.operation))
+    : undefined;
+  const blocked = lastWrite?.kind === 'activity' && ['failed', 'conflict'].includes(activityStatus(lastWrite.block, lastWrite.operation))
+    ? lastWrite : undefined;
+  const showOutcome = (part: AssistantTurnPart) => part === blocked || visibleOutcome(part);
+  const receipts = beforeReply.filter(showOutcome);
+  const processParts = beforeReply.filter(part => !showOutcome(part));
   const replyParts = entry.parts.slice(lastActivityIndex + 1).filter((part) => part.kind === 'text');
   // 更早用户尚未载入时段 key 仍会变化；展开选择跟随持久活动，不跟随消息页边界。
   const expansionIds = processParts.map(part => `process:${entry.run_id}:${part.key}`);
   const expanded = expansionIds.some(id => props.expandedItems.has(id));
+  const reads = expanded ? processParts.filter(part => part.kind === 'activity' && isSavedWorkspaceRead(part.block, part.operation)) : [];
+  const groupedReadKeys = new Set(reads.length > 1 ? reads.map(part => part.key) : []);
   return (
     <article className="ai-assistant-turn ai-assistant-agent-turn" data-run-id={entry.run_id}>
       {processParts.length > 0 ? (
@@ -78,7 +78,9 @@ function AssistantAgentTurn({ entry, props }: { entry: Extract<TimelineEntry, { 
           </button>
           {expanded ? (
             <div className="assistant-process-details" role="list">
-              {processParts.map((part) => <div key={part.key} role="listitem">{renderPart(part, props, blocks)}</div>)}
+              {processParts.map(part => groupedReadKeys.has(part.key)
+                ? part === reads[0] && <div key={part.key} role="listitem"><WorkbenchReadSummary count={reads.length} /></div>
+                : <div key={part.key} role="listitem">{renderPart(part, props, blocks)}</div>)}
             </div>
           ) : null}
         </section>

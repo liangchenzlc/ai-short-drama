@@ -1,236 +1,27 @@
-.assetView:has(.assetResultBody) {
-  container: assetResult / inline-size;
-
-  .assetViewHeader { min-height: 52px; padding: 0 60px 0 24px; }
-  .assetViewHeader .assetDraftName.ant-input { flex: 0 1 240px; width: 240px; padding-inline: 0; border: 0; background: transparent; box-shadow: none; font-size: 14px; }
-  .assetViewHeader .assetDraftName.ant-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .assetDraftKind { flex: 0 0 108px; width: 108px; }
-  .standard-asset-object-actions > .assetHeaderButton {
-    width: auto;
-    padding-inline: 10px;
-    color: var(--sub);
-    font-size: 12px;
-  }
-}
-
-.assetResultBody {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  transition: grid-template-columns 180ms var(--ease-out);
-
-  &:has(.assetInfoPanel.isCollapsed) { grid-template-columns: minmax(0, 1fr) 0; }
-
-  .assetResultMain {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    padding: 24px 28px;
-    background: var(--canvas);
-  }
-
-  .productionAssetPreview,
-  .productionAssetSettings { align-self: center; width: 100%; max-width: 960px; }
-
-  .productionAssetPreview {
-    display: flex;
-    flex: 1 1 0;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .standard-image-group.is-asset-creation {
-    min-height: 0;
-    padding: 0;
-    background: transparent;
-
-    .image-subject-grid { flex: 1 1 0; min-height: 0; height: auto; aspect-ratio: auto; }
-    .image-subject { min-height: 0; height: 100%; border: 0; background: transparent; }
-
-    .image-subject-empty .image-subject-state {
-      gap: 14px;
-      color: var(--sub);
-      > svg { margin-bottom: 2px; color: var(--placeholder); }
-      .ant-btn { margin-top: 2px; color: var(--ink); font-size: 12px; }
-    }
-  }
-
-  .assetImageProgress {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 16px;
-    color: var(--sub);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    > span { flex-shrink: 0; }
-  }
-
-  .imageGalleryControls { flex: 0 0 auto; padding-top: 4px; }
-  .imageGalleryThumbs > button { flex-basis: 48px; width: 48px; height: 48px; }
-
-  .assetImageLoading {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    .ant-skeleton,
-    .ant-skeleton-image { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; }
-    > span { z-index: 1; }
-  }
-}
-
-.assetResultBody .assetResultMain .productionAssetSettings {
-  flex: 0 0 auto;
-  max-width: none;
-  max-height: 60%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0;
-  border: 0;
-  background: transparent;
-
-  .generation-inputs,
-  .generation-composer { flex: 0 0 auto; min-height: 0; margin: 0; }
-
-  .generation-composer {
-    padding: 12px 16px;
-    border: 1px solid var(--border-control);
-    border-radius: 14px;
-    background: var(--surface);
-    transition: border-color 160ms;
-    &:focus-within { border-color: var(--accent); }
-  }
-
-  .assetGenerationHeading {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 32px;
-    margin-bottom: 4px;
-    > .ant-btn { flex-shrink: 0; color: var(--ink); }
-  }
-
-  .assetComposerReferences {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 55%;
-    margin: 0 auto 0 0;
-    padding: 0;
-    .standard-reference-strip { align-items: center; gap: 8px; min-width: 0; padding: 3px; }
-    .assetReferenceTrigger {
-      order: -1;
-      flex: 0 0 auto;
-      height: 28px;
-      padding: 0 8px;
-      border: 0;
-      color: var(--sub);
-      font-size: 12px;
-      small { color: var(--sub); font-variant-numeric: tabular-nums; }
-    }
-    figure { flex: 0 0 36px; width: 36px; height: 36px; }
-    figure > button:not(.standard-reference-remove),
-    figure img { width: 36px; height: 36px; }
-    .standard-reference-remove { top: -3px; right: -3px; width: 18px; height: 18px; min-width: 18px; }
-  }
-
-  .asset-prompt-input { flex: 0 0 clamp(72px, 9cqi + 3vh, 160px); min-height: 0; }
-  .asset-prompt-editor { min-height: 0; max-height: none; padding: 0; font-size: 14px; line-height: 1.8; }
-
-  .generation-composer-footer {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 14px 0 0;
-    border: 0;
-  }
-  .generation-composer-model { flex: 0 1 144px; width: 144px; max-width: 144px; }
-  .generation-composer-parameters { display: flex; align-items: center; gap: 8px; }
-  .generation-composer-send-anchor { flex: 0 0 auto; width: auto; height: 36px; margin-left: auto; }
-  .generation-composer-send {
-    flex: 0 0 auto;
-    width: auto;
-    height: 36px;
-    min-width: 88px;
-    margin: 0;
-    padding-inline: 16px;
-    border-radius: var(--radius-control);
-    font-size: 13px;
-  }
-  .standard-image-count { width: 76px; }
-
-}
-
-.assetInfoPanel {
+.productionAssetView {
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: visible;
-  border-left: 1px solid var(--hair);
-  background: var(--navigation);
-  .assetInfoHeader {
-    display: flex;
-    flex: 0 0 52px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px 8px 24px;
-    border-bottom: 1px solid var(--hair);
-  }
-  .assetInfoHeader h3 { margin: 0; color: var(--sub); font-size: 12px; font-weight: 400; }
-  .assetInfoHeader .ant-btn { position: absolute; z-index: 4; top: -42px; right: 16px; color: var(--sub); }
-  .assetInfoContent { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .assetInfoContent[hidden] { display: none; }
-  .assetSubjectSelect { flex-shrink: 0; margin: 16px 24px 0; }
-  .assetInfoEmpty {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 24px;
-    color: var(--sub);
-    font-size: 13px;
-    > svg { color: var(--placeholder); }
-  }
-  &.isCollapsed .assetInfoHeader { justify-content: center; padding-inline: 6px; border: 0; }
 }
 
-@container assetResult (width < 1060px) {
-  .assetResultBody { grid-template-columns: minmax(0, 1fr) 0; }
-  .assetResultMain { grid-column: 1 / -1; grid-row: 1; }
-  .assetInfoPanel.isCollapsed { grid-column: 2; grid-row: 1; }
-  .assetInfoPanel:not(.isCollapsed) {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    justify-self: end;
-    z-index: 3;
-    width: 340px;
-    box-shadow: -16px 0 36px rgb(0 0 0 / 24%);
-  }
+.productionAssetView .standard-asset-object-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .assetResultBody { transition: none; }
-}
-
-.resourceDetailDrawer {
-  .assetView .assetViewHeader { padding-inline: 16px 52px; gap: 8px; }
-  .assetView .assetViewHeader h2 { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
-  .assetView .assetViewHeader > span { flex-shrink: 0; }
-  .assetResultBody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .assetResultBody:has(.assetInfoPanel:not(.isCollapsed)) { grid-template-rows: minmax(0, 1fr) minmax(0, 0.65fr); }
-  .assetResultBody .assetResultMain { padding: 16px; gap: 16px; }
-  .assetResultBody .assetInfoPanel.isCollapsed { grid-column: 1; grid-row: 1; justify-self: end; width: 0; }
-  .assetResultBody .assetInfoPanel:not(.isCollapsed) { grid-column: 1; grid-row: 2; justify-self: stretch; width: auto; border-left: 0; border-top: 1px solid var(--hair); box-shadow: none; }
-  .assetInfoPanel .assetInfoContent { overflow-y: auto; overscroll-behavior: contain; }
+.productionAssetView .standard-asset-object-actions > .assetHeaderButton { width: auto; padding-inline: 8px; color: var(--sub); }
+.productionAssetView .workbenchDetailHeader > span { color: var(--sub); font-size: 12px; white-space: nowrap; }
+.assetInfoPanel .assetInfoContent { display: grid; gap: 12px; padding: 0 14px 14px; }
+.assetInfoPanel .assetSubjectSelect { width: 100%; }
+.assetInfoPanel .assetInfoEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  color: var(--sub);
+  font-size: 12px;
 }

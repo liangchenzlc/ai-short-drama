@@ -28,7 +28,7 @@ from short_drama.agent.runtime.events import (
 from short_drama.agent.runtime.lease import ExecutionClaim
 from short_drama.agent.runtime.trace_content import display_safe
 from short_drama.agent.session.lifecycle import finalize_deletion_locked
-from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
 from short_drama.core.identity import require_session_actor
 from short_drama.dao.assistant.execution.run import AgentRunDAO
 from short_drama.domain.assistant.conversations.models import (
@@ -318,10 +318,16 @@ class AgentRunService(AgentConversationService):
         model_call_id: str | None = None,
         fragment_turn_ids: tuple[int, ...] | list[int] = (),
         error=None,
+        skill_activations=(),
     ):
         from short_drama.agent.core.events import append_event
         from short_drama.agent.core.items import KIND_REPLY, allocate_item_seq
         from short_drama.agent.task.queries import task_for_run
+        from short_drama.service.assistant.execution.delivery import (
+            assess_delivery_locked,
+            current_delivery,
+            settle_delivery_step,
+        )
         from short_drama.utils.snowflake import next_id
 
         with self.session.begin():
@@ -336,6 +342,9 @@ class AgentRunService(AgentConversationService):
             if cancellation:
                 status, content, error = "cancelled", "", cancellation
             if status != "succeeded":
+                settle_delivery_step(
+                    self.session, conversation, task, run, "skipped" if cancellation else "failed"
+                )
                 return self._finish_interrupted_locked(conversation, task, run, status, error)
             if not claim.discussion_revision and task.input_revision > task.applied_input_revision:
                 # 与消息受理共用同一把锁；已完成图之外的新输入交给同 Run 下一投递。
@@ -348,12 +357,51 @@ class AgentRunService(AgentConversationService):
                     if model_call_id
                     else None
                 )
+                standard = (
+                    not claim.discussion_revision
+                    and (task.execution_target or {}).get("mode") == "standard"
+                )
+                if standard:
+                    try:
+                        issues, repair = assess_delivery_locked(
+                            self.session,
+                            conversation,
+                            task,
+                            run,
+                            turn,
+                            skill_activations,
+                        )
+                    except BusinessError as failure:
+                        issues, repair = [failure.message], {}
+                    if issues:
+                        issues = [display_safe(issue)[:260] for issue in issues[:16]] + (
+                            [f"另有 {len(issues) - 16} 项未完成"] if len(issues) > 16 else []
+                        )
+                        if repair:
+                            record = {
+                                **current_delivery(task),
+                                "repair": repair,
+                                "repair_after_turn_id": str(turn.id),
+                            }
+                            task.plan = {**task.plan, "standard_delivery": record}
+                            return issues
+                        settle_delivery_step(self.session, conversation, task, run, "failed")
+                        return self._finish_interrupted_locked(
+                            conversation,
+                            task,
+                            run,
+                            "failed",
+                            {"code": "standard_delivery_incomplete", "delivery_issues": issues},
+                        )
+                    settle_delivery_step(self.session, conversation, task, run, "done")
                 text_parts = [
                     part
                     for turn_id in (*fragment_turn_ids, turn.id if turn else None)
                     for part in text_parts_for_turn(self.session, conversation, run, turn_id)
                 ]
                 content = display_safe(content)
+                if standard and current_delivery(task) is None:
+                    content = f"**未核验工作台交付**\n\n{content}"
                 if run.checkpoint.get("discussion_revision"):
                     from short_drama.agent.task.discussion import replace_reply_locked
 

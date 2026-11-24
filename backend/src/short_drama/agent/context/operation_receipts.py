@@ -52,6 +52,8 @@ def scoped_operation_locked(session, task, operation, source_id):
 
 
 def read_receipt_locked(session, conversation, task, operation, values, *, tool_lookup, state=None):
+    from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
+
     receipt = scoped_operation_locked(session, task, operation, values.operation_id)
     result = {
         "receipt": read_operation(receipt, tool_lookup=tool_lookup).model_dump(mode="json"),
@@ -68,6 +70,10 @@ def read_receipt_locked(session, conversation, task, operation, values, *, tool_
             )
         ],
     }
+    if receipt.business_invocation_id:
+        committed = session.get(BusinessToolInvocation, receipt.business_invocation_id)
+        if committed and committed.status == "succeeded":
+            result["native_commit"] = {"committed": True, "result_refs": committed.result_refs}
     if values.include_result:
         result.update(
             _read_result_locked(session, conversation, task, operation, receipt, values, state)

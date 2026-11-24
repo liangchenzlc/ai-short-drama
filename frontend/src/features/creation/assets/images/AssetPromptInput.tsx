@@ -201,6 +201,7 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
         ref={editor}
         className="asset-prompt-editor"
         role="textbox"
+        data-dialog-autofocus
         aria-label={ariaLabel}
         aria-multiline="true"
         aria-disabled={disabled}
@@ -334,7 +335,7 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
               )}
             </div>
           </div>,
-          document.body,
+          editor.current?.closest('dialog[open]') ?? document.body,
         )}
     </div>
   );

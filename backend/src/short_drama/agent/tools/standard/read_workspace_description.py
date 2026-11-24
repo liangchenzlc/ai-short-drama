@@ -11,7 +11,8 @@ DESCRIPTION = ToolDescription(
         "project_id/workspace_id 来自 describe_creation_target 的冻结 target。query.kind 仅可为 "
         "workspace_context、episodes、episode、subjects、subject、assets、asset、shots、shot、generation_settings。"
         "单项带对应 ID，shots/shot 还需 episode_id；generation_settings 带 "
-        "purpose(asset_image/storyboard_image)和 object_id。"
+        "purpose(asset_image/storyboard_image/storyboard_video)和 object_ids，1–20项。"
+        "多个同用途对象一次读，不逐项重复调用；保存回执已有的最新设置版本可直接用于提交。"
         "subjects 用 subject_kind/archived，assets 用 asset_kind/subject_id/q 筛选；"
         "目录用 offset/limit。"
     ),
@@ -19,7 +20,8 @@ DESCRIPTION = ToolDescription(
     returns=(
         "原生稳定 ID、row_version、episodes_version/shots_version；目录只含摘要和 next_offset。"
         "正文按 character_offset/character_limit 分页，每段 text_pages 返回下一偏移。"
-        "本人生成设置含 settings_version/source_version；未保存返回可编辑默认值和空版本。"
+        "generation_settings 按对象 ID 索引，每项含 settings_version/source_version；"
+        "未保存返回可编辑默认值和空版本。"
     ),
     recovery="按原响应的目录或正文游标续读；越界时核对任务选入范围，不能改用当前页面工作台。长结果按工具回执分页读取。",
     example='{"project_id":"101","workspace_id":"201","query":{"kind":"episodes","offset":0,"limit":20}}',

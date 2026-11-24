@@ -39,6 +39,7 @@ class InvocationScope:
     generation_ids: frozenset[int] = frozenset()
     execution_target: Mapping[str, Any] | None = None
     standard_workspace_scope: bool = False
+    prompt_replacements: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

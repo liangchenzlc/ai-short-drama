@@ -27,6 +27,5 @@ def search_locked(session, conversation, task, operation, values, settings, *, s
         query=values.query,
         offset=values.offset,
         limit=values.limit,
-        include_manual=False,
         search=True,
     )

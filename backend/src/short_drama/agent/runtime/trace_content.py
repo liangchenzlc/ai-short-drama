@@ -33,6 +33,24 @@ def display_safe(value):
     return value
 
 
+def public_tool_error(error):
+    if not error:
+        return None
+    code = error.get("code", "tool_execution_failed")
+    messages = {
+        "invalid_tool_arguments": "这一步的内容格式有误，没有保存。",
+        "standard_replacement_incomplete": "新内容还没备齐，本次替换未保存，原内容保留。",
+        "assistant_media_batch_failed": "这批没能全部完成，已生成的结果还在，不会自动补发。",
+        "conflict": "内容已有变更，这一步没有保存。请按最新内容继续。",
+    }
+    return {
+        "code": code,
+        "message": messages.get(
+            code, "这一步没能完成。已保存的内容仍可用，可以从未完成的部分继续。"
+        ),
+    }
+
+
 def utf8_preview(text: str, maximum: int = TRACE_PREVIEW_BYTES) -> str:
     return text.encode("utf-8")[:maximum].decode("utf-8", errors="ignore")
 

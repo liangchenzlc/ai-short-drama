@@ -41,6 +41,7 @@ from short_drama.service.creation.assets.images.image_context import (
     asset_image_content_hash,
 )
 from short_drama.service.creation.workspaces.access import require_workspace
+from short_drama.service.generations.admission.task_policy import generation_result_needs_review
 from short_drama.service.media.files.publication import publish
 from short_drama.service.media.files.storage import StorageService
 from short_drama.service.media.image_tools.adoption import (
@@ -48,6 +49,10 @@ from short_drama.service.media.image_tools.adoption import (
     media_target_identity,
     shot_transition,
 )
+
+
+def output_status(ready, total):
+    return "completed" if ready == total else "partial" if ready else "failed"
 
 
 class ImageGroupService(BaseService):
@@ -485,7 +490,9 @@ class ImageGroupService(BaseService):
                 group.status = "generating"
                 return
         ready = [item for item in items if item.media_id]
-        group.status = "completed" if len(ready) == len(items) else "partial" if ready else "failed"
+        group.status = output_status(len(ready), len(items))
+        # The adoption proof re-reads the locked group with populate_existing.
+        self.session.flush()
         if ready and group.primary_mode == "pending":
             self.write_primary(group, ready[0])
 
@@ -533,27 +540,20 @@ class ImageGroupService(BaseService):
 
     def read_group(self, group):
         task = self.session.get(AsyncTask, group.task_id) if group.task_id else None
-        # Scoped task queries retain the initiating account's execution boundary.
-        terminal = group.status in {"completed", "partial", "failed"} or (
-            task is not None and task.status in {"succeeded", "failed", "cancelled"}
-        )
         actor = self.session.info.get("actor")
-        record = (
-            self.session.scalar(
-                select(AIGenerationRecord)
-                .where(AIGenerationRecord.task_id == group.task_id)
-                .order_by(AIGenerationRecord.call_no.desc())
-                .limit(1)
-            )
-            if task
-            else None
-        )
+        record = latest_record(self.session, task.id) if task else None
+        status = group.status
+        items = self.groups.items(group.id)
+        if task and generation_result_needs_review(task, record):
+            status = "needs_review"
+        elif task and task.status in {"succeeded", "failed", "cancelled"}:
+            status = output_status(sum(item.media_id is not None for item in items), len(items))
+        empty_status = status if status in {"generating", "needs_review"} else "failed"
         manifest = (record.response_data or {}).get("media_manifest", []) if record else []
         result = []
-        for item in self.groups.items(group.id):
+        for item in items:
             media = self.session.get(MediaFile, item.media_id) if item.media_id else None
             entry = next((e for e in manifest if e["output_index"] == item.output_index), {})
-            status = "ready" if media else "failed" if terminal else "generating"
             result.append(
                 {
                     "id": str(item.id),
@@ -567,7 +567,7 @@ class ImageGroupService(BaseService):
                     "width": media.width if media else None,
                     "height": media.height if media else None,
                     "item_version": str(item.item_version),
-                    "status": status,
+                    "status": "ready" if media else empty_status,
                     "error": (entry.get("save_error") or {}).get("message") if not media else None,
                     "history": [
                         self.media_read(identifier)
@@ -585,9 +585,11 @@ class ImageGroupService(BaseService):
             "expected_count": group.expected_count,
             "primary_index": group.primary_index,
             "primary_version": str(group.primary_version),
-            "notice": group.notice,
+            "notice": "图片结果待核实，请查看原任务，暂勿重复生成。"
+            if status == "needs_review"
+            else group.notice,
             "created_at": group.created_at,
-            "status": group.status,
+            "status": status,
             "target_version": str(self._target_version(group)),
             "task_id": str(group.task_id)
             if group.task_id and (not actor or group.created_by == actor.user_id)

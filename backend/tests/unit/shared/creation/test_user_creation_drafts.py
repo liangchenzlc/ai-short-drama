@@ -505,6 +505,7 @@ def test_video_selected_references_are_frozen_but_actual_asset_media_changes_are
             "storyboard_video",
             shot,
             model_config_id=model.id,
+            input_text="slow camera",
             video_references=[{"type": "asset", "asset_id": asset.id}],
         )
         body = {

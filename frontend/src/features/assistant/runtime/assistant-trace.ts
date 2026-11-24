@@ -29,45 +29,52 @@ function drainTraceDeltas(old: AssistantTraceBlock, pending: AssistantTraceDelta
   return [block, remaining];
 }
 
-export function mergeTraceBlocks<T extends AssistantTraceProjection>(state: T, items: AssistantTraceBlock[]): T {
-  const traceBlocks = { ...state.traceBlocks }, traceDeltas = { ...state.traceDeltas };
-  for (const block of items) {
-    const old = traceBlocks[block.block_id];
-    if (old && (version(old.block_version) > version(block.block_version) || (terminal(old) && !terminal(block)))) continue;
-    const pending = (traceDeltas[block.block_id] ?? []).filter(
-      delta => !terminal(block) && version(delta.block_version) > version(block.block_version),
-    );
-    [traceBlocks[block.block_id], traceDeltas[block.block_id]] = drainTraceDeltas(block, pending);
-  }
-  return { ...state, traceBlocks, traceDeltas };
+function mergeTraceBlock(state: AssistantTraceProjection, block: AssistantTraceBlock) {
+  const old = state.traceBlocks[block.block_id];
+  if (old && (version(old.block_version) > version(block.block_version) || (terminal(old) && !terminal(block)))) return;
+  const pending = (state.traceDeltas[block.block_id] ?? []).filter(
+    delta => !terminal(block) && version(delta.block_version) > version(block.block_version),
+  );
+  [state.traceBlocks[block.block_id], state.traceDeltas[block.block_id]] = drainTraceDeltas(block, pending);
 }
 
-export function applyTraceEvent<T extends AssistantTraceProjection>(state: T, event: AgentEvent): T {
-  const p = event.payload;
-  if (typeof p.block_id !== 'string' || typeof p.block_version !== 'string' || !/^\d+$/.test(p.block_version)) return state;
-  if (event.event_type === 'trace.block') {
-    if (p.run_id !== event.run_id || typeof p.execution_scope_id !== 'string' || typeof p.title !== 'string') return state;
-    return mergeTraceBlocks(state, [p as unknown as AssistantTraceBlock]);
+export function mergeTraceBlocks<T extends AssistantTraceProjection>(state: T, items: AssistantTraceBlock[]): T {
+  if (!items.length) return state;
+  const next = { ...state, traceBlocks: { ...state.traceBlocks }, traceDeltas: { ...state.traceDeltas } };
+  for (const block of items) mergeTraceBlock(next, block);
+  return next;
+}
+
+export function applyTraceEvents<T extends AssistantTraceProjection>(state: T, events: readonly AgentEvent[]): T {
+  let next = state;
+  function writable() {
+    if (next === state) next = { ...state, traceBlocks: { ...state.traceBlocks }, traceDeltas: { ...state.traceDeltas } };
+    return next;
   }
-  const old = state.traceBlocks[p.block_id];
-  if (!old || terminal(old) || old.run_id !== event.run_id || old.execution_scope_id !== p.execution_scope_id ||
-      typeof p.channel !== 'string' || typeof p.delta !== 'string' || typeof p.offset !== 'number' || p.offset < 0) return state;
-  const incoming = p as unknown as AssistantTraceDelta;
-  const current = old.channels[incoming.channel];
-  if (incoming.offset < (current?.total_bytes ?? 0)) return state;
-  // 同一 flush 可更新多个通道；按服务端字节位置去重，版本不由 JS 字符串长度推算。
-  const pending = [...(state.traceDeltas[old.block_id] ?? [])];
-  if (pending.some(delta => delta.channel === incoming.channel && delta.offset === incoming.offset)) return state;
-  pending.push(incoming);
-  const [block, remaining] = drainTraceDeltas(old, pending);
-  let bytes = 0;
-  const bounded = remaining.filter((delta, index) => {
-    bytes += encoder.encode(delta.delta).byteLength;
-    return index < 128 && bytes <= 16 * 1024;
-  });
-  return {
-    ...state,
-    traceBlocks: { ...state.traceBlocks, [block.block_id]: block },
-    traceDeltas: { ...state.traceDeltas, [block.block_id]: bounded },
-  };
+  for (const event of events) {
+    const p = event.payload;
+    if (typeof p.block_id !== 'string' || typeof p.block_version !== 'string' || !/^\d+$/.test(p.block_version)) continue;
+    if (event.event_type === 'trace.block') {
+      if (p.run_id === event.run_id && typeof p.execution_scope_id === 'string' && typeof p.title === 'string')
+        mergeTraceBlock(writable(), p as unknown as AssistantTraceBlock);
+      continue;
+    }
+    const old = next.traceBlocks[p.block_id];
+    if (!old || terminal(old) || old.run_id !== event.run_id || old.execution_scope_id !== p.execution_scope_id ||
+        typeof p.channel !== 'string' || typeof p.delta !== 'string' || typeof p.offset !== 'number' || p.offset < 0) continue;
+    const incoming = p as unknown as AssistantTraceDelta;
+    const current = old.channels[incoming.channel];
+    if (incoming.offset < (current?.total_bytes ?? 0)) continue;
+    // 同一 flush 可更新多个通道；按服务端字节位置去重，版本不由 JS 字符串长度推算。
+    const pending = next.traceDeltas[old.block_id] ?? [];
+    if (pending.some(delta => delta.channel === incoming.channel && delta.offset === incoming.offset)) continue;
+    const [block, remaining] = drainTraceDeltas(old, [...pending, incoming]);
+    let bytes = 0;
+    writable().traceBlocks[block.block_id] = block;
+    next.traceDeltas[block.block_id] = remaining.filter((delta, index) => {
+      bytes += encoder.encode(delta.delta).byteLength;
+      return index < 128 && bytes <= 16 * 1024;
+    });
+  }
+  return next;
 }

@@ -471,6 +471,7 @@ test('compact trace shows action target and status while keeping child reasoning
   await page.goto(`${root}/source?assistant=open`);
   const log = page.getByLabel('助手消息', { exact: true });
   await expect(log).toBeVisible({ timeout: 15000 });
+  await expandAssistantProcesses(page);
   await expect(log.getByText('查看 Skill《节奏方法》', { exact: true })).toBeVisible();
   await expect(log.getByText('查看 Skill《对白方法》', { exact: true })).toBeVisible();
   await expect(log.locator('.assistant-trace-row')).toHaveCount(4);
@@ -483,7 +484,7 @@ test('compact trace shows action target and status while keeping child reasoning
   const child = log.getByLabel('子任务轨迹', { exact: true });
   await child.locator('summary').click(); await expect(child.getByText('实际公开思考：角色需要动机。', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('compact-trace-desktop.png') });
-  await page.reload(); await expect(log.getByText('查看 Skill《节奏方法》', { exact: true })).toHaveCount(1);
+  await page.reload(); await expandAssistantProcesses(page); await expect(log.getByText('查看 Skill《节奏方法》', { exact: true })).toHaveCount(1);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -596,6 +597,116 @@ test('docked answer retry unlocks when a later status check confirms the origina
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
+test('image settings slow read shows one honest wait status and clears when the read finishes', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  state.beginReply();
+  const settingsRead = runtimeTraceBlock('201', {
+    kind: 'tool', tool_name: 'workbench__read_standard_workspace', action: '读取工作台内容',
+    target: { kind: 'image_generation_settings', id: '10', display_name: '测试项目' },
+    status: 'running', block_version: '1', finished_at: null,
+  });
+  state.traceBlocks.push(settingsRead);
+  await page.clock.install();
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const log = page.getByLabel('助手消息', { exact: true });
+  await expect(log.getByRole('button', { name: '执行详情', exact: true })).toBeVisible();
+  const wait = log.getByText('正在核对图片设置，尚未提交生图', { exact: true });
+  await expect(wait).toHaveCount(0);
+  await page.clock.fastForward(8_100);
+  await expect(wait).toHaveCount(1);
+  const screenshot = info.outputPath('single-settings-wait.png');
+  await log.screenshot({ path: screenshot });
+  await info.attach('single-settings-wait', { path: screenshot, contentType: 'image/png' });
+  Object.assign(settingsRead, { status: 'succeeded', block_version: '2', finished_at: time });
+  state.emit('trace.block', settingsRead);
+  await page.clock.runFor(2_000);
+  await expect(wait).toHaveCount(0);
+  expect(state.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+  expect(state.errors).toEqual([]);
+});
+
+test('trace burst stays folded, groups 57 reads, and keeps a recovered validation error out of the reply', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  state.beginReply();
+  state.messages['301'].push(...Array.from({ length: 16 }, (_, i) => ({
+    id: String(1000 + i), seq: i + 1, event_seq: i + 1, role: 'user',
+    content: `此前的创作讨论 ${i + 1}：` + '保留上下文。'.repeat(15),
+    references: [], artifacts: [], created_at: time,
+  })));
+  const log = page.getByLabel('助手消息', { exact: true });
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await expect.poll(() => state.cursors.length).toBeGreaterThan(0);
+  await expect(log.getByText(/此前的创作讨论 16：/)).toBeAttached();
+  await log.evaluate(node => { node.scrollTop = 48; node.dispatchEvent(new Event('scroll')); });
+  for (let read = 0; read < 57; read++) {
+    for (let version = 1; version <= 11; version++) {
+      state.emit('trace.block', runtimeTraceBlock(String(201 + read), {
+        kind: 'tool', tool_name: 'workbench__read_standard_workspace', action: '读取工作台内容',
+        target: { kind: 'project', id: '10', display_name: '测试项目' },
+        block_version: String(version), status: version < 11 ? 'running' : 'succeeded',
+      }));
+    }
+  }
+  state.emit('trace.block', runtimeTraceBlock('300', {
+    kind: 'tool', tool_name: 'workbench__apply_standard_patch', action: '保存到正文', status: 'failed',
+    error: { code: 'invalid_tool_arguments', message: 'input_value=不应上屏的原始参数' },
+  }));
+  state.emit('trace.block', runtimeTraceBlock('301', {
+    kind: 'tool', tool_name: 'workbench__apply_standard_patch', action: '保存到正文', status: 'succeeded',
+  }));
+  for (let version = 1; version < 10; version++) {
+    state.emit('trace.block', runtimeTraceBlock('302', { kind: 'tool', action: '完成检查', block_version: String(version) }));
+  }
+  await expect(log.getByText('保存到正文《节奏方法》', { exact: true })).toHaveCount(1);
+  expect(await log.evaluate(node => node.scrollTop)).toBe(48);
+  await expect(page.getByRole('button', { name: '查看最新消息' })).toHaveCount(0);
+  const details = log.getByRole('button', { name: '执行详情', exact: true });
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await expect(log.getByText('这一步的内容格式有误，没有保存。')).toHaveCount(0);
+  await details.click();
+  await expect(log.getByText('读取工作台内容 · 57 次', { exact: true })).toHaveCount(1);
+  await expect(log.getByText('读取工作台内容《测试项目》', { exact: true })).toHaveCount(0);
+  await expect(log.getByText('这一步的内容格式有误，没有保存。')).toHaveCount(1);
+  await expect(log).not.toContainText('input_value=');
+  const screenshot = info.outputPath('grouped-workbench-reads.png');
+  await log.screenshot({ path: screenshot });
+  await info.attach('grouped-workbench-reads', { path: screenshot, contentType: 'image/png' });
+  expect(state.errors).toEqual([]);
+});
+
+test('image receipts distinguish submission, saved candidates, adoption and verification', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  state.beginReply();
+  state.startOperation();
+  Object.assign(state.operations[0], {
+    tool_name: 'workbench__submit_generation_batch', outcome: 'succeeded', phase: 'terminal',
+    label: '生成媒体', state_version: '2', finished_at: time,
+    result_refs: [{ kind: 'generation', id: '601' }],
+  });
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const log = page.getByLabel('助手消息', { exact: true });
+  await expect(log.getByText('已提交', { exact: true })).toBeVisible();
+  const wait = { ...state.operations[0], id: '802', tool_name: 'runtime__wait_generation', label: '生成结果', result_refs: [] };
+  state.operations.push(wait);
+  const ref = { kind: 'generation', id: '601', image_group_id: '6201' };
+  async function receive(status: string, generated_count: number, adopted: boolean) {
+    wait.result_refs = [{ ...ref, status, generated_count, adopted }];
+    wait.state_version = String(Number(wait.state_version) + 1);
+    await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
+  }
+  await receive('needs_review', 0, false);
+  await expect(log.getByText('结果待核实', { exact: true })).toBeVisible();
+  await expect(log.getByText('请查看原生成任务，无需重新提交。')).toBeVisible();
+  await receive('partial', 1, false);
+  await expect(log.getByText('部分完成', { exact: true })).toBeVisible();
+  await expect(log.getByText('已保存 1 张图片，未设为主图')).toBeVisible();
+  await receive('adopted', 2, true);
+  await expect(log.getByText('已保存 2 张图片，已设为主图')).toBeVisible();
+  await log.screenshot({ path: info.outputPath('image-delivery-receipt.png') });
+  expect(state.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
 test('Task11 trace history pages and reconnect replay keep one byte-accurate reasoning block', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await assistantFixture(page); state.beginReply(''); state.tracePaging.more = true; state.tracePaging.before = 201;
@@ -607,14 +718,19 @@ test('Task11 trace history pages and reconnect replay keep one byte-accurate rea
     return route.fulfill({ json: { items: [runtimeTraceBlock('150', { title: '最早的目标记录' })], has_more: false, next_before_seq: null, snapshot_cursor: 1 } });
   });
   await page.goto(`${root}/source?assistant=open`); const log = page.getByLabel('助手消息', { exact: true });
-  await log.getByRole('button', { name: '载入更早', exact: true }).click(); await expect(log.getByText('最早的目标记录《节奏方法》', { exact: true })).toBeVisible(); expect(pages).toBe(1);
+  await log.getByRole('button', { name: '载入更早', exact: true }).click(); await expandAssistantProcesses(page);
+  await expect(log.getByText('最早的目标记录《节奏方法》', { exact: true })).toBeVisible(); expect(pages).toBe(1);
   const thinking = log.locator('summary').filter({ hasText: /^思考$/ }); await thinking.click(); await expect(log.getByText('雨🙂', { exact: true })).toBeVisible();
+  await expect.poll(() => state.cursors.length).toBeGreaterThan(0);
   const payload = { block_id: '250', block_version: '2', execution_scope_id: '701', parent_call_id: null, source: 'assistant', channel: 'reasoning', offset: 7, delta: '声' };
-  state.emit('trace.delta', payload); const frame = `data: ${JSON.stringify({ seq: 2, event_type: 'trace.delta', run_id: '901', payload, created_at: time })}\n\n`; state.nextStream(frame + frame);
+  const frame = `data: ${JSON.stringify({ seq: 2, event_type: 'trace.delta', run_id: '901', payload, created_at: time })}\n\n`;
+  // Keep the earlier snapshot watermark until the live delta has been verified.
+  state.nextStream(frame + frame);
   await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible(); await expect(thinking).toHaveCount(1);
   Object.assign(reasoning, { block_version: '2', channels: { reasoning: { preview: '雨🙂声', offset: 0, total_bytes: 10, truncated: false } } });
+  state.emit('trace.delta', payload);
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n'); await expect.poll(() => state.cursors.filter(value => value === 0).length).toBeGreaterThanOrEqual(2);
-  await page.reload(); await thinking.click(); await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible();
+  await page.reload(); await expandAssistantProcesses(page); await thinking.click(); await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible();
   expect(state.calls.filter(call => call.method !== 'GET')).toHaveLength(0); expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -680,6 +796,7 @@ test('Task11 fix1 resync recovers a known run gap larger than the snapshot page'
     return route.fulfill({ json: { items, has_more, next_before_seq: has_more ? items.at(-1)!.started_seq : null, snapshot_cursor: blocks.length } });
   });
   await page.goto(`${root}/source?assistant=open`); const log = page.getByLabel('助手消息', { exact: true }); const earlier = log.getByRole('button', { name: /载入更早$/ });
+  await expandAssistantProcesses(page);
   await expect(log.locator('.assistant-trace-title').filter({ hasText: /^断流轨迹 / })).toHaveCount(50); await expect(earlier).toHaveCount(0);
   blocks.push(...Array.from({ length: 101 }, (_, index) => runtimeTraceBlock(String(index + 51), { title: `断流轨迹 ${index + 51}` })));
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n');
@@ -716,7 +833,10 @@ test('Task11 fix1 resync discovers a new run in an already loaded older task', a
   runs.push({ ...sampleRun, id: '898', task_id: '501', status: 'succeeded' }, { ...sampleRun, id: '902', task_id: '521', status: 'running' });
   blocks.push(...Array.from({ length: 120 }, (_, index) => runtimeTraceBlock(String(index + 51), { run_id: index < 60 ? '898' : '902', title: `旧任务续跑轨迹 ${index + 51}` })));
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n');
-  await expect(log.getByText('旧任务续跑轨迹 170《节奏方法》', { exact: true })).toHaveCount(1); await expect.poll(() => state.cursors.includes(170)).toBe(true);
+  await expect.poll(() => state.cursors.includes(170)).toBe(true);
+  await expect(log.locator('[data-run-id="902"]').getByRole('button', { name: '执行详情', exact: true })).toBeVisible();
+  await expandAssistantProcesses(page);
+  await expect(log.getByText('旧任务续跑轨迹 170《节奏方法》', { exact: true })).toHaveCount(1);
   for (const expectedCount of [110, 110, 160, 170]) {
     await expect(earlier).toBeVisible(); const loaded = page.waitForResponse(response => /\/assistant\/(?:global\/conversations\/301\/state|conversations\/301\/runs\/\d+\/trace)\?/.test(response.url()));
     await earlier.click(); await loaded; await expandAssistantProcesses(page); await expect(log.locator('.assistant-trace-title').filter({ hasText: /^旧任务续跑轨迹 / })).toHaveCount(expectedCount); await expect(log.locator('.ant-btn-loading')).toHaveCount(0);
@@ -751,6 +871,7 @@ test('Task11 fix1 trace history ends access and clears prior data after permissi
   state.traceBlocks.push(runtimeTraceBlock('201', { title: '失权后不可保留的轨迹' }));
   await page.route('**/api/v1/assistant/conversations/301/runs/901/trace?**', route => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: '对话访问已结束' } } }));
   await page.goto(`${root}/source?assistant=open`); const log = page.getByLabel('助手消息', { exact: true });
+  await expandAssistantProcesses(page);
   await expect(log.getByText('失权后不可保留的轨迹《节奏方法》', { exact: true })).toBeVisible(); await log.getByRole('button', { name: '载入更早', exact: true }).click();
   await expect(log.getByText('失权后不可保留的轨迹《节奏方法》', { exact: true })).toHaveCount(0); await expect(log.getByRole('button', { name: '载入更早', exact: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '给助手的消息', exact: true })).toBeDisabled();
@@ -885,6 +1006,7 @@ async function assistantFixture(page: Page) {
     const method = request.method(); const body = ['POST', 'PATCH', 'DELETE'].includes(method) && request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : null;
     const key = request.headers()['idempotency-key']; calls.push({ path, method, body, key });
     const reply = (json: any, status = 200) => route.fulfill({ json, status });
+    if (path === '/workbench-sources' && method === 'GET') return route.fallback();
     if (path === '/subjects/metadata') return reply(body.subjects.map((item: any) => ({ ...item, checksum: 'a'.repeat(64), ...(item.kind === 'node' ? { content_revision: item.revision } : {}) })));
     if (path === '/subjects') {
       const filtered = subjectOptions.filter(item => item.project_id === url.searchParams.get('project_id') && item.kind === url.searchParams.get('kind') && (!url.searchParams.get('query') || item.name.includes(url.searchParams.get('query'))));
@@ -1212,14 +1334,14 @@ test.describe('assistant UX', () => {
   test('safe failure messages remain visible inside a collapsible process without raw operation controls', async ({ page }, info) => {
     const state = await assistantFixture(page); state.beginReply(''); state.startOperation(); state.finishOperation();
     state.messages['301'].push({ id: 'question', seq: 1, role: 'user', content: '生成两个镜头', references: [], artifacts: [], created_at: time });
-    Object.assign(state.operations[0], { trace_visibility: 'visible', label: '生成分镜图片', item_seq: 2, outcome: 'failed', state_version: '3', error: { code: 'timeout', message: '镜头 1 服务超时，请重试。' } });
-    state.operations.push({ ...state.operations[0], id: '802', item_seq: 3, error: { code: 'invalid_content', message: '镜头 2 内容校验未通过，请调整描述。' } });
+    Object.assign(state.operations[0], { trace_visibility: 'visible', label: '生成分镜图片', item_seq: 2, outcome: 'failed', state_version: '3', error: { code: 'timeout', message: '这一步没能完成。已保存的内容仍可用，可以从未完成的部分继续。' } });
+    state.operations.push({ ...state.operations[0], id: '802', item_seq: 3, error: { code: 'invalid_tool_arguments', message: '这一步的内容格式有误，没有保存。' } });
     await page.goto(`${root}/source?assistant=open`); await expandAssistantProcesses(page);
     const group = page.getByRole('region', { name: '执行详情', exact: true });
     await expect(group.getByRole('listitem')).toHaveCount(2);
-    await expect(group.locator('.assistant-trace-status')).toHaveText(['失败', '失败']);
+    await expect(group.locator('.assistant-trace-status')).toHaveText(['未完成', '未完成']);
     await expect(group.locator('.assistant-process-details').getByRole('button')).toHaveCount(0);
-    await expect(group).toContainText('镜头 1 服务超时，请重试。'); await expect(group).toContainText('镜头 2 内容校验未通过，请调整描述。');
+    await expect(group).toContainText('已保存的内容仍可用'); await expect(group).toContainText('这一步的内容格式有误，没有保存。');
     await page.screenshot({ path: info.outputPath('assistant-failures.png') });
     for (const operation of state.operations) Object.assign(operation, { outcome: 'succeeded', error: null, state_version: '4' });
     await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
@@ -2099,6 +2221,22 @@ for (const width of [1440, 1280]) test(`explicit resync replays active text and 
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
+test('failed native delivery retires unverified text and keeps the verified failure notice', async ({ page }) => {
+  const state = await assistantFixture(page);
+  const claim = '分镜已经全部交付。';
+  const run = state.beginReply(claim);
+  await page.goto(`${root}/source?assistant=open`);
+  const log = page.getByLabel('助手消息', { exact: true });
+  await expect(log.getByText(claim)).toBeVisible();
+  const error = { code: 'standard_delivery_incomplete', message: '第 9 镜未关联素材。' };
+  Object.assign(run, { status: 'failed', row_version: '2', finished_at: time, error });
+  state.emit('run.finished', { status: 'failed', error });
+  state.emit('message.created', { id: 'delivery-notice', seq: 2, role: 'assistant', kind: 'notice', content: error.message });
+  await expect(log.getByText(error.message)).toBeVisible();
+  await expect(log.getByText(claim)).toHaveCount(0);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
 test('a missing SSE sequence reloads the snapshot before replaying the complete active reply', async ({ page }) => {
   const state = await assistantFixture(page);
   state.beginReply('开头');
@@ -2146,8 +2284,7 @@ test('a delayed snapshot cannot rewind a settled trace or a stopped task', async
     await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
   } finally { delayed.release(); }
   await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
-  await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'false');
-  await expandAssistantProcesses(page);
+  await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'true');
   await expect(trace.locator('.assistant-trace-status')).toHaveText('已完成');
   expect(state.calls.filter(call => call.method !== 'GET')).toEqual([]);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);

@@ -338,10 +338,10 @@ def test_video_batch_uses_each_shots_script_and_saved_references():
         record = session.scalar(select(AIGenerationRecord))
         assert record.request_data["input"]["reference_media_ids"] == ["101"]
         assert "镜头缓慢推进" in record.request_data["input"]["prompt"]
-        assert record.request_data["input"]["prompt"].count("林晚先抬眼") == 1
+        assert "林晚先抬眼" not in record.request_data["input"]["prompt"]
 
 
-def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
+def test_video_batch_blocks_missing_draft_even_with_linked_assets():
     from sqlalchemy import select
 
     from short_drama.domain import AIGenerationRecord, MediaFile
@@ -396,13 +396,9 @@ def test_video_batch_defaults_to_linked_assets_when_no_draft_exists():
             "source_ids": [flow.shot_id],
         }
         preview = service.preflight(body)
-        assert preview["task_count"] == 1
-        service.create(
-            {**body, "preflight_hash": preview["preflight_hash"], "accepted_ids": [flow.shot_id]},
-            "video-batch-default-assets",
-        )
-        record = session.scalar(select(AIGenerationRecord))
-        assert record.request_data["input"]["reference_media_ids"] == ["501"]
+        assert preview["task_count"] == 0
+        assert preview["items"][0]["state"] == "blocked"
+        assert session.scalar(select(AIGenerationRecord)) is None
 
 
 def test_batch_keeps_frozen_private_draft_when_later_edits_are_saved(image_batch_flow):
@@ -423,12 +419,13 @@ def test_batch_keeps_frozen_private_draft_when_later_edits_are_saved(image_batch
     )
     asset_id = int(flow.body["source_ids"][0])
     drafts = UserCreationDraftService(flow.session)
+    previous = drafts.get_for_scope(project_id, workspace_id, "asset_image", asset_id)
     draft = drafts.save_for_scope(
         project_id,
         workspace_id,
         "asset_image",
         asset_id,
-        {"model_config_id": 1, "input_text": "暖色灯笼"},
+        {"row_version": previous.row_version, "model_config_id": 1, "input_text": "暖色灯笼"},
     )
     preview = flow.service.preflight(flow.body)
     flow.service.create(

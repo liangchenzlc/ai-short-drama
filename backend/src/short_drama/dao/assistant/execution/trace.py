@@ -109,11 +109,10 @@ class AssistantTraceDAO:
         )
 
     def block(self, snapshot: AgentEvent, deltas: list[AgentEvent]) -> TraceBlock:
+        from short_drama.agent.core.events import public_event_payload
         from short_drama.agent.runtime.trace_content import utf8_preview
 
-        block = TraceBlock.model_validate(
-            {key: value for key, value in snapshot.payload.items() if not key.startswith("_")}
-        )
+        block = TraceBlock.model_validate(public_event_payload("trace.block", snapshot.payload))
         # A producer flush normally writes delta+snapshot atomically. Reading a trailing
         # delta is still necessary for a snapshot followed by an in-flight channel update.
         for row in deltas:

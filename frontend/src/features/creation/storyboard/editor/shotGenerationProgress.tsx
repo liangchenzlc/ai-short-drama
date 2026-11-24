@@ -6,11 +6,12 @@ import type { GenerationSummary } from '@host/types/generations/api';
 import { Button, Spin } from 'antd';
 import { useEffect, useState } from 'react';
 
-export function ShotGenerationProgress({ task, onRefresh, onBusy, quiet }: {
+export function ShotGenerationProgress({ task, onRefresh, onBusy, quiet, disabled }: {
   task: GenerationSummary | undefined;
   onRefresh: () => Promise<void>;
   onBusy: (busy: boolean) => void;
   quiet: boolean;
+  disabled: boolean;
 }) {
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ export function ShotGenerationProgress({ task, onRefresh, onBusy, quiet }: {
     <span>{running ? task.status === 'queued' ? '排队中' : '正在生成' : task.status === 'failed' ? '生成失败' : '已停止'}</span>
     {running && <time>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time>}
     {task.error && <StudioFeedback type="error" message={task.error.message} quiet={quiet} noticeKey={`shot-task:${task.generation_id}`} />}
-    {running && task.can_cancel && <Button type="text" size="small" loading={busy} onClick={() => void perform('cancel')}>停止生成</Button>}
-    {!running && task.can_retry && <Button type="text" size="small" loading={busy} onClick={() => void perform('retry')}>重试</Button>}
+    {!disabled && running && task.can_cancel && <Button type="text" size="small" loading={busy} onClick={() => void perform('cancel')}>停止生成</Button>}
+    {!disabled && !running && task.can_retry && <Button type="text" size="small" loading={busy} onClick={() => void perform('retry')}>重试</Button>}
   </div>;
 }

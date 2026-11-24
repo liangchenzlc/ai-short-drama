@@ -5,6 +5,7 @@ from copy import deepcopy
 from short_drama.core.exceptions import BusinessError
 from short_drama.dao.assistant.undo.standard import StandardUndoDAO
 from short_drama.schemas.creation.drafts.drafts import UserCreationDraftSave
+from short_drama.schemas.creation.workspaces.changes import workbench_resource_key
 from short_drama.service.assistant.undo.media_undo import _restore_image
 from short_drama.service.assistant.undo.undo_chain import advance_snapshot
 from short_drama.service.creation.assets.management.assets import AssetService
@@ -25,8 +26,8 @@ def consolidated_changes(values):
     for value in values:
         parent = deepcopy(value)
         nested = [*parent.pop("deleted_shots", []), *parent.pop("affected_shots", [])]
-        parent_key = f"{parent['kind']}:{parent['id']}"
-        parent["requires"] = [f"{item['kind']}:{item['id']}" for item in nested]
+        parent_key = workbench_resource_key(parent)
+        parent["requires"] = [workbench_resource_key(item) for item in nested]
         _merge_change(result, parent)
         for item in nested:
             _merge_change(result, {**item, "requires": [parent_key]})
@@ -34,7 +35,7 @@ def consolidated_changes(values):
 
 
 def _merge_change(result, value):
-    key = f"{value['kind']}:{value['id']}"
+    key = workbench_resource_key(value)
     if key not in result:
         result[key] = deepcopy(value)
         return
@@ -142,7 +143,7 @@ def preview_standard_change(service, project, operation, change, changes, receip
                     expected_version = int(proof["after_version"])
         if actual_version != expected_version:
             return "原生集合已有后续新增、删除或排序", current, set()
-        requires.update(peers.keys() - {f"{change['kind']}:{change['id']}"})
+        requires.update(peers.keys() - {workbench_resource_key(change)})
     if change["before"] is None:
         for kind, identifier in StandardUndoDAO(session).dependents(change["kind"], change["id"]):
             key = f"{kind}:{identifier}"
@@ -158,9 +159,7 @@ def restore_standard_locked(service, project, operation, changes, selected):
     workspace = require_workspace(session, project.id, wid, writable=True)
     chosen = [change for key, change in changes.items() if key in selected]
     before = {
-        f"{change['kind']}:{change['id']}": native_state(
-            session, project, wid, change, change["after"]
-        )
+        workbench_resource_key(change): native_state(session, project, wid, change, change["after"])
         for change in chosen
     }
     collection_before = {("episodes", None): workspace.episodes_version}
@@ -188,7 +187,7 @@ def restore_standard_locked(service, project, operation, changes, selected):
     _restore_order(session, project, workspace, chosen)
     inverse, refs = [], []
     for change in chosen:
-        kind, identifier = change["kind"], change["id"]
+        kind = change["kind"]
         fields = dict(change["after"])
         if change["before"] is None:
             fields["archived" if kind == "subject" else "deleted"] = True
@@ -203,7 +202,7 @@ def restore_standard_locked(service, project, operation, changes, selected):
                 for key in ("kind", "id", "episode_id", "workspace_id", "project_id", "target")
                 if key in change
             },
-            "before": before[f"{kind}:{identifier}"],
+            "before": before[workbench_resource_key(change)],
             "after": after,
         }
         if change.get("collection"):

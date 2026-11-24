@@ -19,7 +19,7 @@ export function ImageGroupHistory({
   targetId: string;
   disabled: boolean;
   onBeforeChange: () => Promise<boolean>;
-  onChanged: () => void;
+  onChanged: () => void | Promise<void>;
   presentation?: 'asset-creation';
   onBusyChange?: (busy: boolean) => void;
 }) {

@@ -42,7 +42,6 @@ export interface ShotRead {
   image: ShotImage | null;
   has_image: boolean;
   has_video: boolean;
-  video_default_prompt: string;
   video_system_prompt: string;
   video_context_hash: string;
   native_speech: {

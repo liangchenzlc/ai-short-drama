@@ -367,6 +367,7 @@ def test_http_contract_for_storyboard_routes():
         def update(self, project_id, workspace_id, episode_id, shot_id, payload):
             assert (project_id, workspace_id, episode_id, shot_id) == (2, 3, 4, 7)
             assert payload.script == "x" and payload.duration_ms == 5000
+            assert payload.source_excerpt == "对应原文"
             return shot
 
         def reorder(self, project_id, workspace_id, episode_id, payload):
@@ -399,7 +400,6 @@ def test_http_contract_for_storyboard_routes():
                         "title": "",
                         "shot_size": None,
                         "details": {},
-                        "video_default_prompt": "",
                         "video_system_prompt": "",
                         "video_context_hash": "",
                         "native_speech": None,
@@ -410,13 +410,17 @@ def test_http_contract_for_storyboard_routes():
                 }
             assert (
                 await client.patch(
-                    root + "/7", json={"row_version": "1", "script": "x", "duration_ms": 5000}
+                    root + "/7",
+                    json={
+                        "row_version": "1",
+                        "script": "x",
+                        "duration_ms": 5000,
+                        "source_excerpt": "对应原文",
+                    },
                 )
             ).status_code == 200
             assert (
-                await client.patch(
-                    root + "/7", json={"row_version": "1", "source_excerpt": "forged"}
-                )
+                await client.patch(root + "/7", json={"row_version": "1", "source_excerpt": []})
             ).status_code == 422
             assert (
                 await client.put(root + "/order", json={"shots_version": "1", "shot_ids": ["7"]})

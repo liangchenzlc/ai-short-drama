@@ -2,7 +2,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from short_drama.core.exceptions import WorkflowError
 from short_drama.domain import UserCreationDraft
@@ -11,7 +11,7 @@ from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     harness_workspace,
 )
-from tests.support.workbench_fixtures import new_subject, new_workbench_graph
+from tests.support.workbench_fixtures import new_asset, new_subject, new_workbench_graph
 from tests.unit.shared.creation.test_user_creation_drafts import next_workspace
 
 pytestmark = pytest.mark.integration
@@ -103,19 +103,19 @@ def test_ten_queries_return_native_identity_versions_and_pageable_content(db_ses
     defaults = read(
         db_session,
         graph,
-        {"kind": "generation_settings", "purpose": "asset_image", "object_id": asset.id},
+        {"kind": "generation_settings", "purpose": "asset_image", "object_ids": [asset.id]},
     )
-    assert defaults["generation_settings"]["row_version"] is None
-    assert defaults["generation_settings"]["settings_version"] is None
-    assert defaults["generation_settings"]["image_settings"]["count"] == 1
+    assert defaults["generation_settings"][str(asset.id)]["row_version"] is None
+    assert defaults["generation_settings"][str(asset.id)]["settings_version"] is None
+    assert defaults["generation_settings"][str(asset.id)]["image_settings"]["count"] == 1
     assert not defaults["scope_subjects"]
     shot_defaults = read(
         db_session,
         graph,
-        {"kind": "generation_settings", "purpose": "storyboard_image", "object_id": shot.id},
+        {"kind": "generation_settings", "purpose": "storyboard_image", "object_ids": [shot.id]},
     )
-    assert shot_defaults["generation_settings"]["object_id"] == str(shot.id)
-    assert shot_defaults["generation_settings"]["row_version"] is None
+    assert shot_defaults["generation_settings"][str(shot.id)]["object_id"] == str(shot.id)
+    assert shot_defaults["generation_settings"][str(shot.id)]["row_version"] is None
     with db_session.begin():
         assert db_session.scalar(select(func.count()).select_from(UserCreationDraft)) == 0
     saved = UserCreationDraftService(db_session).save_for_scope(
@@ -128,11 +128,15 @@ def test_ten_queries_return_native_identity_versions_and_pageable_content(db_ses
     settings = read(
         db_session,
         graph,
-        {"kind": "generation_settings", "purpose": "asset_image", "object_id": asset.id},
+        {"kind": "generation_settings", "purpose": "asset_image", "object_ids": [asset.id]},
     )
-    assert settings["generation_settings"]["input_text"] == "本人的雨衣生成参数"
-    assert settings["generation_settings"]["settings_version"] == str(saved.draft_version)
-    assert settings["generation_settings"]["source_version"] == str(asset.row_version)
+    assert settings["generation_settings"][str(asset.id)]["input_text"] == "本人的雨衣生成参数"
+    assert settings["generation_settings"][str(asset.id)]["settings_version"] == str(
+        saved.draft_version
+    )
+    assert settings["generation_settings"][str(asset.id)]["source_version"] == str(
+        asset.row_version
+    )
     assert settings["scope_subjects"][0]["purpose"] == "asset_image"
 
 
@@ -217,6 +221,58 @@ def test_subject_directory_omits_large_bodies_and_pages_before_granting(db_sessi
     assert all("description" not in item for item in page["items"])
 
 
+def test_generation_settings_batch_reads_eleven_assets_without_per_object_queries(db_session):
+    graph = new_workbench_graph(db_session)
+    assets = [graph.assets[0]] + [
+        new_asset(db_session, graph.project, kind="prop", name=f"素材 {index}")
+        for index in range(10)
+    ]
+    prompt = "本人的图片提示词"
+    service = UserCreationDraftService(db_session)
+    for asset in assets[:-1]:
+        service.save_for_scope(
+            graph.project.id,
+            graph.project.active_workspace_id,
+            "asset_image",
+            asset.id,
+            {"input_text": prompt},
+        )
+    query = {
+        "kind": "generation_settings",
+        "purpose": "asset_image",
+        "object_ids": [asset.id for asset in assets],
+    }
+    statements = []
+
+    def observe(_conn, _cursor, statement, *_args):
+        if statement.lstrip().startswith("SELECT"):
+            statements.append(statement.lower().replace("`", ""))
+
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        read(db_session, graph, query | {"object_ids": [assets[0].id]}, character_limit=3)
+        single_queries = len(statements)
+        statements.clear()
+        result = read(db_session, graph, query, character_limit=3)
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+    assert 0 < len(statements) <= single_queries
+    assert sum("from user_creation_drafts" in statement for statement in statements) == 1
+    settings = result["generation_settings"]
+    assert list(settings) == [str(asset.id) for asset in assets]
+    assert len(result["scope_subjects"]) == 10
+    one, last = map(str, (assets[0].id, assets[-1].id))
+    assert settings[one]["input_text"] == prompt[:3]
+    assert result["text_pages"][f"generation_settings.{one}.input_text"]["next_offset"] == 3
+    assert settings[last]["row_version"] is None
+    assert settings[last]["image_settings"]["count"] == 1
+    selected = identity(db_session, graph, allowed={"asset": frozenset({one})})
+    with pytest.raises(WorkflowError) as error:
+        read(db_session, graph, query, authority=selected)
+    assert error.value.code == "business_subject_scope"
+
+
 def test_generation_settings_never_read_another_users_private_row(db_session):
     from short_drama.core.time import utcnow
     from short_drama.domain.identity.accounts.user import User
@@ -257,10 +313,14 @@ def test_generation_settings_never_read_another_users_private_row(db_session):
     result = read(
         db_session,
         graph,
-        {"kind": "generation_settings", "purpose": "asset_image", "object_id": graph.assets[0].id},
+        {
+            "kind": "generation_settings",
+            "purpose": "asset_image",
+            "object_ids": [graph.assets[0].id],
+        },
     )
-    assert result["generation_settings"]["row_version"] is None
-    assert result["generation_settings"]["input_text"] == ""
+    assert result["generation_settings"][str(graph.assets[0].id)]["row_version"] is None
+    assert result["generation_settings"][str(graph.assets[0].id)]["input_text"] == ""
 
 
 def test_selected_workspace_settings_stay_precise_after_real_read_and_receipt(task_workspace):

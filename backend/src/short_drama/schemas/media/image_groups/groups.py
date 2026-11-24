@@ -112,7 +112,7 @@ class ImageGroupItemRead(ReadModel):
     width: int | None
     height: int | None
     item_version: Identifier
-    status: Literal["ready", "generating", "failed"]
+    status: Literal["ready", "generating", "failed", "needs_review"]
     error: str | None
     prompt: str | None
     history: list[ImageMediaRead]
@@ -121,7 +121,7 @@ class ImageGroupItemRead(ReadModel):
 class ImageGroupRead(ReadModel):
     id: Identifier
     kind: str
-    status: Literal["generating", "completed", "partial", "failed"]
+    status: Literal["generating", "completed", "partial", "failed", "needs_review"]
     is_current: bool
     target_kind: Literal["asset", "shot"]
     target_id: Identifier

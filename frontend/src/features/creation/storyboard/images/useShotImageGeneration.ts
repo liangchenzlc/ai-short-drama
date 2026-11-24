@@ -17,6 +17,7 @@ export function useShotImageGeneration({
   kind?: 'image' | 'video';
 }) {
   const observed = useWorkbenchGenerations();
+  const scene = kind === 'video' ? 'shot_video' : 'shot_image';
   const [snapshot, setSnapshot] = useState(() => ({
     shotId,
     ...emptyShotImageHistory(),
@@ -30,7 +31,7 @@ export function useShotImageGeneration({
     const session = createShotImageHistory({
       shotId,
       kind,
-      ...(kind === 'image' ? { observeTasks: (tasks) => observed.observer?.observe(tasks) } : {}),
+      observeTasks: observed.observer?.observe,
       api: {
         listTasks: generations.list,
         listCandidates: mediaLibrary.list,
@@ -69,13 +70,13 @@ export function useShotImageGeneration({
 
   const terminal = useRef('');
   useEffect(() => {
-    if (kind !== 'image' || !enabled) return;
-    const incoming = observed.tasks.filter(task => task.source?.scene === 'shot_image' && task.source.shot_id === shotId);
+    if (!enabled) return;
+    const incoming = observed.tasks.filter(task => task.source?.scene === scene && task.source.shot_id === shotId);
     history.current?.observe(incoming);
     const finished = incoming.filter(task => !['queued', 'running'].includes(task.status)).map(task => `${task.generation_id}:${task.status}`).sort().join(',');
     if (finished && finished !== terminal.current) void history.current?.refresh();
     terminal.current = finished;
-  }, [kind, enabled, shotId, observed.tasks]);
+  }, [scene, enabled, shotId, observed.tasks]);
 
   const invoke = useCallback((operation: 'refresh' | 'loadMoreTasks' | 'loadMoreCandidates') => {
     if (!current.current.enabled || document.visibilityState === 'hidden') return Promise.resolve();
@@ -90,7 +91,7 @@ export function useShotImageGeneration({
     tasks: state.tasks,
     candidates: state.candidates,
     loading: state.loading,
-    error: state.error || (kind === 'image' ? observed.error : ''),
+    error: state.error || observed.error,
     hasMoreTasks: state.hasMoreTasks,
     hasMoreCandidates: state.hasMoreCandidates,
     refresh,

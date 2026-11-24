@@ -483,7 +483,10 @@ def test_selected_image_slot_reads_real_bytes_and_adopts_only_its_frozen_slot(fl
         read_business_image_bytes(flow.factory, identity, content, storage)
 
 
-def test_business_media_admission_creates_native_tasks_and_status_without_assistant_records(flow):
+@pytest.mark.parametrize("partial", [False, True], ids=["all-outputs", "some-outputs"])
+def test_business_media_admission_creates_native_tasks_and_status_without_assistant_records(
+    flow, monkeypatch, partial
+):
     from short_drama.agent.tools.registry import TOOL_SPECS
     from short_drama.domain import AsyncTask
     from short_drama.domain.assistant.operations.media import AgentMediaRequest
@@ -559,8 +562,17 @@ def test_business_media_admission_creates_native_tasks_and_status_without_assist
             get_generation_status_locked,
             mutating=False,
         )
-    assert not pending["settled"]
-    assert drain(flow, generation_id) == "succeeded"
+    assert not pending["settled"] and pending["items"][0]["status"] == "submitted"
+    assert pending["result_refs"] == []
+    if partial:
+        submit = flow.provider.submit
+
+        def single_output(*args, **kwargs):
+            result = submit(*args, **kwargs)
+            return replace(result, outputs=result.outputs[:1])
+
+        monkeypatch.setattr(flow.provider, "submit", single_output)
+    assert drain(flow, generation_id) == ("failed" if partial else "succeeded")
     with flow.factory() as session:
         ready = api.BusinessInvocationService(session).execute(
             identity,
@@ -572,8 +584,93 @@ def test_business_media_admission_creates_native_tasks_and_status_without_assist
         assert session.scalar(select(func.count()).select_from(AsyncTask)) == 1
         for model in (AgentConversation, AgentTask, AgentRun, AgentOperation, AgentMediaRequest):
             assert session.scalar(select(func.count()).select_from(model)) == 0
-    assert ready["settled"] and len(ready["items"][0]["result_refs"]) == 2
+    item, ref = ready["items"][0], ready["result_refs"][0]
+    assert ready["settled"] and len(item["result_refs"]) == (1 if partial else 2)
+    assert item["status"] == ref["status"] == ("partial" if partial else "adopted")
+    assert ref["generated_count"] == len(item["result_refs"])
+    assert ref["adopted"] == any(output["status"] == "adopted" for output in item["result_refs"])
     assert len(flow.provider.calls) == 1
+
+
+@pytest.mark.parametrize("record_status", ["sent", "unknown"])
+def test_status_query_does_not_treat_unverified_provider_acceptance_as_failed(flow, record_status):
+    from short_drama.agent.tools.registry import TOOL_SPECS
+    from short_drama.domain import AIGenerationRecord, AsyncTask
+    from short_drama.schemas.assistant.operations.media import (
+        GetGenerationStatus,
+        SubmitGenerationBatch,
+    )
+    from short_drama.schemas.media.image_groups.groups import ImageGroupRead
+    from short_drama.service.assistant.execution.waiting import _generation_result_available
+    from short_drama.service.assistant.operations.media import (
+        get_generation_status_locked,
+        submit_generation_batch_locked,
+    )
+    from short_drama.service.generations.runtime.lifecycle import finish
+    from tests.integration.standard.assets.test_asset_image_generation import create_asset, groups
+
+    api = invocation_api()
+    asset = create_asset(flow)
+    identity = replace(
+        business_identity(api, flow.factory, flow.session.info["actor"], flow.project.id),
+        scope=api.InvocationScope(
+            frozenset({flow.project.id}),
+            frozenset(spec.name for spec in TOOL_SPECS if spec.expose_mcp),
+            "project",
+            {},
+        ),
+    )
+    values = SubmitGenerationBatch(
+        project_id=flow.project.id,
+        requests=[
+            assistant_image_request(
+                flow.session,
+                flow.project.id,
+                {
+                    "target_kind": "asset",
+                    "target_id": str(asset.id),
+                    "row_version": str(asset.row_version),
+                    "model_config_id": str(flow.config.id),
+                    "model_version": str(flow.config.row_version),
+                    "prompt": "背景图",
+                    "count": 2,
+                },
+            )
+        ],
+    )
+    with flow.factory() as session:
+        result = api.BusinessInvocationService(session, flow.settings).execute(
+            identity,
+            "workbench__submit_generation_batch",
+            values,
+            submit_generation_batch_locked,
+            mutating=True,
+        )
+    identifier = int(result["items"][0]["generation_id"])
+    with flow.factory.begin() as session:
+        record = session.scalar(
+            select(AIGenerationRecord).where(AIGenerationRecord.task_id == identifier)
+        )
+        record.status = record_status
+        finish(session.get(AsyncTask, identifier), "failed")
+    with flow.factory() as session:
+        snapshot = api.BusinessInvocationService(session).execute(
+            identity,
+            "workbench__get_generation_status",
+            GetGenerationStatus(project_id=flow.project.id, generation_ids=[identifier]),
+            get_generation_status_locked,
+            mutating=False,
+        )
+    assert snapshot["items"][0]["status"] == "needs_review" and not snapshot["settled"]
+    assert snapshot["result_refs"][0]["status"] == "needs_review"
+    assert snapshot["result_refs"][0]["generated_count"] == 0
+    assert _generation_result_available(snapshot)
+    group = ImageGroupRead.model_validate(
+        groups(flow).detail(snapshot["result_refs"][0]["image_group_id"])
+    )
+    assert group.status == "needs_review" and "待核实" in group.notice
+    assert all(item.status == "needs_review" for item in group.items)
+    assert not flow.provider.calls
 
 
 @pytest.mark.parametrize("kind", ["asset", "shot"])
@@ -702,6 +799,7 @@ def test_saved_settings_admit_default_named_targets_and_report_real_image_adopti
         assert ref["workspace_id"] == str(target.workspace_id)
         group = session.get(ImageGroup, int(ref["image_group_id"]))
         slot = session.get(ImageGroupItem, int(ref["item_id"]))
+        assert group.status == "completed"
         assert (
             ref["target_version"]
             == group.source_context["assistant_adoption_snapshot"]["row_version"]
@@ -731,6 +829,8 @@ def test_saved_settings_admit_default_named_targets_and_report_real_image_adopti
             mutating=False,
         )
         assert changed["items"][0]["status"] == "adoption_conflict"
+        assert changed["result_refs"][0]["generated_count"] == 1
+        assert changed["result_refs"][0]["adopted"] is False
         assert changed["items"][0]["result_refs"][0]["media_id"] == ref["media_id"]
     assert len(flow.provider.calls) == 1
 
@@ -996,6 +1096,7 @@ def test_generated_images_follow_scope_lineage_without_sibling_or_later_media_ac
         )
         with factory.begin() as session:
             invocation = identity(session, operation_id)
+            session.info["actor"] = invocation.actor
             values = SubmitGenerationBatch(
                 project_id=flow.project.id,
                 requests=[

@@ -118,6 +118,19 @@ class AgentTaskDAO:
     def __init__(self, session):
         self.session = session
 
+    def latest_operation_error(self, run_id, tool_name, input_revision, codes):
+        return self.session.scalar(
+            select(AgentOperation.error)
+            .where(
+                AgentOperation.run_id == run_id,
+                AgentOperation.tool_name == tool_name,
+                AgentOperation.input_revision == input_revision,
+                AgentOperation.error["code"].as_string().in_(codes),
+            )
+            .order_by(AgentOperation.id.desc())
+            .limit(1)
+        )
+
     def task(self, identifier, *, conversation_id=None, lock=False, refresh=True):
         query = select(AgentTask).where(AgentTask.id == identifier)
         if conversation_id is not None:

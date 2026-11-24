@@ -1,3 +1,4 @@
+import { useWorkbenchGenerations } from '@host/features/creation/workspace/sync/workbenchGenerations';
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { generations } from '@host/api/generations/tasks/requests';
 import { ApiError, errorMessage } from '@host/api/http';
@@ -14,7 +15,6 @@ import {
 } from '@host/features/creation/shared/recovery/creation-recovery';
 import { useCreationDraft } from '@host/features/creation/shared/sessions/useCreationDraft';
 import { isPendingShotGeneration } from '@host/features/creation/storyboard/editor/shot-generation-submission';
-import { ShotGenerationSettings } from '@host/features/creation/storyboard/editor/ShotGenerationSettings';
 import { useShotImageGeneration } from '@host/features/creation/storyboard/images/useShotImageGeneration';
 import { shotVideoRequest, videoBlockReason } from '@host/features/creation/storyboard/videos/shot-video-workflow';
 import { ShotGenerationProgress } from '@host/features/creation/storyboard/editor/shotGenerationProgress';
@@ -32,7 +32,7 @@ import type { ShotRead, ShotVideoHistory } from '@host/types/creation/storyboard
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import { Button, InputNumber, Popover, Spin } from 'antd';
 import { Film, Plus, SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 function ShotVideoParameters({
   settings,
   durationMs,
@@ -225,13 +225,12 @@ export function ShotVideoCandidates({
   disabled,
   model,
   onModelChange,
-  onTextChange,
   onDurationChange,
   prepareShot,
   onChanged,
   projectId,
   registerBarrier,
-  active,
+  information,
   historyOpen,
   onHistoryOpenChange,
   assets,
@@ -243,7 +242,7 @@ export function ShotVideoCandidates({
   projectId: string;
   onMediaActions: (actions: { upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null) => void;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
-  active: boolean;
+  information: ReactNode;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
   assets: LibraryAssetRead[];
@@ -254,11 +253,11 @@ export function ShotVideoCandidates({
   disabled: boolean;
   model: string;
   onModelChange: (id: string) => void;
-  onTextChange: (script: string) => void;
   onDurationChange: (durationMs: number) => void;
   prepareShot: () => Promise<PreparedShot | null>;
   onChanged: () => void;
 }) {
+  const { observer } = useWorkbenchGenerations();
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
   const draft = useCreationDraft({
     projectId,
@@ -415,7 +414,8 @@ export function ShotVideoCandidates({
       : draft.status === 'error' || draft.status === 'conflict'
         ? '请先处理个人生成设置保存提示。'
         : missingReference ? '视频参考素材尚无图片，请移除或先生成图片。'
-          : videoBlockReason(shot, modelId, capabilities, capLoading, referenceCount, selectedSettings.resolution));
+          : !draft.value.input_text.trim() ? '请填写分镜视频提示词。'
+            : videoBlockReason(shot, modelId, capabilities, capLoading, referenceCount, selectedSettings.resolution));
   const sendReason = uncertain
     ? '上次视频请求仍待核对，已保留原请求。'
     : recoveryBlocked
@@ -435,6 +435,10 @@ export function ShotVideoCandidates({
       if (!prepared || !alive.current || !prepared.isCurrent()) return;
       const savedDraft = await draft.flush();
       if (!savedDraft || !prepared.isCurrent() || !alive.current) return;
+      if (!savedDraft.input_text.trim()) {
+        setMessage('请填写分镜视频提示词。');
+        return;
+      }
       const latestCaps = await aiModelConfigs.capabilities(modelId);
       if (!alive.current || !prepared.isCurrent() || currentModel.current !== modelId) return;
       setCapabilities(latestCaps);
@@ -473,7 +477,6 @@ export function ShotVideoCandidates({
       if (!alive.current || currentScope.current !== attemptScope) return;
       clearAttempt(scope, attemptStorage());
       setUncertain(null);
-      setMessage('视频已开始生成。');
       await history.refresh();
     } catch (cause) {
       const rejected = cause instanceof ApiError && !!cause.status && cause.status < 500 && cause.status !== 408;
@@ -500,6 +503,7 @@ export function ShotVideoCandidates({
         setMessage('暂未查到原视频任务，请稍后再次核对。当前不会重新提交。');
         return;
       }
+      observer?.admit(receipt.generation_id, { targetKind: 'shot', targetId: shot.id });
       clearRecovery(attemptScope);
       clearAttempt(scope, attemptStorage());
       setUncertain(null);
@@ -567,21 +571,10 @@ export function ShotVideoCandidates({
   }, [registerBarrier, draft.session, draft.flush]);
 
   return (
-    <section className="shot-video-workspace standard-shot-media">
-      <div className="standard-object-preview" aria-label="分镜视频预览">
-        {shot.video?.is_stale && <span className="shotStale">内容已更新</span>}
-        {shot.video?.url && !previewFailed ? (
-          <video className="creation-video-preview" src={shot.video.url} controls playsInline preload="metadata"
-            aria-label="当前分镜视频" onError={() => setPreviewFailed(true)} />
-        ) : <div className="creation-video-preview creation-preview-state">
-          {previewFailed || shot.video ? <><strong>视频暂时无法播放</strong><Button onClick={() => { setPreviewFailed(false); onChanged(); }}>重新加载</Button></> :
-            history.loading ? <Spin /> : <><Film size={36} strokeWidth={1.2} /><span>{running ? '视频正在生成' : '生成这个镜头的视频'}</span>
-              {history.error && <Button onClick={() => void history.refresh()}>重新读取</Button>}</>}
-        </div>}
-      </div>
-      <ShotGenerationSettings id="storyboard-video-settings" active={active}>
-        <ShotGenerationProgress task={progressTask} onRefresh={history.refresh} onBusy={setTaskBusy} quiet={!active} />
-        <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="镜头文本" prompt={shot.script} onPrompt={onTextChange}
+    <section className="workbenchBody shotVideoWorkbench">
+      <div className="workbenchCompose" aria-label="视频生成设置">
+        <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="分镜视频提示词" prompt={draft.value.input_text}
+          onPrompt={(input_text) => draft.edit({ input_text })}
           header={<div className="shotVideoReferences" aria-label="视频参考图片">
           {shotReference && <div className="shotReference isStoryboard">
             {shot.image?.media_id === shotReference.media_id && shot.image.url && <img src={shot.image.url} alt="" />}
@@ -617,13 +610,30 @@ export function ShotVideoCandidates({
               draft.edit({ model_config_id: id || null }); onModelChange(id); }} />}
           parameters={<ShotVideoParameters settings={selectedSettings} durationMs={shot.duration_ms} disabled={inputDisabled || capLoading}
             capabilities={capabilities} onChange={draft.edit} onDurationChange={onDurationChange} />} />
+      </div>
+      <div className="workbenchInspector">
+        <section className="workbenchPreview" aria-label="分镜视频预览">
+      <div className="standard-object-preview">
+        {shot.video?.is_stale && <span className="shotStale">内容已更新</span>}
+        {shot.video?.url && !previewFailed ? (
+          <video className="creation-video-preview" src={shot.video.url} controls playsInline preload="metadata"
+            aria-label="当前分镜视频" onError={() => setPreviewFailed(true)} />
+        ) : <div className="creation-video-preview creation-preview-state">
+          {previewFailed || shot.video ? <><strong>视频暂时无法播放</strong><Button onClick={() => { setPreviewFailed(false); onChanged(); }}>重新加载</Button></> :
+            history.loading ? <Spin /> : <><Film size={36} strokeWidth={1.2} /><span>{running ? '视频正在生成' : '生成这个镜头的视频'}</span>
+              {history.error && <Button onClick={() => void history.refresh()}>重新读取</Button>}</>}
+        </div>}
+      </div>
+          <ShotGenerationProgress task={progressTask} onRefresh={history.refresh} onBusy={setTaskBusy} quiet={false} disabled={disabled} />
         <CreationDraftFeedback draft={draft} />
-        {capError && <Alert quiet={!active} type="error" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
-        {uncertain && !busy && <Alert quiet={!active} type="warning" message="上次视频请求仍待核对，已保留原请求。"
+        {capError && <Alert type="error" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
+        {uncertain && !busy && <Alert type="warning" message="上次视频请求仍待核对，已保留原请求。"
           action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原视频请求</Button>} />}
-        {history.error && <Alert quiet={!active} type="error" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
-        {message && <Alert quiet={!active} type={feedbackType(message)} message={message} />}
-      </ShotGenerationSettings>
+        {history.error && <Alert type="error" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
+        {message && <Alert type={feedbackType(message)} message={message} />}
+        </section>
+        <div className="workbenchInfo">{information}</div>
+      </div>
       {historyOpen && <ShotMediaHistory title="视频生成记录" mediaLabel="历史视频" busy={busy || taskBusy} loading={history.loading}
         error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks} onMoreTasks={history.loadMoreTasks}
         onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => { void history.refresh(); void refreshVideos(); }}

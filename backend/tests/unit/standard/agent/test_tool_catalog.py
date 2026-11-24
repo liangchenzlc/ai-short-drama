@@ -171,7 +171,8 @@ def test_actual_tool_node_injects_context_and_call_id(monkeypatch):
 
     context = Context(owner_id=7)
 
-    def invoke(spec, values, context, tool_call_id):
+    def invoke(spec, values, context, tool_call_id, state):
+        assert state["messages"][-1].tool_calls[0]["id"] == tool_call_id
         observed.append((spec.name, values, context, tool_call_id))
         return {"saved": True}
 
@@ -277,12 +278,12 @@ def test_actual_tool_node_uses_one_strict_input_model_with_defaults_and_aliases(
     from langchain_core.messages import AIMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
-    from langgraph.prebuilt.tool_node import ToolInvocationError
-    from pydantic import Field, ValidationError
+    from pydantic import Field
 
     from short_drama.agent.tools import langchain as business_adapter
     from short_drama.agent.tools import runtime as runtime_adapter
     from short_drama.agent.tools.contracts import ToolSpec
+    from short_drama.core.exceptions import WorkflowError
     from short_drama.schemas.base import InputModel
 
     class Values(InputModel):
@@ -298,7 +299,9 @@ def test_actual_tool_node_uses_one_strict_input_model_with_defaults_and_aliases(
 
     if source == "business":
         monkeypatch.setattr(
-            business_adapter, "_invoke_business_tool", lambda spec, *args: capture(*args)
+            business_adapter,
+            "_invoke_business_tool",
+            lambda spec, values, context, call_id, _state: capture(values, context, call_id),
         )
         spec = ToolSpec("probe", "公开参数契约", Values, lambda *args: None)
         tool = business_adapter.create_langchain_tool(spec)
@@ -333,10 +336,10 @@ def test_actual_tool_node_uses_one_strict_input_model_with_defaults_and_aliases(
     assert isinstance(observed[0][0], Values)
     assert observed[0][0].target_id == 9 and observed[0][0].limit == 7
     assert observed[0][1] is context and observed[0][2] == "alias-default"
-    with pytest.raises(ToolInvocationError) as error:
+    with pytest.raises(WorkflowError) as error:
         asyncio.run(invoke({"target": "9", "owner_id": 99}, "untrusted-owner"))
-    assert isinstance(error.value.__cause__, ValidationError)
-    assert error.value.__cause__.errors()[0]["type"] == "extra_forbidden"
+    assert error.value.code == "invalid_tool_arguments"
+    assert error.value.details["fields"] == [{"path": "owner_id", "reason": "extra_forbidden"}]
     assert len(observed) == 1
 
 

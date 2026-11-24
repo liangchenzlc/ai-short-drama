@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from short_drama.schemas.base import Identifier, InputModel
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
-from short_drama.schemas.creation.drafts.drafts import UserCreationDraftSave
+from short_drama.schemas.creation.drafts.drafts import DraftPurpose, UserCreationDraftSave
 from short_drama.schemas.creation.storyboard.management.storyboard import (
     StoryboardUpdate,
     StoryboardValues,
@@ -151,7 +151,8 @@ class CreateStandardShot(InputModel):
     ]
     key: Annotated[LocalKey, Field(description="本批唯一创建键；后续分镜引用使用 $key。")]
     values: Annotated[
-        StandardShotValues, Field(description="分镜正文、时长、景别、运镜和素材关联。")
+        StandardShotValues,
+        Field(description="分镜正文、对应剧本原文、时长、景别、运镜和素材关联。"),
     ]
 
 
@@ -196,11 +197,13 @@ class SetStandardShotAssets(InputModel):
 class SaveGenerationSettings(InputModel):
     action: Annotated[
         Literal["save_generation_settings"],
-        Field(description="保存本人图片生成设置；固定为 save_generation_settings。"),
+        Field(description="保存本人生成提示词或设置；固定为 save_generation_settings。"),
     ]
     purpose: Annotated[
-        Literal["asset_image", "storyboard_image"],
-        Field(description="素材图片 asset_image 或分镜图片 storyboard_image。"),
+        DraftPurpose,
+        Field(
+            description="素材图 asset_image、分镜图 storyboard_image 或分镜视频 storyboard_video。"
+        ),
     ]
     object: Annotated[
         ObjectReference, Field(description="对应素材或分镜真实 ID，或本批更早创建对象的 $key。")
@@ -268,6 +271,8 @@ class ApplyStandardPatch(InputModel):
 
     @model_validator(mode="after")
     def validate_batch(self):
+        if sum(item.action == "create_shot" for item in self.actions) > 3:
+            raise ValueError("每批最多新建 3 镜；先核对已保存批次和新的 shots_version，再继续")
         known = {}
         for item in self.actions:
             references = [
@@ -297,7 +302,7 @@ class ApplyStandardPatch(InputModel):
                 item.action
                 in {"create_shot", "update_shot", "delete_shot", "reorder_shots", "set_shot_assets"}
                 or item.action == "save_generation_settings"
-                and item.purpose == "storyboard_image"
+                and item.purpose != "asset_image"
                 or item.action == "clear_current_image"
                 and item.target_kind == "shot"
             ) and self.episode_id is None:

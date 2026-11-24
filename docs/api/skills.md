@@ -30,11 +30,11 @@
 
 不再接收、输出或使用 `invocation_mode`。`tags` 保留在版本及导入导出中，更新缺省保留原标签，显式 `[]` 清空；UI 不填写、筛选或搜索标签。模式单选映射：通用为 `["standard","infinite_canvas"]`，创作为 `["standard"]`，画布为 `["infinite_canvas"]`；新导入默认通用，更新回显当前模式与启停。服务端验证所选模式所需的工具能力，修改模式会发布内容版本。
 
-导入要求 SKILL.md 的 frontmatter 提供 `name` 和 `description`，正文非空、无 NUL；主文件连同 frontmatter 的 UTF-8 总量最多 64 KiB。单资源最多 256 KiB，单元含主文件最多 64 文件／1 MiB；集合最多 32 单元、512 文件，上传与解包均最多 8 MiB。ZIP 与文件夹共用文件树解析，扫描每个 SKILL.md，资源归最近的上级单元，相对根保留；无 SKILL.md 时返回 422。不属于任何单元的文件跳过并返回路径清单，原始文件数和总字节数仍计入集合限额；只在确认归属后检查单资源限额。根 SKILL.md 存在时，其后代归属于它或最近的嵌套单元。支持 md/txt/json/jsonl/csv/yaml/yml/html/css/ts/tsx/sh/py/js/mjs、无扩展名 LICENSE/LICENCE/NOTICE 和 PNG/JPEG/WebP；单元内不支持的类型明确报错。外部路径先统一斜杠和 Unicode NFC，再检查绝对路径、盘符、穿越、规范化及大小写重复、文件／目录重名；单元内资源路径最多六段，ZIP 拒绝链接及加密文件，元数据拒绝危险 YAML。`scripts/` 下 `.py/.js/.mjs` 默认标记 `script`；其他代码按文本资料保存、预览和导出。HTML/JS 不执行，依赖清单不安装。
+导入要求 SKILL.md 的 frontmatter 提供 `name` 和 `description`，正文非空、无 NUL；主文件连同 frontmatter 的 UTF-8 总量最多 64 KiB。单资源最多 256 KiB，单元含主文件最多 64 文件／1 MiB；集合最多 32 单元、512 文件，上传与解包均最多 8 MiB。ZIP 与文件夹共用文件树解析，扫描每个 SKILL.md，资源归最近的上级单元，相对根保留；无 SKILL.md 时返回 422。服务端跳过收到的未归属文件并返回路径清单，收到的文件数和总字节数仍计入集合限额；只在确认归属后检查单资源限额。根 SKILL.md 存在时，其后代归属于它或最近的嵌套单元。支持 md/txt/json/jsonl/csv/yaml/yml/html/css/ts/tsx/sh/py/js/mjs、无扩展名 LICENSE/LICENCE/NOTICE 和 PNG/JPEG/WebP；单元内不支持的类型明确报错。外部路径先统一斜杠和 Unicode NFC，再检查绝对路径、盘符、穿越、规范化及大小写重复、文件／目录重名；单元内资源路径最多六段，ZIP 拒绝链接及加密文件，元数据拒绝危险 YAML。`scripts/` 下 `.py/.js/.mjs` 默认标记 `script`；其他代码按文本资料保存、预览和导出。HTML/JS 不执行，依赖清单不安装。
 
 预览统一返回 `filename/units[]/ignored_paths[]/byte_size`，单包也只有一项。`ignored_paths` 是未归属文件的完整规范化相对路径，无跳过文件时为空；`byte_size` 包含跳过文件。每项含 `relative_root/draft/files/byte_size/compatible/issues/tags_provided/mode_issues`；无效元数据使用 `draft=null`，问题定位到单元。`tags_provided` 区分缺省与显式空标签；`mode_issues` 包含 `general/standard/infinite_canvas`。Markdown 相对引用支持包内合法 `../`；缺失引用、未知平台工具阻止提交。脚本和代码文本不按 Markdown 链接扫描。前端选择后逐单元复用既有创建键和真实保存回执；未知受理沿用冻结请求体及原键核对／重放，不另建集合表或另一套创建协议。正式写入重新校验文件、体积、引用及工具模式。
 
-界面通过原生“选择文件夹”一次上传整棵树，支持单 Skill 文件夹及多 Skill 集合；每个文件使用 `FormData.append('files', file, file.webkitRelativePath)`，路径只来自 multipart filename，不另传路径数组或在浏览器创建 ZIP。取消选择不发请求；原 Markdown／ZIP 文件入口和文件拖拽保留，不提供文件夹拖拽。集合可多选，更新仅可选一个单元，继续使用完整包替换确认。预览不将文件树解压或复制到服务端目录；multipart `UploadFile` 可由框架临时 spool。
+界面通过原生“选择文件夹”导入单 Skill 文件夹或多 Skill 集合。浏览器先查找 SKILL.md，仅上传归属于这些单元的文件；未归属文件不计入上传限额，其路径只在本地预览中列出。每个上传文件使用 `FormData.append('files', file, file.webkitRelativePath)`，路径只来自 multipart filename，不另传路径数组或在浏览器创建 ZIP。取消选择不发请求；原 Markdown／ZIP 文件入口和文件拖拽保留，不提供文件夹拖拽。集合可多选，更新仅可选一个单元，继续使用完整包替换确认。预览不将文件树解压或复制到服务端目录；multipart `UploadFile` 可由框架临时 spool。
 
 详情包含 `source_markdown`，原始 UTF-8 主文件与来源 SHA-256 存在现有版本 metadata；未知 frontmatter、许可、BOM、换行和正文空白保留，版本校验覆盖冻结来源。未编辑包导出逐文件内容一致；编辑已知字段时合并到来源 header，旧 raw 不覆盖新值。文本分页 `offset` 允许到 262144，`limit` 最多 6000，单位为 Unicode 字符。
 

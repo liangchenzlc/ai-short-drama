@@ -239,7 +239,7 @@ class RetryWireTransport:
         return 200, headers, content
 
 
-@pytest.mark.parametrize("invalid_count", [1, 3])
+@pytest.mark.parametrize("invalid_count", [1, 2])
 def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_count(
     invalid_count, record_property
 ):
@@ -287,7 +287,8 @@ def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_cou
     model = build_chat_model(config, "fixture-key", callbacks=callbacks, transport=transport)
     graph = create_agent(model, tools=[lookup], middleware=[assistant_retry(model, [lookup])])
     inputs = {"messages": [HumanMessage(content="Record the valid value")]}
-    if invalid_count == 3:
+    count = 2 if invalid_count == 2 else 3
+    if invalid_count == 2:
         with pytest.raises(AgentGatewayError) as failure:
             asyncio.run(graph.ainvoke(inputs))
         assert failure.value.code == "invalid_agent_tool_calls"
@@ -300,11 +301,13 @@ def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_cou
         assert [
             item.tool_call_id for item in result["messages"] if isinstance(item, ToolMessage)
         ] == ["valid"]
-        assert transport.calls[0]["messages"] == transport.calls[1]["messages"]
-    assert len(transport.calls) == len(admitted) == len(raw) == len(usage) == 3
+    assert transport.calls[0]["messages"] == transport.calls[1]["messages"][1:]
+    correction = transport.calls[1]["messages"][0]
+    assert correction["role"] == "system" and "工具参数不是有效 JSON" in correction["content"]
+    assert len(transport.calls) == len(admitted) == len(raw) == len(usage) == count
     assert len(errors) == invalid_count
     identities = [item["model_call_id"] for item in admitted]
-    assert len(set(identities)) == 3
+    assert len(set(identities)) == count
     assert [item["model_call_id"] for item in usage] == identities
     assert [item["model_call_id"] for item in raw] == identities
     assert [item["model_call_id"] for item in errors] == identities[:invalid_count]
@@ -341,7 +344,7 @@ def test_official_retry_regenerates_invalid_arguments_with_a_bounded_request_cou
         asyncio.run(replay_graph.ainvoke(inputs))
     assert failure.value.code == "invalid_agent_tool_calls" and failure.value.requests == 0
     assert attempts.calls == 1
-    assert len(transport.calls) == len(admitted) == len(raw) == len(usage) == 3
+    assert len(transport.calls) == len(admitted) == len(raw) == len(usage) == count
     assert len(errors) == invalid_count
 
 

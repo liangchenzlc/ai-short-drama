@@ -159,7 +159,7 @@ def test_requests_reject_old_identity_details_and_duplicate_ordering():
         {"shots_version": 1, "kind": "scene"},
         {"shots_version": 1, "shot_size": "invalid"},
         {"shots_version": 1, "details": {"sound": "old mixed input"}},
-        {"shots_version": 1, "source_excerpt": "invented manual source"},
+        {"shots_version": 1, "source_excerpt": "过" * 8001},
         {"shots_version": 1, "script": "雨" * (1024 * 1024 // 3 + 1)},
     ):
         with pytest.raises(ValidationError):

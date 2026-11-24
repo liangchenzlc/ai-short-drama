@@ -10,6 +10,7 @@ from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
 from short_drama.agent.tools.context.update_plan import SPEC as RUNTIME__UPDATE_PLAN
+from short_drama.agent.tools.context.update_plan import STANDARD_SPEC as STANDARD_UPDATE_PLAN
 from short_drama.agent.tools.contracts import ToolSpec, require_tool_description
 from short_drama.agent.tools.delegation.task import SPEC as TASK
 from short_drama.agent.tools.media_generation.get_generation_policy import (
@@ -141,8 +142,13 @@ TOOL_SPECS = tuple(replace(spec, trace_kind=tool_trace_kind(spec.name)) for spec
 _CATALOG = build_catalog(TOOL_SPECS)
 
 
-def get_spec(name: str) -> ToolSpec:
-    return _CATALOG[name]
+def get_spec(name: str, *, standard: bool = False) -> ToolSpec:
+    spec = _CATALOG[name]
+    return (
+        replace(STANDARD_UPDATE_PLAN, trace_kind=spec.trace_kind)
+        if standard and name == STANDARD_UPDATE_PLAN.name
+        else spec
+    )
 
 
 def fixed_tool_names() -> frozenset[str]:
@@ -161,7 +167,7 @@ def available_specs(
         "memory_write": memory_enabled,
     }
     return tuple(
-        spec
+        get_spec(spec.name, standard=mode == "standard")
         for spec in TOOL_SPECS
         if spec.expose_assistant
         and (spec.source != "business" or bool(mode))

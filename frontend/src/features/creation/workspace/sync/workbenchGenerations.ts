@@ -10,7 +10,7 @@ type Target = { targetKind: 'asset' | 'shot'; targetId: string };
 const active = (task: GenerationSummary) => task.status === 'queued' || task.status === 'running';
 export const WorkbenchGenerationsContext = createContext<WorkbenchGenerations | null>(null);
 
-/** One image task observer per mounted workspace; content stays in native resources. */
+/** One media task observer per mounted workspace; content stays in native resources. */
 export class WorkbenchGenerations {
   private tasks = new Map<string, GenerationSummary>();
   private admissions = new Map<string, Target>();
@@ -37,13 +37,21 @@ export class WorkbenchGenerations {
     for (const item of change.generations) this.admit(item.generationId, item);
   };
   private scoped(task: GenerationSummary) {
-    return task.service_type === 'image' && (task.source?.scene === 'asset_image' || task.source?.scene === 'shot_image')
-      && task.source.project_id === this.sync.projectId && task.source.workspace_id === this.sync.workspaceId;
+    const source = task.source;
+    return (source?.scene === 'asset_image' || source?.scene === 'shot_image' || source?.scene === 'shot_video')
+      && source.project_id === this.sync.projectId && source.workspace_id === this.sync.workspaceId;
   }
   observe = (items: GenerationSummary[]) => {
     let changed = false;
     for (const task of items) if (this.scoped(task)) {
       const previous = this.tasks.get(task.generation_id);
+      if (!active(task) && ((previous && active(previous)) || this.admissions.has(task.generation_id))) {
+        const source = task.source;
+        const target = source?.scene === 'asset_image' ? { kind: 'asset' as const, id: source.asset_id }
+          : source?.scene === 'shot_image' || source?.scene === 'shot_video' ? { kind: 'shot' as const, id: source.shot_id, episode_id: source.episode_id } : null;
+        if (target) this.sync.receive({ account_id: this.sync.accountId, project_id: this.sync.projectId, workspace_id: this.sync.workspaceId,
+          source: { kind: 'generation', id: task.generation_id }, resources: [{ ...target, action: 'updated' }], collections: [] });
+      }
       if (!previous || previous.updated_at !== task.updated_at || previous.status !== task.status || previous.image_group_id !== task.image_group_id) {
         this.tasks.set(task.generation_id, task); changed = true;
       }
@@ -66,11 +74,11 @@ export class WorkbenchGenerations {
     this.operation = (async () => {
       do {
         this.dirty = false;
-        const pages = await Promise.all((['asset_image', 'shot_image'] as const).flatMap(source_scene => (['queued', 'running'] as const).map(async status => {
+        const pages = await Promise.all((['asset_image', 'shot_image', 'shot_video'] as const).flatMap(source_scene => (['queued', 'running'] as const).map(async status => {
           const items: GenerationSummary[] = [];
           let offset = 0, total = 1;
           while (offset < total) {
-            const page = await generations.list({ project_id: this.sync.projectId, workspace_id: this.sync.workspaceId, service_type: 'image', source_scene, status, offset, limit: 100 }, signal);
+            const page = await generations.list({ project_id: this.sync.projectId, workspace_id: this.sync.workspaceId, service_type: source_scene === 'shot_video' ? 'video' : 'image', source_scene, status, offset, limit: 100 }, signal);
             items.push(...page.items); total = page.total; offset += page.items.length;
             if (!page.items.length) break;
           }
@@ -81,16 +89,7 @@ export class WorkbenchGenerations {
         const missing = [...new Set([...this.admissions.keys(), ...[...this.tasks.values()].filter(active).map(task => task.generation_id)])].filter(id => !found.has(id));
         const resolved = await Promise.allSettled(missing.map(id => generations.detail(id, signal)));
         if (signal.aborted) return;
-        for (const result of resolved) if (result.status === 'fulfilled' && this.scoped(result.value)) {
-          const task = result.value;
-          if (!active(task)) {
-            const source = task.source!;
-            const target = source.scene === 'asset_image' ? { kind: 'asset' as const, id: source.asset_id } : source.scene === 'shot_image' ? { kind: 'shot' as const, id: source.shot_id, episode_id: source.episode_id } : null;
-            if (target) this.sync.receive({ account_id: this.sync.accountId, project_id: this.sync.projectId, workspace_id: this.sync.workspaceId,
-              source: { kind: 'generation', id: task.generation_id }, resources: [{ ...target, action: 'updated' }], collections: [] });
-          }
-          incoming.push(task);
-        }
+        for (const result of resolved) if (result.status === 'fulfilled') incoming.push(result.value);
         this.observe(incoming);
         this.publish(resolved.some(result => result.status === 'rejected') ? '部分生成任务暂时无法核对，已保留上次状态。' : '');
       } while (this.dirty && !signal.aborted && !document.hidden);
@@ -117,11 +116,11 @@ export function useWorkbenchGenerationObserver(sync: WorkbenchSync, enabled: boo
     window.addEventListener('focus', refresh); window.addEventListener(batchSubmissionChanged, refresh); document.addEventListener('visibilitychange', refresh);
     const pending = new WeakMap<object, Target>();
     const request = http.interceptors.request.use(config => {
-      if (config.method === 'post' && config.url === '/ai/generations/image') {
+      if (config.method === 'post' && (config.url === '/ai/generations/image' || config.url === '/ai/generations/video')) {
         const source = config.data?.source;
         if (source?.project_id === sync.projectId && source?.workspace_id === sync.workspaceId) {
           if (source.scene === 'asset_image') pending.set(config, { targetKind: 'asset', targetId: source.asset_id });
-          if (source.scene === 'shot_image') pending.set(config, { targetKind: 'shot', targetId: source.shot_id });
+          if (source.scene === 'shot_image' || source.scene === 'shot_video') pending.set(config, { targetKind: 'shot', targetId: source.shot_id });
         }
       }
       return config;

@@ -16,7 +16,7 @@ from short_drama.schemas.assistant.undo.undo import (
     BatchUndoRequest,
 )
 from short_drama.schemas.base import parse_identifier
-from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
+from short_drama.schemas.creation.workspaces.changes import WorkbenchChange, workbench_resource_key
 from short_drama.service.assistant.context.attachment import attachment_key
 from short_drama.service.assistant.undo.canvas_undo import (
     canvas_undo_context,
@@ -174,7 +174,7 @@ def preview_locked(service, conversation, task, operation):
     changes = operation.changes or []
     grouped_image = any(change.get("media_role") == "image" for change in changes)
     by_key = {
-        f"{change['kind']}:{change['id']}": change
+        workbench_resource_key(change): change
         for change in changes
         if change["kind"] not in {"sound_document", "canvas_document", "storyboard_document"}
         and not (grouped_image and change["kind"] == "image_group")

@@ -164,8 +164,8 @@ export function validSubjectReference(value: unknown): value is AssistantSubject
     (value.kind === 'episode' && value.episode_id !== value.id) ||
     (['workspace', 'story'].includes(String(value.kind)) && value.workspace_id !== value.id) ||
     (value.kind === 'generation_settings'
-      ? !['asset_image', 'storyboard_image'].includes(String(value.purpose)) ||
-        (value.purpose === 'storyboard_image' && !identifier(value.episode_id))
+      ? !['asset_image', 'storyboard_image', 'storyboard_video'].includes(String(value.purpose)) ||
+        (value.purpose !== 'asset_image' && !identifier(value.episode_id))
       : value.purpose != null) ||
     (value.checksum != null && (typeof value.checksum !== 'string' || !/^[0-9a-f]{64}$/.test(value.checksum))) ||
     (value.content_revision != null && (!identifier(value.content_revision) || value.kind !== 'node'))

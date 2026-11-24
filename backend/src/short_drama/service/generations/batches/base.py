@@ -12,6 +12,7 @@ from short_drama.domain import (
 )
 from short_drama.service.base import BaseService
 from short_drama.service.generations.admission.generation import AIGenerationService
+from short_drama.service.generations.admission.task_policy import generation_result_needs_review
 
 
 def digest(value):
@@ -21,13 +22,7 @@ def digest(value):
 
 
 def item_status(task, record):
-    if record.status in {"unknown", "sent"} and task.status == "failed":
-        return "needs_review"
-    if (task.error or {}).get("code") in {
-        "provider_acceptance_unknown",
-        "acceptance_unknown",
-        "message_delivery_unknown",
-    }:
+    if generation_result_needs_review(task, record):
         return "needs_review"
     return task.status if task.status in {"succeeded", "failed", "cancelled"} else "active"
 

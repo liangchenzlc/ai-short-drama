@@ -115,11 +115,12 @@ class ExecutionMiddleware(AgentMiddleware):
                 if hasattr(output, "update")
                 else output
             )
-            await asyncio.to_thread(
-                request.runtime.context.events.operation_content,
-                operation_id,
-                result=message.content,
-            )
+            if message.status != "error":
+                await asyncio.to_thread(
+                    request.runtime.context.events.operation_content,
+                    operation_id,
+                    result=message.content,
+                )
         return await asyncio.to_thread(service.finish_tool, operation_id, output)
 
 

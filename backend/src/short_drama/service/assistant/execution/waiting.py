@@ -55,6 +55,14 @@ def generation_result_locked(session, conversation, task, run, operation, genera
     )
 
 
+def _generation_result_available(result):
+    # Stop waiting once the native attempt is over; an unverified result is not a failure.
+    return all(
+        item["generation_status"] in {"succeeded", "failed", "cancelled"}
+        for item in result["items"]
+    )
+
+
 def refresh_ready_locked(session, conversation, task, run, operation):
     state = operation.wait_state
     if state["consumed"] or state["ready"] or operation.error:
@@ -63,7 +71,7 @@ def refresh_ready_locked(session, conversation, task, run, operation):
         result = generation_result_locked(
             session, conversation, task, run, operation, state["generation_ids"]
         )
-        if result["settled"]:
+        if _generation_result_available(result):
             operation.wait_state = {**state, "ready": True}
             append_event(
                 session,
@@ -136,16 +144,17 @@ class GenerationWaitService:
                 session, conversation, task, run, operation, generation_ids
             )
             if operation.wait_state is None:
+                ready = _generation_result_available(result)
                 operation.wait_state = {
                     "kind": "generation",
                     "generation_ids": [str(i) for i in generation_ids],
                     "scope_id": str(scope_id),
                     "tool_call_id": str(operation.tool_call_id),
-                    "requires_interrupt": not result["settled"],
-                    "ready": result["settled"],
+                    "requires_interrupt": not ready,
+                    "ready": ready,
                     "consumed": False,
                 }
-                if not result["settled"]:
+                if not ready:
                     operation.status, operation.phase = "waiting_media", "waiting_media"
                     operation_block_locked(session, conversation, run, operation)
                     session.get(AgentToolCall, operation.tool_call_id).status = "waiting_generation"
@@ -180,7 +189,7 @@ class GenerationWaitService:
             result = generation_result_locked(
                 session, conversation, task, run, operation, operation.wait_state["generation_ids"]
             )
-            if not result["settled"]:
+            if not _generation_result_available(result):
                 raise Conflict("生成任务尚未完成")
             return result
 

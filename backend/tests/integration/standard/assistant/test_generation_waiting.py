@@ -401,7 +401,11 @@ def test_native_submit_returns_immediately_and_wait_survives_completion_windows(
             select(AgentOperation).where(AgentOperation.tool_name == "runtime__wait_generation")
         ).all()
         assert all(item.wait_state["consumed"] for item in waits)
-        assert all(item.result["items"][0]["result_refs"] for item in waits)
+        assert len(waits) == 2
+        for item in waits:
+            assert item.result["items"][0]["result_refs"]
+            ref = item.result_refs[0]
+            assert ref["image_group_id"] and ref["generated_count"] == 1 and ref["adopted"]
         assert len(session.scalars(select(AsyncTask)).all()) == 1
         assert len(flow.provider.calls) == 1
 

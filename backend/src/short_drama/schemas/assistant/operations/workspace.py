@@ -6,6 +6,7 @@ from pydantic import Field
 
 from short_drama.schemas.base import Identifier, InputModel
 from short_drama.schemas.creation.assets.management.assets import AssetKind
+from short_drama.schemas.creation.drafts.drafts import DraftPurpose
 from short_drama.schemas.creation.subjects.subject import SubjectKind
 
 
@@ -74,10 +75,12 @@ class GenerationSettingsQuery(InputModel):
         Field(description="读取本人生成设置；固定为 generation_settings。"),
     ]
     purpose: Annotated[
-        Literal["asset_image", "storyboard_image"],
-        Field(description="素材图片或分镜图片的生成用途。"),
+        DraftPurpose,
+        Field(description="素材图、分镜图或分镜视频的生成用途。"),
     ]
-    object_id: Annotated[Identifier, Field(description="对应素材或分镜的真实 ID。")]
+    object_ids: list[Identifier] = Field(
+        min_length=1, max_length=20, description="同用途的真实素材或分镜 ID，一次读取。"
+    )
 
 
 WorkspaceQuery = Annotated[

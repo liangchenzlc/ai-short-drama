@@ -15,9 +15,7 @@ export interface ShotMutationOptions {
     pageRef: RefObject<StoryboardPage | null>;
     getShot: (id: string) => ShotRead | undefined;
     setPage: (page: StoryboardPage | null) => void;
-    setShot: (shot: ShotRead, version?: string) => void;
     mergeLoadedPage: (remote: StoryboardPage) => StoryboardPage | null;
-    restoreShotDraft: (remote: ShotRead, version?: string) => ShotRead;
     removedShotIds: RefObject<Set<string>>;
     storyboardVersionFloor: RefObject<string>;
     extraShots: RefObject<Map<string, ShotRead>>;
@@ -25,7 +23,6 @@ export interface ShotMutationOptions {
   };
   selection: {
     selectedShotRef: RefObject<string | null>;
-    selectionEpoch: RefObject<number>;
     selectShotId: (id: string | null) => void;
     selectSubject?: (subject: AgentSubject | null) => void;
   };

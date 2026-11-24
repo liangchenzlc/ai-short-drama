@@ -3,7 +3,11 @@
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
-from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
+from short_drama.schemas.creation.workspaces.changes import (
+    WorkbenchChange,
+    workbench_key,
+    workbench_resource_key,
+)
 from short_drama.service.creation.assets.management.assets import AssetService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
@@ -555,13 +559,9 @@ class StandardPatchExecutor:
 
     def save_generation_settings(self, action):
         kind = "asset" if action.purpose == "asset_image" else "shot"
-        selected = self.identity.scope.subject_snapshots.get(
-            f"generation_settings:{action.object}", {}
-        )
         settings_selected = (
-            str(action.object)
-            in self.identity.scope.allowed_subjects.get("generation_settings", ())
-            and selected.get("purpose") == action.purpose
+            workbench_key("generation_settings", action.object, action.purpose)
+            in self.identity.scope.subject_snapshots
         )
         if kind == "shot":
             row = self.shot(action.object, settings_selected=settings_selected)
@@ -575,6 +575,16 @@ class StandardPatchExecutor:
         before = service.generation_settings_locked(
             self.values.project_id, self.workspace.id, action.purpose, row.id
         )
+        if (
+            "input_text" in action.values.model_fields_set
+            and before["input_text"].strip()
+            and action.values.input_text != before["input_text"]
+            and workbench_key("generation_settings", row.id, action.purpose)
+            not in self.identity.scope.prompt_replacements
+        ):
+            raise WorkflowError(
+                "generation_prompt_preserved", "已有非空提示词，默认保留；请读取并只补缺项", 409
+            )
         current = int(before["row_version"]) if before["row_version"] else None
         version = self.version(
             ("generation_settings", action.purpose), row.id, action.values.row_version, current
@@ -599,13 +609,6 @@ class StandardPatchExecutor:
             action="updated" if current else "created",
             target=target,
         )
-        self.refs["generation_settings", row.id].update(
-            target=target, settings_version=after["settings_version"]
-        )
-        self.resources["generation_settings", row.id]["target"] = target
-        self.resources["generation_settings", row.id]["settings_version"] = after[
-            "settings_version"
-        ]
 
     def clear_current_image(self, action):
         row = (
@@ -646,6 +649,9 @@ class StandardPatchExecutor:
         target=None,
     ):
         changed = before != after
+        settings = (
+            {"target": target, "settings_version": after["settings_version"]} if target else {}
+        )
         if before is not None and action == "updated":
             fields = [key for key in before if key == "row_version" or before[key] != after[key]]
             before, after = ({key: state[key] for key in fields} for state in (before, after))
@@ -656,13 +662,14 @@ class StandardPatchExecutor:
             "workspace_id": str(self.workspace.id),
             "row_version": after["row_version"],
             "status": action if changed else "unchanged",
-            **({"target": target} if target is not None else {}),
+            **settings,
         }
         if kind == "episode":
             ref["episode_id"] = str(identifier)
         elif episode_id is not None:
             ref["episode_id"] = str(episode_id)
-        self.refs[kind, identifier] = ref
+        key = workbench_resource_key(ref)
+        self.refs[key] = ref
         if not changed:
             return
         change = {**ref, "before": before, "after": after}
@@ -684,11 +691,12 @@ class StandardPatchExecutor:
         self.changes.append(change)
         if not resource:
             return
-        previous = self.resources.get((kind, identifier))
-        self.resources[kind, identifier] = {
+        previous = self.resources.get(key)
+        self.resources[key] = {
             "kind": kind,
             "id": str(identifier),
             "action": "created" if previous and previous["action"] == "created" else action,
             "row_version": after["row_version"],
+            **settings,
             **({"episode_id": str(episode_id)} if episode_id is not None else {}),
         }

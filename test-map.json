@@ -2492,7 +2492,7 @@
         "frontend/src/api/generations/tasks/requests.ts",
         "frontend/src/features/ai-config/selection/ModelSelect.tsx",
         "frontend/src/features/creation/shared/generation/GenerationComposer.tsx",
-        "frontend/src/features/creation/storyboard/editor/ShotGenerationSettings.tsx",
+        "frontend/src/features/creation/shared/resource-view/workbenchCollection.css",
         "frontend/src/features/creation/storyboard/editor/shot-generation-submission.ts",
         "frontend/src/features/generations/**",
         "frontend/src/features/generations/batches/BatchGeneration.tsx",
@@ -2947,7 +2947,7 @@
         "frontend/src/features/creation/assets/images/asset-prompt-input.css",
         "frontend/src/features/creation/assets/images/asset-prompt-references.ts",
         "frontend/src/features/creation/assets/images/useAssetImageGeneration.ts",
-        "frontend/src/features/creation/assets/list/ProjectAssetCard.tsx",
+        "frontend/src/features/creation/shared/resource-view/workbenchCollection.tsx",
         "frontend/src/features/creation/assets/list/ProjectAssetsPanel.tsx",
         "frontend/src/features/creation/assets/list/useAssetLibrary.ts",
         "frontend/src/features/creation/assets/sessions/asset-editing-session.ts",
@@ -3303,7 +3303,7 @@
         "frontend/src/api/creation/storyboard/shots.ts",
         "frontend/src/features/creation/storyboard/**",
         "frontend/src/features/creation/storyboard/history/StoryboardResultPreview.tsx",
-        "frontend/src/features/creation/storyboard/list/StoryboardShotCard.tsx",
+        "frontend/src/features/creation/shared/resource-view/workbenchCollection.tsx",
         "frontend/src/features/creation/storyboard/list/index.css",
         "frontend/src/features/creation/storyboard/sessions/editing-session.ts",
         "frontend/src/features/creation/storyboard/sessions/storyboard-session.ts",
@@ -3578,26 +3578,18 @@
       ]
     },
     {
-      "path": "frontend/e2e/creation/workbenchPreview.spec.ts",
+      "path": "frontend/e2e/creation/creationWorkbench.spec.ts",
       "features": [
-        "standard.writing",
         "standard.assets",
         "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
         "standard.shot_video"
       ],
       "runner": "playwright",
       "level": "browser",
       "requires": [],
       "support": [
-        "frontend/e2e/creation/fixtures/workbenchPreview.html",
-        "frontend/e2e/creation/fixtures/workbenchPreview.tsx",
-        "frontend/e2e/creation/fixtures/workbenchPreviewApp.tsx",
-        "frontend/e2e/creation/fixtures/workbenchPreviewData.ts",
-        "frontend/e2e/creation/fixtures/workbenchPreviewState.ts",
-        "frontend/e2e/creation/fixtures/workbenchPreviewAssetRail.tsx",
-        "frontend/e2e/creation/fixtures/workbenchPreviewShotRail.tsx"
+        "frontend/e2e/support/studio-fixture.ts",
+        "frontend/e2e/media/fixtures/asset-preview.mp4"
       ]
     },
     {
@@ -13294,7 +13286,9 @@
       "level": "browser",
       "requires": [],
       "support": [
-        "frontend/e2e/support/studio-fixture.ts"
+        "frontend/e2e/support/studio-fixture.ts",
+        "frontend/e2e/media/fixtures/asset-preview.mp4",
+        "frontend/e2e/media/fixtures/portraitPreview.mp4"
       ],
       "previous_path": "frontend/e2e/standard-creation-workflow.spec.ts"
     },
@@ -16043,97 +16037,6 @@
       "status": "active"
     },
     {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreviewAssetRail.tsx",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreviewShotRail.tsx",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreview.html",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreview.tsx",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreviewApp.tsx",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreviewData.ts",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
-      "path": "frontend/e2e/creation/fixtures/workbenchPreviewState.ts",
-      "features": [
-        "standard.writing",
-        "standard.assets",
-        "standard.storyboard",
-        "shared.generation",
-        "standard.image_tools",
-        "standard.shot_video"
-      ],
-      "kind": "fixture",
-      "status": "active"
-    },
-    {
       "path": ".gitattributes",
       "features": [
         "standard.agent",
@@ -17727,6 +17630,15 @@
       "status": "active"
     },
     {
+      "path": "frontend/e2e/media/fixtures/portraitPreview.mp4",
+      "features": [
+        "standard.storyboard",
+        "standard.shot_video"
+      ],
+      "kind": "fixture",
+      "status": "active"
+    },
+    {
       "path": "backend/tests/support/assistant_model.py",
       "features": [
         "standard.agent"
@@ -18852,6 +18764,14 @@
         "standard.assets"
       ],
       "reason": "Original test bytes remain intact. The 4 LocalAssetSession cases are retired with placeholder creation. The 7 valid registry cases run unchanged in memory after removing retired imports: detached dirty queue, account suspension/isolation, stable snapshot notifications, damaged recovery mapping, clean queue cleanup, final-operation cleanup and account-bound actions. Native creation/unknown acceptance use real browser checks; dirty/recovery behavior remains covered by current asset/resource/creation-draft session cases."
+    },
+    {
+      "path": "frontend/e2e/creation/workbenchPreview.spec.ts",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
     }
   ],
   "removed_auxiliary": [
@@ -18944,6 +18864,62 @@
         "standard.assistant"
       ],
       "reason": "主体引用改为消息级素材，合并进输入框素材行，由 assistant-materials.ts 取代。"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreview.html",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreview.tsx",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreviewApp.tsx",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreviewAssetRail.tsx",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreviewData.ts",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreviewShotRail.tsx",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
+    },
+    {
+      "path": "frontend/e2e/creation/fixtures/workbenchPreviewState.ts",
+      "features": [
+        "standard.assets",
+        "standard.storyboard"
+      ],
+      "reason": "已由正式创作工作台浏览器回归替代"
     }
   ],
   "source_migrations_file": "docs/data/2026-10-28-源码迁移映射.json",

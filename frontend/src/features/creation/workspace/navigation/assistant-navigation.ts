@@ -30,6 +30,7 @@ export function selectCreationObject(search: string, stage: string, id: string |
   const parameters = assistantView(search);
   const key = stage === 'assets' ? 'asset' : stage === 'storyboard' ? 'shot' : null;
   if (key) {
+    if (key === 'shot' && parameters.get(key) !== id) parameters.delete('source_media');
     if (id) parameters.set(key, id);
     else parameters.delete(key);
   }

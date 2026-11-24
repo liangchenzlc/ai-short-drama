@@ -3,6 +3,21 @@
 from typing import Literal
 
 from short_drama.schemas.base import Identifier, InputModel
+from short_drama.schemas.creation.drafts.drafts import DraftPurpose
+
+
+def workbench_key(kind: str, identifier, purpose: DraftPurpose | None = None) -> str:
+    return f"{kind}:{identifier}:{purpose}" if purpose else f"{kind}:{identifier}"
+
+
+def workbench_resource_key(resource: dict) -> str:
+    kind = resource.get("kind")
+    purpose = (
+        (resource.get("target") or resource).get("purpose")
+        if kind == "generation_settings"
+        else None
+    )
+    return workbench_key(kind, resource.get("id"), purpose)
 
 
 class WorkbenchSource(InputModel):
@@ -14,7 +29,7 @@ class WorkbenchSource(InputModel):
 class WorkbenchResourceTarget(InputModel):
     kind: Literal["asset", "shot"]
     id: Identifier
-    purpose: Literal["asset_image", "storyboard_image"]
+    purpose: DraftPurpose
 
 
 class WorkbenchResourceChange(InputModel):

@@ -170,17 +170,6 @@
   flex-shrink: 0;
   font-size: 12px;
 }
-.standard-storyboard-media {
-  flex: 1;
-  min-height: 0;
-}
-.standard-storyboard-media > div:not([hidden]) {
-  height: 100%;
-  min-height: 0;
-}
-.standard-storyboard-media > [hidden] {
-  display: none;
-}
 .web-episode .storyboard-workspace {
   height: 100%;
   min-height: 0;
@@ -189,28 +178,6 @@
 }
 .web-episode .storyboard-workspace > .ant-alert {
   flex-shrink: 0;
-}
-.creation-main-panel.is-compact-preview .standard-object-media:not(.is-settings-collapsed),
-.creation-main-panel.is-compact-preview .standard-shot-media:not(.is-settings-collapsed) {
-  flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.creation-main-panel.is-compact-preview .standard-object-media:not(.is-settings-collapsed) > .standard-object-preview,
-.creation-main-panel.is-compact-preview .standard-shot-media:not(.is-settings-collapsed) > .standard-object-preview {
-  flex: 0 0 460px;
-  min-height: 460px;
-}
-.creation-main-panel.is-compact-preview .standard-object-settings {
-  flex: 0 0 auto;
-  border-left: 0;
-  border-top: 1px solid var(--hair);
-  overflow: visible;
-}
-.creation-main-panel.is-compact-preview .standard-object-settings > .standard-object-settings-scroll,
-.creation-main-panel.is-compact-preview .standard-object-settings > .shot-settings-scroll {
-  flex: 0 0 auto;
-  overflow: visible;
 }
 @media (min-width: 1700px) {
   .web-episode {

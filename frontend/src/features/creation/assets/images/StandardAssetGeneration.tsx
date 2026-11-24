@@ -11,6 +11,7 @@ import {
 } from '@host/features/creation/assets/images/asset-image-generation';
 import { remapAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
 import { useAssetImageGeneration } from '@host/features/creation/assets/images/useAssetImageGeneration';
+import { createPortal } from 'react-dom';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
 import { dateLabel, taskLabel } from '@host/features/generations/presentation/presentation';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -22,6 +23,7 @@ import type { AssetPromptReference } from '@host/types/creation/assets/images/as
 import type { AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { CreationDraftValue } from '@host/types/creation/drafts/requests';
 import type { GenerationSummary } from '@host/types/generations/api';
+import type { ImageGroup } from '@host/types/media/image-groups';
 import { Button, Popover, Select, Skeleton, Tabs, Tag } from 'antd';
 import { ChevronDown, History, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -261,7 +263,7 @@ export function StandardAssetGeneration({
   draft,
   readOnly,
   disabled,
-  currentGroupTaskId,
+  currentGroup,
   historyOpen,
   onCloseHistory,
   onSaveBeforeGenerate,
@@ -270,13 +272,14 @@ export function StandardAssetGeneration({
   onVersionConflict,
   candidateHistory,
   historyActions,
+  feedbackTarget,
 }: {
   asset: LibraryAssetRead;
   scope: Extract<AssetScope, { kind: 'project' }>;
   draft: PrivateDraft;
   readOnly: boolean;
   disabled: boolean;
-  currentGroupTaskId: string | null;
+  currentGroup: ImageGroup | null;
   historyOpen: boolean;
   onCloseHistory: () => void;
   onSaveBeforeGenerate: () => Promise<LibraryAssetRead | null>;
@@ -285,6 +288,7 @@ export function StandardAssetGeneration({
   onVersionConflict: (cause: unknown) => void;
   candidateHistory?: ReactNode;
   historyActions?: ReactNode;
+  feedbackTarget: HTMLElement | null;
 }) {
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
   const promptId = useRef('');
@@ -339,11 +343,13 @@ export function StandardAssetGeneration({
     [draft.loaded, draft.edit, readOnly],
   );
   const privateBlocked = !draft.loaded || ['error', 'conflict', 'loading'].includes(draft.status);
+  const currentGroupTaskId = currentGroup?.task_id;
   const activeTasks = tasks.filter((task) => task.status === 'queued' || task.status === 'running');
   const activeTask = activeTasks.find((task) => task.generation_id === currentGroupTaskId) ??
     (activeTasks.length === 1 ? activeTasks[0] : undefined);
   const currentGroupTask = tasks.find((task) => task.generation_id === currentGroupTaskId);
-  const failedTask = currentGroupTask?.status === 'failed' ? currentGroupTask : undefined;
+  const failure = currentGroupTask?.status === 'failed' ? currentGroupTask : tasks[0]?.status === 'failed' ? tasks[0] : undefined;
+  const failedTask = currentGroup?.status === 'needs_review' && currentGroupTaskId === failure?.generation_id ? undefined : failure;
   const generating = submitting || activeTasks.length > 0;
   const taskError = !generating && failedTask?.config?.id === configId ? failedTask?.error?.message : undefined;
   const generationError = submitError || refreshError || taskError;
@@ -394,8 +400,6 @@ export function StandardAssetGeneration({
                 onImagesChange={setReferenceImages}
                 onBusyChange={onSubmissionBusyChange}
               />
-              {!generating && failedTask?.can_retry && !readOnly && <Button type="text" size="small"
-                disabled={disabled || !!actionTaskId} onClick={() => void retry(failedTask)}>重试本组</Button>}
             </div>
           }
           feedbackRef={setModelFeedback}
@@ -442,10 +446,6 @@ export function StandardAssetGeneration({
             actions: <Button size="small" href="/settings/models/media/image">图片模型配置</Button>,
           } : undefined}
           busy={generating}
-          stop={activeTask && !readOnly ? {
-            onClick: () => void generation.perform(activeTask, 'cancel'),
-            disabled: !activeTask.can_cancel || !!actionTaskId,
-          } : undefined}
           disabled={blocked}
           label="图片提示词"
           sendLabel="生成"
@@ -464,6 +464,16 @@ export function StandardAssetGeneration({
             void generation.submit(scope);
           }}
         />
+      {feedbackTarget && createPortal(<>
+      {generating && <div className="workbenchTaskLine" role="status">
+        <span>{activeTask ? taskLabel(activeTask) : '正在提交'}</span>
+        {activeTask?.can_cancel && !readOnly && <Button type="text" size="small" loading={!!actionTaskId}
+          onClick={() => void generation.perform(activeTask, 'cancel')}>停止生成</Button>}
+      </div>}
+      {!generating && failedTask?.can_retry && !readOnly && <div className="workbenchTaskLine">
+        <span>生成失败</span><Button type="text" size="small" disabled={disabled || !!actionTaskId}
+          onClick={() => void retry(failedTask)}>重试本组</Button>
+      </div>}
       {inputError && <StudioFeedback type="warning" message={inputError} title="图片生成" noticeKey={`asset-image-input:${asset.id}`} />}
       {capabilityError && (
         <StudioFeedback
@@ -521,6 +531,7 @@ export function StandardAssetGeneration({
           }
         />
       )}
+      </>, feedbackTarget)}
       {historyOpen && (
         <Dialog
           title={`${asset.name} · 生成记录`}
