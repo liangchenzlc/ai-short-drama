@@ -57,6 +57,8 @@ export function StandardSaveStatus({ children }: { children?: ReactNode }) {
   const feedbackIssues = useStudioFeedbackIssues().filter(
     (issue) => (issue.type === 'error' || issue.type === 'warning') && issue.scope !== 'chat',
   );
+  const readFailures = feedbackIssues.filter((issue) => issue.scope === 'read').length;
+  const actionFailures = feedbackIssues.length - readFailures;
   useStudioFeedbackReview(() => setOpen(true));
   const [slow, setSlow] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -77,19 +79,19 @@ export function StandardSaveStatus({ children }: { children?: ReactNode }) {
   const memoryOnly = issues.some((entry) => entry.hasUnpersisted);
   const conflict = issues.some((entry) => entry.status === 'conflict');
   const pending = entries.some((entry) => ['unsaved', 'local', 'saving', 'loading'].includes(entry.status));
-  const label = memoryOnly
+  const writeLabel = memoryOnly
     ? '保存失败'
     : conflict
       ? `需处理 · ${issues.length} 项`
       : issues.length
         ? `待同步 · ${issues.length} 项`
-        : feedbackIssues.length
-          ? `需处理 · ${feedbackIssues.length} 项`
-          : slow
-            ? '保存中…'
-            : pending
-              ? '自动保存'
-              : '已保存';
+        : slow
+          ? '保存中…'
+          : pending
+            ? '自动保存'
+            : '已保存';
+  const label = [writeLabel, readFailures && `读取失败 · ${readFailures} 项`, actionFailures && `操作需处理 · ${actionFailures} 项`]
+    .filter(Boolean).join(' · ');
   const current = issues.length ? issues : entries.filter((entry) => entry.status !== 'idle');
   async function retry(entry: StandardSaveEntry) {
     if (busy) return;

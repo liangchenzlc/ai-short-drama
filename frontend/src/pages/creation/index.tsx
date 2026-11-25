@@ -318,7 +318,7 @@ function CreationPageBody({
           </Button>
         </div>
       </header>
-      {sourceError && <StudioFeedback type="error" title="工作台同步" message={sourceError} actions={<Button onClick={retrySources}>重新连接</Button>} />}
+      {sourceError && <StudioFeedback type="error" scope="read" title="工作台同步" message={sourceError} actions={<Button onClick={retrySources}>重新连接</Button>} />}
       <div className="creation-layout">
         <CreationWorkspace
           accountId={auth.user?.id}

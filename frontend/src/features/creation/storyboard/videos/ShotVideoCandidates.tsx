@@ -377,9 +377,11 @@ export function ShotVideoCandidates({
   useEffect(() => {
     const refresh = () => setRevision((value) => value + 1);
     window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
     window.addEventListener(AI_CONFIGS_CHANGED, refresh);
     return () => {
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
       window.removeEventListener(AI_CONFIGS_CHANGED, refresh);
     };
   }, []);
@@ -396,9 +398,7 @@ export function ShotVideoCandidates({
         })
         .catch((cause) => {
           if (!controller.signal.aborted) {
-            const detail = `视频模型能力读取失败：${errorMessage(cause)}`;
-            setCapError(detail);
-            setMessage(detail);
+            setCapError(`视频模型能力读取失败：${errorMessage(cause)}`);
           }
         })
         .finally(() => {
@@ -626,10 +626,10 @@ export function ShotVideoCandidates({
       </div>
           <ShotGenerationProgress task={progressTask} onRefresh={history.refresh} onBusy={setTaskBusy} quiet={false} disabled={disabled} />
         <CreationDraftFeedback draft={draft} />
-        {capError && <Alert type="error" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
+        {capError && <Alert type="error" scope="read" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
         {uncertain && !busy && <Alert type="warning" message="上次视频请求仍待核对，已保留原请求。"
           action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原视频请求</Button>} />}
-        {history.error && <Alert type="error" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
+        {history.error && <Alert type="error" scope="read" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
         {message && <Alert type={feedbackType(message)} message={message} />}
         </section>
         <div className="workbenchInfo">{information}</div>
@@ -638,7 +638,7 @@ export function ShotVideoCandidates({
         error={history.error} tasks={history.tasks} hasMoreTasks={history.hasMoreTasks} onMoreTasks={history.loadMoreTasks}
         onTask={(id) => { setHistoryOpen(false); setTaskId(id); }} onRefresh={() => { void history.refresh(); void refreshVideos(); }}
         onClose={() => setHistoryOpen(false)} renderMedia={() => <>
-          {videoError && <Alert type="error" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
+          {videoError && <Alert type="error" scope="read" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
           {videoLoading && !videos.length ? <Spin /> : !videos.length ?
             <div className="storyboardHistoryEmpty"><Film size={30} strokeWidth={1.3} /><span>暂无历史视频</span></div> :
             <div className="shotVideoHistoryGrid">{videos.map((video) => <article key={video.id}>

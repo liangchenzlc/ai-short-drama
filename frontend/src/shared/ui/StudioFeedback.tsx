@@ -154,6 +154,7 @@ export function StudioFeedback({
       id,
       type,
       summary,
+      scope,
       content: { body, actions: controls },
     });
   });

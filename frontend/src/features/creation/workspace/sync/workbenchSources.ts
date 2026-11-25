@@ -113,9 +113,9 @@ export function useWorkbenchSync(accountId: string, projectId: string, workspace
     retry.current = reconcile;
     const owner = { sync, register }; owners.add(owner);
     const focus = () => { if (!document.hidden) reconcile(); };
-    window.addEventListener('focus', focus); document.addEventListener('visibilitychange', focus);
+    window.addEventListener('focus', focus); window.addEventListener('online', reconcile); document.addEventListener('visibilitychange', focus);
     void discover();
-    return () => { controller.abort(); owners.delete(owner); sources.forEach(source => source.subscription.release()); sync.disconnect(); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
+    return () => { controller.abort(); owners.delete(owner); sources.forEach(source => source.subscription.release()); sync.disconnect(); window.removeEventListener('focus', focus); window.removeEventListener('online', reconcile); document.removeEventListener('visibilitychange', focus); };
   }, [sync, accountId, projectId, workspaceId]);
   return { sync, subscribed, sourceError, retrySources: () => retry.current() };
 }

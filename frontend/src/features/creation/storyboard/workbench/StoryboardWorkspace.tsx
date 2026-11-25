@@ -604,8 +604,8 @@ function EpisodeStoryboard({
     {deleteNotice && <Alert type={deleteNotice.type} title="分镜删除" noticeKey={`shot:${deleteNotice.id}:delete`}
       message={deleteNotice.message} description={deleteNotice.description} action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载列表</Button>} />}
     {message && <Alert type={feedbackType(message)} message={message} action={unavailableDraftId ? <Button onClick={downloadShotDraft}>下载分镜草稿</Button> : undefined} />}
-    {detailError && <Alert type="error" message={'分镜详情加载失败：' + detailError} action={<Button onClick={() => setDetailRetry((revision) => revision + 1)}>重新加载详情</Button>} />}
-    {assetsError && <Alert type="error" message={'素材加载失败：' + assetsError} action={<Button onClick={() => setAssetsRevision((revision) => revision + 1)}>重新加载素材</Button>} />}
+    {detailError && <Alert type="error" scope="read" message={'分镜详情加载失败：' + detailError} action={<Button onClick={() => setDetailRetry((revision) => revision + 1)}>重新加载详情</Button>} />}
+    {assetsError && <Alert type="error" scope="read" message={'素材加载失败：' + assetsError} action={<Button onClick={() => setAssetsRevision((revision) => revision + 1)}>重新加载素材</Button>} />}
     <WorkbenchCollection title="分镜" items={visibleShots.map(galleryItem)}
       loadFailure={loadError && <InlineAlert type="error" message={'分镜加载失败：' + loadError}
         action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}

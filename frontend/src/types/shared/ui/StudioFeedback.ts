@@ -29,5 +29,5 @@ export type StudioFeedbackProps = Omit<AlertProps, 'type' | 'title' | 'message'>
   quiet?: boolean;
   children?: ReactNode;
   /** chat 作用域只在对话内展示，不进入文档保存状态面板。 */
-  scope?: 'chat' | 'document';
+  scope?: 'chat' | 'document' | 'read';
 };
