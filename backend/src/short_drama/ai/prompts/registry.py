@@ -8,7 +8,7 @@ _ASSET_KINDS = frozenset({"character", "scene", "prop"})
 PROMPT_VERSIONS = {
     "assistant": "assistant-runtime-v23",
     "script_rewrite": "script-rewrite-v2",
-    "script_shots": "script-shots-v2",
+    "script_shots": "script-shots-v3",
     "asset_image": "asset-image-v2",
     "shot_image": "shot-image-v2",
     "shot_video": "shot-video-v2",

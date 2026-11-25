@@ -134,3 +134,24 @@ def test_failed_storyboard_recovers_saved_text_without_another_model_call():
         assert detail["result"]["business"]["shots"][0]["script"] == SHOT["visual_script"]
         assert "visual_script" not in detail["result"]["business"]["shots"][0]
         assert session.scalar(select(func.count()).select_from(AIGenerationRecord)) == 1
+
+
+def test_structured_camera_fields_survive_generation_and_apply_contracts():
+    from short_drama.schemas.creation.storyboard.management.storyboard import (
+        StoryboardGeneratedShot,
+    )
+
+    fixed = {**SHOT, "shot_size": "wide_shot", "details": {"camera_angle": "平视"}}
+    moving = {
+        **SHOT,
+        "shot_size": "close_up",
+        "details": {"camera_angle": "俯拍", "camera_movement": "缓慢推近"},
+    }
+    for input_shot in (fixed, moving):
+        result = parse_storyboard_result(
+            json.dumps({"shots": [input_shot]}), {360615771405029376}, SOURCE
+        )
+        saved = StoryboardGeneratedShot.model_validate(result["shots"][0])
+        assert saved.details == input_shot["details"]
+        assert saved.shot_size == input_shot["shot_size"]
+        assert saved.duration_ms == SHOT["duration_ms"] and saved.source_excerpt == SOURCE

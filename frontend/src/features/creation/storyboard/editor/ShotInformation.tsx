@@ -3,7 +3,7 @@ import type { ShotInformationProps } from '@host/types/creation/storyboard/edito
 import type { ShotSize } from '@host/types/creation/storyboard/shots';
 import { Button, Input, InputNumber, Select } from 'antd';
 
-const shotSizeLabels: Record<ShotSize, string> = {
+export const shotSizeLabels: Record<ShotSize, string> = {
   wide_shot: '远景', full_shot: '全景', medium_shot: '中景',
   close_up: '近景', extreme_close_up: '特写', two_shot: '双人镜头',
 };

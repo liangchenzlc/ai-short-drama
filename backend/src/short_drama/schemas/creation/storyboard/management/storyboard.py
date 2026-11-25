@@ -100,6 +100,7 @@ class StoryboardOrder(InputModel):
 class StoryboardGeneratedShot(InputModel):
     title: ShotTitle = ""
     shot_size: ShotSizeEnum | None = None
+    details: ShotDetails = Field(default_factory=dict)
     source_excerpt: ShotSourceExcerpt = ""
     story_beat: Annotated[str, Field(max_length=8000)] = ""
     script: ShotScriptText
@@ -126,6 +127,7 @@ class StoryboardResultShot(ReadModel):
     position: int = Field(ge=1)
     title: str
     shot_size: ShotSizeEnum | None = None
+    details: ShotDetails = Field(default_factory=dict)
     script: str
     duration_ms: int = Field(ge=1000, le=3600000)
     source_excerpt: str

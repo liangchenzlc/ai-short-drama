@@ -7,7 +7,7 @@ from typing import Annotated
 from pydantic import AfterValidator, AliasChoices, Field, model_validator
 
 from short_drama.schemas.base import Identifier, InputModel, nonblank
-from short_drama.schemas.creation.storyboard.management.script import ShotSizeEnum
+from short_drama.schemas.creation.storyboard.management.script import ShotDetails, ShotSizeEnum
 
 
 def shot_text(value):
@@ -20,6 +20,7 @@ def shot_text(value):
 class GeneratedShot(InputModel):
     title: Annotated[str, Field(max_length=255), AfterValidator(nonblank)]
     shot_size: ShotSizeEnum | None = None
+    details: ShotDetails = Field(default_factory=dict, exclude_if=lambda value: not value)
     source_excerpt: Annotated[str, Field(max_length=8000), AfterValidator(nonblank)]
     story_beat: Annotated[str, Field(max_length=8000), AfterValidator(nonblank)]
     script: Annotated[str, AfterValidator(shot_text)] = Field(

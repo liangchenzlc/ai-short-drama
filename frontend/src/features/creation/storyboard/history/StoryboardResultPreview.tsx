@@ -1,5 +1,6 @@
 import { storyboardResultsApi } from '@host/api/creation/storyboard/shots';
 import { errorMessage } from '@host/api/http';
+import { shotSizeLabels } from '@host/features/creation/storyboard/editor/ShotInformation';
 import { LazyLoadMore } from '@host/shared/ui/LazyLoadMore';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { StoryboardResultPage } from '@host/types/creation/storyboard/shots';
@@ -66,6 +67,10 @@ export function StoryboardResultPreview({
             <li key={shot.position}>
               <header><strong><span>{String(shot.position).padStart(2, '0')}</span>{shot.title || '未命名镜头'}</strong><span>{shot.duration_ms / 1000} 秒</span></header>
               <p>{shot.script}</p>
+              {(shot.shot_size || shot.details?.camera_angle || shot.details?.camera_movement) && <p className="storyboardResultAssets">
+                {[shot.shot_size && shotSizeLabels[shot.shot_size], shot.details?.camera_angle, shot.details?.camera_movement]
+                  .filter(Boolean).join(' · ')}
+              </p>}
               {!!shot.assets.length && <p className="storyboardResultAssets">
                 {shot.assets.length
                   ? shot.assets

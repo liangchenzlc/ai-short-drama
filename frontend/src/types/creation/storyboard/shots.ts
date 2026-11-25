@@ -68,6 +68,7 @@ export interface StoryboardResultShot {
   position: number;
   title: string;
   shot_size: ShotSize | null;
+  details: ShotRead['details'];
   script: string;
   duration_ms: number;
   source_excerpt: string;
