@@ -400,8 +400,7 @@ class AgentRunService(AgentConversationService):
                     for part in text_parts_for_turn(self.session, conversation, run, turn_id)
                 ]
                 content = display_safe(content)
-                if standard and current_delivery(task) is None:
-                    content = f"**未核验工作台交付**\n\n{content}"
+
                 if run.checkpoint.get("discussion_revision"):
                     from short_drama.agent.task.discussion import replace_reply_locked
 

@@ -383,3 +383,49 @@ def test_skill_delivery_requires_the_actual_frozen_body_in_the_same_scope(wire):
         outgoing, run, 6, {"42": {**skill, "content_version": "2"}}, [activation]
     )
     assert skill_delivery(outgoing, run, 6, wanted, [activation])["42"]["body_checksum"] == checksum
+
+
+@pytest.mark.parametrize("attempted_write", [False, True], ids=["discussion", "write_rejected"])
+def test_standard_reply_uses_write_evidence_not_workspace_mode(monkeypatch, attempted_write):
+    from contextlib import nullcontext
+
+    from short_drama.agent.core import events
+    from short_drama.agent.task import queries
+    from short_drama.service.assistant.execution import delivery, run
+
+    written = []
+    emitted = []
+    interrupted = []
+    task = SimpleNamespace(
+        input_revision=1, applied_input_revision=1, execution_target={"mode": "standard"}, plan={}
+    )
+    conversation = SimpleNamespace(id=10, next_message_seq=1, next_item_seq=1)
+    execution = SimpleNamespace(id=12, task_id=11, lease_token="claimed", checkpoint={})
+    service = object.__new__(run.AgentRunService)
+    service.session = SimpleNamespace(begin=nullcontext, add=written.append)
+    service._cancellation_locked = lambda *_: None
+    service._finish_interrupted_locked = lambda *args: interrupted.append(args[-1]) or True
+    monkeypatch.setattr(run, "lock_run", lambda *_: (object(), conversation, execution))
+    monkeypatch.setattr(run, "owns_execution", lambda *_: True)
+    monkeypatch.setattr(queries, "task_for_run", lambda *_: task)
+    monkeypatch.setattr(
+        delivery.AgentTaskDAO,
+        "latest_operation_error",
+        lambda *_: {"message": "本集正文未写入"} if attempted_write else None,
+    )
+    monkeypatch.setattr(events, "append_event", lambda *args, **_: emitted.append(args[-1]))
+    monkeypatch.setattr(run, "text_parts_for_turn", lambda *_: [])
+    monkeypatch.setattr(run, "finish_locked", lambda *_: True)
+    monkeypatch.setattr(run, "finish_trace_locked", lambda *_: None)
+    monkeypatch.setattr(run, "finalize_deletion_locked", lambda *_: None)
+    claim = SimpleNamespace(run_id=12, fence=1, discussion_revision=None)
+
+    assert service.finish(claim, status="succeeded", content="收到。")
+    if attempted_write:
+        assert not written and not emitted
+        assert interrupted == [
+            {"code": "standard_delivery_incomplete", "delivery_issues": ["本集正文未写入"]}
+        ]
+    else:
+        assert not interrupted
+        assert written[0].content == emitted[0]["content"] == "收到。"
