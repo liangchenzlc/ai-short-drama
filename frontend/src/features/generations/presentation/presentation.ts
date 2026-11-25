@@ -1,4 +1,5 @@
 import { ApiError, errorMessage } from '@host/api/http';
+import { serverDate } from '@host/shared/dates';
 import type { GenerationSummary, TaskStatus } from '@host/types/generations/api';
 export const kindLabels = {
   text: '文本',
@@ -19,7 +20,7 @@ export function taskLabel(task: GenerationSummary) {
 }
 export function dateLabel(value?: string | null) {
   if (!value) return '—';
-  const date = new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
+  const date = serverDate(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false });
 }
 export function generationError(error: unknown): string {

@@ -1,4 +1,5 @@
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
+import { serverDate } from '@host/shared/dates';
 import { renderStageLabels as stages } from '@host/features/creation/assembly/export/presentation';
 import { timecode } from '@host/features/creation/assembly/sessions/assembly-editing';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -48,7 +49,7 @@ export function AssemblyExportHistory({
                     }[job.status]}
                 </strong>
                 <time>
-                  {new Date(job.created_at.endsWith('Z') ? job.created_at : `${job.created_at}Z`).toLocaleString(
+                  {serverDate(job.created_at).toLocaleString(
                     'zh-CN',
                     {
                       month: '2-digit',

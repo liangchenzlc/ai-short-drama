@@ -3,6 +3,7 @@ from sqlalchemy import select
 from short_drama.core.exceptions import (
     BusinessError,
 )
+from short_drama.core.time import utc_timestamp
 from short_drama.domain import (
     AIGenerationRecord,
     AsyncTask,
@@ -66,10 +67,10 @@ class GenerationQueries(GenerationServiceBase):
             "display_context": display_context
             or record.request_data.get("display_context")
             or generation_display_context(self.session, record.request_data),
-            "created_at": task.created_at,
-            "updated_at": task.updated_at,
-            "started_at": task.started_at,
-            "finished_at": task.finished_at,
+            "created_at": utc_timestamp(task.created_at),
+            "updated_at": utc_timestamp(task.updated_at),
+            "started_at": utc_timestamp(task.started_at),
+            "finished_at": utc_timestamp(task.finished_at),
             "error": error,
             "can_cancel": (own_task or owner_can_cancel)
             and task.status in {"queued", "running"}
@@ -217,9 +218,9 @@ class GenerationQueries(GenerationServiceBase):
                         "status": r.status,
                         "adapter": r.adapter,
                         "provider_task_id": r.provider_task_id,
-                        "created_at": r.created_at,
-                        "started_at": r.started_at,
-                        "finished_at": r.finished_at,
+                        "created_at": utc_timestamp(r.created_at),
+                        "started_at": utc_timestamp(r.started_at),
+                        "finished_at": utc_timestamp(r.finished_at),
                         "error": safe_error(r.error),
                         "usage": {
                             k: v

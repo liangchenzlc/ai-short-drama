@@ -1,4 +1,5 @@
 import { projectAssetsApi } from '@host/api/creation/assets/management';
+import { serverDate } from '@host/shared/dates';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { subjectsApi } from '@host/api/creation/subjects/subjects';
 import { episodesApi } from '@host/api/creation/writing/episodes';
@@ -175,5 +176,5 @@ function ArchiveRecords<T extends { id: string }>({ load, children }: ArchiveRec
 }
 
 function mediaTime(value: string) {
-  return new Date(value.endsWith('Z') ? value : value + 'Z').toLocaleString('zh-CN');
+  return serverDate(value).toLocaleString('zh-CN');
 }

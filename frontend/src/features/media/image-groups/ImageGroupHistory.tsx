@@ -1,4 +1,5 @@
 import { errorMessage } from '@host/api/http';
+import { serverDate } from '@host/shared/dates';
 import { imageGroups } from '@host/api/media/image-groups';
 import { ImageGroupPreview } from '@host/features/media/image-groups/ImageGroupPreview';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -100,9 +101,7 @@ export function ImageGroupHistory({
           <section className="image-history-group" key={group.id}>
             <div className="image-history-group-title">
               <time>
-                {new Date(
-                  `${group.created_at.endsWith('Z') ? group.created_at : `${group.created_at}Z`}`,
-                ).toLocaleString('zh-CN')}
+                {serverDate(group.created_at).toLocaleString('zh-CN')}
               </time>
               <span>
                 {group.is_current
