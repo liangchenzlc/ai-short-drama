@@ -156,7 +156,7 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
   function selectReference(candidate: { reference: AssetPromptReference; index: number }) {
     if (!mention) return;
     insertText(
-      `@图片${candidate.index + 1} `,
+      `@图片${candidate.index + 1}`,
       { start: mention.start, end: mention.end },
       candidate.reference,
       candidate.index,
@@ -186,6 +186,20 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
       event.stopPropagation();
       selectReference(candidates[Math.min(active, candidates.length - 1)]);
       return;
+    }
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      const element = event.currentTarget;
+      const selection = readSelection(element);
+      if (selection && selection.start === selection.end) {
+        for (const chip of element.querySelectorAll<HTMLElement>('[data-asset-prompt-media-id]')) {
+          const start = pointOffset(element, chip, 0);
+          const end = start + serialize(chip).length;
+          if (selection.start !== (event.key === 'Backspace' ? end : start)) continue;
+          event.preventDefault();
+          insertText('', { start, end });
+          return;
+        }
+      }
     }
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -418,7 +432,7 @@ function referenceFragment(reference: AssetPromptReference, index: number) {
   const label = document.createElement('span');
   label.textContent = `图片${index + 1}`;
   chip.append(label);
-  fragment.append(chip, document.createTextNode(' '));
+  fragment.append(chip);
   return fragment;
 }
 
@@ -428,21 +442,33 @@ function promptNodes(value: string, references: AssetPromptReference[]) {
   for (const match of value.matchAll(/@图片([1-9]\d*)(?!\d)/gu)) {
     const index = Number(match[1]) - 1;
     if (!references[index]) continue;
-    fragment.append(document.createTextNode(value.slice(cursor, match.index)));
+    appendPromptText(fragment, value.slice(cursor, match.index));
     const chip = referenceFragment(references[index], index);
-    chip.lastChild?.remove();
     fragment.append(chip);
     cursor = match.index + match[0].length;
   }
-  fragment.append(document.createTextNode(value.slice(cursor)));
+  appendPromptText(fragment, value.slice(cursor));
+  if (value.endsWith('\n')) {
+    // A trailing browser caret needs a line after the last real break.
+    const caret = document.createElement('br');
+    caret.dataset.promptCaret = '';
+    fragment.append(caret);
+  }
   return fragment;
+}
+
+function appendPromptText(fragment: DocumentFragment, text: string) {
+  text.split('\n').forEach((line, index) => {
+    if (index) fragment.append(document.createElement('br'));
+    if (line) fragment.append(document.createTextNode(line));
+  });
 }
 
 function serialize(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent?.replace(/\u00a0/g, ' ') || '';
   if (node instanceof HTMLElement) {
     if (node.dataset.assetPromptToken) return node.dataset.assetPromptToken;
-    if (node.tagName === 'BR') return '\n';
+    if (node.tagName === 'BR') return 'promptCaret' in node.dataset ? '' : '\n';
   }
   return Array.from(node.childNodes).map(serialize).join('');
 }
@@ -486,7 +512,7 @@ function pointForOffset(root: Node, offset: number): { node: Node; offset: numbe
       remaining -= length;
       continue;
     }
-    if (child instanceof HTMLElement && child.dataset.assetPromptToken)
+    if (child instanceof HTMLElement && (child.dataset.assetPromptToken || child.tagName === 'BR'))
       return { node: root, offset: index + (remaining > 0 ? 1 : 0) };
     return pointForOffset(child, remaining);
   }
