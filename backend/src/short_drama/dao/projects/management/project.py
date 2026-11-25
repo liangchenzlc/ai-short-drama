@@ -2,12 +2,36 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from short_drama.dao.base import BaseDAO
-from short_drama.domain import Episode, MediaFile, Project, ProjectCanvas, ShotImage, ShotScript
+from short_drama.domain import (
+    Episode,
+    MediaFile,
+    Project,
+    ProjectCanvas,
+    ProjectWorkspace,
+    ShotImage,
+    ShotScript,
+    User,
+)
 
 
 class ProjectDAO(BaseDAO):
     def __init__(self, session: Session):
         super().__init__(session, Project)
+
+    def lock_creation_owner(self, owner_id: int) -> int | None:
+        return self.session.scalar(select(User.id).where(User.id == owner_id).with_for_update())
+
+    def creation_receipt(self, owner_id: int, key: str):
+        # A discarded first workspace or archived project must still reserve its creation key.
+        workspace = ProjectWorkspace.__table__
+        project = Project.__table__
+        return self.session.execute(
+            select(workspace.c.project_id, workspace.c.creation_hash)
+            .select_from(User)
+            .join(project, project.c.owner_user_id == User.id)
+            .join(workspace, workspace.c.project_id == project.c.id)
+            .where(User.id == owner_id, workspace.c.creation_key == key)
+        ).one_or_none()
 
     def lock_all_canvases(self, project_id: int) -> list[ProjectCanvas]:
         """删除整个项目时也锁定已归档画布，阻止旧回收站收据恢复项目。"""

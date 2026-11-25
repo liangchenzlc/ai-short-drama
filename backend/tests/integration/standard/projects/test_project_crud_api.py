@@ -1,17 +1,134 @@
 """项目删除在隔离 MySQL 中校验所有者、版本和保留历史的边界。"""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from short_drama.domain import AsyncTask, Episode, MediaFile, Project, ProjectCanvas
+from short_drama.core.exceptions import WorkflowError
+from short_drama.domain import (
+    AsyncTask,
+    Episode,
+    MediaFile,
+    Project,
+    ProjectCanvas,
+    ProjectWorkspace,
+)
+from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
 from short_drama.service.generations.runtime.access import may_submit
+from short_drama.service.projects.management.project import ProjectService
 from tests.integration.standard.identity.test_identity_collaboration import account, identity_app
 from tests.support.integration.identity import actor
 
 pytestmark = pytest.mark.integration
 __all__ = ["identity_app"]
+
+
+def test_standard_project_creation_replays_only_for_same_account_and_payload(identity_app):
+    owner, _ = account(identity_app, "standard_create_owner")
+    other, _ = account(identity_app, "standard_create_other")
+    root = "/api/v1/projects"
+    name = "codex-audit-c03-replay"
+    headers = {"Idempotency-Key": "standard-create-replay"}
+    payload = {"name": name, "workspace_mode": "standard"}
+
+    committed = owner.post(root, json=payload, headers=headers)
+    # The retry uses only the original intent, not the first response or its ID.
+    replay = owner.post(root, json={"name": f" {name} "}, headers=headers)
+    assert committed.status_code == replay.status_code == 201
+    assert replay.json() == committed.json()
+    changed = owner.post(root, json={"name": f"{name}-different"}, headers=headers)
+    assert changed.status_code == 409, changed.text
+    assert changed.json()["error"]["code"] == "idempotency_conflict"
+
+    independent = other.post(root, json=payload, headers=headers)
+    assert independent.status_code == 201, independent.text
+    assert independent.json()["id"] != replay.json()["id"]
+    assert [project["id"] for project in owner.get(root).json()["items"]] == [replay.json()["id"]]
+    assert [project["id"] for project in other.get(root).json()["items"]] == [
+        independent.json()["id"]
+    ]
+
+    original = replay.json()
+    archived = owner.delete(
+        f"{root}/{original['id']}", params={"row_version": original["row_version"]}
+    )
+    assert archived.status_code == 204, archived.text
+    assert owner.post(root, json=payload, headers=headers).status_code == 404
+    assert owner.get(root).json()["total"] == 0
+
+
+def test_standard_project_creation_rolls_back_receipt_on_initialization_failure(
+    identity_app, monkeypatch
+):
+    owner, _ = account(identity_app, "standard_create_rollback")
+    root = "/api/v1/projects"
+    payload = {"name": "codex-audit-c03-rollback", "workspace_mode": "standard"}
+    headers = {"Idempotency-Key": "standard-create-rollback"}
+    initialize = WorkspaceService.initialize_locked
+
+    def fail_after_initialization(self, project, **kwargs):
+        initialize(self, project, **kwargs)
+        raise WorkflowError("test_initialization_failed", "Test abort before commit", 503)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkspaceService, "initialize_locked", fail_after_initialization)
+        failed = owner.post(root, json=payload, headers=headers)
+    assert failed.status_code == 503, failed.text
+    assert owner.get(root).json()["total"] == 0
+    retry = owner.post(root, json=payload, headers=headers)
+    assert retry.status_code == 201, retry.text
+    assert [project["id"] for project in owner.get(root).json()["items"]] == [retry.json()["id"]]
+
+
+def test_concurrent_standard_project_creation_initializes_workspace_once(
+    identity_app, db_session, monkeypatch
+):
+    owner, _ = account(identity_app, "standard_create_concurrent")
+    first_initializing = Event()
+    second_arrived = Event()
+    initialized = []
+    create = ProjectService.create_project
+    initialize = WorkspaceService.initialize_locked
+
+    def observe_create(self, payload, **kwargs):
+        if first_initializing.is_set():
+            second_arrived.set()
+        return create(self, payload, **kwargs)
+
+    def observe_initialize(self, project, **kwargs):
+        initialized.append(str(project.id))
+        if len(initialized) == 1:
+            first_initializing.set()
+            assert second_arrived.wait(10), "second request did not overlap the first transaction"
+        return initialize(self, project, **kwargs)
+
+    monkeypatch.setattr(ProjectService, "create_project", observe_create)
+    monkeypatch.setattr(WorkspaceService, "initialize_locked", observe_initialize)
+    root = "/api/v1/projects"
+    payload = {"name": "codex-audit-c03-concurrent", "workspace_mode": "standard"}
+    headers = {"Idempotency-Key": "standard-create-concurrent"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(owner.post, root, json=payload, headers=headers)
+        assert first_initializing.wait(10), "first request did not reach workspace initialization"
+        second = pool.submit(owner.post, root, json=payload, headers=headers)
+        committed, replay = first.result(timeout=15), second.result(timeout=15)
+
+    assert committed.status_code == replay.status_code == 201
+    assert committed.json() == replay.json()
+    project_id = committed.json()["id"]
+    workspace_id = committed.json()["active_workspace_id"]
+    assert initialized == [project_id]
+    assert [project["id"] for project in owner.get(root).json()["items"]] == [project_id]
+    with db_session.get_bind().connect() as connection:
+        workspace_ids = list(
+            connection.scalars(
+                select(ProjectWorkspace.id).where(ProjectWorkspace.project_id == int(project_id))
+            )
+        )
+    assert workspace_ids == [int(workspace_id)]
 
 
 def test_project_crud_delete_permissions_versions_and_retained_history(identity_app, db_session):

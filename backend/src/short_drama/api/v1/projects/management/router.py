@@ -60,6 +60,4 @@ def create_project(
     service: Annotated[ProjectService, Depends(get_project_service)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ):
-    if payload.workspace_mode == "infinite_canvas":
-        return service.create_project(payload, idempotency_key=idempotency_key)
-    return service.create_project(payload)
+    return service.create_project(payload, idempotency_key=idempotency_key)

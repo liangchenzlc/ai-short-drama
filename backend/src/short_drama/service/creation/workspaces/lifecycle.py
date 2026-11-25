@@ -29,12 +29,20 @@ class WorkspaceService(BaseService):
         super().__init__(session)
         self.dao = WorkspaceDAO(session)
 
-    def initialize_locked(self, project):
+    def initialize_locked(self, project, *, creation_key=None, creation_hash=None):
         now = utcnow()
         user_id = getattr(self.session.info.get("actor"), "user_id", None)
         audit = {"created_at": now, "updated_at": now, "created_by": user_id, "updated_by": user_id}
         dao = WorkspaceDAO(self.session)
-        workspace = dao.create({"project_id": project.id, "sequence": 1, **audit})
+        workspace = dao.create(
+            {
+                "project_id": project.id,
+                "sequence": 1,
+                "creation_key": creation_key,
+                "creation_hash": creation_hash,
+                **audit,
+            }
+        )
         project.active_workspace_id = workspace.id
         self.session.flush()
         dao.create_settings(workspace.id, audit)

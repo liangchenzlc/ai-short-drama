@@ -1,5 +1,7 @@
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
+from short_drama.core.identity import require_actor
 from short_drama.dao.projects.management.project import ProjectDAO
+from short_drama.db.access.identity import scoped_key
 from short_drama.domain import Project
 from short_drama.schemas import ProjectCreate, ProjectRead, ProjectUpdate
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
@@ -9,6 +11,7 @@ from short_drama.schemas.projects.management.creation import (
 )
 from short_drama.schemas.projects.management.project import ProjectSummary
 from short_drama.service.base import BaseService, Page, utcnow
+from short_drama.utils.json_digest import digest
 
 _UNSET = object()
 
@@ -43,6 +46,7 @@ class ProjectService(BaseService):
         values = self._payload(ProjectCreateRequest, payload)
         with self._transaction():
             canvas_service = None
+            initial_creation = {}
             if values.get("workspace_mode") == "infinite_canvas":
                 from short_drama.service.canvas.document.canvas import CanvasService
 
@@ -53,6 +57,10 @@ class ProjectService(BaseService):
                 )
                 if receipt:
                     return ProjectRead.model_validate(receipt.result_json)
+            elif idempotency_key is not None:
+                initial_creation, replay = self._standard_creation(values, idempotency_key)
+                if replay is not None:
+                    return self._read(replay)
             values = self._creation_audit(values)
             values["last_opened_at"] = values["created_at"]
             project = self.dao.create(values)
@@ -69,8 +77,31 @@ class ProjectService(BaseService):
                 return result
             from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
 
-            WorkspaceService(self.session).initialize_locked(project)
+            WorkspaceService(self.session).initialize_locked(project, **initial_creation)
             return self._read(project)
+
+    def _standard_creation(self, values, key):
+        key = key.strip()
+        if not 1 <= len(key) <= 128:
+            raise WorkflowError(
+                "validation_error", "Idempotency-Key must contain 1 to 128 characters", 422
+            )
+        owner_id = require_actor(self.session).user_id
+        creation_key = f"project:{scoped_key(self.session, key)}"
+        request_hash = digest({"workspace_mode": "standard", **values})
+        dao = ProjectDAO(self.session)
+        # Serialize lookup and initialization, including a key that has no receipt yet.
+        if dao.lock_creation_owner(owner_id) is None:
+            raise NotFound("Account does not exist")
+        receipt = dao.creation_receipt(owner_id, creation_key)
+        if receipt is None:
+            return {"creation_key": creation_key, "creation_hash": request_hash}, None
+        if receipt.creation_hash != request_hash:
+            raise WorkflowError("idempotency_conflict", "该幂等键已用于不同的新建请求", 409)
+        project = dao.get(receipt.project_id)
+        if project is None:
+            raise NotFound("项目不存在或已删除")
+        return {}, project
 
     def list_projects(self, offset=0, limit=20, query=""):
         with self._transaction(read_only=True):
