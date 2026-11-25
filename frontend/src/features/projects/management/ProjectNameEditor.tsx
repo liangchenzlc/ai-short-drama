@@ -14,7 +14,7 @@ import type { ResourceRecovery } from '@host/types/creation/shared/sessions/reso
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { RemoteProject } from '@host/types/projects/management';
 import type { NameDocument } from '@host/types/projects/management/ProjectNameEditor';
-import { Button, Input } from 'antd';
+import { Button, Input, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 function isNameRecovery(value: unknown): value is ResourceRecovery<NameDocument> {
   if (!value || typeof value !== 'object') return false;
@@ -80,6 +80,18 @@ export function ProjectNameEditor({
   const [draft, setDraft] = useState('');
   const editingRef = useRef(false);
   const [error, setError] = useState('');
+  const name = state.value?.name ?? project.name;
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const [nameClipped, setNameClipped] = useState(false);
+  useEffect(() => {
+    const button = nameButton.current;
+    if (!button) return;
+    const measure = () => setNameClipped(button.scrollWidth > button.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [name, editing, readOnly]);
   useEffect(() => {
     session.initialize(project);
   }, [session, project]);
@@ -154,15 +166,18 @@ export function ProjectNameEditor({
           }}
         />
       ) : (
-        <button
-          type="button"
-          className="creation-project-name"
-          title={readOnly ? project.name : '点击编辑作品名称'}
-          disabled={readOnly}
-          onClick={beginEditing}
-        >
-          {state.value?.name ?? project.name}
-        </button>
+        <Tooltip title={nameClipped && !readOnly ? name : null} trigger={['hover', 'focus']}>
+          <button
+            ref={nameButton}
+            type="button"
+            className="creation-project-name"
+            title={readOnly ? name : nameClipped ? undefined : '点击编辑作品名称'}
+            disabled={readOnly}
+            onClick={beginEditing}
+          >
+            {name}
+          </button>
+        </Tooltip>
       )}
       {(error || state.message) && (
         <StudioFeedback
