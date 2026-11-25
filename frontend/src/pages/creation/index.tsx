@@ -40,11 +40,9 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, t
 import { UNSAFE_NavigationContext, useLocation, useNavigate, useParams } from 'react-router-dom';
 import '../../features/assistant/runtime/agents.css';
 import './index.css';
-const loadAssemblyStage = () => import('./assembly/index');
 const loadSourceStage = () => import('./script/index');
 const loadAssetsStage = () => import('./assets/index');
 const loadStoryboardStage = () => import('./storyboard/index');
-const AssemblyStage = preloadable(() => loadAssemblyStage().then((module) => ({ default: module.AssemblyStage })));
 const CreativeAssistantPanel = lazy(() =>
   import('../../features/assistant/panel/CreativeAssistantPanel').then((module) => ({
     default: module.CreativeAssistantPanel,
@@ -60,7 +58,6 @@ export async function preloadCreationStage(stage?: string): Promise<void> {
   if (stage === 'source' || stage === 'script') await SourceStage.preload();
   else if (stage === 'assets') await AssetsStage.preload();
   else if (stage === 'storyboard' || stage === 'video') await StoryboardStage.preload();
-  else if (stage === 'assembly') await AssemblyStage.preload();
 }
 
 export function CreationPage(props: ComponentProps<typeof CreationPageBody>) {
@@ -102,7 +99,6 @@ function CreationPageBody({
   });
   const storyboardBarrier = useRef<NavigationBarrier | null>(null);
   const extractionBarrier = useRef<NavigationBarrier | null>(null);
-  const assemblyBarrier = useRef<NavigationBarrier | null>(null);
   const nameBarrier = useRef<NavigationBarrier | null>(null);
   const registerNameBarrier = useCallback((barrier: NavigationBarrier | null) => {
     nameBarrier.current = barrier;
@@ -113,10 +109,9 @@ function CreationPageBody({
       !!nameBarrier.current?.hasUnsettled() ||
       !!sourceBarrier.current?.hasUnsettled() ||
       !!storyboardBarrier.current?.hasUnsettled() ||
-      !!extractionBarrier.current?.hasUnsettled() ||
-      !!assemblyBarrier.current?.hasUnsettled(),
+      !!extractionBarrier.current?.hasUnsettled(),
     hasMemoryOnlyChanges: () =>
-      [nameBarrier.current, sourceBarrier.current, storyboardBarrier.current, extractionBarrier.current, assemblyBarrier.current]
+      [nameBarrier.current, sourceBarrier.current, storyboardBarrier.current, extractionBarrier.current]
         .some((barrier) => !!barrier?.hasMemoryOnlyChanges?.()),
     flush: async () => {
       for (const barrier of [
@@ -124,7 +119,6 @@ function CreationPageBody({
         sourceBarrier.current,
         storyboardBarrier.current,
         extractionBarrier.current,
-        assemblyBarrier.current,
       ]) {
         if (barrier?.hasUnsettled() && !(await barrier.flush())) return false;
       }
@@ -455,19 +449,7 @@ function CreationPageBody({
                 />
               </section>
             )}
-            {nativeReady && step === 'assembly' && (
-              <section id="creation-stage-assembly" className="creation-stage">
-                <AssemblyStage
-                  workspaceId={writing.workspaceId}
-                  projectId={session.projectId}
-                  readOnly={readOnly}
-                  registerBarrier={(barrier) => {
-                    assemblyBarrier.current = barrier;
-                  }}
-                  onStoryboard={() => goToStep('storyboard')}
-                />
-              </section>
-            )}
+
           </Suspense>
         </CreationWorkspace>
       </div>

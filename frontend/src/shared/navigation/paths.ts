@@ -1,5 +1,5 @@
 import type { CreationStage } from '@host/types/shared/navigation/paths';
-export const creationStages: readonly CreationStage[] = ['source', 'assets', 'storyboard', 'assembly'];
+export const creationStages: readonly CreationStage[] = ['source', 'assets', 'storyboard'];
 export const settingsPath = '/settings';
 export const skillsPath = '/skills';
 export const accountPath = '/account';

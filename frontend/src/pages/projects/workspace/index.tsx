@@ -1,11 +1,11 @@
 import { projectError, projectsApi } from '@host/api/projects/management';
 import { CanvasLaunch } from '@host/features/canvas-integration/launch/CanvasLaunch';
 import { preloadable } from '@host/shared/async/preloadable';
-import { creationStages } from '@host/shared/navigation/paths';
+import { creationStages, projectPath } from '@host/shared/navigation/paths';
 import type { RemoteProject } from '@host/types/projects/management';
 import { Button, Spin } from 'antd';
 import { Suspense, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import '../../../features/projects/list/index.css';
 const loadCreation = () => import('../../creation/index');
 const CreationPage = preloadable(() => loadCreation().then((module) => ({ default: module.CreationPage })));
@@ -24,6 +24,9 @@ export function RetiredFeaturePage() {
 export function ProjectRoute() {
   const { projectId = '', canvasId, stage } = useParams();
   const [search] = useSearchParams();
+  const location = useLocation();
+  if (stage === 'assembly')
+    return <Navigate replace to={{ pathname: projectPath(projectId, 'storyboard'), search: location.search, hash: location.hash }} />;
   if (search.has('section') || (stage && !creationStages.includes(stage as (typeof creationStages)[number])))
     return <RetiredFeaturePage />;
   return <RemoteProjectRoute key={projectId} projectId={projectId} canvasId={canvasId} />;
