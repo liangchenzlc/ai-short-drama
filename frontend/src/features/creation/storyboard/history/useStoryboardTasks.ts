@@ -4,7 +4,7 @@ import { shouldPollStoryboardTasks } from '@host/features/creation/storyboard/se
 import type { GenerationSummary } from '@host/types/generations/api';
 import { useEffect, useState } from 'react';
 
-export function useStoryboardTasks(projectId: string, workspaceId: string, episodeId: string) {
+export function useStoryboardTasks(projectId: string, workspaceId: string, episodeId: string, enabled: boolean) {
   const [tasks, setTasks] = useState<GenerationSummary[]>([]);
   const [tasksTotal, setTasksTotal] = useState(0);
   const [tasksLoading, setTasksLoading] = useState(true);
@@ -13,6 +13,7 @@ export function useStoryboardTasks(projectId: string, workspaceId: string, episo
   const [taskRevision, setTaskRevision] = useState(0);
   const generationPending = shouldPollStoryboardTasks(tasks);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     setTasksLoading(true);
     setTasksError('');
@@ -46,7 +47,7 @@ export function useStoryboardTasks(projectId: string, workspaceId: string, episo
         if (!controller.signal.aborted) setTasksLoading(false);
       });
     return () => controller.abort();
-  }, [projectId, workspaceId, episodeId, taskRevision]);
+  }, [enabled, projectId, workspaceId, episodeId, taskRevision]);
   useEffect(() => {
     if (!generationPending) return;
     const timer = setTimeout(() => setTaskRevision((revision) => revision + 1), 3000);

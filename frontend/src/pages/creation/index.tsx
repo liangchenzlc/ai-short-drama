@@ -156,7 +156,9 @@ function CreationPageBody({
   const currentEpisode = !isSeries ? writing.episodes[0] : requestedEpisode !== null ? writing.episodes.find((item) => item.id === requestedEpisode) : (step === 'storyboard' ? writing.episodes[0] : undefined);
   const episodeSession = currentEpisode ? writing.episodeSession(currentEpisode.id) : null;
   const episode = currentEpisode?.position ?? 1;
-  useEffect(() => { if (step === 'storyboard' && episodeSession) void episodeSession.load(); }, [step, episodeSession]);
+  useEffect(() => {
+    if (step === 'storyboard' && episodeSession && !episodeSession.getSnapshot().loaded) void episodeSession.load();
+  }, [step, episodeSession]);
   const selectEpoch = useRef(0);
   const setEpisode = useCallback(async (id: string) => {
     const epoch = ++selectEpoch.current;

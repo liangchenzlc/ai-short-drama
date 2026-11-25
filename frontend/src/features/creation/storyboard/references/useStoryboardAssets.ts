@@ -18,7 +18,7 @@ async function loadAllAssets(projectId: string, workspaceId: string, signal: Abo
   return items;
 }
 
-export function useStoryboardAssets(projectId: string, workspaceId: string, refreshToken: number) {
+export function useStoryboardAssets(projectId: string, workspaceId: string, refreshToken: number, enabled: boolean) {
   const [assets, setAssets] = useState<LibraryAssetRead[]>([]);
   const [assetsLoading, setAssetsLoading] = useState(true);
   const [assetsError, setAssetsError] = useState('');
@@ -32,8 +32,12 @@ export function useStoryboardAssets(projectId: string, workspaceId: string, refr
     catch (cause) { if (!controller.signal.aborted) setAssetsError(errorMessage(cause)); }
     finally { if (!controller.signal.aborted) setAssetsLoading(false); }
   }, [projectId, workspaceId]);
-  useEffect(() => { void refresh(); return () => request.current?.abort(); }, [refresh, assetsRevision, refreshToken]);
-  useWorkbenchRefresh('storyboard:assets', change => change.collections.some(item => item.kind === 'assets') || change.resources.some(item => item.kind === 'asset' || item.kind === 'subject'), refresh);
+  useEffect(() => {
+    if (!enabled) return;
+    void refresh();
+    return () => request.current?.abort();
+  }, [enabled, refresh, assetsRevision, refreshToken]);
+  useWorkbenchRefresh('storyboard:assets', change => enabled && (change.collections.some(item => item.kind === 'assets') || change.resources.some(item => item.kind === 'asset' || item.kind === 'subject')), refresh);
   return {
     assets,
     setAssets,

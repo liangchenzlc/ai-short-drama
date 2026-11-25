@@ -63,29 +63,6 @@ function EpisodeStoryboard({
   sourceMedia
 }: StoryboardWorkspaceProps & { episodeId: string; writingSession: NonNullable<StoryboardWorkspaceProps['writingSession']> }) {
   const api = storyboardApi(projectId, workspaceId, episodeId);
-  const {
-    assets,
-    setAssets,
-    assetsLoading,
-    setAssetsLoading,
-    assetsError,
-    setAssetsError,
-    setAssetsRevision
-  } =
-    useStoryboardAssets(projectId, workspaceId, refreshToken);
-  const {
-    tasks,
-    setTasks,
-    tasksTotal,
-    setTasksTotal,
-    tasksLoading,
-    setTasksLoading,
-    tasksLoaded,
-    setTasksLoaded,
-    tasksError,
-    setTasksError,
-    setTaskRevision
-  } = useStoryboardTasks(projectId, workspaceId, episodeId);
   const { user } = useAuth();
   const account = user?.id ?? 'anonymous';
   const [view, setView] = useResourceView('storyboard');
@@ -114,8 +91,6 @@ function EpisodeStoryboard({
     if (barrier) privateBarriers.current.set('storyboard', barrier);
     else privateBarriers.current.delete('storyboard');
   }, []);
-  const submitted = useCallback(() => { setTaskRevision((revision) => revision + 1); setGenerateOpen(false); }, []);
-  const generation = useStoryboardGeneration({ projectId, workspaceId, episodeId, account }, submitted, registerGeneration);
   const videoActions = useRef<{ upload: (file: File) => Promise<void>; withdraw: () => Promise<void> } | null>(null);
   const registerVideoActions = useCallback((actions: typeof videoActions.current) => { videoActions.current = actions; }, []);
   const artworkInput = useRef<HTMLInputElement>(null);
@@ -184,6 +159,33 @@ function EpisodeStoryboard({
     context: { epoch: contextEpoch, isCurrent: isCurrentContext },
     setMessage,
   });
+  // Keep the first shot page ahead of background reads; direct detail/history still loads on demand.
+  const listSettled = !!page || !loading;
+  const {
+    assets,
+    setAssets,
+    assetsLoading,
+    setAssetsLoading,
+    assetsError,
+    setAssetsError,
+    setAssetsRevision
+  } =
+    useStoryboardAssets(projectId, workspaceId, refreshToken, listSettled || subject?.type === 'shot');
+  const {
+    tasks,
+    setTasks,
+    tasksTotal,
+    setTasksTotal,
+    tasksLoading,
+    setTasksLoading,
+    tasksLoaded,
+    setTasksLoaded,
+    tasksError,
+    setTasksError,
+    setTaskRevision
+  } = useStoryboardTasks(projectId, workspaceId, episodeId, listSettled || historyOpen);
+  const submitted = useCallback(() => { setTaskRevision((revision) => revision + 1); setGenerateOpen(false); }, []);
+  const generation = useStoryboardGeneration({ projectId, workspaceId, episodeId, account }, submitted, registerGeneration);
   const currentAccess = useRef({ readOnly, busy, loading, loadError });
   const { imageModelId, imageCapabilities, onResolvedImageModel, refreshCapabilities } =
     useShotImageCapabilities(value.models.storyboardImage, preparationEpoch);
