@@ -1,4 +1,5 @@
 import hmac
+import logging
 from uuid import uuid4
 
 from fastapi.concurrency import run_in_threadpool
@@ -7,6 +8,8 @@ from fastapi.responses import JSONResponse
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.core.identity import require_session_actor, token_hash
 from short_drama.service.identity.authentication.auth import AuthService
+
+logger = logging.getLogger(__name__)
 
 PUBLIC = {
     "/api/v1/auth/register",
@@ -68,6 +71,14 @@ def install_identity(app, settings):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"
             response.headers["X-Request-ID"] = request.state.request_id
+            if response.status_code == 422:
+                logger.warning(
+                    "request_rejected request_id=%s method=%s route=%s status=%s",
+                    request.state.request_id,
+                    request.method,
+                    getattr(request.scope.get("route"), "path", "<unmatched>"),
+                    response.status_code,
+                )
             return response
         except BusinessError as error:
             return JSONResponse(
