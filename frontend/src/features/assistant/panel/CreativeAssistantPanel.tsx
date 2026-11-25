@@ -8,6 +8,7 @@ import { accountStorage } from '@host/features/identity/storage/account-storage'
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ProjectAssistantConversation } from '@host/types/assistant/api';
+import type { AssistantStartSend } from '@host/types/assistant/conversations/AssistantConversationBody';
 import type { CreativeAssistantPanelProps } from '@host/types/assistant/panel/CreativeAssistantPanel';
 import { Button, Skeleton, Tooltip } from 'antd';
 import { History, MessageSquarePlus, Plus, X } from 'lucide-react';
@@ -24,7 +25,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState(false);
-  const [startSend, setStartSend] = useState<{ conversationId: string; text: string; modelId: string } | null>(null);
+  const [startSend, setStartSend] = useState<({ conversationId: string } & AssistantStartSend) | null>(null);
   const alive = useRef(true);
   const request = useRef(0);
   const starting = useRef(false);
@@ -249,12 +250,25 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             readOnly={readOnly}
             submitting={busy || sending}
             onOpenModelSettings={props.onOpenModelSettings}
-            onStart={async (text, modelId) => {
+            references={readOnly ? [] : props.mentionReferences}
+            onStart={async (text, modelId, references) => {
               if (starting.current) return;
               starting.current = true;
               try {
+                const key = latest.current.contextPreview?.key;
+                const context = references.length ? await props.prepareContext(false, references.map(({ name: _name, ...item }) => item)) : null;
+                if (references.length && (context?.selected?.length !== references.length || key !== latest.current.contextPreview?.key))
+                  throw new Error('当前引用尚未就绪或已变化，请重新选择。');
+                const materials = context?.selected?.map((reference) => ({
+                  ...reference,
+                  project_id: projectId,
+                  source_kind: context.kind,
+                  source_id: context.id,
+                  revision: reference.revision ?? context.revision,
+                  name: references.find((item) => item.kind === reference.kind && item.id === reference.id)?.name ?? reference.id,
+                }));
                 const item = await create(false);
-                if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId });
+                if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId, materials });
               } finally {
                 starting.current = false;
               }

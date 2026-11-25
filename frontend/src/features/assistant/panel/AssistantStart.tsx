@@ -5,6 +5,7 @@ import { useAssistantModels } from '@host/features/assistant/composer/useAssista
 import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
+import type { AssistantMentionReference } from '@host/types/assistant/api';
 import { Button, Select } from 'antd';
 import { useState } from 'react';
 /** 尚未建立会话时的首屏：直接可输入，发送后才创建会话。 */
@@ -14,6 +15,7 @@ export function AssistantStart({
   readOnly,
   submitting,
   onOpenModelSettings,
+  references,
   onStart,
 }: {
   projectId: string;
@@ -21,9 +23,11 @@ export function AssistantStart({
   readOnly: boolean;
   submitting: boolean;
   onOpenModelSettings: () => void;
-  onStart: (text: string, modelId: string) => Promise<void>;
+  references?: readonly AssistantMentionReference[];
+  onStart: (text: string, modelId: string, references: readonly AssistantMentionReference[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState('');
+  const [selected, setSelected] = useState<AssistantMentionReference[]>([]);
   const [localMessage, setLocalMessage] = useState<{ text: string; error?: string } | null>(null);
   const { models, modelId, setModelId, modelsLoading, modelsError, setModelRevision } = useAssistantModels();
   const ready = !!modelId && !modelsLoading;
@@ -32,7 +36,7 @@ export function AssistantStart({
     if (!text || !modelId || readOnly || submitting) return;
     setLocalMessage({ text });
     try {
-      await onStart(text, modelId);
+      await onStart(text, modelId, selected.filter((item) => text.includes(`@${item.name}`)));
     } catch (cause) {
       setLocalMessage({ text, error: errorMessage(cause) });
     }
@@ -79,7 +83,12 @@ export function AssistantStart({
             disabled={readOnly || submitting}
             onChange={setDraft}
             onSubmit={submit}
-            onReference={async () => true}
+            references={references}
+            highlights={selected.map((item) => `@${item.name}`)}
+            onReference={async (item) => {
+              setSelected((previous) => [...previous.filter((old) => old.kind !== item.kind || old.id !== item.id), item]);
+              return true;
+            }}
             modelControl={
               <Select
                 className="ai-assistant-model"

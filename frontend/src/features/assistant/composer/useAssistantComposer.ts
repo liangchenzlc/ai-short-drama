@@ -69,8 +69,8 @@ export function useAssistantComposer({
   const [contextBusy, setContextBusy] = useState(false);
   const [contextBlockReason, setContextBlockReason] = useState('');
   const [materials, setMaterials] = useState<MessageMaterial[]>([]);
-  const [restoreMaterials, setRestoreMaterials] = useState(restored.materials ?? []);
-  const [restoringMaterials, setRestoringMaterials] = useState((restored.materials?.length ?? 0) > 0);
+  const [restoreMaterials, setRestoreMaterials] = useState(restored.materials ?? pendingSend?.materials ?? []);
+  const [restoringMaterials, setRestoringMaterials] = useState(restoreMaterials.length > 0);
   const [materialsError, setMaterialsError] = useState(
     restored.materialsInvalid ? '本机引用记录无法读取，请移除后重新选择引用。' : '',
   );
@@ -562,10 +562,10 @@ export function useAssistantComposer({
       setLocalMessage(null);
       return;
     }
-    if (blocked || contextBusy || restoringMaterials) return;
+    if (blocked || contextBusy || restoringMaterials || materialsError) return;
     startedSend.current = true;
     void send();
-  }, [pendingSend, modelsLoading, modelsError, model?.id, blocked, contextBusy, restoringMaterials]);
+  }, [pendingSend, modelsLoading, modelsError, model?.id, blocked, contextBusy, restoringMaterials, materialsError]);
   const taskModelName = taskRun?.model_name || '沿用当前任务模型';
 
   return {
