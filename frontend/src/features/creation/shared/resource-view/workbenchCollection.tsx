@@ -25,6 +25,7 @@ type WorkbenchCollectionProps = {
   items: WorkbenchItem[];
   selected: WorkbenchItem | null;
   loading: boolean;
+  loadFailure?: ReactNode;
   disabled?: boolean;
   query: string;
   onQuery: (query: string) => void;
@@ -40,7 +41,7 @@ type WorkbenchCollectionProps = {
   onCandidateState?: (id: string, url: string, loaded: boolean) => void;
 };
 
-export function WorkbenchCollection({ title, view, onView, items, selected, loading, disabled,
+export function WorkbenchCollection({ title, view, onView, items, selected, loading, loadFailure, disabled,
   query, onQuery, filter, filters, onFilter, actions, detail, onOpen, onRemove, onReorder,
   onVisibleChange, onCandidateState }: WorkbenchCollectionProps) {
   const gallery = useRef<HTMLDivElement>(null);
@@ -94,6 +95,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }
     return <section className="creationCollection" ref={frame}>
+      {loadFailure}
       <div className="workbenchDetail">{detail}</div>
       <nav className="workbenchDock" aria-label={`${title}胶片带`}>
         <Button type="text" aria-label="向左滚动" icon={<ChevronLeft size={17} />} onClick={() => moveStrip(-1)} />
@@ -112,7 +114,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
 
   return <section className="creationCollection" ref={frame} aria-label={title}>
     <header className="workbenchToolbar">
-      <h2>{title} <span>{items.length}</span></h2>
+      <h2>{title} {(!loadFailure || items.length > 0) && <span>{items.length}</span>}</h2>
       <div className={`workbenchSearch${query ? ' hasQuery' : ''}`}>
         <Input value={query} prefix={<Search size={16} aria-hidden="true" />} aria-label={`搜索${title}`}
           placeholder={`搜索${title}`} allowClear onChange={event => onQuery(event.target.value)} />
@@ -125,6 +127,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
       <ResourceViewToggle value={view} onChange={onView} />
       {actions}
     </header>
+    {loadFailure}
     <div ref={gallery} className={`workbenchGallery ${view === 'list' ? 'isList' : 'isGrid'}`} aria-busy={loading}
       onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}>
       {items.map((item, index) => <article key={item.id} className={`workbenchCard${dropId === item.id ? ' isDropTarget' : ''}`}
@@ -162,7 +165,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
             disabled={disabled} icon={<Ellipsis size={16} />} />
         </Dropdown>}
       </article>)}
-      {!items.length && <div className="workbenchCollectionEmpty" role="status">{loading ? <Spin /> : query || filter !== 'all' ? '没有匹配的条目' : `暂无${title}`}</div>}
+      {!items.length && !loadFailure && <div className="workbenchCollectionEmpty" role="status">{loading ? <Spin /> : query || filter !== 'all' ? '没有匹配的条目' : `暂无${title}`}</div>}
     </div>
   </section>;
 }

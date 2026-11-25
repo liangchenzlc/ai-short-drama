@@ -36,7 +36,7 @@ import type { DraftVideoReference } from '@host/types/creation/drafts/requests';
 import type { StoryboardWorkspaceProps } from '@host/types/creation/storyboard/workbench';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import type { GenerationSummary } from '@host/types/generations/api';
-import { Button, Checkbox, Skeleton, Tooltip } from 'antd';
+import { Alert as InlineAlert, Button, Checkbox, Skeleton, Tooltip } from 'antd';
 import { ArrowLeft, Clapperboard, History, MonitorPlay, Plus, WandSparkles } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ShotInfoPanel } from '../editor/shotInfoPanel';
@@ -606,8 +606,9 @@ function EpisodeStoryboard({
     {message && <Alert type={feedbackType(message)} message={message} action={unavailableDraftId ? <Button onClick={downloadShotDraft}>下载分镜草稿</Button> : undefined} />}
     {detailError && <Alert type="error" message={'分镜详情加载失败：' + detailError} action={<Button onClick={() => setDetailRetry((revision) => revision + 1)}>重新加载详情</Button>} />}
     {assetsError && <Alert type="error" message={'素材加载失败：' + assetsError} action={<Button onClick={() => setAssetsRevision((revision) => revision + 1)}>重新加载素材</Button>} />}
-    {loadError && <Alert type="error" message={loadError} action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}
     <WorkbenchCollection title="分镜" items={visibleShots.map(galleryItem)}
+      loadFailure={loadError && <InlineAlert type="error" message={'分镜加载失败：' + loadError}
+        action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}
       selected={selectedShotId ? selectedShot ? galleryItem(selectedShot) : { id: selectedShotId, title: '分镜', status: '' } : null}
       view={view} onView={setView} query={search} onQuery={setSearch} filter={filter} onFilter={setFilter}
       filters={[{ key: 'all', label: '全部' }, { key: 'made', label: '已制作' }, { key: 'unmade', label: '未制作' }]}
