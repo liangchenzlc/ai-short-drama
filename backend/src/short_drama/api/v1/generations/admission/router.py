@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 
 from short_drama.api.dependencies.generations import get_ai_generation_service
 from short_drama.schemas.base import Identifier
+from short_drama.schemas.common import PageResponse
 from short_drama.schemas.generations.admission.generation import (
     AudioGenerationCreate,
     GenerationRetry,
@@ -12,10 +13,16 @@ from short_drama.schemas.generations.admission.generation import (
     TextGenerationCreate,
     VideoGenerationCreate,
 )
+from short_drama.schemas.generations.admission.responses import (
+    GenerationDetailRead,
+    GenerationRecordsRead,
+    GenerationTaskRead,
+)
 
 router = APIRouter(prefix="/ai/generations", tags=["ai-generations"])
 Service = Annotated[object, Depends(get_ai_generation_service)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+Replay = {200: {"model": GenerationTaskRead, "description": "幂等重放：返回原任务"}}
 
 
 def _created(service, kind, body, key, response):
@@ -24,35 +31,35 @@ def _created(service, kind, body, key, response):
     return result
 
 
-@router.post("/audio", status_code=202)
+@router.post("/audio", status_code=202, response_model=GenerationTaskRead, responses=Replay)
 def create_audio(
     body: AudioGenerationCreate, response: Response, service: Service, idempotency_key: Key
 ):
     return _created(service, "audio", body, idempotency_key, response)
 
 
-@router.post("/text", status_code=202)
+@router.post("/text", status_code=202, response_model=GenerationTaskRead, responses=Replay)
 def create_text(
     body: TextGenerationCreate, response: Response, service: Service, idempotency_key: Key
 ):
     return _created(service, "text", body, idempotency_key, response)
 
 
-@router.post("/image", status_code=202)
+@router.post("/image", status_code=202, response_model=GenerationTaskRead, responses=Replay)
 def create_image(
     body: ImageGenerationCreate, response: Response, service: Service, idempotency_key: Key
 ):
     return _created(service, "image", body, idempotency_key, response)
 
 
-@router.post("/video", status_code=202)
+@router.post("/video", status_code=202, response_model=GenerationTaskRead, responses=Replay)
 def create_video(
     body: VideoGenerationCreate, response: Response, service: Service, idempotency_key: Key
 ):
     return _created(service, "video", body, idempotency_key, response)
 
 
-@router.get("")
+@router.get("", response_model=PageResponse[GenerationTaskRead])
 def list_generations(
     service: Service,
     resource_scope: Literal["all", "personal", "project"] = "all",
@@ -99,7 +106,7 @@ def list_generations(
     )
 
 
-@router.get("/by-idempotency-key")
+@router.get("/by-idempotency-key", response_model=GenerationTaskRead | None)
 def lookup_generation(
     service: Service,
     service_type: Literal["text", "image", "video", "audio"],
@@ -108,27 +115,29 @@ def lookup_generation(
     return service.lookup_by_key(service_type, idempotency_key)
 
 
-@router.get("/{generation_id}")
+@router.get("/{generation_id}", response_model=GenerationDetailRead)
 def detail(generation_id: Identifier, service: Service):
     return service.detail(generation_id)
 
 
-@router.get("/{generation_id}/records")
+@router.get("/{generation_id}/records", response_model=GenerationRecordsRead)
 def records(generation_id: Identifier, service: Service):
     return service.records(generation_id)
 
 
-@router.post("/{generation_id}/cancel")
+@router.post("/{generation_id}/cancel", response_model=GenerationTaskRead)
 def cancel(generation_id: Identifier, service: Service):
     return service.cancel(generation_id)
 
 
-@router.post("/{generation_id}/resume")
+@router.post("/{generation_id}/resume", response_model=GenerationTaskRead)
 def resume(generation_id: Identifier, service: Service):
     return service.resume(generation_id)
 
 
-@router.post("/{generation_id}/retry", status_code=202)
+@router.post(
+    "/{generation_id}/retry", status_code=202, response_model=GenerationTaskRead, responses=Replay
+)
 def retry(
     generation_id: Identifier,
     response: Response,

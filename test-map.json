@@ -11454,6 +11454,16 @@
       "previous_path": "backend/tests/unit/test_generation_infra_diagnostics.py"
     },
     {
+      "path": "backend/tests/unit/shared/generation/test_generation_openapi.py",
+      "features": [
+        "shared.generation"
+      ],
+      "runner": "pytest",
+      "level": "fast",
+      "requires": [],
+      "support": []
+    },
+    {
       "path": "backend/tests/unit/shared/generation/test_generation_references.py",
       "features": [
         "shared.generation"
