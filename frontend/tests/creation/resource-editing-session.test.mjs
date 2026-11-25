@@ -225,3 +225,24 @@ test('switching accounts during asynchronous request preparation cannot send a w
   assert.equal(await saving, false); assert.equal(f.writes.length, 0);
   assert.equal(session.getSnapshot().value.text, 'private original-account text'); session.dispose(); other.dispose();
 });
+
+
+test('conflict claims retention only after the exact current recovery draft reads back', async () => {
+  const f = fixture(), session = f.create();
+  await session.load();
+  const save = f.options.recovery.save;
+  f.options.recovery.save = () => {};
+  session.edit({ text: 'not retained', reviewed: false });
+  f.remote = { version: '2', text: 'other tab', reviewed: false };
+  await session.load(false, true);
+  assert.equal(session.getSnapshot().status, 'conflict');
+  assert.match(session.getSnapshot().message, /无法保留当前输入/);
+  assert.equal(session.hasMemoryOnlyChanges(), true);
+  f.options.recovery.save = save;
+  session.edit({ text: 'now retained', reviewed: false });
+  assert.match(session.getSnapshot().message, /本机输入已保留/);
+  assert.equal(session.hasMemoryOnlyChanges(), false);
+  assert.equal(f.stored.document.text, 'now retained');
+  assert.equal(f.remote.text, 'other tab');
+  session.dispose();
+});

@@ -52,27 +52,37 @@ export class ResourceEditingSession<Resource, Document> {
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((listener) => listener());
   }
-  private persist() {
-    if (!this.acknowledged || !this.state.value || this.state.recoveryBlocked) {
-      this.memoryOnly = this.state.dirty;
-      return;
+  private persist(conflict = this.state.status === 'conflict') {
+    const { recovery } = this.options;
+    this.memoryOnly = this.state.dirty;
+    let message = '';
+    if (this.acknowledged && this.state.value && !this.state.recoveryBlocked) {
+      try {
+        if (this.state.dirty || this.pending) {
+          const draft: ResourceRecovery<Document> = {
+            format: 1,
+            base_version: this.recoveryBase ?? this.options.version(this.acknowledged),
+            document: this.options.document(this.state.value),
+            ...(this.pending ? { pending: this.pending } : {}),
+          };
+          recovery.save(draft);
+          if (conflict && !equal(recovery.read(), draft)) throw new Error('恢复稿读回不一致');
+        } else recovery.clear();
+        this.memoryOnly = false;
+      } catch {
+        message = this.state.dirty
+          ? '本机无法保留当前输入，请复制当前内容后再离开。'
+          : '本机恢复记录未清除，请核对已保存的内容。';
+      }
     }
-    try {
-      if (this.state.dirty || this.pending)
-        this.options.recovery.save({
-          format: 1,
-          base_version: this.recoveryBase ?? this.options.version(this.acknowledged),
-          document: this.options.document(this.state.value),
-          ...(this.pending ? { pending: this.pending } : {}),
-        });
-      else this.options.recovery.clear();
-      this.memoryOnly = false;
-    } catch {
-      this.memoryOnly = this.state.dirty;
+    if (conflict) {
       this.publish({
-        message: '本机无法保留当前输入，正在尝试同步；可复制或下载备份。',
+        status: 'conflict',
+        message: this.memoryOnly
+          ? '服务端版本已变化，本机无法保留当前输入。请复制当前内容后再离开。'
+          : '服务端版本已变化，本机输入已保留。请在当前标签核对两个版本。',
       });
-    }
+    } else if (message) this.publish({ message });
   }
   private schedule(delay = this.options.pauseMs ?? 1000) {
     clearTimeout(this.timer);
@@ -92,11 +102,7 @@ export class ResourceEditingSession<Resource, Document> {
       if (this.acknowledged && BigInt(this.options.version(remote)) > BigInt(this.options.version(this.acknowledged))) {
         if (this.state.dirty || this.pending) {
           clearTimeout(this.timer);
-          this.publish({
-            status: 'conflict',
-            message: '服务端版本已变化，本机输入已保留。请核对两个版本。',
-          });
-          this.persist();
+          this.persist(true);
           return;
         }
       }
@@ -146,7 +152,7 @@ export class ResourceEditingSession<Resource, Document> {
       dirty: true,
       status: conflict ? 'conflict' : 'unsaved',
       recovered: conflict ? recovery : null,
-      message: conflict ? '服务端版本已变化，本机输入已保留。请核对两个版本。' : '',
+      message: '',
     });
     this.persist();
     this.schedule();
@@ -235,10 +241,7 @@ export class ResourceEditingSession<Resource, Document> {
       this.persist();
       return true;
     }
-    this.publish({
-      status: 'conflict',
-      message: '服务端版本已变化，本机输入已保留。请核对两个版本。',
-    });
+    this.persist(true);
     return false;
   }
   flush = (): Promise<boolean> => {
@@ -301,13 +304,9 @@ export class ResourceEditingSession<Resource, Document> {
         const error = cause as { status?: number; message?: string };
         const conflict = error.status === 409;
         // 409 停在冲突状态并保留恢复稿，等待用户核对；自动重试不得覆盖另一窗口的修改。
-        this.publish({
-          status: conflict ? 'conflict' : 'error',
-          message: conflict
-            ? '服务端版本已变化，本机输入已保留。请核对两个版本。'
-            : (error.message ?? '暂时无法同步，输入已保留。'),
-        });
-        this.persist();
+        if (!conflict)
+          this.publish({ status: 'error', message: error.message ?? '暂时无法同步，请重试。' });
+        this.persist(conflict);
         if (!conflict && (!error.status || error.status >= 500) && this.failures++ < 3)
           this.timer = setTimeout(
             () => {

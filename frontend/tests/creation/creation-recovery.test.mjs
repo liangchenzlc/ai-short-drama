@@ -132,3 +132,30 @@ test('assembly draft stores stable media and edits, refreshes URLs and blocks mi
   const missing = assembly.restoreAssemblyDraft({ ...original, clips: [], sources: [] }, draft);
   assert.equal(missing.clips[0].issue, 'missing'); assert.equal(missing.clips[0].url, null);
 });
+
+
+test('tab drafts survive reload and another tab cannot clear them', () => {
+  const previous = globalThis.window;
+  const shared = store(), a = store(), b = store();
+  const key = 'creation-recovery:user:22:shot-edit:1:2:3:4';
+  shared.setItem(key, 'legacy');
+  globalThis.window = { localStorage: shared, sessionStorage: a };
+  try {
+    const draft = recovery.tabDraftStorage();
+    assert.equal(draft.getItem(key), 'legacy');
+    assert.equal(shared.getItem(key), null);
+    draft.setItem(key, 'A');
+    globalThis.window.sessionStorage = b;
+    assert.equal(draft.getItem(key), null);
+    draft.setItem(key, 'B');
+    globalThis.window.sessionStorage = a;
+    assert.equal(recovery.tabDraftStorage().getItem(key), 'A');
+    draft.removeItem(key);
+    globalThis.window.sessionStorage = b;
+    assert.equal(recovery.tabDraftStorage().getItem(key), 'B');
+    shared.setItem('another legacy draft', 'must not be removed');
+    globalThis.window.sessionStorage = { ...b, setItem() { throw new Error('quota'); } };
+    assert.throws(() => draft.getItem('another legacy draft'), /quota/);
+    assert.equal(shared.getItem('another legacy draft'), 'must not be removed');
+  } finally { globalThis.window = previous; }
+});

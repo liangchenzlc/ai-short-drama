@@ -13,6 +13,25 @@ export function recoveryStorage(): RecoveryStorage | null {
     return null;
   }
 }
+/** A page session owns its draft until a confirmed save, including across refresh. */
+export function tabDraftStorage(): RecoveryStorage {
+  return {
+    getItem(key) {
+      const tab = window.sessionStorage;
+      const current = tab.getItem(key);
+      if (current !== null) return current;
+      const shared = recoveryStorage();
+      const legacy = shared?.getItem(key) ?? null;
+      if (shared && legacy !== null) {
+        tab.setItem(key, legacy);
+        shared.removeItem(key);
+      }
+      return legacy;
+    },
+    setItem: (key, value) => window.sessionStorage.setItem(key, value),
+    removeItem: (key) => window.sessionStorage.removeItem(key),
+  };
+}
 export function readRecoveryText(scope: string, storage = recoveryStorage()): string | null {
   try {
     return storage?.getItem(scope) ?? null;

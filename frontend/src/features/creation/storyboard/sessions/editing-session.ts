@@ -5,6 +5,7 @@ import {
   readRecovery,
   readRecoveryText,
   saveRecovery,
+  tabDraftStorage,
 } from '@host/features/creation/shared/recovery/creation-recovery';
 import { ResourceEditingSession } from '@host/features/creation/shared/sessions/resource-editing-session';
 import type { StoredDraft } from '@host/types/creation/shared/recovery/creation-recovery';
@@ -76,6 +77,7 @@ export class StoryboardEditingSession {
       const api = storyboardApi(this.projectId, this.workspaceId, this.episodeId),
         id = shot.id;
       const scope = creationScope(`shot-edit:${this.projectId}:${this.workspaceId}:${this.episodeId}:${id}`, this.account);
+      const storage = tabDraftStorage();
       session = new ResourceEditingSession<Resource, ShotDraftValue>({
         read: async () => ({ shot: await api.shot(id) }),
         save: async (base, document, assertActive) => {
@@ -94,12 +96,12 @@ export class StoryboardEditingSession {
           shot: { ...value.shot, ...document },
         }),
         recovery: {
-          read: () => readRecovery(scope, isShotDraft),
-          save: (draft) => saveRecovery(scope, draft),
-          clear: () => clearRecovery(scope),
-          export: () => readRecoveryText(scope),
-          previous: () => readRecoveryText(`${scope}:previous`),
-          backup: (raw) => localStorage.setItem(`${scope}:previous`, raw),
+          read: () => readRecovery(scope, isShotDraft, storage),
+          save: (draft) => saveRecovery(scope, draft, storage),
+          clear: () => clearRecovery(scope, storage),
+          export: () => readRecoveryText(scope, storage),
+          previous: () => readRecoveryText(`${scope}:previous`, storage),
+          backup: (raw) => storage.setItem(`${scope}:previous`, raw),
         },
       });
       this.sessions.set(id, session);
