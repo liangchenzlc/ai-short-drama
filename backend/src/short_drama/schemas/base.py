@@ -46,7 +46,7 @@ def mediumtext(value: str) -> str:
 
 Identifier = Annotated[
     int,
-    BeforeValidator(parse_identifier),
+    BeforeValidator(parse_identifier, json_schema_input_type=str),
     PlainSerializer(str, return_type=str, when_used="json"),
 ]
 NonnegativeVersion = Annotated[
