@@ -54,7 +54,7 @@ function EpisodeStoryboard({
   onChange,
   projectId,
   episodePosition,
-  currentScript = '',
+  currentScript,
   workspaceId,
   episodeId,
   writingSession,
@@ -550,7 +550,9 @@ function EpisodeStoryboard({
   }
   const availableReferences = useMemo(() => assets.filter((asset) => asset.media_id && asset.image?.url)
     .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image!.url })), [assets]);
-  const shotInformation = selectedShot ? <ShotInformation shot={selectedShot} reloading={lockedShots.has(selectedShot.id)}
+  const hasOldSource = (shot: ShotRead) =>
+    currentScript !== undefined && !!shot.source_excerpt.trim() && !currentScript.includes(shot.source_excerpt);
+  const shotInformation = selectedShot ? <ShotInformation shot={selectedShot} oldSource={hasOldSource(selectedShot)} reloading={lockedShots.has(selectedShot.id)}
     disabled={readOnly || busy || lockedShots.has(selectedShot.id)} onChange={(patch) => updateLocal(selectedShot.id, patch)}
     hasPrevious={editing.hasPrevious(selectedShot.id)} status={editing.status(selectedShot.id)}
     onDownloadRecovery={() => downloadShotRecovery(selectedShot.id)}
@@ -565,7 +567,7 @@ function EpisodeStoryboard({
     const position = String(shot.position).padStart(2, '0');
     return { id: shot.id, title: shot.title || '未命名镜头', number: position, label: `选择分镜 ${position}`,
       description: shot.script, image: shot.image?.url, video: shot.video?.url,
-      status: shot.video || shot.has_video ? '已制作' : '未制作', duration: `${shot.duration_ms / 1000} 秒` };
+      status: `${shot.video || shot.has_video ? '已制作' : '未制作'}${hasOldSource(shot) ? ' · 旧来源' : ''}`, duration: `${shot.duration_ms / 1000} 秒` };
   }
   function moveShot(shot: ShotRead, action: 'up' | 'down') {
     const index = allShots.findIndex(item => item.id === shot.id);
@@ -618,8 +620,8 @@ function EpisodeStoryboard({
         <Button type="text" aria-label="查看分镜拆分记录" title="分镜拆分记录" icon={<History size={16} />} onClick={openHistory} />
         <Button type="text" aria-label="分镜预览" title="分镜预览" icon={<MonitorPlay size={16} />} disabled={loading || !!loadError} onClick={openPreview} />
         {!readOnly && <>
-          <Tooltip title={!currentScript.trim() ? '请先完成本集正文' : '从正文生成分镜'}><Button type="text"
-            aria-label="从正文生成分镜" icon={<WandSparkles size={16} />} disabled={busy || !currentScript.trim()} onClick={() => setGenerateOpen(true)} /></Tooltip>
+          <Tooltip title={!currentScript?.trim() ? '请先完成本集正文' : '从正文生成分镜'}><Button type="text"
+            aria-label="从正文生成分镜" icon={<WandSparkles size={16} />} disabled={busy || !currentScript?.trim()} onClick={() => setGenerateOpen(true)} /></Tooltip>
           <Button type="primary" icon={<Plus size={16} />} disabled={busy || loading || !!loadError}
             onClick={() => { clearFilter(); void add(); }}>新增镜头</Button>
         </>}
@@ -654,7 +656,7 @@ function EpisodeStoryboard({
         prepareShot={purpose => prepareShot(selectedShot.id, purpose)} onChanged={() => void refreshShot(selectedShot.id)}
         onUseForVideo={mediaId => void closeImageDialog(mediaId)} />
     </Dialog>}
-    {generateOpen && <StoryboardGenerateDialog episodePosition={episodePosition} script={currentScript} existingCount={page?.total ?? 0}
+    {generateOpen && <StoryboardGenerateDialog episodePosition={episodePosition} script={currentScript ?? ''} existingCount={page?.total ?? 0}
       model={value.models.storyboardText} onModel={(id) => onChange({ ...value, models: { ...value.models, storyboardText: id } })}
       onClose={() => setGenerateOpen(false)} onGenerate={generateStoryboard} error={generation.error} blocked={generation.uncertain || generation.blocked} />}
     {previewOpen && <StoryboardPreviewDialog projectId={projectId} workspaceId={workspaceId} episodeId={episodeId} episodePosition={episodePosition} initialShots={allShots} onClose={() => setPreviewOpen(false)} />}

@@ -10,6 +10,7 @@ const shotSizeLabels: Record<ShotSize, string> = {
 
 export function ShotInformation({
   shot,
+  oldSource,
   disabled,
   onChange,
   reloading,
@@ -26,6 +27,7 @@ export function ShotInformation({
         <Input.TextArea className="shotScriptReadout" aria-label="分镜脚本" value={shot.script} disabled={disabled}
           onChange={(event) => onChange({ script: event.target.value })} />
       </label>
+      {oldSource && <details><summary>旧来源</summary><p>{shot.source_excerpt}</p></details>}
       <div className="storyboardFieldRow">
         <label>景别<Select aria-label="景别" value={shot.shot_size ?? undefined} allowClear disabled={disabled}
           options={Object.entries(shotSizeLabels).map(([value, label]) => ({ value, label }))}

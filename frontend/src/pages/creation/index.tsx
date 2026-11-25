@@ -440,7 +440,7 @@ function CreationPageBody({
                   episodePosition={episode}
                   workspaceId={writing.workspaceId}
                   episodeId={currentEpisode?.id ?? null}
-                  currentScript={episodeSession?.getSnapshot().value?.script ?? ''}
+                  currentScript={episodeSession?.getSnapshot().value?.script}
                   writingSession={episodeSession}
                   sourceMedia={parameters.get('source_media') === 'video' ? 'video' : parameters.get('source_media') === 'image' ? 'image' : undefined}
                   registerBarrier={(barrier) => {
