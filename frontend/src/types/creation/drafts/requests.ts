@@ -40,6 +40,7 @@ export interface UserCreationDraft extends CreationDraftValue {
   updated_at: string | null;
   reference_images?: {
     media_id: string;
+    name?: string | null;
     url: string | null;
     width?: number | null;
     height?: number | null;

@@ -2,6 +2,7 @@ import { WorkbenchSyncContext, useWorkbenchRefresh } from '@host/features/creati
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { attemptStorage, clearAttempt, hasAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
+import { assetReferenceName } from '@host/features/creation/assets/images/asset-prompt-references';
 import { ProjectAssetEditor } from '@host/features/creation/assets/editor/ProjectAssetEditor';
 import { useAssetLibrary } from '@host/features/creation/assets/list/useAssetLibrary';
 import {
@@ -22,12 +23,14 @@ import { useAuth } from '@host/features/identity/session/AuthSession';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { ProjectAssetScope } from '@host/types/creation/assets/editor/ProjectAssetWorkspace';
-import type { AssetKind, LibraryAssetRead } from '@host/types/creation/assets/management';
+import type { AssetDraft, AssetKind, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import { Button, Dropdown, Spin } from 'antd';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import '../list/index.css';
+type CreateNotice = { kind: AssetKind; subjectId?: string; unknown: boolean; message: string };
+
 const labels = { character: '角色', scene: '场景', prop: '道具' };
 
 export function ProjectAssetWorkspace({
@@ -85,10 +88,12 @@ function ScopedProjectAssets({
   const { items, loading, error, refresh } = useAssetLibrary(scope);
   useWorkbenchRefresh('assets:collection', change => change.collections.some(item => item.kind === 'assets'), refresh);
   const createScope = `asset-create:${scope.projectId}:${scope.workspaceId}`;
+  const createAttemptScope = (kind: AssetKind, subjectId?: string) =>
+    `${createScope}:${kind}${subjectId ? `:form:${subjectId}` : ''}`;
   const [creatingKind, setCreatingKind] = useState<AssetKind | null>(null);
   const creating = useRef(false);
-  const [createNotice, setCreateNotice] = useState<{ kind: AssetKind; unknown: boolean; message: string } | null>(() => {
-    const kind = (Object.keys(labels) as AssetKind[]).find((kind) => hasAttempt(`${createScope}:${kind}`, attemptStorage()));
+  const [createNotice, setCreateNotice] = useState<CreateNotice | null>(() => {
+    const kind = (Object.keys(labels) as AssetKind[]).find((kind) => hasAttempt(createAttemptScope(kind), attemptStorage()));
     return kind ? { kind, unknown: true, message: '素材创建结果待核对，请使用原请求恢复。' } : null;
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -249,27 +254,32 @@ function ScopedProjectAssets({
     if (creation.active && !requested && selection.current) void closeDetail();
   }, [creation.active, creation.subject?.type, creation.subject?.id]);
 
-  async function createAsset(kind: AssetKind) {
-    if (readOnly || creating.current || removing.current || (createNotice?.unknown && createNotice.kind !== kind)) return;
+  async function createAsset(kind: AssetKind, subjectId?: string) {
+    const requestScope = createAttemptScope(kind, subjectId);
+    if (readOnly || creating.current || removing.current || switching.current ||
+      (pendingCreate?.unknown && requestScope !== createAttemptScope(pendingCreate.kind, pendingCreate.subjectId))) return;
     creating.current = true;
     setCreatingKind(kind);
-    setCreateNotice(null);
-    const requestScope = `${createScope}:${kind}`;
-    const body = { kind, name: '未命名资产' };
+    const sourceId = selection.current;
+    const body: AssetDraft = subjectId ? { kind, subject_id: subjectId, name: '未命名形态' } : { kind, name: '未命名资产' };
+    const title = subjectId ? '形态' : '素材';
     try {
+      if (subjectId && editorBarrier.current?.hasUnsettled() && !(await editorBarrier.current.flush())) return;
+      setCreateNotice(null);
       const key = await requestAttempt(requestScope, body, attemptStorage());
       const saved = await projectAssetsApi.create(scope, body, key);
       clearAttempt(requestScope, attemptStorage());
       if (!alive.current) return;
       setOverrides((current) => ({ ...current, [saved.id]: saved }));
       refresh();
+      if (subjectId && selection.current === sourceId) await selectAsset(saved.id, saved);
     } catch (cause) {
       const status = cause instanceof ApiError ? cause.status : undefined;
       const unknown = status === undefined || status >= 500 || status === 408;
       if (!unknown) clearAttempt(requestScope, attemptStorage());
-      if (alive.current) setCreateNotice({ kind, unknown, message: unknown
-        ? '素材创建结果待核对，原请求已保留。'
-        : `素材创建失败：${errorMessage(cause)}` });
+      if (alive.current) setCreateNotice({ kind, subjectId, unknown, message: unknown
+        ? `${title}创建结果待核对，原请求已保留。`
+        : `${title}创建失败：${errorMessage(cause)}` });
     } finally {
       creating.current = false;
       if (alive.current) setCreatingKind(null);
@@ -373,20 +383,28 @@ function ScopedProjectAssets({
   }
 
   function galleryItem(item: LibraryAssetRead): WorkbenchItem {
-    return { id: item.id, title: item.name, label: `选择资产：${item.name}`,
+    const name = assetReferenceName(item);
+    return { id: item.id, title: name, label: `选择资产：${name}`,
       image: item.image?.url, candidate: batchCandidates[item.id]?.url,
       description: item.subject?.description || item.subject?.summary,
       status: [labels[item.kind], item.media_id ? '已制作' : '未制作', batchProgress.asset_image[item.id]].filter(Boolean).join(' · ') };
   }
   const keyword = query.trim().toLowerCase();
   const visible = known.filter(item => (filter === 'all' || item.kind === filter) &&
-    (!keyword || [item.name, item.subject?.description, item.subject?.summary].some(text => text?.toLowerCase().includes(keyword))));
+    (!keyword || [assetReferenceName(item), item.subject?.description, item.subject?.summary].some(text => text?.toLowerCase().includes(keyword))));
   const current = selectedId ? overrides[selectedId] ?? detail ?? known.find(item => item.id === selectedId) : null;
+  const currentSubjectId = current?.id === selectedId && current.kind === 'character' ? current.subject_id : null;
+  const pendingCreate: CreateNotice | null = createNotice ?? (!creatingKind && currentSubjectId &&
+    hasAttempt(createAttemptScope('character', currentSubjectId), attemptStorage())
+    ? { kind: 'character', subjectId: currentSubjectId, unknown: true, message: '形态创建结果待核对，请使用原请求恢复。' }
+    : null);
   const selected = selectedId ? current?.id === selectedId ? galleryItem(current) : { id: selectedId, title: '资产', status: '' } : null;
   const back = <Button type="text" data-workbench-back aria-label="返回资产" icon={<ArrowLeft size={18} />} onClick={() => void closeDetail()} />;
   const editor = detail && detail.id === selectedId ?
-    <ProjectAssetEditor key={detail.id} back={back} asset={detail} scope={scope} actor={actor} readOnly={readOnly || !!removingId}
-      registerBarrier={registerEditor} onArtwork={receiveArtwork} onRemove={() => void removeSaved(overrides[detail.id] ?? detail)} />
+    <ProjectAssetEditor key={detail.id} back={back} asset={detail} scope={scope} actor={actor} assets={known} readOnly={readOnly || !!removingId}
+      registerBarrier={registerEditor} onArtwork={receiveArtwork} onRemove={() => void removeSaved(overrides[detail.id] ?? detail)}
+      onSelectForm={form => void selectAsset(form.id, form)}
+      onCreateForm={!readOnly && !creatingKind && !pendingCreate?.unknown ? subjectId => void createAsset('character', subjectId) : undefined} />
   : <>
     <header className="workbenchToolbar">{back}</header>
     <div className="standard-asset-workspace-state" role="status">
@@ -415,10 +433,10 @@ function ScopedProjectAssets({
           }
         />
       )}
-      {createNotice && <StudioFeedback type={createNotice.unknown ? 'warning' : 'error'}
-        title="新增资产" noticeKey="asset-create" message={createNotice.message}
-        actions={<Button loading={!!creatingKind} onClick={() => void createAsset(createNotice.kind)}>
-          {createNotice.unknown ? '核对原创建请求' : '重试创建'}
+      {pendingCreate && <StudioFeedback type={pendingCreate.unknown ? 'warning' : 'error'}
+        title={pendingCreate.subjectId ? '新建形态' : '新增资产'} noticeKey="asset-create" message={pendingCreate.message}
+        actions={!readOnly && <Button loading={!!creatingKind} onClick={() => void createAsset(pendingCreate.kind, pendingCreate.subjectId)}>
+          {pendingCreate.unknown ? '核对原创建请求' : '重试创建'}
         </Button>} />}
     {error && <StudioFeedback type="error" title="资产" noticeKey="asset-list" message={error}
       actions={<Button onClick={refresh}>重新加载素材</Button>} />}
@@ -428,9 +446,9 @@ function ScopedProjectAssets({
       detail={editor} onOpen={id => void selectAsset(id, known.find(item => item.id === id))}
       onVisibleChange={setVisibleCollectionIds} onCandidateState={onCandidateState}
       onRemove={readOnly ? undefined : id => { const item = known.find(item => item.id === id); if (item) void removeSaved(item); }}
-      actions={<>{toolbar}{!readOnly && <Dropdown menu={createMenu} trigger={['click']} disabled={!!creatingKind || !!createNotice?.unknown || !!removingId}>
+      actions={<>{toolbar}{!readOnly && <Dropdown menu={createMenu} trigger={['click']} disabled={!!creatingKind || !!pendingCreate?.unknown || !!removingId}>
         <Button type="primary" aria-label="创建资产" icon={<Plus size={16} />} loading={!!creatingKind}
-          disabled={!!createNotice?.unknown || !!removingId}>新建资产</Button>
+          disabled={!!pendingCreate?.unknown || !!removingId}>新建资产</Button>
       </Dropdown>}</>} />
   </section>;
 }

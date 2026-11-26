@@ -2,6 +2,7 @@ import { WorkbenchTitle } from '@host/features/creation/shared/resource-view/wor
 import { assetImagesApi, projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssetInfoPanel } from '@host/features/creation/assets/editor/assetInfoPanel';
+import { assetReferenceName } from '@host/features/creation/assets/images/asset-prompt-references';
 import {
   emptyAssetGeneration,
   StandardAssetGeneration,
@@ -25,28 +26,34 @@ import { confirmAction } from '@host/shared/ui/confirm';
 import type { AssetRead, AssetScope, LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { MediaAsset } from '@host/types/generations/api';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import { Button, Popover, Skeleton, Upload } from 'antd';
-import { History, ImageUp, Mic, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Button, Dropdown, Popover, Skeleton, Upload, type MenuProps } from 'antd';
+import { Check, ChevronDown, History, ImageUp, Layers2, Link2, Mic, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 const labels = { character: '角色', scene: '场景', prop: '道具' };
 
 export function ProjectAssetEditor({
   asset,
+  assets,
   scope,
   actor,
   readOnly,
   registerBarrier,
   onArtwork,
   onRemove,
+  onSelectForm,
+  onCreateForm,
   back,
 }: {
   asset: LibraryAssetRead;
+  assets: LibraryAssetRead[];
   scope: Extract<AssetScope, { kind: 'project' }>;
   actor: string;
   readOnly: boolean;
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   onArtwork: (asset: LibraryAssetRead) => void;
   onRemove: () => void;
+  onSelectForm: (asset: LibraryAssetRead) => void;
+  onCreateForm?: (subjectId: string) => void;
   back: ReactNode;
 }) {
   const resourceKey = `asset:${scope.projectId}:${scope.workspaceId}:${asset.id}`;
@@ -72,6 +79,7 @@ export function ProjectAssetEditor({
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const voiceEnabled = useNativeVoiceEnabled(state.saved.kind === 'character');
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [subjectPickerOpen, setSubjectPickerOpen] = useState(false);
   useEffect(() => () => releaseStandardSession(actor, resourceKey), [session, actor, resourceKey]);
   useEffect(() => {
     session.observe(asset);
@@ -328,6 +336,7 @@ export function ProjectAssetEditor({
         label={state.asset.name || '素材'}
         currentImage={state.saved.image}
         emptyCount={draft.value.image_settings?.count}
+        hideGenerationStatus
         disabled={readOnly || generationBusy || busy || blocked}
         imageModelId={draft.value.model_config_id ?? undefined}
         onRefresh={() => void images.refresh()}
@@ -471,7 +480,10 @@ export function ProjectAssetEditor({
           {back}
           <WorkbenchTitle value={state.asset.name} label="修改资产名称" fallback="未命名资产" disabled={readOnly || busy || blocked}
             onCommit={(name) => { session.edit({ name }); void session.flush(); }} />
-          <span>{labels[state.asset.kind]}</span>
+          {state.asset.kind === 'character' ? (
+            <CharacterFormMenu asset={state.saved} assets={assets} onSelect={onSelectForm} onCreate={onCreateForm}
+              onBind={readOnly ? undefined : () => setSubjectPickerOpen(true)} disabled={busy || toolBusy || generationBusy || blocked} />
+          ) : <span>{labels[state.asset.kind]}</span>}
           <div className="standard-asset-object-actions">
             {readOnly && <span>只读</span>}
             {voiceEnabled && (
@@ -486,7 +498,7 @@ export function ProjectAssetEditor({
         <div className="workbenchBody">
           <div className="workbenchCompose" aria-label="素材生成设置">
             <StandardAssetGeneration
-              asset={state.asset} scope={scope} draft={draft} readOnly={readOnly} disabled={blocked || busy || toolBusy}
+              asset={state.asset} assets={assets} scope={scope} draft={draft} readOnly={readOnly} disabled={blocked || busy || toolBusy}
               currentGroup={images.group} historyOpen={historyOpen} onCloseHistory={closeHistory}
               onSaveBeforeGenerate={saveBeforeGenerate} onCandidatesChanged={candidatesChanged} onSubmissionBusyChange={setGenerationBusy}
               onVersionConflict={versionConflict} candidateHistory={candidateHistory} historyActions={historyActions} feedbackTarget={previewFeedback} />
@@ -540,6 +552,7 @@ export function ProjectAssetEditor({
               />
             )}
               <AssetInfoPanel asset={state.saved} scope={scope} disabled={readOnly || busy || blocked}
+                pickerOpen={subjectPickerOpen} onPickerOpenChange={setSubjectPickerOpen}
                 onBind={(subjectId) => void bindSubject(subjectId)} />
             </div>
           </div>
@@ -631,5 +644,35 @@ export function ProjectAssetEditor({
         </Dialog>
       )}
     </>
+  );
+}
+
+function CharacterFormMenu({ asset, assets, disabled, onSelect, onCreate, onBind }: {
+  asset: LibraryAssetRead;
+  assets: LibraryAssetRead[];
+  disabled: boolean;
+  onSelect: (asset: LibraryAssetRead) => void;
+  onCreate?: (subjectId: string) => void;
+  onBind?: () => void;
+}) {
+  const subjectId = asset.subject_id;
+  const forms = subjectId ? assets.filter(item => item.id !== asset.id && item.kind === 'character' && item.subject_id === subjectId)
+    .concat(asset).sort((left, right) => left.position - right.position) : [];
+  const items: MenuProps['items'] = subjectId ? [
+    ...forms.map(form => ({ key: form.id, label: assetReferenceName(form),
+      icon: <Check size={14} visibility={form.id === asset.id ? 'visible' : 'hidden'} aria-hidden="true" />,
+      onClick: () => onSelect(form) })),
+    { type: 'divider' },
+    { key: 'create', icon: <Plus size={14} />, label: '新建形态', disabled: !onCreate || asset.subject?.archived,
+      onClick: () => onCreate?.(subjectId) },
+  ] : [{ key: 'bind', icon: <Link2 size={14} />, label: '绑定角色主体', onClick: onBind }];
+  return (
+    <Dropdown trigger={['click']} autoFocus overlayClassName="standard-creation-popup assetFormMenu"
+      disabled={disabled || (!subjectId && !onBind)} menu={{ items, selectable: !!subjectId, selectedKeys: [asset.id] }}>
+      <Button className="assetFormButton" type="text" size="small" aria-label="角色形态" aria-haspopup="menu"
+        disabled={disabled || (!subjectId && !onBind)} icon={<Layers2 size={14} />}>
+        <span>形态</span><ChevronDown size={12} aria-hidden="true" />
+      </Button>
+    </Dropdown>
   );
 }

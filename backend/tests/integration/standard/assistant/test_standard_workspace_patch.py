@@ -989,6 +989,80 @@ def test_generation_setting_content_version_is_not_save_row_version_and_media_is
     )
 
 
+def test_assistant_saves_role_preset_and_matching_primary_without_overwriting_existing_prompt(
+    db_session,
+):
+    from short_drama.core.config import Settings
+    from short_drama.service.creation.drafts.drafts import UserCreationDraftService
+    from short_drama.service.media.image_groups.groups import ImageGroupService
+    from short_drama.service.media.image_groups.uploads import ImageUploadService
+    from tests.unit.standard.assets.test_manual_images import (
+        VersionedStorage,
+        selection,
+        upload_files,
+    )
+
+    project = new_workbench(db_session)
+    pid, wid = project.id, project.active_workspace_id
+    person = new_subject(db_session, project, kind="character", name="林晚")
+    coat = new_asset(db_session, project, kind="character", name="雨衣", subject_id=person.id)
+    settings, storage = Settings(_env_file=None, auth_enabled=False), VersionedStorage()
+    group = ImageUploadService(db_session, settings, storage).upload_asset(
+        pid, wid, coat.id, upload_files(1)
+    )
+    selected = selection(group.model_dump(mode="json"))
+    ImageGroupService(db_session, settings, storage).primary(selected.pop("group_id"), selected)
+    response = apply(
+        db_session,
+        project,
+        [
+            {
+                "action": "create_asset",
+                "key": "pajamas",
+                "values": {
+                    "kind": "character",
+                    "name": "睡衣",
+                    "subject_id": person.id,
+                },
+            },
+            {
+                "action": "save_generation_settings",
+                "purpose": "asset_image",
+                "object": "$pajamas",
+                "values": {"input_text": "米色棉质睡衣"},
+                "preset_id": "character_four_views",
+                "reference_asset_ids": [coat.id, coat.id],
+            },
+        ],
+    )
+    target = response["result_refs"][0]["id"]
+    target_asset = AssetLibraryService(db_session).get(pid, wid, target)
+    service = UserCreationDraftService(db_session)
+    draft = service.get_for_scope(pid, wid, "asset_image", target)
+    assert target_asset.subject_id == coat.subject_id == person.id
+    assert draft.input_text == "米色棉质睡衣\n[角色四视图]\n@图片1：林晚-雨衣"
+    assert draft.reference_media_ids == [group.items[0].media_id]
+
+    service.save_for_scope(pid, wid, "asset_image", coat.id, {"input_text": "保留的提示词"})
+    with pytest.raises(WorkflowError) as preserved:
+        apply(
+            db_session,
+            project,
+            [
+                {
+                    "action": "save_generation_settings",
+                    "purpose": "asset_image",
+                    "object": coat.id,
+                    "values": {"row_version": 1},
+                    "preset_id": "character_four_views",
+                }
+            ],
+            identity=authority(db_session, project, request_id="attempt-replace-prompt"),
+        )
+    assert preserved.value.code == "generation_prompt_preserved"
+    assert service.get_for_scope(pid, wid, "asset_image", coat.id).input_text == "保留的提示词"
+
+
 @pytest.mark.parametrize(
     "action_name",
     [

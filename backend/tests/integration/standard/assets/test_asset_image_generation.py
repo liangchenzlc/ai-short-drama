@@ -39,7 +39,13 @@ from short_drama.service.media.library.assets import MediaAssetService
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.integration.identity import actor as fixture_actor
-from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
+from tests.support.workbench_fixtures import (
+    new_asset,
+    new_episode,
+    new_shot,
+    new_subject,
+    saved_image_request,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -277,6 +283,83 @@ def choose(flow, group, index):
             "expected_target_version": group["target_version"],
         },
     )
+
+
+def test_shot_images_reuse_the_same_scene_with_ordered_named_pinned_references(flow):
+    from short_drama.service.media.image_groups.uploads import ImageUploadService
+    from tests.unit.standard.assets.test_manual_images import upload_files
+
+    project = flow.project
+    pid, wid = project.id, project.active_workspace_id
+    person = new_subject(flow.session, project, kind="character", name="林晚")
+    form = new_asset(flow.session, project, kind="character", name="睡衣", subject_id=person.id)
+    scene = new_asset(flow.session, project, kind="scene", name="旧车站")
+    uploads = ImageUploadService(flow.session, flow.settings, flow.storage)
+    results = {}
+    for asset in (form, scene):
+        group = uploads.upload_asset(pid, wid, asset.id, upload_files(2)).model_dump(mode="json")
+        chosen = choose(flow, group, 1)
+        results[asset.id] = chosen
+    role, location = (results[asset.id]["items"][0]["media_id"] for asset in (form, scene))
+
+    for order, title in (([location, role], "入口近景"), ([role, location], "站台全景")):
+        shot = new_shot(flow.session, project, flow.episode, title=title, script="分镜原稿仅供归档")
+        shot = ShotAssetService(flow.session).replace(
+            pid,
+            wid,
+            flow.episode.id,
+            shot.id,
+            {"row_version": shot.row_version, "asset_ids": [form.id, scene.id]},
+        )
+        draft = flow.drafts.save_for_scope(
+            pid,
+            wid,
+            "storyboard_image",
+            shot.id,
+            {
+                "model_config_id": flow.config.id,
+                "input_text": "结合 @图片1 和 @图片2 构图",
+                "reference_media_ids": [*order, order[0]],
+            },
+        )
+        if title == "入口近景":
+            choose(flow, results[scene.id], 2)
+        read = flow.drafts.get_for_scope(pid, wid, "storyboard_image", shot.id)
+        assert [str(item.media_id) for item in read.reference_images] == order
+        names = {role: "林晚-睡衣", location: "旧车站"}
+        assert [item.name for item in read.reference_images] == [
+            names[identifier] for identifier in order
+        ]
+        current = ProjectStoryboardService(flow.session).get(pid, wid, flow.episode.id, shot.id)
+        task, _ = flow.generations.create(
+            "image",
+            {
+                "input": {"prompt": ""},
+                "source": {
+                    "scene": "shot_image",
+                    "project_id": pid,
+                    "workspace_id": wid,
+                    "episode_id": flow.episode.id,
+                    "shot_id": shot.id,
+                    "context_mode": "saved",
+                    "row_version": current.row_version,
+                    "context_hash": current.context_hash,
+                    "layout": "single",
+                    "draft_id": draft.id,
+                    "draft_version": draft.draft_version,
+                },
+            },
+            uuid4().hex,
+        )
+        assert drain(flow, task["generation_id"]) == "succeeded"
+        inputs = flow.provider.calls[-1]["input"]
+        assert inputs["reference_media_ids"] == order
+        assert "分镜原稿" not in inputs["prompt"] and "不复制设定板布局" in inputs["prompt"]
+        for index, identifier in enumerate(order, 1):
+            assert f"@图片{index}：{names[identifier]}" in inputs["prompt"]
+
+    assert len(flow.provider.calls) == 2
+    assert all(call["source"]["scene"] == "shot_image" for call in flow.provider.calls)
 
 
 @pytest.mark.parametrize("failed_call", [None, 2])

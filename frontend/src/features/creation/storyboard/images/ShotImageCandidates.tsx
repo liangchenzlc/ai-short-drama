@@ -7,9 +7,7 @@ import { CreationModelSelect } from '@host/features/ai-config/selection/Creation
 import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
 import { imageResolutionForModel } from '@host/features/creation/assets/images/asset-image-generation';
 import { AssetGenerationParameters } from '@host/features/creation/assets/images/StandardAssetGeneration';
-import {
-  remapAssetPromptReferences,
-} from '@host/features/creation/assets/images/asset-prompt-references';
+import { remapAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
 import { CreationDraftFeedback } from '@host/features/creation/shared/feedback/CreationDraftFeedback';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
 import {
@@ -41,7 +39,6 @@ import type { PendingShotGeneration } from '@host/types/creation/storyboard/edit
 import type { ImageCapabilities, PreparedShot } from '@host/types/creation/storyboard/images/shot-image-workflow';
 import type { ShotRead } from '@host/types/creation/storyboard/shots';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
-import type { ReferenceImage } from '@host/types/generations/references/requests';
 import { Button, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 export function ShotImageCandidates({
@@ -73,7 +70,7 @@ export function ShotImageCandidates({
   assetsReady: boolean;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
-  availableReferences: ReferenceImage[];
+  availableReferences: AssetPromptReference[];
   shot: ShotRead;
   disabled: boolean;
   modelId: string | undefined;
@@ -187,18 +184,17 @@ export function ShotImageCandidates({
       setMessage(errorMessage(cause));
     }
   }, [attemptScope, shot.id]);
-  const defaultReferences = useMemo(() => [...assets
-    .filter((asset) => shot.asset_ids.includes(asset.id) && asset.media_id)
-    .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image?.url ?? null }))], [assets, shot.asset_ids]);
-  const referenceMetadata = useMemo(() => [...availableReferences, ...defaultReferences], [availableReferences, defaultReferences]);
+  const defaultMediaIds = useMemo(() => [...new Set(assets.flatMap((asset) =>
+    asset.media_id && shot.asset_ids.includes(asset.id) ? [asset.media_id] : [],
+  ))], [assets, shot.asset_ids]);
   const initialized = useRef<typeof draft.session | null>(null);
   useEffect(() => {
     if (disabled || !draft.loaded || !referencesReady || initialized.current === draft.session) return;
     initialized.current = draft.session;
     if (draft.status === 'idle') draft.edit({
-      reference_media_ids: [...new Set(defaultReferences.map((item) => item.media_id))],
+      reference_media_ids: defaultMediaIds,
     });
-  }, [disabled, draft.loaded, draft.session, draft.status, referencesReady, defaultReferences]);
+  }, [disabled, draft.loaded, draft.session, draft.status, referencesReady, defaultMediaIds]);
   const activeTask = history.tasks.find((task) => task.status === 'queued' || task.status === 'running');
   const running = !!activeTask || images.group?.status === 'generating';
   const progressTask = activeTask ?? history.tasks[0];
@@ -399,8 +395,8 @@ export function ShotImageCandidates({
     <section className="shotImageDialogBody">
       <div className="workbenchCompose" aria-label="分镜图生成设置">
         <GenerationComposer feedbackRef={setModelFeedback} prompt={draft.value.input_text} label="分镜图画面要求"
-          header={<PrivateReferenceImages projectId={projectId} draft={draft} disabled={inputDisabled} onBusy={setReferenceBusy}
-            references={referenceMetadata} onImagesChange={setReferenceImages} />}
+          header={<PrivateReferenceImages projectId={projectId} assets={assets} draft={draft} disabled={inputDisabled} onBusy={setReferenceBusy}
+            references={availableReferences} onImagesChange={setReferenceImages} />}
           onPrompt={(input_text) => draft.edit({ input_text })} busy={busy} disabled={inputDisabled}
           promptInput={(id) => { promptId.current = id; return <AssetPromptInput id={id} ariaLabel="分镜图画面要求" value={draft.value.input_text}
             onChange={(input_text) => draft.edit({ input_text })} references={referenceImages} disabled={inputDisabled} />; }}

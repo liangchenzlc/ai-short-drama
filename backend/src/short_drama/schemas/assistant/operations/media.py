@@ -83,7 +83,11 @@ class AssistantShotVideoRequest(InputModel):
     model_version: Identifier = Field(description="视频模型配置 row_version；来自同一模型目录项。")
     prompt: Annotated[
         str,
-        Field(min_length=1, max_length=4000, description="该镜头视频生成的补充提示词。"),
+        Field(
+            min_length=1,
+            max_length=4000,
+            description="该镜头视频生成的补充提示词。用 @图片N 引用实际附件并写清对应素材及用途。",
+        ),
         AfterValidator(nonblank),
     ]
     count: Annotated[
@@ -94,7 +98,7 @@ class AssistantShotVideoRequest(InputModel):
         list[Identifier],
         Field(
             max_length=9,
-            description="本次明确授权的图片媒体 ID；空列表表示文生视频。",
+            description="授权图片的媒体 ID；@图片N 从 1 按此顺序编号，空列表为文生视频。",
         ),
     ] = Field(default_factory=list)
     native_dialogue_version: NonnegativeVersion | None = Field(

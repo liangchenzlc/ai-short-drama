@@ -149,7 +149,7 @@ test('分镜图弹窗关闭前保存独立提示词，引用和显式采用不�
   await expect(modal).toBeHidden();
   await expect(open).toBeFocused();
   await expect(page.getByRole('button', { name: '移除参考：分镜图' })).toBeVisible();
-  await expect(videoText).toHaveValue(videoPrompt);
+  await expect(videoText).toHaveText(videoPrompt);
   await page.getByRole('button', { name: '返回分镜' }).click();
   const item = page.locator('.workbenchGallery [data-open-item="101"]');
   await expect(item).toContainText('未制作');
@@ -172,7 +172,7 @@ test('无图生成视频，失败可重试；离开后刷新，采用才算已�
   const region = page.getByRole('region', { name: '分镜视频预览' });
   const generate = page.getByRole('button', { name: '生成视频', exact: true });
   const prompt = page.getByRole('textbox', { name: '分镜视频提示词', exact: true });
-  await expect(prompt).toHaveValue('');
+  await expect(prompt).toHaveText('');
   await expect(generate).toBeDisabled();
   await prompt.fill('固定机位，人物向前走入画面。');
   await generate.click();
@@ -305,6 +305,181 @@ test('同一浏览集合保留新增和删除确认', async ({ page, baseURL }) 
   await page.getByRole('dialog', { name: '删除分镜', exact: true }).getByRole('button', { name: '删除分镜', exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(page.locator('.workbenchGallery [data-open-item]')).toHaveCount(80);
+  expect(data.errors).toEqual([]);
+  expect(data.unexpected).toEqual([]);
+});
+
+
+test('素材预设只在光标处插入占位词，作品素材引用选择指定形态', async ({ page, baseURL }, info) => {
+  const data = await fixture(page, true, baseURL);
+  const subject = { id: '510', kind: 'character', name: '林晚', profile: {}, summary: '', description: '', archived: false };
+  data.assets.push({ ...data.asset, id: '504', name: '睡衣', subject_id: '510', subject,
+    media_id: '9904', image: { media_id: '9904', url: image } });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${root}/assets?asset=501`);
+  const prompt = page.getByRole('textbox', { name: '资产图片提示词' });
+  const preset = page.getByRole('button', { name: '预设', exact: true });
+  const token = prompt.locator('[data-asset-prompt-token="[角色四视图]"]');
+  const menu = page.getByRole('menu', { name: '提示词预设' });
+  const presetItem = menu.getByRole('menuitem', { name: '角色四视图' });
+  const front = '林晚穿着深色风衣，';
+  const back = '保留同一张脸和服装轮廓。';
+  await prompt.fill(front + back);
+  await prompt.press('Home');
+  for (let index = 0; index < front.length; index += 1) await prompt.press('ArrowRight');
+  await preset.press('Enter');
+  await expect(menu.getByRole('menuitem', { name: '角色设定图' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: '场景四视图' })).toHaveCount(0);
+  const anchor = await preset.boundingBox();
+  const count = await page.getByRole('combobox', { name: '生成张数' }).boundingBox();
+  const popup = await menu.boundingBox();
+  expect(count!.x).toBeLessThan(anchor!.x);
+  expect(count!.y + count!.height / 2).toBeCloseTo(anchor!.y + anchor!.height / 2, 0);
+  expect(popup!.y + popup!.height).toBeLessThanOrEqual(anchor!.y);
+  await page.screenshot({ path: info.outputPath('asset-preset-menu-1280.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(preset).toBeFocused();
+  await preset.press('Space');
+  await presetItem.press('Enter');
+  await expect(token).toHaveText('角色四视图');
+  await expect(prompt).toHaveText(`${front}角色四视图${back}`);
+  await expect(prompt).toBeFocused();
+  await expect.poll(() => data.creationDrafts.get('501:asset_image')?.input_text).toBe(`${front}[角色四视图]${back}`);
+  await prompt.press('Backspace');
+  await expect(token).toHaveCount(0);
+  await expect(prompt).toHaveText(front + back);
+  await preset.click();
+  await presetItem.click();
+
+  await page.getByRole('button', { name: '添加个人参考图片' }).click();
+  await page.getByRole('menuitem', { name: '从作品素材选择' }).click();
+  const picker = page.getByRole('dialog', { name: '选择作品素材' });
+  await picker.getByRole('combobox').fill('睡衣');
+  await picker.getByText('林晚-睡衣', { exact: true }).click();
+  await expect(page.getByRole('img', { name: '图片1 · 林晚-睡衣' })).toBeVisible();
+  await prompt.press('End');
+  await page.keyboard.insertText(' @');
+  await page.getByRole('listbox', { name: '引用参考图片' }).getByRole('option', { name: /林晚-睡衣/ }).click();
+  await expect.poll(() => data.creationDrafts.get('501:asset_image')?.reference_media_ids).toEqual(['9904']);
+  const canonical = `${front}[角色四视图]${back} @图片1`;
+  await expect.poll(() => data.creationDrafts.get('501:asset_image')?.input_text.trim()).toBe(canonical);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(token).toHaveText('角色四视图');
+  await expect(prompt.locator('[data-asset-prompt-token="@图片1"]')).toHaveAttribute('data-asset-prompt-media-id', '9904');
+  await page.screenshot({ path: info.outputPath('asset-preset-and-form-1440.png'), animations: 'disabled' });
+  await prompt.press('Control+a');
+  expect(await prompt.evaluate(element => {
+    const data = new DataTransfer();
+    element.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+    return data.getData('text/plain').trim();
+  })).toBe(canonical);
+  expect(data.requests.filter(item => item.method === 'POST' && item.path === '/ai/generations/image')).toHaveLength(0);
+  expect(data.errors).toEqual([]);
+  expect(data.unexpected).toEqual([]);
+});
+
+test('角色详情绑定主体、切换形态，并用原请求核对新建形态', async ({ page, baseURL }, info) => {
+  const data = await fixture(page, true, baseURL);
+  const subject = { id: '510', kind: 'character' as const, name: '林晚', profile: {}, summary: '', description: '',
+    archived: false, row_version: '1', workspace_id: '20', created_at: '', updated_at: '', created_by: null, updated_by: null };
+  data.subjects.push(subject);
+  data.assets.push(Object.assign({ ...data.asset, id: '504', name: '睡衣' }, { subject_id: subject.id, subject }));
+  data.assets.push({ ...data.asset, id: '505', name: '林晚-未绑定' });
+  const creates: { key: string | undefined; body: unknown }[] = [];
+  await page.route(`**/api/v1${workspaceRoot}/assets`, route => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    creates.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+    return creates.length === 1 ? route.fulfill({ status: 503, json: { error: { code: 'offline' } } }) : route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${root}/assets?asset=501`);
+  const forms = page.getByRole('button', { name: '角色形态' });
+  const prompt = page.getByRole('textbox', { name: '资产图片提示词' });
+  await forms.click();
+  await expect(page.getByRole('menuitem', { name: '新建形态' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '绑定角色主体' }).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('林晚', { exact: true }).click();
+  await expect(page.getByRole('combobox', { name: '更换绑定主体' })).toBeVisible();
+
+  await prompt.fill('只属于林晚默认形态的提示词');
+  await forms.click();
+  const pajamas = page.getByRole('menuitem', { name: '林晚-睡衣' });
+  await expect(pajamas).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '林晚-未绑定' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('character-forms-1440.png'), animations: 'disabled' });
+  await pajamas.click();
+  await expect(page).toHaveURL(/asset=504/);
+  expect(data.creationDrafts.get('501:asset_image')?.input_text).toBe('只属于林晚默认形态的提示词');
+  await expect(prompt).not.toHaveText('只属于林晚默认形态的提示词');
+
+  await forms.click();
+  await page.getByRole('menuitem', { name: '新建形态' }).click();
+  const retry = page.getByRole('button', { name: '核对原创建请求' });
+  const review = page.getByRole('button', { name: /^保存状态：需处理/ });
+  await review.click();
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await review.click();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page).toHaveURL(/asset=506/);
+  expect(creates).toHaveLength(2);
+  expect(creates[0].key).toBeTruthy();
+  expect(creates[1]).toEqual({ key: creates[0].key, body: { kind: 'character', subject_id: '510', name: '未命名形态' } });
+  expect(data.assets.find(item => item.id === '506')).toMatchObject({ subject_id: '510', media_id: null });
+  await expect(page.getByRole('button', { name: '修改资产名称：未命名形态' })).toBeVisible();
+  await forms.click();
+  await page.getByRole('menuitem', { name: '林晚', exact: true }).click();
+  await expect(page).toHaveURL(/asset=501/);
+  await expect(prompt).toHaveText('只属于林晚默认形态的提示词');
+  expect(data.errors).toEqual([]);
+  expect(data.unexpected).toEqual([]);
+});
+
+test('两个分镜用同一张场景主图，视频提示词的附件编号随移除同步', async ({ page, baseURL }, info) => {
+  const data = await fixture(page, true, baseURL);
+  Object.assign(data.assets[1], { media_id: '9902', image: { media_id: '9902', url: image } });
+  data.shots[0].asset_ids = ['501', '502'];
+  await page.goto(`${root}/storyboard?shot=101`);
+  const open = page.getByRole('button', { name: '分镜图', exact: true });
+  const modal = page.getByRole('dialog', { name: '分镜图', exact: true });
+  const imagePrompt = modal.getByRole('textbox', { name: '分镜图画面要求' });
+  const options = page.getByRole('listbox', { name: '引用参考图片' });
+  const citeScene = async (prompt: ReturnType<typeof page.getByRole>, text: string) => {
+    await prompt.fill(text);
+    await prompt.press('End');
+    await page.keyboard.insertText(' @');
+    await options.getByRole('option', { name: /雨夜车站/ }).click();
+  };
+  const videoPrompt = page.getByRole('textbox', { name: '分镜视频提示词', exact: true });
+  await citeScene(videoPrompt, '缓慢推进');
+  await expect(videoPrompt.locator('[data-asset-prompt-token="@图片2"]')).toBeVisible();
+  await page.getByRole('button', { name: '移除参考：林晚' }).click();
+  await expect(videoPrompt.locator('[data-asset-prompt-token="@图片1"]')).toBeVisible();
+
+  await open.click();
+  await expect(modal.getByRole('img', { name: '图片2 · 雨夜车站' })).toBeVisible();
+  await citeScene(imagePrompt, '入口近景');
+  await modal.getByRole('button', { name: '关闭弹窗' }).click();
+  await page.getByRole('button', { name: '返回分镜' }).click();
+  await page.locator('.workbenchGallery [data-open-item="102"]').click();
+  await open.click();
+  await modal.getByRole('button', { name: '添加参考图片' }).click();
+  await page.getByRole('menuitem', { name: '从作品素材选择' }).click();
+  await page.getByRole('dialog', { name: '选择作品素材' }).getByText('雨夜车站', { exact: true }).click();
+  await citeScene(imagePrompt, '站台全景');
+  await modal.getByRole('button', { name: '关闭弹窗' }).click();
+  for (const id of ['101', '102']) {
+    const saved = data.creationDrafts.get(`${id}:storyboard_image`);
+    expect(saved.reference_media_ids).toEqual(['9901', '9902']);
+    expect(saved.input_text.trim()).toMatch(/^(入口近景|站台全景) @图片2$/);
+  }
+  await open.click();
+  await page.screenshot({ path: info.outputPath('storyboard-scene-reference.png'), animations: 'disabled' });
+  expect(data.requests.filter(item => item.method === 'POST' && item.path === '/ai/generations/image')).toHaveLength(0);
   expect(data.errors).toEqual([]);
   expect(data.unexpected).toEqual([]);
 });

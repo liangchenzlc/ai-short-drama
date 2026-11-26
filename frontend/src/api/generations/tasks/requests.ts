@@ -1,4 +1,5 @@
 import { http } from '@host/api/http';
+import type { AssetPromptPreset } from '@host/types/creation/assets/images/AssetPromptInput';
 import type {
   AudioGenerationRequest,
   GenerationDetail,
@@ -14,6 +15,9 @@ import type {
 const root = '/ai/generations';
 const headers = (key: string) => ({ 'Idempotency-Key': key });
 export const generations = {
+  async assetPromptPresets() {
+    return (await http.get<AssetPromptPreset[]>(`${root}/image/prompt-presets`)).data;
+  },
   async lookup(service_type: 'text' | 'image' | 'video' | 'audio', idempotency_key: string) {
     return (
       await http.get<GenerationReceipt | null>(`${root}/by-idempotency-key`, {

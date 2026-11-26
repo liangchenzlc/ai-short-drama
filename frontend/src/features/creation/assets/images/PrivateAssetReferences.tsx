@@ -2,12 +2,14 @@ import { creationDraftsApi } from '@host/api/creation/drafts/requests';
 import { uploadTaskReference } from '@host/api/generations/references/requests';
 import { errorMessage } from '@host/api/http';
 import { combineAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
+import { AssetReferencePicker } from '@host/features/creation/shared/references/assetReferencePicker';
 import { ImagePicker } from '@host/features/media/selection/ImagePicker';
 import { getAttemptAccount } from '@host/features/shared/async/request-receipt';
 import { PreviewImage } from '@host/shared/ui/ImagePreview';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
 import type { AssetReferenceChange } from '@host/types/creation/assets/images/PrivateAssetReferences';
+import type { AssetRead } from '@host/types/creation/assets/management';
 import type { UserCreationDraft } from '@host/types/creation/drafts/requests';
 import type { ReferenceImage } from '@host/types/generations/references/requests';
 import { Button, Dropdown, Skeleton } from 'antd';
@@ -15,6 +17,7 @@ import { ImagePlus, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 export function PrivateAssetReferences({
   assetId,
+  assets,
   projectId,
   workspaceId,
   privateIds,
@@ -27,6 +30,7 @@ export function PrivateAssetReferences({
   presentation,
 }: {
   assetId: string;
+  assets: AssetRead[];
   projectId: string;
   workspaceId: string;
   privateIds: string[];
@@ -39,11 +43,11 @@ export function PrivateAssetReferences({
   presentation?: 'composer';
 }) {
   const shared = useMemo<ReferenceImage[]>(() => [], []);
-  const [privateImages, setPrivateImages] = useState<Record<string, { media_id: string; url: string | null }>>({});
+  const [privateImages, setPrivateImages] = useState<Record<string, NonNullable<UserCreationDraft['reference_images']>[number]>>({});
   const loading = false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<'asset' | 'library' | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const alive = useRef(true);
   const lock = useRef(false);
@@ -87,7 +91,7 @@ export function PrivateAssetReferences({
         privateIds.map((id) => ({
           media_id: id,
           url: privateImages[id]?.url ?? null,
-          name: '个人参考',
+          name: privateImages[id]?.name ?? '个人参考',
         })),
       ),
     [sharedReferences, privateIds, privateImages],
@@ -109,6 +113,10 @@ export function PrivateAssetReferences({
     );
     change.current(nextIds, { before: current.images, after });
   }
+  function addImage(image: AssetPromptReference) {
+    setPrivateImages((current) => ({ ...current, [image.media_id]: image }));
+    updateReferences([...new Set([...ids.current, image.media_id])], image);
+  }
   async function upload(file: File) {
     if (disabled || lock.current || count >= 16) return false;
     if (file.size > 20 * 1024 * 1024) {
@@ -123,15 +131,7 @@ export function PrivateAssetReferences({
     try {
       const image = await uploadTaskReference(file);
       if (actor !== getAttemptAccount()) return false;
-      if (alive.current)
-        setPrivateImages((current) => ({
-          ...current,
-          [image.media_id]: image,
-        }));
-      updateReferences([...new Set([...ids.current, image.media_id])], {
-        ...image,
-        name: '个人参考',
-      });
+      if (alive.current) addImage({ ...image, name: '个人参考' });
     } catch (cause) {
       if (alive.current) setError(`上传参考图失败：${errorMessage(cause)}`);
     } finally {
@@ -162,6 +162,7 @@ export function PrivateAssetReferences({
       trigger={['click']}
       menu={{
         items: [
+          { key: 'asset', label: '从作品素材选择', onClick: () => setPicker('asset') },
           {
             key: 'upload',
             label: '上传本地参考图片',
@@ -170,7 +171,7 @@ export function PrivateAssetReferences({
           {
             key: 'library',
             label: '从资产库选择参考图片',
-            onClick: () => setPickerOpen(true),
+            onClick: () => setPicker('library'),
           },
         ],
       }}
@@ -214,7 +215,7 @@ export function PrivateAssetReferences({
           {images.map((item, index) => (
             <figure
               key={item.media_id}
-              title={`${sharedIds.has(item.media_id) ? '作品参考' : '个人参考'} · 图片${index + 1}`}
+              title={`图片${index + 1} · ${item.name}`}
             >
               {item.url ? (
                 <PreviewImage presentation="standard-creation" src={item.url} alt={`图片${index + 1} · ${item.name}`} />
@@ -253,24 +254,20 @@ export function PrivateAssetReferences({
           }
         />
       )}
-      {pickerOpen && (
+      {picker === 'asset' && <AssetReferencePicker assets={assets.filter((asset) => asset.id !== assetId)}
+        attached={privateIds} onClose={() => setPicker(null)} onSelect={(image) => {
+          addImage(image); setPicker(null);
+        }} />}
+      {picker === 'library' && (
         <ImagePicker
           purpose="reference"
           presentation="standard-creation"
           busy={busy}
           projectId={projectId || undefined}
-          onClose={() => setPickerOpen(false)}
+          onClose={() => setPicker(null)}
           onSelect={async (mediaId, media) => {
             if (!canAdd || lock.current) return false;
-            setPrivateImages((current) => ({
-              ...current,
-              [mediaId]: { media_id: mediaId, url: media.url },
-            }));
-            updateReferences([...new Set([...ids.current, mediaId])], {
-              media_id: mediaId,
-              url: media.url,
-              name: '个人参考',
-            });
+            addImage({ media_id: mediaId, url: media.url, name: media.name || '个人参考' });
             return true;
           }}
         />

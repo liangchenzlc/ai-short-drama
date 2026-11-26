@@ -1,7 +1,11 @@
 import pytest
 
 from short_drama.ai.prompts import load_prompt, system_prompt
-from short_drama.ai.prompts.registry import asset_image_system_prompt, shot_image_system_prompt
+from short_drama.ai.prompts.registry import (
+    asset_prompt_presets,
+    expand_asset_prompt,
+    shot_image_system_prompt,
+)
 
 
 def test_single_assistant_prompt_has_no_forced_review_and_supports_user_instructions():
@@ -55,7 +59,9 @@ def test_prompt_loader_fails_explicitly_for_missing_template():
 
 @pytest.mark.parametrize("kind", ["character", "prop", "scene"])
 def test_asset_generation_uses_only_the_selected_view_contract(kind):
-    generation = asset_image_system_prompt(kind)
+    preset_id = f"{kind}_four_views"
+    token = next(preset["token"] for preset in asset_prompt_presets() if preset["id"] == preset_id)
+    generation = expand_asset_prompt(kind, token)
     view = load_prompt(f"asset_views/{kind}.md")
     assert view in generation
     for other in {"character", "prop", "scene"} - {kind}:
@@ -73,8 +79,6 @@ def test_shot_image_selects_one_layout_without_mixing_start_frame_and_action_seq
         assert "第一格对应起点，最后一格对应终点" not in prompt
 
 
-def test_invalid_image_modes_cannot_resolve_arbitrary_prompt_resources():
-    with pytest.raises(ValueError, match="Unsupported asset kind"):
-        asset_image_system_prompt("../scene")
+def test_invalid_shot_image_layout_cannot_resolve_arbitrary_prompt_resources():
     with pytest.raises(ValueError, match="Unsupported shot image layout"):
         shot_image_system_prompt("three")

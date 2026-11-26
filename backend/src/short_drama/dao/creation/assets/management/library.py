@@ -1,6 +1,15 @@
 from sqlalchemy import func, select
 
-from short_drama.domain import Asset, Episode, MediaFile, Project, ShotAsset, ShotScript
+from short_drama.domain import (
+    Asset,
+    Episode,
+    ImageGroup,
+    ImageGroupItem,
+    MediaFile,
+    Project,
+    ShotAsset,
+    ShotScript,
+)
 
 
 class AssetLibraryDAO:
@@ -56,6 +65,25 @@ class AssetLibraryDAO:
             statement.order_by(Asset.position, Asset.id).offset(offset).limit(limit)
         ).all()
         return [(asset, asset, media) for asset, media in rows], total
+
+    def by_media_ids(self, project_id, workspace_id, media_ids):
+        scope = self.scope_conditions(project_id, workspace_id)
+        assets = {}
+        for asset in self.session.scalars(
+            select(Asset).where(*scope, Asset.media_id.in_(media_ids)).order_by(Asset.id)
+        ):
+            assets.setdefault(str(asset.media_id), asset)
+        missing = set(map(str, media_ids)) - assets.keys()
+        if missing:
+            for media_id, asset in self.session.execute(
+                select(ImageGroupItem.media_id, Asset)
+                .join(ImageGroup, ImageGroup.asset_id == Asset.id)
+                .join(ImageGroupItem, ImageGroupItem.group_id == ImageGroup.id)
+                .where(*scope, ImageGroupItem.media_id.in_(missing))
+                .order_by(Asset.id)
+            ):
+                assets.setdefault(str(media_id), asset)
+        return assets
 
     def next_position(self, workspace_id):
         assets = Asset.__table__.alias("asset_position")

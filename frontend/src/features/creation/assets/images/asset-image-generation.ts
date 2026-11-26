@@ -91,7 +91,7 @@ export function assetPrivateInputBlockReason(
 }
 
 export function hasAssetImageContent(asset: Pick<LibraryAssetRead, 'name' | 'subject'>): boolean {
-  const defaultNames = ['未命名资产', '未命名素材', '未命名分镜', '未命名镜头'];
+  const defaultNames = ['未命名资产', '未命名素材', '未命名形态', '未命名分镜', '未命名镜头'];
   return !!(asset.name.trim() && !defaultNames.includes(asset.name.trim()) ||
     asset.subject && (asset.subject.name.trim() && !defaultNames.includes(asset.subject.name.trim()) ||
       asset.subject.summary?.trim() || asset.subject.description?.trim() ||

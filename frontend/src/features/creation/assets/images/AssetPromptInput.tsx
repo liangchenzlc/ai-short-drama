@@ -1,18 +1,25 @@
+import { generations } from '@host/api/generations/tasks/requests';
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
-import type { Mention, Position, Props, Selection } from '@host/types/creation/assets/images/AssetPromptInput';
-import { Image as ImageIcon } from 'lucide-react';
+import type { AssetPromptPreset, Mention, Position, Props, Selection } from '@host/types/creation/assets/images/AssetPromptInput';
+import { Button, Dropdown, type MenuProps } from 'antd';
+import { Grid2x2Plus, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import './asset-prompt-input.css';
-export function AssetPromptInput({ id, value, references, ariaLabel = '画面要求', disabled = false, maxLength = 4000, onChange }: Props) {
+const promptTokenPattern = /@图片([1-9]\d*)(?!\d)|\[[^[\]\r\n]+\]/gu;
+
+export function AssetPromptInput({ id, value, references, ariaLabel = '画面要求', disabled = false, maxLength = 4000, presetKind, presetTarget, onChange }: Props) {
   const editor = useRef<HTMLDivElement | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
+  const lastCaret = useRef<{ text: string; end: number } | null>(null);
   const composing = useRef(false);
   const inserting = useRef(false);
   const renderedReferences = useRef('');
   const [mention, setMention] = useState<Mention | null>(null);
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState<Position | null>(null);
+  const [catalog, setCatalog] = useState<AssetPromptPreset[] | null>();
+  const [presetRevision, setPresetRevision] = useState(0);
   const menuId = useId();
   const helpId = useId();
   const referenceKey = JSON.stringify(references);
@@ -27,24 +34,36 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
     [references, mention?.query],
   );
   const open = !!mention && !disabled;
+  const presets = useMemo(() => catalog?.filter(preset => preset.kind === presetKind) ?? catalog, [catalog, presetKind]);
+  const presetTokens = useMemo(() => new Map(presets?.map(preset => [preset.token, preset])), [presets]);
+
+  useEffect(() => {
+    if (!presetKind) return;
+    let active = true;
+    setCatalog(undefined);
+    void generations.assetPromptPresets().then(value => { if (active) setCatalog(value); }, () => { if (active) setCatalog(null); });
+    return () => { active = false; };
+  }, [presetKind, presetRevision]);
 
   useLayoutEffect(() => {
     const element = editor.current;
     if (!element || composing.current) return;
     const current = serialize(element);
-    if (current === value && renderedReferences.current === referenceKey) return;
-    if (current === value && refreshChipMetadata(element, value, references)) {
+    const matchingPresets = !presetKind || element.querySelectorAll('.assetPresetToken').length ===
+      (presetTokens.size ? [...value.matchAll(promptTokenPattern)].filter(([token]) => presetTokens.has(token)).length : 0);
+    if (current === value && matchingPresets && renderedReferences.current === referenceKey) return;
+    if (current === value && matchingPresets && refreshChipMetadata(element, value, references)) {
       renderedReferences.current = referenceKey;
       return;
     }
     const focused = document.activeElement === element;
     const selection = focused ? readSelection(element) : null;
     const scrollTop = element.scrollTop;
-    element.replaceChildren(promptNodes(value, references));
+    element.replaceChildren(promptNodes(value, references, presetTokens));
     renderedReferences.current = referenceKey;
     if (focused && selection) writeSelection(element, selection);
     element.scrollTop = scrollTop;
-  }, [value, referenceKey, references]);
+  }, [value, referenceKey, references, presetKind, presetTokens]);
 
   useEffect(() => {
     if (disabled) setMention(null);
@@ -107,7 +126,7 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
       const cursor = readSelection(element)?.start ?? next.length;
       const clippedCursor = Math.max(0, cursor - next.length + maxLength);
       next = next.slice(0, clippedCursor) + next.slice(cursor);
-      element.replaceChildren(promptNodes(next, references));
+      element.replaceChildren(promptNodes(next, references, presetTokens));
       writeSelection(element, { start: clippedCursor, end: clippedCursor });
       element.scrollTop = scrollTop;
     }
@@ -133,14 +152,14 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
     const fragment =
       reference && referenceIndex !== undefined
         ? referenceFragment(reference, referenceIndex)
-        : promptNodes(inserted, references);
+        : promptNodes(inserted, references, presetTokens);
     const container = document.createElement('div');
     container.append(fragment);
     inserting.current = true;
     try {
       // 浏览器可能在已插入后返回 false，按实际文本校验，避免重复插入。
       document.execCommand('insertHTML', false, container.innerHTML);
-      if (serialize(element) !== next) element.replaceChildren(promptNodes(next, references));
+      if (serialize(element) !== next) element.replaceChildren(promptNodes(next, references, presetTokens));
       writeSelection(element, {
         start: selected.start + inserted.length,
         end: selected.start + inserted.length,
@@ -151,6 +170,16 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
     element.scrollTop = scrollTop;
     setMention(null);
     onChange(next);
+  }
+
+  function insertPreset(token: string) {
+    const element = editor.current;
+    if (!element || composing.current) return;
+    const text = serialize(element);
+    if (text.length + token.length > maxLength) return;
+    const caret = lastCaret.current;
+    const index = readSelection(element)?.end ?? (caret?.text === text ? caret.end : text.length);
+    insertText(token, { start: index, end: index });
   }
 
   function selectReference(candidate: { reference: AssetPromptReference; index: number }) {
@@ -290,8 +319,15 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
           if (selection && selection.start === selection.end) syncMention(value, selection.start);
           else setMention(null);
         }}
-        onBlur={() => setMention(null)}
+        onBlur={() => {
+          const element = editor.current;
+          const selection = element && readSelection(element);
+          if (element && selection) lastCaret.current = { text: serialize(element), end: selection.end };
+          setMention(null);
+        }}
       />
+      {presetTarget && createPortal(<PresetButton presets={presets} value={value} disabled={disabled}
+        maxLength={maxLength} onInsert={insertPreset} onRetry={() => setPresetRevision(value => value + 1)} />, presetTarget)}
       <span id={helpId} className="asset-prompt-help" role="status">
         {open
           ? `${candidates.length} 张可引用图片。上下方向键选择，Enter 或 Tab 插入，Escape 关闭。`
@@ -355,6 +391,39 @@ export function AssetPromptInput({ id, value, references, ariaLabel = '画面要
   );
 }
 
+function PresetButton({ presets, value, disabled, maxLength, onInsert, onRetry }: {
+  presets: AssetPromptPreset[] | null | undefined;
+  value: string;
+  disabled: boolean;
+  maxLength: number;
+  onInsert: (token: string) => void;
+  onRetry: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = presets?.some((preset) => value.includes(preset.token));
+  const choices: MenuProps['items'] = presets?.map((preset) => ({
+    key: preset.id,
+    label: preset.label,
+    icon: <span className="assetPresetMenuIcon" aria-hidden="true"><span className={presetGlyphClass(preset)} /></span>,
+    disabled: selected || value.length + preset.token.length > maxLength,
+    title: selected ? '请先删除提示词中已有的预设' : undefined,
+    onClick: () => onInsert(preset.token),
+  }));
+  const items: MenuProps['items'] = [{ key: 'presets', type: 'group', label: '预设', children: choices?.length ? choices : [
+    presets === null ? { key: 'retry', label: '重试加载预设', onClick: onRetry } :
+      { key: 'empty', label: presets ? '暂无可用预设' : '正在读取…', disabled: true },
+  ] }];
+  return <Dropdown trigger={['click']} placement="topLeft" autoFocus overlayClassName="standard-creation-popup assetPresetMenu"
+    open={open && !disabled} onOpenChange={setOpen} menu={{ items, 'aria-label': '提示词预设' }}>
+    <Button size="small" type="text" className="assetPresetTrigger" disabled={disabled} aria-label="预设"
+      aria-haspopup="menu" aria-expanded={open && !disabled} title="提示词预设" icon={<Grid2x2Plus size={16} />} />
+  </Dropdown>;
+}
+
+function presetGlyphClass(preset: AssetPromptPreset) {
+  return `assetPresetGlyph${preset.id.endsWith('_four_views') ? ' isFourView' : ''}`;
+}
+
 function ReferenceThumbnail({ reference }: { reference: AssetPromptReference }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
@@ -377,7 +446,7 @@ function chipFallback() {
 }
 
 function refreshChipMetadata(editor: HTMLElement, value: string, references: AssetPromptReference[]) {
-  const chips = [...editor.querySelectorAll<HTMLElement>('[data-asset-prompt-token]')];
+  const chips = [...editor.querySelectorAll<HTMLElement>('[data-asset-prompt-media-id]')];
   const tokenCount = [...value.matchAll(/@图片([1-9]\d*)(?!\d)/gu)].filter(
     (match) => references[Number(match[1]) - 1],
   ).length;
@@ -436,15 +505,28 @@ function referenceFragment(reference: AssetPromptReference, index: number) {
   return fragment;
 }
 
-function promptNodes(value: string, references: AssetPromptReference[]) {
+function promptNodes(value: string, references: AssetPromptReference[], presets: ReadonlyMap<string, AssetPromptPreset>) {
   const fragment = document.createDocumentFragment();
   let cursor = 0;
-  for (const match of value.matchAll(/@图片([1-9]\d*)(?!\d)/gu)) {
+  for (const match of value.matchAll(promptTokenPattern)) {
     const index = Number(match[1]) - 1;
-    if (!references[index]) continue;
+    const preset = presets.get(match[0]);
+    if (!preset && !references[index]) continue;
     appendPromptText(fragment, value.slice(cursor, match.index));
-    const chip = referenceFragment(references[index], index);
-    fragment.append(chip);
+    if (preset) {
+      const chip = document.createElement('span');
+      chip.contentEditable = 'false';
+      chip.className = 'assetPresetToken';
+      chip.dataset.assetPromptToken = preset.token;
+      const glyph = document.createElement('span');
+      glyph.className = presetGlyphClass(preset);
+      glyph.setAttribute('aria-hidden', 'true');
+      chip.append(glyph, preset.label);
+      fragment.append(chip);
+    } else {
+      const chip = referenceFragment(references[index], index);
+      fragment.append(chip);
+    }
     cursor = match.index + match[0].length;
   }
   appendPromptText(fragment, value.slice(cursor));

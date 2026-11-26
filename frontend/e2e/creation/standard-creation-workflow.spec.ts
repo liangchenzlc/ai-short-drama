@@ -93,6 +93,27 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1)).toBe(true);
         await page.screenshot({ path: info.outputPath(`${stage}-detail${open ? '-assistant' : ''}.png`), animations: 'disabled' });
+        if (assetStage && open) {
+          const toolbar = detail.locator('.generation-composer-footer');
+          const preset = toolbar.getByRole('button', { name: '预设', exact: true });
+          const controls = await Promise.all([
+            toolbar.getByRole('combobox', { name: '生图模型' }),
+            toolbar.getByRole('button', { name: '比例与分辨率' }),
+            toolbar.getByRole('combobox', { name: '生成张数' }),
+            preset,
+            toolbar.getByRole('button', { name: '生成图片' }),
+          ].map(control => control.boundingBox()));
+          for (let index = 1; index < controls.length; index += 1) {
+            const previous = controls[index - 1]!, next = controls[index]!;
+            expect(next.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+            expect(next.y + next.height / 2).toBeCloseTo(previous.y + previous.height / 2, 0);
+          }
+          await preset.click();
+          await expect(page.getByRole('menuitem', { name: '角色四视图' })).toBeInViewport({ ratio: 1 });
+          await page.screenshot({ path: info.outputPath('asset-preset-assistant.png'), animations: 'disabled' });
+          await page.keyboard.press('Escape');
+          await expect(preset).toBeFocused();
+        }
         if (!assetStage) {
           const trigger = page.getByRole('button', { name: '分镜图', exact: true });
           await trigger.click();
@@ -151,7 +172,7 @@ test('image and video prompts are independent private drafts and duration remain
   await page.route('**/api/v1/ai/generations/video', route => { submissions.push({ kind: 'video', body: route.request().postDataJSON() }); return route.fulfill({ json: { generation_id: '97002', service_type: 'video', status: 'queued' } }); });
   await page.goto(`${root}/storyboard?shot=101`);
   const videoPrompt = page.getByRole('textbox', { name: '分镜视频提示词', exact: true });
-  await expect(videoPrompt).toHaveValue('');
+  await expect(videoPrompt).toHaveText('');
   await page.getByRole('button', { name: '分镜图', exact: true }).click();
   const imagePrompt = page.getByRole('textbox', { name: '分镜图画面要求', exact: true });
   await expect(imagePrompt).toHaveText('');
@@ -182,7 +203,7 @@ test('image and video prompts are independent private drafts and duration remain
   expect(state.shots[0].duration_ms).toBe(5000); expect(state.shots[0].video_settings).toEqual(shared.video_settings);
   expect(state.shots[0].video_prompt).toBe(shared.video_prompt); expect(state.shots[0].asset_ids).toEqual(shared.asset_ids);
   await page.reload();
-  await expect(videoPrompt).toHaveValue('分镜视频要求');
+  await expect(videoPrompt).toHaveText('分镜视频要求');
   await expect(page.getByRole('textbox', { name: '分镜脚本', exact: true })).toHaveValue(shared.script);
   await page.getByRole('button', { name: '分镜图', exact: true }).click();
   await expect(imagePrompt).toHaveText('私人分镜图要求');

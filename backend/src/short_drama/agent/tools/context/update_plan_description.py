@@ -31,7 +31,7 @@ STANDARD_DESCRIPTION = replace(
     ),
     effect=(
         "同一轮用户输入锁定 delivery；后续更新省略它。服务端追加并结算「核对原生交付」；"
-        "不要在 steps 中创建、回传或改动这一项。"
+        "不要在 steps 中创建、回传或改动这一项。完成工具工作后直接给出最终回复。"
         "只有用户明确要求改写非空提示词，才登记该对象及用途的 replace_prompts。"
     ),
     example=(

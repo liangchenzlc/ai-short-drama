@@ -32,6 +32,10 @@ from short_drama.service.creation.workspaces.access import require_workspace
 DELIVERY_STEP = "核对原生交付"
 
 
+def model_plan_steps(steps):
+    return [step for step in steps if step["title"] != DELIVERY_STEP]
+
+
 def current_delivery(task):
     record = task.plan.get("standard_delivery")
     if (
@@ -222,6 +226,8 @@ def _guard_repair(operation, values, repair):
     for action in values.actions:
         match action.action:
             case "save_generation_settings":
+                if action.preset_id is not None or action.reference_asset_ids:
+                    reject()
                 key = workbench_key("generation_settings", action.object, action.purpose)
                 patch = action.values
             case "update_episode":

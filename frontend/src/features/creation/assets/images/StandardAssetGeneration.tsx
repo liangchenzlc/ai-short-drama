@@ -259,6 +259,7 @@ export function AssetGenerationParameters({
 
 export function StandardAssetGeneration({
   asset,
+  assets,
   scope,
   draft,
   readOnly,
@@ -275,6 +276,7 @@ export function StandardAssetGeneration({
   feedbackTarget,
 }: {
   asset: LibraryAssetRead;
+  assets: LibraryAssetRead[];
   scope: Extract<AssetScope, { kind: 'project' }>;
   draft: PrivateDraft;
   readOnly: boolean;
@@ -291,6 +293,7 @@ export function StandardAssetGeneration({
   feedbackTarget: HTMLElement | null;
 }) {
   const [modelFeedback, setModelFeedback] = useState<HTMLDivElement | null>(null);
+  const [presetTarget, setPresetTarget] = useState<HTMLSpanElement | null>(null);
   const promptId = useRef('');
   const [inputError, setInputError] = useState('');
   const generation = useAssetImageGeneration(
@@ -387,6 +390,7 @@ export function StandardAssetGeneration({
               <PrivateAssetReferences
                 presentation="composer"
                 assetId={asset.id}
+                assets={assets}
                 projectId={scope.projectId}
                 workspaceId={scope.workspaceId}
                 privateIds={draft.value.reference_media_ids}
@@ -412,6 +416,8 @@ export function StandardAssetGeneration({
               value={draft.value.input_text}
               onChange={(input_text) => { setInputError(''); draft.edit({ input_text }); }}
               references={referenceImages}
+              presetKind={asset.kind}
+              presetTarget={presetTarget}
               disabled={blocked}
             />
           ); }}
@@ -429,15 +435,14 @@ export function StandardAssetGeneration({
             />
           }
           parameters={
-            <AssetGenerationParameters
-              countPlacement="inline"
-              value={draft.value}
-              disabled={blocked}
-              onChange={draft.edit}
-              capabilities={capabilities}
-            />
+            <>
+              <AssetGenerationParameters value={draft.value} disabled={blocked}
+                onChange={draft.edit} capabilities={capabilities} />
+              <span className="assetPresetSlot" ref={setPresetTarget} />
+            </>
           }
-          sendTitle={generating ? undefined : (capabilityLoading ? '正在核对模型能力…' : blockMessage || undefined)}
+          sendTitle={generating ? (submitting ? '正在提交生成请求…' : undefined) :
+            (capabilityLoading ? '正在核对模型能力…' : blockMessage || undefined)}
           sendDisabled={
             blocked || generation.uncertain || references.blocked || capabilityLoading || !!(capabilityError || protocolIssue || reason)
           }
@@ -446,6 +451,10 @@ export function StandardAssetGeneration({
             actions: <Button size="small" href="/settings/models/media/image">图片模型配置</Button>,
           } : undefined}
           busy={generating}
+          stop={generating ? {
+            disabled: readOnly || submitting || !!actionTaskId || !activeTask?.can_cancel,
+            onClick: () => { if (activeTask?.can_cancel) void generation.perform(activeTask, 'cancel'); },
+          } : undefined}
           disabled={blocked}
           label="图片提示词"
           sendLabel="生成"
@@ -465,11 +474,6 @@ export function StandardAssetGeneration({
           }}
         />
       {feedbackTarget && createPortal(<>
-      {generating && <div className="workbenchTaskLine" role="status">
-        <span>{activeTask ? taskLabel(activeTask) : '正在提交'}</span>
-        {activeTask?.can_cancel && !readOnly && <Button type="text" size="small" loading={!!actionTaskId}
-          onClick={() => void generation.perform(activeTask, 'cancel')}>停止生成</Button>}
-      </div>}
       {!generating && failedTask?.can_retry && !readOnly && <div className="workbenchTaskLine">
         <span>生成失败</span><Button type="text" size="small" disabled={disabled || !!actionTaskId}
           onClick={() => void retry(failedTask)}>重试本组</Button>

@@ -106,6 +106,7 @@ class UserCreationDraftCreate(DraftContent):
 
 class DraftReferenceImage(ReadModel):
     media_id: Identifier
+    name: str | None = None
     url: str | None = None
     width: int | None = None
     height: int | None = None

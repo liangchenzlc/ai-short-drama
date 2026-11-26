@@ -34,6 +34,7 @@ export function ImageGroupPreview({
   emptyCount = 1,
   historical = false,
   hideRefresh = false,
+  hideGenerationStatus = false,
   primaryStale = false,
   currentImage,
   presentation,
@@ -299,6 +300,7 @@ export function ImageGroupPreview({
                 primary={isCurrentPrimary(item)}
                 onRetry={assetCreation && item.status === 'ready' ? onRefresh : undefined}
                 skeleton={assetCreation}
+                hideGenerationStatus={hideGenerationStatus}
               >
                 <div className="image-subject-toolbar" role="toolbar" aria-label={`第 ${item.output_index} 张图片工具`}>
                   <Button
@@ -405,7 +407,7 @@ export function ImageGroupPreview({
       </div>
       {assetCreation && group && <div className="assetImageProgress" role="status">
         <span>{group.items.filter((item) => item.status === 'ready').length} / {group.expected_count} 张</span>
-        {group.status === 'generating' && <Progress percent={Math.round(group.items.filter((item) => item.status === 'ready').length / group.expected_count * 100)}
+        {!hideGenerationStatus && group.status === 'generating' && <Progress percent={Math.round(group.items.filter((item) => item.status === 'ready').length / group.expected_count * 100)}
           showInfo={false} size="small" strokeColor="var(--accent)" trailColor="var(--hair)" />}
       </div>}
       {assetCreation && group && (group.items.length > 1 || separatePrimary ||
@@ -422,7 +424,8 @@ export function ImageGroupPreview({
                   : item.status === 'needs_review' ? `图片 ${item.output_index}，待核实` : `查看图片 ${item.output_index}`}
                 onClick={() => setSelectedItemId(item.id)}
               >
-                {item.url ? <img src={item.url} alt="" /> : <span>{imageStatusLabel[item.status]}</span>}
+                {item.url ? <img src={item.url} alt="" /> :
+                  <span>{hideGenerationStatus && item.status === 'generating' ? item.output_index : imageStatusLabel[item.status]}</span>}
                 {isCurrentPrimary(item) && <i>主图</i>}
               </button>
             ))}
@@ -478,7 +481,8 @@ export function ImageGroupPreview({
           <div className="imageGalleryCompare">
             {group.items.map((item) => (
               <button type="button" key={item.id} onClick={() => { setSelectedItemId(item.id); setShowAll(false); }}>
-                {item.url ? <img src={item.url} alt={`图片 ${item.output_index}`} /> : <span>{imageStatusLabel[item.status]}</span>}
+                {item.url ? <img src={item.url} alt={`图片 ${item.output_index}`} /> :
+                  !(hideGenerationStatus && item.status === 'generating') && <span>{imageStatusLabel[item.status]}</span>}
                 <span>图片 {item.output_index}{isCurrentPrimary(item) ? ' · 主图' : ''}</span>
               </button>
             ))}
@@ -538,6 +542,7 @@ function ImageSubject({
   primary,
   onRetry,
   skeleton = false,
+  hideGenerationStatus = false,
   children,
 }: {
   item: ImageGroupItem;
@@ -545,6 +550,7 @@ function ImageSubject({
   primary: boolean;
   onRetry?: () => void;
   skeleton?: boolean;
+  hideGenerationStatus?: boolean;
   children: React.ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
@@ -579,7 +585,7 @@ function ImageSubject({
           {item.status === 'generating' ? (
             <>
               {skeleton ? <Skeleton.Node active /> : <Spin />}
-              <span>第 {item.output_index} 张生成中…</span>
+              {!hideGenerationStatus && <span>第 {item.output_index} 张生成中…</span>}
             </>
           ) : (
             <>

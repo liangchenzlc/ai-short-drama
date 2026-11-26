@@ -103,6 +103,9 @@ def prepare_shot_video_locked(
     )
     if values.row_version != trusted_version or shot.row_version != trusted_version:
         raise Conflict("分镜在选入后已变化，请核对并主动刷新引用")
+    from short_drama.service.creation.assets.images.image_context import validate_image_mentions
+
+    validate_image_mentions(values.prompt, len(values.reference_media_ids))
     selected_image = image if image and image.media_id in values.reference_media_ids else None
     if trusted_native is not None:
         native = _native_source(session, shot, values, trusted_native, settings or Settings())

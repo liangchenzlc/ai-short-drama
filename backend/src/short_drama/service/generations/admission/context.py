@@ -6,7 +6,7 @@ import json
 from sqlalchemy import select
 
 from short_drama.ai.business_prompts import text_messages
-from short_drama.ai.prompts.registry import PROMPT_VERSIONS
+from short_drama.ai.prompts.registry import PROMPT_VERSIONS, expand_asset_prompt
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.creation.subjects.subject import SubjectDAO
 from short_drama.domain import Asset, MediaAsset, Project, ShotAsset, ShotScript
@@ -145,8 +145,10 @@ class GenerationContextService:
         from short_drama.service.creation.assets.images.image_context import (
             asset_image_content,
             asset_image_content_hash,
+            asset_reference_notes,
             creative_name,
             image_subject_content,
+            validate_image_mentions,
         )
 
         source = request["source"]
@@ -190,11 +192,23 @@ class GenerationContextService:
         }
         if request.get("creation_draft_snapshot"):
             request["source_snapshot"]["creation_draft"] = request["creation_draft_snapshot"]
+        validate_image_mentions(supplement, len(references))
+        try:
+            expanded_prompt = expand_asset_prompt(asset.kind, supplement)
+        except ValueError as error:
+            raise WorkflowError("invalid_asset_prompt_preset", str(error), 422) from error
         prompt = "\n".join(
             filter(
                 None,
                 [
-                    supplement,
+                    expanded_prompt,
+                    *asset_reference_notes(
+                        self.session,
+                        asset.project_id,
+                        asset.workspace_id,
+                        references,
+                        subject_id=asset.subject_id,
+                    ),
                     "素材资料：" + json.dumps(visual_content, ensure_ascii=False)
                     if visual_content
                     else "",
@@ -274,8 +288,10 @@ class GenerationContextService:
 
     def prepare_shot_image(self, request, *, include_saved_references=True):
         from short_drama.service.creation.assets.images.image_context import (
+            asset_reference_notes,
             creative_name,
             image_subject_content,
+            validate_image_mentions,
         )
 
         source = request["source"]
@@ -300,7 +316,11 @@ class GenerationContextService:
                 raise WorkflowError(
                     "invalid_reference_media", "额外参考图必须来自生成资产库或素材当前图片", 422
                 )
-        references = list(dict.fromkeys([*references, *map(str, extra)]))
+        references = (
+            list(dict.fromkeys([*references, *map(str, extra)]))
+            if include_saved_references
+            else list(map(str, extra))
+        )
         if len(references) > 16:
             raise WorkflowError("reference_limit_exceeded", "参考图片不能超过16张", 422)
         supplement = request["input"].get("prompt", "").strip()
@@ -340,7 +360,14 @@ class GenerationContextService:
                 if key in {"camera_angle", "camera_movement"} and value
             }
         )
+        validate_image_mentions(supplement, len(references))
         prompt_parts = [supplement or "根据参考图片生成"]
+        notes = asset_reference_notes(self.session, shot.project_id, shot.workspace_id, references)
+        prompt_parts.extend(notes)
+        if notes and source["layout"] == "single":
+            prompt_parts.append(
+                "输出单幅分镜画面。素材图只用于角色、道具和场景一致性，不复制设定板布局。"
+            )
         if visual_details:
             prompt_parts.append("镜头资料：" + json.dumps(visual_details, ensure_ascii=False))
         subjects = [image_subject_content(asset["subject"]) for asset in snapshot["assets"]]
@@ -356,6 +383,10 @@ class GenerationContextService:
     def prepare_shot_video(self, request, *, frozen_tool_input=False):
         from short_drama.ai.business_prompts import video_prompt_parts
         from short_drama.domain import ShotImage, ShotVideo
+        from short_drama.service.creation.assets.images.image_context import (
+            asset_reference_notes,
+            validate_image_mentions,
+        )
         from short_drama.service.creation.sound.voices.context import native_context, native_prompt
         from short_drama.service.creation.storyboard.videos.video_context import (
             video_context_hash,
@@ -434,8 +465,13 @@ class GenerationContextService:
             "has_shot_reference": reference_id is not None,
         }
         effective_aspect = personal.get("aspect", request["parameters"].get("aspect"))
+        validate_image_mentions(prompt, len(references))
+        visual_references = asset_reference_notes(
+            self.session, shot.project_id, shot.workspace_id, references
+        )
         parts = video_prompt_parts(
-            {**prompt_snapshot, "output": {"aspect": effective_aspect}}, prompt
+            {**prompt_snapshot, "output": {"aspect": effective_aspect}},
+            "\n".join([prompt, *visual_references]),
         )
         source.update(
             project_id=str(creation.id),

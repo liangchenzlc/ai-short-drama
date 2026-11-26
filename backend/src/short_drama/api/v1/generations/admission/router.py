@@ -3,10 +3,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
+from short_drama.ai.prompts.registry import asset_prompt_presets
 from short_drama.api.dependencies.generations import get_ai_generation_service
 from short_drama.schemas.base import Identifier
 from short_drama.schemas.common import PageResponse
 from short_drama.schemas.generations.admission.generation import (
+    AssetPromptPresetRead,
     AudioGenerationCreate,
     GenerationRetry,
     ImageGenerationCreate,
@@ -43,6 +45,11 @@ def create_text(
     body: TextGenerationCreate, response: Response, service: Service, idempotency_key: Key
 ):
     return _created(service, "text", body, idempotency_key, response)
+
+
+@router.get("/image/prompt-presets", response_model=list[AssetPromptPresetRead])
+def list_asset_prompt_presets():
+    return asset_prompt_presets()
 
 
 @router.post("/image", status_code=202, response_model=GenerationTaskRead, responses=Replay)

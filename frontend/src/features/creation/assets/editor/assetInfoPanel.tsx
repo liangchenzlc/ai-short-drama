@@ -7,7 +7,7 @@ import { SubjectInfo } from '@host/features/creation/shared/subjects/subjectInfo
 import { subjectFieldValue, subjectSchema } from '@host/features/creation/writing/workbench/subjectModel';
 import { Select } from 'antd';
 import { Shapes } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import './assetResult.css';
 
 type AssetInfoValue = {
@@ -15,31 +15,43 @@ type AssetInfoValue = {
   subject: SubjectRead | null;
 };
 
-export function AssetInfoPanel({ asset, scope, disabled = false, onBind }: {
+export function AssetInfoPanel({ asset, scope, disabled = false, pickerOpen, onPickerOpenChange, onBind }: {
   asset?: AssetInfoValue;
   scope?: AssetScope;
   disabled?: boolean;
+  pickerOpen: boolean;
+  onPickerOpenChange: (open: boolean) => void;
   onBind?: (subjectId: string | null) => void;
 }) {
+  const select = useRef<ComponentRef<typeof Select>>(null);
   const [subjects, setSubjects] = useState<SubjectRead[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const subject = asset?.subject ?? null;
-  async function loadSubjects() {
-    if (!scope || !asset || loading) return;
+  const kind = asset?.kind;
+  const projectId = scope?.projectId;
+  const workspaceId = scope?.workspaceId;
+  useEffect(() => {
+    if (!pickerOpen || !projectId || !workspaceId || !kind) return;
+    select.current?.focus();
+    let closed = false;
     setLoading(true); setError('');
-    try {
-      const items: SubjectRead[] = [];
-      let total = 0;
-      do {
-        const page = await subjectsApi.list(scope.projectId, scope.workspaceId, { kind: asset.kind, archived: false, offset: items.length, limit: 100 });
-        items.push(...page.items); total = page.total;
-        if (!page.items.length) break;
-      } while (items.length < total);
-      setSubjects(items);
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setLoading(false); }
-  }
+    void (async () => {
+      try {
+        const items: SubjectRead[] = [];
+        let total = 0;
+        do {
+          const page = await subjectsApi.list(projectId, workspaceId, { kind, archived: false, offset: items.length, limit: 100 });
+          if (closed) return;
+          items.push(...page.items); total = page.total;
+          if (!page.items.length) break;
+        } while (items.length < total);
+        setSubjects(items);
+      } catch (cause) { if (!closed) setError(errorMessage(cause)); }
+      finally { if (!closed) setLoading(false); }
+    })();
+    return () => { closed = true; };
+  }, [projectId, workspaceId, kind, pickerOpen]);
   const metadata = asset && subject ? subjectSchema[asset.kind].fields.filter((field) => subject.profile[field.key]?.trim())
     .map((field) => ({ label: field.label, value: subjectFieldValue(field.key, subject.profile[field.key]) })) : [];
   const sections = asset && subject ? [
@@ -50,9 +62,9 @@ export function AssetInfoPanel({ asset, scope, disabled = false, onBind }: {
     <aside className="assetInfoPanel" aria-label="资产资料">
       <header className="workbenchInfoHeader"><h3>主体资料</h3></header>
       <div className="assetInfoContent">
-        {scope && onBind && <Select className="assetSubjectSelect" aria-label={subject ? '更换绑定主体' : '选择绑定主体'}
+        {scope && onBind && <Select ref={select} className="assetSubjectSelect" aria-label={subject ? '更换绑定主体' : '选择绑定主体'}
           placeholder="选择主体" value={subject?.id} allowClear disabled={disabled} loading={loading}
-          showSearch optionFilterProp="label" onOpenChange={(open) => { if (open) void loadSubjects(); }}
+          showSearch optionFilterProp="label" open={pickerOpen && !disabled} onOpenChange={onPickerOpenChange}
           options={[...(subject && !subjects.some((item) => item.id === subject.id) ? [{ value: subject.id, label: subject.name, disabled: subject.archived }] : []),
             ...subjects.map((item) => ({ value: item.id, label: item.name }))]}
           onChange={(id: string | undefined) => onBind(id ?? null)} />}

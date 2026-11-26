@@ -150,9 +150,16 @@ class UserCreationDraftService(BaseService):
             if ids
             else {}
         )
+        from short_drama.service.creation.assets.images.image_context import (
+            asset_reference_name,
+            assets_by_reference_media,
+        )
+
+        assets = assets_by_reference_media(self.session, row.project_id, row.workspace_id, ids)
         values["reference_images"] = [
             {
                 "media_id": str(m.id),
+                "name": asset_reference_name(asset) if (asset := assets.get(str(m.id))) else None,
                 "width": m.width,
                 "height": m.height,
                 "url": self.storage.download_url(m.storage_locator) if self.storage else None,

@@ -161,9 +161,71 @@ test('changing count preserves artwork until admission then reserves four fixed 
   await expect(page.locator('.productionAssetView .imageGalleryThumbs button')).toHaveCount(5);
   await page.getByRole('button', { name: '查看图片 4', exact: true }).click();
   await expect(page.locator('.productionAssetView .image-group-state')).toHaveCount(0);
-  await expect(page.getByText('第 4 张生成中…', { exact: true })).toBeVisible();
+  const preview = page.getByRole('region', { name: '素材图片预览' });
+  await expect(preview.locator('.assetImageLoading')).toBeVisible();
+  await expect(preview.getByText('0 / 4 张')).toBeVisible();
+  await expect(preview.getByText(/生成中|排队中/)).toHaveCount(0);
   expect(data.errors).toEqual([]);
 });
+
+for (const status of ['queued', 'running'] as const) {
+  test(`资产图片${status === 'queued' ? '排队' : '运行'}时原位停止，不在预览下重复显示状态`, async ({ page, baseURL }, info) => {
+    const data = await fixture(page, true, baseURL);
+    const taskId = '99001';
+    const group = artwork(2);
+    group.task_id = taskId;
+    data.imageGroups.set('asset:501', artwork(1));
+    let accept!: () => void;
+    const accepting = new Promise<void>(resolve => { accept = resolve; });
+    let cancel!: () => void;
+    const cancelling = new Promise<void>(resolve => { cancel = resolve; });
+    await page.route('**/api/v1/ai/generations/image', async route => {
+      await accepting;
+      Object.assign(group.items[1], { status: 'generating', media_id: null, url: null });
+      group.status = 'generating';
+      data.imageGroups.set('asset:501', group);
+      data.mediaTasks.set(taskId, { generation_id: taskId, service_type: 'image', status, can_cancel: true,
+        can_retry: false, can_resume: false, created_at: new Date().toISOString(), source: route.request().postDataJSON().source });
+      await route.fulfill({ status: 202, json: { generation_id: taskId, service_type: 'image', status, image_group_id: group.id } });
+    });
+    await page.route(`**/api/v1/ai/generations/${taskId}/cancel`, async route => {
+      await cancelling;
+      group.status = 'partial';
+      group.items[1].status = 'failed';
+      await route.fallback();
+    });
+
+    await page.goto(`${root}/assets?asset=501`);
+    const composer = page.locator('.workbenchCompose');
+    const preview = page.getByRole('region', { name: '素材图片预览' });
+    const generate = composer.getByRole('button', { name: '生成图片', exact: true });
+    const stop = composer.getByRole('button', { name: '停止生成', exact: true });
+    await page.getByRole('textbox', { name: '资产图片提示词' }).fill('保留角色发型和服装');
+    await selectAssetImageCount(page, 2);
+    await expect(generate).toBeEnabled();
+    const actionBounds = await generate.boundingBox();
+    await generate.click();
+    await expect(stop).toBeDisabled();
+    accept();
+    await expect(stop).toBeEnabled();
+    await expect(stop).toHaveText('停止生成');
+    expect(await stop.boundingBox()).toEqual(actionBounds);
+    await expect(preview.getByText('1 / 2 张')).toBeVisible();
+    await expect(preview.getByText(/生成中|排队中|正在提交/)).toHaveCount(0);
+    await expect(preview.getByRole('button', { name: '停止生成' })).toHaveCount(0);
+    await expect(preview.getByRole('progressbar')).toHaveCount(0);
+    if (status === 'running') await page.screenshot({ path: info.outputPath('asset-stop-in-place.png'), animations: 'disabled' });
+    await stop.click();
+    await expect(stop).toBeDisabled();
+    cancel();
+    await expect(generate).toBeEnabled();
+    await expect(preview.getByText('1 / 2 张')).toBeVisible();
+    await expect(preview.getByRole('img', { name: '林晚第 1 张' })).toBeVisible();
+    expect(data.requests.filter(request => request.method === 'POST' && request.path.endsWith('/cancel'))).toHaveLength(1);
+    expect(data.errors).toEqual([]);
+    expect(data.unexpected).toEqual([]);
+  });
+}
 
 for (const kind of ['asset', 'shot'] as const) {
   test(`empty ${kind} preview keeps its approved behavior before the first generation`, async ({ page }) => {

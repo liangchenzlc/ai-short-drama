@@ -1,5 +1,6 @@
 """Atomic native edits; the invocation owns authority, transaction and replay."""
 
+from short_drama.ai.prompts.registry import append_asset_prompt_preset
 from short_drama.core.exceptions import BusinessError, WorkflowError
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
@@ -7,6 +8,11 @@ from short_drama.schemas.creation.workspaces.changes import (
     WorkbenchChange,
     workbench_key,
     workbench_resource_key,
+)
+from short_drama.service.creation.assets.images.image_context import (
+    asset_reference_name,
+    mentions_image,
+    validate_image_mentions,
 )
 from short_drama.service.creation.assets.management.assets import AssetService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
@@ -575,10 +581,13 @@ class StandardPatchExecutor:
         before = service.generation_settings_locked(
             self.values.project_id, self.workspace.id, action.purpose, row.id
         )
+        values = action.values
+        if action.purpose != "storyboard_video":
+            values = self.image_settings_values(action, row, before)
         if (
-            "input_text" in action.values.model_fields_set
+            "input_text" in values.model_fields_set
             and before["input_text"].strip()
-            and action.values.input_text != before["input_text"]
+            and values.input_text != before["input_text"]
             and workbench_key("generation_settings", row.id, action.purpose)
             not in self.identity.scope.prompt_replacements
         ):
@@ -587,14 +596,14 @@ class StandardPatchExecutor:
             )
         current = int(before["row_version"]) if before["row_version"] else None
         version = self.version(
-            ("generation_settings", action.purpose), row.id, action.values.row_version, current
+            ("generation_settings", action.purpose), row.id, values.row_version, current
         )
         service.save_for_scope_locked(
             self.values.project_id,
             self.workspace.id,
             action.purpose,
             row.id,
-            action.values.model_copy(update={"row_version": version}),
+            values.model_copy(update={"row_version": version}),
         )
         after = service.generation_settings_locked(
             self.values.project_id, self.workspace.id, action.purpose, row.id
@@ -609,6 +618,49 @@ class StandardPatchExecutor:
             action="updated" if current else "created",
             target=target,
         )
+
+    def image_settings_values(self, action, row, before):
+        values = action.values
+        fields = values.model_fields_set
+        if not (
+            fields & {"input_text", "reference_media_ids"}
+            or action.preset_id is not None
+            or action.reference_asset_ids
+        ):
+            return values
+        text = values.input_text if "input_text" in fields else before["input_text"]
+        ids = list(
+            dict.fromkeys(
+                values.reference_media_ids
+                if "reference_media_ids" in fields
+                else map(int, before["reference_media_ids"])
+            )
+        )
+        if action.preset_id is not None:
+            try:
+                text = append_asset_prompt_preset(row.kind, text, action.preset_id)
+            except ValueError as error:
+                raise WorkflowError("invalid_asset_prompt_preset", str(error), 422) from error
+        for ref in action.reference_asset_ids:
+            asset = self.asset(ref)
+            if asset.media_id is None:
+                raise WorkflowError(
+                    "asset_reference_missing",
+                    f"素材「{asset_reference_name(asset)}」还没有主图",
+                    422,
+                )
+            if asset.media_id not in ids:
+                ids.append(asset.media_id)
+            index = ids.index(asset.media_id) + 1
+            if not mentions_image(text, index):
+                text = f"{text}\n@图片{index}：{asset_reference_name(asset)}".lstrip("\n")
+        validate_image_mentions(text, len(ids))
+        update = {}
+        if text != before["input_text"]:
+            update["input_text"] = text
+        if action.reference_asset_ids:
+            update["reference_media_ids"] = ids
+        return values.model_copy(update=update)
 
     def clear_current_image(self, action):
         row = (

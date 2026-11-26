@@ -1,5 +1,9 @@
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
 
+import type { AssetKind } from '@host/types/creation/assets/management';
+
+export type AssetPromptPreset = { id: string; kind: AssetKind; label: string; token: string };
+
 export type Props = {
   id?: string;
   ariaLabel?: string;
@@ -7,6 +11,8 @@ export type Props = {
   references: AssetPromptReference[];
   disabled?: boolean;
   maxLength?: number;
+  presetKind?: AssetKind;
+  presetTarget?: HTMLElement | null;
   onChange: (value: string) => void;
 };
 

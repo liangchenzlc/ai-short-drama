@@ -45,7 +45,7 @@ export function GenerationComposer({
   const text = label ?? (purpose === 'novel' ? '创作要求' : purpose === 'video' ? '视频提示词' : '画面要求');
   const sendAriaLabel = purpose === 'novel' ? '生成剧本' : purpose === 'video' ? '生成视频' : '生成图片';
   const actionDisabled = stop ? stop.disabled : sendDisabled;
-  const actionTitle = stop ? (stop.disabled ? undefined : '停止生成，保留已完成结果') : sendTitle;
+  const actionTitle = stop && !stop.disabled ? '停止生成，保留已完成结果' : sendTitle;
   return (
     <div className={`generation-inputs generation-inputs-${purpose}`}>
       <label htmlFor={id} className={`generation-composer-label${purpose !== 'novel' ? ' visually-hidden' : ''}`}>
@@ -113,7 +113,7 @@ export function GenerationComposer({
                   </span>
                 ) : <Icon name="arrow" size={18} style={{ transform: 'rotate(-90deg)' }} />}
                 onClick={stop?.onClick ?? onSend}
-              >{stop && sendLabel ? '停止' : sendLabel}</Button>
+              >{stop && sendLabel ? '停止生成' : sendLabel}</Button>
             </span>
           </Tooltip>
         </div>

@@ -381,7 +381,8 @@ def test_shot_image_uses_current_asset_media_and_nested_subject_profile(with_cur
         assert assets[str(without_media.id)]["media_id"] is None
         prompt = detail["effective_prompt"]
         assert "investigator" in prompt and "主角" in prompt
-        assert "soft daylight" in prompt and shot["script"] in prompt
+        assert "soft daylight" in prompt and shot["script"] not in prompt
+        assert ("@图片2：Lin-Raincoat" in prompt) == with_current_media
         SubjectService(session).patch(
             project.id,
             project.active_workspace_id,

@@ -231,7 +231,7 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
             "模型连续三轮未能产生新的完整输出，任务已暂停。已有成果已保留，请调整要求后继续。"
         ),
         "agent_tool_no_progress": (
-            "模型连续三轮以相同参数重复失败的工具调用，任务已暂停。已有成果已保留，请处理错误后继续。"
+            "模型连续三轮没有取得新的工具进展，任务已暂停。已有成果已保留，请从未完成的部分继续。"
         ),
         "agent_response_filtered": "模型服务过滤了本次响应，任务与输入已保留，请调整要求后继续。",
         "agent_budget_exhausted": "本次任务已达到执行上限，请缩小范围后继续。已有候选仍然保留。",

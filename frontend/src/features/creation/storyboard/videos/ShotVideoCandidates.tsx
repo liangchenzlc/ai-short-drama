@@ -5,6 +5,9 @@ import { ApiError, errorMessage } from '@host/api/http';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { AI_CONFIGS_CHANGED } from '@host/features/ai-config/catalog/config-events';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
+import { AssetPromptInput } from '@host/features/creation/assets/images/AssetPromptInput';
+import { assetReferenceImage, assetReferenceName, combineAssetPromptReferences,
+  remapAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
 import { CreationDraftFeedback } from '@host/features/creation/shared/feedback/CreationDraftFeedback';
 import { GenerationComposer } from '@host/features/creation/shared/generation/GenerationComposer';
 import {
@@ -24,6 +27,7 @@ import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/sha
 import { StudioFeedback as Alert, feedbackType } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AiModelCapabilitiesDto } from '@host/types/ai-config/api';
+import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
 import type { LibraryAssetRead } from '@host/types/creation/assets/management';
 import type { CreationDraftValue, DraftVideoReference } from '@host/types/creation/drafts/requests';
 import type { PendingShotGeneration } from '@host/types/creation/storyboard/editor/shot-generation-submission';
@@ -33,6 +37,14 @@ import type { NavigationBarrier } from '@host/types/creation/writing/sessions/wr
 import { Button, InputNumber, Popover, Spin } from 'antd';
 import { Film, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+function videoReferenceImage(item: DraftVideoReference, assets: LibraryAssetRead[], shotImage: ShotRead['image']): AssetPromptReference | null {
+  if (item.type === 'shot_image') return {
+    media_id: item.media_id, name: '分镜图', url: shotImage?.media_id === item.media_id ? shotImage.url : null,
+  };
+  const asset = assets.find((asset) => asset.id === item.asset_id);
+  return asset ? assetReferenceImage(asset) : null;
+}
+
 function ShotVideoParameters({
   settings,
   durationMs,
@@ -291,9 +303,17 @@ export function ShotVideoCandidates({
   const selectedAssets = references.filter((item): item is Extract<DraftVideoReference, { type: 'asset' }> => item.type === 'asset');
   const shotReference = references.find((item): item is Extract<DraftVideoReference, { type: 'shot_image' }> => item.type === 'shot_image');
   const missingReference = selectedAssets.some((item) => !assets.find((asset) => asset.id === item.asset_id)?.media_id);
-  const referenceIds = references.flatMap((item) => item.type === 'shot_image' ? [item.media_id] :
-    [assets.find((asset) => asset.id === item.asset_id)?.media_id].filter((id): id is string => !!id));
-  const referenceCount = new Set(referenceIds).size;
+  const resolveReferences = (items: DraftVideoReference[]) => combineAssetPromptReferences(
+    items.map((item) => videoReferenceImage(item, assets, shot.image)).filter((item) => item !== null), [],
+  );
+  const referenceImages = resolveReferences(references);
+  const referenceCount = referenceImages.length;
+  function updateReferences(next: DraftVideoReference[]) {
+    const { value, saved } = draft.session.getSnapshot();
+    const current = value.video_references ?? saved?.video_references ?? defaults;
+    draft.edit({ video_references: next,
+      input_text: remapAssetPromptReferences(value.input_text, resolveReferences(current), resolveReferences(next)) });
+  }
   useEffect(() => {
     if (!referenceRequest || referenceRequest.shotId !== shot.id || !draft.loaded || disabled ||
       handledReference.current === referenceRequest.sequence) return;
@@ -302,7 +322,7 @@ export function ShotVideoCandidates({
     const incoming = referenceRequest.reference;
     const next = current.filter((item) => incoming.type === 'shot_image' ? item.type !== 'shot_image' :
       item.type !== 'asset' || item.asset_id !== incoming.asset_id);
-    draft.edit({ video_references: [...next, incoming] });
+    updateReferences([...next, incoming]);
     handledReference.current = referenceRequest.sequence;
   }, [referenceRequest, shot.id, draft.loaded, disabled, JSON.stringify(defaults)]);
   const [modelId, setModelId] = useState<string>();
@@ -584,29 +604,31 @@ export function ShotVideoCandidates({
       <div className="workbenchCompose" aria-label="视频生成设置">
         <GenerationComposer feedbackRef={setModelFeedback} purpose="video" label="分镜视频提示词" prompt={draft.value.input_text}
           onPrompt={(input_text) => draft.edit({ input_text })}
+          promptInput={(id) => <AssetPromptInput id={id} ariaLabel="分镜视频提示词" value={draft.value.input_text}
+            references={referenceImages} disabled={inputDisabled} maxLength={16000} onChange={(input_text) => draft.edit({ input_text })} />}
           header={<div className="shotVideoReferences" aria-label="视频参考图片">
-          {shotReference && <div className="shotReference isStoryboard">
-            {shot.image?.media_id === shotReference.media_id && shot.image.url && <img src={shot.image.url} alt="" />}
-            <span>分镜图</span><button type="button" aria-label="移除参考：分镜图" disabled={inputDisabled}
-              onClick={() => draft.edit({ video_references: references.filter((item) => item !== shotReference) })}><X size={12} /></button>
-          </div>}
-          {selectedAssets.map((item) => {
-            const asset = assets.find((value) => value.id === item.asset_id);
-            return <div className="shotReference" key={item.asset_id}>
-              {asset?.image?.url && <img src={asset.image.url} alt="" />}
-              <span>{asset?.name ?? '素材'}{asset?.media_id ? '' : ' · 缺图'}</span>
-              <button type="button" aria-label={`移除参考：${asset?.name ?? '素材'}`} disabled={inputDisabled}
-                onClick={() => draft.edit({ video_references: references.filter((value) => value !== item) })}><X size={12} /></button>
+          {references.map((item) => {
+            const image = videoReferenceImage(item, assets, shot.image);
+            const asset = item.type === 'asset' ? assets.find((value) => value.id === item.asset_id) : undefined;
+            const name = image?.name ?? (asset ? assetReferenceName(asset) : '素材');
+            const index = referenceImages.findIndex((value) => value.media_id === image?.media_id);
+            return <div className={`shotReference${item.type === 'shot_image' ? ' isStoryboard' : ''}`}
+              title={index >= 0 ? `图片${index + 1} · ${name}` : name}
+              key={item.type === 'asset' ? `asset:${item.asset_id}` : `shot:${item.media_id}`}>
+              {image?.url && <img src={image.url} alt="" />}
+              <span>{name}{image ? '' : ' · 缺图'}</span>
+              <button type="button" aria-label={`移除参考：${name}`} disabled={inputDisabled}
+                onClick={() => updateReferences(references.filter((value) => value !== item))}><X size={12} /></button>
             </div>;
           })}
           <Popover trigger="click" placement="topLeft" overlayClassName="standard-creation-popup" title="视频参考" content={<div className="shotReferenceMenu">
-            {shot.image && !shotReference && <button type="button" onClick={() => draft.edit({ video_references: [
-              { type: 'shot_image', media_id: shot.image!.media_id }, ...references,
-            ] })}>{shot.image.url && <img src={shot.image.url} alt="" />}分镜图</button>}
+            {shot.image && !shotReference && <button type="button" onClick={() => updateReferences([
+              ...references, { type: 'shot_image', media_id: shot.image!.media_id },
+            ])}>{shot.image.url && <img src={shot.image.url} alt="" />}分镜图</button>}
             {assets.filter((asset) => asset.media_id && !selectedAssets.some((item) => item.asset_id === asset.id))
-              .map((asset) => <button type="button" key={asset.id} onClick={() => draft.edit({
-                video_references: [...references, { type: 'asset', asset_id: asset.id }],
-              })}>{asset.image?.url && <img src={asset.image.url} alt="" />}{asset.name}</button>)}
+              .map((asset) => <button type="button" key={asset.id} onClick={() => updateReferences([
+                ...references, { type: 'asset', asset_id: asset.id },
+              ])}>{asset.image?.url && <img src={asset.image.url} alt="" />}{assetReferenceName(asset)}</button>)}
             {!assets.some((asset) => asset.media_id && !selectedAssets.some((item) => item.asset_id === asset.id)) &&
               (!shot.image || shotReference) && <span className="shotReferenceEmpty">暂无可添加的参考图</span>}
           </div>}><Button type="text" className="standard-reference-add-tile" aria-label="添加视频参考" disabled={inputDisabled} icon={<Plus size={16} />}>参考图</Button></Popover>

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, nonblank
+from short_drama.schemas.base import Identifier, InputModel, ReadModel, nonblank
 from short_drama.schemas.creation.sound.voices.voices import VoiceDesignSource
 from short_drama.schemas.creation.writing.text import WritingText
 from short_drama.schemas.media.image_groups.groups import ImageOperationSource
@@ -132,6 +132,13 @@ class TextGenerationCreate(InputModel):
 class ImageInput(InputModel):
     prompt: str = Field(max_length=1048576)
     reference_media_ids: list[Identifier] = Field(default_factory=list, max_length=16)
+
+
+class AssetPromptPresetRead(ReadModel):
+    id: str
+    kind: Literal["character", "prop", "scene"]
+    label: str
+    token: str
 
 
 class ImageParameters(InputModel):

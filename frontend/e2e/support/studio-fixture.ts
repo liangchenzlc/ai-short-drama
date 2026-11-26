@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import type { WritingDocument, WritingTask } from '../../src/types/creation/writing/documents';
 import type { ShotVideoHistory } from '../../src/types/creation/storyboard/shots';
+import type { SubjectRead } from '../../src/types/creation/subjects/subjects';
 import type { ImageGroup } from '../../src/types/media/image-groups';
 
 export const root = '/projects/10';
@@ -14,12 +15,16 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
   const requests: { path: string; method: string; query: URLSearchParams; body: any }[] = [];
   const unexpected: string[] = [];
   const errors: string[] = [];
+  const subjects: SubjectRead[] = [];
   const modelPreferences = new Map<string, string>();
   let storySettings = { row_version: '0', logline: '', synopsis: '', genre: '', character_bios: '' };
   const project = { id: '10', name: '雨夜来信', workspace_mode: 'standard', active_workspace_id: '20', row_version: '1', canvas_count: 0, primary_canvas_id: null };
   const writing = { project_id: '10', content_version: '1', novel: { id: '30', content: '雨夜，林晚拿着一封旧信走入车站。', updated_at: time }, outline: null as WritingDocument | null, active_writing_tasks: [] as WritingTask[], editing_script: { id: '40', content: '林晚走进车站，抬头寻找站台。', state: 'confirmed', updated_at: time }, confirmed_script_id: '40' as string | null };
   const asset = { id: '501', project_id: '10', workspace_id: '20', subject_id: null, subject: null, current_version_id: null, kind: 'character', name: '林晚', label: '主角', description: '黑发，穿着深色风衣。', profile: {}, prompt: '人物肖像，深色风衣', tags: [], scene_time: '', state: 'unconfirmed', row_version: '1', media_id: null, image: null, reference_count: 1, link_id: '601', position: 1 };
-  const assets = [asset];
+  const assets: (Omit<typeof asset, 'subject' | 'subject_id' | 'media_id' | 'image'> & {
+    subject: { name: string } | null; subject_id: string | null; media_id: string | null;
+    image: { media_id: string; url: string } | null;
+  })[] = [asset];
   const shots: any[] = Array.from({ length: 80 }, (_, index) => ({ id: String(101 + index), position: index + 1, project_id: '10', workspace_id: '20', episode_id: '40', has_image: false, has_video: false, native_speech: null, script: `林晚走过雨夜中的站台，镜头 ${index + 1}，列车的光线映在她的眼睛里。`, details: {}, duration_ms: 3000, source_excerpt: '', asset_ids: ['501'], row_version: '1', context_hash: 'a'.repeat(64), image_settings: { aspect: null, resolution: '2K', layout: 'single' }, image: null, deleted_at: null }));
   let storyboardVersion = '1';
   const referenceState: Record<string, any[]> = {};
@@ -87,7 +92,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
       source_text: '', planned_episode_count: 1, target_episode_duration_seconds: 60, aspect_ratio: '16:9', genre: '', visual_style: '',
       audience_gender: null, audience_age: null });
     if (path === `${workspaceRoot}/story`) return reply({ workspace_id: '20', row_version: '1', logline: '', synopsis: '', world_background: '', global_outline: '' });
-    if (path === `${workspaceRoot}/subjects`) return reply(paged([]));
+    if (path === `${workspaceRoot}/subjects`) return reply(paged(subjects.filter(item => !query.get('kind') || item.kind === query.get('kind'))));
     const episode = { id: '40', workspace_id: '20', position: 1, title: '雨夜来信', outline: '', script: writing.editing_script.content,
       row_version: '1', shots_version: storyboardVersion, has_script: true, has_outline: false, outline_excerpt: '' };
     if (path === `${workspaceRoot}/episodes`) {
@@ -115,7 +120,11 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
       const version = String(BigInt(old?.row_version ?? '0') + 1n);
       const draft = { model_config_id: null, input_text: '', image_settings: null, video_settings: null, reference_media_ids: [], ...old, ...body,
         id: old?.id ?? String(++nextDraftId), project_id: '10', workspace_id: '20', user_id: '1', object_id: objectId, purpose, row_version: version, draft_version: version, source_version: '1',
-        reference_images: (body.reference_media_ids ?? old?.reference_media_ids ?? []).map((media_id: string) => ({ media_id, url: image, width: 1, height: 1 })) };
+        reference_images: (body.reference_media_ids ?? old?.reference_media_ids ?? []).map((media_id: string) => {
+          const source = assets.find((item) => item.media_id === media_id);
+          const name = source?.subject && source.subject.name !== source.name ? `${source.subject.name}-${source.name}` : source?.name;
+          return { media_id, name, url: source?.image?.url ?? image, width: 1, height: 1 };
+        }) };
       creationDrafts.set(key, draft); return reply(draft);
     }
     if (path === '/users/me/model-preferences') {
@@ -180,7 +189,12 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
       return reply(group);
     }
     if (path === `${workspaceRoot}/assets`) {
-      if (method === 'POST') { const id = String(assets.reduce((max, item) => BigInt(item.id) > max ? BigInt(item.id) : max, 0n) + 1n); const next = { ...asset, ...body, id, image: null, media_id: null, row_version: '1' }; assets.push(next); return reply(next, 201); }
+      if (method === 'POST') {
+        const id = String(assets.reduce((max, item) => BigInt(item.id) > max ? BigInt(item.id) : max, 0n) + 1n);
+        const subject = subjects.find(item => item.id === body.subject_id) ?? null;
+        const next = { ...asset, ...body, id, image: null, media_id: null, subject_id: subject?.id ?? null, subject, row_version: '1' };
+        assets.push(next); return reply(next, 201);
+      }
       return reply(paged(assets.filter(item => !query.get('kind') || item.kind === query.get('kind'))));
     }
     if (path.startsWith(`${workspaceRoot}/assets/`) && /^\d+$/.test(path.split('/').at(-1)!)) {
@@ -190,6 +204,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
       if (method === 'PATCH') {
         if (current.row_version !== body.row_version) return reply({ error: { code: 'version_conflict', message: '资产版本已变化' } }, 409);
         Object.assign(current, body, { row_version: String(BigInt(current.row_version) + 1n) });
+        if ('subject_id' in body) Object.assign(current, { subject: subjects.find(item => item.id === body.subject_id) ?? null });
       }
       if (method === 'DELETE') { assets.splice(index, 1); return route.fulfill({ status: 204 }); }
       return reply(current);
@@ -265,6 +280,11 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
       }
       return reply(paged(scene === 'novel_script' ? [task('77001', 'novel_script')] : scene === 'script_assets' ? [task('88001', 'script_assets')] : query.get('service_type') === 'image' ? [task('92001', 'asset_image')] : textTasks));
     }
+    if (path === '/ai/generations/image/prompt-presets') return reply([
+      { id: 'character_sheet', kind: 'character', label: '角色设定图', token: '[角色设定图]' },
+      { id: 'character_four_views', kind: 'character', label: '角色四视图', token: '[角色四视图]' },
+      { id: 'scene_four_views', kind: 'scene', label: '场景四视图', token: '[场景四视图]' },
+    ]);
     if ((path === '/ai/generations/image' || path === '/ai/generations/video') && body?.source) {
       const id = String(++nextMediaTaskId);
       const submission = task(id, body.source.scene);
@@ -292,5 +312,5 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === '/media-library/items') return reply(paged([]));
     unexpected.push(`${method} ${path}`); return reply({ error: { code: 'UNEXPECTED_FIXTURE', message: path } }, 501);
   });
-  return { requests, unexpected, errors, writing, shots, asset, assets, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
+  return { requests, unexpected, errors, writing, shots, asset, assets, subjects, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
 }

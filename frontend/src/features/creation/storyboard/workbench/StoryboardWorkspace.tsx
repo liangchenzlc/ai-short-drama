@@ -2,6 +2,7 @@ import { useWorkbenchRefresh } from '@host/features/creation/workspace/sync/work
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage } from '@host/api/http';
+import { assetReferenceImage, assetReferenceName } from '@host/features/creation/assets/images/asset-prompt-references';
 import { WorkbenchCollection, type WorkbenchItem } from '@host/features/creation/shared/resource-view/workbenchCollection';
 import { useResourceView } from '@host/features/creation/shared/resource-view/ResourceViewToggle';
 import { createShotMutations } from '@host/features/creation/storyboard/editor/shot-mutations';
@@ -556,8 +557,7 @@ function EpisodeStoryboard({
     if (mediaId && selectedShotId) setVideoReferenceRequest(current => ({ shotId: selectedShotId,
       reference: { type: 'shot_image', media_id: mediaId }, sequence: (current?.sequence ?? 0) + 1 }));
   }
-  const availableReferences = useMemo(() => assets.filter((asset) => asset.media_id && asset.image?.url)
-    .map((asset) => ({ media_id: asset.media_id!, name: asset.name, url: asset.image!.url })), [assets]);
+  const availableReferences = useMemo(() => assets.map(assetReferenceImage).filter((image) => image !== null), [assets]);
   const hasOldSource = (shot: ShotRead) =>
     currentScript !== undefined && !!shot.source_excerpt.trim() && !currentScript.includes(shot.source_excerpt);
   const shotInformation = selectedShot ? <ShotInformation shot={selectedShot} oldSource={hasOldSource(selectedShot)} reloading={lockedShots.has(selectedShot.id)}
@@ -707,7 +707,7 @@ function ShotAssetsDialog({ shot, assets, loading, error, onRetry, onSave, onClo
       {error ? <Alert type="error" message={error} action={<Button onClick={onRetry}>重试</Button>} /> :
         loading ? <Skeleton active paragraph={{ rows: 3 }} /> : assets.length ?
           <Checkbox.Group className="shotAssetsOptions" aria-label="镜头关联资产" value={ids} disabled={busy}
-            options={assets.map((asset) => ({ value: asset.id, label: asset.name }))} onChange={setIds} /> : <p>暂无资产</p>}
+            options={assets.map((asset) => ({ value: asset.id, label: assetReferenceName(asset) }))} onChange={setIds} /> : <p>暂无资产</p>}
       {message && <Alert type="error" message={message} />}
     </div>
     <div className="production-dialog-footer"><Button disabled={busy} onClick={onClose}>取消</Button>

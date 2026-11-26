@@ -153,6 +153,92 @@ def workbench_flow(flow, monkeypatch, request):
     return flow
 
 
+@pytest.mark.parametrize("workbench_flow", [{"content": "换一个剧本并保存到本集。"}], indirect=True)
+def test_same_turn_delivery_registration_precedes_script_write(workbench_flow):
+    from short_drama.domain.creation.writing.episodes.episode import Episode
+    from short_drama.service.assistant.execution.delivery import DELIVERY_STEP
+
+    flow = workbench_flow
+    factory, settings, _ = flow.workspace
+    episode_id = str(flow.episode.id)
+    script = "林晚跑上末班车，发现司机正是二十年后的自己。"
+    work = {"title": "写入剧本", "status": "in_progress"}
+    done = {**work, "status": "done"}
+    verification = {"title": DELIVERY_STEP, "status": "done"}
+    plan_tool = "runtime__update_plan"
+
+    def save(body):
+        current = tool_result(body, "before")["episode"]
+        return calls(
+            patch(
+                flow,
+                "save",
+                [
+                    {
+                        "action": "update_episode",
+                        "episode_id": current["id"],
+                        "patch": {"row_version": current["row_version"], "script": script},
+                    }
+                ],
+            ),
+            ("register", plan_tool, {"steps": [work], "delivery": {"episode_script": "written"}}),
+        )
+
+    def close_plan(body):
+        assert "error" not in tool_result(body, "save")
+        assert tool_result(body, "register")["steps"] == [work]
+        pinned = next(
+            json.loads(message["content"])["task_plan"]
+            for message in body["messages"]
+            if isinstance(message.get("content"), str)
+            and message["content"].startswith('{"task_plan":')
+        )
+        assert pinned["steps"] == [work]
+        return calls(("close-plan", plan_tool, {"steps": [done, verification]}))
+
+    def finish(body):
+        assert tool_result(body, "close-plan")["steps"] == [done]
+        return {"text": "新剧本已保存。"}
+
+    transport = RuntimeTransport(
+        [
+            calls(("enable", "runtime__enable_tools", {"names": [READ, PATCH]})),
+            calls(read(flow, "before", "episode", episode_id=episode_id)),
+            save,
+            close_plan,
+            finish,
+        ],
+        title_reply={"text": "换新剧本"},
+    )
+    run_id = flow.accepted.run.id
+    runtime_for(factory, settings, transport).execute(run_id, 1)
+    with factory() as session:
+        assert session.get(AgentRun, run_id).status == "succeeded"
+        assert session.get(Episode, flow.episode.id).script == script
+        assert session.get(AgentTask, flow.accepted.task.id).plan["steps"] == [done, verification]
+        operations = session.execute(
+            select(AgentOperation.tool_name, AgentOperation.status)
+            .where(
+                AgentOperation.run_id == run_id,
+                AgentOperation.tool_name.in_((PATCH, plan_tool)),
+            )
+            .order_by(AgentOperation.item_seq)
+        ).all()
+        assert operations == [
+            (plan_tool, "succeeded"),
+            (PATCH, "succeeded"),
+            (plan_tool, "succeeded"),
+        ]
+        reply = session.scalar(
+            select(AgentMessage.content).where(
+                AgentMessage.task_id == flow.accepted.task.id,
+                AgentMessage.role == "assistant",
+                AgentMessage.kind == "reply",
+            )
+        )
+        assert reply == "新剧本已保存。"
+
+
 @pytest.mark.parametrize(
     "workbench_flow",
     [{"content": "重做分镜和素材，分镜从原文拆解并保存图片和视频两种提示词。"}],

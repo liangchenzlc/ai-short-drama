@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from short_drama.ai.prompts.registry import asset_prompt_presets
 from short_drama.schemas.base import Identifier, InputModel
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
@@ -101,7 +102,7 @@ class UpdateStandardSubject(InputModel):
 class StandardAssetValues(AssetLibraryCreate):
     subject_id: Annotated[
         ObjectReference | None,
-        Field(description="同类型主体真实 ID、先前创建主体的 $key，或 null。"),
+        Field(description="同类型主体真实 ID 或 $key；同一角色的不同形态必须复用同一主体。"),
     ] = None
 
 
@@ -212,6 +213,26 @@ class SaveGenerationSettings(InputModel):
         UserCreationDraftSave,
         Field(description="本人生成设置；已有记录须提供最近读取的 row_version。"),
     ]
+    preset_id: Annotated[
+        str | None,
+        Field(
+            max_length=48,
+            description="仅素材图可选；将预设占位词追加到提示词。可用 ID："
+            + "、".join(f"{preset['label']}={preset['id']}" for preset in asset_prompt_presets()),
+        ),
+    ] = None
+    reference_asset_ids: Annotated[
+        list[ObjectReference],
+        Field(description="素材图或分镜图引用的已有素材 ID 或 $key，按顺序追加其当前主图。"),
+    ] = Field(default_factory=list, max_length=16)
+
+    @model_validator(mode="after")
+    def validate_image_options(self):
+        if self.preset_id is not None and self.purpose != "asset_image":
+            raise ValueError("出图预设仅用于素材图")
+        if self.reference_asset_ids and self.purpose == "storyboard_video":
+            raise ValueError("分镜视频请使用 values.video_references")
+        return self
 
 
 class ClearCurrentImage(InputModel):
@@ -287,6 +308,7 @@ class ApplyStandardPatch(InputModel):
                 references.append(
                     (item.object, "asset" if item.purpose == "asset_image" else "shot")
                 )
+                references.extend((ref, "asset") for ref in item.reference_asset_ids)
             if item.action == "clear_current_image":
                 references.append((item.target, item.target_kind))
             for reference, kind in references:

@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from short_drama.ai import GenerationResult
+from short_drama.ai.prompts.registry import asset_prompt_presets
 from short_drama.api.dependencies.session import get_session
 from short_drama.domain import AIGenerationRecord
 from short_drama.main import create_app
@@ -27,7 +28,7 @@ from tests.integration.standard.assets.test_asset_image_generation import (
     groups,
 )
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
-from tests.support.workbench_fixtures import new_episode, new_shot
+from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 pytestmark = pytest.mark.integration
 
@@ -147,9 +148,14 @@ def test_text_business_prompt_http_execution_and_structured_results(flow):
 
 
 @pytest.mark.parametrize("kind", ["character", "prop", "scene"])
-def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_sheet(flow, kind):
+@pytest.mark.parametrize("include_preset", [False, True])
+def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_sheet(
+    flow, kind, include_preset
+):
     asset = create_asset(flow, kind)
-    prompt = f"{ASSET_PROMPTS[kind]}\n柔和光线"
+    manual_prompt = f"{ASSET_PROMPTS[kind]}\n柔和光线"
+    token = next(p["token"] for p in asset_prompt_presets() if p["id"] == f"{kind}_four_views")
+    prompt = f"{manual_prompt}\n{token}" if include_preset else manual_prompt
     draft = UserCreationDraftService(flow.session).save_for_scope(
         flow.project.id,
         flow.project.active_workspace_id,
@@ -175,12 +181,16 @@ def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_she
             },
         },
     )
-    assert request["source_snapshot"]["template_version"] == "asset-image-v2"
+    assert request["source_snapshot"]["template_version"] == "asset-image-v3"
     assert request["source_snapshot"]["asset"]["name"] == asset.name
     assert request["source_snapshot"]["creation_draft"]["input_text"] == prompt
     manual, separator, facts = request["input"]["prompt"].partition("\n素材资料：")
-    assert manual == prompt and separator
-    assert json.loads(facts) == {"kind": kind, "name": asset.name}
+    assert separator and json.loads(facts) == {"name": asset.name}
+    if include_preset:
+        assert manual.startswith(manual_prompt) and "严格 2×2" in manual and token not in manual
+    else:
+        assert manual == manual_prompt
+    assert request["parameters"]["count"] == 1
     assert request["source_snapshot"]["instructions"] == prompt
     assert len(detail["result"]["assets"]) == 1
     group = groups(flow).current("asset", asset.id)
@@ -196,14 +206,13 @@ def test_asset_image_http_execution_preserves_manual_prompt_and_archives_one_she
 
 
 @pytest.mark.parametrize("layout", ["single", "four", "five", "nine"])
-def test_shot_image_http_execution_preserves_layout_and_frozen_start(flow, layout):
+def test_shot_image_http_execution_keeps_script_out_of_manual_prompt(flow, layout):
     episode = new_episode(flow.session, flow.project)
     shot = new_shot(flow.session, flow.project, episode, script=SHOT)
     shot = shot.model_dump(mode="json")
-    prompt = f"{SHOT}\n布局：{layout}"
-    request, _, detail = submit_through_http(
-        flow,
-        "image",
+    prompt = f"只画窗边的红伞，布局：{layout}"
+    payload = saved_image_request(
+        flow.generations,
         {
             "config_id": str(flow.config.id),
             "input": {"prompt": prompt},
@@ -221,11 +230,11 @@ def test_shot_image_http_execution_preserves_layout_and_frozen_start(flow, layou
             },
         },
     )
-    assert request["template_version"] == "shot-image-v2"
+    request, _, detail = submit_through_http(flow, "image", payload)
+    assert request["template_version"] == "shot-image-v3"
     assert request["source_snapshot"]["shot"]["script"] == SHOT
     assert request["source"]["layout"] == layout
-    manual, separator, frozen_script = request["input"]["prompt"].partition("\n镜头内容：")
-    assert manual == prompt and separator
-    assert frozen_script == SHOT
+    assert request["input"]["prompt"] == prompt
+    assert SHOT not in request["input"]["prompt"]
     assert request["business_intent"]["instructions"] == prompt
     assert len(detail["result"]["assets"]) == 1

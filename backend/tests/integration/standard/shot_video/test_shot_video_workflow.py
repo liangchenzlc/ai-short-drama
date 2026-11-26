@@ -18,10 +18,12 @@ from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
-from tests.integration.standard.assets.test_asset_image_generation import drain
+from short_drama.service.media.image_groups.uploads import ImageUploadService
+from tests.integration.standard.assets.test_asset_image_generation import choose, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.support.integration.identity import actor as fixture_actor
-from tests.support.workbench_fixtures import new_shot
+from tests.support.workbench_fixtures import new_asset, new_shot
+from tests.unit.standard.assets.test_manual_images import upload_files
 
 pytestmark = pytest.mark.integration
 
@@ -82,6 +84,7 @@ def test_text_video_worker_applies_after_an_unselected_image_is_added(flow):
         shot["id"],
         {
             "model_config_id": str(model.id),
+            "input_text": "镜头缓慢推进。",
             "video_references": [],
         },
     )
@@ -183,6 +186,13 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             "context_hash": shot["context_hash"],
         }
     )
+    project = flow.project
+    scene = new_asset(flow.session, project, kind="scene", name="旧车站")
+    uploads = ImageUploadService(flow.session, flow.settings, flow.storage)
+    group = uploads.upload_asset(
+        project.id, project.active_workspace_id, scene.id, upload_files(1)
+    ).model_dump(mode="json")
+    scene_media_id = choose(flow, group, 1)["items"][0]["media_id"]
     flow.provider = VideoProvider()
     flow.executor = GenerationExecutionService(
         flow.factory, flow.settings, flow.provider, flow.storage
@@ -205,6 +215,21 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
             latest = (await client.get(root)).json()
+            draft_path = f"{scope}/creation-drafts/storyboard_video/{shot['id']}"
+            prompt = "延续 @图片1 的动作，保持 @图片2 的空间结构。"
+            saved = await client.put(
+                draft_path,
+                json={
+                    "model_config_id": str(model.id),
+                    "input_text": prompt,
+                    "video_references": [
+                        {"type": "shot_image", "media_id": "101"},
+                        {"type": "asset", "asset_id": str(scene.id)},
+                    ],
+                },
+            )
+            assert saved.status_code == 200, saved.text
+            draft = saved.json()
             body = {
                 "config_id": str(model.id),
                 "source": {
@@ -213,7 +238,8 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
                     "shot_id": shot["id"],
                     "row_version": latest["row_version"],
                     "context_hash": latest["video_context_hash"],
-                    "reference_media_id": "101",
+                    "draft_id": draft["id"],
+                    "draft_version": draft["draft_version"],
                 },
             }
             headers = {"Idempotency-Key": "video-http"}
@@ -225,6 +251,9 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             ).status_code == 200
             assert drain(flow, task_id) == "succeeded"
             assert len(flow.provider.calls) == 1
+            sent = flow.provider.calls[0]["input"]
+            assert sent["reference_media_ids"] == ["101", scene_media_id]
+            assert prompt in sent["prompt"] and "@图片2：旧车站" in sent["prompt"]
             filters = {"source_scene": "shot_video", "source_id": shot["id"]}
             history = await client.get(
                 "/api/v1/ai/generations", params={**filters, "service_type": "video"}
@@ -253,8 +282,10 @@ def test_video_http_generation_history_explicit_adoption_and_saved_work(flow, la
             assert adopted.status_code == 200, adopted.text
             reloaded = (await client.get(root)).json()
             assert reloaded["video"]["media_id"] == candidate["media_id"]
-            draft_path = f"{scope}/creation-drafts/storyboard_video/{shot['id']}"
-            changed = await client.put(draft_path, json={"input_text": "拿伞时镜头缓慢推近。"})
+            changed = await client.put(
+                draft_path,
+                json={"row_version": draft["row_version"], "input_text": "拿伞时镜头缓慢推近。"},
+            )
             assert changed.status_code == 200, changed.text
             assert changed.json()["input_text"] == "拿伞时镜头缓慢推近。"
             assert (await client.get(draft_path)).json() == changed.json()

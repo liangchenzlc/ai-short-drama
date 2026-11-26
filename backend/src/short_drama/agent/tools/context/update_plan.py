@@ -12,7 +12,11 @@ from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.schemas.assistant.operations.delivery import StandardDelivery
 from short_drama.schemas.assistant.tasks.task import PlanStep
 from short_drama.schemas.base import InputModel
-from short_drama.service.assistant.execution.delivery import DELIVERY_STEP, freeze_delivery
+from short_drama.service.assistant.execution.delivery import (
+    DELIVERY_STEP,
+    freeze_delivery,
+    model_plan_steps,
+)
 from short_drama.service.base import utcnow
 
 
@@ -39,10 +43,13 @@ def invoke_locked(
     session, conversation, task, operation, values, settings, *, resource_prepared=None
 ):
     delivery = freeze_delivery(task, operation, getattr(values, "delivery", None))
-    steps = [step.model_dump() for step in values.steps if step.title != DELIVERY_STEP]
+    steps = model_plan_steps(step.model_dump() for step in values.steps)
+    plan = {"steps": steps}
     if delivery:
-        steps.append({"title": DELIVERY_STEP, "status": "pending"})
-    plan = {"steps": steps, **({"standard_delivery": delivery} if delivery else {})}
+        plan = {
+            "steps": [*steps, {"title": DELIVERY_STEP, "status": "pending"}],
+            "standard_delivery": delivery,
+        }
     updated = plan != task.plan
     if updated:
         task.plan = plan
@@ -55,7 +62,7 @@ def invoke_locked(
             task,
             "plan.updated",
             run=session.get(AgentRun, operation.run_id),
-            steps=steps,
+            steps=plan["steps"],
         )
     return {"updated": updated, "plan_revision": str(task.plan_revision), "steps": steps}
 

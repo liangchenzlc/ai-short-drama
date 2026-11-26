@@ -17,6 +17,7 @@ export interface ImageGroupPreviewProps {
   emptyCount?: number;
   historical?: boolean;
   hideRefresh?: boolean;
+  hideGenerationStatus?: boolean;
   primaryStale?: boolean;
   currentImage?: { media_id: string; url: string | null } | null;
   presentation?: 'asset-creation';

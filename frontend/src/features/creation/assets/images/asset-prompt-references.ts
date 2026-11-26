@@ -1,4 +1,17 @@
 import type { AssetPromptReference } from '@host/types/creation/assets/images/asset-prompt-references';
+import type { AssetRead } from '@host/types/creation/assets/management';
+
+export function assetReferenceName(asset: AssetRead): string {
+  const subject = asset.kind === 'character' ? asset.subject?.name : null;
+  if (!subject || asset.name === subject) return asset.name;
+  const form = asset.name.startsWith(subject) ? asset.name.slice(subject.length).match(/^\s*[-·]\s*(.+)$/u)?.[1] : null;
+  return `${subject}-${form ?? asset.name}`;
+}
+
+export function assetReferenceImage(asset: AssetRead): AssetPromptReference | null {
+  return asset.media_id ? { media_id: asset.media_id, name: assetReferenceName(asset), url: asset.image?.url ?? null } : null;
+}
+
 export function combineAssetPromptReferences(
   shared: readonly AssetPromptReference[],
   privateReferences: readonly AssetPromptReference[],
