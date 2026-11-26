@@ -6,7 +6,8 @@ import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWel
 import { activityStatus, generationSubmitTool, isProductOutcome } from '@host/features/assistant/messages/trace-presentation';
 import type { AssistantTranscriptProps } from '@host/types/assistant/messages/transcript';
 import { Button, Skeleton } from 'antd';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 /** 过程状态默认静默；只有持续到阈值才占用一行，避免短动作反复闪现。 */
 function useDelayed(active: boolean, delay: number) {
@@ -32,6 +33,7 @@ export function AssistantTranscript({
   contextDisabled,
   readOnly,
   controlsBlocked,
+  directorHistory,
   setDraft,
   setHistoryRequest,
   onCancelQueued,
@@ -65,13 +67,20 @@ export function AssistantTranscript({
     operation.run_id === runtime.run?.id && operation.tool_name === generationSubmitTool,
   );
   const continuing = useDelayed(!!(running && (runtime.run?.recovery_states?.length ?? 0) > 0), 8000);
-  const waiting = useDelayed(!!runtime.run?.wait_summary, 8000);
+  const waiting = useDelayed(runtime.run?.status !== 'queued' && !!runtime.run?.wait_summary, 8000);
   const stalled = useDelayed(runtime.run?.status === 'queued', 20000);
   const reconnecting = useDelayed(runtime.connection === 'reconnecting' && !runtime.error, 3000);
+  const awaitingReply = active && !stopping && runtime.run?.status !== 'waiting_input' &&
+    !runtime.streamingParts.some(part => part.text.trim()) && !runtime.messages.some(message =>
+      message.role === 'assistant' && message.run_id === runtime.run?.id && message.kind !== 'notice' && message.content.trim());
+  const imageWaitLabel = checkingImages ? (submitted ? '正在核对图片设置' : '正在核对图片设置，尚未提交生图') : undefined;
+  const replyStatus = awaitingReply ? <AssistantLoading label={imageWaitLabel} />
+    : imageWaitLabel && <p className="ai-assistant-meta" role="status">{imageWaitLabel}</p>;
   const lastMessage = runtime.messages.at(-1);
   const lastStream = runtime.streamingParts.at(-1);
   const questionsKey = runtime.pendingQuestions.map(item => `${item.operation_id}:${item.status}`).join(',');
   const transcript = useRef<HTMLDivElement>(null);
+  const showBubbles = !!localMessage || (!runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0));
   useEffect(() => {
     const node = transcript.current;
     if (!node) return;
@@ -79,8 +88,34 @@ export function AssistantTranscript({
       if (pinned.current) node.scrollTop = node.scrollHeight;
     });
     observer.observe(node);
+    const bubbles = node.querySelector('.ai-assistant-bubbles');
+    if (bubbles) observer.observe(bubbles);
     return () => observer.disconnect();
-  }, [pinned]);
+  }, [pinned, showBubbles]);
+  const queuedActions = new Map<string, ReactNode>();
+  const lastUserByTask = new Map(runtime.messages.flatMap(message => message.role === 'user' && message.task_id
+    ? [[message.task_id, message.id] as const] : []));
+  const unmatchedActions = runtime.queuedRuns.flatMap(run => {
+    const goal = runtime.tasks.find(task => task.id === run.task_id)?.goal;
+    const label = goal ? `取消排队：${goal}` : '取消排队';
+    const action = <Button type="text" size="small" className="assistantQueueCancel"
+      disabled={controlsBlocked || !run.task_id} aria-label={label} title={label}
+      icon={<X size={14} aria-hidden="true" />} onClick={() => onCancelQueued(run)} />;
+    const id = run.task_id && lastUserByTask.get(run.task_id);
+    if (!id || queuedActions.has(id)) return [<div key={run.id}>
+      <span className="ai-assistant-queue-goal" title={goal}>{goal}</span>{action}
+    </div>];
+    queuedActions.set(id, action);
+    return [];
+  });
+  const directorMessages = new Map<string, string>();
+  if (directorHistory && !runtime.accessEnded) {
+    const ids = new Set(runtime.tasks.filter(task => task.director && task.id !== directorHistory.defaultPlanTaskId).map(task => task.id));
+    for (const message of runtime.messages) {
+      if (message.role === 'user' && message.task_id && ids.delete(message.task_id)) directorMessages.set(message.id, message.task_id);
+    }
+  }
+  const liveTrace = active ? runtime.traceBlocks : undefined;
   const prepend = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const node = transcript.current;
@@ -91,7 +126,7 @@ export function AssistantTranscript({
       prepend.current = null;
     } else if (pinned.current) node.scrollTop = node.scrollHeight;
     else setNewContent(true);
-  }, [localMessage?.text, runtime.messages.length, lastMessage?.id, lastMessage?.event_seq, lastMessage?.row_version, lastStream?.turn, lastStream?.text, resultVersion, checkingImages, runtime.olderLoading, questionsKey, runtime.run?.status, continuing]);
+  }, [localMessage?.text, runtime.messages.length, lastMessage?.id, lastMessage?.event_seq, lastMessage?.row_version, lastStream?.turn, lastStream?.text, liveTrace, resultVersion, checkingImages, runtime.olderLoading, questionsKey, runtime.run?.status, continuing]);
   return (
     <>
       <div
@@ -129,7 +164,7 @@ export function AssistantTranscript({
         ) : !runtime.messages.length && !localMessage && !active && !runtime.traceBlocks.length ? (
           <AssistantWelcome accessEnded={runtime.accessEnded} readOnly={readOnly} onPick={setDraft} />
         ) : null}
-        {(localMessage || (!runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0))) ? (
+        {showBubbles ? (
           <Bubble.List
             className="ai-assistant-bubbles"
             autoScroll={false}
@@ -142,10 +177,18 @@ export function AssistantTranscript({
                 traceBlocks: runtime.traceBlocks,
                 runs: runtime.runs,
                 streamingParts: runtime.streamingParts,
-                streamingRunId: runtime.run?.id,
+                currentRun: runtime.run ?? undefined,
+                replyStatus,
                 conversationId,
                 layout,
                 historyDisabled: contextDisabled || runtime.loading || runtime.accessEnded,
+                userAction: (message) => queuedActions.get(message.id),
+                taskAction: (message) => {
+                  const id = directorMessages.get(message.id);
+                  return id && directorHistory ? <Button type="text" size="small"
+                    aria-pressed={directorHistory.reviewedDirectorId === id} disabled={directorHistory.disabled}
+                    onClick={() => directorHistory.onToggle(id)}>查看拍摄计划</Button> : undefined;
+                },
                 onHistory:
                   setHistoryRequest
                     ? (message, mode) => {
@@ -161,9 +204,6 @@ export function AssistantTranscript({
             ]}
           />
         ) : null}
-        {active && runtime.run?.status !== 'waiting_input' && (checkingImages || !runtime.streamingParts.length) && (
-          <AssistantLoading label={checkingImages ? (submitted ? '正在核对图片设置' : '正在核对图片设置，尚未提交生图') : undefined} />
-        )}
         {!stopping && running && runtime.run?.connection_retries?.map((retry) => (
           <div className="ai-assistant-meta" role="status" key={retry.model_call_id}>
             连接超时，正在重试 {retry.retry_no}/{retry.max_retries}
@@ -195,22 +235,9 @@ export function AssistantTranscript({
         )}
         {runtime.run?.status === 'cancelled' && runtime.run.error?.code === 'agent_stopped' &&
           !runtime.messages.some((message) => message.run_id === runtime.run?.id && message.interrupted) && (
-          <p className="ai-assistant-meta" role="status">已停止。已提交的生成仍会保存结果。</p>
+          <p className="ai-assistant-meta" role="status">已停止回复。</p>
         )}
-        {runtime.queuedRuns.length > 0 && (
-          <div className="ai-assistant-queued" aria-label="排队中的请求">
-            {runtime.queuedRuns.map((run) => {
-              const goal = runtime.tasks.find((task) => task.id === run.task_id)?.goal;
-              return <div key={run.id}>
-                <span className="ai-assistant-queue-goal" title={goal}>{goal}</span>
-                <Button type="text" size="small" disabled={controlsBlocked || !run.task_id}
-                  aria-label={goal ? `取消排队：${goal}` : '取消排队'} onClick={() => onCancelQueued(run)}>
-                  取消排队
-                </Button>
-              </div>;
-            })}
-          </div>
-        )}
+        {unmatchedActions.length > 0 && <div className="ai-assistant-queued" aria-label="待处理消息操作">{unmatchedActions}</div>}
       </div>
       {newContent ? (
         <Button

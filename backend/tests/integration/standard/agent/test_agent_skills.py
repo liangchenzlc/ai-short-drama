@@ -217,14 +217,14 @@ def test_builtin_package_publication_is_idempotent_and_preserves_personal_settin
         )
     first = publish_builtin_skills(factory, configured, storage, tool_lookup=get_spec)
     second = publish_builtin_skills(factory, configured, storage, tool_lookup=get_spec)
-    assert len(first["published"]) == 12 and first["existing"] == []
-    assert second["published"] == [] and len(second["existing"]) == 12
-    assert len(storage.objects) == 25
+    assert len(first["published"]) == 14 and first["existing"] == []
+    assert second["published"] == [] and len(second["existing"]) == 14
+    assert len(storage.objects) == 28
     with factory() as session:
         session.info["actor"] = actor(1)
         library = AgentSkillService(session, configured, storage, tool_lookup=get_spec)
         page = library.list(source="builtin")
-        assert page.total == 12
+        assert page.total == 14
         assert all("instructions" not in item.model_dump() for item in page.items)
         assert all("resources" not in item.model_dump() for item in page.items)
         own = library.detail("script.v1")
@@ -312,9 +312,9 @@ def test_concurrent_builtin_publishers_reuse_one_immutable_release(builtin_works
                 range(2),
             )
         )
-    assert sorted(len(item["published"]) for item in results) == [0, 12]
+    assert sorted(len(item["published"]) for item in results) == [0, 14]
     with factory() as session:
-        assert session.scalar(select(func.count()).select_from(AgentSkillVersion)) == 20
+        assert session.scalar(select(func.count()).select_from(AgentSkillVersion)) == 22
 
 
 def test_skill_package_create_summary_idempotency_and_account_isolation(workspace):

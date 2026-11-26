@@ -3,12 +3,14 @@
 from short_drama.agent.runtime.trace_content import display_safe, utf8_preview
 
 _LABELS = {
+    "runtime__propose_director_plan": "保存拍摄计划",
     "workbench__read_standard_workspace": "读取工作台内容",
     "workbench__read_current_script": "读取当前剧本",
     "runtime__propose_script_patch": "准备剧本修改建议",
     "runtime__load_skill": "读取创作方法",
     "runtime__read_skill_resource": "读取创作方法",
     "runtime__describe_creation_target": "核对写入目标",
+    "runtime__ask_user": "向你提问",
     "runtime__read_selected_subjects": "读取选定内容",
     "runtime__read_task_results": "读取作品内容",
     "workbench__read_image_group": "读取图片组",

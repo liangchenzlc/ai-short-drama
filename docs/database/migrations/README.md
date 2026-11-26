@@ -1,4 +1,6 @@
-> **工作台当前入口：** 当前完整 SQL 与本机应用库均为 **122 表**。2026-11-13 已使用唯一[工作台离线迁移](2026-11-11-workbench-domain/README.md)完成实际备份恢复验证、apply／verify、同版服务恢复及原账号手工验收；业务 HEAD 为 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`，Task22 操作／文档独立审查已通过。新库使用最新完整 SQL，其他旧库须独立核对该唯一迁移的适用结构；本机不重复 apply，也不继续叠加下面的历史脚本。
+> **当前增量：** [导演工作流拍摄计划](2026-11-26-director-plan/README.md)只新增一张表，完整结构为 **123 表**。本机应用库尚未执行。
+
+> **历史工作台迁移：** 该阶段完整 SQL 与本机应用库均为 **122 表**。2026-11-13 已使用唯一[工作台离线迁移](2026-11-11-workbench-domain/README.md)完成实际备份恢复验证、apply／verify、同版服务恢复及原账号手工验收；业务 HEAD 为 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`，Task22 操作／文档独立审查已通过。新库使用最新完整 SQL，其他旧库须独立核对该唯一迁移的适用结构；本机不重复 apply，也不继续叠加下面的历史脚本。
 
 > **历史 2026-11-11：** [分镜按集隔离与统一时长](2026-11-11-storyboard-episodes/README.md)曾为 shot_scripts 增加 episode_number、按作品和集号约束活动顺序，并允许本机正文快照来源的 script_shot_records.script_id 为空；002 将时长 CHECK 扩为 1000–3600000 毫秒。当时开发库已执行；目标结构现使用稳定 Episode 外键。
 
@@ -14,11 +16,11 @@
 
 2026-11-18 的 [Skill 集合容量增量](2026-11-18-skill-collections/README.md)只扩展现有版本表 CHECK 到 63 个资源，不增加表或回填。已在当前应用库及原 UI 隔离库执行并重入核验；使用现有脚本的 `--skill-package-only` 窄入口，不重跑工作台或全部历史迁移。
 
-本轮唯一执行入口为 `backend/scripts/workbench_migration.py` 的 preview／verify／apply，详见[执行及恢复说明](2026-11-11-workbench-domain/README.md)。apply 强制核对目标库、完整预览与外部 mysqldump 备份，仅清理已获准普通创作测试图，保留 Project、账号、配置、个人资源、画布、原始任务／调用／批次与共享文件，建立空当前工作台。未知依赖拒绝执行；MySQL DDL 隐式提交，恢复依赖真实备份与阶段记录。
+2026-11-11 工作台离线迁移入口为 `backend/scripts/workbench_migration.py` 的 preview／verify／apply，详见[执行及恢复说明](2026-11-11-workbench-domain/README.md)。apply 强制核对目标库、完整预览与外部 mysqldump 备份，仅清理已获准普通创作测试图，保留 Project、账号、配置、个人资源、画布、原始任务／调用／批次与共享文件，建立空当前工作台。未知依赖拒绝执行；MySQL DDL 隐式提交，恢复依赖真实备份与阶段记录。
 
 **历史版本入口：[2026-10-21 创作模式切换](2026-10-21-creation-mode/README.md)。** 该阶段删除旧分集、素材库关联、成员和邀请；本轮已由工作台迁移替代，不运行其旧离线重建工具。
 
-[完整建表脚本](../../database/schema/schema.mysql8.sql) 已包含目标全部122张表。新库只运行完整脚本；下文保留历史增量SQL、回填工具和阶段操作记录。应用启动不自动执行迁移；账号模式会在结构、归属或关键约束缺失时拒绝启动，MCP结构检查始终执行。
+[完整建表脚本](../../database/schema/schema.mysql8.sql) 已包含目标全部123张表。新库只运行完整脚本；下文保留历史增量SQL、回填工具和阶段操作记录。应用启动不自动执行迁移；账号模式会在结构、归属或关键约束缺失时拒绝启动，MCP结构检查始终执行。
 
 2026-10-27 新增[剧本创作工作台](2026-10-27-writing-workspace/README.md)：每项目唯一故事大纲表、已发布当前剧本状态规范及幂等回填。API、文本 Worker 与前端须协调更新，旧小说改编任务先排空；不删除历史候选和私人草稿记录。
 

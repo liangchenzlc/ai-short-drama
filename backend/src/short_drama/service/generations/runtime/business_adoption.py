@@ -11,6 +11,8 @@ from short_drama.service.assistant.operations.image import image_adoption_state,
 def native_adoption_changes_locked(session, task, record, target):
     if target["kind"] == "node":
         return _bind_canvas(session, task, record, target)
+    if target.get("candidate_only"):
+        return []
     if task.service_type == "image":
         return _image_changes(session, task, target)
     return _video_changes(session, task, record, target)

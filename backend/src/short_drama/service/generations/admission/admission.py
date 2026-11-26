@@ -23,7 +23,10 @@ from short_drama.domain import (
     Project,
     ShotScript,
 )
-from short_drama.schemas.generations.admission.generation import GENERATION_SCHEMAS
+from short_drama.schemas.generations.admission.generation import (
+    GENERATION_SCHEMAS,
+    DirectorShotImageCreate,
+)
 from short_drama.service.base import utcnow
 from short_drama.service.generations.admission.base import GenerationServiceBase
 from short_drama.service.generations.admission.task_policy import (
@@ -488,9 +491,13 @@ class GenerationAdmission(GenerationServiceBase):
         """
         if not self.session.in_transaction() or kind not in GENERATION_SCHEMAS:
             raise BusinessError("Generation admission requires an active transaction")
-        if isinstance(payload, GENERATION_SCHEMAS[kind]):
-            payload = payload.model_dump(mode="json", exclude_unset=True)
-        parsed = GENERATION_SCHEMAS[kind].model_validate(payload)
+        schema = GENERATION_SCHEMAS[kind]
+        if kind == "image" and assistant_managed and isinstance(payload, DirectorShotImageCreate):
+            parsed = payload
+        else:
+            if isinstance(payload, schema):
+                payload = payload.model_dump(mode="json", exclude_unset=True)
+            parsed = schema.model_validate(payload)
         key = self._key(idempotency_key)
         request_hash = request_hash or self._hash(
             kind, parsed.model_dump(mode="json", exclude_unset=True), "create"

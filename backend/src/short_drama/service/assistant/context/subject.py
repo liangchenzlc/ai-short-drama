@@ -19,6 +19,7 @@ from short_drama.service.assistant.operations.dialogue import sound_line_state
 from short_drama.service.assistant.operations.image import freeze_image_catalog
 from short_drama.service.assistant.operations.voice import voice_binding_state
 from short_drama.service.creation.workspaces.access import require_workspace
+from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.utils.json_digest import digest
 
 NODE_FIELDS = frozenset(
@@ -72,7 +73,15 @@ def _slot_fields(row):
     }
 
 
-def _current(dao, owner, reference, *, sound_binding=None, resolved_settings=None):
+def _current(
+    dao,
+    owner,
+    reference,
+    *,
+    sound_binding=None,
+    resolved_settings=None,
+    include_current_images=False,
+):
     """Read only the selected object; layout and unrelated objects are not content versions."""
     project = (
         _project(dao, owner, reference.project_id, reference.source_kind)
@@ -198,6 +207,10 @@ def _current(dao, owner, reference, *, sound_binding=None, resolved_settings=Non
             fields["voice"] = {key: voice_binding[key] for key in ("row_version", "media_id")}
         revision = row.row_version
         name = row.name if reference.kind == "asset" else row.title or f"分镜 {row.position}"
+        if include_current_images and (
+            media_id := ImageGroupService(dao.session).current_media(reference.kind, row)
+        ):
+            media_ids = [media_id]
     else:
         slot = dao.image_slot(int(reference.id)) if reference.kind == "image_slot" else None
         group_id = slot.group_id if slot else int(reference.id)
@@ -265,9 +278,13 @@ def _current(dao, owner, reference, *, sound_binding=None, resolved_settings=Non
     )
 
 
-def freeze_subject(dao, owner, reference, *, resolved_settings=None):
+def freeze_subject(dao, owner, reference, *, resolved_settings=None, include_current_images=False):
     project, node, current, media_ids = _current(
-        dao, owner, reference, resolved_settings=resolved_settings
+        dao,
+        owner,
+        reference,
+        resolved_settings=resolved_settings,
+        include_current_images=include_current_images,
     )
     expected = (
         reference.content_revision if reference.content_revision is not None else reference.revision
@@ -329,7 +346,7 @@ def freeze_subject(dao, owner, reference, *, resolved_settings=None):
     return result
 
 
-def freeze_selection(session, owner, selection, previous):
+def freeze_selection(session, owner, selection, previous, *, include_current_images=False):
     existing = {item["subject_key"]: item for item in snapshot_subjects(previous)}
     if any(key not in existing for key in selection.retain_keys):
         raise WorkflowError("selection_required", "只能保留本任务真实存在的主体引用", 409)
@@ -339,7 +356,9 @@ def freeze_selection(session, owner, selection, previous):
         selection.subjects,
         key=lambda r: (r.project_id, r.source_id, r.workspace_id or 0, r.kind, r.id),
     ):
-        result.append(freeze_subject(dao, owner, reference))
+        result.append(
+            freeze_subject(dao, owner, reference, include_current_images=include_current_images)
+        )
     if len({item["subject_key"] for item in result}) != len(result):
         raise WorkflowError("invalid_selection", "刷新主体时不能同时保留该主体的旧引用", 422)
     snapshot = {"schema_version": 2, "subjects": result}

@@ -194,6 +194,7 @@ def _agent_conversation(session, entity):
         "agent_task_inputs",
         "agent_task_requirements",
         "agent_task_controls",
+        "agent_director_plans",
         "agent_operations",
         "agent_media_requests",
         "agent_graph_checkpoints",

@@ -60,7 +60,9 @@ function EpisodeStoryboard({
   writingSession,
   registerBarrier,
   refreshToken = 0,
-  sourceMedia
+  sourceMedia,
+  directorPick,
+  directorVideo,
 }: StoryboardWorkspaceProps & { episodeId: string; writingSession: NonNullable<StoryboardWorkspaceProps['writingSession']> }) {
   const api = storyboardApi(projectId, workspaceId, episodeId);
   const { user } = useAuth();
@@ -498,7 +500,8 @@ function EpisodeStoryboard({
     selectSubject(null);
   }
   useEffect(() => {
-    if (sourceMedia === 'image' && subject?.type === 'shot') setImageShotId(subject.id);
+    if (subject?.type !== 'shot') return;
+    if (sourceMedia === 'image') setImageShotId(subject.id);
   }, [sourceMedia, subject?.type, subject?.id]);
   const { mutateShot, deleteShot } = createShotMutations({
     api,
@@ -543,6 +546,9 @@ function EpisodeStoryboard({
     setActionsOrigin(null);
     setMediaHistoryOpen(false);
   }, [selectedShotId]);
+  useEffect(() => {
+    if (directorVideo?.shotId === selectedShotId) setMediaHistoryOpen(true);
+  }, [directorVideo, selectedShotId]);
   async function closeImageDialog(mediaId?: string) {
     if (shotLocks.current.size || !(await flushAll())) return;
     setImageHistoryOpen(false);
@@ -613,7 +619,8 @@ function EpisodeStoryboard({
     <WorkbenchCollection title="分镜" items={visibleShots.map(galleryItem)}
       loadFailure={loadError && <InlineAlert type="error" message={'分镜加载失败：' + loadError}
         action={<Button onClick={() => setStoryboardRevision((revision) => revision + 1)}>重新加载分镜</Button>} />}
-      selected={selectedShotId ? selectedShot ? galleryItem(selectedShot) : { id: selectedShotId, title: '分镜', status: '' } : null}
+      selected={!directorPick && selectedShotId ? selectedShot ? galleryItem(selectedShot) : { id: selectedShotId, title: '分镜', status: '' } : null}
+      pick={directorPick}
       view={view} onView={setView} query={search} onQuery={setSearch} filter={filter} onFilter={setFilter}
       filters={[{ key: 'all', label: '全部' }, { key: 'made', label: '已制作' }, { key: 'unmade', label: '未制作' }]}
       loading={loading} disabled={selectionDisabled || busy} onOpen={id => void selectShot(id)}
@@ -639,6 +646,7 @@ function EpisodeStoryboard({
           </StoryboardEditorHeader>
           {selectedShot ? <ShotVideoCandidates key={selectedShot.id} projectId={projectId} onMediaActions={registerVideoActions}
             assets={assets} assetsReady={!assetsLoading && !assetsError} referenceRequest={videoReferenceRequest} handledReference={handledVideoReference}
+            locateVideoId={directorVideo?.shotId === selectedShotId ? directorVideo?.mediaId : undefined}
             historyOpen={mediaHistoryOpen} onHistoryOpenChange={setMediaHistoryOpen} registerBarrier={registerVideoDraft}
             shot={selectedShot} disabled={selectedDisabled}
             onDurationChange={duration_ms => updateLocal(selectedShot.id, { duration_ms })}

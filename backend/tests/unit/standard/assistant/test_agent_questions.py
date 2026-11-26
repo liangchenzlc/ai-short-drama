@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import ValidationError
 
 from short_drama.agent.tools.ask_user.ask_user import runtime__ask_user
+from short_drama.core.exceptions import WorkflowError
 from short_drama.schemas.assistant.operations.questions import (
     AskUserAnswer,
     AskUserRequest,
@@ -121,9 +122,20 @@ def test_toolnode_rejects_extra_arguments_before_question_registration():
     )
     graph = create_agent(model, tools=[runtime__ask_user])
     # Runtime dependency access would raise AttributeError; the strict original DTO rejects first.
-    result = asyncio.run(
-        graph.ainvoke({"messages": [HumanMessage(content="提问")]}, context=SimpleNamespace())
-    )
-    assert result["messages"][-2].status == "error"
-    assert "scope_id" in result["messages"][-2].content
-    assert result["messages"][-1].content == "参数无效"
+    with pytest.raises(WorkflowError) as error:
+        asyncio.run(
+            graph.ainvoke({"messages": [HumanMessage(content="提问")]}, context=SimpleNamespace())
+        )
+    assert error.value.code == "invalid_tool_arguments"
+    assert error.value.details["fields"] == [{"path": "scope_id", "reason": "extra_forbidden"}]
+
+
+def test_question_reports_which_field_needs_a_recommendation_before_registering():
+    request = question().model_dump(mode="json")
+    request["fields"][0]["options"][0]["recommended"] = False
+    with pytest.raises(WorkflowError) as error:
+        asyncio.run(runtime__ask_user.coroutine(SimpleNamespace(), **request))
+    assert error.value.code == "invalid_tool_arguments"
+    assert error.value.details["fields"] == [
+        {"path": "fields.0", "reason": "single_select_requires_one_recommended"}
+    ]

@@ -10,12 +10,12 @@ from langchain_core.tools import StructuredTool
 from langgraph.types import interrupt
 
 from short_drama.agent.tools.ask_user.ask_user_description import DESCRIPTION
-from short_drama.agent.tools.contracts import ToolSpec
+from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
 from short_drama.schemas.assistant.operations.questions import AskUserRequest
 
 
 async def ask_user(runtime: ToolRuntime, **kwargs: Any):
-    values = AskUserRequest.model_validate(kwargs)
+    values = validate_tool_arguments(AskUserRequest, kwargs)
     context = runtime.context
     wait = await asyncio.to_thread(
         context.questions.register,

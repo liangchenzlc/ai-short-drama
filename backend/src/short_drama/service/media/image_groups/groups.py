@@ -343,6 +343,8 @@ class ImageGroupService(BaseService):
         if group.task_id is None:
             return True
         record = latest_record(self.session, group.task_id)
+        if (record.config_snapshot.get("business_media") or {}).get("candidate_only"):
+            return False
         receipt_id = record.config_snapshot.get("business_invocation_id")
         if receipt_id is None:
             return True

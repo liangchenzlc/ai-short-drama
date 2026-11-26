@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 122 tables.
+-- Canonical MySQL 8 schema: 123 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -1445,6 +1445,16 @@ CREATE TABLE `workspace_settings` (
   CONSTRAINT ck_settings_version CHECK (row_version > 0),
   CONSTRAINT fk_settings_workspace FOREIGN KEY (workspace_id) REFERENCES project_workspaces (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='工作台作品设置与独立载入原文' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `agent_director_plans` (
+  `task_id` BIGINT UNSIGNED NOT NULL,
+  `document` JSON NOT NULL DEFAULT (JSON_OBJECT()),
+  `queued_at` DATETIME(6) NULL,
+  PRIMARY KEY (`task_id`),
+  CONSTRAINT ck_director_plans_document CHECK (JSON_TYPE(document) = 'OBJECT'),
+  CONSTRAINT fk_director_plans_task FOREIGN KEY (task_id) REFERENCES agent_tasks (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  KEY `idx_director_plans_queue` (`queued_at`, `task_id`)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_messages` (
   `id` BIGINT UNSIGNED NOT NULL,

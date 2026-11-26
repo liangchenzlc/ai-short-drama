@@ -7,7 +7,8 @@ DESCRIPTION = ToolDescription(
     prerequisites=(
         "project_id 必须是获准项目；每个 request 的 target_kind "
         "决定其专属字段。标准 asset/shot 先用 save_generation_settings 保存完整设置，"
-        "传回 target_id/expected_settings_version；只支持图片。"
+        "传回 target_id/expected_settings_version 生成图片；标准分镜视频使用 shot_video，"
+        "核对分集、分镜与模型版本。导演任务只提出计划。"
         "画布 node 仍使用节点与模型版本、prompt 和真实参考媒体 ID。"
     ),
     effect="可能产生费用。成功只表示批次已受理并获得真实异步任务身份，不表示媒体已完成或已归档。",

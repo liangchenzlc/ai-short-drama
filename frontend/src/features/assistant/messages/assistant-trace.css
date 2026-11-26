@@ -4,7 +4,12 @@
 .assistant-process-summary:disabled { opacity: .55; cursor: default; }
 .assistant-process-summary:not(:disabled):hover { color: var(--assistant-foreground, var(--ink)); }
 .assistant-process-summary:focus-visible { outline: 2px solid var(--assistant-ring, var(--accent-border)); outline-offset: 2px; border-radius: 3px; }
-.assistant-process-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.assistant-process-summary > svg { transition: transform 140ms ease-out; }
+.assistant-process-summary[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.assistant-process-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-inline-start: 18px; }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-process-summary > svg { transition: none; }
+}
 .assistant-process-details > div + div { margin-top: -4px; }
 .assistant-reply-part { min-width: 0; }
 .assistant-process-result { color: var(--assistant-danger, #f87171); font-size: 12px; line-height: 20px; }
@@ -17,13 +22,15 @@
 .assistant-trace-summary { min-width: 0; color: var(--assistant-secondary, var(--sub)); overflow-wrap: anywhere; }
 .assistant-trace-block[data-status='running'] .assistant-trace-title { opacity: .3; }
 .assistant-trace-block[data-status='succeeded'] .assistant-trace-title { opacity: .5; }
-.assistant-trace-error { color: var(--assistant-secondary, var(--sub)); min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.assistant-trace-error { display: block; margin-inline-start: 18px; color: var(--assistant-secondary, var(--sub)); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .assistant-sandbox-activity > summary { list-style: none; cursor: pointer; }
 .assistant-sandbox-activity > summary::-webkit-details-marker { display: none; }
 .assistant-sandbox-activity > summary:focus-visible { outline: 2px solid var(--assistant-ring, var(--accent-border)); outline-offset: 2px; border-radius: 3px; }
 .assistant-sandbox-details { padding-left: 18px; }
 .assistant-trace-block summary:focus-visible, .assistant-trace-log:focus-visible { outline: 2px solid var(--assistant-ring, var(--accent-border)); outline-offset: 2px; border-radius: 4px; }
 .assistant-trace-log { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; overscroll-behavior: contain; padding: 6px 8px; background: var(--assistant-muted, var(--surface)); color: var(--assistant-foreground, var(--ink)); font-size: 12px; line-height: 1.5; }
+.assistant-reasoning-block > summary { width: fit-content; color: var(--assistant-secondary, var(--sub)); font-size: 12px; line-height: 20px; cursor: pointer; }
+.assistant-reasoning-block .assistant-trace-log { max-height: 135px; font-family: inherit; color: var(--assistant-secondary, var(--sub)); }
 .assistant-subtask-children { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-left: 18px; }
 .assistant-question-dock { min-width: 0; border-radius: 12px; padding: 10px; background: var(--assistant-card, var(--surface)); color: var(--assistant-foreground, var(--ink)); }
 .assistant-question-groups { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 8px; }
@@ -31,6 +38,7 @@
 .assistant-question-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
 .assistant-question-head strong { flex: 1; min-width: 0; padding-block: 3px; font-size: 13px; overflow-wrap: anywhere; }
 .assistant-question-head nav { flex: none; display: flex; align-items: center; gap: 2px; color: var(--assistant-secondary, var(--sub)); font-size: 12px; }
+.assistant-question-context { margin: 0 0 4px; color: var(--assistant-secondary, var(--sub)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .assistant-question-content { max-height: min(30dvh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .assistant-question-options { min-width: 0; margin: 0; padding: 0; border: 0; }
 .assistant-question-mode { margin-bottom: 4px; padding: 0; color: var(--assistant-secondary, var(--sub)); font-size: 12px; }

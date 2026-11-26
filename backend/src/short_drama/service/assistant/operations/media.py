@@ -165,8 +165,6 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
     """Admit native tasks atomically; no assistant execution or supplier I/O is created here."""
     from short_drama.core.config import Settings
     from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
-    from short_drama.dao.generations.results.records import AIGenerationRecordDAO
-    from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRuntimeTaskCreate
     from short_drama.service.assistant.operations.canvas_media import prepare_canvas_media_locked
     from short_drama.service.assistant.operations.dialogue import (
         prepare_dialogue_audio_locked,
@@ -178,16 +176,15 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
         prepare_voice_design_locked,
         voice_binding_state,
     )
-    from short_drama.service.canvas.generation.generation import CanvasGenerationService
 
     settings = settings or Settings()
     owner = identity.actor.user_id
     execution_target = identity.scope.execution_target or {}
     if execution_target.get("mode") == "standard" and any(
-        item.target_kind not in {"asset", "shot"} for item in values.requests
+        item.target_kind not in {"asset", "shot", "shot_video"} for item in values.requests
     ):
         raise WorkflowError(
-            "assistant_standard_images_only", "标准工作台助手当前仅支持图片生成", 409
+            "assistant_standard_media_only", "标准工作台仅支持素材图、分镜图和分镜视频", 409
         )
     references = set()
     if identity.scope.subject_policy == "project":
@@ -313,6 +310,16 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
                 trusted_version or item.row_version,
                 **kwargs,
             )
+        if (
+            execution_target.get("mode") == "standard"
+            and item.target_kind == "shot_video"
+            and (
+                target["workspace_id"] != execution_target["workspace_id"]
+                or execution_target.get("episode_id")
+                and target["episode_id"] != execution_target["episode_id"]
+            )
+        ):
+            raise NotFound("视频生成目标超出本次工作台或分集")
         target["reference_results"] = list(
             business_image_references(
                 session,
@@ -330,48 +337,9 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
         prepared.append((item, payload, target))
     results = []
     for index, (item, payload, target) in enumerate(prepared, 1):
-        key = f"business:{receipt_id}:{index}"
-        if item.target_kind == "node":
-            payload["input"]["metadata"]["client_operation_id"] = key
-            summary, _ = CanvasGenerationService(session, settings).create_locked(
-                CanvasRuntimeTaskCreate.model_validate(payload),
-                key,
-            )
-            generation_id = summary["id"]
-        else:
-
-            def authorized_input(request, *, item=item, target=target, payload=payload):
-                if item.target_kind in {"asset", "shot"}:
-                    return request
-                request["input"] = deepcopy(payload.get("input") or target["provider_input"])
-                if "provider_parameters" in target:
-                    request["parameters"] = deepcopy(target["provider_parameters"])
-                if item.target_kind == "shot_video":
-                    references = list(map(str, request["input"].get("reference_media_ids", [])))
-                    request["source_snapshot"]["reference_media_ids"] = references
-                    request["source_snapshot"]["input_mode"] = (
-                        "omni_reference" if references else "text_to_video"
-                    )
-                request.pop("business_intent", None)
-                return request
-
-            summary, _ = AIGenerationService(session, settings).create_locked(
-                item.media_kind,
-                payload,
-                key,
-                prepare_transform=authorized_input,
-                assistant_managed=True,
-            )
-            generation_id = summary["generation_id"]
-        for record in AIGenerationRecordDAO(session).for_task(
-            int(generation_id), include_text=False
-        ):
-            # 来源只由受理边界写入；Worker 以收据和原生任务核验，独立于 Run 生命周期。
-            record.config_snapshot = {
-                **record.config_snapshot,
-                "business_invocation_id": str(receipt_id),
-                "business_media": deepcopy(target),
-            }
+        generation_id = admit_prepared_media_locked(
+            session, item.target_kind, item.media_kind, payload, target, receipt_id, index, settings
+        )
         results.append(
             {
                 "generation_id": str(generation_id),
@@ -408,11 +376,69 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             receipt_id,
             [],
             generations=[
-                {key: item[key] for key in ("generation_id", "target_kind", "target_id")}
+                {
+                    "generation_id": item["generation_id"],
+                    "target_kind": "asset" if item["target_kind"] == "asset" else "shot",
+                    "target_id": item["target_id"],
+                }
                 for item in results
             ],
         )
     return result
+
+
+def admit_prepared_media_locked(
+    session, target_kind, media_kind, payload, target, receipt_id, index, settings
+):
+    from short_drama.dao.generations.results.records import AIGenerationRecordDAO
+    from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRuntimeTaskCreate
+    from short_drama.service.canvas.generation.generation import CanvasGenerationService
+
+    key = f"business:{receipt_id}:{index}"
+    if target_kind == "node":
+        payload["input"]["metadata"]["client_operation_id"] = key
+        summary, _ = CanvasGenerationService(session, settings).create_locked(
+            CanvasRuntimeTaskCreate.model_validate(payload),
+            key,
+        )
+        generation_id = summary["id"]
+    else:
+
+        def authorized_input(request):
+            if target_kind in {"asset", "shot"}:
+                return request
+            request["input"] = deepcopy(payload.get("input") or target["provider_input"])
+            if "provider_parameters" in target:
+                request["parameters"] = deepcopy(target["provider_parameters"])
+            if target_kind == "shot_video":
+                references = list(map(str, request["input"].get("reference_media_ids", [])))
+                request["source_snapshot"]["reference_media_ids"] = references
+                request["source_snapshot"]["input_mode"] = (
+                    "first_frame"
+                    if request["input"].get("first_frame_media_id")
+                    else "omni_reference"
+                    if references
+                    else "text_to_video"
+                )
+            request.pop("business_intent", None)
+            return request
+
+        summary, _ = AIGenerationService(session, settings).create_locked(
+            media_kind,
+            payload,
+            key,
+            prepare_transform=authorized_input,
+            assistant_managed=True,
+        )
+        generation_id = summary["generation_id"]
+    for record in AIGenerationRecordDAO(session).for_task(int(generation_id), include_text=False):
+        # 来源只由受理边界写入；Worker 以收据和原生任务核验，独立于 Run 生命周期。
+        record.config_snapshot = {
+            **record.config_snapshot,
+            "business_invocation_id": str(receipt_id),
+            "business_media": deepcopy(target),
+        }
+    return generation_id
 
 
 def _require_image_scope(identity, kind, identifier, target):

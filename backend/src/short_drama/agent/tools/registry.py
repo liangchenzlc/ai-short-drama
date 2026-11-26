@@ -3,9 +3,11 @@
 from collections.abc import Iterable
 from dataclasses import replace
 
+from short_drama.agent.task.director import task_allows_tool
 from short_drama.agent.tools.ask_user.ask_user import SPEC as RUNTIME__ASK_USER
 from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH__APPLY_CANVAS_PATCH
 from short_drama.agent.tools.context.enable_tools import SPEC as RUNTIME__ENABLE_TOOLS
+from short_drama.agent.tools.context.propose_director_plan import SPEC as DIRECTOR_PROPOSAL
 from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
@@ -126,6 +128,7 @@ TOOL_SPECS = (
     RUNTIME__READ_CONVERSATION_HISTORY,
     RUNTIME__RECORD_TASK_OBSERVATION,
     RUNTIME__UPDATE_PLAN,
+    DIRECTOR_PROPOSAL,
     RUNTIME__ENABLE_TOOLS,
     EXECUTE,
     LS,
@@ -170,6 +173,7 @@ def available_specs(
         get_spec(spec.name, standard=mode == "standard")
         for spec in TOOL_SPECS
         if spec.expose_assistant
+        and task_allows_tool(task, spec.name)
         and (spec.source != "business" or bool(mode))
         and (not spec.modes or mode in spec.modes)
         and capabilities[spec.required_capability]

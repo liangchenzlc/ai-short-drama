@@ -8,6 +8,7 @@ from short_drama.api.v1.assistant.conversations.trace import router as trace_rou
 from short_drama.api.v1.assistant.memory.memory import router as router_8
 from short_drama.api.v1.assistant.operations.questions import router as router_10
 from short_drama.api.v1.assistant.settings.preferences import router as router_9
+from short_drama.api.v1.assistant.tasks.director import router as director_router
 from short_drama.api.v1.assistant.tasks.operations import router as router_4
 from short_drama.api.v1.assistant.tasks.sources import router as sources_router
 from short_drama.api.v1.assistant.undo.undo import router as router_7
@@ -24,3 +25,4 @@ router.include_router(router_9)
 router.include_router(router_10)
 router.include_router(trace_router)
 router.include_router(sources_router)
+router.include_router(director_router)

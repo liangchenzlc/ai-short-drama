@@ -8,12 +8,14 @@ import { useEffect, useState } from 'react';
 export function AssistantSkillPicker({
   selected,
   activations = [],
+  single = false,
   mode,
   disabled,
   onChange,
 }: {
   selected: AssistantSkillChoice[];
   activations?: AssistantSkillActivation[];
+  single?: boolean;
   mode?: TaskExecutionTarget['mode'];
   disabled: boolean;
   onChange: (value: AssistantSkillChoice[]) => void;
@@ -62,7 +64,7 @@ export function AssistantSkillPicker({
   function choose(skill: AgentSkill) {
     if (disabled || (selected.length >= 8 && !selected.some((item) => item.id === skill.id))) return;
     onChange([
-      ...selected.filter((item) => item.id !== skill.id),
+      ...(!single ? selected.filter((item) => item.id !== skill.id) : []),
       {
         id: skill.id,
         name: skill.name,
@@ -97,7 +99,8 @@ export function AssistantSkillPicker({
         )}
         {items.length > 0 && (
           <div className="assistant-skill-options">
-            {items.map((skill) => {
+            {(single && !query ? [...items].sort((a, b) =>
+              Number(b.builtin && b.slug.startsWith('director-')) - Number(a.builtin && a.slug.startsWith('director-'))) : items).map((skill) => {
               const chosen = selected.find((item) => item.id === skill.id);
               const reason = !skill.enabled
                 ? '已停用，不能新加载'
@@ -126,7 +129,7 @@ export function AssistantSkillPicker({
                         : '自动使用中'}
                     </span>
                   ) : null}
-                  <p>{skill.description}</p>
+                  {!single && <p>{skill.description}</p>}
                   {reason && <p className="assistant-skill-issue">{reason}</p>}
                   {changed && (
                     <Button size="small" disabled={disabled || !!reason} onClick={() => choose(skill)}>
@@ -151,9 +154,9 @@ export function AssistantSkillPicker({
         )}
       </div>
       <footer className="assistant-skill-footer">
-        <span>
+        {!single && <span>
           已选择 {selected.length} / 8{selected.length >= 8 ? '，移除后可继续添加' : '，可多选'}
-        </span>
+        </span>}
         <a href="/skills" target="_blank" rel="noopener noreferrer">
           管理 Skill
         </a>

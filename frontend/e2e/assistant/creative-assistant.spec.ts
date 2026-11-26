@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fixture, root } from '../support/studio-fixture';
 import { checkPrimaryButtonContrast } from '../support/button-contrast';
 import { operationView } from '../support/assistant-operation';
+import type { DirectorApproval, DirectorPlan, DirectorResult } from '../../src/types/assistant/director';
 
 async function openSaveDetails(page: Page) {
   const entry = page.getByRole('button', { name: /^保存状态：/ });
@@ -56,11 +57,280 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
   });
 }
 
+for (const layout of ['standard', 'canvas'] as const) for (const width of [1280, 1600]) {
+  test(`director phase two reviews and recovers the same approval in ${layout} at ${width}px`, async ({ page }, info) => {
+    test.setTimeout(75_000);
+    page.setDefaultTimeout(9000);
+    const state = await assistantFixture(page);
+    state.messages['301'].push({ id: '1101', task_id: '501', seq: 1, role: 'user', content: '女主在站台发现钥匙，拍成六镜。',
+      references: [], artifacts: [], created_at: time });
+    state.beginReply();
+    state.finishReply('这次先让观众看到她突然停住，第三镜再揭示钥匙。');
+    Object.assign(state.tasks[0], { director: true, execution_target: layout === 'standard'
+      ? { mode: 'standard', project_id: '10', workspace_id: '20', episode_id: '40' }
+      : { mode: 'infinite_canvas', project_id: '10', canvas_id: 'canvas-key' } });
+    const longPrompt = '候车厅阴天散射光，留住金属表面反光，随后沿女主下移的视线缓慢推进。'.repeat(9);
+    const plan: DirectorPlan = {
+      revision: '1', mode: 'manual', pending: false, skill: { id: 'director_reaction.v1', name: '对白反应', content_version: '1' },
+      scene: { revision: '1', reference_ids: [], direction: '' }, proposal: null,
+      references: [{ id: '60', name: '女主参考图', preview_url: '/director-reference.svg' }],
+      models: [
+        { id: '71', name: '测试视频模型', kind: 'video', revision: '2', reference_images: true, first_frame: true },
+        { id: '72', name: '测试图片模型', kind: 'image', revision: '1', reference_images: false, first_frame: false },
+      ],
+      shots: ['建立站台', '女主突然停住', '长椅下的钥匙', '回头看往候车厅', '座位空了', '把钥匙握紧'].map((title, index) => ({
+        id: String(21 + index), revision: '1', title, shot_size: index === 2 ? 'extreme_close_up' : 'close_up',
+        action: '女主俯身，目光沿着长椅脚移动。', camera: '缓慢推近', duration_seconds: 5,
+        reason: '先交代注意力落点，再把线索交给观众。', image_prompt: '候车厅，阴天，冷灰反光。', video_prompt: longPrompt,
+        reference_ids: index === 2 ? ['60'] : [], inherit_scene_references: index !== 3 && index !== 5, first_frame_id: null,
+        built: false, target_id: null, pending: false, error: null, results: [], steps: [], adopted_video: null,
+      })),
+    };
+    const confirmations: { key: string; body: DirectorApproval }[] = [];
+    const media = '/e2e/media/fixtures/asset-preview.mp4';
+    const destination = (shot: number) => layout === 'standard' ? state.shots[shot - 1].id : `take-${shot}`;
+    const result = (id: string, shot: number, failed: boolean, version = 1): DirectorResult => ({ generation_id: id, kind: 'video',
+      version, revision: '1', status: failed ? 'failed' : 'succeeded', destination_id: destination(shot), adopted: false,
+      can_redo: true, media_id: failed ? null : id, preview_url: failed ? null : `${media}?take=${id}`,
+      duration_ms: failed ? null : 2000, error: failed ? '生成失败' : null });
+    const original = { media_id: '90', destination_id: destination(2), preview_url: `${media}?take=90`, duration_ms: 2000 };
+    const proposals: string[] = [];
+    if (layout === 'standard') await page.route(`**/shots/${destination(2)}/videos?**`, route => route.fulfill({ json: {
+      items: [original.media_id, '81'].map((id, index) => ({ id: String(900 + index), project_id: '10', shot_id: destination(2),
+        media_id: id, is_current: index === 0, media: { id, mime_type: 'video/mp4', width: 320, height: 180, duration_ms: 2000 },
+        url: `${media}?take=${id}`, record_id: index ? '810' : null, request_duration_ms: 5000 })), total: 2, offset: 0, limit: 20,
+    } }));
+    await page.route('**/director-reference.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><rect width="64" height="48" fill="#3b5360"/><circle cx="32" cy="18" r="8" fill="#dfb18d"/><rect x="21" y="28" width="22" height="20" rx="6" fill="#84716a"/></svg>' }));
+    await page.route('**/api/v1/assistant/tasks/501/director**', async route => {
+      const request = route.request();
+      const suffix = new URL(request.url()).pathname.split('/director')[1];
+      if (!suffix) {
+        const lastEdit = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).at(-1)?.body?.director_edit;
+        if (lastEdit && !plan.proposal && !proposals.length) {
+          plan.proposal = { id: '120', before: Object.fromEntries(plan.shots.map(shot => [shot.id, { ...shot }])), edits: lastEdit.shots.map(({ shot_id, revision }: { shot_id: string; revision: string }) => ({
+            shot_id, revision, values: { ...plan.shots.find(shot => shot.id === shot_id)!, camera: '极慢推近' },
+          })) };
+          plan.revision = String(Number(plan.revision) + 1);
+        }
+        return route.fulfill({ json: plan });
+      }
+      const body = request.postDataJSON();
+      plan.revision = String(Number(plan.revision) + 1);
+      if (suffix === '/shot') {
+        const shot = plan.shots.find(item => item.id === body.shot_id)!;
+        Object.assign(shot, body.values, { revision: String(Number(shot.revision) + 1) });
+      } else if (suffix === '/scene') plan.scene = { ...body, revision: '2' };
+      else if (suffix === '/proposal') {
+        proposals.push(body.decision);
+        if (body.decision === 'apply') {
+          for (const edit of plan.proposal!.edits) {
+            const shot = plan.shots.find(item => item.id === edit.shot_id)!;
+            Object.assign(shot, edit.values, { revision: '2' });
+          }
+        }
+        plan.proposal = null;
+      } else if (suffix === '/build') {
+        for (const item of body.shots) {
+          const index = plan.shots.findIndex(shot => shot.id === item.shot_id);
+          Object.assign(plan.shots[index], { built: true, target_id: destination(index + 1) });
+        }
+        plan.shots[1].adopted_video = original;
+      } else if (suffix === '/approve') {
+        confirmations.push({ key: request.headers()['idempotency-key'], body });
+        if (confirmations.length === 1) {
+          plan.shots[1].results.push(result('81', 2, false)); plan.shots[3].results.push(result('82', 4, true));
+          return route.abort('timedout');
+        }
+        if (body.steps[0].redo_generation_id === '82') plan.shots[3].results.push(result('83', 4, false, 2));
+        if (body.steps.some((step: { after_image_shot_id?: string }) => step.after_image_shot_id)) {
+          plan.shots[5].steps = [{ kind: 'video', status: 'blocked', message: '前置图片生成失败，请重新确认' }];
+        }
+      } else if (suffix === '/adopt') {
+        const shot = plan.shots.find(item => item.id === body.shot_id)!;
+        const take = shot.results.find(item => item.generation_id === body.generation_id)!;
+        take.adopted = true;
+        shot.adopted_video = { media_id: take.media_id!, destination_id: take.destination_id, preview_url: take.preview_url, duration_ms: take.duration_ms };
+      } else throw Error(`Unexpected director route ${suffix}`);
+      return route.fulfill({ json: plan });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(layout === 'standard' ? `${root}/storyboard?assistant=open&episode=40` : `${assistantSurface}?layout=${layout}&director=1`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const card = page.getByRole('region', { name: '拍摄计划', exact: true });
+    const third = card.getByRole('button', { name: /03.*长椅下的钥匙/ });
+    await third.focus(); await third.press('Enter');
+    await expect(third).toHaveAttribute('aria-expanded', 'true');
+    const prompt = card.getByRole('textbox', { name: '视频提示词', exact: true });
+    await expect(prompt).toHaveValue(longPrompt);
+    const reference = card.getByRole('img', { name: '女主参考图', exact: true });
+    await expect.poll(() => reference.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await prompt.scrollIntoViewIfNeeded();
+    await expect(card.locator('.directorFooter')).toBeInViewport();
+    await card.screenshot({ path: info.outputPath('shot-editor.png'), animations: 'disabled' });
+    await prompt.fill('仅更新第三镜。');
+    await card.getByRole('button', { name: '保存此镜' }).click();
+    await expect(third).toBeFocused();
+    await expect(prompt).toHaveValue('仅更新第三镜。');
+    expect(plan.shots.filter(shot => shot.revision === '2').map(shot => shot.id)).toEqual(['23']);
+    await third.press('Enter');
+    await expect(prompt).not.toBeVisible();
+    for (const index of [2, 4]) {
+      const box = card.getByRole('checkbox', { name: `选择第 ${index} 镜` });
+      await box.focus(); await box.press('Space'); await expect(box).toBeChecked();
+    }
+    await card.getByRole('button', { name: '建分镜', exact: true }).click();
+    expect(confirmations).toHaveLength(0);
+    await card.getByRole('button', { name: '确认生成 2 条视频' }).click();
+    const dialog = page.getByRole('dialog', { name: '生成 2 条视频' });
+    await expect(dialog).toContainText('02 · 测试视频模型'); await expect(dialog).toContainText('04 · 测试视频模型');
+    await expect(dialog.getByLabel('生成清单')).not.toContainText('张图片');
+    await page.screenshot({ path: info.outputPath('approval.png'), animations: 'disabled' });
+    const confirm = dialog.getByRole('button', { name: '确认生成', exact: true });
+    await confirm.evaluate(button => { button.click(); button.click(); });
+    const recover = dialog.getByRole('button', { name: '核对原确认' });
+    await expect(recover).toBeEnabled(); expect(confirmations).toHaveLength(1);
+    await page.reload();
+    await card.getByRole('button', { name: '核对原确认' }).click();
+    await recover.click(); await expect(dialog).not.toBeVisible();
+    expect(confirmations[1]).toEqual(confirmations[0]);
+    expect(confirmations[1].body.steps.map(shot => [shot.shot_id, shot.kind])).toEqual([['22', 'video'], ['24', 'video']]);
+    const failed = card.getByRole('button', { name: /04.*回头看往候车厅.*失败/ });
+    await failed.click();
+    await expect(card.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+    await card.screenshot({ path: info.outputPath('failed-take.png'), animations: 'disabled' });
+    await card.getByRole('button', { name: '重试', exact: true }).click();
+    await page.getByRole('dialog', { name: '生成 1 条视频' }).getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect.poll(() => confirmations.length).toBe(3);
+    expect(confirmations[2].body.steps.map(step => [step.shot_id, step.redo_generation_id])).toEqual([['24', '82']]);
+    await page.reload();
+    const play = card.getByRole('button', { name: '连播', exact: true });
+    await play.click();
+    const review = page.getByRole('dialog', { name: '拍摄计划 · 连播' });
+    await expect(review.getByRole('button', { name: /03.*缺片/ })).toBeVisible();
+    const player = review.getByRole('region', { name: '导演连播' });
+    await expect(player.locator('video.is-active')).toHaveAttribute('src', /take=90/);
+    await review.getByRole('button', { name: 'B 候选' }).click();
+    await expect(player.locator('video.is-active')).toHaveAttribute('src', /take=81/);
+    expect(plan.shots[1].adopted_video).toEqual(original);
+    await expect(player.getByText('正在准备画面…')).not.toBeVisible();
+    await page.screenshot({ path: info.outputPath('review.png'), animations: 'disabled' });
+    if (layout === 'standard') {
+      await review.getByRole('button', { name: '定位', exact: true }).click();
+      const history = page.getByRole('dialog', { name: '视频生成记录' });
+      const row = history.locator('article', { has: page.locator('video[src*="take=81"]') });
+      await expect(row).toBeFocused();
+      await expect(page).toHaveURL(new RegExp(`[?&]shot=${destination(2)}(?:&|$)`));
+      await history.getByRole('button', { name: '关闭', exact: true }).last().click();
+      await play.click();
+    }
+    await review.getByRole('button', { name: 'A 已采用' }).click();
+    await expect(player.locator('video.is-active')).toHaveAttribute('src', /take=90/);
+    await review.getByRole('button', { name: 'B 候选' }).click();
+    await review.getByRole('button', { name: '采用 B' }).click();
+    await expect(review).toContainText('只替换第 02 镜');
+    await review.getByRole('button', { name: '确认采用' }).click();
+    await expect.poll(() => plan.shots[1].adopted_video?.media_id).toBe('81');
+    expect(plan.shots.filter(shot => shot.adopted_video).map(shot => shot.id)).toEqual(['22']);
+    await page.keyboard.press('Escape');
+    await expect(play).toBeFocused();
+    {
+      await card.getByText('本场参考 · 0', { exact: true }).click();
+      const sceneRef = card.getByRole('combobox', { name: '本场参考图' });
+      await sceneRef.press('ArrowDown'); await sceneRef.press('Enter'); await sceneRef.press('Escape');
+      await card.getByRole('textbox', { name: '拍摄约束' }).fill('低饱和；镜头始终以目光为起点。');
+      await card.getByRole('button', { name: '保存本场参考' }).click();
+      await expect(card.getByText('本场参考 · 1', { exact: true })).toBeVisible();
+      await card.getByText('本场参考 · 1', { exact: true }).click();
+      if (layout === 'standard') {
+        await card.getByRole('button', { name: '从工作区选镜' }).click();
+        const second = page.locator(`[data-open-item="${destination(2)}"]`);
+        const fourth = page.locator(`[data-open-item="${destination(4)}"]`);
+        await second.focus(); await second.press('Space'); await fourth.click();
+        await expect(fourth).toHaveAttribute('aria-pressed', 'true');
+        await card.getByRole('button', { name: '修改工作区已选 2 镜' }).click();
+        await second.click();
+      } else {
+        for (const index of [2, 4]) await card.getByRole('checkbox', { name: `选择第 ${index} 镜` }).check();
+        await card.getByRole('button', { name: '镜头操作' }).click();
+        await page.getByRole('menuitem', { name: '用助手修改所选镜头' }).click();
+      }
+      const composer = page.getByRole('textbox', { name: '给助手的消息' });
+      const editScope = page.getByRole('group', { name: '定点修改' });
+      await expect(editScope).toContainText('02'); await expect(editScope).toContainText('04');
+      await composer.fill('这两镜慢一点。');
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await expect.poll(() => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).at(-1)?.body)
+        .toMatchObject({ task_id: '501', director_edit: { prompts_only: false, shots: [{ shot_id: '22', revision: '1' }, { shot_id: '24', revision: '1' }] } });
+      await expect(composer).toHaveValue('');
+      const diff = card.getByRole('list', { name: '待审镜头差异' });
+      await expect(diff).toContainText('极慢推近');
+      await expect(diff.locator('ins').first()).toBeInViewport({ ratio: 1 });
+      expect(await diff.locator('.directorProposal').first().evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+      expect(plan.shots[1].camera).toBe('缓慢推近'); expect(proposals).toHaveLength(0);
+      await page.screenshot({ path: info.outputPath('proposal.png'), animations: 'disabled' });
+      await page.reload();
+      await expect(diff).toContainText('极慢推近');
+      await card.getByRole('button', { name: '应用 2 镜' }).click();
+      await expect(diff).not.toBeVisible();
+      expect(plan.shots.filter(shot => shot.camera === '极慢推近').map(shot => shot.id)).toEqual(['22', '24']);
+      expect(confirmations).toHaveLength(3);
+      await card.getByRole('button', { name: /生成模式：手动/ }).click();
+      await page.getByRole('menuitem', { name: '本批自动' }).click();
+      await card.getByRole('checkbox', { name: '选择第 6 镜' }).check();
+      await card.getByRole('button', { name: '确认生成 1 条视频' }).click();
+      const mixed = page.getByRole('dialog', { name: '生成 1 条视频' });
+      await mixed.getByRole('combobox', { name: '本批新首帧' }).click();
+      await page.getByText('05 · 座位空了', { exact: true }).click();
+      const mixedDialog = page.getByRole('dialog', { name: '生成 1 张图片、1 条视频' });
+      await mixedDialog.getByRole('checkbox', { name: '06' }).check();
+      await expect(mixedDialog.getByLabel('生成清单')).toContainText('首帧用 05 的图片');
+      await mixedDialog.getByRole('button', { name: '确认生成', exact: true }).click();
+      await expect.poll(() => confirmations.length).toBe(4);
+      expect(confirmations[3].body.steps).toMatchObject([{ shot_id: '25', kind: 'image' }, { shot_id: '26', kind: 'video', after_image_shot_id: '25' }]);
+      await card.getByRole('button', { name: /06.*把钥匙握紧/ }).click();
+      await expect(card.getByText('视频 · 前置图片生成失败，请重新确认')).toBeVisible();
+      await card.screenshot({ path: info.outputPath('dependency-failed.png'), animations: 'disabled' });
+      plan.references = [];
+      plan.shots[3].first_frame_id = '60';
+      plan.shots.push(...Array.from({ length: 10 }, (_, index) => ({ ...plan.shots[0], id: String(31 + index), title: `续镜 ${7 + index}` })));
+      await page.reload();
+      await expect(card.getByRole('button', { name: /拍摄计划 · 16 镜/ })).toBeVisible();
+      await card.getByRole('button', { name: /04.*回头看往候车厅/ }).click();
+      await expect(card.getByText('参考已失效', { exact: true })).toBeVisible();
+      await expect(card.locator('.directorFooter')).toBeInViewport();
+      await card.screenshot({ path: info.outputPath('sixteen-shots.png'), animations: 'disabled' });
+    }
+    expect(await card.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect(state.errors).toEqual([]);
+  });
+}
+
+test('the first director request sends one selected Skill version with the current canvas', async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.conversations.splice(0);
+  state.skills.push({ ...state.skills[0], id: 'director_reveal.v1', slug: 'director-reveal', name: '悬念揭示' });
+  const planPath = '**/api/v1/assistant/tasks/501/director';
+  await page.route(planPath, route => route.fulfill({ json: null }));
+  await page.goto(assistantSurface);
+  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+  await panel.getByRole('button', { name: '选择导演' }).click();
+  await page.getByRole('checkbox', { name: '悬念揭示', exact: true }).press('Space');
+  await expect(panel.getByRole('button', { name: '导演：悬念揭示' })).toBeFocused();
+  await panel.getByRole('textbox', { name: '给助手的消息', exact: true }).fill('女主在站台发现钥匙，拆成六镜。');
+  await panel.getByRole('button', { name: '发送', exact: true }).click();
+  await expect.poll(() => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).at(-1)?.body)
+    .toMatchObject({ director: true, new_task: true, skills: [{ id: 'director_reveal.v1', content_version: '1' }],
+      execution_target: { mode: 'infinite_canvas', project_id: '10', canvas_id: 'canvas-key' } });
+  expect(state.errors).toEqual([]);
+});
+
 test('queue cancel does not take the stop button off the running task', async ({ page }) => {
   const state = await assistantFixture(page);
   state.beginReply('正在创作的 A');
   state.queue('502', '排队中的 B');
   state.queue('503', '排队中的 C');
+  state.messages['301'].push(...['502', '503'].map((id, index) => ({ id: `queued-${id}`, task_id: id,
+    seq: index + 2, event_seq: index + 2, role: 'user', content: `第 ${index + 2} 条请求`, references: [], artifacts: [], created_at: time })));
   // The last send target and the actual running stop target need not match.
   state.tasks[1].interruptions.stop = false;
   await page.addInitScript(() => localStorage.setItem(
@@ -72,7 +342,10 @@ test('queue cancel does not take the stop button off the running task', async ({
   await expect(main).toHaveCount(1);
   await expect(main).toHaveAccessibleName('停止当前回复');
   await expect(main).toBeEnabled();
-  await page.getByRole('button', { name: '取消排队：排队中的 B', exact: true }).click();
+  const log = page.getByLabel('助手消息', { exact: true });
+  await expect(log.locator('.ai-assistant-queued')).toHaveCount(0);
+  await expect(log).not.toContainText(/正在排队|排队中的 B|排队中的 C/);
+  await log.locator('[data-message-id="queued-502"]').getByRole('button', { name: '取消排队：排队中的 B', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '取消排队：排队中的 B', exact: true })).toHaveCount(0);
   await expect(main).toHaveAccessibleName('停止当前回复');
   await main.click();
@@ -482,7 +755,7 @@ test('compact trace shows action target and status while keeping child reasoning
   await expect(log.getByText('参数', { exact: true })).toHaveCount(0); await expect(log.getByText('结果', { exact: true })).toHaveCount(0);
   await expect(log.getByRole('button', { name: /查看冻结|读取完整归档/ })).toHaveCount(0);
   const child = log.getByLabel('子任务轨迹', { exact: true });
-  await child.locator('summary').click(); await expect(child.getByText('实际公开思考：角色需要动机。', { exact: true })).toBeVisible();
+  await expect(child.getByText('实际公开思考：角色需要动机。', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('compact-trace-desktop.png') });
   await page.reload(); await expandAssistantProcesses(page); await expect(log.getByText('查看 Skill《节奏方法》', { exact: true })).toHaveCount(1);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
@@ -560,6 +833,9 @@ test('uncertain docked answers retain their exact request across refresh and con
     return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: '问题已处理' } } });
   });
   await page.goto(`${root}/source?assistant=open`); const card = page.getByRole('region', { name: '核对创作方向', exact: true });
+  await expect(card.locator('.assistant-question-head strong')).toHaveText('选择反转方向');
+  await expect(card.locator('.assistant-question-context')).toHaveText('请选择方向');
+  await expect(card.getByRole('radio', { name: '温情反转', exact: true })).not.toBeChecked();
   await card.getByRole('radio', { name: '其他', exact: true }).check(); await card.getByRole('textbox').fill('保留雨夜草稿'); await card.getByRole('button', { name: '提交回答', exact: true }).click();
   await expect(card.getByRole('button', { name: '重试原回答', exact: true })).toBeEnabled();
   await page.reload(); await expect(card.getByRole('textbox')).toHaveValue('保留雨夜草稿');
@@ -625,7 +901,7 @@ test('image settings slow read shows one honest wait status and clears when the 
   expect(state.errors).toEqual([]);
 });
 
-test('trace burst stays folded, groups 57 reads, and keeps a recovered validation error out of the reply', async ({ page }, info) => {
+test('live trace burst preserves the reading anchor and groups 57 reads outside the reply', async ({ page }, info) => {
   const state = await assistantFixture(page);
   state.beginReply();
   state.messages['301'].push(...Array.from({ length: 16 }, (_, i) => ({
@@ -657,13 +933,11 @@ test('trace burst stays folded, groups 57 reads, and keeps a recovered validatio
   for (let version = 1; version < 10; version++) {
     state.emit('trace.block', runtimeTraceBlock('302', { kind: 'tool', action: '完成检查', block_version: String(version) }));
   }
-  await expect(log.getByText('保存到正文《节奏方法》', { exact: true })).toHaveCount(1);
+  await expect(log.locator('.ai-assistant-agent-turn > div').getByText('保存到正文《节奏方法》', { exact: true })).toHaveCount(1);
   expect(await log.evaluate(node => node.scrollTop)).toBe(48);
   await expect(page.getByRole('button', { name: '查看最新消息' })).toHaveCount(0);
   const details = log.getByRole('button', { name: '执行详情', exact: true });
-  await expect(details).toHaveAttribute('aria-expanded', 'false');
-  await expect(log.getByText('这一步的内容格式有误，没有保存。')).toHaveCount(0);
-  await details.click();
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
   await expect(log.getByText('读取工作台内容 · 57 次', { exact: true })).toHaveCount(1);
   await expect(log.getByText('读取工作台内容《测试项目》', { exact: true })).toHaveCount(0);
   await expect(log.getByText('这一步的内容格式有误，没有保存。')).toHaveCount(1);
@@ -720,7 +994,7 @@ test('Task11 trace history pages and reconnect replay keep one byte-accurate rea
   await page.goto(`${root}/source?assistant=open`); const log = page.getByLabel('助手消息', { exact: true });
   await log.getByRole('button', { name: '载入更早', exact: true }).click(); await expandAssistantProcesses(page);
   await expect(log.getByText('最早的目标记录《节奏方法》', { exact: true })).toBeVisible(); expect(pages).toBe(1);
-  const thinking = log.locator('summary').filter({ hasText: /^思考$/ }); await thinking.click(); await expect(log.getByText('雨🙂', { exact: true })).toBeVisible();
+  const thinking = log.locator('summary').filter({ hasText: /^思考$/ }); await expect(log.getByText('雨🙂', { exact: true })).toBeVisible();
   await expect.poll(() => state.cursors.length).toBeGreaterThan(0);
   const payload = { block_id: '250', block_version: '2', execution_scope_id: '701', parent_call_id: null, source: 'assistant', channel: 'reasoning', offset: 7, delta: '声' };
   const frame = `data: ${JSON.stringify({ seq: 2, event_type: 'trace.delta', run_id: '901', payload, created_at: time })}\n\n`;
@@ -730,7 +1004,7 @@ test('Task11 trace history pages and reconnect replay keep one byte-accurate rea
   Object.assign(reasoning, { block_version: '2', channels: { reasoning: { preview: '雨🙂声', offset: 0, total_bytes: 10, truncated: false } } });
   state.emit('trace.delta', payload);
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n'); await expect.poll(() => state.cursors.filter(value => value === 0).length).toBeGreaterThanOrEqual(2);
-  await page.reload(); await expandAssistantProcesses(page); await thinking.click(); await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible();
+  await page.reload(); await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible();
   expect(state.calls.filter(call => call.method !== 'GET')).toHaveLength(0); expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -932,7 +1206,7 @@ test('Task11 canonical saved receipts notify the open project once across snapsh
   await page.goto(`${root}/source?assistant=open`);
   await expect.poll(() => page.evaluate(() => (window as any).__businessChanges)).toEqual([{ projectId: '10', kinds: ['asset'] }]);
   await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-  await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止回复。', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__businessChanges)).toEqual([{ projectId: '10', kinds: ['asset'] }]);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -1124,6 +1398,7 @@ async function assistantFixture(page: Page) {
         attachments.forEach(item => { if (body.attachment_ids.includes(item.id)) item.pending = false; });
       }
       if ('execution_target' in body) current.execution_target = body.execution_target;
+      if (body.director) current.director = true;
       if ('skills' in body) current.skills = body.skills.map((reference: any) => ({ ...(current.skills.find((item: any) => item.id === reference.id && item.content_version === reference.content_version) ?? skills.find(item => item.id === reference.id)), ...reference }));
       if (body.subject_selection) current.selected_subjects = [
         ...current.selected_subjects.filter((item: any) => body.subject_selection.retain_keys.includes(item.subject_key)),
@@ -1144,8 +1419,12 @@ async function assistantFixture(page: Page) {
         if (abortSend) { abortSend = false; return route.abort('failed'); }
         return reply(result, 201);
       }
-      const replyMessage = { ...message, send_receipt: null, id: String(1002 + messages[id].length), seq: message.seq + 1, role: 'assistant', content: '## 创作建议\n\n保留人物的 **克制**。\n\n<script>window.__unsafe = true</script>\n\n[不安全链接](javascript:alert(1))', references: [], artifacts: [] };
+      const replyMessage = { ...message, send_receipt: null, id: String(1002 + messages[id].length), seq: message.seq + 1, role: 'assistant', content: body.director_edit ? '把所选镜头的运镜放慢，改动如下。' : '## 创作建议\n\n保留人物的 **克制**。\n\n<script>window.__unsafe = true</script>\n\n[不安全链接](javascript:alert(1))', references: [], artifacts: [] };
       messages[id].push(replyMessage); attachments.forEach(item => { item.pending = false; }); current.status = 'succeeded';
+      if (body.director_edit) {
+        current.applied_input_revision = current.input_revision;
+        current.row_version = String(BigInt(current.row_version) + 1n);
+      }
       latestRun = run('901', 'succeeded', current.id);
       const result = { message, run: latestRun, task: { ...current, active_operation: current.active_operation ? operationView(current.active_operation) : null }, cursor: events.length }; receipts.set(key, result);
       if (abortSend) { abortSend = false; return route.abort('failed'); }
@@ -2281,10 +2560,11 @@ test('a delayed snapshot cannot rewind a settled trace or a stopped task', async
   try {
     state.finishOperation();
     await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-    await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
+    await expect(page.getByText('已停止回复。', { exact: true })).toBeVisible();
   } finally { delayed.release(); }
-  await expect(page.getByText('已停止。已提交的生成仍会保存结果。', { exact: true })).toBeVisible();
-  await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('已停止回复。', { exact: true })).toBeVisible();
+  await expect(trace.locator('.assistant-process-summary')).toHaveAttribute('aria-expanded', 'false');
+  await expandAssistantProcesses(page);
   await expect(trace.locator('.assistant-trace-status')).toHaveText('已完成');
   expect(state.calls.filter(call => call.method !== 'GET')).toEqual([]);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
@@ -2341,26 +2621,125 @@ test('mention keyboard selection and Chinese composition do not submit before ex
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const width of [1440, 1280]) test(`reply waiting dots animate and the Sender stops without clearing the draft at ${width}px`, async ({ page }, info) => {
-  await page.setViewportSize({ width, height: 900 });
+for (const layout of ['standard', 'canvas']) for (const width of [1280, 1600]) {
+  test(`reply indicator and live execution disclosure in ${layout} at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await assistantFixture(page);
+    const run = state.beginReply();
+    state.messages['301'].push(
+      { id: 'prior-answer', seq: 1, event_seq: 0, role: 'assistant', content: '上一次讨论：保留雨夜站台。', references: [], artifacts: [], created_at: time },
+      { id: 'waiting-question', seq: 2, event_seq: 1, task_id: '501', role: 'user', content: '帮我完善人物动机。', references: [], artifacts: [], created_at: time },
+    );
+    await page.goto(layout === 'standard' ? `${assistantSurface}?layout=standard` : assistantSurface);
+    const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+    const log = panel.getByLabel('助手消息', { exact: true });
+    const waiting = log.getByRole('status').filter({ hasText: '等待回复' });
+    const mark = waiting.locator('.assistantReplyMark');
+    await expect(mark).toBeVisible();
+    await expect(log.locator('.ai-assistant-bubble-reply').last().locator('.assistantReplyMark')).toBeVisible();
+    await expect(mark).toHaveCSS('width', '24px');
+    await expect(mark).toHaveCSS('height', '3px');
+    await expect.poll(() => mark.evaluate(element => element.getAnimations().length)).toBe(1);
+    const markX = (await mark.boundingBox())!.x;
+    const question = (await log.locator('.ai-assistant-bubble-user').boundingBox())!;
+    const prior = (await log.locator('.ai-assistant-bubble-reply').first().boundingBox())!;
+    const gap = (await waiting.boundingBox())!.y - (question.y + question.height);
+    expect(gap).toBeGreaterThanOrEqual(6);
+    expect(gap).toBeLessThanOrEqual(10);
+    expect(question.y - (prior.y + prior.height)).toBeGreaterThan(gap);
+    await panel.screenshot({ path: info.outputPath('waiting.png') });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => mark.evaluate(element => element.getAnimations().length)).toBe(0);
+    await expect(mark).toBeVisible();
+
+    const preview = '先判断她为什么在发现钥匙后没有立刻离开。';
+    const thinking = runtimeTraceBlock('250', { kind: 'reasoning', started_seq: 2, title: '思考',
+      channels: { reasoning: { preview, offset: 0, total_bytes: Buffer.byteLength(preview), truncated: false } } });
+    state.traceBlocks.push(thinking);
+    state.emit('trace.block', thinking);
+    const process = log.getByRole('button', { name: '执行详情', exact: true });
+    const thought = log.getByText(preview, { exact: true });
+    const summary = log.locator('.assistant-reasoning-block summary').first();
+    await expect(process).toHaveAttribute('aria-expanded', 'true');
+    await expect(thought).toBeVisible();
+    const nextPreview = '接着核对她离开前看到了什么。';
+    const nextThinking = runtimeTraceBlock('251', { kind: 'reasoning', started_seq: 3, title: '思考',
+      channels: { reasoning: { preview: nextPreview, offset: 0, total_bytes: Buffer.byteLength(nextPreview), truncated: false } } });
+    state.traceBlocks.push(nextThinking);
+    state.emit('trace.block', nextThinking);
+    await expect(log.getByText(nextPreview, { exact: true })).toBeVisible();
+    await expect(thought).toBeHidden();
+    await summary.press('Enter');
+    await expect(thought).toBeVisible();
+    const content = '她留下来，是因为那把钥匙能证明哥哥来过站台。\n她先把钥匙收好。';
+    const eventSeq = state.emit('assistant.delta', { turn_id: 'reply-901', offset: 0, delta: content });
+    const reply = log.locator('.ai-assistant-streaming .ai-assistant-reply');
+    await expect(reply).toHaveText(content);
+    await expect(reply.locator('p')).toHaveCSS('white-space', 'pre-line');
+    await expect(waiting).toHaveCount(0);
+    expect((await reply.boundingBox())!.x).toBe(markX);
+    await expect(thought).toBeVisible();
+    await panel.screenshot({ path: info.outputPath('streaming.png') });
+
+    const saved = { id: 'reply-901', role: 'assistant', kind: 'reply', seq: 3, content, references: [], artifacts: [],
+      text_parts: [{ turn_id: 'reply-901', event_seq: eventSeq, content }] };
+    const savedSeq = state.emit('message.created', saved);
+    state.messages['301'].push({ ...saved, run_id: '901', event_seq: savedSeq, created_at: time });
+    await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
+    await expect(log.locator('[data-message-id="reply-901"]')).toHaveText(content);
+    await expect(waiting).toHaveCount(0);
+    await expect(thought).toBeVisible();
+    await summary.focus();
+    run.status = 'succeeded';
+    state.tasks[0].status = 'succeeded';
+    state.emit('run.finished', { status: 'succeeded' });
+    await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
+    await expect(process).toHaveAttribute('aria-expanded', 'false');
+    await expect(process).toBeFocused();
+    await expect(thought).toHaveCount(0);
+    await expect(log.getByText(content, { exact: true })).toHaveCount(1);
+    await panel.screenshot({ path: info.outputPath('finished.png') });
+    await process.press('Enter');
+    await expect(thought).toBeHidden();
+    await summary.press('Enter');
+    await expect(thought).toBeVisible();
+    expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+  });
+}
+
+test('a run start from the event stream enables Stop before the refreshed snapshot', async ({ page }) => {
+  const state = await assistantFixture(page);
+  const run = state.beginReply();
+  run.status = 'queued';
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await expect(page.locator('.assistantReplyMark')).toBeVisible();
+  await expect.poll(() => state.cursors.length).toBeGreaterThan(0);
+  const delayed = state.delaySnapshot();
+  run.status = 'running';
+  state.emit('run.started', { run_id: '901' });
+  try {
+    await delayed.requested;
+    await expect(page.getByRole('button', { name: '停止当前回复', exact: true })).toBeEnabled();
+  } finally {
+    delayed.release();
+  }
+});
+
+test('the Sender stops a streaming reply without clearing the draft', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   const state = await assistantFixture(page); state.beginReply();
   state.messages['301'].push({ id: 'waiting-question', task_id: '501', seq: 1, role: 'user', content: '帮我完善人物动机', references: [], artifacts: [], created_at: time });
   await page.goto(`${assistantSurface}?layout=standard`);
   const sender = page.locator('.ai-assistant-sender');
-  await expect(page.locator('.ai-assistant-loading')).toHaveCount(1);
+  await expect(page.locator('.assistantReplyWaiting')).toHaveCount(1);
   await expect(page.locator('.ai-assistant-streaming')).toHaveCount(0);
-  const dots = page.locator('.ai-assistant-loading-dots');
-  await expect.poll(() => dots.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(3);
   await expect(sender.getByRole('button', { name: '停止当前回复', exact: true })).toBeEnabled();
   await expect(page.locator('.ai-assistant-user').getByRole('button')).toHaveCount(0);
   await expect(page.locator('.ai-assistant-composer')).not.toContainText('正在回复');
   await expect(page.locator('.ai-assistant-composer')).not.toContainText('补充当前任务');
-  await page.screenshot({ path: info.outputPath(`waiting-sender-${width}.png`) });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(() => dots.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
   state.emit('assistant.delta', { turn_id: 'reply-901', offset: 0, delta: '首字之后的真实正文' });
   await expect(page.locator('.ai-assistant-streaming .ai-assistant-reply')).toHaveText('首字之后的真实正文');
-  await expect(page.locator('.ai-assistant-loading')).toHaveCount(0);
+  await expect(page.locator('.assistantReplyWaiting')).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
   await input.fill('下一条可以补充，也可以改方向');
   await sender.getByRole('button', { name: '停止当前回复', exact: true }).click();

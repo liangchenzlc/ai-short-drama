@@ -231,6 +231,11 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             layout={layout}
             discussionHistory={props.discussionHistory}
             readOnly={readOnly || conversation.status !== 'active'}
+            visible={open}
+            directorSelection={props.directorSelection}
+            onDirectorPick={props.onDirectorPick}
+            onLocateDirectorShot={props.onLocateDirectorShot}
+            onDirectorChange={props.onDirectorChange}
             pendingSend={startSend?.conversationId === conversation.id ? startSend : null}
             contextPreview={props.contextPreview}
             mentionReferences={readOnly ? [] : props.mentionReferences}
@@ -251,7 +256,8 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             submitting={busy || sending}
             onOpenModelSettings={props.onOpenModelSettings}
             references={readOnly ? [] : props.mentionReferences}
-            onStart={async (text, modelId, references) => {
+            executionTarget={props.executionTarget}
+            onStart={async (text, modelId, references, director) => {
               if (starting.current) return;
               starting.current = true;
               try {
@@ -268,7 +274,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
                   name: references.find((item) => item.kind === reference.kind && item.id === reference.id)?.name ?? reference.id,
                 }));
                 const item = await create(false);
-                if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId, materials });
+                if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId, materials, director });
               } finally {
                 starting.current = false;
               }

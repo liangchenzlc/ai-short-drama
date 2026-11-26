@@ -135,6 +135,44 @@
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
+.assistantUserLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.assistantUserLine > span {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.ai-assistant-panel .assistantQueueCancel {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--assistant-secondary);
+}
+.assistantReplyWaiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 0;
+}
+.assistantReplyWaiting .assistantReplyMark {
+  flex: none;
+  width: 24px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--assistant-foreground);
+  opacity: 0.8;
+  animation: assistantReplyPulse 1s ease-in-out infinite alternate;
+}
+@keyframes assistantReplyPulse {
+  from { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistantReplyWaiting .assistantReplyMark { animation: none; }
+}
 .ai-assistant-reply {
   line-height: 1.8;
   overflow-wrap: anywhere;
@@ -142,6 +180,9 @@
 .ai-assistant-reply p,
 .ai-assistant-reply li {
   text-wrap: wrap;
+}
+.ai-assistant-reply p {
+  white-space: pre-line;
 }
 .ai-assistant-reply > :first-child {
   margin-top: 0;

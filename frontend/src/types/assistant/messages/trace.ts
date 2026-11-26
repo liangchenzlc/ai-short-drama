@@ -8,4 +8,5 @@ export interface TraceBlockProps extends TraceExpansionProps {
   block?: AssistantTraceBlock;
   operation?: AssistantOperation;
   conversationId: string;
+  autoExpandReasoning?: boolean;
 }

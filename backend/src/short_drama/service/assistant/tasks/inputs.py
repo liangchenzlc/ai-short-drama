@@ -100,7 +100,9 @@ class TaskInputOperations(TaskServiceBase):
             ):
                 raise NotFound("写入画布不存在或无权访问")
 
-    def _input_locked(self, conversation, task, inputs, key, request_hash, snapshot):
+    def _input_locked(
+        self, conversation, task, inputs, key, request_hash, snapshot, director_targets
+    ):
         self._validate_bindings(inputs)
         references, attachments, attachment_rows = freeze_attachments(
             self.session, conversation, inputs.attachment_ids, snapshot, inputs.video_audio
@@ -139,7 +141,11 @@ class TaskInputOperations(TaskServiceBase):
             ):
                 raise WorkflowError("scope_mismatch", "引用不属于任务冻结的工作台或画布", 422)
             payload["context_snapshot"] = freeze_selection(
-                self.session, conversation.owner_user_id, selection, self._pending_selection(task)
+                self.session,
+                conversation.owner_user_id,
+                selection,
+                self._pending_selection(task),
+                include_current_images=bool(task.effective_state.get("director")),
             )
         source = payload.get("context_snapshot", self._pending_selection(task))
         if "context_snapshot" in payload:
@@ -149,6 +155,11 @@ class TaskInputOperations(TaskServiceBase):
         ]
         retained.update((value["id"], value) for value in attachments)
         validate_attachment_budget(retained, source_media)
+        if inputs.director_edit:
+            payload["director_edit"] = {
+                **inputs.director_edit.model_dump(mode="json"),
+                "targets": director_targets,
+            }
         payload["attachments"] = attachments
         payload["video_audio"] = inputs.video_audio
         if "skills" in inputs.model_fields_set:

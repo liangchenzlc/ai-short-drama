@@ -20,6 +20,8 @@ export async function prepareAssistantSend({
   confirmUnknown,
   executionTarget,
   skillsDirty,
+  director,
+  directorEdit,
   skills,
   attemptScope,
   matches,
@@ -38,6 +40,7 @@ export async function prepareAssistantSend({
         episode_id,
         purpose,
       })),
+      directorEdit ? 'director-edit' : undefined,
     );
   } catch (cause) {
     if (
@@ -73,7 +76,13 @@ export async function prepareAssistantSend({
         }
       : {}),
   };
-  if (skillsDirty)
+  if (director && !task) {
+    body.director = true;
+    body.skills = [{ id: director.id, content_version: director.content_version }];
+  } else if (directorEdit) {
+    body.director_edit = directorEdit;
+    delete body.skills;
+  } else if (skillsDirty)
     body.skills = skills.map(({ id, content_version }) => ({ id, content_version }));
   else delete body.skills;
   const key = await requestAttempt(attemptScope, body, attemptStorage());

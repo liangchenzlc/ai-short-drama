@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, defer
 
 from short_drama.db.scope.canvas_scope import canvas_project, canvas_record
 from short_drama.domain import Project, ProjectCanvas, ProjectCanvasSettings
-from short_drama.domain.canvas.document.canvas import CanvasRevision, CanvasWriteReceipt
+from short_drama.domain.canvas.document.canvas import CanvasNode, CanvasRevision, CanvasWriteReceipt
 from short_drama.domain.identity.accounts.user import User
 
 
@@ -110,6 +110,16 @@ class CanvasDAO:
         if lock:
             query = query.with_for_update().execution_options(populate_existing=True)
         return list(self.session.scalars(query))
+
+    def active_node(self, canvas_id: int, node_key: str, *, lock: bool = False):
+        query = select(CanvasNode).where(
+            CanvasNode.canvas_id == canvas_id,
+            CanvasNode.node_key == node_key,
+            CanvasNode.archived_at.is_(None),
+        )
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        return self.session.scalar(query)
 
     def snapshot_revisions(self, canvas_id: int) -> list[CanvasRevision]:
         query = (

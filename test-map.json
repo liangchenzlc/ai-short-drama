@@ -14399,6 +14399,26 @@
       ]
     },
     {
+      "path": "backend/tests/integration/standard/assistant/test_director_workflow.py",
+      "features": [
+        "standard.agent",
+        "standard.assistant",
+        "shared.generation",
+        "canvas.generation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": ["TEST_DATABASE_URL"],
+      "support": [
+        "backend/tests/integration/standard/assistant/test_global_assistant_tasks.py",
+        "backend/tests/integration/standard/assets/test_asset_image_generation.py",
+        "backend/tests/integration/standard/shot_video/test_shot_video_workflow.py",
+        "backend/tests/support/assistant_runtime.py",
+        "backend/tests/support/workbench_fixtures.py",
+        "backend/tests/support/workbench_live.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/standard/assistant/test_business_media_completion.py",
       "features": [
         "standard.agent",

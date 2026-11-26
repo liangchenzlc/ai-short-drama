@@ -9,6 +9,7 @@ AGENT_PRIVATE_TABLES = frozenset(
         "agent_tool_calls",
         "agent_events",
         "agent_tasks",
+        "agent_director_plans",
         "agent_task_inputs",
         "agent_task_controls",
         "agent_operations",

@@ -2,6 +2,9 @@ import { Bubble } from '@ant-design/x';
 import { errorMessage } from '@host/api/http';
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantModels } from '@host/features/assistant/composer/useAssistantModels';
+import { DirectorPicker } from '@host/features/assistant/plan/directorPicker';
+import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
+import type { TaskExecutionTarget } from '@host/types/assistant/api';
 import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -17,6 +20,7 @@ export function AssistantStart({
   onOpenModelSettings,
   references,
   onStart,
+  executionTarget,
 }: {
   projectId: string;
   layout?: 'standard';
@@ -24,9 +28,11 @@ export function AssistantStart({
   submitting: boolean;
   onOpenModelSettings: () => void;
   references?: readonly AssistantMentionReference[];
-  onStart: (text: string, modelId: string, references: readonly AssistantMentionReference[]) => Promise<void>;
+  executionTarget?: TaskExecutionTarget;
+  onStart: (text: string, modelId: string, references: readonly AssistantMentionReference[], director?: AssistantSkillChoice) => Promise<void>;
 }) {
   const [draft, setDraft] = useState('');
+  const [director, setDirector] = useState<AssistantSkillChoice>();
   const [selected, setSelected] = useState<AssistantMentionReference[]>([]);
   const [localMessage, setLocalMessage] = useState<{ text: string; error?: string } | null>(null);
   const { models, modelId, setModelId, modelsLoading, modelsError, setModelRevision } = useAssistantModels();
@@ -36,7 +42,7 @@ export function AssistantStart({
     if (!text || !modelId || readOnly || submitting) return;
     setLocalMessage({ text });
     try {
-      await onStart(text, modelId, selected.filter((item) => text.includes(`@${item.name}`)));
+      await onStart(text, modelId, selected.filter((item) => text.includes(`@${item.name}`)), director);
     } catch (cause) {
       setLocalMessage({ text, error: errorMessage(cause) });
     }
@@ -89,6 +95,7 @@ export function AssistantStart({
               setSelected((previous) => [...previous.filter((old) => old.kind !== item.kind || old.id !== item.id), item]);
               return true;
             }}
+            toolControl={<DirectorPicker target={executionTarget} value={director} onChange={setDirector} disabled={readOnly || submitting} />}
             modelControl={
               <Select
                 className="ai-assistant-model"

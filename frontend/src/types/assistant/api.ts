@@ -213,6 +213,7 @@ export interface AssistantTaskPlan {
   steps: AssistantPlanStep[];
 }
 export interface AssistantTask {
+  director?: boolean;
   can_change_model?: boolean;
   id: string;
   conversation_id: string;
@@ -250,6 +251,8 @@ export interface AssistantTask {
   updated_at: string;
 }
 export interface AssistantTaskSendInput extends AssistantSendInput {
+  director?: boolean;
+  director_edit?: import('./director').DirectorEditSelection;
   confirm_unknown?: boolean;
   task_id?: string;
   new_task?: boolean;

@@ -56,3 +56,8 @@
   .storyboardGenerateFields { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 24px; }
   .production-dialog-footer { margin: 0; padding: 16px 24px; > span { margin-right: auto; color: var(--sub); font-size: 12px; } }
 }
+
+.storyboardHistoryDialog .shotVideoHistoryGrid article[tabindex='-1']:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

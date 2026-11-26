@@ -10,5 +10,7 @@
   {"key":"video.v1","content_version":2,"capability":"video_prompts","directory":"video-prompts","upstream":"drama-skills"},
   {"key":"voice.v1","content_version":1,"capability":"voice","directory":"voice","upstream":"drama-skills"},
   {"key":"canvas.v1","content_version":1,"capability":"canvas","directory":"canvas"},
-  {"key":"continuity.v1","content_version":1,"capability":"continuity","directory":"continuity","upstream":"drama-skills"}
+  {"key":"continuity.v1","content_version":1,"capability":"continuity","directory":"continuity","upstream":"drama-skills"},
+  {"key":"director_reaction.v1","content_version":1,"capability":"storyboard","directory":"director-reaction"},
+  {"key":"director_reveal.v1","content_version":1,"capability":"storyboard","directory":"director-reveal"}
 ]

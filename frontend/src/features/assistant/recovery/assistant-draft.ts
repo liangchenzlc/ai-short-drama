@@ -194,6 +194,8 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
       'subject_selection',
       'attachment_selection',
       'script_reference',
+      'director',
+      'director_edit',
     ]) ||
     typeof value.content !== 'string' ||
     !value.content.trim() ||
@@ -207,6 +209,15 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
     (value.execution_target !== undefined && value.execution_target !== null && !validTarget(value.execution_target))
   )
     return false;
+  if (value.director !== undefined && typeof value.director !== 'boolean') return false;
+  if (value.director_edit !== undefined) {
+    const edit = value.director_edit;
+    if (!record(edit) || !only(edit, ['shots', 'prompts_only']) || !Array.isArray(edit.shots) ||
+      edit.shots.length < 1 || edit.shots.length > 16 ||
+      (edit.prompts_only !== undefined && typeof edit.prompts_only !== 'boolean') ||
+      !edit.shots.every(shot => record(shot) && only(shot, ['shot_id', 'revision']) &&
+        identifier(shot.shot_id) && identifier(shot.revision))) return false;
+  }
   if (value.attachment_selection !== undefined) {
     const selection = value.attachment_selection;
     if (

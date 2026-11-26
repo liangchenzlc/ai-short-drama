@@ -470,6 +470,10 @@ def _restore_task_context(build):
             run=build.run,
         ),
     }
+    if build.task_view.effective_state.get("director"):
+        from short_drama.agent.task.director import model_context
+
+        metadata["director"] = model_context(build.session, build.task_view)
     build.update["messages"].append(
         HumanMessage(
             content=json.dumps(metadata, ensure_ascii=False),

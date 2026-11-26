@@ -239,11 +239,26 @@ function CreationPageBody({
     });
     onProjectUpdated(next);
   }
+  const directorScope = `${writing.workspaceId}:${currentEpisode?.id ?? ''}`;
+  const directorScopeRef = useRef(directorScope);
+  directorScopeRef.current = directorScope;
+  const [directorVideo, setDirectorVideo] = useState<{ scope: string; shotId: string; mediaId: string }>();
+  const [directorPick, setDirectorPick] = useState<{ scope: string; eligible: readonly string[]; ids: string[] }>();
+  const pickingShots = assistantOpen && step === 'storyboard' && directorPick?.scope === directorScope ? directorPick : undefined;
+  const pickDirectorShots = useCallback(async (ids: readonly string[] | null) => {
+    if (!ids) { setDirectorPick(undefined); return true; }
+    if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) || directorScopeRef.current !== directorScope) return false;
+    const next = selectCreationObject(window.location.search, 'storyboard', null);
+    navigate(withCreationView(projectPath(session.projectId, 'storyboard'), next.toString()));
+    setDirectorPick({ scope: directorScope, eligible: ids, ids: [] });
+    return true;
+  }, [directorScope, navigate, session.projectId, getStoryboardBarrier]);
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
   const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = []): Promise<AssistantMessageContext | null> => {
     if (!writingRef.current.loaded) throw new Error('当前工作台尚未载入，请稍后再发送。');
     const workspaceId = writingRef.current.workspaceId;
+    if (writingRef.current.needsSetup) throw new Error('请先保存作品设置，再发送。');
     if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) ||
       !(await flushStandardProjectSessions(session.projectId, workspaceId)))
       throw new Error('当前作品尚未保存成功，请处理同步提示后再发送。');
@@ -359,6 +374,28 @@ function CreationPageBody({
                     updateParameters((previous) => selectAssistantConversation(previous.toString(), id))
                   }
                   onOpenModelSettings={() => navigate('/settings/models/text')}
+                  directorSelection={pickingShots?.ids}
+                  onDirectorPick={pickDirectorShots}
+                  onLocateDirectorShot={async (target, id, take) => {
+                    if (target.mode !== 'standard' || target.workspace_id !== writing.workspaceId || !target.episode_id || target.episode_id !== currentEpisode?.id)
+                      throw new Error('该分镜不在当前工作台。');
+                    if (!(await writing.flush()) || !(await getStoryboardBarrier().flush())) throw new Error('请先保存当前分镜。');
+                    setDirectorPick(undefined);
+                    const next = new URLSearchParams(window.location.search);
+                    next.set('episode', target.episode_id);
+                    next.set('shot', id);
+                    if (take?.kind === 'image') next.set('source_media', 'image'); else next.delete('source_media');
+                    setDirectorVideo(take?.kind === 'video' && take.mediaId ? { scope: directorScope, shotId: id, mediaId: take.mediaId } : undefined);
+                    navigate(withCreationView(projectPath(session.projectId, 'storyboard'), next.toString()));
+                  }}
+                  onDirectorChange={(target, ids) => {
+                    if (target.mode !== 'standard' || target.workspace_id !== sync.workspaceId) return;
+                    sync.receive({ account_id: sync.accountId, project_id: target.project_id, workspace_id: sync.workspaceId,
+                      source: { kind: 'request', id: crypto.randomUUID() },
+                      resources: ids.map(id => ({ kind: 'shot', id, action: 'updated', episode_id: target.episode_id })),
+                      collections: [{ kind: 'shots', episode_id: target.episode_id }],
+                    });
+                  }}
                   contextPreview={{
                     key: `${session.projectId}:${writing.workspaceId}:${currentEpisode?.id ?? ''}:${step}:${subject?.id ?? ''}`,
                     label: `${project.name}${subject ? ` · ${subject.label}` : ''}`,
@@ -443,6 +480,10 @@ function CreationPageBody({
                   workspaceId={writing.workspaceId}
                   episodeId={currentEpisode?.id ?? null}
                   currentScript={episodeSession?.getSnapshot().value?.script}
+                  directorVideo={directorVideo?.scope === directorScope ? directorVideo : undefined}
+                  directorPick={pickingShots && { ...pickingShots, toggle: id => setDirectorPick(current => current && ({
+                    ...current, ids: current.ids.includes(id) ? current.ids.filter(item => item !== id) : [...current.ids, id],
+                  })) }}
                   writingSession={episodeSession}
                   sourceMedia={parameters.get('source_media') === 'video' ? 'video' : parameters.get('source_media') === 'image' ? 'image' : undefined}
                   registerBarrier={(barrier) => {

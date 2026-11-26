@@ -62,20 +62,28 @@ def status(flow):
     return operations[-1].result
 
 
-@pytest.mark.parametrize("kind", ["video", "voice", "sound"])
-def test_standard_audio_video_requests_are_unavailable_without_native_tasks(task_workspace, kind):
-    flow = {"video": shot_video_flow, "voice": voice_design_flow, "sound": dialogue_audio_flow}[
-        kind
-    ](task_workspace)
+@pytest.mark.parametrize("kind", ["voice", "sound"])
+def test_standard_audio_requests_are_unavailable_without_native_tasks(task_workspace, kind):
+    flow = {"voice": voice_design_flow, "sound": dialogue_audio_flow}[kind](task_workspace)
     with flow.factory() as session:
         operation = session.get(AgentOperation, flow.operation_id)
         assert (
             operation.status == "failed"
-            and operation.error["code"] == "assistant_standard_images_only"
+            and operation.error["code"] == "assistant_standard_media_only"
         )
         assert session.scalar(select(func.count()).select_from(AsyncTask)) == 0
         assert session.scalar(select(func.count()).select_from(AIGenerationRecord)) == 0
         assert session.scalar(select(func.count()).select_from(AgentMediaRequest)) == 0
+
+
+def test_standard_shot_video_is_admitted_with_its_explicit_reference(task_workspace):
+    flow = shot_video_flow(task_workspace)
+    (item,) = submitted(flow)["items"]
+    with flow.factory() as session:
+        request = session.get(AsyncTask, int(item["generation_id"]))
+        assert request is not None
+        record = session.scalar(select(AIGenerationRecord))
+        assert record.request_data["input"]["reference_media_ids"] == [int(flow.image["media_id"])]
 
 
 @pytest.mark.parametrize("allowed", [True, False])

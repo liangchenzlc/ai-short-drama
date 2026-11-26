@@ -126,7 +126,10 @@ def adopt_business_media_locked(session, task, record, settings):
         # 这里只同步采用审计以支持撤销；提交回执及 Run 的生命周期均不变。
         for operation in dao.media_operations(receipt.id):
             operation.changes = deepcopy(receipt.changes)
-        adoption = {"adopted": True, "changes": deepcopy(changes)}
+        adoption = {
+            "adopted": not target.get("candidate_only", False),
+            "changes": deepcopy(changes),
+        }
     except BusinessError as error:
         adoption = {"adopted": False, "code": error.code}
     record.response_data = {**data, "business_adoption": adoption}

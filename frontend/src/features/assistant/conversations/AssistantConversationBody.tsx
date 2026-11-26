@@ -4,6 +4,9 @@ import { AssistantComposerTools } from '@host/features/assistant/composer/Assist
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantComposer } from '@host/features/assistant/composer/useAssistantComposer';
 import { AssistantDiscussionHistory } from '@host/features/assistant/history/AssistantDiscussionHistory';
+import { DirectorPicker } from '@host/features/assistant/plan/directorPicker';
+import { DirectorPlanCard } from '@host/features/assistant/plan/directorPlanCard';
+import { sameDirectorTarget } from '@host/features/assistant/plan/directorPresentation';
 import { AssistantPlanCard } from '@host/features/assistant/plan/assistantPlanCard';
 import { AssistantTranscript } from '@host/features/assistant/messages/AssistantTranscript';
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
@@ -66,6 +69,13 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setMaterialsRevision,
     task,
     planTask,
+    defaultPlanTaskId,
+    reviewedDirectorId,
+    setReviewedDirectorId,
+    director,
+    setDirector,
+    directorEdit,
+    setDirectorEdit,
     acceptHistory,
     selectedSkills,
     composerVersion,
@@ -142,6 +152,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     />
   );
   const toolsDisabled = contextDisabled || contextBusy || runtime.loading || runtime.accessEnded;
+  const composer = useRef<HTMLElement>(null);
   const toolsRef = useRef<AssistantComposerToolsController>(null);
   const toolControl = (
     <><AssistantComposerTools
@@ -157,7 +168,9 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       setActionError={setActionError}
       selectedSkills={selectedSkills}
       changeSkills={changeSkills}
-    /></>
+    />
+    {!task && <DirectorPicker target={executionTarget} value={director} onChange={setDirector} disabled={toolsDisabled} />}
+    </>
   );
   // A single action slot: clearing the highest-priority blocker reveals the next one.
   const notice = (message: string, actions: ReactNode) => (
@@ -230,15 +243,32 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         readOnly={readOnly}
         controlsBlocked={controlsBlocked}
         setDraft={setDraft}
+        directorHistory={{ defaultPlanTaskId, reviewedDirectorId, disabled: !!directorEdit || !!busy,
+          onToggle: id => setReviewedDirectorId(current => current === id ? undefined : id) }}
         setHistoryRequest={discussionHistory ? setHistoryRequest : undefined}
         onCancelQueued={(run) => { if (run.task_id) void control(run.task_id, { kind: 'stop', queued_run_id: run.id }); }}
         localMessage={localMessage}
         onRetryMessage={localMessage?.text === draft.trim() && !blocked ? () => void send() : undefined}
         onDismissMessage={dismissLocalMessage}
       />
-      {planTask && <AssistantPlanCard key={planTask.id} task={planTask}
+      {planTask?.director ? <DirectorPlanCard key={planTask.id} task={planTask} accountId={accountId}
+        active={active && runtime.run?.task_id === planTask.id} visible={props.visible !== false}
+        readOnly={readOnly || runtime.accessEnded}
+        inCurrentTarget={sameDirectorTarget(planTask.execution_target, executionTarget)}
+        workspaceSelection={props.directorSelection} onPick={props.onDirectorPick}
+        onLocate={props.onLocateDirectorShot} onChange={props.onDirectorChange}
+        onEdit={(selection, numbers) => {
+          setDirectorEdit({ taskId: planTask.id, selection, numbers });
+          if (selection.prompts_only) setDraft('仅优化所选镜头的图／视频提示词，保持其他字段不变。');
+          requestAnimationFrame(() => composer.current?.querySelector('textarea')?.focus());
+        }} /> : planTask && <AssistantPlanCard key={planTask.id} task={planTask}
         run={runtime.run?.task_id === planTask.id ? runtime.run : null} />}
-      <footer className="ai-assistant-composer">
+      <footer ref={composer} className="ai-assistant-composer">
+        {directorEdit && <div className="ai-assistant-notice" role="group" aria-label="定点修改">
+          <span>{directorEdit.selection.prompts_only ? '优化提示词' : '修改镜头'}</span>
+          <span className="directorEditNumbers">{directorEdit.numbers.map(number => <span key={number}>{number}</span>)}</span>
+          <Button type="text" size="small" disabled={!!busy} onClick={() => setDirectorEdit(undefined)}>取消</Button>
+        </div>}
         <AgentContextComposer
           key={composerVersion}
           ref={inputContext}

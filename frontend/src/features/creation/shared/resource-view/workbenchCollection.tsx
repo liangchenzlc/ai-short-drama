@@ -1,5 +1,5 @@
 import { Button, Dropdown, Input, Spin } from 'antd';
-import { ChevronLeft, ChevronRight, Ellipsis, Image as ImageIcon, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Ellipsis, Image as ImageIcon, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ResourceView } from '@host/types/creation/shared/resource-view/ResourceViewToggle';
 import { ResourceViewToggle } from './ResourceViewToggle';
@@ -35,6 +35,7 @@ type WorkbenchCollectionProps = {
   actions: ReactNode;
   detail: ReactNode;
   onOpen: (id: string) => void;
+  pick?: { eligible: readonly string[]; ids: readonly string[]; toggle: (id: string) => void };
   onRemove?: (id: string) => void;
   onReorder?: (id: string, target: string) => void;
   onVisibleChange?: (ids: string[]) => void;
@@ -43,7 +44,7 @@ type WorkbenchCollectionProps = {
 
 export function WorkbenchCollection({ title, view, onView, items, selected, loading, loadFailure, disabled,
   query, onQuery, filter, filters, onFilter, actions, detail, onOpen, onRemove, onReorder,
-  onVisibleChange, onCandidateState }: WorkbenchCollectionProps) {
+  onVisibleChange, onCandidateState, pick }: WorkbenchCollectionProps) {
   const gallery = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLElement>(null);
@@ -131,26 +132,28 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
     <div ref={gallery} className={`workbenchGallery ${view === 'list' ? 'isList' : 'isGrid'}`} aria-busy={loading}
       onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}>
       {items.map((item, index) => <article key={item.id} className={`workbenchCard${dropId === item.id ? ' isDropTarget' : ''}`}
-        draggable={!!onReorder && !disabled}
+        draggable={!pick && !!onReorder && !disabled}
         onDragStart={event => { event.dataTransfer.setData('application/x-storyboard-shot', item.id); event.dataTransfer.effectAllowed = 'move'; }}
         onDragOver={event => {
-          if (!onReorder || disabled || !event.dataTransfer.types.includes('application/x-storyboard-shot')) return;
+          if (pick || !onReorder || disabled || !event.dataTransfer.types.includes('application/x-storyboard-shot')) return;
           event.preventDefault(); setDropId(item.id);
         }}
         onDragEnd={() => setDropId(null)} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropId(null); }}
         onDrop={event => {
           event.preventDefault(); setDropId(null);
           const id = event.dataTransfer.getData('application/x-storyboard-shot');
-          if (id && id !== item.id && !disabled) onReorder?.(id, item.id);
+          if (!pick && id && id !== item.id && !disabled) onReorder?.(id, item.id);
         }}>
         <button type="button" className="workbenchCardOpen" data-open-item={item.id} aria-label={item.label ?? item.title}
-          disabled={disabled} aria-keyshortcuts={onReorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+          aria-pressed={pick ? pick.ids.includes(item.id) : undefined}
+          disabled={disabled || !!pick && !pick.eligible.includes(item.id)} aria-keyshortcuts={!pick && onReorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           onKeyDown={event => {
-            if (!onReorder || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            if (pick || !onReorder || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
             const target = items[index + (event.key === 'ArrowUp' ? -1 : 1)];
             if (target) { event.preventDefault(); onReorder(item.id, target.id); }
           }}
-          onClick={() => { returnFocus.current = item.id; onOpen(item.id); }}>
+          onClick={() => { if (pick) pick.toggle(item.id); else { returnFocus.current = item.id; onOpen(item.id); } }}>
+          {pick?.eligible.includes(item.id) && <span className="workbenchPickMark" aria-hidden>{pick.ids.includes(item.id) && <Check size={13} />}</span>}
           <CollectionCover item={item} onCandidateState={onCandidateState} />
           <span className="workbenchCardCopy">
             <strong title={item.title}>{item.title}</strong>
@@ -158,7 +161,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
             <span className="workbenchCardStatus">{item.status}{item.duration && ` · ${item.duration}`}</span>
           </span>
         </button>
-        {onRemove && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
+        {!pick && onRemove && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
           { key: 'remove', label: `删除${title}`, icon: <Trash2 size={14} />, danger: true },
         ], onClick: () => onRemove(item.id) }}>
           <Button type="text" className="workbenchCardMenu" title="更多操作" aria-label={`${item.title}：更多操作`}

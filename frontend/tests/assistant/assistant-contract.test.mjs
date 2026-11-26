@@ -36,6 +36,17 @@ const projection = await import(`data:text/javascript;base64,${Buffer.from(compi
 const receiptCode = readFileSync(new URL('../../src/features/assistant/runtime/assistant-receipt.ts', import.meta.url), 'utf8');
 const receipts = await import(`data:text/javascript;base64,${Buffer.from(compile(receiptCode)).toString('base64')}`);
 
+test('a confirmed start applies before the first running snapshot without reviving a terminal run', () => {
+  const queued = { id: '21', status: 'queued', row_version: '3', recovery_states: [], queue_position: 1 };
+  const start = { seq: 12, event_type: 'run.started', run_id: '21', payload: { run_id: '21' } };
+  const running = projection.mergeAssistantRun(null, queued, 11, start);
+  assert.equal(running.status, 'running');
+  assert.equal(running.queue_position, 0);
+  assert.equal(projection.applyAssistantRunEvent(queued, { ...start, run_id: '22' }), queued);
+  const cancelled = { ...running, status: 'cancelled' };
+  assert.equal(projection.mergeAssistantRun(cancelled, queued, 11, start), cancelled);
+});
+
 test('run recovery replaces the full scope list without losing parallel scopes', () => {
   const run = { id: '21', status: 'running', row_version: '3', recovery_states: [] };
   const states = [
@@ -43,27 +54,27 @@ test('run recovery replaces the full scope list without losing parallel scopes',
     { scope_id: 'child:1', model_call_id: '32', kind: 'context_compaction' },
   ];
   const event = { seq: 9, event_type: 'run.recovery', run_id: '21', payload: { recovery_states: [...states, states[0]] } };
-  const recovering = projection.applyRunRecoveryEvent(run, event);
+  const recovering = projection.applyAssistantRunEvent(run, event);
   assert.deepEqual(recovering.recovery_states, states);
-  assert.deepEqual(projection.applyRunRecoveryEvent(recovering, { ...event, seq: 10, payload: { recovery_states: [states[1]] } }).recovery_states, [states[1]]);
-  assert.deepEqual(projection.applyRunRecoveryEvent(recovering, { ...event, seq: 11, payload: { recovery_states: [] } }).recovery_states, []);
-  assert.equal(projection.applyRunRecoveryEvent(run, { ...event, run_id: '22' }), run);
+  assert.deepEqual(projection.applyAssistantRunEvent(recovering, { ...event, seq: 10, payload: { recovery_states: [states[1]] } }).recovery_states, [states[1]]);
+  assert.deepEqual(projection.applyAssistantRunEvent(recovering, { ...event, seq: 11, payload: { recovery_states: [] } }).recovery_states, []);
+  assert.equal(projection.applyAssistantRunEvent(run, { ...event, run_id: '22' }), run);
 });
 
 test('run recovery ends immediately and late events cannot revive a terminal run', () => {
   const state = { scope_id: 'main', model_call_id: '31', kind: 'output_continuation' };
   const run = { id: '21', status: 'running', row_version: '3', recovery_states: [state] };
-  const finished = projection.applyRunRecoveryEvent(run, { seq: 10, event_type: 'run.finished', run_id: '21', payload: { status: 'failed' } });
+  const finished = projection.applyAssistantRunEvent(run, { seq: 10, event_type: 'run.finished', run_id: '21', payload: { status: 'failed' } });
   assert.equal(finished.status, 'failed');
   assert.deepEqual(finished.recovery_states, []);
-  assert.equal(projection.applyRunRecoveryEvent(finished, { seq: 11, event_type: 'run.recovery', run_id: '21', payload: { recovery_states: [state] } }), finished);
+  assert.equal(projection.applyAssistantRunEvent(finished, { seq: 11, event_type: 'run.recovery', run_id: '21', payload: { recovery_states: [state] } }), finished);
 });
 
 test('run recovery survives an older snapshot and yields to a covering snapshot', () => {
   const run = { id: '21', status: 'running', row_version: '3', recovery_states: [] };
   const state = { scope_id: 'main', model_call_id: '31', kind: 'output_continuation' };
   const event = { seq: 12, event_type: 'run.recovery', run_id: '21', payload: { recovery_states: [state] } };
-  const recovering = projection.applyRunRecoveryEvent(run, event);
+  const recovering = projection.applyAssistantRunEvent(run, event);
   assert.deepEqual(projection.mergeAssistantRun(recovering, run, 11, event).recovery_states, [state]);
   assert.deepEqual(projection.mergeAssistantRun(recovering, { ...run, row_version: '4' }, 12, event).recovery_states, []);
   const terminal = { ...run, status: 'failed', row_version: '4' };

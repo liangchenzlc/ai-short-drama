@@ -232,6 +232,7 @@ export function ShotVideoCandidates({
   registerBarrier,
   information,
   historyOpen,
+  locateVideoId,
   onHistoryOpenChange,
   assets,
   assetsReady,
@@ -244,6 +245,7 @@ export function ShotVideoCandidates({
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   information: ReactNode;
   historyOpen: boolean;
+  locateVideoId?: string;
   onHistoryOpenChange: (open: boolean) => void;
   assets: LibraryAssetRead[];
   assetsReady: boolean;
@@ -536,6 +538,13 @@ export function ShotVideoCandidates({
     finally { if (alive.current && ticket === videoRequest.current) setVideoLoading(false); }
   }
   useEffect(() => { if (historyOpen) void refreshVideos(); }, [historyOpen, shot.video?.id]);
+  const locatedVideo = useRef<HTMLElement>(null);
+  const historyHasLocatedVideo = historyOpen && videos.some(video => video.media.id === locateVideoId);
+  useEffect(() => {
+    if (!historyHasLocatedVideo) return;
+    locatedVideo.current?.focus({ preventScroll: true });
+    locatedVideo.current?.scrollIntoView({ block: 'nearest' });
+  }, [historyHasLocatedVideo, locateVideoId]);
   async function changeVideo(action: (prepared: PreparedShot) => Promise<void>) {
     if (mutation.current || disabled) return;
     mutation.current = true; setBusy(true); setMessage('');
@@ -641,7 +650,8 @@ export function ShotVideoCandidates({
           {videoError && <Alert type="error" scope="read" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
           {videoLoading && !videos.length ? <Spin /> : !videos.length ?
             <div className="storyboardHistoryEmpty"><Film size={30} strokeWidth={1.3} /><span>暂无历史视频</span></div> :
-            <div className="shotVideoHistoryGrid">{videos.map((video) => <article key={video.id}>
+            <div className="shotVideoHistoryGrid">{videos.map((video) => <article key={video.id}
+              tabIndex={video.media.id === locateVideoId ? -1 : undefined} ref={video.media.id === locateVideoId ? locatedVideo : undefined}>
               <HistoryVideo video={video} onRefresh={() => void refreshVideos()} />
               <div className="shotVideoHistoryMeta"><div><strong>{video.record_id ? '生成视频' : '上传视频'}</strong>
                 <span>{video.media.duration_ms == null ? '' : `${video.media.duration_ms / 1000} 秒`}</span></div>

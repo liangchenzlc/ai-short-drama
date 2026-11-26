@@ -21,4 +21,6 @@ export type StoryboardWorkspaceProps = {
   registerBarrier: (barrier: NavigationBarrier | null) => void;
   refreshToken?: number;
   sourceMedia?: 'image' | 'video';
+  directorVideo?: { shotId: string; mediaId: string };
+  directorPick?: { eligible: readonly string[]; ids: readonly string[]; toggle: (id: string) => void };
 };

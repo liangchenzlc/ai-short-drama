@@ -47,11 +47,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   layout,
   onHistory,
   historyDisabled,
+  userAction,
 }: {
   message: AgentMessage;
   layout?: 'standard';
   onHistory?: (mode: 'edit' | 'regenerate' | 'history') => void;
   historyDisabled?: boolean;
+  userAction?: React.ReactNode;
 }) {
   const user = message.role === 'user';
   const revised = !!onHistory && /^\d+$/.test(message.row_version ?? '1') && BigInt(message.row_version ?? '1') > 1n;
@@ -62,7 +64,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <article className={user ? 'ai-assistant-user' : 'ai-assistant-turn'} data-message-id={message.id}>
       {user ? (
-        <span style={{ whiteSpace: 'pre-wrap' }}>{message.content}</span>
+        <div className="assistantUserLine"><span>{message.content}</span>{userAction}</div>
       ) : (
         <AssistantReply text={message.content} />
       )}

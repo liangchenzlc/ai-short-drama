@@ -169,13 +169,16 @@ class MediaAssetService(BaseService):
             # automatic selection. Archived/discarded/deleted owners receive no write.
             with self.session.begin_nested():
                 self._register_generated_video(task, record)
-            with self.session.begin_nested():
-                result = self._confirm_generated_shot_video(task, record)
-            receipt = {
-                "status": "applied",
-                **result,
-                "source_row_version": request["source_snapshot"]["source_row_version"],
-            }
+            if (record.config_snapshot.get("business_media") or {}).get("candidate_only"):
+                receipt = {"status": "candidate"}
+            else:
+                with self.session.begin_nested():
+                    result = self._confirm_generated_shot_video(task, record)
+                receipt = {
+                    "status": "applied",
+                    **result,
+                    "source_row_version": request["source_snapshot"]["source_row_version"],
+                }
         except BusinessError as error:
             # 业务来源失效不丢弃已付费产物；数据库异常继续由任务恢复处理。
             receipt = {"status": "skipped", "code": error.code}
@@ -187,7 +190,20 @@ class MediaAssetService(BaseService):
     def _register_generated_video(self, task, record):
         from short_drama.service.generations.runtime.access import may_submit
 
-        if not may_submit(self.session, task, required_capability="workbench_write"):
+        candidate = (record.config_snapshot.get("business_media") or {}).get("candidate_only")
+        if candidate:
+            from short_drama.service.assistant.operations.authorization import (
+                require_receipt_capability_locked,
+            )
+
+            receipt = self.session.info.get("business_media_receipts", {}).get(task.id)
+            if receipt is None or not any(
+                ref["kind"] == "generation" and ref["id"] == str(task.id)
+                for ref in receipt.result_refs
+            ):
+                raise WorkflowError("generation_access_revoked", "生成者已无权更新此分镜")
+            require_receipt_capability_locked(self.session, receipt, "workbench_write")
+        elif not may_submit(self.session, task, required_capability="workbench_write"):
             raise WorkflowError("generation_access_revoked", "生成者已无权更新此分镜")
         source = record.request_data.get("source") or {}
         if record.task_id != task.id or str(task.project_id) != str(source.get("project_id")):

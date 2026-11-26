@@ -22,6 +22,7 @@ from short_drama.domain.assistant.operations.invocation import BusinessToolInvoc
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.assistant.operations.preference import AgentPreference
 from short_drama.domain.assistant.tables import AGENT_PRIVATE_TABLES, AGENT_TABLES
+from short_drama.domain.assistant.tasks.director import AgentDirectorPlan
 from short_drama.domain.assistant.tasks.task import (
     AgentOperation,
     AgentTask,
@@ -122,6 +123,7 @@ __all__ = [
     "AgentSkillVersion",
     "AgentPreference",
     "AgentMediaRequest",
+    "AgentDirectorPlan",
     "AgentTask",
     "AgentDiscussionRevision",
     "AgentBatchUndo",

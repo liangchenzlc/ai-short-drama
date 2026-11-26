@@ -11,7 +11,8 @@ DESCRIPTION = ToolDescription(
     effect="只读，并按当前授权范围过滤主体、模型及操作回执。",
     returns=(
         "返回冻结 target、标准工作台 available_queries/原生集合版本、canvas_revision、模型能力、"
-        "write_authorized（正式正文写入入口是否开放）、"
+        "write_authorized（正文写入入口是否开放，不代表拥有集合写入权限；"
+        "若 target 限定 episode_id，不能新增或重排分集）、"
         "result_sources 和下一页游标。"
     ),
     recovery=(

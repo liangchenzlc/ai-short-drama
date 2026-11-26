@@ -736,6 +736,7 @@ def test_sdk_pre_send_rejection_keeps_phase_source_and_numeric_facts(source, pha
 @pytest.mark.parametrize("force_summary", [False, True], ids=["default", "summary"])
 @pytest.mark.parametrize("same_group", [False, True], ids=["independent", "canonical_sibling"])
 def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_group):
+    window, output = 32768, 4096
     body = "CANONICAL_BODY：逐字核对资料证据，保留动作因果。"
     description = "雨夜取证方法：" + "先检查动作因果与证据来源。" * 80 + "尾部唯一检索词"
     exclusions = "不适用于真实媒体生成。" * 70
@@ -808,7 +809,8 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
     admissions, fragments, retained = [], [], []
 
     async def admit(payload):
-        facts = provider_budget(payload["body"], 8192, context_window=32768)
+        body = payload["body"]
+        facts = provider_budget(body, body["max_completion_tokens"], context_window=window)
         admissions.append((payload["source"], facts))
         if payload["source"] == "summarization":
             content = payload["body"]["messages"][0]["content"]
@@ -825,12 +827,12 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
         "row_version": 1,
         "credential_identity": "controlled",
     }
-    snapshot["capability_cache"] = {"agent_inputs": {**snapshot, "context_window_tokens": 32768}}
+    snapshot["capability_cache"] = {"agent_inputs": {**snapshot, "context_window_tokens": window}}
     model = build_chat_model(
         snapshot,
         "",
         callbacks=ModelCallbacks(
-            settings=SimpleNamespace(), before_send=admit, max_output_tokens=8192, stream=False
+            settings=SimpleNamespace(), before_send=admit, max_output_tokens=output, stream=False
         ),
         transport=transport,
     )
@@ -869,7 +871,7 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
 
     async def handler(actual):
         retained.extend(actual.messages)
-        return await model.bind_tools(actual.tools).ainvoke(
+        return await model.bind_tools(actual.tools, **actual.model_settings).ainvoke(
             [actual.system_message, *actual.messages]
         )
 
@@ -898,7 +900,9 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
     )
     assert counts["tool_call_count"] == counts["tool_result_count"]
     assert admissions[-1][0] == "assistant"
-    assert all(facts["estimated_input_tokens"] <= 18432 for _, facts in admissions)
+    assert all(
+        facts["estimated_input_tokens"] <= facts["input_limit_tokens"] for _, facts in admissions
+    )
     if force_summary:
         assert fragments
     if fragments:

@@ -10,6 +10,7 @@ from pydantic import (
     StrictStr,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel, nonblank
 
@@ -53,8 +54,14 @@ class QuestionField(InputModel):
         if len({item.value for item in self.options}) != len(self.options):
             raise ValueError("选项 value 不能重复")
         recommendations = sum(item.recommended for item in self.options)
-        if not recommendations or self.type == "single_select" and recommendations != 1:
-            raise ValueError("单选题须推荐一项，多选题须至少推荐一项")
+        if self.type == "single_select" and recommendations != 1:
+            raise PydanticCustomError(
+                "single_select_requires_one_recommended", "单选题须恰好有一个 recommended: true"
+            )
+        if not recommendations:
+            raise PydanticCustomError(
+                "multi_select_requires_recommendation", "多选题须至少有一个 recommended: true"
+            )
         return self
 
 

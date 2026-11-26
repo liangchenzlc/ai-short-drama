@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 
 from short_drama.domain import MediaFile
 from short_drama.domain.assistant.context.context import AgentAttachment
@@ -22,6 +22,7 @@ from short_drama.domain.assistant.memory.memory import (
 )
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
+from short_drama.domain.assistant.tasks.director import AgentDirectorPlan
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskInput
 from short_drama.domain.assistant.undo.undo import AgentBatchUndo
 from short_drama.domain.base import Base
@@ -96,6 +97,7 @@ def _scrub_locked(session, conversation):
     ):
         raise ValueError("Deletion cleanup cannot precede terminal execution")
     task_ids, run_ids = [row.id for row in tasks], [row.id for row in runs]
+    session.execute(delete(AgentDirectorPlan).where(AgentDirectorPlan.task_id.in_(task_ids)))
     for row in tasks:
         row.goal, row.context_snapshot, row.selected_skills = DELETED, None, []
         row.effective_state = {}

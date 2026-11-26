@@ -92,15 +92,17 @@ function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
   const imageReceipt = tool === generationWaitTool && imageResults.length > 0;
   const showSavedOnly = imageReceipt && status === 'succeeded' && !inReview && !incomplete && !!images;
   const row = (
-    <span className="assistant-trace-row">
-      <ActivityIcon kind={kind} />
-      {!imageReceipt && <span className="assistant-trace-title">{title}</span>}
-      {!showSavedOnly && <span className="assistant-trace-status" data-status={status} aria-live="polite">
-        {receiptStatus}
-      </span>}
-      {summary ? <span className="assistant-trace-summary" role={showSavedOnly ? 'status' : undefined}>{summary}</span> : null}
-      {error ? <span className="assistant-trace-error">{error}</span> : null}
-    </span>
+    <>
+      <span className="assistant-trace-row">
+        <ActivityIcon kind={kind} />
+        {!imageReceipt && <span className="assistant-trace-title">{title}</span>}
+        {!showSavedOnly && <span className="assistant-trace-status" data-status={status} aria-live="polite">
+          {receiptStatus}
+        </span>}
+        {summary ? <span className="assistant-trace-summary" role={showSavedOnly ? 'status' : undefined}>{summary}</span> : null}
+      </span>
+      {error && <span className="assistant-trace-error">{error}</span>}
+    </>
   );
   const childRows = children.length ? (
     <div className="assistant-subtask-children" aria-label="子任务轨迹">
@@ -111,6 +113,7 @@ function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
           block={child}
           blocks={props.blocks ?? []}
           conversationId={props.conversationId}
+          autoExpandReasoning={props.autoExpandReasoning}
           expandedItems={props.expandedItems}
           onExpandedChange={props.onExpandedChange}
         />
@@ -135,6 +138,6 @@ function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
 }
 
 export function AssistantTraceBlock(props: TraceBlockProps & { blocks?: readonly Block[] }) {
-  if (props.block?.kind === 'reasoning') return <ReasoningBlock block={props.block} />;
+  if (props.block?.kind === 'reasoning') return <ReasoningBlock block={props.block} autoExpand={props.autoExpandReasoning} />;
   return <Activity {...props} />;
 }

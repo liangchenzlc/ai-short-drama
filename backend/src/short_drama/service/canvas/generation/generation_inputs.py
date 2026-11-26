@@ -165,7 +165,12 @@ def generation_payload(
         request = normalize_video_request(request)
         frozen_canvas_parameters(request, adapter)
         inputs = {"prompt": request.prompt}
-        if adapter == ARK_VIDEO and request.operation == "image_to_video":
+        if request.operation == "image_to_video" and (
+            adapter == ARK_VIDEO
+            or request.input.metadata.model_extra.get("videoStartFrameNodeId")
+            and adapter
+            in {"modelhub_video.v1", "minimax_video.v2", "dashscope_video.v1", "kling_video.v4"}
+        ):
             if request.input.reference_videos or request.input.reference_audios:
                 unsupported("video frame/referenceImages roles")
             references = [

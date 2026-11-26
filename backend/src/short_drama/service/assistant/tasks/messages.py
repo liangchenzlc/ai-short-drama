@@ -72,18 +72,27 @@ class TaskMessageOperations(TaskServiceBase):
                 task = dao.task(inputs.task_id, conversation_id=conversation.id, lock=True)
                 if task is None:
                     raise NotFound("任务不存在或不属于此对话")
-                if task.status == "succeeded":
+                if task.status == "succeeded" and not (
+                    inputs.director_edit and task.effective_state.get("director")
+                ):
                     raise WorkflowError(
                         "assistant_task_finished", "此任务已完成，请发起新任务", 409
                     )
             else:
                 task = None if inputs.new_task else dao.selected_task(conversation.id)
             inputs = self._project_inputs(conversation, task, inputs)
+            from short_drama.service.assistant.tasks.director import validate_director_message
+
+            director_targets = validate_director_message(self.session, conversation, task, inputs)
             previous = dao.latest_run(task.id) if task else None
             continuing = (
                 previous is not None
                 and task.effective_state.get("engine") == ENGINE_VERSION
-                and task.status in {"stopped", "paused_error", "paused_budget"}
+                and (
+                    task.status in {"stopped", "paused_error", "paused_budget"}
+                    or task.status == "succeeded"
+                    and inputs.director_edit is not None
+                )
             )
             if task is None:
                 model = AgentModelService(self.session, self.settings).select_model(
@@ -122,6 +131,7 @@ class TaskMessageOperations(TaskServiceBase):
                     selected_skills=[],
                     effective_state={
                         "engine": ENGINE_VERSION,
+                        **({"director": True} if inputs.director else {}),
                         "agent_policy": {"stop": "boundary.v1"},
                         "standard_workspace_scope": bool(
                             inputs.execution_target
@@ -187,7 +197,9 @@ class TaskMessageOperations(TaskServiceBase):
                         raise WorkflowError(
                             "unsupported_assistant_protocol", "此模型协议不支持创作助手", 422
                         ) from None
-            message = self._input_locked(conversation, task, inputs, key, request_hash, snapshot)
+            message = self._input_locked(
+                conversation, task, inputs, key, request_hash, snapshot, director_targets
+            )
             if continuing:
                 close_unstarted_calls(self.session, previous)
                 run = new_attempt_locked(

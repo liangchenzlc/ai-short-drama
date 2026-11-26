@@ -97,6 +97,7 @@ def read_task(session, task, *, active_operation=_UNSET_OPERATION):
     selected = subject_catalog(task.context_snapshot)
     sources = {(item["project_id"], item["source_kind"], item["source_id"]) for item in selected}
     return TaskRead(
+        director=bool(task.effective_state.get("director")),
         can_change_model=task.status in {"paused_error", "paused_budget", "stopped"}
         and task.control_state == "none"
         and operation is None,

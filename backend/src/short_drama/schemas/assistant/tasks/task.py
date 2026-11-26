@@ -16,6 +16,7 @@ from short_drama.schemas.assistant.operations.trace import (
     ToolTraceVisibility,
     TraceBlock,
 )
+from short_drama.schemas.assistant.tasks.director import DirectorEditSelection
 from short_drama.schemas.base import (
     Identifier,
     InputModel,
@@ -263,6 +264,8 @@ class TaskAttachmentMetadata(ReadModel):
 
 
 class AssistantTaskMessage(AssistantMessageCreate):
+    director: bool = False
+    director_edit: DirectorEditSelection | None = None
     confirm_unknown: bool = False
     task_id: Identifier | None = None
     new_task: bool = False
@@ -273,6 +276,10 @@ class AssistantTaskMessage(AssistantMessageCreate):
 
     @model_validator(mode="after")
     def independent_task(self):
+        if self.director and (not self.new_task or len(self.skills or []) != 1):
+            raise ValueError("导演任务需要新建任务并选择一种导演方法")
+        if self.director_edit and (self.task_id is None or len(self.director_edit.shots) > 16):
+            raise ValueError("修改请求须指定导演任务，最多选择 16 镜")
         if self.new_task and self.task_id is not None:
             raise ValueError("A new task cannot address an existing task")
         if "subject_selection" in self.model_fields_set and self.subject_selection is None:
@@ -339,6 +346,7 @@ class TaskPlanRead(ReadModel):
 
 
 class TaskRead(ReadModel):
+    director: bool = False
     can_change_model: bool = False
     id: Identifier
     conversation_id: Identifier

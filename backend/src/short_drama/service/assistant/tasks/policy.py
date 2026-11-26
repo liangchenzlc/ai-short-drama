@@ -21,9 +21,8 @@ def generation_policy_locked(session, owner: int, *, execution_target=None) -> G
     workbench = bool(row.workbench_enabled) if row else True
     enabled = workbench and (bool(row.media_generation_enabled) if row else True)
     configured = AIModelConfigDAO(session).enabled_service_types(owner)
-    supported = (
-        MEDIA_KINDS if (execution_target or {}).get("mode") == "infinite_canvas" else ("image",)
-    )
+    mode = (execution_target or {}).get("mode")
+    supported = {"standard": ("image", "video"), "infinite_canvas": MEDIA_KINDS}.get(mode, ())
     return GenerationPolicyRead(
         workbench_enabled=workbench,
         long_term_memory_enabled=bool(row.long_term_memory_enabled) if row else True,

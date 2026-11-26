@@ -43,4 +43,5 @@ export interface AssistantTranscriptProps {
   setDraft: (text: string) => void;
   setHistoryRequest?: (request: HistoryRequest) => void;
   onCancelQueued: (run: AgentRun) => void;
+  directorHistory?: { defaultPlanTaskId?: string; reviewedDirectorId?: string; disabled: boolean; onToggle: (taskId: string) => void };
 }

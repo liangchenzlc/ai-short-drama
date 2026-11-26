@@ -57,6 +57,7 @@ def main():
         from short_drama.agent.coordinator.publisher import AgentPublisher
         from short_drama.agent.coordinator.recovery import recover as recover_agent
         from short_drama.agent.memory.runtime import AgentMemoryPublisher, AgentMemoryStore
+        from short_drama.service.assistant.tasks.director_targets import dispatch_director_one
 
         agents = AgentPublisher(factory, settings)
         memories = AgentMemoryPublisher(factory, settings)
@@ -190,6 +191,7 @@ def main():
                         if not canvas_locals.tick():
                             break
                 if agent_ready:
+                    dispatch_director_one(factory, settings)
                     for _ in range(50):
                         if not agents.tick():
                             break

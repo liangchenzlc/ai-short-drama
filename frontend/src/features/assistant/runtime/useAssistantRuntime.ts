@@ -11,7 +11,7 @@ import { useAuth } from '@host/features/identity/session/AuthSession';
 import {
   applyTaskEvent,
   applyTaskTraceEvents,
-  applyRunRecoveryEvent,
+  applyAssistantRunEvent,
   emptyTaskProjection,
   mergeAssistantRun,
   mergeAssistantMessages as mergeMessages,
@@ -102,7 +102,7 @@ export function useAssistantRuntime(conversationId: string) {
   const alive = useRef(true);
   const cursor = useRef(0);
   const snapshotCursor = useRef(-1);
-  const runRecoveryEvents = useRef<Record<string, AgentEvent>>({});
+  const runEvents = useRef<Record<string, AgentEvent>>({});
   const initialized = useRef(false);
   const refreshRequest = useRef(0);
   const readController = useRef<AbortController | null>(null);
@@ -124,7 +124,7 @@ export function useAssistantRuntime(conversationId: string) {
       streamController.current?.abort();
       initialized.current = false;
       snapshotCursor.current = -1;
-      runRecoveryEvents.current = {};
+      runEvents.current = {};
       setStreamReady(false);
       setMessages([]);
       setTotal(0);
@@ -225,10 +225,11 @@ export function useAssistantRuntime(conversationId: string) {
       }
       setProjection((old) => mergeTaskSnapshot(old, snapshot));
       setInputs(snapshot.inputs);
+      const liveRuns = snapshot.runs.map(item => mergeAssistantRun(null, item, snapshot.snapshot_cursor, runEvents.current[item.id]));
       setRuns(old => {
         const byId = new Map(old.map(item => [item.id, item]));
         for (const item of snapshot.runs)
-          byId.set(item.id, mergeAssistantRun(byId.get(item.id) ?? null, item, snapshot.snapshot_cursor, runRecoveryEvents.current[item.id]));
+          byId.set(item.id, mergeAssistantRun(byId.get(item.id) ?? null, item, snapshot.snapshot_cursor, runEvents.current[item.id]));
         return [...byId.values()];
       });
       setPendingQuestions([...new Map((snapshot.pending_questions ?? []).map(item => [item.operation_id, item])).values()]);
@@ -239,12 +240,12 @@ export function useAssistantRuntime(conversationId: string) {
         setHasMoreTasks(snapshot.has_more_tasks);
       }
       rememberTraceHistory(snapshot);
-      const activeRun = snapshot.runs.find((item) => ['running', 'waiting_generation', 'waiting_input'].includes(item.status));
-      const queued = snapshot.runs.filter((item) => item.status === 'queued');
+      const activeRun = liveRuns.find((item) => ['running', 'waiting_generation', 'waiting_input'].includes(item.status));
+      const queued = liveRuns.filter((item) => item.status === 'queued');
       setMessages((old) => mergeMessages(old, snapshot.messages.items));
       setTotal(snapshot.messages.total);
-      const selectedRun = activeRun ?? queued[0] ?? snapshot.runs.at(-1);
-      setRun(old => selectedRun ? mergeAssistantRun(old, selectedRun, snapshot.snapshot_cursor, runRecoveryEvents.current[selectedRun.id]) : null);
+      const selectedRun = activeRun ?? queued[0] ?? liveRuns.at(-1);
+      setRun(old => selectedRun ? mergeAssistantRun(old, selectedRun, snapshot.snapshot_cursor, runEvents.current[selectedRun.id]) : null);
       setError('');
       setQueuedRuns(queued);
       if (!activeRun && !deltaRecovery.current) setDeltas({});
@@ -312,10 +313,11 @@ export function useAssistantRuntime(conversationId: string) {
     );
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
-      if (result.run.status === 'queued')
-        setQueuedRuns((old) => [...old.filter((item) => item.id !== result.run.id), result.run]);
-      setRun(old => result.run.status === 'queued' && old && ['running', 'waiting_generation', 'waiting_input'].includes(old.status)
-        ? old : mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]));
+      const accepted = mergeAssistantRun(null, result.run, result.cursor, runEvents.current[result.run.id]);
+      if (accepted.status === 'queued')
+        setQueuedRuns((old) => [...old.filter((item) => item.id !== accepted.id), accepted]);
+      setRun(old => accepted.status === 'queued' && old && ['running', 'waiting_generation', 'waiting_input'].includes(old.status)
+        ? old : mergeAssistantRun(old, result.run, result.cursor, runEvents.current[result.run.id]));
     }
     void reload();
   }
@@ -333,7 +335,7 @@ export function useAssistantRuntime(conversationId: string) {
     if (result.cursor >= snapshotCursor.current) {
       snapshotCursor.current = result.cursor;
       setRun(old => old?.id === result.run.id
-        ? mergeAssistantRun(old, result.run, result.cursor, runRecoveryEvents.current[result.run.id]) : old);
+        ? mergeAssistantRun(old, result.run, result.cursor, runEvents.current[result.run.id]) : old);
       if (result.run.status !== 'queued') setQueuedRuns(old => old.filter(item => item.id !== result.run.id));
     }
     void reload();
@@ -395,10 +397,11 @@ export function useAssistantRuntime(conversationId: string) {
         return;
       }
       setProjection((old) => applyTaskEvent(old, event));
-      if (event.run_id && ['run.recovery', 'run.finished'].includes(event.event_type) && event.seq > snapshotCursor.current) {
-        runRecoveryEvents.current[event.run_id] = event;
-        setRun(old => old ? applyRunRecoveryEvent(old, event) : null);
-        setRuns(old => old.map(item => applyRunRecoveryEvent(item, event)));
+      if (event.run_id && ['run.started', 'run.recovery', 'run.finished'].includes(event.event_type) && event.seq > snapshotCursor.current) {
+        runEvents.current[event.run_id] = event;
+        if (event.event_type !== 'run.recovery') setQueuedRuns(old => old.filter(item => item.id !== event.run_id));
+        setRun(old => old ? applyAssistantRunEvent(old, event) : null);
+        setRuns(old => old.map(item => applyAssistantRunEvent(item, event)));
       }
       if (
         event.event_type === 'conversation.title.updated' &&
@@ -490,7 +493,7 @@ export function useAssistantRuntime(conversationId: string) {
         setRuns(old => {
           const byId = new Map(old.map(item => [item.id, item]));
           for (const item of snapshot.runs)
-            byId.set(item.id, mergeAssistantRun(byId.get(item.id) ?? null, item, snapshot.snapshot_cursor, runRecoveryEvents.current[item.id]));
+            byId.set(item.id, mergeAssistantRun(byId.get(item.id) ?? null, item, snapshot.snapshot_cursor, runEvents.current[item.id]));
           return [...byId.values()];
         });
         rememberTraceHistory(snapshot);

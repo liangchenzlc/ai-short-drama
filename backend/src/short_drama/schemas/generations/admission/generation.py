@@ -34,25 +34,17 @@ class EpisodeSource(WorkspaceSource):
     episode_id: Identifier
 
 
-class ShotImageSource(CreationDraftSource, EpisodeSource):
-    draft_id: Identifier
-    draft_version: Identifier
+class SavedShotImageSource(EpisodeSource):
     scene: Literal["shot_image"]
     shot_id: Identifier
     layout: Literal["single", "four", "five", "nine"]
-    context_mode: Literal["saved"] | None = None
-    context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
+    context_mode: Literal["saved"]
+    context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
-    @model_validator(mode="after")
-    def context_tokens(self):
-        if self.draft_id is not None and self.context_mode != "saved":
-            raise ValueError("私人草稿生成必须使用已保存分镜来源")
-        if self.context_mode == "saved":
-            if self.row_version is None or self.context_hash is None:
-                raise ValueError("Saved context requires version and hash")
-        elif self.context_hash is not None:
-            raise ValueError("Context tokens require saved mode")
-        return self
+
+class ShotImageSource(SavedShotImageSource):
+    draft_id: Identifier
+    draft_version: Identifier
 
 
 class AssetImageSource(CreationDraftSource, WorkspaceSource):
@@ -171,6 +163,11 @@ class ImageGenerationCreate(InputModel):
         elif not self.input.prompt.strip():
             raise ValueError("Prompt must not be blank")
         return self
+
+
+class DirectorShotImageCreate(ImageGenerationCreate):
+    # A server-approved director plan owns these inputs, not the editor's private draft.
+    source: SavedShotImageSource
 
 
 class VideoInput(InputModel):

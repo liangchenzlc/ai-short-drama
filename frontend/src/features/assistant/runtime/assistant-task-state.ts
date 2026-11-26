@@ -39,8 +39,12 @@ function mergeAssistantTask(old: AssistantTask | undefined, item: AssistantTask)
   return { ...task, plan, plan_revision: plan?.revision ?? task.plan_revision };
 }
 const finishedRun = (run: AgentRun) => ['succeeded', 'failed', 'cancelled'].includes(run.status);
-export function applyRunRecoveryEvent(run: AgentRun, event: AgentEvent): AgentRun {
+export function applyAssistantRunEvent(run: AgentRun, event: AgentEvent): AgentRun {
   if (run.id !== event.run_id || finishedRun(run)) return run;
+  if (event.event_type === 'run.started' && run.status === 'queued') {
+    return { ...run, status: 'running', phase: 'model', queue_position: 0,
+      waiting_reason: null, blocking_run_id: null, blocking_task_id: null };
+  }
   if (event.event_type === 'run.finished' && ['succeeded', 'failed', 'cancelled'].includes(String(event.payload.status))) {
     const error = event.payload.error as AgentRun['error'];
     return { ...run, status: event.payload.status as AgentRun['status'], recovery_states: [],
@@ -60,8 +64,8 @@ export function mergeAssistantRun(old: AgentRun | null, item: AgentRun, snapshot
   const run = old?.id === item.id &&
     (version(old.row_version) > version(item.row_version) || (finishedRun(old) && !finishedRun(item))) ? old : item;
   if (finishedRun(run)) return run.recovery_states.length ? { ...run, recovery_states: [] } : run;
-  // 快照尚未覆盖已收到的恢复事件时，保留事件状态；覆盖后以服务端快照为准。
-  return event && event.seq > snapshotCursor ? applyRunRecoveryEvent(run, event) : run;
+  // 快照尚未覆盖已收到的事件时保留事件状态；覆盖后以服务端快照为准。
+  return event && event.seq > snapshotCursor ? applyAssistantRunEvent(run, event) : run;
 }
 export function operationPageStart(snapshot: AssistantTaskSnapshot, taskId: string, cached?: OperationPagination): OperationPagination | null {
   if (!snapshot.has_more_operations) return null;

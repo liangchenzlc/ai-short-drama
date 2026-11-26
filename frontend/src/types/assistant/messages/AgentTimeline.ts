@@ -13,9 +13,12 @@ export interface TimelineProps extends TraceExpansionProps {
   traceBlocks?: readonly AssistantTraceBlock[];
   runs?: readonly AgentRun[];
   streamingParts?: readonly StreamingTextPart[];
-  streamingRunId?: string;
+  currentRun?: AgentRun;
+  replyStatus?: React.ReactNode;
   conversationId?: string;
   layout?: 'standard';
   historyDisabled?: boolean;
+  taskAction?: (message: AgentMessage) => React.ReactNode;
+  userAction?: (message: AgentMessage) => React.ReactNode;
   onHistory?: (message: AgentMessage, mode: 'edit' | 'regenerate' | 'history') => void;
 }

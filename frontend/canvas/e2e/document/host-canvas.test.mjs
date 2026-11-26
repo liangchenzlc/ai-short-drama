@@ -688,8 +688,8 @@ async function installApi(page, options = {}) {
     const preferenceWrites = [];
     const modelWrites = [];
     const assistantCalls = [];
-    const assistantMessages = [];
-    const assistantTasks = [];
+    const assistantMessages = [...(options.assistantMessages ?? [])];
+    const assistantTasks = [...(options.assistantTasks ?? [])];
     const assistantRuns = [];
     const assistantConversation = {
         id: "301", project_id: initial.workspaceProjectId, episode_id: null,
@@ -741,7 +741,7 @@ async function installApi(page, options = {}) {
                 if (path === "/assistant/global/conversations") body = { items: [conversation], total: 1, offset: 0, limit: 20 };
                 else if (path === "/assistant/global/conversations/301") body = conversation;
                 else if (path === "/assistant/global/history") body = { items: [legacyConversation], total: 1, offset: 0, limit: 20 };
-                else if (path.endsWith("/state")) body = { conversation_id: "301", snapshot_cursor: 0, resume_cursor: 0, messages: { items: assistantMessages, total: assistantMessages.length, offset: 0, limit: 50 }, tasks: assistantTasks, runs: assistantRuns, operations: [], inputs: [], has_more_tasks: false, has_more_operations: false };
+                else if (path.endsWith("/state")) body = { conversation_id: "301", snapshot_cursor: 0, resume_cursor: 0, messages: { items: assistantMessages, total: assistantMessages.length, offset: 0, limit: 50 }, tasks: assistantTasks, runs: assistantRuns, operations: [], inputs: [], trace_blocks: [], has_more_trace: false, trace_before_seq: null, pending_questions: [], has_more_tasks: false, has_more_operations: false };
                 else if (path.endsWith("/events")) {
                     await route.fulfill({ contentType: "text/event-stream", body: ": heartbeat\n\n" });
                     return;
@@ -750,11 +750,13 @@ async function installApi(page, options = {}) {
                 else if (path.endsWith("/messages") && method === "GET") body = { items: assistantMessages, total: assistantMessages.length, offset: 0, limit: 50 };
                 else if (path.endsWith("/messages") && method === "POST") {
                     assert.ok(request.headers()["idempotency-key"]);
-                    const task = { id: String(501 + assistantTasks.length), conversation_id: "301", goal: input.content, status: "succeeded", phase: "terminal", row_version: "1", plan_revision: "1", input_revision: "1", applied_input_revision: "1", control_seq: "0", applied_control_seq: "0", control_state: "none", execution_target: input.execution_target, memory_project_ids: [initial.workspaceProjectId], source_context: null, selected_subjects: [], skills: [], media_limits: { images: null, videos: null, audio: null }, media_usage: {}, active_operation: null, error: null, created_at: initial.createdAt, updated_at: initial.updatedAt };
+                    const previousTask = input.director_edit && assistantTasks.find(item => item.id === input.task_id);
+                    const task = previousTask ?? { id: String(501 + assistantTasks.length), conversation_id: "301", goal: input.content, status: "succeeded", phase: "terminal", row_version: "1", plan_revision: "1", plan: { revision: "1", steps: [] }, input_revision: "1", applied_input_revision: "1", control_seq: "0", applied_control_seq: "0", control_state: "none", execution_target: input.execution_target, memory_project_ids: [initial.workspaceProjectId], source_context: null, selected_subjects: [], skills: [], media_limits: { images: null, videos: null, audio: null }, media_usage: {}, active_operation: null, error: null, created_at: initial.createdAt, updated_at: initial.updatedAt };
                     const message = { id: String(1001 + assistantMessages.length), task_id: task.id, seq: assistantMessages.length + 1, role: "user", content: input.content, references: [], artifacts: [], created_at: initial.createdAt };
-                    const run = { id: String(901 + assistantRuns.length), task_id: task.id, conversation_id: "301", status: "succeeded", phase: "finished", row_version: "1", mode: "discuss", model_config_id: "71", model_name: "对话模型", error: null, usage: {}, budget: {}, review: null, awaiting_artifact_ids: [], created_at: initial.createdAt, updated_at: initial.updatedAt, finished_at: initial.updatedAt, queue_position: 0, waiting_reason: null };
+                    const run = { id: String(901 + assistantRuns.length), task_id: task.id, conversation_id: "301", status: "succeeded", phase: "finished", row_version: "1", mode: "discuss", model_config_id: "71", model_name: "对话模型", error: null, usage: {}, budget: {}, review: null, recovery_states: [], awaiting_artifact_ids: [], created_at: initial.createdAt, updated_at: initial.updatedAt, finished_at: initial.updatedAt, queue_position: 0, waiting_reason: null };
                     assistantMessages.push(message, { ...message, id: String(1002 + assistantMessages.length), seq: message.seq + 1, role: "assistant", content: "一起分析画面与故事节奏。" });
-                    assistantTasks.push(task); assistantRuns.push(run);
+                    if (!previousTask) assistantTasks.push(task);
+                    assistantRuns.push(run);
                     body = { message, task, run, cursor: 0 };
                 } else {
                     unimplemented.add(`${method} ${path}`);
@@ -2418,6 +2420,101 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
 });
 
 
+test("导演候选可在画布刚更新后定位，不提交画布改动", { timeout: 120000 }, async () => {
+    const baseUrl = process.env.CANVAS_BROWSER_BASE_URL || "http://127.0.0.1:4182";
+    const server = process.env.CANVAS_BROWSER_BASE_URL ? undefined : await createServer({ cacheDir: testCacheDir, server: { host: "127.0.0.1", port: 4182, strictPort: true }, logLevel: "error" });
+    await server?.listen();
+    let browser;
+    try {
+        browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+        const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+        await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
+        const page = await context.newPage(), errors = [];
+        page.on("pageerror", error => errors.push(error.message));
+        const target = { mode: "infinite_canvas", project_id: initial.workspaceProjectId, canvas_id: initial.id };
+        const candidate = { id: "take-2-b", type: "video", title: "女主抬头", position: { x: 5800, y: 4200 }, width: 320, height: 220,
+            metadata: { status: "success", versionOfNodeId: "take-2-a", versionLabel: "B", versionPrimary: false } };
+        const video = take => `${baseUrl}/director-take.mp4?take=${take}`;
+        await page.route("**/director-take.mp4?*", route => route.fulfill({ path: resolve("../e2e/media/fixtures/asset-preview.mp4"), contentType: "video/mp4" }));
+        const adopted = { ...candidate, id: "take-2-a", position: { x: 5800, y: 3930 },
+            metadata: { ...candidate.metadata, versionLabel: "A", versionPrimary: true } };
+        const anchor = { ...initial.nodes[0], id: "take-4", title: "钥匙特写", position: { x: 420, y: 520 } };
+        const material = { id: "unbound", type: "image", title: "女主参考图", position: { x: 80, y: 260 }, width: 200, height: 180, metadata: {} };
+        const shot = (id, title, target_id, results = [], adopted_video = null) => ({ id, revision: "1", title, shot_size: "close_up", duration_seconds: 5,
+            action: "女主回头", camera: "固定", image_prompt: "站台", video_prompt: "女主回头", reference_ids: [], inherit_scene_references: true, first_frame_id: null,
+            built: true, target_id, pending: false, steps: [], error: null, results, adopted_video });
+        const plan = { revision: "1", mode: "manual", pending: false, skill: { id: "director_reaction.v1", name: "对白反应", content_version: "1" }, references: [],
+            scene: { revision: "1", reference_ids: [], direction: "" }, proposal: null,
+            models: [{ id: "80", name: "测试视频模型", kind: "video", revision: "1", reference_images: true, first_frame: true }],
+            shots: [shot("22", "女主抬头", "text-one", [{ generation_id: "881", kind: "video", version: 2, revision: "1", status: "succeeded",
+                adopted: false, can_redo: true, destination_id: candidate.id, media_id: "330", preview_url: video(330), duration_ms: 2000 }],
+                { destination_id: adopted.id, media_id: "320", preview_url: video(320), duration_ms: 2000 }), shot("24", "钥匙特写", anchor.id)] };
+        const api = await installApi(page, {
+            nodes: [...initial.nodes, anchor, material, adopted],
+            assistantTasks: [{ id: "501", conversation_id: "301", goal: "拆镜", director: true, status: "succeeded", phase: "terminal",
+                row_version: "1", plan_revision: "1", plan: { revision: "1", steps: [] }, input_revision: "1", applied_input_revision: "1", control_seq: "0", applied_control_seq: "0",
+                control_state: "none", execution_target: target, selected_subjects: [], skills: [] }],
+            assistantMessages: [{ id: "1001", task_id: "501", seq: 1, role: "user", content: "拍下女主发现钥匙。", references: [], artifacts: [], created_at: initial.createdAt }],
+            route: async (route, path) => {
+                if (path !== "/assistant/tasks/501/director") return false;
+                await route.fulfill({ json: plan });
+                return true;
+            },
+        });
+        await page.goto(`${baseUrl}/canvas-app/canvas/${initial.id}`, { waitUntil: "domcontentloaded", timeout: 60000 });
+        await page.getByRole("button", { name: "AI 创作助手", exact: true }).click();
+        const panel = page.getByRole("region", { name: "拍摄计划", exact: true });
+        await page.getByText("拍下女主发现钥匙。", { exact: true }).waitFor();
+        for (const [index, id] of ["text-one", anchor.id, material.id].entries()) {
+            await page.locator(`[data-node-id="${id}"]`).click({ modifiers: index ? ["Shift"] : [], position: { x: 80, y: 8 } });
+        }
+        await panel.getByRole("button", { name: "修改工作区已选 2 镜", exact: true }).click();
+        const selection = page.getByRole("group", { name: "定点修改" });
+        assert.match(await selection.innerText(), /01[\s\S]*02/);
+        await page.locator('[data-node-id="unbound"]').click({ position: { x: 80, y: 8 } });
+        assert.match(await selection.innerText(), /01[\s\S]*02/);
+        await page.getByRole("textbox", { name: "给助手的消息" }).fill("放慢这两镜的运镜。");
+        const received = page.waitForResponse(response => response.url().endsWith("/assistant/global/conversations/301/messages") && response.request().method() === "POST");
+        await page.getByRole("button", { name: "发送", exact: true }).click();
+        assert.ok((await received).ok());
+        await selection.waitFor({ state: "hidden" });
+        const sends = api.assistantCalls.filter(call => call.method === "POST" && call.path.endsWith("/messages"));
+        assert.equal(sends.length, 1);
+        assert.equal(sends[0].body.task_id, "501");
+        assert.deepEqual(sends[0].body.director_edit, { prompts_only: false, shots: [{ shot_id: "22", revision: "1" }, { shot_id: "24", revision: "1" }] });
+        assert.equal(sends[0].body.source_context, undefined);
+        const launch = panel.getByRole("button", { name: "连播", exact: true });
+        await launch.click();
+        const review = page.getByRole("dialog", { name: "拍摄计划 · 连播" });
+        await review.locator('video.is-active[src*="take=320"]').waitFor();
+        await review.getByRole("button", { name: "B 候选" }).click();
+        await review.locator('video.is-active[src*="take=330"]').waitFor();
+        await page.keyboard.press("Escape");
+        assert.equal(await launch.evaluate(button => button === document.activeElement), true);
+        const saved = api.document();
+        Object.assign(saved, { revision: "2", nodes: [...saved.nodes, candidate] });
+        await launch.click();
+        await review.getByRole("button", { name: "定位", exact: true }).click();
+        await page.locator('[data-node-id="take-2-a"][data-node-selected="true"]').waitFor();
+        await launch.click();
+        await review.getByRole("button", { name: "B 候选" }).click();
+        await review.getByRole("button", { name: "定位", exact: true }).click();
+        await page.waitForFunction(() => {
+            const node = document.querySelector('[data-node-id="take-2-b"][data-node-selected="true"]');
+            if (!node) return false;
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return x + width / 2 >= 0 && x + width / 2 < innerWidth && y + height / 2 >= 0 && y + height / 2 < innerHeight;
+        }, undefined, { timeout: 10000 });
+        assert.equal(api.commits.length, 0);
+        assert.deepEqual(errors, []);
+        await mkdir(resolve(".runtime/browser"), { recursive: true });
+        for (const width of [1280, 1600]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.screenshot({ path: resolve(`.runtime/browser/director-workbench-${width}.png`), animations: "disabled" });
+        }
+    } finally { await browser?.close(); await server?.close(); }
+});
+
 test("共用创作助手保存后引用画布、保留草稿并只读打开旧记录", { timeout: 120000 }, async () => {
     const baseUrl = process.env.CANVAS_BROWSER_BASE_URL || "http://127.0.0.1:4182";
     const server = process.env.CANVAS_BROWSER_BASE_URL ? undefined : await createServer({ cacheDir: testCacheDir, server: { host: "127.0.0.1", port: 4182, strictPort: true }, logLevel: "error" });
@@ -2460,7 +2557,7 @@ test("共用创作助手保存后引用画布、保留草稿并只读打开旧�
         assert.equal(await page.locator(".ai-assistant-composer .ant-sender textarea").count(), 1);
         await input.fill("一起分析这个文字节点");
         await page.getByRole("button", { name: "发送", exact: true }).click();
-        await page.locator(".ai-assistant-send.ant-btn-loading").waitFor({ state: "visible" });
+        await page.locator('.ai-assistant-send[aria-busy="true"]').waitFor({ state: "visible" });
         assert.equal(api.assistantCalls.filter(call => call.method === "POST" && call.path.endsWith("/messages")).length, 0);
         const received = page.waitForResponse(response => response.url().endsWith("/assistant/global/conversations/301/messages") && response.request().method() === "POST");
         api.releaseCommits();

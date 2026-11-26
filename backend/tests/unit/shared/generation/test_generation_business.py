@@ -146,9 +146,11 @@ def test_saved_image_accepts_prompt_from_private_draft_and_requires_context_toke
         },
     }
     assert ImageGenerationCreate.model_validate(body).input.prompt == ""
-    del body["source"]["row_version"]
-    with pytest.raises(ValidationError):
-        ImageGenerationCreate.model_validate(body)
+    for key in ("row_version", "context_hash", "draft_id", "draft_version"):
+        without_required_field = {**body, "source": {**body["source"]}}
+        del without_required_field["source"][key]
+        with pytest.raises(ValidationError):
+            ImageGenerationCreate.model_validate(without_required_field)
     with pytest.raises(ValidationError):
         ImageGenerationCreate.model_validate({"input": {"prompt": ""}})
 

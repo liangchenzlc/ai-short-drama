@@ -10,6 +10,8 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
   const index = Math.min(state.draft.index, fields.length - 1);
   const field = fields[index];
   const multiple = field.type === 'multi_select';
+  const questionContext = fields.length === 1 && question.request.question.trim() !== field.label.trim()
+    ? question.request.question : '';
   const value = state.draft.values[field.key];
   const other = state.draft.otherSelected.includes(field.key);
   const declining = state.busy && state.draft.pending?.body.outcome === 'skipped';
@@ -32,7 +34,7 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
   return <section className="assistant-question-card" role="region" aria-label={question.request.title}>
     <form onSubmit={event => { event.preventDefault(); if (index < fields.length - 1) move(index + 1); else void state.submit('answered'); }}>
       <div className="assistant-question-head">
-        <strong>{fields.length === 1 ? question.request.question : field.label}</strong>
+        <strong>{field.label}</strong>
         {fields.length > 1 && <nav aria-label="问题切换">
           <Button type="text" size="small" aria-label="上一题" disabled={index === 0 || state.busy} icon={<ChevronLeft size={14} />} onClick={() => move(index - 1)} />
           <span aria-live="polite">{index + 1} / {fields.length}</span>
@@ -41,9 +43,10 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
         <Button type="text" size="small" aria-label="关闭问题"
           icon={<X size={14} aria-hidden="true" />} loading={declining} disabled={!state.editable} onClick={() => void state.submit('skipped')} />
       </div>
+      {questionContext && <p className="assistant-question-context">{questionContext}</p>}
       <div className="assistant-question-content">
         <fieldset className="assistant-question-options" disabled={!state.editable}>
-          <legend className="assistant-question-mode">{multiple ? '可多选' : '单选'}</legend>
+          <legend className={multiple ? 'assistant-question-mode' : 'sr-only'}>{multiple ? '可多选' : '单选'}</legend>
           {[...field.options].sort((a, b) => Number(b.recommended) - Number(a.recommended)).map((option, optionIndex) => {
             const checked = multiple ? Array.isArray(value) && value.includes(option.value) : !other && value === option.value;
             return <label className="assistant-question-choice" data-selected={checked} key={option.value}>

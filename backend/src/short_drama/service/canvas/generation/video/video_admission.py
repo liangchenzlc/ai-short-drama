@@ -94,4 +94,13 @@ def freeze_video_references(
                 reference.pop(name, None)
                 if value is not None:
                     reference[name] = value
-        prepared["input"][field] = identifiers
+        inputs = prepared["input"]
+        if kind == "image" and (
+            prepared["canvas_request"].get("input", {}).get("metadata") or {}
+        ).get("videoStartFrameNodeId"):
+            frames = {
+                str(inputs.get("first_frame_media_id")),
+                str(inputs.get("last_frame_media_id")),
+            }
+            identifiers = [identifier for identifier in identifiers if identifier not in frames]
+        inputs[field] = identifiers

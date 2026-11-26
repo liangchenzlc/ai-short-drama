@@ -344,3 +344,23 @@
   padding: 0;
   z-index: 1;
 }
+
+.workbenchCard .workbenchPickMark {
+  position: absolute;
+  z-index: 1;
+  inset: 8px 8px auto auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-control);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.workbenchCard button[aria-pressed='true'] .workbenchPickMark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--canvas);
+}
+.workbenchCard button[aria-pressed]:disabled { opacity: .65; }

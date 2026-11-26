@@ -129,6 +129,10 @@ def can_retry(task, record):
 
     if (task.error or {}).get("code") == "canvas_work_disposed":
         return False
+    if ((getattr(record, "config_snapshot", None) or {}).get("business_media") or {}).get(
+        "candidate_only"
+    ):
+        return False
     if (
         ((getattr(record, "request_data", None) or {}).get("source") or {}).get("scene")
         == "canvas_node"

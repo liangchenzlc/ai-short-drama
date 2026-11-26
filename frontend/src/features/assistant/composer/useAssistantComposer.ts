@@ -1,6 +1,7 @@
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { prepareAssistantSend } from '@host/features/assistant/composer/prepare-send';
+import { sameDirectorTarget } from '@host/features/assistant/plan/directorPresentation';
 import { useAssistantModels } from '@host/features/assistant/composer/useAssistantModels';
 import {
   clearCorruptAssistantRecovery,
@@ -25,7 +26,8 @@ import { useAssistantRuntime } from '@host/features/assistant/runtime/useAssista
 import { ensureSkillTokens, removeSkillToken, skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import { workflowStorage } from '@host/features/identity/storage/account-storage';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
-import type { AssistantControlInput, AssistantMentionReference } from '@host/types/assistant/api';
+import type { DirectorEditSelection } from '@host/types/assistant/director';
+import type { AssistantControlInput, AssistantMentionReference, AssistantTask } from '@host/types/assistant/api';
 import type { AgentContextController } from '@host/types/assistant/attachments/AgentContextComposer';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
 import type { HistoryRequest } from '@host/types/assistant/history/AssistantDiscussionHistory';
@@ -77,12 +79,24 @@ export function useAssistantComposer({
   const [materialsRevision, setMaterialsRevision] = useState(0);
   const [taskId, setTaskId] = useState(restored.taskId ?? '');
   const [independent, setIndependent] = useState(restored.newTask ?? false);
-  const task = independent
-    ? null
-    : (runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded') ?? runtime.task);
-  const planTask = independent ? null : runtime.run
+  const [director, setDirector] = useState(pendingSend?.director);
+  const [directorEdit, setDirectorEdit] = useState<{ taskId: string; selection: DirectorEditSelection; numbers: string[] }>();
+  const [reviewedDirectorId, setReviewedDirectorId] = useState<string>();
+  const task = directorEdit ? runtime.tasks.find((item) => item.id === directorEdit.taskId) ?? null
+    : independent ? null
+      : runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded') ?? runtime.task;
+  const invalidDirectorTarget = !!directorEdit && !sameDirectorTarget(task?.execution_target, executionTarget);
+  useEffect(() => {
+    if (invalidDirectorTarget) setDirectorEdit(undefined);
+  }, [invalidDirectorTarget]);
+  const latestTask = runtime.tasks.reduce<AssistantTask | null>((latest, item) =>
+    !latest || BigInt(item.id) > BigInt(latest.id) ? item : latest, null);
+  const runTask = runtime.run
     ? runtime.tasks.find((item) => item.id === runtime.run?.task_id) ?? null
     : runtime.task;
+  const defaultPlanTask = independent ? null : runTask ?? (latestTask?.director ? latestTask : null);
+  const planTask = (directorEdit ? task : runtime.tasks.find((item) => item.id === reviewedDirectorId && item.director))
+    ?? defaultPlanTask;
   const selectedSkills = skillsDirty ? skills : (task?.skills ?? []);
   const taskRun = task
     ? [...(runtime.run ? [runtime.run] : []), ...runtime.queuedRuns, ...runtime.runs]
@@ -258,6 +272,9 @@ export function useAssistantComposer({
     setAcceptedSend(cleared ? null : pending.key);
     setLocalMessage(null);
     setTaskId(acceptedTaskId);
+    setDirector(undefined);
+    setDirectorEdit(undefined);
+    setReviewedDirectorId(undefined);
     setIndependent(false);
     if (current.current.draft === pending.draft) {
       inputContext.current?.sent(pending.body.attachment_ids ?? []);
@@ -330,6 +347,8 @@ export function useAssistantComposer({
         executionTarget,
         skillsDirty,
         skills,
+        director,
+        directorEdit: directorEdit?.selection,
         attemptScope,
         matches,
       });
@@ -500,6 +519,9 @@ export function useAssistantComposer({
   function newTask() {
     setIndependent(true);
     setTaskId('');
+    setDirector(undefined);
+    setDirectorEdit(undefined);
+    setReviewedDirectorId(undefined);
     if (!skillsDirty) setSkills([]);
     setSkillsDirty(true);
   }
@@ -553,6 +575,8 @@ export function useAssistantComposer({
     !!restoredSend.error ||
     !!restoredControl.error ||
     (needsUnknownConfirmation && !confirmUnknown) ||
+    invalidDirectorTarget ||
+    (!!task?.director && active) ||
     !draft.trim();
   const startedSend = useRef(false);
   useEffect(() => {
@@ -609,6 +633,13 @@ export function useAssistantComposer({
     setMaterialsRevision,
     task,
     planTask,
+    defaultPlanTaskId: defaultPlanTask?.id,
+    reviewedDirectorId,
+    setReviewedDirectorId,
+    director,
+    setDirector,
+    directorEdit,
+    setDirectorEdit,
     acceptHistory: (result: Parameters<typeof runtime.accept>[0]) => {
       setIndependent(false);
       runtime.accept(result);

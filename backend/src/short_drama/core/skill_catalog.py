@@ -13,4 +13,6 @@ BUILTIN_NAMES = {
     "voice.v1": "配音与声音规划",
     "canvas.v1": "画布流程搭建",
     "continuity.v1": "连续性检查",
+    "director_reaction.v1": "对白反应",
+    "director_reveal.v1": "悬念揭示",
 }

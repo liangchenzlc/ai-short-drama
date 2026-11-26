@@ -1,6 +1,6 @@
 # 数据库设计
 
-当前完整建库 SQL 与本机应用库均为 **122 张表**，以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。2026-11-13 已使用唯一[工作台离线迁移](migrations/2026-11-11-workbench-domain/README.md)完成实际库升级及同版服务恢复，原 checkout 的 `main` 已到审查通过的业务提交 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`。实际原账号手工链及备份恢复已验证，Task22 操作／文档独立审查已通过；详见[验收记录](../reviews/2026-11-11-创作工作台领域重构-验收.md)。下方日期记录保留对应阶段事实。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
+完整建库 SQL 为 **123 张表**；本次[导演计划增量](migrations/2026-11-26-director-plan/README.md)未应用到本机应用库。结构以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。2026-11-13 已使用唯一[工作台离线迁移](migrations/2026-11-11-workbench-domain/README.md)完成实际库升级及同版服务恢复，原 checkout 的 `main` 已到审查通过的业务提交 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`。实际原账号手工链及备份恢复已验证，Task22 操作／文档独立审查已通过；详见[验收记录](../reviews/2026-11-11-创作工作台领域重构-验收.md)。下方日期记录保留对应阶段事实。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
 
 迁移默认只预览精确删除清单与保留指纹；verify 要求目标库名及同一预览，apply 另需真实外部 mysqldump SQL 备份。只清理获准的普通创作测试图，为保留的普通 Project 建一个空当前 Workspace，不把旧文本猜分集。Project 身份、账号与配置、个人资源、画布、原始任务／调用／批次和共享文件保留，MinIO 对象不批量删除。未知依赖拒绝执行；失败恢复依赖备份和阶段记录，MySQL DDL 不支持整次迁移事务回滚。
 

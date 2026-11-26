@@ -854,8 +854,8 @@ function InfiniteCanvasPage() {
     })), [nodes]);
     const assistantContextIdentity = useRef({ projectId, projectLoaded, accessError, readOnly });
     assistantContextIdentity.current = { projectId, projectLoaded, accessError, readOnly };
-    const prepareAssistantContext = useCallback(async (include: boolean, references?: readonly AssistantReference[]): Promise<AssistantMessageContext | null> => {
-        if (!include && !references?.length) return null;
+    const prepareAssistantContext = useCallback(async (include: boolean, references?: readonly AssistantReference[], purpose?: "director-edit"): Promise<AssistantMessageContext | null> => {
+        if (!include && !references?.length && purpose !== "director-edit") return null;
         const expected = captureUserScope();
         const assertCurrent = () => {
             assertUserScope(expected);
@@ -3399,6 +3399,7 @@ function InfiniteCanvasPage() {
                         onClose={closeAssistant}
                         contextPreview={{ key: `canvas:${projectId}`, label: `当前画布 · ${currentProject?.canvasTitle || "主画布"}` }}
                         mentionReferences={assistantMentionReferences}
+                        directorSelection={assistantSelectedNodeIds}
                         prepareContext={prepareAssistantContext}
                         selectedConversationId={searchParams.get("agent") === "1" || searchParams.get("mode") === "agent" ? null : searchParams.get("conversation")}
                         onConversationChange={id => {
@@ -3406,6 +3407,18 @@ function InfiniteCanvasPage() {
                             setSearchParams(previous => {
                                 const next = new URLSearchParams(previous); next.set("conversation", id); return next;
                             }, { replace: true });
+                        }}
+                        onLocateDirectorShot={async (target, id) => {
+                            if (target.mode !== "infinite_canvas" || target.canvas_id !== projectId) throw new Error("该镜头不在当前画布。");
+                            if (!nodesRef.current.some(node => node.id === id)) await refreshLocalCanvasProjectIfChanged(projectId);
+                            if (nodesRef.current.some(node => node.id === id)) focusCanvasNode(id);
+                            else {
+                                sourceFocusRef.current = null;
+                                setSearchParams(previous => { const next = new URLSearchParams(previous); next.set("node", id); return next; }, { replace: true });
+                            }
+                        }}
+                        onDirectorChange={target => {
+                            if (target.mode === "infinite_canvas" && target.canvas_id === projectId) void refreshLocalCanvasProjectIfChanged(projectId);
                         }}
                         onOpenModelSettings={() => { void navigateToSettings({ continueCreation: true }); }}
                     />

@@ -199,6 +199,8 @@ class AgentTaskDAO:
                 case((modern, None), else_=AgentTask.context_snapshot).label("legacy_snapshot"),
                 _CatalogArray(AgentTask.selected_skills, _fields(SKILL_FIELDS)).label("skills"),
                 AgentTask.effective_state["engine"].as_string().label("engine"),
+                AgentTask.effective_state["director"].as_boolean().label("director"),
+                AgentTask.effective_state["agent_policy"]["stop"].as_string().label("stop_policy"),
                 _CatalogArray(
                     AgentTask.effective_state["skill_activations"],
                     (
@@ -230,7 +232,12 @@ class AgentTaskDAO:
             values.update(
                 context_snapshot=snapshot,
                 selected_skills=values.pop("skills") or [],
-                effective_state={"engine": values.pop("engine"), "skill_activations": records},
+                effective_state={
+                    "engine": values.pop("engine"),
+                    "director": values.pop("director"),
+                    "agent_policy": {"stop": values.pop("stop_policy")},
+                    "skill_activations": records,
+                },
             )
             result[row.id] = SimpleNamespace(**values)
         return [result[identifier] for identifier in task_ids if identifier in result]

@@ -300,7 +300,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 ## 标准图片批次生成
 
-标准工作台助手仅开放素材和分镜图片。先用 `save_generation_settings` 保存本人目标的模型、prompt、参考图和图片设置，再将回执的 `settings_version` 传给 `submit_generation_batch`：
+标准工作台助手支持素材图、分镜图和分镜视频。普通图片工具先用 `save_generation_settings` 保存本人目标的模型、prompt、参考图和图片设置，再将回执的 `settings_version` 传给 `submit_generation_batch`：
 
 ```json
 {
@@ -323,9 +323,21 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 `get_generation_policy.available_media` 同时检查本人开关、启用模型和执行场景：标准工作台只含 image，画布保留其已配置的 image/video/audio。图片批次面板同样要求本人已保存设置，显式批次模型、张数、比例和分辨率会同步进入有效冻结快照；视频批次沿用原生协议。
 
-## 标准音视频的历史记录
+## 标准分镜视频
 
-本轮标准助手不新受理 `shot_video/character_voice/dialogue_audio`，即使已有模型和部署开关也返回 `assistant_standard_images_only`，不会创建任务。原生 HTTP 音视频入口、画布节点协议和已持久化记录的归档、查询及恢复继续使用各自已有契约；不能把这些历史能力解释为标准助手当前可新建的流程。
+普通助手通过 `submit_generation_batch` 的 `shot_video` 受理，每镜一条。须核对当前工作台、分集、显式选择的分镜及参考、分镜和模型版本；标准端不通过此工具提交音色或台词任务。导演工作流使用下述用户确认入口，结果只进入候选历史，不自动选择。
+
+## 导演工作流
+
+项目会话发送 `director:true`、`new_task:true` 和一项 `skills:[{id,content_version}]`，绑定当前 `execution_target`。已完成导演任务可用 `task_id` 和 `director_edit:{shots:[{shot_id,revision}],prompts_only}` 补充局部修改。普通任务不暴露导演提案工具；导演任务不向模型暴露工作台写入与媒体提交工具。
+
+`GET /assistant/tasks/{task_id}/director` 返回拍摄计划、当前工作台的可用图片、模型能力、待审差异和逐镜结果；尚未提案时返回 `null`。`proposal.before` 是提案时的原值，`proposal.edits` 是拟议值。`POST /proposal` 接收 `{proposal_id,decision:"apply"|"dismiss"}`，应用前校验全部目标版本，一次事务仅写差异；任一冲突整批不写。`PATCH /shot` 保存一镜，`POST /build` 只建尚未绑定的分镜。`PATCH /scene` 接收 `{revision,reference_ids,direction}`。镜头可分别设置 `inherit_scene_references`、`first_frame_id`，普通参考不隐式作为首帧。
+
+`POST /approve` 携带 `Idempotency-Key` 和 `{mode,scene_revision,steps}`。每步为 `{shot_id,revision,kind,model_id,model_revision}`；单镜重做可加 `redo_generation_id`。单批最多 16 镜，同镜同类至多一步。手动只确认一种类型并且先建分镜；启用本批自动后，可额外明确批准关键帧图，让特定视频步骤的 `after_image_shot_id` 指向同批已批准的图片镜头。未批准的媒体类型不提交。有效普通参考、首帧、约束与模型版本均在受理边界复核；首帧与其他普通参考的组合不在导演入口放行。
+
+`steps` 显示待提交、等首帧或被阻断；前置失败、待核实只影响依赖它的步骤。`POST /mode` 切回手动时只撤仍未受理的步骤，已受理任务继续记录进度；批次提交完恢复手动。受理超时先用同一确认正文和原键核对，已受理则返回原确认，不用新键再提交。媒体结果按原生成 ID 查询，未知不是失败。
+
+`adopted_video` 始终读取原生当前分镜视频或画布主版本，与本计划候选无关。连播只读取采用版与对应媒体时长，不修改剪辑稿；`POST /adopt` 才将所选 `generation_id` 设为该镜头当前版本，旧版留在历史。
 
 ## 画布媒体批次生成
 
