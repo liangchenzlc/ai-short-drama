@@ -151,7 +151,7 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         id: "saveAsset",
         toolbar: "node-hover",
         category: "node-state",
-        label: "加入我的素材",
+        label: "保存到素材库",
         displayLabel: "保存到素材库",
         icon: <FolderPlus className="size-3.5" />,
         defaultVisible: true,

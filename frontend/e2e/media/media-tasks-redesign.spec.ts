@@ -14,6 +14,7 @@ async function libraryFixture(page: Page) {
     return {
       asset_id: String(7001 + index), record_id: String(6001 + index), generation_id: '8001', media_id: String(9901 + index),
       media_type: kind, workspace_mode: index % 2 ? 'infinite_canvas' : 'standard',
+      project_id: index % 2 ? null : '10', scope_user_id: index % 2 ? '90' : null,
       name: '雨夜' + ({ image: '画面', video: '片段', audio: '声音' }[kind]) + ' ' + (index + 1),
       row_version: '1', url: kind === 'image' ? image : clip, width: kind === 'audio' ? null : 640,
       height: kind === 'audio' ? null : 360, duration_ms: kind === 'image' ? null : 2000,
@@ -47,6 +48,8 @@ test('assets keep six smaller cards per row across supported desktop viewports',
   await expect(page).toHaveURL('/media-library/all');
   const cards = page.locator('.media-gallery-card');
   await expect(cards).toHaveCount(24);
+  await expect(cards.nth(0)).toHaveAccessibleDescription('项目素材');
+  await expect(cards.nth(1)).toHaveAccessibleDescription('个人素材');
   await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '任务管理' })).toHaveCount(0);
   await expect(page.getByRole('searchbox', { name: '搜索资产名称' })).toBeVisible();
   for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]]) {

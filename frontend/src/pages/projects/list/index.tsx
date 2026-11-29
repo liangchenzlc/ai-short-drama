@@ -8,14 +8,16 @@ import {
   readProjectCreation,
 } from '@host/features/projects/creation/project-creation';
 import { ProjectList } from '@host/features/projects/list/ProjectList';
+import { ProjectRecycleDialog } from '@host/features/projects/list/projectRecycleDialog';
 import { projectPath } from '@host/shared/navigation/paths';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { Icon } from '@host/shared/ui/Icon';
-import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
+import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
 import { PageHeader } from '@host/shared/ui/Workspace';
 import type { RemoteProject, WorkspaceMode } from '@host/types/projects/management';
 import { Alert, Button, Input, Pagination, Radio, Skeleton } from 'antd';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import '../../../features/projects/list/index.css';
 export function ProjectsPage() {
@@ -39,7 +41,15 @@ export function ProjectsPage() {
   const [loadError, setLoadError] = useState('');
   const [creating, setCreating] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [recycleOpen, setRecycleOpen] = useState(false);
+  const recycleButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [deleting, setDeleting] = useState<RemoteProject | null>(null);
+  const focusRecycleAfterDelete = useRef(false);
+  useEffect(() => {
+    if (deleting || !focusRecycleAfterDelete.current) return;
+    focusRecycleAfterDelete.current = false;
+    recycleButton.current?.focus({ preventScroll: true });
+  }, [deleting]);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('standard');
@@ -116,6 +126,9 @@ export function ProjectsPage() {
         description="选择项目，开始创作。"
         actions={
           <>
+            <Button ref={recycleButton} type="text" icon={<Trash2 size={16} />} onClick={() => setRecycleOpen(true)} disabled={!user}>
+              项目回收站
+            </Button>
             <Button onClick={() => setArchiveOpen(true)} disabled={!user}>
               画布导入导出
             </Button>
@@ -184,6 +197,12 @@ export function ProjectsPage() {
           />
         </>
       )}
+      {recycleOpen && (
+        <ProjectRecycleDialog
+          onClose={() => setRecycleOpen(false)}
+          onRestored={() => setRevision((value) => value + 1)}
+        />
+      )}
       {archiveOpen && (
         <CanvasArchiveDialog
           onClose={() => setArchiveOpen(false)}
@@ -195,6 +214,7 @@ export function ProjectsPage() {
           project={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={() => {
+            focusRecycleAfterDelete.current = true;
             setDeleting(null);
             setRevision((value) => value + 1);
           }}
@@ -275,6 +295,7 @@ function ProjectDeleteDialog({
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  const message = useStudioMessage();
   const [target, setTarget] = useState(project);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{
@@ -287,6 +308,7 @@ function ProjectDeleteDialog({
     setFailure(null);
     try {
       await projectsApi.remove(target.projectId, target.rowVersion);
+      message.success('已移入项目回收站');
       onDeleted();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
@@ -328,8 +350,7 @@ function ProjectDeleteDialog({
           <Icon name="warning" size={22} />
         </span>
         <p>
-          确定删除「{target.name}
-          」？删除后项目及其中的创作内容将无法访问。已受理的生成任务不会自动取消。
+          「{target.name}」及其内容将移入项目回收站，可一起恢复。个人素材和其他项目的素材不受影响。已受理的生成任务不会自动取消。
         </p>
       </div>
       {failure && (
@@ -366,13 +387,13 @@ function ProjectDeleteDialog({
             key="delete"
             type="primary"
             danger
-            aria-label="删除项目"
+            aria-label="移入回收站"
             aria-busy={busy}
             disabled={busy}
             loading={busy}
             onClick={() => void remove()}
           >
-            删除项目
+            移入回收站
           </Button>
         )}
       </div>

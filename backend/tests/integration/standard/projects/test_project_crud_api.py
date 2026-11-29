@@ -5,6 +5,7 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from short_drama.core.exceptions import WorkflowError
@@ -237,8 +238,43 @@ def test_project_crud_delete_permissions_versions_and_retained_history(identity_
     with db_session.begin():
         assert not may_submit(db_session, source)
 
+    recycle = root + "/recycle-bin"
+    restore = f"{recycle}/{project_id}/restore"
+    assert TestClient(identity_app[0]).get(recycle).status_code == 401
+    assert other.get(recycle).json()["total"] == 0
+    assert other.post(restore, params={"row_version": "3"}).status_code == 404
+    page = owner.get(recycle, params={"limit": 1})
+    assert page.status_code == 200, page.text
+    assert page.json()["total"] == 1
+    assert page.json()["items"] == [
+        {
+            "id": project_id,
+            "name": "renamed",
+            "workspace_mode": "standard",
+            "archived_at": project["archived_at"].isoformat() + "Z",
+            "row_version": "3",
+        }
+    ]
+    assert owner.get(recycle, params={"offset": 1, "limit": 1}).json()["items"] == []
+    assert owner.post(restore, params={"row_version": "2"}).status_code == 409
+    restored = owner.post(restore, params={"row_version": "3"})
+    assert restored.status_code == 204, restored.text
+    assert owner.get(recycle).json()["total"] == 0
+    reopened = owner.post(path + "/open").json()
+    assert (reopened["id"], reopened["active_workspace_id"], reopened["row_version"]) == (
+        project_id,
+        workspace_id,
+        "4",
+    )
+    assert (
+        owner.get(f"{workspace_root}/episodes/{episode_id}").json()["script"] == "preserved script"
+    )
+    assert owner.get(f"{shots_root}/{shot_id}").status_code == 200
+    assert owner.delete(path, params={"row_version": "4"}).status_code == 204
+    assert owner.post(restore, params={"row_version": "3"}).status_code == 409
 
-def test_canvas_project_delete_hides_workspace_and_invalidates_recycle(identity_app, db_session):
+
+def test_canvas_project_recycle_preserves_single_canvas_archive(identity_app, db_session):
     owner, _ = account(identity_app, "canvas_project_delete")
     root = "/api/v1/projects"
     created = owner.post(
@@ -267,17 +303,45 @@ def test_canvas_project_delete_hides_workspace_and_invalidates_recycle(identity_
     assert owner.get(root).json()["total"] == 0
     assert owner.get(canvas_root).status_code == 404
     assert owner.get("/api/v1/canvas-runtime/recycle-bin").json()["items"] == []
-    restored = owner.post(
-        f"/api/v1/canvas-runtime/canvas-projects/{first['source_key']}/recycle-restore",
-        json={"archive_key": "archive-before-project-delete"},
-        headers={"Idempotency-Key": "restore-deleted-project"},
+    recycle = root + "/recycle-bin"
+    page = owner.get(recycle)
+    assert page.status_code == 200, page.text
+    assert [item["id"] for item in page.json()["items"]] == [project_id]
+    canvas_recycle = f"/api/v1/canvas-runtime/canvas-projects/{first['source_key']}"
+    key = "archive-before-project-delete"
+    assert (
+        owner.get(canvas_recycle + "/recycle-status", params={"archive_key": key}).status_code
+        == 404
     )
-    assert restored.status_code == 409, restored.text
+    for action in ("restore", "purge"):
+        denied = owner.post(
+            f"{canvas_recycle}/recycle-{action}",
+            json={"archive_key": key},
+            headers={"Idempotency-Key": f"{action}-deleted-project"},
+        )
+        assert denied.status_code == 404, denied.text
     assert owner.get(root).json()["total"] == 0
     with db_session.get_bind().connect() as connection:
-        archived = list(
-            connection.scalars(
-                select(ProjectCanvas.archived_at).where(ProjectCanvas.project_id == int(project_id))
+        canvases = {
+            str(row.id): (row.archived_at, row.row_version)
+            for row in connection.execute(
+                select(
+                    ProjectCanvas.id, ProjectCanvas.archived_at, ProjectCanvas.row_version
+                ).where(ProjectCanvas.project_id == int(project_id))
             )
-        )
-        assert len(archived) == 2 and all(value is not None for value in archived)
+        }
+    assert canvases[first["id"]][0] is not None
+    assert canvases[first["id"]][1] == int(first["row_version"]) + 1
+    assert canvases[second.json()["id"]] == (None, int(second.json()["row_version"]) + 1)
+
+    restored = owner.post(f"{recycle}/{project_id}/restore", params={"row_version": "2"})
+    assert restored.status_code == 204, restored.text
+    assert owner.get(recycle).json()["total"] == 0
+    assert [item["id"] for item in owner.get(canvas_root).json()["items"]] == [second.json()["id"]]
+    assert owner.get(f"{canvas_root}/{first['id']}").status_code == 404
+    reopened = owner.post(f"{root}/{project_id}/open").json()
+    assert reopened["id"] == project_id and reopened["primary_canvas_id"] == second.json()["id"]
+    assert [
+        item["archive_key"]
+        for item in owner.get("/api/v1/canvas-runtime/recycle-bin").json()["items"]
+    ] == [key]

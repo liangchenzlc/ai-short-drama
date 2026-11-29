@@ -6,6 +6,7 @@ from sqlalchemy.orm.interfaces import ORMOption
 
 from short_drama.db.access.policies.canvas_recycle_access import CanvasRecycleScope
 from short_drama.db.access.policies.native_restore_access import NativeRestoreScope
+from short_drama.db.access.policies.project_recycle_access import ProjectRecycleScope
 from short_drama.db.scope.resource_scope import (
     require_project as require_project,
 )
@@ -354,30 +355,32 @@ def _scope_options(
     restore: CanvasRecycleScope | None = None,
     deletion_receipt_id: int | None = None,
     native_restore: NativeRestoreScope | None = None,
+    project_recycle: ProjectRecycleScope | None = None,
 ) -> tuple[ORMOption, ...]:
-    # Reuse immutable SQL expressions, never membership or query results. The
-    # database still checks current ownership, membership and archive state.
-    return tuple(
-        with_loader_criteria(
-            mapper.class_,
-            or_(
-                _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
+    # Cache SQL expressions, not ownership or archive state.
+    options = []
+    for mapper in mappers:
+        table = mapper.local_table
+        c = table.c
+        predicate = _native_restore_condition(table, user_id, restore, native_restore)
+        if project_recycle is not None and table.name == "projects":
+            predicate = and_(
+                c.owner_user_id == user_id,
+                c.archived_at.is_not(None),
+                True if project_recycle.project_id is None else c.id == project_recycle.project_id,
+            )
+        if deletion_receipt_id is not None and table.name == "agent_conversations":
+            predicate = or_(
+                predicate,
                 and_(
-                    mapper.local_table.c.id == deletion_receipt_id,
-                    mapper.local_table.c.owner_user_id == user_id,
-                    mapper.local_table.c.scope_version == 3,
-                    or_(
-                        mapper.local_table.c.project_id.is_(None),
-                        mapper.local_table.c.project_id.in_(project_ids(user_id)),
-                    ),
+                    c.id == deletion_receipt_id,
+                    c.owner_user_id == user_id,
+                    c.scope_version == 3,
+                    or_(c.project_id.is_(None), c.project_id.in_(project_ids(user_id))),
                 ),
             )
-            if deletion_receipt_id is not None and mapper.local_table.name == "agent_conversations"
-            else _native_restore_condition(mapper.local_table, user_id, restore, native_restore),
-            include_aliases=True,
-        )
-        for mapper in mappers
-    )
+        options.append(with_loader_criteria(mapper.class_, predicate, include_aliases=True))
+    return tuple(options)
 
 
 def _native_restore_condition(table, user_id, recycle, native):

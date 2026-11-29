@@ -114,15 +114,22 @@
   color: var(--sub);
 }
 
-.media-gallery-kind {
+.media-gallery-kind,
+.mediaGalleryScope {
   position: absolute;
   top: 8px;
-  right: 8px;
   padding: 2px 6px;
   color: var(--ink);
   background: var(--media-canvas);
   border-radius: 4px;
   font-size: 12px;
+}
+
+.media-gallery-kind {
+  right: 8px;
+}
+.mediaGalleryScope {
+  left: 8px;
 }
 
 .media-gallery-card:hover,

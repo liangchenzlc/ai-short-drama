@@ -9,7 +9,11 @@ from short_drama.schemas.projects.management.creation import (
     ProjectCreateRequest,
     ProjectPatchRequest,
 )
-from short_drama.schemas.projects.management.project import ProjectRead, ProjectSummary
+from short_drama.schemas.projects.management.project import (
+    ProjectRead,
+    ProjectRecycleEntry,
+    ProjectSummary,
+)
 from short_drama.service.projects.management.project import ProjectService
 
 router = APIRouter(prefix="/projects", tags=["Creations"])
@@ -25,6 +29,25 @@ def list_projects(
     q: Annotated[str, Query(max_length=120)] = "",
 ):
     return service.list_projects(offset, limit, q.strip())
+
+
+@router.get("/recycle-bin", response_model=PageResponse[ProjectRecycleEntry])
+def list_recycled_projects(
+    service: Projects,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    return service.list_recycled_projects(offset, limit)
+
+
+@router.post("/recycle-bin/{project_id}/restore", status_code=status.HTTP_204_NO_CONTENT)
+def restore_project(
+    project_id: ProjectId,
+    service: Projects,
+    row_version: Annotated[Identifier, Query(description="Archived project version")],
+):
+    service.restore_project(project_id, row_version)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{project_id}", response_model=ProjectRead)

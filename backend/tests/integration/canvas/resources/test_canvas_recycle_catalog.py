@@ -245,10 +245,19 @@ def test_pre_upgrade_receipt_uses_owner_private_document(identity_app):
 @pytest.mark.skipif(
     os.environ.get("RUN_CANVAS_RESOURCE_MINIO") != "1", reason="Enable isolated MinIO"
 )
-def test_recycle_preview_bytes_ranges_and_exact_receipt_authorization(resource_app):
+@pytest.mark.parametrize("whole_project", [False, True])
+def test_recycle_preview_bytes_ranges_and_exact_receipt_authorization(resource_app, whole_project):
     owner, _ = account(resource_app, "recycle_media_owner")
     member, member_user = account(resource_app, "recycle_media_member")
     project, path = create_canvas(owner, "recycle-media")
+    root = f"/api/v1/projects/{project['id']}"
+    if whole_project:
+        sibling = owner.post(
+            root + "/canvases",
+            headers={"Idempotency-Key": "media-sibling"},
+            json={"title": "保留的画布"},
+        )
+        assert sibling.status_code == 201, sibling.text
     document = owner.get(path + "/my-document").json()["source_document"]
     content = png()
     response = upload(owner, content, key="recycle-image", source=document["id"])
@@ -273,7 +282,8 @@ def test_recycle_preview_bytes_ranges_and_exact_receipt_authorization(resource_a
     archive(owner, path, before, "recycle-media-delete")
     params = {"recycle_source_key": before["id"], "recycle_archive_key": "recycle-media-delete"}
     url = f"{ROOT}/{resource['id']}/file"
-    assert owner.get(url).status_code == 404
+    if not whole_project:
+        assert owner.get(url).status_code == 404
     preview = owner.get(url, params=params)
     assert preview.status_code == 200, preview.text
     assert preview.content == content
@@ -287,5 +297,17 @@ def test_recycle_preview_bytes_ranges_and_exact_receipt_authorization(resource_a
     assert owner.get(url, params={**params, "recycle_source_key": "wrong"}).status_code == 404
     assert owner.get(f"{ROOT}/{unrelated['id']}/file", params=params).status_code == 404
     assert owner.get(url, params={"recycle_source_key": before["id"]}).status_code == 422
+    if whole_project:
+        recycle = "/api/v1/projects/recycle-bin"
+        assert owner.delete(root, params={"row_version": project["row_version"]}).status_code == 204
+        assert owner.get(url, params=params).status_code == 404
+        assert owner.head(url, params=params).status_code == 404
+        entry = owner.get(recycle).json()["items"][0]
+        assert entry["id"] == project["id"]
+        restored = owner.post(
+            f"{recycle}/{project['id']}/restore", params={"row_version": entry["row_version"]}
+        )
+        assert restored.status_code == 204, restored.text
+        assert owner.get(url, params=params).content == content
     assert purge(owner, before["id"], "recycle-media-delete").status_code == 200
     assert owner.get(url, params=params).status_code == 410

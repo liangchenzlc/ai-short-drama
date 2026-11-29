@@ -2,6 +2,8 @@ from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import require_actor
 from short_drama.dao.projects.management.project import ProjectDAO
 from short_drama.db.access.identity import scoped_key
+from short_drama.db.access.policies.project_recycle_access import accessing_archived_projects
+from short_drama.db.scope.resource_scope import require_project
 from short_drama.domain import Project
 from short_drama.schemas import ProjectCreate, ProjectRead, ProjectUpdate
 from short_drama.schemas.base import UINT64_MAX, parse_identifier
@@ -9,7 +11,7 @@ from short_drama.schemas.projects.management.creation import (
     ProjectCreateRequest,
     ProjectPatchRequest,
 )
-from short_drama.schemas.projects.management.project import ProjectSummary
+from short_drama.schemas.projects.management.project import ProjectRecycleEntry, ProjectSummary
 from short_drama.service.base import BaseService, Page, utcnow
 from short_drama.utils.json_digest import digest
 
@@ -156,6 +158,39 @@ class ProjectService(BaseService):
             self.dao.update(entity, {"last_opened_at": utcnow()})
             return self._read(entity)
 
+    def list_recycled_projects(self, offset: int, limit: int) -> Page:
+        require_actor(self.session)
+        with self._transaction(read_only=True), accessing_archived_projects(self.session):
+            rows, total = ProjectDAO(self.session).list_archived(offset, limit)
+            return Page(
+                items=[ProjectRecycleEntry.model_validate(row) for row in rows],
+                total=total,
+                offset=offset,
+                limit=limit,
+            )
+
+    def restore_project(self, identifier: int | str, row_version: int | str) -> None:
+        require_actor(self.session)
+        project_id, expected = parse_identifier(identifier), parse_identifier(row_version)
+        dao = ProjectDAO(self.session)
+        with self._transaction(), accessing_archived_projects(self.session, project_id):
+            entity = dao.get(project_id, for_update=True)
+            if entity is None or (
+                entity.workspace_mode == "infinite_canvas"
+                and not dao.has_active_canvas(project_id, lock=True)
+            ):
+                raise NotFound("项目不在回收站中")
+            if expected != entity.row_version:
+                raise WorkflowError("project_version_conflict", "项目已变化，请刷新回收站", 409)
+            self._set_archive_state(entity, None)
+
+    def _set_archive_state(self, entity, archived_at):
+        if entity.row_version >= UINT64_MAX:
+            raise Conflict("Project version exhausted")
+        self._apply_update(
+            entity, {"archived_at": archived_at, "row_version": entity.row_version + 1}
+        )
+
     def delete_project(self, identifier: int | str, row_version: int | str) -> None:
         expected = parse_identifier(row_version)
         with self._transaction():
@@ -164,17 +199,18 @@ class ProjectService(BaseService):
                 raise NotFound("项目不存在或已删除")
             if expected != entity.row_version:
                 raise WorkflowError("project_version_conflict", "项目已变化，请重新核对后删除", 409)
-            if entity.row_version >= UINT64_MAX:
-                raise Conflict("Project version exhausted")
-            from short_drama.db.scope.resource_scope import require_project
-
             require_project(self.session, entity.id, owner=True)
-            now = utcnow()
             if entity.workspace_mode == "infinite_canvas":
-                for canvas in ProjectDAO(self.session).lock_all_canvases(entity.id):
+                from short_drama.dao.canvas.document.canvas import CanvasDAO
+
+                canvases = CanvasDAO(self.session).canvases(entity.id, lock=True)
+                if not canvases:
+                    raise WorkflowError(
+                        "project_has_no_canvas", "没有可回收的画布，项目未删除", 409
+                    )
+                # The project hides active canvases without changing individual archive receipts.
+                for canvas in canvases:
                     if canvas.row_version >= UINT64_MAX:
                         raise Conflict("Canvas version exhausted")
-                    canvas.archived_at = now
                     canvas.row_version += 1
-                    canvas.updated_at = now
-            self._apply_update(entity, {"archived_at": now, "row_version": entity.row_version + 1})
+            self._set_archive_state(entity, utcnow())

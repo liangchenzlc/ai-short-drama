@@ -47,3 +47,15 @@ class ProjectRead(ReadModel):
 
 class ProjectSummary(ProjectRead):
     pass
+
+
+class ProjectRecycleEntry(ReadModel):
+    id: Identifier
+    name: str
+    workspace_mode: Literal["standard", "infinite_canvas"]
+    row_version: Identifier
+    archived_at: datetime
+
+    @field_serializer("archived_at", when_used="json")
+    def serialize_utc(self, value: datetime):
+        return value.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")

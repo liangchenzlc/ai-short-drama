@@ -24,7 +24,7 @@
 | DELETE | `C` | 请求体 `{expected_row_version}`，要求写入幂等键；归档主画布后选择剩余画布，归档最后一个画布时归档项目 |
 | GET | `/canvas-write-receipts/{key}` | 本人操作回执；归档后的删除回执仍可恢复，非所有者不可读取 |
 | POST | `/canvas-runtime/canvas-projects/{source_key}/recycle-restore` | `{archive_key}` 和写入幂等键；本人删除回执限定作品、项目和已归档版本，返回 `CanvasSummaryRead`，原子恢复原项目与画布 |
-| GET | `/canvas-runtime/recycle-bin` | 本人仍有权限且处于当前归档代次的删除记录，最多 200 条；每项含 `source_key/project_id/archive_key/deleted_at/source_document` |
+| GET | `/canvas-runtime/recycle-bin` | 本人仍有权限且处于当前归档代次的单画布记录，最多 200 条，排除整项目回收期间的记录；每项含 `source_key/project_id/archive_key/deleted_at/source_document` |
 | POST | `/canvas-runtime/canvas-projects/{source_key}/recycle-purge` | `{archive_key}` 和写入幂等键；不可恢复地处置确切归档代次，返回 `source_key/archive_key/state=purged`；不等于立即擦除全部物理字节 |
 | GET | `/canvas-runtime/canvas-projects/{source_key}/recycle-status?archive_key=...` | 只读核对本人原删除是否仍为当前归档代次；返回 `CanvasRecycleStatusRead`，不重发删除、不读取子文档 |
 | GET / PATCH | `C/user-state` | 本人 viewport/preferences；PATCH 带独立 expected_row_version，不推进共享图版本 |
@@ -652,6 +652,8 @@ MinIO 对象已经存在，重检原字节并沿预留 ID 完成，不重新下�
 | GET / POST | `F` | 读取 `{folders}` / 创建 `{name}` 并返回 `{folder}` |
 | PATCH | `F/{id}` | `{name}`；名称去首尾空白、1–40 字符，同用户按小写名称唯一 |
 | DELETE | `F/{id}` | 返回 `{id}`；清除分类归属并保留素材 |
+
+素材摘要、分页、详情和保存回执均返回服务端计算的 `projectId`（项目 ID 字符串或本人账号级素材的 `null`），该展示字段不参与素材写入。整项目归档只隐藏该项目的素材，其他项目已独立保存的副本和账号级素材不受影响。
 
 保存前按原版 [parseAssetRecord](../../frontend/canvas/src/lib/asset-record.ts) 校验六类 `data`，不能只提供 `storageKey`。字段名保留源 camelCase；原版解析器与 Python 共用[合同样本](../../frontend/canvas/tests/fixtures/asset-contract.json)进行回归。
 

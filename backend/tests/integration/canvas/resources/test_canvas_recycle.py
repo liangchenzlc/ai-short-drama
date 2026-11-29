@@ -1,6 +1,7 @@
 """回收站恢复使用真实账号和 MySQL，归档回执限定恢复的作品与版本。"""
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 from sqlalchemy import select
@@ -103,6 +104,7 @@ def test_restore_last_canvas_retains_identity_work_and_personal_state(identity_a
     before = client.get(path + "/my-document").json()["source_document"]
     versions = client.get(path + "/revisions").json()["items"]
     assert archive(client, path, before, "recycle-archive")["project_archived"]
+    assert client.get("/api/v1/projects/recycle-bin").json()["items"] == []
     assert client.get(path).status_code == 404
     assert client.get(f"/api/v1/projects/{project['id']}").status_code == 404
     restored = restore(client, before["id"], "recycle-archive")
@@ -255,3 +257,47 @@ def test_restore_scope_is_narrow_and_failure_rolls_back_parent_canvas_and_receip
     assert success.status_code == 200, success.text
     assert success.json()["row_version"] == str(int(before["revision"]) + 2)
     assert client.get(other_path).status_code == 404
+
+
+def test_restore_rechecks_project_recycle_state_after_receipt_snapshot(identity_app, monkeypatch):
+    client, _ = account(identity_app, "project_recycle_race")
+    project, first_path = create_canvas(client, "project-recycle-race")
+    root = f"/api/v1/projects/{project['id']}"
+    second = client.post(
+        root + "/canvases",
+        headers={"Idempotency-Key": "race-second"},
+        json={"title": "second"},
+    ).json()
+    second_path = root + f"/canvases/{second['id']}"
+    first = client.get(first_path + "/my-document").json()["source_document"]
+    later = client.get(second_path + "/my-document").json()["source_document"]
+    archive(client, first_path, first, "race-first-archive")
+    assert archive(client, second_path, later, "race-last-archive")["project_archived"]
+    snapshot_read = Event()
+    project_archived = Event()
+    recycle_target = CanvasDAO.recycle_target
+
+    def pause_before_lock(dao, project_id, canvas_id, *, lock=True):
+        if lock and canvas_id == int(project["primary_canvas_id"]):
+            snapshot_read.set()
+            assert project_archived.wait(12)
+        return recycle_target(dao, project_id, canvas_id, lock=lock)
+
+    monkeypatch.setattr(CanvasDAO, "recycle_target", pause_before_lock)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(
+            restore, client, first["id"], "race-first-archive", "race-first-restore"
+        )
+        try:
+            assert snapshot_read.wait(12)
+            assert (
+                restore(client, later["id"], "race-last-archive", "race-last-restore").status_code
+                == 200
+            )
+            version = client.get(root).json()["row_version"]
+            assert client.delete(root, params={"row_version": version}).status_code == 204
+        finally:
+            project_archived.set()
+        result = pending.result(timeout=12)
+    assert result.status_code == 404, result.text
+    assert client.get(root).status_code == 404

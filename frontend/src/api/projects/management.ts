@@ -5,6 +5,7 @@ import type {
   ProjectCreateFields,
   ProjectDto,
   ProjectFields,
+  RecycledProject,
   RemoteProject,
 } from '@host/types/projects/management';
 const project = (dto: ProjectDto): RemoteProject => ({
@@ -27,6 +28,16 @@ export const projectsApi = {
       signal,
     });
     return { ...data, items: data.items.map(project) };
+  },
+  async recycleBin(offset: number, signal?: AbortSignal) {
+    return (await http.get<Page<RecycledProject>>('/projects/recycle-bin', {
+      params: { offset, limit: 20 }, signal,
+    })).data;
+  },
+  async restore(project: RecycledProject) {
+    await http.post(`/projects/recycle-bin/${encodeURIComponent(project.id)}/restore`, undefined, {
+      params: { row_version: project.row_version },
+    });
   },
   async get(id: string, signal?: AbortSignal) {
     return project(

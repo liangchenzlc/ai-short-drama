@@ -69,7 +69,10 @@ def test_folder_names_private_scope_move_filters_and_delete_preserve_assets(
     renamed = owner.patch(FOLDERS + "/" + identifier, json={"name": "工作素材"})
     assert renamed.status_code == 200, renamed.text
     text_asset(owner, "one", folder_id=identifier)
-    text_asset(owner, "two")
+    personal = text_asset(owner, "two")
+    spoofed = owner.put(ASSETS + "/two", json={"asset": {**personal, "projectId": "42"}})
+    assert spoofed.status_code == 200, spoofed.text
+    assert spoofed.json()["asset"]["projectId"] is None
     text_asset(other, "foreign")
     failed = owner.patch(
         ASSETS + "/folder", json={"assetIds": ["two", "foreign"], "folderId": identifier}
@@ -87,6 +90,7 @@ def test_folder_names_private_scope_move_filters_and_delete_preserve_assets(
     assert page.status_code == 200, (page.text, database_errors)
     assert page.json()["total"] == 2 and page.json()["folderCounts"] == {identifier: 2}
     assert all(item["folderId"] == identifier for item in page.json()["assets"])
+    assert all(item["projectId"] is None for item in page.json()["assets"])
     assert owner.get(ASSETS, params={"page": 1, "uncategorized": 1}).json()["total"] == 0
     assert (
         owner.patch(ASSETS + "/folder", json={"assetIds": [], "folderId": identifier}).status_code
@@ -108,7 +112,7 @@ def test_folder_names_private_scope_move_filters_and_delete_preserve_assets(
     with identity_app[1]() as session:
         assert session.scalar(select(CanvasLibraryFolderItem.id)) is None
         assert all(
-            "folderId" not in row.payload_json
+            {"folderId", "projectId"}.isdisjoint(row.payload_json)
             for row in session.scalars(select(CanvasLibraryAsset))
         )
 

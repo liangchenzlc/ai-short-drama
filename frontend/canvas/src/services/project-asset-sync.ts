@@ -43,7 +43,6 @@ export type EnsureCanvasNodeAssetOptions = {
 export type CanvasNodeAssetResult = {
     assetId: string;
     created: boolean;
-    linkedToProject: boolean;
     confirmed: boolean;
 };
 
@@ -171,7 +170,7 @@ async function persistCanvasNodeAsset(options: EnsureCanvasNodeAssetOptions): Pr
     if (!confirmed) {
         await flushAssetStorePersistence(expected);
         assertUserScope(expected);
-        return { assetId: asset.id, created, linkedToProject: false, confirmed: false };
+        return { assetId: asset.id, created, confirmed: false };
     }
     // Browser-local IndexedDB is the durable store, but a proxied Go canvas
     // repository still requires an owned Asset for resource: keys. Desktop and
@@ -192,7 +191,7 @@ async function persistCanvasNodeAsset(options: EnsureCanvasNodeAssetOptions): Pr
         expectedScope: expected,
     });
     assertUserScope(expected);
-    return { assetId: asset.id, created, linkedToProject: false, confirmed: true };
+    return { assetId: asset.id, created, confirmed: true };
 }
 
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {

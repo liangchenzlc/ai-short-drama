@@ -5,7 +5,7 @@ import { PageHeader } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
 import { Alert, Button, Empty, Input, Pagination, Skeleton, Tabs } from 'antd';
 import { Music2 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
 const AssetPreview = lazy(() =>
@@ -24,12 +24,15 @@ const mediaKinds = [
 function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: string) => void }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const available = asset.url && asset.url !== failedUrl;
+  const scope = asset.project_id ? '项目素材' : asset.scope_user_id ? '个人素材' : null;
+  const scopeId = useId();
   return (
     <button
       type="button"
       className="media-gallery-card"
       onClick={() => onSelect(asset.asset_id)}
       aria-label={`预览${asset.name}`}
+      aria-describedby={scope ? scopeId : undefined}
       aria-haspopup="dialog"
     >
       {asset.media_type === 'audio' ? (
@@ -67,6 +70,7 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
           {asset.media_type === 'video' ? '视频' : '音频'}
         </span>
       )}
+      {scope && <span id={scopeId} className="mediaGalleryScope">{scope}</span>}
       <span className="media-gallery-name" title={asset.name}>
         {asset.name}
       </span>

@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from short_drama.dao.base import BaseDAO
@@ -12,6 +12,17 @@ from short_drama.domain import (
     ShotScript,
     User,
 )
+
+
+def active_canvas_exists(project_id, *, lock=False):
+    # Project-level archive hides these canvases from ordinary ORM reads.
+    canvas = ProjectCanvas.__table__.alias("active_canvas")
+    query = (
+        select(canvas.c.id)
+        .where(canvas.c.project_id == project_id, canvas.c.archived_at.is_(None))
+        .limit(1)
+    )
+    return (query.with_for_update(read=True) if lock else query).exists()
 
 
 class ProjectDAO(BaseDAO):
@@ -33,17 +44,31 @@ class ProjectDAO(BaseDAO):
             .where(User.id == owner_id, workspace.c.creation_key == key)
         ).one_or_none()
 
-    def lock_all_canvases(self, project_id: int) -> list[ProjectCanvas]:
-        """删除整个项目时也锁定已归档画布，阻止旧回收站收据恢复项目。"""
-        return list(
-            self.session.scalars(
-                select(ProjectCanvas)
-                .where(ProjectCanvas.project_id == project_id)
-                .order_by(ProjectCanvas.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
+    def has_active_canvas(self, project_id: int, *, lock=False) -> bool:
+        return (
+            self.session.scalar(
+                select(Project.id).where(
+                    Project.id == project_id, active_canvas_exists(project_id, lock=lock)
+                )
             )
+            is not None
         )
+
+    def list_archived(self, offset, limit):
+        self.validate_pagination(offset, limit)
+        eligible = (
+            Project.archived_at.is_not(None),
+            or_(Project.workspace_mode == "standard", active_canvas_exists(Project.id)),
+        )
+        total = self.session.scalar(select(func.count()).select_from(Project).where(*eligible))
+        rows = self.session.scalars(
+            select(Project)
+            .where(*eligible)
+            .order_by(Project.archived_at.desc(), Project.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(rows), total
 
     def covers(self, project_ids: list[int]) -> dict[int, MediaFile]:
         """批量读取每个作品第一张有效分镜当前采用的图片。"""

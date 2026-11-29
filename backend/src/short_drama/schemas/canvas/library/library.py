@@ -79,6 +79,10 @@ class CanvasLibraryDocument(InputModel):
         return self
 
 
+class CanvasLibraryDocumentRead(CanvasLibraryDocument):
+    project_id: Identifier | None
+
+
 class CanvasLibraryPut(InputModel):
     asset: CanvasLibraryDocument
 
@@ -91,6 +95,7 @@ class CanvasLibrarySummary(InputModel):
     category: str
     status: str
     title: str
+    project_id: Identifier | None
     created_at: str
     updated_at: str
 
@@ -104,7 +109,7 @@ class CanvasLibraryDeleteRead(InputModel):
 
 
 class CanvasLibraryGetRead(InputModel):
-    asset: CanvasLibraryDocument
+    asset: CanvasLibraryDocumentRead
 
 
 class CanvasLibraryListRead(InputModel):
@@ -116,7 +121,7 @@ class CanvasLibraryBatch(InputModel):
 
 
 class CanvasLibraryBatchRead(InputModel):
-    assets: list[CanvasLibraryDocument]
+    assets: list[CanvasLibraryDocumentRead]
 
 
 class CanvasLibraryFilter(InputModel):
@@ -137,7 +142,7 @@ class CanvasLibraryFilter(InputModel):
 
 class CanvasLibraryPageRead(InputModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
-    assets: list[CanvasLibraryDocument]
+    assets: list[CanvasLibraryDocumentRead]
     page: int
     page_size: int
     total: int

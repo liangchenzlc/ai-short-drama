@@ -72,6 +72,7 @@ export function resetWorkspaceAssetCommitStateForTests() {
 /** Keep later local edits. Only copy receipt fields the user has not changed since submit. */
 type AssetWriteReceipt = {
     id?: string;
+    projectId?: string | null;
     title?: string;
     category?: string;
     status?: string;
@@ -83,6 +84,7 @@ type AssetWriteReceipt = {
 
 export function mergeWorkspaceAssetReceipt(submitted: Asset, live: Asset, receipt: AssetWriteReceipt) {
     const patch: Partial<Asset> = {};
+    if (receipt.projectId !== undefined && live.projectId !== receipt.projectId) patch.projectId = receipt.projectId;
     if (live.title === submitted.title && receipt.title && receipt.title !== live.title) patch.title = receipt.title;
     if ((live.category || "other") === (submitted.category || "other") && receipt.category) {
         const category = normalizeAssetCategory(receipt.category);

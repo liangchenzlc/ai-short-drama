@@ -1,6 +1,7 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, defer
 
+from short_drama.dao.projects.management.project import ProjectDAO, active_canvas_exists
 from short_drama.db.scope.canvas_scope import canvas_project, canvas_record
 from short_drama.domain import Project, ProjectCanvas, ProjectCanvasSettings
 from short_drama.domain.canvas.document.canvas import CanvasNode, CanvasRevision, CanvasWriteReceipt
@@ -52,6 +53,13 @@ class CanvasDAO:
             project_query = project_query.with_for_update()
             canvas_query = canvas_query.with_for_update()
         project = self.session.scalar(project_query.execution_options(populate_existing=True))
+        # An archived parent with an active canvas belongs to the project bin.
+        # Use a current child read after locking the parent, even after a receipt snapshot.
+        if project is None or (
+            project.archived_at is not None
+            and ProjectDAO(self.session).has_active_canvas(project_id, lock=lock)
+        ):
+            return None, None
         canvas = self.session.scalar(canvas_query.execution_options(populate_existing=True))
         return project, canvas
 
@@ -72,11 +80,13 @@ class CanvasDAO:
 
     def recycle_receipts(self, actor_id: int):
         # The ORM receipt predicate checks the author and current membership,
-        # including archived parents. Core aliases only filter archive generations.
+        # including archived parents. Filter project-level archives before the limit.
+        project = Project.__table__.alias("recycle_project")
         canvas = ProjectCanvas.__table__.alias("recycle_canvas")
         disposed = CanvasWriteReceipt.__table__.alias("recycle_disposed")
         query = (
             select(CanvasWriteReceipt)
+            .join(project, project.c.id == CanvasWriteReceipt.project_id)
             .join(
                 canvas,
                 (canvas.c.id == CanvasWriteReceipt.canvas_id)
@@ -85,6 +95,7 @@ class CanvasDAO:
             .where(
                 CanvasWriteReceipt.actor_user_id == actor_id,
                 CanvasWriteReceipt.operation_kind == "canvas.archive",
+                or_(project.c.archived_at.is_(None), ~active_canvas_exists(project.c.id)),
                 canvas.c.archived_at.is_not(None),
                 canvas.c.row_version == CanvasWriteReceipt.committed_row_version,
                 ~select(disposed.c.id)

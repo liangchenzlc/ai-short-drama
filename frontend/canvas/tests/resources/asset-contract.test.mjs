@@ -33,3 +33,12 @@ test("原版拒绝非有限媒体数字", () => {
         assert.throws(() => parseAssetRecord(record));
     }
 });
+
+
+test("保留服务端明确的项目和个人归属，不推断本机草稿", () => {
+    const example = fixture.cases.find(({ valid, input }) => valid && input.kind === "text");
+    for (const projectId of ["9007199254740993", null, undefined]) {
+        const record = { ...fixture.common, ...example.input, projectId };
+        assert.equal(parseAssetRecord(record).projectId, projectId);
+    }
+});

@@ -462,3 +462,61 @@
   padding-top: 20px;
   border-top: 1px solid var(--hair);
 }
+
+.ui-dialog.projectRecycleDialog {
+  width: min(560px, calc(100vw - 32px));
+}
+.projectRecycleDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.projectRecycleDialog > header {
+  flex-shrink: 0;
+}
+.projectRecycleBody {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 22px 20px;
+}
+.projectRecycleList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.projectRecycleList > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+}
+.projectRecycleList > li + li {
+  border-top: 1px solid var(--hair);
+}
+.projectRecycleInfo strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.projectRecycleInfo > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.projectRecycleStatus {
+  margin: 0 0 6px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.projectRecycleStatus:empty {
+  margin: 0;
+}
+.projectRecycleBody > .ant-pagination {
+  margin-top: 12px;
+}

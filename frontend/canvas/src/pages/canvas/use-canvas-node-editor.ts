@@ -243,7 +243,7 @@ export function useCanvasNodeEditor({
         if (!guard.alive()) return;
         if (result.applied) {
             if (!result.confirmed) message.warning("文件目前只在这台设备上");
-            else message.success(result.linkedToProject ? "已加入项目资产" : "已加入我的素材");
+            else message.success("已保存到素材库");
             return;
         }
         if (result.error === undefined) return;

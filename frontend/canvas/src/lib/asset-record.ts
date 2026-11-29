@@ -20,6 +20,7 @@ export function parseAssetRecord(value: unknown): Asset {
     const createdAt = requireString(value, "createdAt");
     const updatedAt = requireString(value, "updatedAt");
     const folderId = optionalTrimmedString(value, "folderId");
+    const projectId = value.projectId === null ? null : optionalTrimmedString(value, "projectId");
     const status = optionalAssetStatus(value.status);
     const primaryVersionId = optionalTrimmedString(value, "primaryVersionId");
     const source = optionalString(value, "source");
@@ -37,6 +38,7 @@ export function parseAssetRecord(value: unknown): Asset {
         createdAt,
         updatedAt,
         ...(folderId ? { folderId } : {}),
+        ...(projectId !== undefined ? { projectId } : {}),
         ...(category ? { category } : {}),
         ...(status ? { status } : {}),
         ...(primaryVersionId ? { primaryVersionId } : {}),

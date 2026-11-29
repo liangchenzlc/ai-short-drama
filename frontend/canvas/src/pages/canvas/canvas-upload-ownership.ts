@@ -29,7 +29,6 @@ export type PersistOwnedCanvasUploadNodeResult = {
     applied: boolean;
     confirmed: boolean;
     assetId?: string;
-    linkedToProject?: boolean;
     error?: unknown;
 };
 
@@ -146,7 +145,7 @@ export async function persistOwnedCanvasUploadNode(
                     : item
             ));
         });
-        return { applied: true, confirmed: result.confirmed, assetId: result.assetId, linkedToProject: result.linkedToProject };
+        return { applied: true, confirmed: result.confirmed, assetId: result.assetId };
     } catch (error) {
         if (shouldSuppressOwnedCanvasCallback(error, {
             owner: input.owner,

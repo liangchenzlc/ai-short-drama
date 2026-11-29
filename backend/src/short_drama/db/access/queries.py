@@ -101,6 +101,7 @@ def restrict_queries(state):
                 recycle_scope(state.session),
                 receipt_id,
                 state.session.info.get("native_restore_scope"),
+                state.session.info.get("project_recycle_scope") if state.is_select else None,
             )
         )
         invocation_scope = state.session.info.get("invocation_scope")

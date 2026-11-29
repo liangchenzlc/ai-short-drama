@@ -606,6 +606,7 @@ function PickerCard({ item, selected, onToggle, onDetails }: { item: AssetLibrar
                 </div>
                 <div className="asset-picker-card-copy" style={asset ? { paddingRight: 36 } : undefined}>
                     <strong>{item.title || "未命名素材"}</strong>
+                    {asset?.projectId !== undefined && <span>{asset.projectId ? "项目素材" : "个人素材"}</span>}
                     {item.description ? <span>{item.description}</span> : null}
                     {item.asset && isUnsavedWorkspaceAsset(item.asset) ? <span>未保存</span> : null}
                 </div>

@@ -17,9 +17,11 @@ from short_drama.domain import CanvasResourceCopySource, CanvasResourceUpload, M
 from short_drama.service.base import utcnow
 from short_drama.service.canvas.resources.upload_cleanup import cleanup_canvas_uploads
 from short_drama.service.creation.assembly.rendering.renderer import executable
+from tests.integration.canvas.resources.test_canvas_library import text_asset
 from tests.integration.canvas.resources.test_canvas_library_deletion import (
     ASSETS,
     cleanup,
+    commit,
     image_node,
     register,
 )
@@ -253,15 +255,17 @@ def test_expiry_cleaner_cannot_delete_bytes_written_by_an_active_copy(resource_a
     assert owner.get(f"{ROOT}/{row.reserved_resource_id}/file").content == png()
 
 
-def test_actual_audio_and_video_copies_keep_intrinsic_metadata(resource_app, tmp_path):
-    owner, _ = account(resource_app, "copy_actual_av")
-    _, _, document = canvas(owner, "copy-av-target")
+def test_recycling_source_project_keeps_image_video_and_audio_copies(resource_app, tmp_path):
+    owner, _ = account(resource_app, "copy_recycled_source")
+    source, source_path, source_document = canvas(owner, "copy-recycle-source")
+    target, target_path, document = canvas(owner, "copy-recycle-target")
+    text_asset(owner, "personal")
     audio = BytesIO()
-    with wave.open(audio, "wb") as target:
-        target.setnchannels(1)
-        target.setsampwidth(2)
-        target.setframerate(8000)
-        target.writeframes(bytes(16000))
+    with wave.open(audio, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(8000)
+        wav.writeframes(bytes(16000))
     video = tmp_path / "source.mp4"
     result = subprocess.run(
         [
@@ -286,11 +290,15 @@ def test_actual_audio_and_video_copies_keep_intrinsic_metadata(resource_app, tmp
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+    media = {}
     for kind, body, name, mime in (
+        ("image", png(), "frame.png", "image/png"),
         ("audio", audio.getvalue(), "sound.wav", "audio/wav"),
         ("video", video.read_bytes(), "source.mp4", "video/mp4"),
     ):
-        response = upload(owner, body, key=kind, kind=kind, name=name, mime=mime)
+        response = upload(
+            owner, body, key=kind, source=source_document["id"], kind=kind, name=name, mime=mime
+        )
         assert response.status_code == 200, response.text
         original = response.json()["resource"]
         response = copy_resource(owner, original, document["id"], key="copy-" + kind)
@@ -298,8 +306,57 @@ def test_actual_audio_and_video_copies_keep_intrinsic_metadata(resource_app, tmp
         copied = response.json()["resource"]
         for field in ("width", "height", "durationMs", "etag", "size", "mimeType"):
             assert copied[field] == original[field]
-        assert copied["durationMs"] == 1000
+        if kind != "image":
+            assert copied["durationMs"] == 1000
+        register(owner, "source-" + kind, original)
+        register(owner, "target-" + kind, copied)
+        media[kind] = original, copied, body
+    document["nodes"] = [
+        {
+            **image_node(copied, assetId=f"source-{kind}"),
+            "id": kind,
+            "type": kind,
+        }
+        for kind, (_, copied, _) in media.items()
+    ]
+    commit(owner, target_path, document, "use-copies-before-source-recycle")
+
+    root = f"/api/v1/projects/{source['id']}"
+    recycle = "/api/v1/projects/recycle-bin"
+    removed = owner.delete(root, params={"row_version": source["row_version"]})
+    assert removed.status_code == 204, removed.text
+    assert owner.get(source_path + "/my-document").status_code == 404
+    page = owner.get(ASSETS, params={"page": 1}).json()
+    assert {row["id"]: row["projectId"] for row in page["assets"]} == {
+        "personal": None,
+        **{f"target-{kind}": target["id"] for kind in media},
+    }
+    document = owner.get(target_path + "/my-document").json()["source_document"]
+    assert {node["metadata"]["assetId"] for node in document["nodes"]} == {
+        f"source-{kind}" for kind in media
+    }
+    for kind, (original, copied, body) in media.items():
+        assert owner.get(ASSETS + "/source-" + kind).status_code == 404
+        assert owner.get(f"{ROOT}/{original['id']}/file").status_code == 404
         assert owner.get(f"{ROOT}/{copied['id']}/file").content == body
+    document["title"] = "来源项目归档后继续创作"
+    commit(owner, target_path, document, "use-copies-after-source-recycle")
+    for kind, (_, copied, _) in media.items():
+        register(owner, "resaved-" + kind, copied)
+        assert owner.get(ASSETS + "/resaved-" + kind).json()["asset"]["projectId"] == target["id"]
+
+    entry = owner.get(recycle).json()["items"][0]
+    assert entry["id"] == source["id"]
+    result = owner.post(
+        recycle + f"/{source['id']}/restore", params={"row_version": entry["row_version"]}
+    )
+    assert result.status_code == 204, result.text
+    assert owner.post(root + "/open").json()["primary_canvas_id"] == source["primary_canvas_id"]
+    reopened = owner.get(source_path + "/my-document").json()["source_document"]
+    assert reopened["id"] == source_document["id"]
+    for kind, (original, _, body) in media.items():
+        assert owner.get(f"{ROOT}/{original['id']}/file").content == body
+        assert owner.get(ASSETS + "/source-" + kind).json()["asset"]["projectId"] == source["id"]
 
 
 def test_changed_source_during_copy_cannot_commit_or_reuse_old_request(resource_app, monkeypatch):

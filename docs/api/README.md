@@ -73,7 +73,9 @@
 | GET / POST | `/projects` | 列表与创建；创建只接受 `name/workspace_mode` |
 | GET / PATCH | `E` | 读取项目；带 `row_version` 修改名称 |
 | POST | `E/open` | 记录本人最近打开时间 |
-| DELETE | `E?row_version=版本` | 所有者删除项目；版本必填，成功 204，旧版本 409 `project_version_conflict` |
+| DELETE | `E?row_version=版本` | 所有者将项目移入回收站；版本必填，成功 204，旧版本 409 `project_version_conflict` |
+| GET | `/projects/recycle-bin` | 仅本人整项目归档记录，按归档时间倒序分页；每项为 `id/name/workspace_mode/row_version/archived_at` |
+| POST | `/projects/recycle-bin/{project_id}/restore?row_version=版本` | 恢复本人原项目；使用回收站版本，成功 204，旧版本 409，不在回收站或越权 404 |
 
 `name` 去除首尾空格后为 1–120 字符，允许重名。`workspace_mode` 仅为 `standard/infinite_canvas`，创建后不可修改。界面称 `standard` 为“创作模式”，创建成功直接进入项目的四阶段工作台。项目不接受或返回 `synopsis/aspect/style/episode_count`。普通创作阶段只接受 `standard` 项目，画布入口只接受 `infinite_canvas` 项目。
 
@@ -81,7 +83,7 @@
 
 整套归档、丢弃与恢复使用[工作台生命周期](workspaces.md)：`GET/POST E/workspaces` 与 `POST W/restore`。新建必须明确 archive_current 并核对项目／当前工作台／设置三个令牌，只继承已保存设置与原文；恢复保留整套原对象与版本。归档记录按创建序号分页，仅当前页批量计数；丢弃记录不可查看或恢复。
 
-项目删除使用现有 `archived_at` 作逻辑删除，项目及其内容从本人列表与普通访问入口移除；越权、重复删除及之后打开均返回 404。无限画布项目的所有画布同时推进归档版本，旧画布回收站收据不能恢复该项目。媒体、生成记录和已受理任务保留，任务不会自动取消，但删除后不能新增付费提交。删除冲突须重新读取项目，再由用户确认，不自动沿用新版本重试。
+整项目归档使用现有 `archived_at`：项目及其内容从普通列表和访问入口移除，媒体和生成记录保留，已受理任务不会自动取消。恢复同一项目 ID，保留原工作台、画布与媒体。未单独删除的画布在整项目归档时推进版本，先前单独删除的画布保持原归档代次；整项目恢复后仍只出现在画布回收站。单独删除最后一张画布造成的归档仍走画布回收流程。归档期间不能新增付费提交；不提供项目永久删除或自动清理。版本冲突须刷新并重新确认。
 
 ## 工作台设置、故事与分集正文
 

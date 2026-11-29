@@ -278,7 +278,7 @@ export function CanvasNodeContextMenu({
                                             onClick={() => runAction(onToggleFrame)}
                                         />
                                     ) : (
-                                        <MenuButton icon={<FolderPlus />} label="保存到我的素材" disabled={!canSaveAsset} onClick={() => runAction(onSaveAsset)} />
+                                        <MenuButton icon={<FolderPlus />} label="保存到素材库" disabled={!canSaveAsset} onClick={() => runAction(onSaveAsset)} />
                                     )}
                                     {isText ? <MenuButton icon={<Maximize2 />} label="放大编辑" onClick={() => runAction(onEditText)} /> : null}
                                     {isDrawing ? <MenuButton icon={<Pencil />} label="打开绘图" onClick={() => runAction(onOpenDrawing)} /> : null}

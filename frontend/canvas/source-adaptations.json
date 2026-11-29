@@ -30,8 +30,8 @@
     "upstream_sha256": "784265b28cad95eb943995eb839d92670ccb1e3f218d926229414a35afeb6c19"
   },
   "src/services/project-asset-sync.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将混合图片、视频和音频产物按真实输出槽投影并物化对应资源。",
-    "sha256": "adff53baeab36f46840d9f1737a737c062fbcffcc3296a9a96da670e4e4c505d",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将混合图片、视频和音频产物按真实输出槽投影并物化对应资源。 Remove the result flag that always reported no project association.",
+    "sha256": "6c11fa8a76262f4d2e37be4aecb848a932967062f6195ad71785a5ea092599f1",
     "upstream_sha256": "9c62799250a84dbf2578590c74f8d90918d18628d15242adfc5b554bc8c78c53"
   },
   "src/components/canvas/canvas-resource-mention-textarea.tsx": {
@@ -105,8 +105,8 @@
     "upstream_sha256": "1656b04f464a22454a64db035f7c0d37e5eb427f9309f5090a441ebe1c30e88d"
   },
   "src/services/api/workspace-data.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "b972b50e56564979517e3ef6a8d77c609fe701aebc3731399bd6872e38f0cc71",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Keep server-owned projectId out of asset write payloads.",
+    "sha256": "62a03db9a7b601a7b80e03ab7e1a43f1c7d86832b2cf9ae5da8b71bbe73531d3",
     "upstream_sha256": "034729f4ceae0b171a467a9ba5ff0ca9220bd895a22f0535459043e44616e528"
   },
   "src/services/canvas-generation-consumer.ts": {
@@ -220,8 +220,8 @@
     "upstream_sha256": "8169c8740bc040f0af422a312bcf1a2766e7112a371b91a4ea6d35111c0fe88e"
   },
   "src/components/canvas/canvas-asset-tray.tsx": {
-    "reason": "托盘使用本人服务端完整图片分页恢复缓存，保留原布局及点击拖入，补充加载与失败重试反馈。 2026-10-16：对齐 F087，托盘查询、搜索和插入覆盖图片、视频、音频与文本；视频使用认证兼容预览。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 在画布素材入口展示通过本人任务与输出匹配的生成信息。",
-    "sha256": "4ccac393e9b7cfb90e00326963a899d9f58682fe4961a4c2eea1d75bb75e1a49",
+    "reason": "托盘使用本人服务端完整图片分页恢复缓存，保留原布局及点击拖入，补充加载与失败重试反馈。 2026-10-16：对齐 F087，托盘查询、搜索和插入覆盖图片、视频、音频与文本；视频使用认证兼容预览。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 在画布素材入口展示通过本人任务与输出匹配的生成信息。 Show canonical project/account ownership in the mixed asset tray.",
+    "sha256": "c2d8b53e4aaa89c576b58c5b706b742da9857e6217aaaba8c75afc7f7b6ee165",
     "upstream_sha256": "014fccdfaa2b9d15be8d6cdeaaa678fc37270e6b768162ac38b672f2abd6c912"
   },
   "src/pages/canvas/use-canvas-node-operations.ts": {
@@ -305,8 +305,8 @@
     "upstream_sha256": "3ff3676850c0471db5599521af903dbc851ed43e5b13507581de9b3364b066cf"
   },
   "src/components/assets/asset-library-picker-modal.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 可选外部目录 error/retry 复用源错误区域，loading/error 禁确认；其他素材库默认行为和成功布局保持。 在画布素材入口展示通过本人任务与输出匹配的生成信息。",
-    "sha256": "c9ea913f1622976309cd1407ea1b3d3dfe27ac01790ca9c8105b4ab51848c6d7",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 可选外部目录 error/retry 复用源错误区域，loading/error 禁确认；其他素材库默认行为和成功布局保持。 在画布素材入口展示通过本人任务与输出匹配的生成信息。 Label saved assets by their canonical project or account ownership in the picker.",
+    "sha256": "eda27a45679bc7150a261185b2c0d7fed7fdad4d385dfc2e05285dc9f2eb1eb8",
     "upstream_sha256": "0c03ae7af9211186314c789bd9132df49ddf741f3166dfa8d824081ec8bd694a"
   },
   "src/components/canvas/canvas-image-preview.tsx": {
@@ -1160,8 +1160,8 @@
     "upstream_sha256": "a190ee163a7585fdd3ca2e5cbe056da5da963343b732ce750cff04fcefcee806"
   },
   "src/components/canvas/canvas-context-menu.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 多选菜单提供素材批量下载入口与可下载数量。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "6be84d06c87f6e40c9e8eeea5ee9f5ac6d3d08711e1ce5f18acf3e3482ed9860",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 多选菜单提供素材批量下载入口与可下载数量。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 Name the save action without implying account-level ownership.",
+    "sha256": "5a6e277e982a5a76d8ceccb57700591b1277e20f009a0713e89bd5b6b7dc365a",
     "upstream_sha256": "3667107e02328dabea4296e23d61f70a4fcd73b7fb921e8d34cfccb0e2d02dcc"
   },
   "src/components/canvas/use-canvas-create-commands.ts": {
@@ -1275,8 +1275,8 @@
     "upstream_sha256": "e621d2fb57dc038d8b6ca813379b5dd06f906346399679be366ed5db4ebe260b"
   },
   "src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "4ad6ee28f54b985fe5ee454a9286425fbac536bfefbdc38f453afa4951d49c4a",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Name the canvas save action without implying personal ownership.",
+    "sha256": "c32e02120c9e0eb3f798b62fbafcf1503817e55d9b87dd593ac994f6de88e254",
     "upstream_sha256": "1e720abe65c9754c6e11234d05b1325d719648b218c76ba0e05a7ad29ad8d919"
   },
   "src/lib/generation-task-display.ts": {
@@ -1425,8 +1425,8 @@
     "upstream_sha256": "304fe95bc02a83f318b0f06ee73df39ddf93df96977157418f6a1062916176fe"
   },
   "src/pages/canvas/canvas-upload-ownership.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "dd95c33bff4c04e64d58e92e5656068215a1aa10a10289989e6a87f11f3220de",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Remove unused synthetic project membership flag from asset saves.",
+    "sha256": "5efa9a9465a109949be52d940aa58f5368a9bc6eda45d4c09838f6f4a9696d50",
     "upstream_sha256": "79ba93069f997bdb5bad4252cf0fe0551f76b35beb67b57908b61a9d368fd852"
   },
   "src/pages/canvas/use-canvas-generation-retry.ts": {
@@ -1435,8 +1435,8 @@
     "upstream_sha256": "ec89f7ed1ae1e5c93b1d24473052402c1aa4b410ea37ad2f5e3cd177a5495986"
   },
   "src/pages/canvas/use-canvas-node-editor.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "3498de66ec7d2c37807bb3d8348d8c55170fcfd6c629227510eb39d7826a0a7b",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Confirm the library save without implying personal ownership.",
+    "sha256": "b2649179adca24fa6dc749aebe6cd4b2e9aa4b4df52e991044a05172a36e9289",
     "upstream_sha256": "9d4c55dd45de3364a981fa70fa14bbaa5f23b3e57e60aac6a81aa8c92f149785"
   },
   "src/services/creation-canvas-conversation.ts": {
@@ -1445,8 +1445,8 @@
     "upstream_sha256": "af93b9909fe22930789bbaeff66da84cab46454c79c5a94138c953e610a206e2"
   },
   "src/services/workspace-asset-repository.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "921499eb90177fa0d14cb563e72e3369a2c9fd5aefad25ac9abfe898e63ee2f6",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Project canonical ownership from the successful asset write receipt.",
+    "sha256": "6b0222ffbcc012b1704fd6fbbbbedb2ae77ae37529c9fb976d00fa630ea9dc09",
     "upstream_sha256": "c8a02c2eb02a19fbe4234b8e4e311406ff503c40609faa6a0db4487f53c000e4"
   },
   "src/components/canvas/canvas-mini-map.tsx": {
@@ -1723,5 +1723,15 @@
     "reason": "在画布导出只含白名单指标的本机诊断。",
     "sha256": "92c257c7580237365f817c1cb984dfe8217ad52dbf722eb3575465c8192048d8",
     "upstream_sha256": "262be15dc6901e4dde3960dbf815c11ce51be720a60e92addf14bbdf9b32d73f"
+  },
+  "src/lib/asset-record.ts": {
+    "reason": "Preserve canonical ownership when parsing saved asset documents.",
+    "sha256": "f80d7ea1e732bbf05292ca2b32ab15814408d0e4ba83cb9db13b03d36d421180",
+    "upstream_sha256": "a193dbeae84f87412f24e81eeba2fef5434cc97eee95ed309617179aba10b9bf"
+  },
+  "src/stores/use-asset-store.ts": {
+    "reason": "Distinguish a local draft from assets with canonical project or account ownership.",
+    "sha256": "68ec137920b60b90d1fddd61add31f85a92ffbb594f0dd725ff8f8da654a221e",
+    "upstream_sha256": "505fa57c7629da5170e75556f38e5271ed80b42f3953023df70dd767fcd40660"
   }
 }

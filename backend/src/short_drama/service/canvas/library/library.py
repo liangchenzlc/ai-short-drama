@@ -23,6 +23,7 @@ from short_drama.domain.canvas.document.canvas import (
 from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.canvas.library.library import (
     CanvasLibraryDocument,
+    CanvasLibraryDocumentRead,
     CanvasLibraryFolderRead,
     CanvasLibraryFolderWrite,
     CanvasLibraryMove,
@@ -55,6 +56,7 @@ class CanvasLibraryService(BaseService):
             title=row.title,
             category=row.category,
             status=row.status,
+            project_id=row.project_id,
             folder_id=folder_id,
             created_at=iso(row.created_at),
             updated_at=iso(row.updated_at),
@@ -67,12 +69,13 @@ class CanvasLibraryService(BaseService):
                 raise NotFound("Canvas library asset does not exist")
             return self.documents([row])[0]
 
-    def documents(self, rows: list[CanvasLibraryAsset]) -> list[CanvasLibraryDocument]:
+    def documents(self, rows: list[CanvasLibraryAsset]) -> list[CanvasLibraryDocumentRead]:
         folders = self.library.folder_items([row.id for row in rows])
         return [
-            CanvasLibraryDocument.model_validate(
+            CanvasLibraryDocumentRead.model_validate(
                 {
                     **row.payload_json,
+                    "projectId": row.project_id,
                     "folderId": str(folders[row.id].folder_id) if row.id in folders else "",
                     "createdAt": iso(row.created_at),
                     "updatedAt": iso(row.updated_at),
@@ -229,7 +232,10 @@ class CanvasLibraryService(BaseService):
         if asset.id != key:
             raise WorkflowError("canvas_asset_invalid", "素材 ID 与路径不一致", 422)
         payload = asset.model_dump(
-            mode="json", by_alias=True, exclude_none=True, exclude={"folder_id"}
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+            exclude={"folder_id", "projectId", "project_id"},
         )
         category = asset.category.strip().lower()
         if category in {"wardrobe", "weapon", "accessory"}:

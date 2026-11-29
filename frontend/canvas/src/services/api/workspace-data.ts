@@ -112,6 +112,7 @@ export function getWorkspaceAsset(id: string, signal?: AbortSignal, config?: Htt
 
 export type WorkspaceAssetSummary = {
     id: string;
+    projectId: string | null;
     folderId?: string;
     kind?: string;
     category?: string;
@@ -122,7 +123,8 @@ export type WorkspaceAssetSummary = {
 };
 
 export function putWorkspaceAsset(id: string, asset: Asset, config?: HttpRequestConfig) {
-    return http.put<{ asset: WorkspaceAssetSummary }>(`/assets/${encodeURIComponent(id)}`, { asset }, config);
+    const { projectId: _projectId, ...writable } = asset;
+    return http.put<{ asset: WorkspaceAssetSummary }>(`/assets/${encodeURIComponent(id)}`, { asset: writable }, config);
 }
 
 export function deleteWorkspaceAssetRecord(id: string, config?: HttpRequestConfig) {

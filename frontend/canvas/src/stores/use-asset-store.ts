@@ -41,6 +41,8 @@ type AssetBase<T extends AssetKind> = {
     coverUrl: string;
     tags: string[];
     folderId?: string;
+    // Undefined for local-only drafts; null is an explicitly account-owned server record.
+    projectId?: string | null;
     category?: AssetCategory;
     status?: AssetStatus;
     primaryVersionId?: string;

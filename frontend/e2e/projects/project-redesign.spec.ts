@@ -44,7 +44,7 @@ for (const width of [1440, 1280]) test(`项目三点菜单取消与删除不打�
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: /更多操作/ }).click();
   await page.getByRole('menuitem', { name: '删除项目' }).click();
-  await page.getByRole('dialog', { name: '删除项目' }).getByRole('button', { name: '删除项目', exact: true }).click();
+  await page.getByRole('dialog', { name: '删除项目' }).getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(page.locator('.project-tile')).toHaveCount(3);
   await expect(page.getByRole('link', { name: '打开项目 雨夜来信' })).toHaveCount(0);
   const request = state.requests.find(item => item.method === 'DELETE');
@@ -72,13 +72,13 @@ test('项目删除409保留确认，重新核对后需要再次明确删除', as
   await page.getByRole('button', { name: '项目 雨夜来信 的更多操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '删除项目' }).click();
   const dialog = page.getByRole('dialog', { name: '删除项目' });
-  await dialog.getByRole('button', { name: '删除项目', exact: true }).click();
+  await dialog.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '重新核对项目', exact: true })).toBeVisible();
   await expect(page.locator('.project-tile')).toHaveCount(4);
   await dialog.getByRole('button', { name: '重新核对项目', exact: true }).click();
   await expect(dialog).toContainText('另一标签页修改后的项目');
   expect(attempt).toBe(1);
-  await dialog.getByRole('button', { name: '删除项目', exact: true }).click();
+  await dialog.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(page.getByRole('heading', { name: '开始你的第一部短剧' })).toBeVisible();
   expect(attempt).toBe(2);
   expect(state.errors).toEqual([]);
@@ -106,14 +106,87 @@ test('项目删除失败保留卡片并可重试，删除末页最后一项返�
   await page.getByRole('button', { name: '项目 末页项目 的更多操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '删除项目' }).click();
   const dialog = page.getByRole('dialog', { name: '删除项目' });
-  await dialog.getByRole('button', { name: '删除项目', exact: true }).click();
+  await dialog.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('服务暂时不可用，请稍后重试。');
   await expect(page.getByRole('link', { name: '打开项目 末页项目' })).toBeVisible();
-  await dialog.getByRole('button', { name: '删除项目', exact: true }).click();
+  await dialog.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(page.locator('.project-tile')).toHaveCount(20);
   await expect(page.locator('.ant-pagination')).toHaveCount(0);
   expect(attempt).toBe(2);
   expect(state.errors).toEqual([]);
+});
+
+for (const width of [1440, 1280, 390]) test(`项目回收站失败重试和原项目恢复 ${width}`, async ({ page }, info) => {
+  const state = await fixture(page, true);
+  const project = { id: '10', name: '雨夜来信', row_version: '1', workspace_mode: width === 1280 ? 'infinite_canvas' : 'standard' };
+  let archived = false;
+  const restoreVersions: (string | null)[] = [];
+  await page.route('**/api/v1/projects?*', route => route.fulfill({
+    json: { items: archived ? [] : [project], total: archived ? 0 : 1, offset: 0, limit: 20 },
+  }));
+  await page.route('**/api/v1/projects/10?*', route => {
+    expect(route.request().method()).toBe('DELETE');
+    expect(new URL(route.request().url()).searchParams.get('row_version')).toBe('1');
+    archived = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/v1/projects/recycle-bin?*', route => route.fulfill({
+    json: {
+      items: archived ? [{ ...project, row_version: '2', archived_at: '2026-11-29T10:12:00Z' }] : [],
+      total: archived ? 1 : 0, offset: 0, limit: 20,
+    },
+  }));
+  await page.route('**/api/v1/projects/recycle-bin/10/restore?*', route => {
+    expect(route.request().method()).toBe('POST');
+    restoreVersions.push(new URL(route.request().url()).searchParams.get('row_version'));
+    if (restoreVersions.length === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: '暂时无法恢复' } } });
+    archived = false;
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+  await page.goto('/projects');
+  const entry = page.getByRole('button', { name: '项目回收站', exact: true });
+  await entry.click();
+  const bin = page.getByRole('dialog', { name: '项目回收站' });
+  await expect(bin.getByText('回收站为空')).toBeVisible();
+  await expect(bin.getByRole('button', { name: '关闭弹窗' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(entry).toBeFocused();
+
+  const more = page.getByRole('button', { name: '项目 雨夜来信 的更多操作' });
+  await more.click();
+  await page.getByRole('menuitem', { name: '删除项目' }).click();
+  const confirmation = page.getByRole('dialog', { name: '删除项目' });
+  await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+  await expect(confirmation).toContainText('已受理的生成任务不会自动取消');
+  await confirmation.screenshot({ path: info.outputPath('move-to-recycle-bin.png'), animations: 'disabled' });
+  await confirmation.getByRole('button', { name: '移入回收站', exact: true }).click();
+  await expect(page.getByRole('link', { name: '打开项目 雨夜来信' })).toHaveCount(0);
+  await expect(entry).toBeFocused();
+
+  await entry.click();
+  const restore = bin.getByRole('button', { name: '恢复 雨夜来信', exact: true });
+  await expect(restore).toBeVisible();
+  await expect(bin.getByText(width === 1280 ? '无限画布' : '创作模式', { exact: true })).toBeVisible();
+  await expect(bin.locator('time')).toHaveAttribute('datetime', '2026-11-29T10:12:00Z');
+  const bounds = await bin.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+  await page.screenshot({ path: info.outputPath('project-recycle-bin.png'), animations: 'disabled' });
+  await restore.click();
+  await expect(bin.getByRole('alert')).toContainText('服务暂时不可用，请稍后重试');
+  await expect(restore).toBeEnabled();
+  await restore.click();
+  await expect(bin.getByRole('status')).toContainText('已恢复「雨夜来信」');
+  await expect(bin.getByText('回收站为空')).toBeVisible();
+  await expect(bin.locator('.projectRecycleBody')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(entry).toBeFocused();
+  await expect(page.getByRole('link', { name: '打开项目 雨夜来信' })).toHaveAttribute('href', /\/projects\/10(?:\/|$)/);
+  await expect(page).toHaveURL(/\/projects$/);
+  expect(restoreVersions).toEqual(['2', '2']);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
 });
 
 test('原位修改名称只提交名称与版本，保存后四阶段仍保持当前作品', async ({ page }) => {

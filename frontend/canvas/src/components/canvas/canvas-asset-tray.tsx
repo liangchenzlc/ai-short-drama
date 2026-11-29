@@ -241,7 +241,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                                     <div className="space-y-1.5">
                                         {filteredAssets.map((asset) => (
                                             <div key={asset.id} className="flex items-center gap-1">
-                                                <AssetTrayRow title={asset.title} mediaKind={asset.kind} imageUrl={asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" || asset.kind === "audio" ? asset.data.url : asset.data.content} storageKey={asset.kind === "text" ? undefined : asset.data.storageKey} draggable motionEnabled={motionEnabled} onDragStart={(event) => startAssetDrag(event, asset)} onClick={() => onInsertAssetImage(asset)} icon={<Plus className="size-3.5" />} />
+                                                <AssetTrayRow title={asset.title} projectId={asset.projectId} mediaKind={asset.kind} imageUrl={asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" || asset.kind === "audio" ? asset.data.url : asset.data.content} storageKey={asset.kind === "text" ? undefined : asset.data.storageKey} draggable motionEnabled={motionEnabled} onDragStart={(event) => startAssetDrag(event, asset)} onClick={() => onInsertAssetImage(asset)} icon={<Plus className="size-3.5" />} />
                                                 <button type="button" className="grid size-7 shrink-0 place-items-center rounded-md opacity-65 hover:opacity-100" aria-label={`查看素材详情：${asset.title}`} title="素材详情" onClick={() => setDetail({ asset, scope: captureUserScope() })}><Info className="size-4" /></button>
                                             </div>
                                         ))}
@@ -294,8 +294,9 @@ function TrayTabButton({ active, label, theme, onClick }: { active: boolean; lab
     );
 }
 
-function AssetTrayRow({ title, imageUrl, storageKey, mediaKind = "image", icon, active = false, draggable = false, motionEnabled, onClick, onDragStart }: { title: string; imageUrl: string; storageKey?: string; mediaKind?: string; icon: ReactNode; active?: boolean; draggable?: boolean; motionEnabled: boolean; onClick: () => void; onDragStart?: (event: DragEvent<HTMLElement>) => void }) {
+function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "image", icon, active = false, draggable = false, motionEnabled, onClick, onDragStart }: { title: string; projectId?: string | null; imageUrl: string; storageKey?: string; mediaKind?: string; icon: ReactNode; active?: boolean; draggable?: boolean; motionEnabled: boolean; onClick: () => void; onDragStart?: (event: DragEvent<HTMLElement>) => void }) {
     const theme = canvasThemes[useActiveTheme()];
+    const subtitle = projectId ? "项目素材" : projectId === null ? "个人素材" : draggable ? "拖入画布或点击插入" : "点击定位到画布";
     return (
         <motion.button
             type="button"
@@ -314,7 +315,7 @@ function AssetTrayRow({ title, imageUrl, storageKey, mediaKind = "image", icon, 
             </span>
             <span className="min-w-0">
                 <span className="block truncate text-[var(--fs-tiny)] font-semibold">{title}</span>
-                <span className="mt-0.5 block text-[var(--fs-micro)] opacity-45">{active ? "当前已选择" : draggable ? "拖入画布或点击插入" : "点击定位到画布"}</span>
+                <span className="mt-0.5 block text-[var(--fs-micro)] opacity-45">{active ? "当前已选择" : subtitle}</span>
             </span>
             <span className="grid size-6 place-items-center rounded-full opacity-45 transition-opacity group-hover:opacity-90" style={{ background: theme.node.panel }}>{icon}</span>
         </motion.button>

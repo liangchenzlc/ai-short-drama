@@ -17,6 +17,14 @@ export interface ProjectDto {
   created_at: string | null;
 }
 
+export interface RecycledProject {
+  id: string;
+  name: string;
+  workspace_mode: WorkspaceMode;
+  row_version: string;
+  archived_at: string;
+}
+
 export interface Page<T> {
   items: T[];
   total: number;
