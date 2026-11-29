@@ -15,12 +15,12 @@ from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.db.readiness import assert_agent_ready, assert_identity_ready, inspect_agent_schema
 from short_drama.domain.assistant.context.context import AgentAttachment, AgentSkill
 from short_drama.schemas.assistant.context.context import SkillSelection
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.context.attachment import AgentAttachmentService
 from short_drama.service.skills.catalog.skill import AgentSkillService
 from short_drama.service.skills.catalog.versions import freeze_skills
 from short_drama.storage.minio import MinioStorage
 from tests.support.assistant_workspace import actor, settings
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 workspace = conversation_tests.workspace

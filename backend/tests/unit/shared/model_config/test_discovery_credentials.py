@@ -7,14 +7,18 @@ from sqlalchemy.orm import Session
 from short_drama.core.config import Settings
 from short_drama.core.crypto import KeyCipher
 from short_drama.dao.base import BaseDAO
-from short_drama.domain import AIModelConfig
+from short_drama.domain import AIModelConfig, AIProviderConnection
 from short_drama.service.ai_config.discovery.catalog import ModelDiscoveryError
 from short_drama.service.ai_config.management.models import AIModelConfigService
 
 
 @pytest.mark.parametrize("stored_url", ["", "https://old.example/v1"])
 def test_no_stored_key_allows_new_address(monkeypatch, stored_url):
-    row = AIModelConfig(id=1, base_url=stored_url, apikey=None, is_deleted=0)
+    row = AIModelConfig(
+        id=1,
+        connection=AIProviderConnection(preset_key="fixture", base_url=stored_url),
+        is_deleted=0,
+    )
     monkeypatch.setattr(BaseDAO, "get", lambda *args, **kwargs: row)
     with Session() as session:
         service = AIModelConfigService(session, settings=Settings(_env_file=None))
@@ -26,8 +30,11 @@ def test_stored_key_only_decrypts_for_original_address(monkeypatch):
     cipher = KeyCipher(key)
     row = AIModelConfig(
         id=1,
-        base_url="https://original.example/v1/",
-        apikey=cipher.encrypt("stored-key"),
+        connection=AIProviderConnection(
+            preset_key="fixture",
+            base_url="https://original.example/v1/",
+            api_key_cipher=cipher.encrypt("stored-key"),
+        ),
         is_deleted=0,
         row_version=7,
     )

@@ -35,7 +35,6 @@ from short_drama.domain.assistant.operations.invocation import BusinessToolInvoc
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.domain.identity.accounts.user import UserSession
 from short_drama.service.ai_config.management.assistant_models import AgentModelService
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.settings.preferences import AssistantSettingsService
 from short_drama.service.media.image_groups.uploads import ImageUploadService
 from short_drama.service.skills.catalog.skill import AgentSkillService
@@ -49,6 +48,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     harness_workspace as harness_workspace,
 )
 from tests.support.agent_runtime_live import live_case as live_case
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_asset, new_workbench
 
 pytestmark = [

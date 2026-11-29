@@ -12,7 +12,6 @@ from short_drama.ai.types import GenerationResult
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.domain import AIGenerationRecord, MediaFile
 from short_drama.domain.creation.sound.voices.voices import CharacterVoice
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.sound.voices.voices import NativeVoiceService
 from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
@@ -21,6 +20,7 @@ from short_drama.service.generations.batches.batch import GenerationBatchService
 from tests.integration.standard.assets.test_asset_image_generation import create_asset, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.integration.standard.sound.test_project_sound import setup as setup_sound
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration

@@ -18,7 +18,6 @@ from short_drama.ai.prompts.registry import asset_prompt_presets
 from short_drama.api.dependencies.session import get_session
 from short_drama.domain import AIGenerationRecord
 from short_drama.main import create_app
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
 from tests.integration.standard.assets.test_asset_image_generation import (
@@ -28,6 +27,7 @@ from tests.integration.standard.assets.test_asset_image_generation import (
     groups,
 )
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 pytestmark = pytest.mark.integration

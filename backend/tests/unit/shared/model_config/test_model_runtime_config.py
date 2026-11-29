@@ -12,7 +12,7 @@ from short_drama.ai.model_identity import model_credential_identity
 from short_drama.ai.types import GenerationError
 from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import ConfigurationError, WorkflowError
-from short_drama.schemas.ai_config.management.models import AIModelConfigCreate, AIModelConfigUpdate
+from short_drama.schemas.ai_config.management.models import ProviderDraft
 from short_drama.schemas.ai_config.management.runtime_profile import ModelRuntimeProfile
 from short_drama.schemas.canvas.models.model_test import CanvasModelTestCreate
 from short_drama.schemas.canvas.workspace.workspace import CanvasWorkspacePreferencesRequest
@@ -27,6 +27,7 @@ from short_drama.service.canvas.generation.credential_freeze import freeze_model
 from short_drama.service.canvas.models.model_catalog import CanvasModelCatalogService
 from short_drama.service.canvas.models.model_test import CanvasModelTestService
 from short_drama.service.canvas.workspace.workspace import CanvasWorkspaceService
+from tests.support.model_config import AIModelConfigCreate
 
 
 def test_host_runtime_schema_preserves_source_capability_fields_and_secret_redaction():
@@ -49,9 +50,9 @@ def test_host_runtime_schema_preserves_source_capability_fields_and_secret_redac
     assert value.runtime_profile.model_dump(exclude_none=True) == profile
     assert "synthetic-secret" not in repr(value)
     assert "synthetic-header" not in repr(value)
-    omitted = AIModelConfigUpdate(row_version="1")
+    omitted = ProviderDraft(id="1", row_version="1")
     assert "headers" not in omitted.model_fields_set
-    assert AIModelConfigUpdate(row_version="1", headers=[]).headers == []
+    assert ProviderDraft(id="1", row_version="1", headers=[]).headers == []
 
 
 @pytest.mark.parametrize(
@@ -146,25 +147,25 @@ def test_standard_header_freeze_has_independent_scope_and_preserves_legacy_crede
 
 def test_runtime_header_changes_preserve_omitted_and_redacted_values_and_clear_explicit_list():
     cipher = KeyCipher(base64.b64encode(b"r" * 32).decode())
-    service = object.__new__(AIModelConfigService)
-    service.cipher = cipher
+    service = AIModelConfigService(SimpleNamespace(), cipher=cipher)
     config = SimpleNamespace(
-        runtime_credentials_cipher=encrypt_runtime_credentials(
+        credential_fields=None,
+        extra_credentials_cipher=encrypt_runtime_credentials(
             "synthetic-secret", {"X-Keep": "hidden", "X-Remove": "removed"}, cipher
-        )
+        ),
     )
-    omitted = service._runtime_values({}, config)
+    omitted = service.connections.changes(config, {})
     assert omitted == {}
-    headers = AIModelConfigUpdate(row_version="1", headers=[{"name": "x-keep", "value": ""}])
-    changed = service._runtime_values(headers.model_dump(exclude_unset=True), config)
-    saved = SimpleNamespace(runtime_credentials_cipher=changed["runtime_credentials_cipher"])
+    headers = ProviderDraft(id="1", row_version="1", headers=[{"name": "x-keep", "value": ""}])
+    changed = service.connections.changes(config, headers.model_dump(exclude_unset=True))
+    saved = SimpleNamespace(runtime_credentials_cipher=changed["extra_credentials_cipher"])
     assert decrypt_runtime_credentials(saved, cipher) == {
         "secretKey": "synthetic-secret",
         "headers": {"X-Keep": "hidden"},
     }
-    clear = AIModelConfigUpdate(row_version="1", headers=[], secret_key=None)
-    changed = service._runtime_values(clear.model_dump(exclude_unset=True), config)
-    assert changed["runtime_credentials_cipher"] is None
+    clear = ProviderDraft(id="1", row_version="1", headers=[], secret_key=None)
+    changed = service.connections.changes(config, clear.model_dump(exclude_unset=True))
+    assert changed["extra_credentials_cipher"] is None
 
 
 @pytest.mark.parametrize(
@@ -181,7 +182,7 @@ def test_canvas_channel_writes_are_rejected_before_starting_a_transaction(channe
 
 
 def test_runtime_profile_read_contains_typed_header_presence_and_no_cipher():
-    from short_drama.domain import AIModelConfig
+    from short_drama.domain import AIModelConfig, AIProviderConnection
 
     cipher = KeyCipher(base64.b64encode(b"r" * 32).decode())
     entity = AIModelConfig(
@@ -190,15 +191,25 @@ def test_runtime_profile_read_contains_typed_header_presence_and_no_cipher():
         name="test",
         model_key="test",
         service_type="text",
-        provider="provider",
-        base_url="",
+        connection=AIProviderConnection(
+            id=20,
+            owner_user_id=3,
+            preset_key="provider",
+            display_name="Provider",
+            base_url="",
+            row_version=1,
+            credential_fields={
+                "has_secret_key": True,
+                "headers": [{"name": "X-Test", "has_value": True}],
+            },
+            extra_credentials_cipher=encrypt_runtime_credentials(
+                "synthetic-secret", {"X-Test": "hidden"}, cipher
+            ),
+        ),
         enabled=1,
         is_deleted=0,
         is_default=0,
         row_version=1,
-        runtime_credentials_cipher=encrypt_runtime_credentials(
-            "synthetic-secret", {"X-Test": "hidden"}, cipher
-        ),
     )
     service = AIModelConfigService(SimpleNamespace(scalar=lambda statement: None), cipher=cipher)
     result = service._read(entity)
@@ -210,34 +221,33 @@ def test_runtime_profile_read_contains_typed_header_presence_and_no_cipher():
 @pytest.mark.parametrize("secret", ["a" * 16385, "密" * 5462], ids=["ascii", "utf8"])
 def test_runtime_secret_byte_limit_is_validated_before_service_calls(secret):
     with pytest.raises(ValidationError, match="byte limit"):
-        AIModelConfigUpdate(row_version="1", secret_key=secret)
+        ProviderDraft(id="1", row_version="1", secret_key=secret)
 
 
 def test_explicit_full_clear_repairs_unreadable_extension_without_discarding_omitted_fields():
     cipher = KeyCipher(base64.b64encode(b"r" * 32).decode())
-    service = object.__new__(AIModelConfigService)
-    service.cipher = cipher
-    config = SimpleNamespace(runtime_credentials_cipher="unreadable-envelope")
-    payload = AIModelConfigUpdate(row_version="1", secret_key=None, headers=[])
-    values = service._runtime_values(payload.model_dump(exclude_unset=True), config)
-    assert values["runtime_credentials_cipher"] is None
+    service = AIModelConfigService(SimpleNamespace(), cipher=cipher)
+    config = SimpleNamespace(credential_fields=None, extra_credentials_cipher="unreadable-envelope")
+    payload = ProviderDraft(id="1", row_version="1", secret_key=None, headers=[])
+    values = service.connections.changes(config, payload.model_dump(exclude_unset=True))
+    assert values["extra_credentials_cipher"] is None
     for patch in ({"secret_key": None}, {"headers": []}):
-        payload = AIModelConfigUpdate(row_version="1", **patch)
+        payload = ProviderDraft(id="1", row_version="1", **patch)
         with pytest.raises(ConfigurationError, match="扩展凭据"):
-            service._runtime_values(payload.model_dump(exclude_unset=True), config)
+            service.connections.changes(config, payload.model_dump(exclude_unset=True))
 
 
 def test_redacted_same_header_is_complete_no_op_after_name_normalization():
     cipher = KeyCipher(base64.b64encode(b"r" * 32).decode())
-    service = object.__new__(AIModelConfigService)
-    service.cipher = cipher
+    service = AIModelConfigService(SimpleNamespace(), cipher=cipher)
     config = SimpleNamespace(
-        runtime_credentials_cipher=encrypt_runtime_credentials("", {"X-Keep": "hidden"}, cipher)
+        credential_fields=None,
+        extra_credentials_cipher=encrypt_runtime_credentials("", {"X-Keep": "hidden"}, cipher),
     )
-    payload = AIModelConfigUpdate(row_version="1", headers=[{"name": "x-keep", "value": ""}])
-    assert service._runtime_values(payload.model_dump(exclude_unset=True), config) == {
-        "row_version": 1
-    }
+    payload = ProviderDraft(id="1", row_version="1", headers=[{"name": "x-keep", "value": ""}])
+    assert "extra_credentials_cipher" not in service.connections.changes(
+        config, payload.model_dump(exclude_unset=True)
+    )
 
 
 @pytest.mark.parametrize("new_value_size", [4088, 4089, 4096])
@@ -247,18 +257,19 @@ def test_merged_redacted_header_byte_budget_is_validated_without_mutating_saved_
     cipher = KeyCipher(base64.b64encode(b"r" * 32).decode())
     saved_headers = {"X1": "a" * 4096, "X2": "b" * 4096, "X3": "c" * 4096}
     encrypted = encrypt_runtime_credentials("private-secret", saved_headers, cipher)
-    config = SimpleNamespace(runtime_credentials_cipher=encrypted)
+    config = SimpleNamespace(credential_fields=None, extra_credentials_cipher=encrypted)
     service = AIModelConfigService(SimpleNamespace(), cipher=cipher)
-    payload = AIModelConfigUpdate(
+    payload = ProviderDraft(
+        id="1",
         row_version="1",
         headers=[{"name": name, "value": ""} for name in saved_headers]
         + [{"name": "X4", "value": "d" * new_value_size}],
     )
     values = payload.model_dump(exclude_unset=True)
     if new_value_size == 4088:
-        changed = service._runtime_values(values, config)
+        changed = service.connections.changes(config, values)
         result = decrypt_runtime_credentials(
-            SimpleNamespace(runtime_credentials_cipher=changed["runtime_credentials_cipher"]),
+            SimpleNamespace(runtime_credentials_cipher=changed["extra_credentials_cipher"]),
             cipher,
         )
         assert result == {
@@ -267,12 +278,14 @@ def test_merged_redacted_header_byte_budget_is_validated_without_mutating_saved_
         }
     else:
         with pytest.raises(WorkflowError) as error:
-            service._runtime_values(values, config)
+            service.connections.changes(config, values)
         assert error.value.status_code == 422
         assert error.value.code == "model_runtime_credentials_invalid"
         assert "private-secret" not in str(error.value)
-    assert config.runtime_credentials_cipher == encrypted
-    assert decrypt_runtime_credentials(config, cipher) == {
+    assert config.extra_credentials_cipher == encrypted
+    assert decrypt_runtime_credentials(
+        SimpleNamespace(runtime_credentials_cipher=config.extra_credentials_cipher), cipher
+    ) == {
         "secretKey": "private-secret",
         "headers": saved_headers,
     }
@@ -304,7 +317,6 @@ def test_cleared_host_profile_uses_host_key_headers_and_never_reopens_legacy_cat
     )
     service.configs = AIModelConfigService(service.session, cipher=cipher)
     assert service.refresh_runtime_model_locked(config) is False
-    service.require_protocol_locked(17, "openai_chat.v1")
     assert service.runtime_credentials_locked(17, "openai_chat.v1") == {
         "apiKey": "host-key",
         "secretKey": "",

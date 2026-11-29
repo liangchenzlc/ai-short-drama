@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_model_encryption_versions_defaults_and_soft_delete(db_session):
-    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     cipher = KeyCipher(base64.b64encode(b"m" * 32).decode())
     service = AIModelConfigService(db_session, cipher=cipher)

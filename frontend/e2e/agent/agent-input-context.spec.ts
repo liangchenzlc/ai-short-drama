@@ -23,9 +23,9 @@ async function contextFixture(page: Page, stage: 'source' | 'assets' = 'source')
   await page.route('**/api/v1/auth/capabilities', route => route.fulfill({ json: { enabled: true } }));
   await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { user: { id: '9007199254740993', username: 'creator', display_name: '创作者', email: 'creator@example.test', email_verified: true } } }));
   const models: AgentModel[] = [
-    { id: '71', name: '文字协作模型', model_key: 'fixture-text', row_version: '1', protocol: 'chat', verified: true, tool_calling: true, tool_result_continuation: true, streaming: 'verified', preferred: true,
+    { id: '71', connection_id: '31', connection_name: '协作模型供应商', name: '文字协作模型', model_key: 'fixture-text', row_version: '1', protocol: 'chat', verified: true, tool_calling: true, tool_result_continuation: true, streaming: 'verified', preferred: true,
       input_capabilities: { text: true, image: false, audio: false, video: 'unsupported', evidence: 'text_only' } },
-    { id: '72', name: '视觉协作模型', model_key: 'fixture-visual', row_version: '1', protocol: 'chat', verified: true, tool_calling: true, tool_result_continuation: true, streaming: 'verified', preferred: false,
+    { id: '72', connection_id: '31', connection_name: '协作模型供应商', name: '视觉协作模型', model_key: 'fixture-visual', row_version: '1', protocol: 'chat', verified: true, tool_calling: true, tool_result_continuation: true, streaming: 'verified', preferred: false,
       input_capabilities: { text: true, image: true, audio: false, video: 'sampled_frames', evidence: 'model_family' } },
   ];
   const skills: AgentSkillDetail[] = [{ ...personalSkill(), id: 'script.v1', name: '人物连续性', filename: null, builtin: true, row_version: null, settings_version: '0', slug: 'script-v1', instructions: '核对人物外貌与动机的连续性。', checksum_sha256: 'a'.repeat(64) }];
@@ -160,8 +160,9 @@ async function chooseSkill(page: Page) {
   await page.keyboard.press('Escape');
 }
 async function chooseModel(page: Page, label: string) {
-  await page.getByRole('combobox', { name: '助手模型', exact: true }).press('ArrowDown');
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: label }).click();
+  await page.getByRole('button', { name: '助手模型', exact: true }).press('ArrowDown');
+  await page.getByRole('menuitem', { name: /协作模型供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: label }).click();
 }
 
 test('input tools compose attachments, project assets and a versioned skill without changing the work', async ({ page }) => {
@@ -331,7 +332,7 @@ test('a refreshed draft restores its model and pinned Skill version without send
   const picker = page.getByRole('region', { name: '选择 Skill', exact: true });
   await expect(picker.getByRole('checkbox', { name: '人物连续性', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.ai-assistant-model .ant-select-selection-item')).toContainText('视觉协作模型');
+  await expect(page.getByRole('button', { name: '助手模型', exact: true })).toContainText('视觉协作模型');
   data.state.skills[0].content_version = '2'; await page.reload();
   await expect(input).toHaveValue('先保留这份尚未发送的连续性草稿 /人物连续性 ');
   await page.getByRole('button', { name: '选择 Skill', exact: true }).click();

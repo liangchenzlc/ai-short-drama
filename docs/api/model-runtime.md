@@ -1,40 +1,36 @@
-# 宿主统一模型配置与画布兼容
+# 模型配置与运行契约
 
-## 2026-11-04 当前配置合同
+## 2026-11-29 当前模型配置
 
-配置入口为 `/settings/models/text` 和 `/settings/models/media/{image|video|audio}`，
-仍嵌在项目、资产库、Skill 共用的工作台布局中。原 `/ai_config` 转向新入口。
-本节记录配置模块本轮生效的接口；后文保留先前运行协议与验收记录，冲突处以本节为准。
+入口 `/settings/models?type=text|image|video|audio`，省略 `type` 为文本。画布返回地址通过 `return_to` 传入，只接受单个画布页面。供应商连接和模型同属当前账号；保存、发现及运行不会跨账号引用连接。
 
-| 接口 | 当前用途 |
+以下路径均以 `/api/v1/ai-model-configs` 为前缀：
+
+| 接口 | 用途 |
 | --- | --- |
-| `GET /api/v1/ai-model-configs/options?service_type=text|image|video|audio` | 返回 `interfaces`、`providers`、`models` 三组公开目录；无凭据、无生成请求 |
-| `GET /api/v1/ai-model-configs?service_type=...&create_key=...` | 按本人、类型和可选创建键查询；创建结果未知时据原键核对 |
-| `POST /api/v1/ai-model-configs` | 以必填 `Idempotency-Key` 创建；首次 201、同键同内容重放 200、同键不同内容 409 |
-| `PATCH /api/v1/ai-model-configs/{id}` | 按 `row_version` 更新；省略的隐藏运行参数保持原值 |
-| `POST /api/v1/ai-model-configs/discover-models` | 用户主动获取模型；不保存配置、不调用推理 |
-| `POST /api/v1/canvas-runtime/model-tests` | 复用原异步任务，以已保存模型身份发起真实测试任务 |
+| `GET /options?service_type=…` | 对应类型的协议、供应商预设及公开型号目录 |
+| `GET /connections` | 本人可配置的供应商连接；只返回鉴权存在标记和 Header 名 |
+| `GET /counts` | 四种类型的未删除模型总数；没有模型的类型可省略 |
+| `GET /?service_type=…&connection_id=…&offset=0&limit=20`、`GET /{id}` | 分页模型及详情；含连接的公开信息、版本及真实请求模型 `model_key` |
+| `POST /configure` | 一次保存 `{connection, models}`；新连接至少带一个模型，已有连接可单独修改鉴权；返回保存的连接及受编辑模型的 ID／版本 |
+| `POST /discover-models` | 显式读取上游可用目录，不保存、不发起推理 |
+| `PATCH /{id}`、`PUT /{id}/default`、`DELETE /{id}?row_version=…` | 启停、设为同类型默认、软删除；不改同连接其他模型，最后一款删除后仍保留供应商连接 |
+| `GET /bundles/schema` | v1 JSON Schema |
+| `POST /bundles/export` | 传 `modelIds`，`mode` 默认 `template`，也可选 `encrypted` 并传 `passphrase`；下载 `model-config-v1.json` |
+| `POST /bundles/preview` | multipart 的 `file` 与可选 `passphrase`；只读返回有效地址、匹配项、模型冲突及预览标识 |
+| `POST /bundles/import` | 同一文件、口令及 `selection`（含预览标识和各供应商动作）；返回新模型 ID、待补凭据和跳过数量 |
 
-创建键为 1–64 位字母、数字、`_:-`，按本人隔离。读取返回 `create_key`，
-不返回请求摘要、密钥明文或加密信封；原键对应配置已删除时不能借重放重新创建。
-`name` 可省略或留空，服务端采用 `model_key`；模型名称仍可单独编辑。
+`configure` 与导入要求 `Idempotency-Key`（1–64 位字母、数字、`_:-`），同账号同键同内容返回原结果，不重复保存；不同内容或过期预览返回 409。编辑需传连接的 ID 和 `row_version`；已有模型须另传自己的 ID 和版本。新连接传 `preset_key/base_url`，自定义连接另填 `display_name`。型号分开传 `name/model_key/service_type/interface_type`。省略已有鉴权字段表示保留，`null` 清除对应 Key，`[]` 清除自定义 Header；更换地址时不得带原鉴权过去。连接地址或鉴权变动会使其模型的旧能力证据失效。
 
-普通配置使用 `interface_type`，服务端由唯一目录生成 `runtime_profile.api_format/protocol`。
-更新接口类型仅替换这两个字段，不覆盖已有能力、默认参数等隐藏设置。
-原运行配置的其他字段继续服务既有执行路径，普通表单不要求填写高级 JSON。
+`template` 可手写和编辑，不含任何凭据值；`encrypted` 使用固定 Argon2id 与 AES-256-GCM，校验通过后用接收端密钥重新入库。导入不联网、不替换已有密钥、不设置默认；缺少凭据时新模型停用。合法的自定义无钥连接可以由用户显式启用。共享格式、允许字段和例子见 [JSON Schema](../../backend/src/short_drama/schemas/ai_config/management/model-bundle-v1.schema.json)、[无钥模板](../data/2026-11-29-AI模型配置包/template.example.json)。
 
-| 类型 | 普通表单可选接口 |
-| --- | --- |
-| 文本 | `auto`、`chat-completion`、`volcengine-ark-chat`、`openai-response`、`claude-messages` |
-| 图片 | `auto`、`openai-image`、`volcengine-ark-image`、`qwen-image`、`gemini-image`、`grok-image`，另见 [AI 派图像协议](#ai-派图像协议) |
-| 视频 | `auto`、`volcengine-ark-video`、`minimax-video`、`kling-video`、`dashscope-wan-video`、`newapi`、`newapi-channel-2`、`modelhub-video` |
-| 音频 | `auto`、`openai-audio`、`async-audio`、`dashscope-cosyvoice`、`volcengine-voice-design` |
+普通表单只提交当前所选接口，已保存的受支持运行参数保持不变。完整可选接口以 `/options` 和注册表为准。生产管理 API **不再接受单模型 `POST /`**，`PATCH /{id}` 只接受启停字段和版本。下文保留协议背景与历史摘录，旧入口和写入方式不代表当前契约。
 
 「火山方舟」预设使用 `https://ark.cn-beijing.volces.com/api/v3` 和方舟 API 密钥。
 内置选项只含 Seedream 4.5、5.0 Pro / Flash / Lite、5.5；Seedance 2.5 / 2.5 Flash、
 2.0 / 2.0 Fast / 2.0 Mini；Doubao Seed 2.1 Lite / Pro。完整 Model ID 由 `/options` 返回，
 官方型号目录不代表账户已开通。根据[方舟下线公告](https://docs.volcengine.com/docs/ark/model-deprecation-notice?lang=zh)，
-Seedream 4.5、5.0 Lite 将于 2026-11-24 14:00（北京时间）关停。
+Seedream 4.5、5.0 Lite 的公告关停时间为 2026-11-24 14:00（北京时间）。
 方舟生图单张无需开启组图；Seedance 查询沿用提交返回的任务 ID。
 
 「豆包语音」预设使用 `https://openspeech.bytedance.com/api/v3` 与新版豆包语音 API 密钥，
@@ -60,11 +56,11 @@ RunningHub 视频、音频及原声明式视频执行保留，普通表单本轮
   "base_url": "https://api.minimax.io",
   "service_type": "video",
   "interface_type": "minimax-video",
-  "config_id": "123"
+  "connection_id": "123"
 }
 ```
 
-`apikey` 省略时可由 `config_id` 引用本人的同地址已保存密钥；显式 `null` 表示不用密钥，
+`apikey` 省略时可由 `connection_id` 引用本人的同地址已保存密钥；显式 `null` 表示不用密钥，
 非空值表示使用当前输入。改变地址后不能引用旧密钥。
 响应为 `{items:[{id}],truncated,source,status}`：`source=provider|builtin`，
 `status=available|unavailable`。MiniMax、可灵官方主机使用已核实的内置型号目录；
@@ -75,7 +71,7 @@ RunningHub 视频、音频及原声明式视频执行保留，普通表单本轮
 已保存模型测试正文为 `{"config_id":"123","clientOperationId":"original-test-key"}`，
 `Idempotency-Key` 与 `clientOperationId` 相同。首次 202、重放 200；
 原有 `GET /api/v1/canvas-runtime/model-tests/{id}` 和取消接口继续读取、停止同一任务。
-类型、协议、凭据和默认测试提示词由服务端从保存配置派生，测试影子隐藏，
+类型、协议、凭据和默认测试提示词由服务端从保存配置派生，测试影子与独立冻结连接不会出现在设置页，
 不修改原模型版本或派生缓存，也不因测试结果未知自动再生成。
 
 图片协议使用共用策略注册表，MiniMax H3 和可灵 4 使用各自官方异步视频适配器。

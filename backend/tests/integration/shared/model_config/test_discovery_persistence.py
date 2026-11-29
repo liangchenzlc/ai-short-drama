@@ -23,6 +23,7 @@ def test_saved_key_discovery_is_read_only_and_cannot_redirect_key(
         app = create_app(
             Settings(
                 _env_file=None,
+                auth_enabled=False,
                 encryption_key=base64.b64encode(os.urandom(32)).decode(),
                 model_discovery_allowed_hosts=["127.0.0.1"],
             )
@@ -40,21 +41,29 @@ def test_saved_key_discovery_is_read_only_and_cannot_redirect_key(
             transport=httpx.ASGITransport(app), base_url="http://testserver"
         ) as client:
             root = "/api/v1/ai-model-configs"
-            item = (
-                await client.post(
-                    root,
-                    headers={"Idempotency-Key": uuid4().hex},
-                    json={
-                        "service_type": "text",
-                        "name": "discovery",
-                        "provider": "test",
-                        "model_key": "manual",
+            configured = await client.post(
+                root + "/configure",
+                headers={"Idempotency-Key": uuid4().hex},
+                json={
+                    "connection": {
+                        "preset_key": "custom",
+                        "display_name": "Discovery gateway",
                         "base_url": base + "/v1",
                         "apikey": "stored-test-secret",
                     },
-                )
-            ).json()
-            payload = {"config_id": item["id"], "base_url": base + "/v1/"}
+                    "models": [
+                        {
+                            "service_type": "text",
+                            "name": "discovery",
+                            "model_key": "manual",
+                            "interface_type": "chat-completion",
+                        }
+                    ],
+                },
+            )
+            assert configured.status_code == 200, configured.text
+            connection = configured.json()["connection"]
+            payload = {"connection_id": connection["id"], "base_url": base + "/v1/"}
             response = await client.post(root + "/discover-models", json=payload)
             assert response.status_code == 200 and response.json()["items"]
             assert calls[-1][1] == "Bearer stored-test-secret"
@@ -74,11 +83,20 @@ def test_saved_key_discovery_is_read_only_and_cannot_redirect_key(
                 )
                 assert response.status_code == 200
                 assert calls[-1][1] == expected
-            assert (await client.get(root + "/" + item["id"])).json() == item
-            await client.patch(
-                root + "/" + item["id"],
-                json={"row_version": item["row_version"], "apikey": None},
+            assert (await client.get(root + "/connections")).json() == [connection]
+            cleared = await client.post(
+                root + "/configure",
+                headers={"Idempotency-Key": uuid4().hex},
+                json={
+                    "connection": {
+                        "id": connection["id"],
+                        "row_version": connection["row_version"],
+                        "apikey": None,
+                    },
+                    "models": [],
+                },
             )
+            assert cleared.status_code == 200, cleared.text
             response = await client.post(root + "/discover-models", json=moved)
             assert response.status_code == 200, "Moving a keyless config must not require a new key"
             assert calls[-1][1] is None

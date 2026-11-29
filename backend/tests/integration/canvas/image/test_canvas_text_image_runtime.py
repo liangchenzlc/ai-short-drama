@@ -33,6 +33,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model, seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -212,8 +213,8 @@ def save_channel(runtime, client, *, capability=None, protocol=None):
     capability_config = {"version": 1}
     if capability != {}:
         capability_config["text"] = deepcopy(CAPABILITY if capability is None else capability)
-    saved = client.post(
-        "/api/v1/ai-model-configs",
+    saved = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "真实图片文字协议验证",
@@ -231,7 +232,7 @@ def save_channel(runtime, client, *, capability=None, protocol=None):
             },
         },
     )
-    assert saved.status_code == 201, saved.text
+    assert saved.status_code == 200, saved.text
     model = saved.json()
     current_response = client.get(WORKSPACE)
     assert current_response.status_code == 200, current_response.text
@@ -481,7 +482,8 @@ def test_queued_images_keep_saved_capability_credentials_and_wire_after_catalog_
         "references": {"maxImages": 0, "maxImageBytes": 0, "promptMaxChars": 1},
         "streaming": False,
     }
-    response = client.patch(
+    response = edit_http_model(
+        client,
         model_path,
         json={
             "row_version": current["row_version"],

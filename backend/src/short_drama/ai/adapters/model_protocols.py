@@ -9,9 +9,11 @@ from short_drama.ai.adapters.audio.voice_design import (
 from short_drama.ai.adapters.fal_topaz import FAL_QUEUE, FAL_TOPAZ_MODELS
 from short_drama.ai.adapters.image.registry import IMAGE_PROTOCOLS
 from short_drama.ai.adapters.runninghub.adapters import RUNNINGHUB_ADAPTERS
+from short_drama.ai.adapters.runninghub.workflow import RUNNINGHUB_WORKFLOW
 from short_drama.ai.adapters.text.chat_protocols import ARK_CHAT, COMPATIBLE_CHAT_PROTOCOLS
 from short_drama.ai.official_models import official_model_options
 from short_drama.ai.types import GenerationError
+from short_drama.core.exceptions import GenerationRequestError
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,14 @@ INTERFACES = (
     ModelInterface("chat-completion", "OpenAI Chat Completions", "text", "openai_chat.v1"),
     ModelInterface(ARK_CHAT, "火山方舟 Chat", "text", "openai_chat.v1"),
     ModelInterface("openai-response", "OpenAI Responses", "text", "openai_responses.v1"),
+    ModelInterface(
+        "gemini-generate-content",
+        "Gemini Generate Content",
+        "text",
+        "gemini_generate_content.v1",
+        "gemini",
+        ("google-gemini-generate-content",),
+    ),
     ModelInterface(
         "claude-messages",
         "Claude Messages",
@@ -70,14 +80,24 @@ INTERFACES = (
     ModelInterface(VOLC_VOICE_DESIGN_INTERFACE, "豆包音色设计", "audio", VOLC_VOICE_DESIGN),
     ModelInterface("async-audio", "异步音频", "audio", "canvas_async_audio.v1"),
     ModelInterface("dashscope-cosyvoice", "DashScope CosyVoice", "audio", "dashscope_speech.v1"),
+    *(
+        ModelInterface(f"runninghub-workflow-{kind}", "RunningHub Workflow", kind, adapter)
+        for adapter, kind in RUNNINGHUB_ADAPTERS.items()
+        if kind in {"video", "audio"}
+    ),
 )
-INTERFACE_BY_ID = {key: item for item in INTERFACES for key in (item.id, *item.aliases)}
+INTERFACE_BY_ID = {
+    **{key: item for item in INTERFACES for key in (item.id, *item.aliases)},
+    # The canvas-supplied declarative workflow is not a generic dropdown option.
+    "runninghub-workflow": ModelInterface(
+        "runninghub-workflow", "RunningHub 声明式工作流", "video", RUNNINGHUB_WORKFLOW
+    ),
+}
 PROTOCOL_ADAPTERS = {
     **dict.fromkeys(COMPATIBLE_CHAT_PROTOCOLS, "openai_chat.v1"),
     **{key: item.adapter_id for key, item in INTERFACE_BY_ID.items()},
     "gemini-generate-content": "gemini_generate_content.v1",
     "google-gemini-generate-content": "gemini_generate_content.v1",
-    "runninghub-workflow": "canvas_runninghub_workflow.v1",
     **{f"runninghub-workflow-{kind}": adapter for adapter, kind in RUNNINGHUB_ADAPTERS.items()},
 }
 PROVIDER_PRESETS = (
@@ -103,7 +123,7 @@ PROVIDER_PRESETS = (
         "id": "google",
         "label": "Google",
         "base_url": "https://generativelanguage.googleapis.com",
-        "types": {"image": "gemini-image"},
+        "types": {"text": "gemini-generate-content", "image": "gemini-image"},
     },
     {
         "id": "volcengine",
@@ -154,6 +174,16 @@ PROVIDER_PRESETS = (
 )
 
 
+PRESETS_BY_ID = {item["id"]: item for item in PROVIDER_PRESETS}
+
+
+def provider_model_url(preset_key: str, base_url: str, kind: str) -> str:
+    preset = PRESETS_BY_ID.get(preset_key)
+    if preset and base_url == preset["base_url"]:
+        return preset.get("base_urls", {}).get(kind, base_url)
+    return base_url
+
+
 def public_interface_type(protocol: str, kind: str) -> str:
     item = INTERFACE_BY_ID.get(protocol)
     if item and item.kind == kind:
@@ -172,6 +202,20 @@ def interface_profile(interface_type: str, kind: str) -> dict:
     if item is None or item.kind != kind:
         raise GenerationError("unsupported_protocol")
     return {"version": 1, "api_format": item.api_format, "protocol": item.id}
+
+
+def configured_profile(protocol: str, kind: str, previous: dict | None = None) -> dict:
+    if kind == "text" and protocol in COMPATIBLE_CHAT_PROTOCOLS:
+        profile = {"version": 1, "api_format": "openai", "protocol": protocol}
+    else:
+        try:
+            profile = interface_profile(protocol, kind)
+        except GenerationError as error:
+            raise GenerationRequestError(error.code) from None
+        profile["protocol"] = protocol
+    if previous and previous.get("protocol") == protocol:
+        profile["api_format"] = previous.get("api_format", profile["api_format"])
+    return {**(previous or {}), **profile}
 
 
 def interface_options(kind: str) -> dict:
@@ -193,6 +237,7 @@ def interface_options(kind: str) -> dict:
             {
                 "id": item["id"],
                 "label": item["label"],
+                "connection_base_url": item["base_url"],
                 "base_url": item.get("base_urls", {}).get(kind, item["base_url"]),
                 "interface_type": item["types"][kind],
             }

@@ -25,6 +25,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -74,8 +75,8 @@ def video_seed(runtime):
     client, user, project, path, request = seed(
         runtime.app, "agnes_public_" + uuid4().hex[:12], kind="video"
     )
-    response = client.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": "video",
@@ -87,7 +88,7 @@ def video_seed(runtime):
             "runtime_profile": {"version": 1, "api_format": "openai", "protocol": "openai-video"},
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     model = response.json()
     workspace = client.get(WORKSPACE).json()
     selection = f"host-{model['id']}::{model['model_key']}"

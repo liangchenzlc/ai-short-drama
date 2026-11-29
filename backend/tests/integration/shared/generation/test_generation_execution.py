@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from short_drama.core.config import Settings
-from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask
+from short_drama.domain import AIGenerationRecord, AIModelConfig, AIProviderConnection, AsyncTask
 from short_drama.service.base import utcnow
 from short_drama.utils.snowflake import next_id
 from tests.support.integration.identity import session_factory
@@ -22,8 +22,13 @@ def seeded(factory, kind="text"):
             service_type=kind,
             name="runtime test",
             model_key="fixture",
-            provider="fixture",
-            base_url="https://example.com",
+            connection=AIProviderConnection(
+                id=next_id(),
+                owner_user_id=1,
+                preset_key="fixture",
+                display_name="Fixture",
+                base_url="https://example.com",
+            ),
         )
         session.add(config)
         session.flush()

@@ -187,8 +187,8 @@ def test_generated_reference_origin_is_rechecked_before_next_native_paid_send(ta
 def test_media_catalog_uses_owned_real_versions_and_bounded_pages(task_workspace):
     from short_drama.domain import AIModelConfig
     from short_drama.domain.identity.accounts.user import User
-    from short_drama.service.ai_config.management.models import AIModelConfigService
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_actor
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     flow = media_tool_run(task_workspace)
     with flow.factory() as session:
@@ -204,7 +204,9 @@ def test_media_catalog_uses_owned_real_versions_and_bounded_pages(task_workspace
         )
     with flow.factory.begin() as session:
         session.get(AIModelConfig, extra.id).row_version = 7
-        session.get(AIModelConfig, extra.id).apikey = "test-only-private-credential"
+        session.get(
+            AIModelConfig, extra.id
+        ).connection.api_key_cipher = "test-only-private-credential"
         session.add(
             User(
                 id=2,

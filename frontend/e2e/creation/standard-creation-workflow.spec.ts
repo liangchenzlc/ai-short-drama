@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fixture, root, shotsRoot, workspaceRoot } from '../support/studio-fixture';
+import { fixture, fixtureModelConnection, root, shotsRoot, workspaceRoot } from '../support/studio-fixture';
 
 async function openSaveDetails(page: Page) {
   const status = page.getByRole('button', { name: /^保存状态：/ });
@@ -97,7 +97,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
           const toolbar = detail.locator('.generation-composer-footer');
           const preset = toolbar.getByRole('button', { name: '预设', exact: true });
           const controls = await Promise.all([
-            toolbar.getByRole('combobox', { name: '生图模型' }),
+            toolbar.getByRole('button', { name: '生图模型' }),
             toolbar.getByRole('button', { name: '比例与分辨率' }),
             toolbar.getByRole('combobox', { name: '生成张数' }),
             preset,
@@ -139,28 +139,43 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
   });
 }
 
-test('detailed model menu searches long names and selects the final virtual row', async ({ page }, info) => {
+for (const width of [1280, 1440]) test(`workbench model menu groups providers, searches IDs and saves the right same-name selection at ${width}px`, async ({ page }, info) => {
   const state = await fixture(page, true, new URL(test.info().project.use.baseURL!).origin);
   await page.route('**/api/v1/ai-model-configs?**', route => {
     const kind = new URL(route.request().url()).searchParams.get('service_type') ?? 'text';
-    return route.fulfill({ json: { items: Array.from({ length: 24 }, (_, index) => ({ id: String(77 + index), name: `模型 ${index + 1} · 长名称用于核对菜单完整内容`, model_key: `fixture-model-${index + 1}`, service_type: kind, provider: 'fixture', enabled: 1, is_default: index === 0 ? 1 : 0, is_deleted: 0, row_version: '1', has_api_key: true })), total: 24, offset: 0, limit: 100 } });
+    const items = Array.from({ length: 24 }, (_, index) => ({
+      id: String(77 + index), name: index === 0 || index === 23 ? '通用模型' : `模型 ${index + 1} · 长名称用于核对菜单完整内容`,
+      model_key: `fixture-model-${index + 1}`, service_type: kind, provider: 'fixture', enabled: 1,
+      is_default: index === 0 ? 1 : 0, is_deleted: 0, row_version: '1', has_api_key: true,
+      connection: index === 0 ? fixtureModelConnection('31', '供应商甲') : fixtureModelConnection('32', '供应商乙'),
+    }));
+    return route.fulfill({ json: { items, total: items.length, offset: 0, limit: 100 } });
   });
-  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.setViewportSize({ width, height: 844 });
+  if (width === 1440) await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${root}/assets?asset=501`);
-  const select = page.getByRole('combobox', { name: '生图模型', exact: true });
-  const trigger = page.locator('.generation-composer-model .ant-select-selector').filter({ visible: true });
-  await trigger.click();
-  const popup = page.locator('.creation-model-popup').filter({ visible: true });
-  await expect(popup).toBeVisible();
-  expect((await popup.boundingBox())!.width).toBeLessThanOrEqual(1280);
-  await page.screenshot({ path: info.outputPath('model-menu-desktop-1280.png'), animations: 'disabled' });
-  await popup.locator('.rc-virtual-list-holder').evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await popup.getByText('模型 24 · 长名称用于核对菜单完整内容', { exact: true }).click();
+  const trigger = page.getByRole('button', { name: '生图模型', exact: true });
+  await trigger.focus(); await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: /供应商甲/ })).toBeFocused();
+  await page.keyboard.press('End'); await page.keyboard.press('ArrowRight');
+  const menu = page.getByRole('menu', { name: '供应商乙', exact: true });
+  await expect(menu).toBeVisible();
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
+  if (width === 1440) await expect(menu.locator('.providerModelLevel')).toHaveCSS('animation-name', 'none');
+  await page.screenshot({ path: info.outputPath(`workbench-model-menu-${width}.png`), animations: 'disabled' });
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('menuitem', { name: /供应商乙/ })).toBeFocused();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('End');
+  await expect.poll(() => menu.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
   await expect.poll(() => state.creationDrafts.get('501:asset_image')?.model_config_id).toBe('100');
-  await trigger.click(); await select.fill('fixture-model-24');
-  await expect(popup.locator('.creation-model-option strong')).toHaveText('模型 24 · 长名称用于核对菜单完整内容');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('textbox', { name: '资产图片提示词', exact: true })).toBeVisible();
+  await trigger.click(); await page.getByRole('textbox', { name: '搜索模型', exact: true }).fill('fixture-model-24');
+  const match = page.getByRole('menuitemradio', { name: /通用模型.*供应商乙/ });
+  await expect(match).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
   expect(state.errors).toEqual([]);
 });
 
@@ -277,7 +292,7 @@ for (const kind of ['image', 'video'] as const) test(`resolved default ${kind} m
   });
   await page.goto(`${root}/storyboard?shot=101${kind === 'image' ? '&source_media=image' : ''}`);
   await expect.poll(() => draftRequested).toBe(true);
-  const model = page.getByRole('combobox', { name: kind === 'image' ? '分镜生图模型' : '视频模型', exact: true });
+  const model = page.getByRole('button', { name: kind === 'image' ? '分镜生图模型' : '视频模型', exact: true });
   await expect(model).toBeDisabled();
   await expect(page.locator('.generation-config-select').filter({ has: model }).getByText('本地验收模型', { exact: true })).toBeVisible();
   releaseDraft();

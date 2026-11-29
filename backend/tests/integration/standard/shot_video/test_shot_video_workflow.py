@@ -14,7 +14,6 @@ from short_drama.ai import GenerationResult
 from short_drama.api.dependencies.session import get_session
 from short_drama.domain import MediaFile
 from short_drama.main import create_app
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.storyboard.images.image import ShotImageService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
@@ -22,6 +21,7 @@ from short_drama.service.media.image_groups.uploads import ImageUploadService
 from tests.integration.standard.assets.test_asset_image_generation import choose, drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
 from tests.support.integration.identity import actor as fixture_actor
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_asset, new_shot
 from tests.unit.standard.assets.test_manual_images import upload_files
 

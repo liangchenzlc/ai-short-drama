@@ -348,6 +348,8 @@ export type WorkflowGraphPreview = {
 
 export type ModelChannel = {
     id: string;
+    connectionId?: string;
+    connectionName?: string;
     name: string;
     publicAlias?: string;
     sortOrder?: number;
@@ -801,6 +803,8 @@ export function createModelChannel(channel?: Partial<ModelChannel>): ModelChanne
     const providedBaseUrl = channel?.baseUrl?.trim();
     return {
         id: channel?.id?.trim() || nanoid(),
+        connectionId: channel?.connectionId,
+        connectionName: channel?.connectionName,
         name: channel?.name?.trim() || "新渠道",
         sortOrder: channel?.sortOrder ?? 0,
         baseUrl: providedBaseUrl || (interfaceType ? defaultBaseUrlForChannelInterface(interfaceType) : defaultBaseUrlForApiFormat(apiFormat)),

@@ -45,8 +45,8 @@
     "upstream_sha256": "36bda99ef73f3758fb91486104d3811fd0c9d742f184dbc654cdfe8ed33fa53b"
   },
   "src/styles/globals.css": {
-    "reason": "???????? AntD 5 ? X1???????/Drawer/Select/Bubble???????????????????loading mask?????????????????? 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。 2026-11-20：同步 main 的模型选择样式清理及宿主工作台样式变更。",
-    "sha256": "4ed40a3e037bf07323b507af63eaf44492b0637f4e16a6899c780e72ca81a982",
+    "reason": "复用宿主两级模型菜单样式；移除退役的单级布局并保留画布主题与浮层样式。",
+    "sha256": "941fd3d708d4313c739c2b38a95b5d8b2b9476e09016cfee2d0f0c0ddb2fac66",
     "upstream_sha256": "70ad31bac3489486d71bac3f50b617eb53ec22fcebe74fb92060a6232b0082ce"
   },
   "src/pages/canvas/index.tsx": {
@@ -180,8 +180,8 @@
     "upstream_sha256": "ef1e335fe6d03bc850d3bff08a20c777e67f8f6350a539b4d6ca1de2464cc3ab"
   },
   "src/stores/use-config-store.ts": {
-    "reason": "支持 host 配置凭据引用的就绪判断，不把服务端密钥送到浏览器。 宿主模型profile保留十进制logicalModelId与能力契约，自定义渠道保留服务端hasSecretKey脱敏状态，浏览器缓存继续清除全部凭据及私密header值。 宿主模型目录保留可信能力、并发与alias；未知或禁用显式选择不可用且不回退首模型；可信企业来源保留原助手白名单，alias请求保持真实逻辑ID。 增加宿主工作流稳定身份与凭据存在标记；生成就绪检查匹配保存条目和用途，不要求浏览器持有地址或密钥。 清理历史兼容逻辑，保留现行保存与交互。 个人配置增加滚轮模式，复用账号偏好保存。 在账号配置中保存个人提示词预设及图片、视频新建默认参数。 在账号画布偏好中保存默认关闭的生成结果自动下载开关。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "1fd7325c8c53e1dd59fa15a083812453004c995ad4d9958037970641181fa894",
+    "reason": "投影脱敏的供应商连接 ID 和显示名称；绑定及持久化选择仍使用模型 ID。",
+    "sha256": "3129979c6f4c14f25faf9a965f4f9ce72b58c705da5db7db5c03cc9445cf2d6f",
     "upstream_sha256": "ff29768f4a862917f151b0ac76384f98edd9785479a9aac04ea905c0dc42906c"
   },
   "src/pages/canvas/canvas-sync-status.tsx": {
@@ -350,8 +350,8 @@
     "upstream_sha256": "cac287a6ce8bdd15fbeac236e65fa1b09022f5ca4b73e6b83bbaa23fd3676cd1"
   },
   "src/components/model-picker.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 宿主目录显式模型失效时显示已选模型不可用，不随机改成其他模型。 清理历史兼容逻辑，保留现行保存与交互。 2026-11-20：同步 main 的按模型展示名称归组与单列选择交互。",
-    "sha256": "48a70d42930c10cc87fe5cf88604e4f6527fbfaabc4225441ff78ed408160256",
+    "reason": "按共享供应商连接组织两级模型菜单；保留画布模型值、只读限制、工作流选项、关闭后焦点和 Portal 行为。",
+    "sha256": "a87a0439420bc6b84191d09392c4c60422d49c88806bcc1d9fba05c1f387c496",
     "upstream_sha256": "af50aaf82431558b5ffd74fd366bdb2655600a06d0ec7016ea943b3a58c4b12d"
   },
   "src/components/ui/product/app-modal/app-modal.tsx": {
@@ -490,8 +490,8 @@
     "upstream_sha256": "b6a19ca3de5373a5bec4da91c1ab89a62bf58ef9482e0d3a1176c3f4f36bc07d"
   },
   "src/lib/settings-navigation.ts": {
-    "reason": "校正已提交设置导航的适配登记，代码未变：模型设置返回当前画布，离开前等待保存并保留导航守卫。",
-    "sha256": "5465335cf9914f8a79d3711e3efc70b5db30aa1ff2515c2717ef62601197242c",
+    "reason": "模型入口统一到设置模型页；保留受校验的返回画布路径及离开前保存。",
+    "sha256": "4b48659bf95146d2f196188b90ecd07f388779cfe009d543819411d61092d37a",
     "upstream_sha256": "7e5be8498ce553121e02c69df11f7481cee47613a152675c7e9922e6da0ba150"
   },
   "src/components/layout/app-changelog-dialog.tsx": {

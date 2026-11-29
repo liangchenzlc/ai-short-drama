@@ -16,7 +16,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
-from short_drama.domain import AIModelConfig, Base
+from short_drama.domain import AIModelConfig, AIProviderConnection, Base
 from tests.support.integration.identity import actor
 
 
@@ -98,9 +98,14 @@ def config(session, kind="image", identifier=1):
         service_type=kind,
         name="Test model",
         model_key="model",
-        provider="test",
-        base_url="https://ark.cn-beijing.volces.com/api/v3",
-        apikey="encrypted-secret",
+        connection=AIProviderConnection(
+            id=identifier,
+            owner_user_id=1,
+            preset_key="test",
+            display_name="Test provider",
+            base_url="https://ark.cn-beijing.volces.com/api/v3",
+            api_key_cipher="encrypted-secret",
+        ),
         enabled=1,
         is_deleted=0,
         is_default=1,

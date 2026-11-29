@@ -1,13 +1,13 @@
 import { aiModelConfigs as transport } from '@host/api/ai-config/management';
 import { aiConfigTools as toolsTransport } from '@host/api/ai-config/tools';
 import { notifyAiConfigsChanged } from '@host/features/ai-config/catalog/config-events';
-import { serializeConfigDraft } from '@host/features/ai-config/editor/config-form-model';
 import type { AiModelConfigDto } from '@host/types/ai-config/api';
-import type { AiConfig, ConfigDraft, ServiceType } from '@host/types/ai-config/editor/config-model';
+import type { AiConfig, ServiceType } from '@host/types/ai-config/editor/config-model';
 import type { ModelTestRequestDto } from '@host/types/ai-config/tools';
 function mapAiModelConfig(dto: AiModelConfigDto): AiConfig {
   return {
     id: dto.id,
+    connection: dto.connection,
     name: dto.name,
     provider: dto.provider,
     serviceType: dto.service_type,
@@ -27,33 +27,15 @@ function mapAiModelConfig(dto: AiModelConfigDto): AiConfig {
 
 export const aiModelConfigs = {
   ...transport,
-  async list(serviceType: ServiceType, offset: number, limit: number, signal?: AbortSignal, createKey?: string) {
-    const data = await transport.list(serviceType, offset, limit, signal, createKey);
+  async list(serviceType: ServiceType, offset: number, limit: number, signal?: AbortSignal) {
+    const data = await transport.list(serviceType, offset, limit, signal);
     return { ...data, items: data.items.map(mapAiModelConfig) };
   },
   async get(id: string) {
     return mapAiModelConfig(await transport.get(id));
   },
-  async create(draft: ConfigDraft, key: string) {
-    const result = mapAiModelConfig(
-      await transport.create({
-        ...serializeConfigDraft(draft),
-        service_type: draft.serviceType,
-      }, key),
-    );
-    notifyAiConfigsChanged();
-    return result;
-  },
-  async update(existing: AiConfig, draft: ConfigDraft) {
-    const { interface_type, ...fields } = serializeConfigDraft(draft);
-    const result = mapAiModelConfig(
-      await transport.update(existing.id, {
-        ...fields,
-        // 未切换接口时保留原协议身份及隐藏运行参数。
-        ...(interface_type !== existing.interfaceType ? { interface_type } : {}),
-        row_version: existing.rowVersion,
-      }),
-    );
+  async configure(...args: Parameters<typeof transport.configure>) {
+    const result = await transport.configure(...args);
     notifyAiConfigsChanged();
     return result;
   },

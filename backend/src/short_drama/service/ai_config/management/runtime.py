@@ -86,14 +86,12 @@ def decrypt_runtime_credentials(config, cipher) -> dict:
         raise ConfigurationError("模型扩展凭据无法解密或格式无效，请检查配置") from None
 
 
-def model_runtime_public(config, cipher, binding=None) -> dict:
-    values = decrypt_runtime_credentials(config, cipher)
+def model_runtime_public(config) -> dict:
+    fields = config.connection.credential_fields or {}
     return {
-        "runtime_profile": deepcopy(getattr(config, "runtime_profile", None)),
-        "has_secret_key": bool(values["secretKey"]),
-        "headers": [
-            {"name": name, "has_value": bool(value)} for name, value in values["headers"].items()
-        ],
+        "runtime_profile": deepcopy(config.runtime_profile),
+        "has_secret_key": fields.get("has_secret_key", False),
+        "headers": fields.get("headers", []),
         "credential_source": "manual",
     }
 

@@ -46,6 +46,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model, seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -187,8 +188,8 @@ def declarative_seed(runtime, *, defaults=None, capability=None):
     client, user, project, path, request = seed(
         runtime.app, "runninghub_declarative_author", kind="video"
     )
-    response = client.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "声明式 RunningHub 受控模型",
@@ -207,7 +208,7 @@ def declarative_seed(runtime, *, defaults=None, capability=None):
             },
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     model = response.json()
     request["logicalModelId"], request["model"] = model["id"], model["model_key"]
     request["input"]["config"] = {"videoSeconds": "6", "size": "16:9", "vquality": "720p"}
@@ -520,7 +521,8 @@ def test_queued_options_and_credentials_remain_frozen_after_saved_model_changes(
     task = admit(client, request)
     model_path = "/api/v1/ai-model-configs/" + request["logicalModelId"]
     current = client.get(model_path).json()
-    changed = client.patch(
+    changed = edit_http_model(
+        client,
         model_path,
         json={
             "row_version": current["row_version"],

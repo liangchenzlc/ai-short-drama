@@ -36,6 +36,7 @@ from tests.integration.canvas.tools.test_canvas_tool_runs import art_scope as ar
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -53,8 +54,8 @@ def set_thinking(client, model_id, enabled, *, tokens=None):
     profile.setdefault("capability_config", {}).setdefault("text", {})["thinking"] = enabled
     if tokens is not None:
         profile["default_options"] = {"max_tokens": tokens}
-    changed = client.patch(
-        path, json={"row_version": current["row_version"], "runtime_profile": profile}
+    changed = edit_http_model(
+        client, path, json={"row_version": current["row_version"], "runtime_profile": profile}
     )
     assert changed.status_code == 200, changed.text
 
@@ -114,7 +115,8 @@ def test_claude_images_and_thinking_freeze_and_deliver_actual_resource_bytes(cla
         "maxImageBytes": 1024,
         "promptMaxChars": 32000,
     }
-    changed = owner.patch(
+    changed = edit_http_model(
+        owner,
         "/api/v1/ai-model-configs/" + request["logicalModelId"],
         json={"row_version": current["row_version"], "runtime_profile": profile},
     )

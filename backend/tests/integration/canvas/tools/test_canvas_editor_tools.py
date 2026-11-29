@@ -34,6 +34,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -311,8 +312,8 @@ def tool_runtime(resource_app, request):
 
 def tool_seed(runtime, *, image=False):
     client, user, project, path, request = seed(runtime.app, "editor_tool_author")
-    saved = client.post(
-        "/api/v1/ai-model-configs",
+    saved = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "本人编辑器工具模型",
@@ -342,7 +343,7 @@ def tool_seed(runtime, *, image=False):
             },
         },
     )
-    assert saved.status_code == 201, saved.text
+    assert saved.status_code == 200, saved.text
     request["logicalModelId"] = saved.json()["id"]
     request["input"]["config"] = {}
     request["input"]["textHistory"] = []

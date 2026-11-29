@@ -39,7 +39,6 @@ from short_drama.domain.assistant.execution.models import AgentRun, AgentTurn
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.service.ai_config.management.assistant_models import AgentModelService
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.settings.preferences import AssistantSettingsService
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.service.skills.catalog.skill import AgentSkillService
@@ -50,6 +49,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     task_service,
 )
 from tests.support.assistant_live import RunLedgerObservation
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 
 def validate_live_target(root: str, model: str) -> None:

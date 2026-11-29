@@ -19,7 +19,6 @@ from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.memory.memory import AgentMemoryJob
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.domain.canvas.document.canvas import CanvasNode
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.memory.memory import AgentMemoryService
 from short_drama.service.canvas.document.canvas import CanvasService
 from short_drama.service.creation.assets.management.assets import AssetService
@@ -27,6 +26,7 @@ from short_drama.service.projects.management.project import ProjectService
 from short_drama.service.skills.catalog.skill import AgentSkillService
 from tests.integration.canvas.assistant.test_canvas_agnes_live import assert_no_secret, live_key
 from tests.support.assistant_live import RunLedgerObservation
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = [
     pytest.mark.integration,

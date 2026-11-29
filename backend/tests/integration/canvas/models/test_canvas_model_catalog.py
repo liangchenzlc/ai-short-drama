@@ -17,11 +17,11 @@ from short_drama.dao.canvas.workspace.workspace import CanvasWorkspaceDAO
 from short_drama.domain import AIModelConfig, CanvasChannelModel, CanvasModelCatalog
 from short_drama.schemas.canvas.models.model_catalog import CanvasModelChannelInput
 from short_drama.schemas.canvas.workspace.workspace import CanvasWorkspacePreferencesRequest
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.ai_config.management.runtime import decrypt_runtime_credentials
 from short_drama.service.canvas.models.model_catalog import CanvasModelCatalogService
 from short_drama.service.canvas.workspace.workspace import CanvasWorkspaceService
 from tests.integration.canvas.document.test_canvas_workspace import actor
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 CIPHER = KeyCipher(base64.b64encode(b"c" * 32).decode())

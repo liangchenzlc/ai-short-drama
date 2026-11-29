@@ -16,7 +16,7 @@ def test_ark_chat_keeps_explicit_protocol_in_standard_task_on_custom_host():
 
     with generation_session() as session:
         model = config(session, kind="text")
-        model.apikey = None
+        model.connection.api_key_cipher = None
         model.base_url = "https://relay.example/api/v3"
         model.model_key = "doubao-seed-2-1-pro-260915"
         model.runtime_profile = {
@@ -174,7 +174,7 @@ def test_saved_storyboard_gpt_image_alias_keeps_reference_and_default_2k_setting
     with generation_session() as session:
         model = config(session)
         key = base64.b64encode(b"gpt-alias-test!!" * 2).decode()
-        model.apikey = KeyCipher(key).encrypt("fixture-only")
+        model.connection.api_key_cipher = KeyCipher(key).encrypt("fixture-only")
         model.base_url = "https://relay.example"
         model.model_key = "gpt-image-2.5-flare"
         model.runtime_profile = {"version": 1, "api_format": "openai", "protocol": "openai-image"}

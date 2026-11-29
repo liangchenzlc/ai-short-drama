@@ -1,3 +1,4 @@
+import { fixtureModelConnection } from '../support/studio-fixture';
 import { test, expect } from '@playwright/test';
 
 test('compact 101项分批预检，受理不明后恢复并查看各批和重试失败项', async ({ page }, info) => {
@@ -10,7 +11,7 @@ test('compact 101项分批预检，受理不明后恢复并查看各批和重试
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.endsWith('/capabilities')) return route.fulfill({ json: { enabled: true } });
     if (url.pathname.endsWith('/ai-model-configs')) return route.fulfill({ json: { items: [
-      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
+      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', connection: fixtureModelConnection(), service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
     ], total: 1 } });
     if (url.pathname.endsWith('/preflight')) {
       const ids = request.postDataJSON().source_ids as string[];
@@ -42,8 +43,9 @@ test('compact 101项分批预检，受理不明后恢复并查看各批和重试
   await page.goto('/e2e/generation/fixtures/batch-fixture.html');
   await page.getByRole('button', { name: '选择101项' }).click();
   await page.getByRole('button', { name: '批量生成分镜图' }).click();
-  await page.getByRole('combobox', { name: '模型配置' }).click();
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '图片验收模型' }).click();
+  await page.getByRole('button', { name: '模型配置', exact: true }).click();
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: '图片验收模型' }).click();
   await page.getByRole('button', { name: '检查可执行项' }).click();
   await expect(page.getByRole('button', { name: '确认并启动 101 项生成' })).toBeVisible();
   expect(preflights.map(ids => ids.length)).toEqual([100, 1]);
@@ -121,7 +123,7 @@ test('素材筛选重置后仍能恢复原批次及幂等标识', async ({ page 
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.endsWith('/capabilities')) return route.fulfill({ json: { enabled: true } });
     if (url.pathname.endsWith('/ai-model-configs')) return route.fulfill({ json: { items: [
-      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
+      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', connection: fixtureModelConnection(), service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
     ], total: 1 } });
     if (url.pathname.endsWith('/preflight')) return route.fulfill({ json: { preflight_hash: 'a'.repeat(64), task_count: 1, output_count: 1, concurrency: 2,
       items: [{ source_id: '1', name: '角色 1', state: 'ready', reason: '', task_id: null, parameters: {} }] } });
@@ -136,8 +138,9 @@ test('素材筛选重置后仍能恢复原批次及幂等标识', async ({ page 
   await page.getByRole('button', { name: '筛选素材' }).click();
   await page.getByRole('checkbox', { name: '镜头 1', exact: true }).check();
   await page.getByRole('button', { name: '批量生成图片' }).click();
-  await page.getByRole('combobox', { name: '模型配置' }).click();
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '图片验收模型' }).click();
+  await page.getByRole('button', { name: '模型配置', exact: true }).click();
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: '图片验收模型' }).click();
   await page.getByRole('button', { name: '检查可执行项' }).click();
   await page.getByRole('button', { name: '确认并启动 1 项生成' }).click();
   await expect(page.getByText(/第 1 批.*受理.*待核对/)).toBeVisible();
@@ -163,7 +166,7 @@ test('预检冲突只重新检查未提交的批次', async ({ page }) => {
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.endsWith('/capabilities')) return route.fulfill({ json: { enabled: true } });
     if (url.pathname.endsWith('/ai-model-configs')) return route.fulfill({ json: { items: [
-      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
+      { id: '9', name: '图片验收模型', model_key: 'fixture', provider: 'ark', connection: fixtureModelConnection(), service_type: 'image', enabled: 1, is_default: 1, row_version: '1' },
     ], total: 1 } });
     if (url.pathname.endsWith('/preflight')) {
       const ids = request.postDataJSON().source_ids as string[];
@@ -182,8 +185,9 @@ test('预检冲突只重新检查未提交的批次', async ({ page }) => {
   await page.goto('/e2e/generation/fixtures/batch-fixture.html');
   await page.getByRole('button', { name: '选择101项' }).click();
   await page.getByRole('button', { name: '批量生成分镜图' }).click();
-  await page.getByRole('combobox', { name: '模型配置' }).click();
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '图片验收模型' }).click();
+  await page.getByRole('button', { name: '模型配置', exact: true }).click();
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: '图片验收模型' }).click();
   await page.getByRole('button', { name: '检查可执行项' }).click();
   await page.getByRole('button', { name: '确认并启动 101 项生成' }).click();
   await page.getByRole('button', { name: '重新预检未提交项' }).click();
@@ -205,7 +209,7 @@ for (const scene of ['asset_image', 'shot_video'] as const) test(`${scene}: comp
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.endsWith('/capabilities')) return route.fulfill({ json: { enabled: true } });
     if (url.pathname.endsWith('/ai-model-configs')) return route.fulfill({ json: { items: [
-      { id: '9', name: '验收模型', model_key: 'fixture', provider: 'ark', service_type: scene === 'shot_video' ? 'video' : 'image', enabled: 1, is_default: 1, row_version: '1' },
+      { id: '9', name: '验收模型', model_key: 'fixture', provider: 'ark', connection: fixtureModelConnection(), service_type: scene === 'shot_video' ? 'video' : 'image', enabled: 1, is_default: 1, row_version: '1' },
     ], total: 1 } });
     if (url.pathname.endsWith('/preflight')) {
       const body = request.postDataJSON(), ids = body.source_ids as string[];
@@ -224,8 +228,9 @@ for (const scene of ['asset_image', 'shot_video'] as const) test(`${scene}: comp
   await page.getByRole('button', { name: '选择101项' }).click();
   await page.getByRole('button', { name: scene === 'asset_image' ? '批量生成图片' : '批量生成视频' }).click();
   if (scene === 'asset_image') await expect(page.getByRole('dialog')).toContainText('生成图片已自动设为主图。');
-  await page.getByRole('combobox', { name: '模型配置' }).click();
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '验收模型' }).click();
+  await page.getByRole('button', { name: '模型配置', exact: true }).click();
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: '验收模型' }).click();
   await page.getByRole('button', { name: '检查可执行项' }).click();
   await expect(page.getByText('不可生成')).toBeVisible();
   await page.getByRole('button', { name: '确认并启动 100 项生成' }).click();
@@ -247,7 +252,7 @@ for (const scene of ['shot_image', 'shot_video'] as const) test(`${scene}: selec
     const request = route.request(), url = new URL(request.url());
     if (url.pathname.endsWith('/capabilities')) return route.fulfill({ json: { enabled: true } });
     if (url.pathname.endsWith('/ai-model-configs')) {
-      const items = ['image', 'video'].map((kind, index) => ({ id: String(9 + index), name: `${kind === 'image' ? '图片' : '视频'}验收模型`, model_key: 'fixture', provider: 'ark', service_type: kind, enabled: 1, is_default: 1, row_version: '1' }))
+      const items = ['image', 'video'].map((kind, index) => ({ id: String(9 + index), name: `${kind === 'image' ? '图片' : '视频'}验收模型`, model_key: 'fixture', provider: 'ark', connection: fixtureModelConnection(), service_type: kind, enabled: 1, is_default: 1, row_version: '1' }))
         .filter(item => !url.searchParams.get('service_type') || item.service_type === url.searchParams.get('service_type'));
       return route.fulfill({ json: { items, total: items.length } });
     }
@@ -281,8 +286,9 @@ for (const scene of ['shot_image', 'shot_video'] as const) test(`${scene}: selec
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '分镜视频' }).click();
   }
   await expect(page.getByRole('dialog')).toContainText(scene === 'shot_video' ? '视频已生成并写入当前分镜。' : '生成图片已自动设为主图。');
-  await page.getByRole('combobox', { name: '模型配置' }).click();
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: scene === 'shot_video' ? '视频验收模型' : '图片验收模型' }).click();
+  await page.getByRole('button', { name: '模型配置', exact: true }).click();
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: scene === 'shot_video' ? '视频验收模型' : '图片验收模型' }).click();
   await page.getByRole('button', { name: '检查可执行项' }).click();
   await expect(page.getByText('请先采用分镜图片', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('batch-preflight.png'), animations: 'disabled' });

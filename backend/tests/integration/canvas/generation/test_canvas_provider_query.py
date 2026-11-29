@@ -35,6 +35,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = pytest.mark.integration
 FROZEN_KEY = "controlled-frozen-video-key"
@@ -49,7 +50,7 @@ def update_key(client, identifier, key, *, headers=None):
     payload = {"row_version": current.json()["row_version"], "apikey": key}
     if headers is not None:
         payload["headers"] = headers
-    updated = client.patch(path, json=payload)
+    updated = edit_http_model(client, path, json=payload)
     assert updated.status_code == 200, updated.text
     return updated.json()
 

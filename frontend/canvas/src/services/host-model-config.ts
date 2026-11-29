@@ -19,6 +19,7 @@ export type HostModelConfig = {
     preferences: Partial<AiConfig>;
     models: Array<{
         id: string; name: string; model_key: string; provider: string;
+        connection_id: string; connection_name: string;
         service_type: "text" | "image" | "video" | "audio";
         enabled: boolean; has_api_key: boolean; is_default?: boolean;
         runtime_profile?: HostRuntimeProfile | null;
@@ -45,7 +46,7 @@ export function sourceModelConfig(value: HostModelConfig): AiConfig {
     const channels: ModelChannel[] = value.models.filter(model => !isWorkflow(model)).map(model => {
         const runtime = model.runtime_profile;
         return {
-            id: `host-${model.id}`, name: model.name, baseUrl: `/api/v1/canvas-runtime/ai/models/${model.id}`,
+            id: `host-${model.id}`, name: model.name, connectionId: model.connection_id, connectionName: model.connection_name, baseUrl: `/api/v1/canvas-runtime/ai/models/${model.id}`,
             apiKey: "", secretKey: "", apiFormat: runtime?.api_format || "openai", enabled: model.enabled,
             scope: "system", credentialRef: `host:${model.id}`, hasApiKey: model.has_api_key,
             credentialSource: model.credential_source,

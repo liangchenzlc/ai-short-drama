@@ -14,6 +14,34 @@ async function openSaveDetails(page: Page) {
 const time = '2026-10-06T12:00:00Z';
 const assistantSurface = '/e2e/assistant/fixtures/assistant-presentation-fixture.html';
 
+async function chooseAssistantModel(page: Page, label: string) {
+  await page.getByRole('button', { name: '助手模型', exact: true }).click();
+  await page.getByRole('menuitem', { name: /供应商乙/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: label }).click();
+}
+
+test('assistant model menu sends only the selected ID when names collide', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [
+    { id: '71', connection_id: '31', connection_name: '供应商甲', name: '对话模型', model_key: 'fixture-a', verified: true },
+    { id: '72', connection_id: '32', connection_name: '供应商乙', name: '对话模型', model_key: 'fixture-b', verified: true },
+  ], preferred_id: '71' } }));
+  await page.goto(`${assistantSurface}?layout=standard`);
+  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+  const button = panel.getByRole('button', { name: '助手模型', exact: true });
+  await button.click();
+  await page.getByRole('menuitem', { name: /供应商乙/ }).click();
+  const selected = page.getByRole('menuitemradio', { name: /对话模型.*fixture-b/ });
+  await expect(selected).toBeVisible();
+  await page.screenshot({ path: info.outputPath('assistant-model-menu.png'), animations: 'disabled' });
+  await selected.click();
+  await expect(button).toBeFocused();
+  await panel.getByRole('textbox', { name: '给助手的消息' }).fill('继续梳理角色动机。');
+  await panel.getByRole('button', { name: '发送', exact: true }).click();
+  await expect.poll(() => state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))?.body?.model_config_id).toBe('72');
+});
+
+
 for (const layout of ['standard', 'canvas'] as const) for (const width of [1280, 1440]) {
   test(`slow-send shows one immediate message and no process copy in ${layout} at ${width}px`, async ({ page }, info) => {
     const state = await assistantFixture(page);
@@ -1265,7 +1293,7 @@ async function assistantFixture(page: Page) {
   await page.route('**/api/v1/agent/**', route => {
     const path = new URL(route.request().url()).pathname.slice('/api/v1/agent'.length);
     if (path === '/status') return route.fulfill({ json: { enabled: true, schema_ready: true } });
-    if (path === '/models') return route.fulfill({ json: { items: [{ id: '71', name: '对话模型', row_version: '1', model_key: 'fixture', protocol: 'chat', verified: false, preferred: true }], preferred_id: '71' } });
+    if (path === '/models') return route.fulfill({ json: { items: [{ id: '71', connection_id: '31', connection_name: '供应商甲', name: '对话模型', row_version: '1', model_key: 'fixture', protocol: 'chat', verified: false, preferred: true }], preferred_id: '71' } });
     if (path === '/skills') {
       const params = new URL(route.request().url()).searchParams;
       const filtered = skills.filter(item => (!params.get('query') || item.name.includes(params.get('query')!) || item.description.includes(params.get('query')!))
@@ -1514,22 +1542,22 @@ test.describe('assistant UX', () => {
 
   test('freezes the running task model and allows switching after stop and reload', async ({ page }) => {
     const state = await assistantFixture(page); state.beginReply('正在讨论人物。');
-    await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [{ id: '71', name: '对话模型', model_key: 'a' }, { id: '72', name: '新任务模型 B', model_key: 'b' }], preferred_id: '72' } }));
+    await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [{ id: '71', connection_id: '31', connection_name: '供应商甲', name: '对话模型', model_key: 'a' }, { id: '72', connection_id: '32', connection_name: '供应商乙', name: '新任务模型 B', model_key: 'b' }], preferred_id: '72' } }));
     await page.goto(`${root}/source?assistant=open`);
     const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
     const lockedModel = panel.getByRole('button', { name: '助手模型：对话模型，当前任务已锁定', exact: true });
-    await expect(lockedModel).toBeVisible(); await expect(panel.getByRole('combobox', { name: '助手模型' })).toHaveCount(0);
+    await expect(lockedModel).toBeVisible(); await expect(panel.getByRole('button', { name: '助手模型', exact: true })).toHaveCount(0);
     await lockedModel.focus(); await expect(page.getByRole('tooltip')).toContainText('暂停或停止并结算后可切换');
     await panel.getByRole('button', { name: '停止当前回复', exact: true }).click(); await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeVisible();
-    await page.reload(); await expect(panel.getByRole('combobox', { name: '助手模型' })).toBeVisible();
-    await panel.locator('.ai-assistant-model').click(); await page.getByText('新任务模型 B', { exact: true }).last().click();
+    await page.reload(); await expect(panel.getByRole('button', { name: '助手模型', exact: true })).toBeVisible();
+    await chooseAssistantModel(page, '新任务模型 B');
     const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
     await input.fill('继续完善人物动机'); await panel.getByRole('button', { name: '发送', exact: true }).click(); await expect(input).toHaveValue('');
     const continued = state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!;
     expect(continued.body.task_id).toBe('501'); expect(continued.body.model_config_id).toBe('72');
     state.finishReply('人物动机已完善。'); await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-    await expect(panel.getByRole('combobox', { name: '助手模型' })).toBeVisible();
-    await panel.locator('.ai-assistant-model').click(); await page.getByText('新任务模型 B', { exact: true }).last().click();
+    await expect(panel.getByRole('button', { name: '助手模型', exact: true })).toBeVisible();
+    await chooseAssistantModel(page, '新任务模型 B');
     await input.fill('开始新的创作任务'); await panel.getByRole('button', { name: '发送', exact: true }).click(); await expect(input).toHaveValue('');
     const next = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).at(-1)!;
     expect(next.body.new_task).toBe(true); expect(next.body.model_config_id).toBe('72');
@@ -1554,12 +1582,12 @@ test.describe('assistant UX', () => {
   for (const afterIndependent of [false, true]) for (const acceptedUnknown of [false, true]) test(`shows one failure and resumes the same task with another model, unknown=${acceptedUnknown}, history=${afterIndependent}`, async ({ page }) => {
     const state = await assistantFixture(page); state.beginReply(); state.failReply(acceptedUnknown);
     if (afterIndependent) state.finishIndependentTask();
-    await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [{ id: '71', name: '对话模型', model_key: 'a' }, { id: '72', name: '替换模型', model_key: 'b' }], preferred_id: '71' } }));
+    await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [{ id: '71', connection_id: '31', connection_name: '供应商甲', name: '对话模型', model_key: 'a' }, { id: '72', connection_id: '32', connection_name: '供应商乙', name: '替换模型', model_key: 'b' }], preferred_id: '71' } }));
     await page.goto(`${assistantSurface}?layout=standard`);
     const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
     await expect(panel.getByText('模型响应超时，请核对后继续。', { exact: true })).toHaveCount(1);
     await expect(panel.locator('.ai-assistant-failed')).toHaveCount(0);
-    await panel.locator('.ai-assistant-model').click(); await page.getByText('替换模型', { exact: true }).last().click();
+    await chooseAssistantModel(page, '替换模型');
     const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
     await input.fill('保留已有成果继续');
     const send = panel.getByRole('button', { name: '发送', exact: true });

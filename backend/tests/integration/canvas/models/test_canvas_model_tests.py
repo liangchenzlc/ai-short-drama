@@ -18,6 +18,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = pytest.mark.integration
 TESTS = "/api/v1/canvas-runtime/model-tests"
@@ -95,6 +96,7 @@ def test_unsaved_test_admission_is_private_idempotent_and_never_stores_plaintext
     assert other.get(f"/api/v1/canvas-runtime/tasks/{identifier}/logs").status_code == 404
     assert other.get("/api/v1/canvas-runtime/tasks").json() == []
     assert client.get("/api/v1/ai-model-configs").json()["items"] == []
+    assert client.get("/api/v1/ai-model-configs/connections").json() == []
     cancelled = client.post(f"/api/v1/canvas-runtime/tasks/{identifier}/cancel")
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
 
@@ -135,8 +137,8 @@ def test_legacy_credential_references_are_rejected_by_discovery_and_model_test_h
 def test_model_test_reads_saved_host_key_headers_and_ignores_forged_draft(identity_app):
     client, _ = account(identity_app, "model_test_saved")
     body = request()
-    saved = client.post(
-        "/api/v1/ai-model-configs",
+    saved = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": "text",
@@ -153,7 +155,7 @@ def test_model_test_reads_saved_host_key_headers_and_ignores_forged_draft(identi
             },
         },
     )
-    assert saved.status_code == 201, saved.text
+    assert saved.status_code == 200, saved.text
     identifier = saved.json()["id"]
     projection_response = client.get("/api/v1/canvas-runtime/workspace/model-config")
     assert projection_response.status_code == 200, projection_response.text
@@ -209,8 +211,8 @@ def test_model_test_reads_saved_host_key_headers_and_ignores_forged_draft(identi
 
 def test_host_model_test_accepts_exact_readonly_projection_and_rejects_other_users(identity_app):
     client, _ = account(identity_app, "model_test_host")
-    created = client.post(
-        "/api/v1/ai-model-configs",
+    created = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": "text",
@@ -221,7 +223,7 @@ def test_host_model_test_accepts_exact_readonly_projection_and_rejects_other_use
             "apikey": "host-only-model-test-key",
         },
     )
-    assert created.status_code == 201, created.text
+    assert created.status_code == 200, created.text
     identifier = created.json()["id"]
     body = request()
     body["channel"].update(
@@ -255,8 +257,8 @@ def test_saved_model_test_derives_protocol_and_input_from_config_id(
     identity_app, kind, protocol, model, adapter
 ):
     client, _ = account(identity_app, "saved_model_test")
-    saved = client.post(
-        "/api/v1/ai-model-configs",
+    saved = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": kind,
@@ -267,7 +269,7 @@ def test_saved_model_test_derives_protocol_and_input_from_config_id(
             "apikey": "saved-test-secret",
         },
     )
-    assert saved.status_code == 201, saved.text
+    assert saved.status_code == 200, saved.text
     body = {"config_id": saved.json()["id"], "clientOperationId": uuid4().hex}
     accepted = create(client, body)
     assert accepted.status_code == 202, accepted.text

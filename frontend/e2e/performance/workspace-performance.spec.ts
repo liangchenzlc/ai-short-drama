@@ -67,9 +67,9 @@ test('same-type model selectors share requests and one focus refresh', async ({ 
   await expect(page.getByRole('textbox', { name: '剧本正文', exact: true })).toBeEditable();
   await page.getByRole('navigation', { name: '创作流程' }).getByRole('button', { name: '资产生成', exact: true }).click();
   await expect(page.getByRole('button', { name: '创建资产', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('combobox', { name: '生图模型', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '生图模型', exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: '创作流程' }).getByRole('button', { name: '分镜制作', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: '生图模型', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '生图模型', exact: true })).toBeVisible();
   const imageReads = () => state.requests.filter(item => item.path === '/ai-model-configs' && item.query.get('service_type') === 'image');
   await expect.poll(() => imageReads().length).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));

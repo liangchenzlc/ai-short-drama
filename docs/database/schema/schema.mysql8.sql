@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 123 tables.
+-- Canonical MySQL 8 schema: 125 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -104,41 +104,34 @@ CREATE TABLE `agent_skills` (
   KEY `idx_agent_skill_owner` (`owner_user_id`, `deleted_at`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `ai_model_configs` (
+CREATE TABLE `ai_model_config_receipts` (
+  `id` BIGINT UNSIGNED NOT NULL,
   `owner_user_id` BIGINT UNSIGNED NOT NULL,
-  `capability_cache` JSON NULL,
-  `runtime_profile` JSON NULL,
-  `runtime_credentials_cipher` MEDIUMTEXT NULL,
-  `create_key` VARCHAR(64) COLLATE utf8mb4_0900_bin NULL,
-  `create_hash` VARCHAR(64) COLLATE utf8mb4_0900_bin NULL,
-  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
-  `service_type` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '文本 / 生图 / 生视频',
-  `name` VARCHAR(120) NOT NULL COMMENT '配置显示名',
-  `model_key` VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '供应商模型编码，保留大小写；每条配置仅保存一个模型编码',
-  `provider` VARCHAR(120) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '供应商名称',
-  `base_url` VARCHAR(2048) NOT NULL DEFAULT '' COMMENT '服务基础地址',
-  `apikey` TEXT NULL DEFAULT NULL COMMENT '加密密钥信封（含算法/密钥版本/随机数/认证标签/密文的编码串），不存明文',
-  `enabled` TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '是否允许用于新操作',
-  `is_deleted` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否逻辑删除',
-  `is_default` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否本类型默认配置',
-  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '配置修改、删除与默认切换的乐观并发版本',
-  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
-  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
-  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
-  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
-  `default_service_type` VARCHAR(16) COLLATE utf8mb4_0900_bin GENERATED ALWAYS AS (CASE WHEN `is_default` = 1 AND `is_deleted` = 0 THEN `service_type` ELSE NULL END) STORED NULL COMMENT '技术生成列：用于每类最多一个未删除默认配置；应用不写入',
+  `operation` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL,
+  `request_key` VARCHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
+  `request_hash` VARCHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
+  `result` JSON NOT NULL,
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_ai_default_available CHECK (`is_default` = 0 OR (`enabled` = 1 AND `is_deleted` = 0)),
-  CONSTRAINT ck_ai_flags CHECK (`enabled` IN (0, 1) AND `is_deleted` IN (0, 1) AND `is_default` IN (0, 1)),
-  CONSTRAINT ck_ai_model_configs_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
-  CONSTRAINT ck_ai_required_text CHECK (CHAR_LENGTH(TRIM(`name`)) > 0 AND CHAR_LENGTH(TRIM(`model_key`)) > 0 AND CHAR_LENGTH(TRIM(`provider`)) > 0),
-  CONSTRAINT ck_ai_service_type CHECK (`service_type` IN ('text', 'image', 'video', 'audio')),
-  CONSTRAINT ck_ai_version CHECK (`row_version` > 0),
-  CONSTRAINT fk_ai_model_configs_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_ai_default_service` (owner_user_id, default_service_type),
-  UNIQUE KEY `uk_ai_model_create` (owner_user_id, create_key),
-  KEY `idx_ai_type_available` (`service_type`, `is_deleted`, `enabled`)
-) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='AI模型配置' COLLATE utf8mb4_0900_ai_ci;
+  CONSTRAINT fk_ai_model_config_receipts_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_ai_config_receipt` (owner_user_id, operation, request_key)
+) ;
+
+CREATE TABLE `ai_provider_connections` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `owner_user_id` BIGINT UNSIGNED NOT NULL,
+  `preset_key` VARCHAR(120) COLLATE utf8mb4_0900_bin NOT NULL,
+  `display_name` VARCHAR(120) NOT NULL,
+  `base_url` VARCHAR(2048) NOT NULL,
+  `api_key_cipher` TEXT NULL,
+  `extra_credentials_cipher` MEDIUMTEXT NULL,
+  `credential_fields` JSON NULL,
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  CONSTRAINT fk_ai_provider_connections_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_ai_connection_owner` (owner_user_id, id)
+) ;
 
 CREATE TABLE `business_tool_invocations` (
   `id` BIGINT UNSIGNED NOT NULL,
@@ -453,6 +446,39 @@ CREATE TABLE `agent_skill_versions` (
   KEY `idx_agent_skill_version_owner` (`owner_user_id`, `skill_id`, `content_version`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
+CREATE TABLE `ai_model_configs` (
+  `owner_user_id` BIGINT UNSIGNED NOT NULL,
+  `capability_cache` JSON NULL,
+  `runtime_profile` JSON NULL,
+  `connection_id` BIGINT UNSIGNED NOT NULL,
+  `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
+  `service_type` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '文本 / 生图 / 生视频',
+  `name` VARCHAR(120) NOT NULL COMMENT '配置显示名',
+  `model_key` VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '供应商模型编码，保留大小写；每条配置仅保存一个模型编码',
+  `enabled` TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '是否允许用于新操作',
+  `is_deleted` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否逻辑删除',
+  `is_default` TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否本类型默认配置',
+  `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '配置修改、删除与默认切换的乐观并发版本',
+  `created_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间；正常写入非空，历史未知可显式NULL',
+  `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近修改时间；正常写入非空，历史未知可显式NULL',
+  `created_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '创建人；预留用户ID，暂不设外键',
+  `updated_by` BIGINT UNSIGNED NULL DEFAULT NULL COMMENT '最近修改人；预留用户ID，暂不设外键',
+  `default_service_type` VARCHAR(16) COLLATE utf8mb4_0900_bin GENERATED ALWAYS AS (CASE WHEN `is_default` = 1 AND `is_deleted` = 0 THEN `service_type` ELSE NULL END) STORED NULL COMMENT '技术生成列：用于每类最多一个未删除默认配置；应用不写入',
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_ai_default_available CHECK (`is_default` = 0 OR (`enabled` = 1 AND `is_deleted` = 0)),
+  CONSTRAINT ck_ai_flags CHECK (`enabled` IN (0, 1) AND `is_deleted` IN (0, 1) AND `is_default` IN (0, 1)),
+  CONSTRAINT ck_ai_model_configs_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
+  CONSTRAINT ck_ai_required_text CHECK (CHAR_LENGTH(TRIM(`name`)) > 0 AND CHAR_LENGTH(TRIM(`model_key`)) > 0),
+  CONSTRAINT ck_ai_service_type CHECK (`service_type` IN ('text', 'image', 'video', 'audio')),
+  CONSTRAINT ck_ai_version CHECK (`row_version` > 0),
+  CONSTRAINT fk_ai_model_configs_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_ai_model_connection FOREIGN KEY (owner_user_id, connection_id) REFERENCES ai_provider_connections (owner_user_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_ai_default_service` (owner_user_id, default_service_type),
+  KEY `idx_ai_model_connection` (`owner_user_id`, `connection_id`),
+  KEY `idx_ai_model_owner_type` (`owner_user_id`, `service_type`, `is_deleted`, `id`),
+  KEY `idx_ai_type_available` (`service_type`, `is_deleted`, `enabled`)
+) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='AI模型配置' COLLATE utf8mb4_0900_ai_ci;
+
 CREATE TABLE `async_tasks` (
   `initiated_by` BIGINT UNSIGNED NULL,
   `id` BIGINT UNSIGNED NOT NULL,
@@ -544,26 +570,6 @@ CREATE TABLE `canvas_binary_resources` (
   UNIQUE KEY `uk_canvas_binary_locator` (storage_locator)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `canvas_channel_models` (
-  `user_id` BIGINT UNSIGNED NOT NULL,
-  `channel_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
-  `model_key` VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL,
-  `model_config_id` BIGINT UNSIGNED NOT NULL,
-  `runtime_migrated_at` DATETIME(3) NULL,
-  `id` BIGINT UNSIGNED NOT NULL,
-  `created_at` DATETIME(6) NOT NULL,
-  `updated_at` DATETIME(6) NOT NULL,
-  `created_by` BIGINT UNSIGNED NOT NULL,
-  `updated_by` BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT fk_canvas_channel_models_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_canvas_channel_models_model_config_id FOREIGN KEY (model_config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_canvas_channel_models_updated_by FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_canvas_channel_models_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_canvas_channel_config` (model_config_id),
-  UNIQUE KEY `uk_canvas_channel_model` (user_id, channel_key, model_key)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `canvas_creation_attempts` (
   `user_id` BIGINT UNSIGNED NOT NULL,
   `idempotency_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -631,33 +637,6 @@ CREATE TABLE `email_outbox` (
   PRIMARY KEY (`id`),
   CONSTRAINT fk_email_outbox_challenge_id FOREIGN KEY (challenge_id) REFERENCES email_challenges (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   KEY `idx_email_schedule` (`status`, `next_run_at`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `generation_batches` (
-  `initiated_by` BIGINT UNSIGNED NULL,
-  `id` BIGINT UNSIGNED NOT NULL,
-  `scene` VARCHAR(24) NOT NULL,
-  `config_id` BIGINT UNSIGNED NOT NULL,
-  `config_version` BIGINT UNSIGNED NOT NULL,
-  `scope` JSON NOT NULL,
-  `status` VARCHAR(24) NOT NULL,
-  `idempotency_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
-  `request_hash` CHAR(64) CHARACTER SET ascii NOT NULL,
-  `retry_of_id` BIGINT UNSIGNED NULL,
-  `created_at` DATETIME(6) NOT NULL,
-  `updated_at` DATETIME(6) NOT NULL,
-  `scope_user_id` BIGINT UNSIGNED NULL,
-  `project_id` BIGINT UNSIGNED NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_generation_batch_scene CHECK (scene IN ('asset_image','shot_image','shot_video')),
-  CONSTRAINT ck_generation_batch_scope CHECK ((scope_user_id IS NULL) <> (project_id IS NULL)),
-  CONSTRAINT ck_generation_batch_status CHECK (status IN ('running','paused','needs_review','succeeded','partial','failed','cancelled')),
-  CONSTRAINT fk_batch_config FOREIGN KEY (config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_generation_batches_initiated_by FOREIGN KEY (initiated_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_generation_batches_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_generation_batches_scope_user_id FOREIGN KEY (scope_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_generation_batch_key` (idempotency_key),
-  KEY `idx_generation_batch_schedule` (`config_id`, `status`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `media_files` (
@@ -766,17 +745,6 @@ CREATE TABLE `resource_imports` (
   KEY `idx_import_schedule` (`status`, `created_at`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `user_model_preferences` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `user_id` BIGINT UNSIGNED NOT NULL,
-  `context_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
-  `config_id` BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT fk_user_model_preferences_config_id FOREIGN KEY (config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_user_model_preferences_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_model_preference` (user_id, context_key)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `agent_conversation_summaries` (
   `id` BIGINT UNSIGNED NOT NULL,
   `owner_user_id` BIGINT UNSIGNED NOT NULL,
@@ -866,6 +834,26 @@ CREATE TABLE `ai_generation_records` (
   KEY `idx_ai_records_config_time` (`config_id`, `created_at`, `id`),
   KEY `idx_ai_records_provider_task` (`provider_task_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `canvas_channel_models` (
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `channel_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
+  `model_key` VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL,
+  `model_config_id` BIGINT UNSIGNED NOT NULL,
+  `runtime_migrated_at` DATETIME(3) NULL,
+  `id` BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `created_by` BIGINT UNSIGNED NOT NULL,
+  `updated_by` BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT fk_canvas_channel_models_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_canvas_channel_models_model_config_id FOREIGN KEY (model_config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_canvas_channel_models_updated_by FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_canvas_channel_models_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_canvas_channel_config` (model_config_id),
+  UNIQUE KEY `uk_canvas_channel_model` (user_id, channel_key, model_key)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `canvas_creation_resources` (
   `attempt_id` BIGINT UNSIGNED NOT NULL,
@@ -1254,21 +1242,31 @@ CREATE TABLE `episodes` (
   UNIQUE KEY `uk_episodes_creation_key` (`creation_key`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `generation_batch_items` (
+CREATE TABLE `generation_batches` (
+  `initiated_by` BIGINT UNSIGNED NULL,
   `id` BIGINT UNSIGNED NOT NULL,
-  `batch_id` BIGINT UNSIGNED NOT NULL,
-  `source_id` BIGINT UNSIGNED NOT NULL,
-  `name` VARCHAR(255) NOT NULL,
-  `task_id` BIGINT UNSIGNED NOT NULL,
+  `scene` VARCHAR(24) NOT NULL,
+  `config_id` BIGINT UNSIGNED NOT NULL,
+  `config_version` BIGINT UNSIGNED NOT NULL,
+  `scope` JSON NOT NULL,
   `status` VARCHAR(24) NOT NULL,
-  `error` JSON NULL,
+  `idempotency_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
+  `request_hash` CHAR(64) CHARACTER SET ascii NOT NULL,
+  `retry_of_id` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `scope_user_id` BIGINT UNSIGNED NULL,
+  `project_id` BIGINT UNSIGNED NULL,
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_batch_item_status CHECK (status IN ('waiting','active','blocked','succeeded','failed','cancelled','needs_review')),
-  CONSTRAINT fk_batch_item_batch FOREIGN KEY (batch_id) REFERENCES generation_batches (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_batch_item_task FOREIGN KEY (task_id) REFERENCES async_tasks (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_batch_item_source` (batch_id, source_id),
-  UNIQUE KEY `uk_batch_item_task` (task_id),
-  KEY `idx_batch_item_source` (`source_id`, `status`)
+  CONSTRAINT ck_generation_batch_scene CHECK (scene IN ('asset_image','shot_image','shot_video')),
+  CONSTRAINT ck_generation_batch_scope CHECK ((scope_user_id IS NULL) <> (project_id IS NULL)),
+  CONSTRAINT ck_generation_batch_status CHECK (status IN ('running','paused','needs_review','succeeded','partial','failed','cancelled')),
+  CONSTRAINT fk_batch_config FOREIGN KEY (config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_generation_batches_initiated_by FOREIGN KEY (initiated_by) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_generation_batches_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_generation_batches_scope_user_id FOREIGN KEY (scope_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_generation_batch_key` (idempotency_key),
+  KEY `idx_generation_batch_schedule` (`config_id`, `status`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `project_assemblies` (
@@ -1415,6 +1413,17 @@ CREATE TABLE `user_creation_drafts` (
   UNIQUE KEY `uk_user_creation_drafts_scope` (user_id, workspace_id, object_id, purpose),
   KEY `idx_user_creation_drafts_user_project` (`user_id`, `project_id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='本人、工作台、对象和用途独立的生成草稿' COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `user_model_preferences` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `context_key` VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
+  `config_id` BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT fk_user_model_preferences_config_id FOREIGN KEY (config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_user_model_preferences_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_model_preference` (user_id, context_key)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `workspace_settings` (
   `workspace_id` BIGINT UNSIGNED NOT NULL,
@@ -2086,6 +2095,23 @@ CREATE TABLE `episode_script_revisions` (
   CONSTRAINT ck_episode_revisions_version CHECK (after_version > before_version),
   CONSTRAINT fk_episode_revisions_episode FOREIGN KEY (episode_id) REFERENCES episodes (id) ON DELETE RESTRICT,
   UNIQUE KEY `uk_episode_revisions_version` (episode_id, after_version)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `generation_batch_items` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `batch_id` BIGINT UNSIGNED NOT NULL,
+  `source_id` BIGINT UNSIGNED NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `task_id` BIGINT UNSIGNED NOT NULL,
+  `status` VARCHAR(24) NOT NULL,
+  `error` JSON NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_batch_item_status CHECK (status IN ('waiting','active','blocked','succeeded','failed','cancelled','needs_review')),
+  CONSTRAINT fk_batch_item_batch FOREIGN KEY (batch_id) REFERENCES generation_batches (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_batch_item_task FOREIGN KEY (task_id) REFERENCES async_tasks (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_batch_item_source` (batch_id, source_id),
+  UNIQUE KEY `uk_batch_item_task` (task_id),
+  KEY `idx_batch_item_source` (`source_id`, `status`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `media_assets` (

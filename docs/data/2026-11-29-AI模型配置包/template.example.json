@@ -1,0 +1,44 @@
+{
+  "format": "ai-short-drama.model-config",
+  "version": 1,
+  "mode": "template",
+  "providers": [
+    {
+      "preset": "custom",
+      "name": "团队中转",
+      "baseUrl": "https://gateway.example/v1",
+      "models": [
+        {
+          "type": "text",
+          "displayName": "剧本主笔",
+          "requestModel": "writer-pro",
+          "protocol": "chat-completion"
+        },
+        {
+          "type": "text",
+          "displayName": "快速改稿",
+          "requestModel": "writer-fast",
+          "protocol": "chat-completion"
+        },
+        {
+          "type": "image",
+          "displayName": "分镜出图",
+          "requestModel": "image-studio",
+          "protocol": "openai-image"
+        },
+        {
+          "type": "video",
+          "displayName": "分镜视频",
+          "requestModel": "story-video",
+          "protocol": "newapi"
+        },
+        {
+          "type": "audio",
+          "displayName": "试配音",
+          "requestModel": "studio-speech",
+          "protocol": "openai-audio"
+        }
+      ]
+    }
+  ]
+}

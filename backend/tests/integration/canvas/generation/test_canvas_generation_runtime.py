@@ -33,6 +33,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = pytest.mark.integration
 TASKS = "/api/v1/canvas-runtime/tasks"
@@ -88,8 +89,8 @@ def seed(
         "video": "volcengine-ark-video",
         "audio": "openai-audio",
     }
-    model = client.post(
-        "/api/v1/ai-model-configs",
+    model = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": kind,
@@ -110,7 +111,7 @@ def seed(
             **(model_options or {}),
         },
     )
-    assert model.status_code == 201, model.text
+    assert model.status_code == 200, model.text
     saved_model = model.json()
     current = client.get(WORKSPACE)
     assert current.status_code == 200, current.text

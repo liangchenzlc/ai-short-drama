@@ -1,8 +1,4 @@
-from short_drama.schemas.ai_config.management.models import (
-    AIModelConfigCreate,
-    AIModelConfigRead,
-    AIModelConfigUpdate,
-)
+from short_drama.schemas.ai_config.management.models import AIModelConfigRead
 from short_drama.schemas.creation.assets.management.assets import (
     AssetCreate,
     AssetRead,
@@ -103,8 +99,6 @@ __all__ = [
     "ProjectCreate",
     "ProjectUpdate",
     "ProjectRead",
-    "AIModelConfigCreate",
-    "AIModelConfigUpdate",
     "AIModelConfigRead",
     "MediaFileCreate",
     "MediaFileUpdate",

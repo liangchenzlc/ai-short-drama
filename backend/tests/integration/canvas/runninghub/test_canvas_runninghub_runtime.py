@@ -46,6 +46,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -255,7 +256,8 @@ def runninghub_seed(runtime, *, mode="image", kind="workflow", fields=None, work
         "workflow_json": WORKFLOW if workflow is None else workflow,
         "fields": fields or [],
     }
-    changed = client.patch(
+    changed = edit_http_model(
+        client,
         "/api/v1/ai-model-configs/" + saved["id"],
         json={
             "row_version": saved["row_version"],
@@ -307,7 +309,8 @@ def test_builtin_roundtrip_freezes_keys_fields_and_original_identity(
     replay = client.post(TASKS, json=request)
     assert replay.status_code == 200 and replay.json()["id"] == task["id"]
     saved = client.get("/api/v1/ai-model-configs/" + request["logicalModelId"]).json()
-    update = client.patch(
+    update = edit_http_model(
+        client,
         "/api/v1/ai-model-configs/" + saved["id"],
         json={
             "row_version": saved["row_version"],
@@ -761,7 +764,8 @@ def test_saved_host_runninghub_model_test_freezes_private_config_without_binding
     assert admitted.status_code == 202, admitted.text
     task = admitted.json()
     original = client.get("/api/v1/ai-model-configs/" + model["id"]).json()
-    changed = client.patch(
+    changed = edit_http_model(
+        client,
         "/api/v1/ai-model-configs/" + model["id"],
         json={"row_version": original["row_version"], "apikey": "new-key-after-admission"},
     )
@@ -806,7 +810,8 @@ def test_media_upload_failure_never_creates_a_paid_workflow(runninghub_runtime, 
     ]
     if failure == "missing-key":
         model = client.get("/api/v1/ai-model-configs/" + request["logicalModelId"]).json()
-        changed = client.patch(
+        changed = edit_http_model(
+            client,
             "/api/v1/ai-model-configs/" + model["id"],
             json={"row_version": model["row_version"], "secret_key": ""},
         )

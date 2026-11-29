@@ -39,7 +39,6 @@ from short_drama.domain.assistant.memory.memory import (
 )
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
 from short_drama.schemas.assistant.memory.memory import MemoryCreate, MemoryJobRead
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.memory.memory import (
     AgentMemoryService,
     create_memory_locked,
@@ -60,6 +59,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
     new_task,
     task_service,
 )
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 

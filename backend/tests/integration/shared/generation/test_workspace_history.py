@@ -6,11 +6,11 @@ import pytest
 
 from short_drama.dao.media.library.assets import MediaAssetDAO
 from short_drama.domain import AIGenerationRecord, AsyncTask, MediaAsset, MediaFile
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.batches.batch import GenerationBatchService
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_asset, new_episode, new_shot, new_workbench
 
 pytestmark = pytest.mark.integration

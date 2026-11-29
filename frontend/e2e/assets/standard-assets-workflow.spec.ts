@@ -1,3 +1,4 @@
+import { fixtureModelConnection } from '../support/studio-fixture';
 import { expect, test, type Page } from '@playwright/test';
 import { fixture, image, root } from '../support/studio-fixture';
 
@@ -277,7 +278,7 @@ test('the asset page selects its first item with desktop settings open and honor
 test('desktop asset options and compact model selection save privately and restore focus with Escape', async ({ page }) => {
   const data = await fixture(page, true, String(test.info().project.use.baseURL));
   await page.route('**/api/v1/ai-model-configs?**', route => route.fulfill({ json: {
-    items: [77, 78].map((id, index) => ({ id: String(id), name: `生图模型 ${index + 1} · 长名称`, model_key: `fixture-image-${index + 1}`, service_type: 'image', provider: 'fixture', enabled: 1, is_default: index === 0 ? 1 : 0, is_deleted: 0, row_version: '1', has_api_key: true })), total: 2, offset: 0, limit: 100,
+    items: [77, 78].map((id, index) => ({ id: String(id), name: `生图模型 ${index + 1} · 长名称`, model_key: `fixture-image-${index + 1}`, service_type: 'image', provider: 'fixture', connection: fixtureModelConnection(), enabled: 1, is_default: index === 0 ? 1 : 0, is_deleted: 0, row_version: '1', has_api_key: true })), total: 2, offset: 0, limit: 100,
   } }));
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto(`${root}/assets`);
@@ -285,13 +286,11 @@ test('desktop asset options and compact model selection save privately and resto
   const prompt = settings.getByRole('textbox', { name: '画面要求', exact: true });
   await prompt.fill('仅保留在本人的桌面素材设置');
   const model = settings.locator('.generation-composer-model');
-  const select = model.getByRole('combobox', { name: '生图模型', exact: true });
-  await expect(model.locator('.ant-select-arrow, .ant-select-clear')).toHaveCount(0);
-  await model.locator('.ant-select-selector').click();
-  const menu = page.locator('.creation-model-popup-compact:visible');
+  const select = model.getByRole('button', { name: '生图模型', exact: true });
+  await select.click(); await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  const menu = page.getByRole('menu', { name: '本地供应商', exact: true });
   await expect(menu).toBeVisible();
-  expect((await menu.boundingBox())!.width).toBe(240);
-  await select.press('ArrowDown'); await select.press('Enter');
+  await page.keyboard.press('End'); await page.keyboard.press('Enter');
   await expect.poll(() => data.creationDrafts.get('501:asset_image')?.model_config_id).toBe('78');
   const output = settings.getByRole('button', { name: '比例与分辨率', exact: true });
   await output.click();
@@ -301,7 +300,7 @@ test('desktop asset options and compact model selection save privately and resto
   await page.keyboard.press('Escape');
   await expect(options).toBeHidden(); await expect(settings).toBeVisible(); await expect(output).toBeFocused();
   await expect(prompt).toHaveText('仅保留在本人的桌面素材设置');
-  await expect(model.locator('.ant-select-selection-item')).toHaveText('生图模型 2 · 长名称');
+  await expect(select).toHaveText('生图模型 2 · 长名称');
   await expect(output).toContainText('2张');
   await settings.getByRole('button', { name: '生成图片', exact: true }).scrollIntoViewIfNeeded();
   await expect(settings.getByRole('button', { name: '生成图片', exact: true })).toBeInViewport({ ratio: 1 });

@@ -206,8 +206,8 @@ def test_weakened_check_grouping_is_not_mistaken_for_readiness(migration_mysql_e
 
 
 def seed(session):
-    from short_drama.service.ai_config.management.models import AIModelConfigService
     from short_drama.service.projects.management.project import ProjectService
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     project = ProjectService(session).create_project({"name": "Agent project"})
     episode = ProjectService(session).get(project.id)
@@ -345,7 +345,7 @@ def test_queued_runs_keep_unique_message_triggers_and_message_immutability(db_se
 
 
 def test_run_cannot_reference_another_members_private_model(db_session):
-    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     seed(db_session)
     db_session.info["actor"] = actor(2)

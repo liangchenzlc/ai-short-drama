@@ -3,6 +3,8 @@
 import json
 from copy import deepcopy
 
+from pydantic import SecretStr
+
 from short_drama.ai.adapters.catalog import capability_fingerprint
 from short_drama.ai.adapters.text.chat_protocols import COMPATIBLE_CHAT_PROTOCOLS
 from short_drama.ai.model_identity import model_credential_identity
@@ -18,9 +20,9 @@ from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.ai_config.management.runtime import (
     PROTOCOL_ADAPTERS,
     decrypt_runtime_credentials,
-    encrypt_runtime_credentials,
     legacy_runtime_profile,
     refresh_runtime_model,
+    resolved_runtime_capability_cache,
 )
 from short_drama.service.base import BaseService, utcnow
 from short_drama.utils.snowflake import next_id
@@ -169,66 +171,32 @@ class CanvasModelCatalogService(BaseService):
         )
         return public, secrets
 
-    def _update_model(self, channel, profile, secret, config):
-        existing = config is not None
-        if existing:
-            return config
-        changed = False
-        values = {
-            "name": profile.get("displayName") or profile["model"][:120],
-            "model_key": profile["model"],
-            "service_type": profile["capability"],
-            "provider": (
-                profile.get("protocol") or channel.get("interfaceType") or channel["apiFormat"]
-            ),
-            "base_url": channel["baseUrl"],
-            "enabled": int(channel["enabled"]),
-            "is_deleted": 0,
-        }
-        if config is None:
-            config = AIModelConfig(
-                id=next_id(),
-                owner_user_id=self.actor_id,
-                apikey=None,
-                is_default=0,
-                row_version=1,
-                created_at=utcnow(),
-                updated_at=utcnow(),
-                created_by=self.actor_id,
-                updated_by=self.actor_id,
-                **values,
+    def _create_channel_model(self, channel, profile, secret, connection=None, *, preset=None):
+        if connection is None:
+            connection = self.configs.connections.create(
+                preset or channel.get("interfaceType") or channel["apiFormat"],
+                (channel.get("name") or channel["id"])[:120],
+                channel["baseUrl"],
+                {
+                    "apikey": SecretStr(secret["apiKey"]),
+                    "secret_key": SecretStr(secret.get("secretKey", "")),
+                    "headers": [
+                        {"name": name, "value": SecretStr(value)}
+                        for name, value in secret.get("headers", {}).items()
+                    ],
+                },
             )
-            self.session.add(config)
-        plaintext = None
-        if config.apikey:
-            try:
-                plaintext = self.configs._key_cipher().decrypt(config.apikey)
-            except ValueError:
-                plaintext = None
-        if secret["apiKey"] != (plaintext or ""):
-            from pydantic import SecretStr
-
-            config.apikey = self.configs._encrypt_key(SecretStr(secret["apiKey"]))
-            changed = True
-        runtime = legacy_runtime_profile(channel, profile)
-        changed = changed or config.runtime_profile != runtime
-        config.runtime_profile = runtime
-        if not existing:
-            extended = encrypt_runtime_credentials(
-                secret.get("secretKey", ""),
-                secret.get("headers", {}),
-                self.configs._key_cipher()
-                if secret.get("secretKey") or secret.get("headers")
-                else None,
-            )
-            changed = changed or config.runtime_credentials_cipher != extended
-            config.runtime_credentials_cipher = extended
-        cache = model_capability_cache(config, channel, profile)
-        changed = changed or config.capability_cache != cache
-        config.capability_cache = cache
-        if changed and config not in self.session.new:
-            config.row_version += 1
-            config.updated_at, config.updated_by = utcnow(), self.actor_id
+        config = self.configs._create_model(
+            connection,
+            {
+                "name": profile.get("displayName") or profile["model"][:120],
+                "model_key": profile["model"],
+                "service_type": profile["capability"],
+                "enabled": int(channel["enabled"]),
+                "runtime_profile": legacy_runtime_profile(channel, profile),
+            },
+        )
+        config.capability_cache = model_capability_cache(config, channel, profile)
         return config
 
     def save_locked(self, channels: list[CanvasModelChannelInput]) -> bool:
@@ -247,6 +215,7 @@ class CanvasModelCatalogService(BaseService):
         bindings = self.catalog_dao.bindings(self.actor_id, lock=True)
         bound = {(item.channel_key, item.model_key): item for item in bindings}
         configs = self.catalog_dao.models([item.model_config_id for item in bindings], lock=True)
+        connections = {}
         for public in public_channels:
             secret = credentials.get(public["id"])
             for profile in public["modelProfiles"]:
@@ -255,12 +224,13 @@ class CanvasModelCatalogService(BaseService):
                     continue
                 key = (public["id"], profile["model"])
                 binding = bound.get(key)
-                config = self._update_model(
-                    public,
-                    profile,
-                    secret,
-                    configs.get(binding.model_config_id) if binding else None,
-                )
+                config = configs.get(binding.model_config_id) if binding else None
+                if config is None:
+                    source = public["id"]
+                    config = self._create_channel_model(
+                        public, profile, secret, connections.get(source)
+                    )
+                    connections[source] = config.connection
                 if binding is None:
                     binding = CanvasChannelModel(
                         id=next_id(),
@@ -345,34 +315,19 @@ class CanvasModelCatalogService(BaseService):
             return changed
         return False
 
-    def require_protocol_locked(self, model_id: int, adapter: str) -> None:
-        binding = self.catalog_dao.binding(model_id)
-        config = self.catalog_dao.models([model_id], lock=True).get(model_id)
-        if config is not None and getattr(config, "runtime_profile", None) is not None:
-            from short_drama.service.ai_config.management.runtime import runtime_protocol_adapter
-
-            if (
-                runtime_protocol_adapter(
-                    config.runtime_profile,
-                    binding.channel_key
-                    if binding
-                    else (config.capability_cache or {}).get("canvas_channel_key", ""),
-                    config.model_key,
-                    config.service_type,
-                )
-                != adapter
-            ):
-                raise WorkflowError(
-                    "canvas_generation_protocol_unsupported", "模型协议与执行适配器不一致", 422
-                )
-            return
-
     def runtime_credentials_locked(self, model_id: int, adapter: str) -> dict | None:
         """仅在已授权准入事务中读取本人渠道执行凭据，不能作为 HTTP 输出。"""
-        self.require_protocol_locked(model_id, adapter)
-        binding = self.catalog_dao.binding(model_id)
         config = self.catalog_dao.models([model_id], lock=True).get(model_id)
         if config is not None:
+            if config.runtime_profile is not None:
+                try:
+                    expected = resolved_runtime_capability_cache(config)["adapter"]
+                except GenerationError:
+                    expected = None
+                if expected != adapter:
+                    raise WorkflowError(
+                        "canvas_generation_protocol_unsupported", "模型协议与执行适配器不一致", 422
+                    )
             cipher = self.configs._key_cipher()
             extended = decrypt_runtime_credentials(config, cipher)
             try:
@@ -380,6 +335,6 @@ class CanvasModelCatalogService(BaseService):
             except ValueError:
                 raise ConfigurationError("模型凭据无法解密，请检查配置") from None
             return {"apiKey": key, **extended}
-        if binding is not None:
+        if self.catalog_dao.binding(model_id) is not None:
             raise NotFound("本人模型执行配置不存在")
         return None

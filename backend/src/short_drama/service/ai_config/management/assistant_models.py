@@ -131,6 +131,8 @@ def read_model(row, preferred_id=None):
     )
     return AgentModelRead(
         id=row.id,
+        connection_id=row.connection_id,
+        connection_name=row.connection.display_name,
         name=row.name,
         model_key=row.model_key,
         row_version=row.row_version,

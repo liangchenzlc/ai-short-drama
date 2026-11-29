@@ -22,7 +22,14 @@ from sqlalchemy import select
 
 from short_drama.ai import GenerationGateway
 from short_drama.core.config import Settings
-from short_drama.domain import AIGenerationRecord, AIModelConfig, AsyncTask, MediaAsset, MediaFile
+from short_drama.domain import (
+    AIGenerationRecord,
+    AIModelConfig,
+    AIProviderConnection,
+    AsyncTask,
+    MediaAsset,
+    MediaFile,
+)
 from short_drama.service.base import utcnow
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.generations.execution.execution import GenerationExecutionService
@@ -143,8 +150,13 @@ def test_saved_episode_rewrite_crosses_real_text_worker_and_http(
             service_type="text",
             name="Writing HTTP fixture",
             model_key="fixture",
-            provider="fixture",
-            base_url=f"http://127.0.0.1:{server.server_port}/v1",
+            connection=AIProviderConnection(
+                id=next_id(),
+                owner_user_id=1,
+                preset_key="fixture",
+                display_name="Fixture",
+                base_url=f"http://127.0.0.1:{server.server_port}/v1",
+            ),
         )
         session.add(model)
         model_id = model.id
@@ -320,8 +332,13 @@ def test_four_generation_actions_cross_real_broker_and_archive(
                     service_type=kind,
                     name="pipeline fixture",
                     model_key="fixture",
-                    provider="fixture",
-                    base_url=f"http://127.0.0.1:{server.server_port}{path}",
+                    connection=AIProviderConnection(
+                        id=next_id(),
+                        owner_user_id=1,
+                        preset_key="fixture",
+                        display_name="Fixture",
+                        base_url=f"http://127.0.0.1:{server.server_port}{path}",
+                    ),
                     runtime_profile={"protocol": protocol},
                 )
                 session.add(config)

@@ -38,6 +38,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -359,7 +360,8 @@ def test_source_task_crosses_subprocess_broker_http_and_shared_bind(broker_app, 
     model_path = "/api/v1/ai-model-configs/" + request["logicalModelId"]
     original = client.get(model_path)
     assert original.status_code == 200, original.text
-    model = client.patch(
+    model = edit_http_model(
+        client,
         model_path,
         json={
             "row_version": original.json()["row_version"],

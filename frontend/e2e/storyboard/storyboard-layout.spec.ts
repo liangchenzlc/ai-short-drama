@@ -426,7 +426,7 @@ for (const width of [1440, 1280]) test(`model capability feedback keeps storyboa
   const editor = settings.locator('.asset-prompt-input [contenteditable]');
   await expect(editor).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => requests).toBeGreaterThan(0);
-  await expect(settings.getByRole('combobox', { name: '分镜生图模型', exact: true })).toBeEnabled();
+  await expect(settings.getByRole('button', { name: '分镜生图模型', exact: true })).toBeEnabled();
   await expect(page.locator('.studio-message')).toHaveCount(0);
   await expect(settings).not.toContainText('正在核对模型能力');
   const original = await editor.boundingBox();
@@ -914,12 +914,12 @@ test('shot image mentions follow persisted media order and remove private refere
   await expect(prompt.locator('.asset-prompt-chip')).toHaveCount(2);
   expect(state.shots[0].asset_ids).toEqual(['502', '501']);
   expect(state.requests.some(request => request.method === 'PATCH' && request.path === `${root}/shots/101`)).toBe(false);
-  const model = panel(page).getByRole('combobox', { name: '分镜生图模型', exact: true });
+  const model = panel(page).getByRole('button', { name: '分镜生图模型', exact: true });
   await model.focus(); await model.press('Enter');
-  const models = page.locator('.creation-model-popup-compact:visible');
-  await expect(models.locator('.creation-model-option strong')).toContainText('本地验收模型');
-  expect((await models.boundingBox())!.width).toBeLessThanOrEqual(240);
-  await model.press('Escape');
+  await page.getByRole('menuitem', { name: /本地供应商/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: /本地验收模型/ })).toBeVisible();
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await expect(model).toBeFocused();
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 

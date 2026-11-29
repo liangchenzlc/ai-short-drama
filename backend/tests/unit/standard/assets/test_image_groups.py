@@ -13,7 +13,6 @@ from short_drama.core.config import Settings
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.identity import SessionActorContext
 from short_drama.domain import ImageGroup
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.service.media.image_groups.groups import ImageGroupService
@@ -27,6 +26,7 @@ from short_drama.service.media.processing.image import (
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.generation_fixtures import generation_session
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode, new_shot, saved_image_request
 
 

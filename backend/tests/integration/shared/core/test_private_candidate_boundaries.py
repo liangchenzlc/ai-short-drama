@@ -52,7 +52,7 @@ def actor(identifier):
 
 
 def media_model(factory, service_type):
-    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     with factory() as session:
         return (

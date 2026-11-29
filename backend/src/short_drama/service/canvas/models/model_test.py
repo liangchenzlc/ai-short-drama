@@ -20,6 +20,7 @@ from short_drama.core.exceptions import (
 )
 from short_drama.dao.canvas.models.model_test import CanvasModelTestDAO
 from short_drama.domain import AIModelConfig, AsyncTask
+from short_drama.domain.ai_config.management.models import TEST_CONNECTION_PRESET
 from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRuntimeTaskCreate
 from short_drama.schemas.canvas.models.model_test import CanvasModelTestCreate
 from short_drama.service.ai_config.discovery.catalog import normalize_base_url
@@ -104,7 +105,9 @@ class CanvasModelTestService(BaseService):
                 "该渠道协议尚未接通，未发送供应商请求",
                 422,
             )
-        config = self.catalog._update_model(sanitized, profile, secret, None)
+        config = self.catalog._create_channel_model(
+            sanitized, profile, secret, preset=TEST_CONNECTION_PRESET
+        )
         snapshot = {
             key: getattr(config, key)
             for key in ("base_url", "model_key", "service_type", "capability_cache")
@@ -207,7 +210,9 @@ class CanvasModelTestService(BaseService):
                 else "openai"
             ),
         }
-        test = self.catalog._update_model(channel, profile, secret, None)
+        test = self.catalog._create_channel_model(
+            channel, profile, secret, preset=TEST_CONNECTION_PRESET
+        )
         if adapter in RUNNINGHUB_ADAPTERS:
             test.runtime_profile = deepcopy(saved.runtime_profile)
             refresh_runtime_model(test, channel_key)

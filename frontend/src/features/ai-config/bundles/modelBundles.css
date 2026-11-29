@@ -1,0 +1,31 @@
+.modelBundleDialog.ui-dialog { width: min(900px, calc(100vw - 36px)); }
+.modelBundleBody { display: grid; gap: 15px; padding: 20px 24px; }
+.modelBundleColumns { grid-template-columns: minmax(0, 1.65fr) minmax(220px, 1fr); }
+.modelBundleSelection { min-width: 0; }
+.modelBundleBody input:not([type='checkbox']):not([type='radio']) { min-height: 34px; width: 100%; min-width: 0; }
+.modelBundleSelectionBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.modelBundleSelectionBar > span, .modelBundleHint { color: var(--sub); font-size: 12px; }
+.modelBundleSelectionBar > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modelBundleHint { margin: 0; }
+.modelBundleTree { display: grid; gap: 12px; overflow-y: auto; max-height: min(360px, 46vh); padding: 4px 2px 2px; }
+.modelBundleGroup { border-top: 1px solid var(--hair); padding-block: 9px 0; }
+.modelBundleGroup > div { padding-left: 20px; display: grid; gap: 5px; }
+.modelBundleRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.modelBundleRow > span { color: var(--sub); font-size: 12px; }
+.modelBundleMode { display: grid; align-content: start; gap: 12px; margin: 0; padding: 0 0 0 16px; border: 0; border-left: 1px solid var(--hair); min-width: 0; }
+.modelBundleMode legend { font-weight: 650; margin-bottom: 4px; }
+.modelBundleMode .ant-radio-group { display: grid; gap: 9px; }
+.modelBundleMode > label, .modelBundleUpload > label, .modelBundleProvider > label, .modelBundleKeys > label { display: grid; gap: 6px; font-size: 13px; }
+.modelBundleUpload { display: grid; gap: 12px; justify-items: start; }
+.modelBundleUpload > label { min-width: min(100%, 340px); }
+.modelBundleUpload label > span { display: flex; align-items: center; gap: 8px; font-weight: 550; }
+.modelBundleUpload a { color: var(--ink); font-size: 12px; text-underline-offset: 3px; }
+.modelBundleProvider { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--hair); border-radius: 10px; display: grid; gap: 10px; }
+.modelBundleProvider legend { padding-inline: 4px; font-weight: 650; }
+.modelBundleProviderHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modelBundleProvider code { color: var(--sub); overflow-wrap: anywhere; }
+.modelBundleProviderHead select { max-width: 55%; }
+.modelBundleKeys summary { cursor: pointer; width: fit-content; }
+.modelBundleKeys > label { margin-top: 9px; }
+.modelBundlePreviewRows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 7px 12px; padding-block: 8px; border-top: 1px solid var(--hair); }
+.modelBundlePreviewRows > div > input, .modelBundleEffective { grid-column: 1 / -1; }

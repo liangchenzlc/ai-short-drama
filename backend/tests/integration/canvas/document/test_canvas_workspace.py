@@ -272,9 +272,9 @@ def test_personal_presets_share_model_preference_versions_and_account_scope(db_s
 
 def test_saved_legacy_modelhub_capabilities_reach_workspace_without_mutating_config(db_session):
     from short_drama.domain import AIModelConfig
-    from short_drama.schemas.ai_config.management.models import AIModelConfigCreate
     from short_drama.schemas.canvas.workspace.workspace import CanvasWorkspaceModelsRead
-    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from tests.support.model_config import AIModelConfigCreate
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     create(db_session)
     saved = AIModelConfigService(db_session).create(

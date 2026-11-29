@@ -19,7 +19,6 @@ from short_drama.domain import (
     ShotScript,
 )
 from short_drama.domain.identity.accounts.user import User
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.media.image_tools.operations import ImageOperationService
 from tests.integration.standard.assets.test_asset_image_generation import (
@@ -32,6 +31,7 @@ from tests.integration.standard.assets.test_asset_image_generation import (
 from tests.integration.standard.assets.test_asset_image_generation import (
     flow as flow,
 )
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_shot
 
 pytestmark = pytest.mark.integration

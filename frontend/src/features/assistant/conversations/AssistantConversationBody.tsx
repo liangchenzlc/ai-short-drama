@@ -1,3 +1,4 @@
+import { ProviderModelPicker } from '@host/features/ai-config/selection/providerModelPicker';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { AgentContextComposer } from '@host/features/assistant/attachments/AgentContextComposer';
 import { AssistantComposerTools } from '@host/features/assistant/composer/AssistantComposerTools';
@@ -14,7 +15,7 @@ import { materialIdentity } from '@host/features/assistant/references/assistant-
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import type { AssistantComposerToolsController } from '@host/types/assistant/composer/tools';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
-import { Button, Checkbox, Select, Tooltip } from 'antd';
+import { Button, Checkbox, Tooltip } from 'antd';
 import { LockKeyhole } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 export function AssistantConversationBody(props: AssistantConversationProps) {
@@ -129,27 +130,12 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       </Button>
     </Tooltip>
   ) : (
-    <Select
-      className="ai-assistant-model"
-      classNames={
-        layout === 'standard'
-          ? {
-              popup: {
-                root: 'standard-assistant-select-popup standard-creation-popup',
-              },
-            }
-          : undefined
-      }
-      variant="borderless"
-      size="small"
-      aria-label="助手模型"
-      value={modelId}
-      loading={modelsLoading}
-      disabled={runtime.loading || !!busy || contextBusy || !!uncertain || readOnly || runtime.accessEnded}
-      placeholder="选择模型"
-      options={models.map((item) => ({ value: item.id, label: item.name }))}
-      onChange={setModelId}
-    />
+    <ProviderModelPicker className="ai-assistant-model" quiet compact label="助手模型" value={modelId}
+      loading={modelsLoading} disabled={runtime.loading || !!busy || contextBusy || !!uncertain || readOnly || runtime.accessEnded}
+      placeholder="选择模型" items={models.map(item => ({
+        value: item.id, label: item.name, detail: item.model_key,
+        providerId: item.connection_id, providerName: item.connection_name,
+      }))} onChange={id => { if (id) setModelId(id); }} />
   );
   const toolsDisabled = contextDisabled || contextBusy || runtime.loading || runtime.accessEnded;
   const composer = useRef<HTMLElement>(null);

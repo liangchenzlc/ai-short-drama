@@ -1,4 +1,6 @@
-> **当前增量：** [导演工作流拍摄计划](2026-11-26-director-plan/README.md)只新增一张表，完整结构为 **123 表**。本机应用库尚未执行。
+> **当前增量：** [供应商连接与模型配置包](2026-11-29-provider-connections/README.md)新增两张表并拆分模型鉴权；完整结构为 **125 表**。已在隔离 MySQL 演练迁移和恢复，未执行应用库。
+
+> **上一增量：** [导演工作流拍摄计划](2026-11-26-director-plan/README.md)只新增一张表，完整结构为 **123 表**。本机应用库尚未执行。
 
 > **历史工作台迁移：** 该阶段完整 SQL 与本机应用库均为 **122 表**。2026-11-13 已使用唯一[工作台离线迁移](2026-11-11-workbench-domain/README.md)完成实际备份恢复验证、apply／verify、同版服务恢复及原账号手工验收；业务 HEAD 为 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`，Task22 操作／文档独立审查已通过。新库使用最新完整 SQL，其他旧库须独立核对该唯一迁移的适用结构；本机不重复 apply，也不继续叠加下面的历史脚本。
 
@@ -20,7 +22,7 @@
 
 **历史版本入口：[2026-10-21 创作模式切换](2026-10-21-creation-mode/README.md)。** 该阶段删除旧分集、素材库关联、成员和邀请；本轮已由工作台迁移替代，不运行其旧离线重建工具。
 
-[完整建表脚本](../../database/schema/schema.mysql8.sql) 已包含目标全部123张表。新库只运行完整脚本；下文保留历史增量SQL、回填工具和阶段操作记录。应用启动不自动执行迁移；账号模式会在结构、归属或关键约束缺失时拒绝启动，MCP结构检查始终执行。
+[完整建表脚本](../../database/schema/schema.mysql8.sql) 已包含目标全部125张表。新库只运行完整脚本；下文保留历史增量SQL、回填工具和阶段操作记录。应用启动不自动执行迁移；账号模式会在结构、归属或关键约束缺失时拒绝启动，MCP结构检查始终执行。
 
 2026-10-27 新增[剧本创作工作台](2026-10-27-writing-workspace/README.md)：每项目唯一故事大纲表、已发布当前剧本状态规范及幂等回填。API、文本 Worker 与前端须协调更新，旧小说改编任务先排空；不删除历史候选和私人草稿记录。
 
@@ -98,7 +100,7 @@
 
 ## 测试
 
-各阶段的表数是该阶段的历史基线；目标完整建库 SQL 为 **122 张表**。011–017 的历史执行状态以对应迁移记录为准。[012分镜运行来源](2026-10-05-infinite-canvas/012-canvas-storyboard-run.sql)只将已有来源外键列改为可空，[013本地渲染](2026-10-05-infinite-canvas/013-canvas-render-jobs.sql)新增两表及两个索引，[014本地任务](2026-10-05-infinite-canvas/014-canvas-local-jobs.sql)新增一表及两个索引；012–014于2026-10-09在当时`short_drama`执行。[015生成媒体回收](2026-10-05-infinite-canvas/015-canvas-generation-media-deletions.sql)于2026-10-10新增一表及一个索引并完成核验。[016本地处置引用释放](2026-10-05-infinite-canvas/016-canvas-local-disposal.sql)于2026-10-10在同库执行两项原子 ALTER。[017历史创建媒体删除出处](2026-10-05-infinite-canvas/017-canvas-creation-media-deletions.sql)于2026-10-10 09:53（UTC+8）在同库执行一项原子 ALTER，队列表行数0→0、原列内容摘要相同。016/017均独立回读 ready、表数99不变，没有业务数据/媒体清理或服务重启。完整SQL的新库无需重复执行这些增量。
+各阶段的表数是该阶段的历史基线；目标完整建库 SQL 为 **125 张表**。011–017 的历史执行状态以对应迁移记录为准。[012分镜运行来源](2026-10-05-infinite-canvas/012-canvas-storyboard-run.sql)只将已有来源外键列改为可空，[013本地渲染](2026-10-05-infinite-canvas/013-canvas-render-jobs.sql)新增两表及两个索引，[014本地任务](2026-10-05-infinite-canvas/014-canvas-local-jobs.sql)新增一表及两个索引；012–014于2026-10-09在当时`short_drama`执行。[015生成媒体回收](2026-10-05-infinite-canvas/015-canvas-generation-media-deletions.sql)于2026-10-10新增一表及一个索引并完成核验。[016本地处置引用释放](2026-10-05-infinite-canvas/016-canvas-local-disposal.sql)于2026-10-10在同库执行两项原子 ALTER。[017历史创建媒体删除出处](2026-10-05-infinite-canvas/017-canvas-creation-media-deletions.sql)于2026-10-10 09:53（UTC+8）在同库执行一项原子 ALTER，队列表行数0→0、原列内容摘要相同。016/017均独立回读 ready、表数99不变，没有业务数据/媒体清理或服务重启。完整SQL的新库无需重复执行这些增量。
 
 [2026-09-30 原生视频与角色音色](2026-09-30-native-video-voice/README.md)：三张增量表，阶段基线为 32 张表。既有项目保持历史模式，迁移并部署同版 Worker 后才启用原生视频功能。
 

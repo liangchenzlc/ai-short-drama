@@ -123,6 +123,17 @@ def guard_writes(session, _context, _instances):
                 new,
                 snapshot_reads=snapshot_reads if entity in snapshot_references else None,
             )
+        if name in {"ai_provider_connections", "ai_model_config_receipts"}:
+            if entity.owner_user_id != user_id:
+                raise NotFound("Model configuration does not exist")
+            if not new and (
+                name == "ai_model_config_receipts"
+                or inspect(entity).attrs.owner_user_id.history.has_changes()
+            ):
+                raise WorkflowError(
+                    "ownership_immutable", "Model configuration ownership is fixed", 403
+                )
+            continue
         if new:
             if name in {"projects", "ai_model_configs"}:
                 entity.owner_user_id = user_id

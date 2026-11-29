@@ -173,6 +173,8 @@ class ModelVerify(InputModel):
 
 class AgentModelRead(ReadModel):
     id: Identifier
+    connection_id: Identifier
+    connection_name: str
     name: str
     model_key: str
     row_version: Identifier

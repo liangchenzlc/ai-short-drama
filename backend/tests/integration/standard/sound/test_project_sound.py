@@ -11,13 +11,13 @@ import pytest
 from short_drama.ai.types import GenerationResult
 from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.domain import MediaFile, ShotVideo
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.assembly.document.assembly import ProjectAssemblyService
 from short_drama.service.creation.assembly.rendering.renderer import executable
 from short_drama.service.creation.sound.tracks.sound import ProjectSoundService
 from short_drama.tasks.rendering.render import RenderExecutor
 from tests.integration.standard.assets.test_asset_image_generation import drain
 from tests.integration.standard.assets.test_asset_image_generation import flow as flow
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode, new_shot
 
 pytestmark = pytest.mark.integration

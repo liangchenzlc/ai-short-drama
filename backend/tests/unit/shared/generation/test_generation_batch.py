@@ -52,7 +52,7 @@ def image_batch_flow():
     model = config(session)
     model.base_url = "https://relay.example"
     model.model_key = "gpt-image-2.5-flare"
-    model.apikey = KeyCipher(key).encrypt("fixture-only")
+    model.connection.api_key_cipher = KeyCipher(key).encrypt("fixture-only")
     session.commit()
     project = new_workbench(session)
     asset = new_asset(session, project, kind="prop", name="Lantern")

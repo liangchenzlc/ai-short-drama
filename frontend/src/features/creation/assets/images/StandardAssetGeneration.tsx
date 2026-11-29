@@ -448,7 +448,7 @@ export function StandardAssetGeneration({
           }
           blocker={protocolIssue ? {
             message: protocolIssue,
-            actions: <Button size="small" href="/settings/models/media/image">图片模型配置</Button>,
+            actions: <Button size="small" href="/settings/models?type=image">图片模型配置</Button>,
           } : undefined}
           busy={generating}
           stop={generating ? {

@@ -373,7 +373,7 @@ function CreationPageBody({
                   onConversationChange={(id) =>
                     updateParameters((previous) => selectAssistantConversation(previous.toString(), id))
                   }
-                  onOpenModelSettings={() => navigate('/settings/models/text')}
+                  onOpenModelSettings={() => navigate('/settings/models')}
                   directorSelection={pickingShots?.ids}
                   onDirectorPick={pickDirectorShots}
                   onLocateDirectorShot={async (target, id, take) => {

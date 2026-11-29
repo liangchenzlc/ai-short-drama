@@ -5,6 +5,11 @@ import type { ShotVideoHistory } from '../../src/types/creation/storyboard/shots
 import type { SubjectRead } from '../../src/types/creation/subjects/subjects';
 import type { ImageGroup } from '../../src/types/media/image-groups';
 
+export function fixtureModelConnection(id = '31', display_name = '本地供应商') {
+  return { id, display_name, preset_key: 'custom', base_url: 'https://fixture.invalid/v1', row_version: '1',
+    has_api_key: true, has_secret_key: false, needs_secret_key: false, headers: [] };
+}
+
 export const root = '/projects/10';
 export const workspaceRoot = `${root}/workspaces/20`;
 export const shotsRoot = `${workspaceRoot}/episodes/40/shots`;
@@ -53,7 +58,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
   const controls = { emptyProjects: false, errorProjects: false, delayProjects: 0, delayWriting: 0 };
   const poster = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#242b3e"/><path d="M248 130h144v100H248z M278 130v100 M362 130v100" fill="none" stroke="#7e90c4" stroke-width="3"/><text x="320" y="270" fill="#b9c5e4" font-family="sans-serif" font-size="20" text-anchor="middle">测试参考画面</text></svg>').toString('base64');
   const projects = [project, { ...project, id: '11', name: '长街与少年', synopsis: '夏天结束之前，完成一场迟到的告别。', aspect: '9:16', style: '日系动画', episode_count: 3 }, { ...project, id: '12', name: '零点之后', synopsis: '午夜广播里藏着未被解开的谜题。', style: '悬疑写实', episode_count: 2 }, { ...project, id: '13', name: '漫长的星期天', synopsis: '', episode_count: 0 }].map(p => ({ ...p, last_opened_at: time, created_at: time }));
-  const model = (kind: string) => ({ id: '77', name: '本地验收模型', model_key: `fixture-${kind}`, service_type: kind, provider: '测试替身', base_url: 'https://fixture.invalid/v1', enabled: 1, is_default: 1, is_deleted: 0, row_version: '1', has_api_key: true });
+  const model = (kind: string) => ({ id: '77', connection: fixtureModelConnection(), name: '本地验收模型', model_key: `fixture-${kind}`, service_type: kind, provider: '测试替身', base_url: 'https://fixture.invalid/v1', enabled: 1, is_default: 1, is_deleted: 0, row_version: '1', has_api_key: true });
   const media = [0, 1, 2, 3].map((_, i) => ({ asset_id: String(7001 + i), generation_id: '8001', media_id: String(9901 + i), name: ['雨夜站台', '旅人侧影', '旧信细节', '远去的列车'][i], media_type: 'image', row_version: '1', url: poster, width: 1920, height: 1080, created_at: time, source: null }));
   const clips = [0, 1, 2].map((_, i) => ({ id: String(1001 + i), source_clip_id: String(1001 + i), shot_id: String(101 + i), media_id: String(9101 + i), position: i + 1, shot_position: i + 1, included: true, muted: false, trim_in_ms: 0, trim_out_ms: 3000, duration_ms: 3000, script: shots[i].script, url: null, poster, is_stale: false, archived: false, issue: null }));
   const assembly = { assembly: { id: '111', row_version: '1', aspect: '16:9', resolution: '1080p', current_media_id: null }, source_hash: 'a'.repeat(64), context_hash: 'a'.repeat(64), source_count: 3, clips, sources: clips, changes: [], jobs: [] };
@@ -170,7 +175,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === `${root}/novel`) { writing.novel.content = body.content; writing.content_version = String(BigInt(writing.content_version) + 1n); return reply({ content_version: writing.content_version, novel: writing.novel }); }
     if (path === `${root}/outline`) { writing.outline = { id: '31', content: body.content, updated_at: time }; writing.content_version = String(BigInt(writing.content_version) + 1n); return reply({ content_version: writing.content_version, outline: writing.outline }); }
     if (path === `${root}/script`) { Object.assign(writing.editing_script, { content: body.content }); writing.editing_script.state = body.content.trim() ? 'confirmed' : 'unconfirmed'; writing.confirmed_script_id = body.content.trim() ? writing.editing_script.id : null; writing.content_version = String(BigInt(writing.content_version) + 1n); return reply({ content_version: writing.content_version, script: writing.editing_script, confirmed_script_id: writing.confirmed_script_id }); }
-    if (path === '/ai-model-configs') return reply(paged([{ id: '77', name: '测试替身模型', model_key: 'fixture', service_type: query.get('service_type'), provider: 'fixture', enabled: 1, is_default: 1, is_deleted: 0, row_version: '1', has_api_key: true }]));
+    if (path === '/ai-model-configs') return reply(paged([{ id: '77', connection: fixtureModelConnection(), name: '测试替身模型', model_key: 'fixture', service_type: query.get('service_type'), provider: 'fixture', enabled: 1, is_default: 1, is_deleted: 0, row_version: '1', has_api_key: true }]));
     if (path.endsWith('/capabilities')) return reply({ known: true, reference_images: true, mask: true, vision: true, parameters: ['aspect', 'resolution', 'count'], video_input: { reference_images: true, audio_references: true, generate_audio: true, duration_seconds: [3, 5, 10], resolutions: ['480p', '720p', '1080p'] } });
     if (path.startsWith('/image-groups/current/')) { const [, , , kind, id] = path.split('/'); return reply(currentGroup(kind, id)); }
     if (path.startsWith('/image-groups/history/')) { const [, , , kind, id] = path.split('/'); const group = currentGroup(kind, id); return reply(paged(group ? [group] : [])); }

@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hmac
 import json
 import os
 
@@ -19,7 +20,11 @@ class KeyCipher:
             raise ValueError("ENCRYPTION_KEY must encode exactly 32 bytes") from exc
         if len(decoded) != 32:
             raise ValueError("ENCRYPTION_KEY must encode exactly 32 bytes")
+        self._key = decoded
         self._cipher = AESGCM(decoded)
+
+    def request_fingerprint(self, domain: str, content: bytes) -> str:
+        return hmac.digest(self._key, domain.encode() + b"\0" + content, "sha256").hex()
 
     def encrypt(self, plaintext: str) -> str:
         nonce = os.urandom(12)

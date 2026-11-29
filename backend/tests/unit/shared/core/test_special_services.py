@@ -9,7 +9,7 @@ from short_drama.core.exceptions import BusinessError, WorkflowError
 
 
 def test_model_key_is_encrypted_once_and_rejects_oversize():
-    from short_drama.service.ai_config.management.models import AIModelConfigService
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     cipher = KeyCipher(base64.b64encode(b"k" * 32).decode())
     service = AIModelConfigService(Session(), cipher=cipher)

@@ -36,6 +36,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model, seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -222,8 +223,8 @@ def claude_runtime(resource_app):
 
 
 def save_claude_model(runtime, client, *, streaming=True):
-    response = client.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "普通Claude协议验证",
@@ -245,7 +246,7 @@ def save_claude_model(runtime, client, *, streaming=True):
             },
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     model = response.json()
     current = client.get(WORKSPACE).json()
     selection = f"host-{model['id']}::{model['model_key']}"
@@ -424,7 +425,8 @@ def test_queued_claude_freezes_old_defaults_capability_and_credentials_after_mod
     changed = deepcopy(current["runtime_profile"])
     changed["default_options"] = {"max_tokens": 100, "temperature": 0.9}
     changed["capability_config"]["text"]["streaming"] = False
-    response = client.patch(
+    response = edit_http_model(
+        client,
         model_path,
         json={
             "row_version": current["row_version"],

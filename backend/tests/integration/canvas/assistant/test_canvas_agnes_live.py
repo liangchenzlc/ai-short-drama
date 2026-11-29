@@ -37,6 +37,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -260,8 +261,8 @@ def test_original_canvas_real_agnes_generation_and_fresh_recovery(
                 "defaultOperation": "text_to_video",
             },
         }
-    response = owner.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        owner,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "Agnes真实验收-" + kind,
@@ -273,7 +274,7 @@ def test_original_canvas_real_agnes_generation_and_fresh_recovery(
             "runtime_profile": profile,
         },
     )
-    if response.status_code != 201:
+    if response.status_code != 200:
         pytest.fail("Saved real model configuration failed: HTTP " + str(response.status_code))
     model = response.json()
     assert_no_secret(model, secret)

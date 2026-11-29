@@ -43,6 +43,7 @@ from tests.support.integration.official_stack import (
     official_stack,
     read_json,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -127,8 +128,8 @@ def test_original_skill_real_agnes_through_formal_generation_worker(
     assert saved.status_code == 200, saved.text
     document = owner.get(path + "/my-document").json()["source_document"]
     secret = live_key()
-    created = owner.post(
-        "/api/v1/ai-model-configs",
+    created = seed_http_model(
+        owner,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "Agnes私人Skill正式验收",
@@ -140,7 +141,7 @@ def test_original_skill_real_agnes_through_formal_generation_worker(
             "runtime_profile": {"version": 1, "api_format": "openai", "protocol": PROTOCOL},
         },
     )
-    if created.status_code != 201:
+    if created.status_code != 200:
         pytest.fail("Saved real Skill model failed: HTTP " + str(created.status_code))
     model = created.json()
     assert_no_secret(model, secret)

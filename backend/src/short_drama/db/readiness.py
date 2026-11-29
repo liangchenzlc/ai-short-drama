@@ -10,6 +10,8 @@ from short_drama.domain import AGENT_TABLES, Base
 OWNERS = {
     "projects": "owner_user_id",
     "ai_model_configs": "owner_user_id",
+    "ai_provider_connections": "owner_user_id",
+    "ai_model_config_receipts": "owner_user_id",
     "assets": "project_id",
 }
 ROOTS = {"media_files", "async_tasks", "generation_batches"}

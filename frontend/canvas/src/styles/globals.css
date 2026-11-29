@@ -3770,62 +3770,6 @@ html, body, #root { min-width: 1280px; }
         color: #f2f4f6 !important;
     }
 
-    .creation-model-picker-menu .canvas-model-picker-group-label {
-        padding: 7px 8px 6px;
-        font-size: 11px;
-    }
-
-    .creation-model-picker-heading {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: 7px;
-        padding: 3px 8px 9px;
-        color: #929aa5;
-        font-size: 12px;
-    }
-
-    .creation-model-picker-heading strong {
-        min-width: 0;
-        overflow: hidden;
-        color: #17191d;
-        font-weight: 520;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .dark .creation-model-picker-heading {
-        color: #69717c;
-    }
-
-    .dark .creation-model-picker-heading strong {
-        color: #f2f4f6;
-    }
-
-    .creation-model-picker-menu .canvas-model-picker-option {
-        min-height: 52px;
-        border-radius: 9px;
-        padding: 7px 9px;
-        transition: background-color 150ms ease, transform 120ms ease;
-    }
-
-    .creation-model-picker-menu .canvas-model-picker-option:hover {
-        transform: translateY(-1px);
-    }
-
-    .creation-model-picker-menu .canvas-model-picker-option > span:first-child {
-        gap: 12px;
-    }
-
-    .creation-model-picker-menu .canvas-model-picker-option > span:first-child > span:nth-child(2) > span:first-child {
-        font-size: 13px;
-    }
-
-    .creation-model-picker-menu .canvas-model-picker-option > span:first-child > span:nth-child(2) > span:nth-child(2) {
-        margin-top: 5px;
-        font-size: 10px;
-    }
-
     @keyframes creation-results-enter {
         from { opacity: 0; transform: translateY(10px); }
         to { opacity: 1; transform: translateY(0); }
@@ -7558,86 +7502,6 @@ html:not(.dark) .creation-studio-control:hover,
         padding: 4px;
     }
 
-    .canvas-model-picker-group + .canvas-model-picker-group {
-        border-top: 1px solid var(--workspace-border);
-        margin-top: 5px;
-        padding-top: 5px;
-    }
-
-    .canvas-model-picker-group-label {
-        align-items: center;
-        display: flex;
-        font-size: 10px;
-        font-weight: 600;
-        gap: 6px;
-        letter-spacing: 0.02em;
-        min-width: 0;
-        padding: 5px 7px 4px;
-    }
-
-    .canvas-model-picker-option {
-        align-items: center;
-        border: 0;
-        border-radius: 7px;
-        cursor: pointer;
-        display: flex;
-        gap: 8px;
-        max-width: 100%;
-        min-height: 40px;
-        min-width: 0;
-        outline: none;
-        overflow: hidden;
-        padding: 6px 7px;
-        text-align: left;
-        transition: background-color var(--motion-instant) ease-out;
-        width: 100%;
-    }
-
-    .canvas-model-picker-option:hover {
-        background: color-mix(in srgb, var(--workspace-accent) 9%, transparent) !important;
-    }
-
-    .canvas-model-picker-option[aria-selected="true"] {
-        background: color-mix(in srgb, var(--workspace-accent) 6%, transparent) !important;
-    }
-
-    .canvas-model-picker-option:focus-visible {
-        background: color-mix(in srgb, var(--workspace-accent) 13%, transparent) !important;
-        outline: none;
-    }
-
-    .canvas-model-picker-option > span:first-child {
-        flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        width: 100%;
-    }
-
-    .canvas-model-picker-popover .canvas-model-picker-option > span:first-child > span:nth-child(2) {
-        flex: 0 0 auto;
-        min-width: max-content;
-        overflow: visible;
-    }
-
-    .canvas-model-picker-popover .canvas-model-picker-option > span:first-child > span:nth-child(2) > span {
-        overflow: visible;
-        text-overflow: clip;
-    }
-
-    .canvas-model-picker-option-check {
-        flex: 0 0 14px;
-        height: 14px;
-        width: 14px;
-    }
-
-    .canvas-model-picker-empty {
-        font-size: 11px;
-        padding: 22px 12px;
-        text-align: center;
-    }
-
     .canvas-preset-picker-trigger:focus-visible,
     .canvas-preset-picker-trigger[aria-expanded="true"] {
         background: color-mix(in srgb, var(--workspace-accent) 18%, transparent) !important;
@@ -9545,10 +9409,6 @@ html:not(.dark) .creation-studio-control:hover,
     .canvas-prompt-optimizer-model-picker .canvas-model-picker-chevron {
         width: 11px;
         height: 11px;
-    }
-
-    .canvas-prompt-optimizer-model-popover .creation-model-picker-heading {
-        display: none;
     }
 
     .canvas-prompt-optimizer-mode-dropdown .ant-dropdown-menu {
@@ -11481,14 +11341,6 @@ html:not(.dark) .creation-chat-control[aria-pressed="true"] > svg { color: var(-
 .creation-range-labels { margin-top: 2px; color: var(--creation-faint); font-size: 9px; }
 
 .creation-model-picker-menu { width: min(332px, calc(100vw - 24px)) !important; max-height: min(420px, calc(100vh - 24px)); padding: 7px !important; background: transparent !important; color: #f0f1f2 !important; }
-.creation-model-picker-heading { display: flex; align-items: center; gap: 6px; padding: 4px 7px 7px; color: #8e949d; font-size: 10px; }
-.creation-model-picker-heading strong { color: #e6e8eb; font-weight: 500; }
-.creation-model-picker-menu .canvas-model-picker-group-label { padding: 6px 7px 5px; font-size: 10px; }
-.creation-model-picker-menu .canvas-model-picker-option { min-height: 43px; border-radius: 6px; padding: 5px 7px; }
-.creation-model-picker-menu .canvas-model-picker-option:hover { transform: none; }
-.creation-model-picker-menu .canvas-model-picker-option > span:first-child { gap: 8px; }
-.creation-model-picker-menu .canvas-model-picker-option > span:first-child > span:nth-child(2) > span:first-child { font-size: 11px; }
-.creation-model-picker-menu .canvas-model-picker-option > span:first-child > span:nth-child(2) > span:nth-child(2) { margin-top: 3px; font-size: 9px; }
 
 .creation-thread-stage { width: min(820px, calc(100% - 48px)); padding: 44px 0 22px; }
 .creation-thread-composer { width: min(820px, calc(100% - 48px)); padding: 8px 0 16px; }
@@ -11508,8 +11360,7 @@ html:not(.dark) .creation-duration-menu > div:first-child,
 html:not(.dark) .creation-model-picker-menu { color: #727980 !important; }
 html:not(.dark) .creation-choice-grid button { color: #737a82; }
 html:not(.dark) .creation-choice-grid button:hover { background: rgba(28, 32, 37, .06); color: #25292e; }
-html:not(.dark) .creation-duration-menu strong,
-html:not(.dark) .creation-model-picker-heading strong { color: #20242a; }
+html:not(.dark) .creation-duration-menu strong { color: #20242a; }
 
 @keyframes creation-composer-arrive {
     from { opacity: 0; transform: translateY(8px); }
@@ -18349,37 +18200,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     height: 12px;
 }
 
-.canvas-model-picker-options {
-    max-height: calc(var(--canvas-model-picker-max-height) - 20px);
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-}
-
-.canvas-model-picker-option {
-    transition: min-height 180ms cubic-bezier(.16, 1, .3, 1), background-color 160ms ease, transform 160ms cubic-bezier(.16, 1, .3, 1) !important;
-}
-
-.canvas-model-picker-description {
-    max-height: 0;
-    margin-top: 0 !important;
-    opacity: 0;
-    transform: translateY(-2px);
-    transition: max-height 180ms cubic-bezier(.16, 1, .3, 1), margin-top 180ms cubic-bezier(.16, 1, .3, 1), opacity 130ms ease, transform 180ms cubic-bezier(.16, 1, .3, 1);
-}
-
-.canvas-model-picker-description.is-visible {
-    max-height: 32px;
-    margin-top: 5px !important;
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.creation-model-picker-menu .canvas-model-picker-option[aria-selected="true"] {
-    min-height: 58px;
-    border-radius: 12px;
-}
-
 /* 顶栏积分中心：真实余额、充值、兑换与流水集中在一个消费型弹窗中。 */
 .workspace-wallet-modal :is(.ant-modal-container, .ant-modal-content) {
     display: flex;
@@ -18853,8 +18673,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
 @media (prefers-reduced-motion: reduce) {
     .creation-featured-card,
     .creation-featured-media img,
-    .canvas-model-picker-option,
-    .canvas-model-picker-description,
     .workspace-wallet-product { transition: none !important; }
     .creation-featured-card:hover,
     .creation-featured-card:focus-visible,
@@ -19895,14 +19713,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     width: min(360px, calc(100vw - 24px)) !important;
     padding: 10px !important;
 }
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-subheading { display: flex; align-items: baseline; justify-content: space-between; padding: 3px 5px 8px; color: var(--user-ink); font-size: 12px; font-weight: 650; }
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-subheading small { color: var(--user-ink-soft); font-size: 10px; font-weight: 500; }
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option { min-height: 55px; border-radius: 12px; padding: 8px 9px; }
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option .text-amber-600,
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option .dark\:text-amber-300 { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: color-mix(in srgb, #e28a17 12%, var(--user-surface)); color: #c66d00 !important; padding: 5px 8px; font-size: 11px; font-weight: 700; }
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option .text-amber-600 svg { width: 13px; height: 13px; }
-.dark .app-user-workspace .creation-model-picker-menu .canvas-model-picker-option .text-amber-600,
-.dark .app-user-workspace .creation-model-picker-menu .canvas-model-picker-option .dark\:text-amber-300 { color: #f0a943 !important; background: color-mix(in srgb, #e28a17 18%, var(--user-surface)) !important; }
 .app-user-workspace .creation-launchpad .creation-mode-capsule .creation-chat-control:focus-visible,
 .app-user-workspace .creation-launchpad .suggest-card:focus-visible {
     outline: 2px solid var(--user-accent);
@@ -20244,8 +20054,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     width: min(360px, calc(100vw - 24px)) !important;
     padding: 10px !important;
 }
-.creation-model-picker-surface .canvas-model-picker-subheading { display: flex; align-items: baseline; justify-content: space-between; padding: 3px 5px 8px; color: var(--foreground); font-size: 12px; font-weight: 650; }
-.creation-model-picker-surface .canvas-model-picker-subheading small { color: color-mix(in srgb, var(--foreground) 52%, transparent); font-size: 10px; font-weight: 500; }
 
 /* Settings stays lightweight: grouping comes from rhythm and selection, not stacked cards. */
 .app-user-workspace.settings-page .settings-library-frame {
@@ -20282,8 +20090,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
 .app-user-workspace.settings-page .ant-btn-primary:not(:disabled):active {
     background: var(--btn-outline-active-bg) !important;
 }
-.creation-model-picker-surface .canvas-model-picker-option { min-height: 55px; border-radius: 12px; padding: 8px 9px; }
-.creation-model-picker-surface .canvas-model-picker-option .text-amber-600 { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: color-mix(in srgb, #e28a17 12%, var(--workspace-surface-strong)); color: #c66d00 !important; padding: 5px 8px; font-size: 11px; font-weight: 700; }
 
 /* LibTV public/read-only canvas chrome: the original keeps a very quiet
    48px header and leaves only the lower-left zoom/assets controls visible. */
@@ -20380,35 +20186,5 @@ main[data-libtv-readonly-dense="true"] .canvas-floating-dock {
 /* 全局反馈采用画布内状态与节点状态，不再渲染风格不一致的右上角 Toast。 */
 .ant-message,
 .ant-notification {
-    display: none !important;
-}
-
-/* Model choices are one quiet, aligned line. Legacy icon-slot selectors must
-   not style the name now that decorative model icons have been removed. */
-.creation-model-picker-surface .canvas-model-picker-option,
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option {
-    height: 48px;
-    min-height: 48px !important;
-    align-items: center;
-    padding: 0 12px;
-}
-.creation-model-picker-surface .canvas-model-picker-option > .canvas-model-picker-option-content,
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option > .canvas-model-picker-option-content {
-    width: 100% !important;
-    min-width: 0 !important;
-    height: auto !important;
-    gap: 0 !important;
-}
-.creation-model-picker-surface .creation-model-picker-menu .canvas-model-picker-option > .canvas-model-picker-option-content > .canvas-model-picker-option-name,
-.app-user-workspace .creation-model-picker-menu .canvas-model-picker-option > .canvas-model-picker-option-content > .canvas-model-picker-option-name {
-    width: auto !important;
-    min-width: 0 !important;
-    height: auto !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    background: transparent !important;
-    color: inherit !important;
-}
-.canvas-model-picker-description {
     display: none !important;
 }

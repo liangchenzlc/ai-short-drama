@@ -720,7 +720,7 @@ async function installApi(page, options = {}) {
         let body;
         if (path === "/auth/me") body = { user: { id: "111", username: "canvas-test", display_name: "画布测试", email: "canvas@example.test" } };
         else if (path === "/agent/status") body = { enabled: true, schema_ready: true };
-        else if (path === "/agent/models") body = { items: [{ id: "71", name: "对话模型", row_version: "1", model_key: "fixture", protocol: "chat", verified: false, preferred: true }], preferred_id: "71" };
+        else if (path === "/agent/models") body = { items: [{ id: "71", connection_id: "31", connection_name: "测试供应商", name: "对话模型", row_version: "1", model_key: "fixture", protocol: "chat", verified: false, preferred: true }], preferred_id: "71" };
         else if (path === "/agent/skills") body = { items: [], total: 0, offset: 0, limit: 50 };
         else if (path === "/canvas-runtime/assets" || path === "/canvas-runtime/tasks") body = [];
         else if (path === `/projects/${initial.workspaceProjectId}/assets`) body = { items: [], total: 0, offset: 0, limit: 20 };
@@ -807,7 +807,7 @@ async function installApi(page, options = {}) {
                 }
                 modelPreferences = input.preferences;
             }
-            body = { row_version: String(modelWrites.length), preferences: modelPreferences, models: options.models || [] };
+            body = { row_version: String(modelWrites.length), preferences: modelPreferences, models: (options.models || []).map(model => ({ connection_id: "31", connection_name: "测试供应商", ...model })) };
         }
         else if (path === "/canvas-runtime/canvas-projects/parity-canvas/events") {
             await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" });
@@ -957,10 +957,9 @@ for (const mode of ["video", "image"]) {
             await Promise.all([
                 page.waitForResponse(response => response.url().endsWith("/workspace/model-config") && response.request().method() === "PUT" && response.ok()),
                 (async () => {
-                    await composer.locator('button[aria-haspopup="listbox"]').click();
-                    const list = page.getByRole("listbox", { name: "选择模型" });
-                    await list.getByRole("button", { name: /模型乙/ }).click();
-                    await list.getByRole("option", { name: /模型乙/ }).click();
+                    await composer.locator('.canvas-composer-model-picker[aria-haspopup="menu"]').click();
+                    await page.getByRole("menuitem", { name: /测试供应商/ }).click();
+                    await page.getByRole("menuitemradio", { name: /模型乙/ }).click();
                 })(),
             ]);
             const remembered = api.modelWrites.at(-1).preferences.creation[mode];
@@ -1009,10 +1008,9 @@ for (const nodeValue of ["true", "false"]) {
             await Promise.all([
                 page.waitForResponse(response => response.url().endsWith("/workspace/model-config") && response.request().method() === "PUT" && response.ok()),
                 (async () => {
-                    await composer.locator('button[aria-haspopup="listbox"]').click();
-                    const list = page.getByRole("listbox", { name: "选择模型" });
-                    await list.getByRole("button", { name: /模型乙/ }).click();
-                    await list.getByRole("option", { name: /模型乙/ }).click();
+                    await composer.locator('.canvas-composer-model-picker[aria-haspopup="menu"]').click();
+                    await page.getByRole("menuitem", { name: /测试供应商/ }).click();
+                    await page.getByRole("menuitemradio", { name: /模型乙/ }).click();
                 })(),
             ]);
             assert.equal(api.modelWrites.at(-1).preferences.creation.video.arkPrivateAssetUpload, nodeValue);
@@ -1176,8 +1174,8 @@ test("直接切换模型冲突后保留草稿，明确确认才重读并恢复�
         await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
         const page = await context.newPage();
         const models = [
-            { id: "71", name: "模型甲", model_key: "video-a", provider: "test", service_type: "video", enabled: true, has_api_key: true, is_default: true },
-            { id: "72", name: "模型乙", model_key: "video-b", provider: "test", service_type: "video", enabled: true, has_api_key: true },
+            { id: "71", connection_id: "31", connection_name: "供应商甲", name: "通用模型", model_key: "video-a", provider: "test", service_type: "video", enabled: true, has_api_key: true, is_default: true },
+            { id: "72", connection_id: "32", connection_name: "供应商乙", name: "通用模型", model_key: "video-b", provider: "test", service_type: "video", enabled: true, has_api_key: true },
         ];
         const api = await installApi(page, { models, rejectModelPreferencesOnce: true, nodes: [{ id: "video-one", type: "video", title: "视频", position: { x: 300, y: 150 }, width: 400, height: 225, metadata: { nodeRole: "generator", status: "idle", prompt: "镜头" } }] });
         await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`);
@@ -1186,10 +1184,12 @@ test("直接切换模型冲突后保留草稿，明确确认才重读并恢复�
         await page.locator('[data-node-id="video-one"]').click({ position: { x: 180, y: 8 }, timeout: 60000 });
         const composer = page.locator(".canvas-node-composer");
         const chooseSecondModel = async () => {
-            await composer.locator('button[aria-haspopup="listbox"]').click();
-            const list = page.getByRole("listbox", { name: "选择模型" });
-            await list.getByRole("button", { name: /模型乙/ }).click();
-            await list.getByRole("option", { name: /模型乙|video-b/ }).click();
+            await composer.locator('.canvas-composer-model-picker[aria-haspopup="menu"]').click();
+            await page.getByRole("menuitem", { name: /供应商乙/ }).click();
+            const model = page.getByRole("menuitemradio", { name: /通用模型.*video-b/ });
+            await model.waitFor({ state: "visible" });
+            if (!api.modelWrites.length) await page.screenshot({ path: resolve("../../.runtime/browser/canvas-provider-model-menu-1440.png"), animations: "disabled" });
+            await model.click();
         };
         await Promise.all([
             page.waitForResponse(response => response.url().endsWith("/workspace/model-config") && response.status() === 409),
@@ -1214,6 +1214,7 @@ test("直接切换模型冲突后保留草稿，明确确认才重读并恢复�
         ]);
         assert.equal(api.modelWrites.length, 2);
         assert.equal(api.modelWrites[1].expected_row_version, "1");
+        assert.equal(api.modelWrites[1].preferences.creation.video.model, "host-72::video-b");
         await context.close();
     } finally { await browser?.close(); await server?.close(); }
 });
@@ -1334,14 +1335,7 @@ test("画布切到只读后键盘选择模型及参数不能写入账号默认�
             }
             return false;
         };
-        const reachedModel = await tabTo('.canvas-node-composer button[aria-haspopup="listbox"]');
-        if (reachedModel) {
-            await page.keyboard.press("Enter");
-            assert.equal(await tabTo('.canvas-model-picker-brands button:nth-child(2)'), true);
-            await page.keyboard.press("Enter");
-            assert.equal(await tabTo('.canvas-model-picker-options button[role="option"]'), true);
-            await page.keyboard.press("Enter");
-        }
+        assert.equal(await tabTo('.canvas-node-composer .canvas-composer-model-picker[aria-haspopup="menu"]'), false);
         const reachedSettings = await tabTo('.canvas-node-composer button[aria-label^="高级设置"]');
         if (reachedSettings) {
             await page.keyboard.press("Enter");
@@ -2315,8 +2309,8 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
         browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
         const direct = await browser.newPage();
         await installApi(direct);
-        await direct.route("**/ai_config*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>宿主模型配置</main>" }));
-        for (const [suffix, expected] of [["?section=channels", "/ai_config"], ["?return_to=https%3A%2F%2Fevil.test", "/ai_config"], ["?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas", "/ai_config?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas"]]) {
+        await direct.route("**/settings/models*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>宿主模型配置</main>" }));
+        for (const [suffix, expected] of [["?section=channels", "/settings/models"], ["?return_to=https%3A%2F%2Fevil.test", "/settings/models"], ["?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas", "/settings/models?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas"]]) {
             await direct.goto(new URL(`/canvas-app/settings${suffix}`, baseUrl).href, { waitUntil: "domcontentloaded", timeout: 60000 });
             await direct.waitForURL(new URL(expected, baseUrl).href, { timeout: 60000 });
             await direct.getByText("宿主模型配置").waitFor({ state: "visible" });
@@ -2330,7 +2324,7 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
             const errors = [];
             page.on("pageerror", error => errors.push(error.stack ?? error.message));
             const api = await installApi(page, { holdCommits: true, rejectCommits });
-            await page.route("**/ai_config*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>宿主模型配置</main>" }));
+            await page.route("**/settings/models*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>宿主模型配置</main>" }));
             await page.route("**/projects", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>宿主项目列表</main>" }));
             await page.goto(new URL("/canvas-app/canvas/parity-canvas", baseUrl).href, { waitUntil: "domcontentloaded", timeout: 60000 });
             const node = page.locator('[data-node-id="text-one"]');
@@ -2369,7 +2363,7 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
                 assert.ok(draft.x > before.x + 80);
                 assert.equal(api.commits.length, 0);
             } else {
-                await page.waitForURL(new URL(destination === "模型配置" ? "/ai_config?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas" : "/projects", baseUrl).href);
+                await page.waitForURL(new URL(destination === "模型配置" ? "/settings/models?return_to=%2Fcanvas-app%2Fcanvas%2Fparity-canvas" : "/projects", baseUrl).href);
                 assert.ok(api.commits.length > 0);
                 assert.ok(api.document().nodes[0].position.x > initial.nodes[0].position.x);
                 await page.getByText(destination === "模型配置" ? "宿主模型配置" : "宿主项目列表").waitFor({ state: "visible" });

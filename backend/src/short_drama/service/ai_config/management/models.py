@@ -1,47 +1,33 @@
 """Encrypted model settings with optimistic versions and atomic default switching."""
 
-from copy import deepcopy
 from datetime import datetime
 
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from short_drama.ai.adapters.audio.voice_design import VOLC_VOICE_DESIGN_INTERFACE
 from short_drama.ai.adapters.model_protocols import (
     interface_options,
-    interface_profile,
+    provider_model_url,
     public_interface_type,
 )
 from short_drama.ai.model_identity import model_credential_identity
-from short_drama.ai.types import GenerationError
 from short_drama.core.config import Settings
 from short_drama.core.crypto import KeyCipher
 from short_drama.core.exceptions import (
     BusinessError,
     ConfigurationError,
     Conflict,
-    GenerationRequestError,
     NotFound,
     WorkflowError,
 )
-from short_drama.core.identity import require_actor
 from short_drama.dao.ai_config.management.models import AIModelConfigDAO
 from short_drama.domain import AIModelConfig, CanvasChannelModel
-from short_drama.schemas.ai_config.management.models import (
-    AIModelConfigCreate,
-    AIModelConfigRead,
-    AIModelConfigUpdate,
-)
-from short_drama.schemas.ai_config.management.runtime_profile import ModelRuntimeProfile
+from short_drama.schemas.ai_config.management.models import AIModelConfigRead
 from short_drama.schemas.base import parse_identifier
-from short_drama.service.ai_config.management.runtime import (
-    decrypt_runtime_credentials,
-    encrypt_runtime_credentials,
-    model_runtime_public,
-)
+from short_drama.service.ai_config.management.connections import ConnectionStore, read_connection
 from short_drama.service.base import BaseService, utcnow
-from short_drama.utils.json_digest import digest
 
 
 class _RetryDefault(Exception):
@@ -50,8 +36,6 @@ class _RetryDefault(Exception):
 
 class AIModelConfigService(BaseService):
     model = AIModelConfig
-    create_schema = AIModelConfigCreate
-    update_schema = AIModelConfigUpdate
     read_schema = AIModelConfigRead
 
     def __init__(self, session, cipher=None, settings=None):
@@ -59,6 +43,7 @@ class AIModelConfigService(BaseService):
         self.cipher = cipher
         self.settings = settings
         self.dao = AIModelConfigDAO(session)
+        self.connections = ConnectionStore(self)
 
     def _key_cipher(self):
         if self.cipher is None:
@@ -78,80 +63,25 @@ class AIModelConfigService(BaseService):
         return envelope
 
     def _read(self, entity):
-        binding = self.session.scalar(
-            select(CanvasChannelModel).where(CanvasChannelModel.model_config_id == entity.id)
-        )
-        cipher = self._key_cipher() if entity.runtime_credentials_cipher else None
-        public = model_runtime_public(entity, cipher, binding)
-        public.pop("runtime_profile")
+        connection = read_connection(entity.connection)
         return self.read_schema.model_validate(
             {
-                **super()._read(entity).model_dump(),
-                "has_api_key": bool(entity.apikey),
+                **{
+                    name: getattr(entity, name)
+                    for name in self.dao.fields
+                    if name in self.read_schema.model_fields
+                },
+                "provider": entity.provider,
+                "base_url": entity.base_url,
+                "connection": connection,
+                "has_api_key": connection.has_api_key,
+                "has_secret_key": connection.has_secret_key,
+                "headers": connection.headers,
                 "interface_type": public_interface_type(
                     (entity.runtime_profile or {}).get("protocol", "auto"), entity.service_type
                 ),
-                **public,
             }
         )
-
-    def _runtime_values(self, values, entity=None):
-        if "interface_type" in values:
-            selected = values.pop("interface_type")
-            if selected is not None:
-                kind = values.get("service_type") or entity.service_type
-                try:
-                    profile = interface_profile(selected, kind)
-                except GenerationError as error:
-                    raise GenerationRequestError(error.code) from None
-                values["runtime_profile"] = {
-                    **deepcopy(
-                        values.get("runtime_profile")
-                        or (entity.runtime_profile if entity else None)
-                        or {}
-                    ),
-                    **profile,
-                }
-        if "runtime_profile" in values and values["runtime_profile"] is not None:
-            values["runtime_profile"] = ModelRuntimeProfile.model_validate(
-                values["runtime_profile"]
-            ).model_dump(mode="json", exclude_none=True)
-        secret_present = "secret_key" in values
-        headers_present = "headers" in values
-        secret = values.pop("secret_key", None)
-        headers = values.pop("headers", None)
-        if not secret_present and not headers_present:
-            return values
-        if secret_present and (secret is None or not secret.get_secret_value()) and headers == []:
-            if entity is not None and entity.runtime_credentials_cipher is not None:
-                values["runtime_credentials_cipher"] = None
-            return values
-        previous = (
-            decrypt_runtime_credentials(entity, self._key_cipher())
-            if entity is not None and entity.runtime_credentials_cipher
-            else {"secretKey": "", "headers": {}}
-        )
-        updated = deepcopy(previous)
-        if secret_present:
-            updated["secretKey"] = secret.get_secret_value() if secret is not None else ""
-        if headers_present and headers is not None:
-            old = {name.lower(): value for name, value in previous["headers"].items()}
-            updated["headers"] = {}
-            for item in headers:
-                value = item["value"].get_secret_value()
-                updated["headers"][item["name"]] = value or old.get(item["name"].lower(), "")
-        if updated != previous:
-            try:
-                values["runtime_credentials_cipher"] = encrypt_runtime_credentials(
-                    updated["secretKey"], updated["headers"], self._key_cipher()
-                )
-            except ValueError:
-                raise WorkflowError(
-                    "model_runtime_credentials_invalid",
-                    "合并后的模型请求头不符合限制：最多 32 项、每项 4 KiB、总计 16 KiB",
-                    422,
-                ) from None
-        return values
 
     def _active(self, identifier):
         entity = self._get_locked(identifier)
@@ -159,38 +89,117 @@ class AIModelConfigService(BaseService):
             raise NotFound("Model configuration does not exist")
         return entity
 
-    def create(self, payload, key=None):
-        return self.create_once(payload, key)[0]
+    @staticmethod
+    def _take_credentials(values):
+        return {
+            key: values.pop(key) for key in ("apikey", "secret_key", "headers") if key in values
+        }
 
-    def create_once(self, payload, key):
-        values = self._payload(self.create_schema, payload)
-        values["name"] = values.get("name", "").strip() or values["model_key"]
-        original = deepcopy(values)
-        for field in ("apikey", "secret_key"):
-            if original.get(field) is not None:
-                original[field] = original[field].get_secret_value()
-        if original.get("headers") is not None:
-            original["headers"] = [
-                {"name": item["name"], "value": item["value"].get_secret_value()}
-                for item in original["headers"]
-            ]
-        request_hash = digest(original)
-        values = self._runtime_values(values)
-        if "apikey" in values:
-            values["apikey"] = self._encrypt_key(values["apikey"])
-        with self._transaction():
-            if key is not None:
-                owner = require_actor(self.session).user_id
-                self.dao.lock_owner(owner)
-                previous = self.dao.created_request(owner, key)
-                if previous is not None:
-                    if previous.create_hash != request_hash:
-                        raise Conflict("相同创建标识不能更改模型配置")
-                    if previous.is_deleted:
-                        raise Conflict("原次创建的模型已删除，请重新开始创建")
-                    return self._read(previous), False
-                values.update(create_key=key, create_hash=request_hash)
-            return self._read(self.dao.create(self._creation_audit(values))), True
+    def _create_model(self, connection, values):
+        entity = self.dao.create(
+            self._creation_audit(
+                {
+                    "owner_user_id": connection.owner_user_id,
+                    "connection_id": connection.id,
+                    **values,
+                }
+            )
+        )
+        entity.connection = connection
+        return entity
+
+    def counts(self):
+        with self._transaction(read_only=True):
+            return dict(
+                self.session.execute(
+                    select(self.model.service_type, func.count())
+                    .where(self.model.is_deleted == 0)
+                    .group_by(self.model.service_type)
+                ).all()
+            )
+
+    def list_connections(self):
+        with self._transaction(read_only=True):
+            return [read_connection(connection) for connection in self.connections.list_owned()]
+
+    def connection_key_for_discovery(self, identifier, base_url, kind):
+        from short_drama.service.ai_config.discovery.catalog import (
+            ModelDiscoveryError,
+            normalize_base_url,
+        )
+
+        with self._transaction(read_only=True):
+            connection = self.connections.get(identifier)
+            if not connection.has_api_key:
+                return None
+            allowed = provider_model_url(connection.preset_key, connection.base_url, kind)
+            if not allowed or normalize_base_url(allowed) != base_url:
+                raise ModelDiscoveryError("key_address_changed", 400)
+            return self.connections.api_key(connection)
+
+    def _connection_changes(self, connection, values):
+        from short_drama.service.ai_config.discovery.catalog import normalize_base_url
+
+        credentials = self._take_credentials(values)
+        changes = {}
+        if "display_name" in values:
+            name = (values["display_name"] or "").strip()
+            if not name:
+                raise BusinessError("供应商名称不能为空")
+            changes["display_name"] = name
+        if "base_url" in values:
+            base = normalize_base_url(values["base_url"])
+            if base != connection.base_url:
+                metadata = connection.credential_fields or {}
+                stored_headers = {
+                    header["name"].lower()
+                    for header in metadata.get("headers", ())
+                    if header["has_value"]
+                }
+                headers = credentials.get("headers")
+                if (
+                    (connection.has_api_key and "apikey" not in credentials)
+                    or (metadata.get("has_secret_key") and "secret_key" not in credentials)
+                    or (stored_headers and headers is None)
+                    or any(
+                        header["name"].lower() in stored_headers
+                        and not header["value"].get_secret_value()
+                        for header in headers or ()
+                    )
+                ):
+                    raise WorkflowError(
+                        "connection_credentials_required",
+                        "修改请求地址时，请重新填写或明确清除原有鉴权信息",
+                        422,
+                    )
+            changes["base_url"] = base
+        return {**changes, **self.connections.changes(connection, credentials)}
+
+    def _rotate_connection(self, connection, changes, *, skip=()):
+        changed = self.connections.update(connection, changes)
+        if not {
+            "base_url",
+            "api_key_cipher",
+            "extra_credentials_cipher",
+            "preset_key",
+        }.intersection(changed):
+            return False
+        statement = (
+            select(self.model)
+            .where(
+                self.model.owner_user_id == connection.owner_user_id,
+                self.model.connection_id == connection.id,
+            )
+            .order_by(self.model.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        for model in self.session.scalars(statement):
+            if model.id not in skip:
+                self._versioned_update(
+                    model, {"capability_cache": None}, model.row_version, force=True
+                )
+        return True
 
     def options(self, service_type):
         return interface_options(service_type)
@@ -256,11 +265,11 @@ class AIModelConfigService(BaseService):
                     return capabilities({})
             return capabilities(snapshot)
 
-    def _versioned_update(self, entity, values, expected_version):
+    def _versioned_update(self, entity, values, expected_version, *, force=False):
         if entity.row_version != expected_version:
             raise Conflict("Model configuration version is stale")
         changes = {key: value for key, value in values.items() if getattr(entity, key) != value}
-        if not changes:
+        if not changes and not force:
             return entity
         if expected_version == 2**64 - 1:
             raise Conflict("Model configuration version is exhausted")
@@ -280,49 +289,36 @@ class AIModelConfigService(BaseService):
         self.session.refresh(entity)
         return entity
 
-    def update(self, identifier, payload):
-        values = self._payload(self.update_schema, payload)
-        expected = values.pop("row_version")
+    def _patch_model(self, entity, values, *, force=False):
+        if "name" in values:
+            values["name"] = values["name"].strip() or values.get("model_key", entity.model_key)
+        profile = values.get("runtime_profile", entity.runtime_profile) or {}
+        if values.get("enabled") == 0 or profile.get("protocol") == VOLC_VOICE_DESIGN_INTERFACE:
+            values["is_default"] = 0
+        if force or any(
+            key in values and values[key] != getattr(entity, key)
+            for key in ("runtime_profile", "model_key")
+        ):
+            values["capability_cache"] = None
+        return self._versioned_update(entity, values, entity.row_version, force=force)
+
+    def set_enabled(self, identifier, enabled, row_version):
         with self._transaction():
             entity = self._active(identifier)
-            if entity.row_version != expected:
+            if entity.row_version != row_version:
                 raise Conflict("Model configuration version is stale")
-            values = self._runtime_values(values, entity)
-            if "name" in values:
-                values["name"] = values["name"].strip() or values.get("model_key", entity.model_key)
-            if "apikey" in values:
-                secret = values.pop("apikey")
-                plaintext = secret.get_secret_value() if secret else ""
-                if not plaintext:
-                    # Explicit clearing must also work when the old key is unreadable.
-                    values["apikey"] = None
-                else:
-                    cipher = self._key_cipher()
-                    old_plaintext = None
-                    if entity.apikey:
-                        try:
-                            old_plaintext = cipher.decrypt(entity.apikey)
-                        except ValueError:
-                            # An explicit replacement repairs an unreadable credential.
-                            # Missing/invalid master-key configuration still fails above.
-                            pass
-                    if plaintext != old_plaintext:
-                        values["apikey"] = self._encrypt_key(secret)
-            profile = values.get("runtime_profile", entity.runtime_profile) or {}
-            if values.get("enabled") == 0 or profile.get("protocol") == VOLC_VOICE_DESIGN_INTERFACE:
-                values["is_default"] = 0
-            if any(
-                key in values and values[key] != getattr(entity, key)
-                for key in (
-                    "runtime_profile",
-                    "base_url",
-                    "model_key",
-                    "apikey",
-                    "runtime_credentials_cipher",
-                )
-            ):
-                values["capability_cache"] = None
-            return self._read(self._versioned_update(entity, values, expected))
+            if enabled and not entity.enabled and self._missing_credentials(entity):
+                raise BusinessError("请先补齐此模型所需凭据")
+            return self._read(self._patch_model(entity, {"enabled": enabled}))
+
+    @staticmethod
+    def _missing_credentials(entity):
+        connection = read_connection(entity.connection)
+        return (
+            (connection.preset_key != "custom" and not connection.has_api_key)
+            or (connection.needs_secret_key and not connection.has_secret_key)
+            or any(not header.has_value for header in connection.headers)
+        )
 
     def delete(self, identifier, row_version):
         """Soft-delete a configuration using the caller's last observed version."""

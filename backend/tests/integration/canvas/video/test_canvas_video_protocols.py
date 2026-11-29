@@ -35,7 +35,6 @@ from short_drama.domain import (
     MediaFile,
 )
 from short_drama.schemas.canvas.generation.tasks.task_runtime import CanvasRuntimeTaskCreate
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.canvas.generation.generation import CanvasGenerationService
 from short_drama.service.canvas.models.model_catalog import CanvasModelCatalogService
@@ -60,6 +59,8 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -292,8 +293,8 @@ def protocol_seed(runtime, adapter):
         if adapter == OPENAI_VIDEOS
         else ("custom-video", "newapi-channel-2")
     )
-    saved = client.post(
-        "/api/v1/ai-model-configs",
+    saved = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "受控视频协议模型",
@@ -306,7 +307,7 @@ def protocol_seed(runtime, adapter):
             "runtime_profile": {"version": 1, "api_format": "openai", "protocol": protocol},
         },
     )
-    assert saved.status_code == 201, saved.text
+    assert saved.status_code == 200, saved.text
     request["logicalModelId"], request["model"] = saved.json()["id"], model
     request["input"]["config"] = {
         "size": "16:9",

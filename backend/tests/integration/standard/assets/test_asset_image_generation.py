@@ -26,7 +26,6 @@ from short_drama.domain import (
     MediaFile,
     ShotImage,
 )
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
@@ -39,6 +38,7 @@ from short_drama.service.media.library.assets import MediaAssetService
 from short_drama.service.projects.management.project import ProjectService
 from short_drama.storage.models import ObjectLocation, StoredObject
 from tests.support.integration.identity import actor as fixture_actor
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import (
     new_asset,
     new_episode,

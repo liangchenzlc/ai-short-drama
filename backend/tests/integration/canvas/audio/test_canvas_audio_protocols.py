@@ -38,6 +38,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 from tests.unit.canvas.audio.test_canvas_audio_formats import MIMES, encoded_audio
 
 pytestmark = [
@@ -179,7 +180,8 @@ def audio_seed(runtime, *, protocol="async-audio", model="compatible-speech", de
     runtime.state["protocol"] = protocol
     client, user, project, path, request = seed(runtime.app, "audio_protocol_author", kind="audio")
     saved = client.get("/api/v1/ai-model-configs/" + request["logicalModelId"]).json()
-    response = client.patch(
+    response = edit_http_model(
+        client,
         "/api/v1/ai-model-configs/" + saved["id"],
         json={
             "row_version": saved["row_version"],
@@ -325,7 +327,8 @@ def test_audio_source_namespace_priority_and_frozen_saved_defaults(audio_runtime
     task = admit(client, request)
     execute(runtime, task, steps=1)
     saved = client.get("/api/v1/ai-model-configs/" + request["logicalModelId"]).json()
-    changed = client.patch(
+    changed = edit_http_model(
+        client,
         "/api/v1/ai-model-configs/" + saved["id"],
         json={
             "row_version": saved["row_version"],

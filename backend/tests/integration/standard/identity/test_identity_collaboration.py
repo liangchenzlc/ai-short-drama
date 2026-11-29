@@ -20,6 +20,7 @@ from short_drama.service.base import utcnow
 from short_drama.storage.models import StoredObject
 from short_drama.tasks.identity.email import deliver_one, prune_limits
 from short_drama.utils.snowflake import next_id
+from tests.support.model_config import edit_http_model, seed_http_model
 
 pytestmark = pytest.mark.integration
 PASSWORD = "a-strong-test-password-42"
@@ -249,8 +250,8 @@ def private_media(identity_app, user_id, storage=None):
 
 
 def image_config(client, secret="per-account-key"):
-    response = client.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": "image",
@@ -261,7 +262,7 @@ def image_config(client, secret="per-account-key"):
             "apikey": secret,
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     return response.json()["id"]
 
 
@@ -287,10 +288,12 @@ def test_works_assets_models_and_renames_are_owner_only(identity_app):
     assert owner.get(root).status_code == 200
     assert other.get("/api/v1/projects").json()["total"] == 0
     assert other.get(root).status_code == 404
-    assert other.patch(root, json={"name": "illegal", "row_version": "1"}).status_code == 404
-    changed = owner.patch(root, json={"name": "renamed", "row_version": "1"})
+    assert other.patch(root, json={"enabled": 0, "row_version": "1"}).status_code == 404
+    changed = edit_http_model(owner, root, json={"name": "renamed", "row_version": "1"})
     assert changed.status_code == 200, changed.text
-    assert owner.patch(root, json={"name": "stale", "row_version": "1"}).status_code == 409
+    assert (
+        edit_http_model(owner, root, json={"name": "stale", "row_version": "1"}).status_code == 409
+    )
     for path in ("/members", "/invitations", "/episodes"):
         assert owner.post(root + path, json={"target_user_id": user["id"]}).status_code == 404
     assert owner.delete(root).status_code == 422

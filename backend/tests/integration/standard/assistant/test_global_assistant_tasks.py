@@ -20,9 +20,9 @@ from short_drama.domain.assistant.conversations.models import (
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskControl
 from short_drama.domain.identity.accounts.user import User
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.tasks.task import AssistantTaskService
 from short_drama.service.base import utcnow
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 
@@ -131,6 +131,40 @@ def test_send_receipt_is_private_read_only_and_matches_the_message_projection(ta
         )
         assert service.task_message_receipt(conversation.id, "not-yet").id == second.message.id
         assert second.message.send_receipt != receipt.send_receipt
+
+
+def test_accepted_message_replays_after_provider_key_rotation(task_workspace):
+    from base64 import b64encode
+
+    from short_drama.core.crypto import KeyCipher
+    from short_drama.schemas.ai_config.management.models import ConfigureModels
+    from short_drama.service.ai_config.management.configure import configure_models
+
+    factory, settings, model = task_workspace
+    cipher = KeyCipher(b64encode(b"r" * 32).decode())
+    body = {"content": "讨论镜头节奏", "model_config_id": model}
+    with factory() as session:
+        service = task_service(session, settings)
+        models = AIModelConfigService(session, cipher=cipher)
+        with session.begin():
+            connection = session.get(AIModelConfig, model).connection
+            connection_id, initial_version = str(connection.id), str(connection.row_version)
+
+        def rotate(key, version):
+            payload = ConfigureModels(
+                connection={"id": connection_id, "row_version": version, "apikey": key},
+                models=[],
+            )
+            result = configure_models(models, payload, f"rotate-{version}")
+            return result["connection"]["row_version"]
+
+        revision = rotate("old-fixture-key", initial_version)
+        conversation = service.create_global_conversation({}, "key-rotation")
+        first = service.send_task_message(conversation.id, body, "message")
+        rotate("rotated-fixture-key", revision)
+        replay = service.send_task_message(conversation.id, body, "message")
+        assert replay.message.id == first.message.id
+        assert replay.run.id == first.run.id
 
 
 def test_disabled_model_is_rejected_before_acceptance(task_workspace):

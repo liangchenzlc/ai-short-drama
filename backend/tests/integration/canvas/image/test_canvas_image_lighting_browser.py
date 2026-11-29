@@ -35,6 +35,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -62,7 +63,8 @@ def test_original_lighting_ui_keeps_one_task_and_permanent_result(
     model_path = "/api/v1/ai-model-configs/" + request["logicalModelId"]
     original_model = owner.get(model_path)
     assert original_model.status_code == 200, original_model.text
-    patched = owner.patch(
+    patched = edit_http_model(
+        owner,
         model_path,
         json={
             "row_version": original_model.json()["row_version"],

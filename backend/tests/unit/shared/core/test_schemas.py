@@ -48,16 +48,21 @@ def test_media_read_handles_nullable_times_and_large_identifiers():
 
 
 def test_ai_secrets_and_version_controls():
-    item = schemas.AIModelConfigCreate(
-        service_type="text", name="test", model_key="m", provider="p", apikey="private"
+    from short_drama.schemas.ai_config.management.models import AIModelConfigToggle, ProviderDraft
+
+    item = ProviderDraft(
+        preset_key="custom",
+        display_name="Fixture",
+        base_url="https://fixture.invalid/v1",
+        apikey="private",
     )
     assert item.apikey.get_secret_value() == "private"
     assert "private" not in repr(item)
     with pytest.raises(ValidationError):
-        schemas.AIModelConfigUpdate(name="changed")
-    for key in ("service_type", "is_deleted", "is_default", "created_at"):
+        AIModelConfigToggle(enabled=1)
+    for key in ("service_type", "is_deleted", "is_default", "created_at", "apikey", "base_url"):
         with pytest.raises(ValidationError):
-            schemas.AIModelConfigUpdate(row_version=1, **{key: 1})
+            AIModelConfigToggle(enabled=1, row_version=1, **{key: 1})
     assert "apikey" not in schemas.AIModelConfigRead.model_fields
     assert schemas.AIModelConfigRead.model_fields["has_api_key"].default is False
 
@@ -175,20 +180,13 @@ def test_every_update_rejects_system_fields_and_null_for_nonnullable_columns(cla
 
     model = getattr(domain, class_name.removesuffix("Update"))
     schema = getattr(schemas, class_name)
-    initial = {"row_version": 1} if class_name == "AIModelConfigUpdate" else {}
     for field in ("id", "created_at", "created_by", "updated_at", "updated_by"):
         with pytest.raises(ValidationError):
-            schema(**(initial | {field: 1}))
+            schema(**{field: 1})
     for field in schema.model_fields:
-        if class_name == "AIModelConfigUpdate" and field in {
-            "secret_key",
-            "headers",
-            "interface_type",
-        }:
-            continue  # 协议选择和秘密输入由 Service 合并至运行配置及加密信封。
         if not model.__table__.c[field].nullable:
             with pytest.raises(ValidationError):
-                schema(**(initial | {field: None}))
+                schema(**{field: None})
 
 
 @pytest.mark.parametrize("class_name", [name for name in schemas.__all__ if name.endswith("Read")])

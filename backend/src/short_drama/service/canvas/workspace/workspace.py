@@ -57,25 +57,21 @@ class CanvasWorkspaceService(BaseService):
         }
 
     def _models(self):
-        records, bindings = self.workspace_dao.models()
+        records = self.workspace_dao.models()
         return [
             {
                 "id": str(value.id),
                 "name": value.name,
                 "model_key": value.model_key,
                 "provider": value.provider,
+                "connection_id": str(value.connection_id),
+                "connection_name": value.connection.display_name,
                 "service_type": value.service_type,
                 "enabled": bool(value.enabled),
                 "has_api_key": bool(value.apikey),
                 "is_default": bool(value.is_default),
                 "default_capability_config": canvas_model_default_capability_config(value),
-                **model_runtime_public(
-                    value,
-                    self.catalog.configs._key_cipher()
-                    if value.runtime_credentials_cipher
-                    else None,
-                    bindings.get(value.id),
-                ),
+                **model_runtime_public(value),
             }
             for value in records
         ]

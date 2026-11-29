@@ -17,6 +17,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = pytest.mark.integration
 PATH = "/api/v1/canvas-runtime"
@@ -55,8 +56,8 @@ def test_cloud_model_freeze_operation_replay_and_unknown_submission_cannot_resum
     identity_app, local_scope
 ):
     owner, _, _, body = local_scope
-    model = owner.post(
-        "/api/v1/ai-model-configs",
+    model = seed_http_model(
+        owner,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "service_type": "audio",
@@ -73,7 +74,7 @@ def test_cloud_model_freeze_operation_replay_and_unknown_submission_cannot_resum
             },
         },
     )
-    assert model.status_code == 201, model.text
+    assert model.status_code == 200, model.text
     model = model.json()
     choices = owner.get(PATH + "/timeline/transcription-models")
     assert choices.status_code == 200 and choices.json()["models"] == [

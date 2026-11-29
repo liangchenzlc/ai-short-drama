@@ -35,6 +35,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model, seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -165,8 +166,8 @@ def gemini_runtime(resource_app):
 def save_gemini_model(
     runtime, client, *, streaming=True, api_format="openai", protocol="gemini-generate-content"
 ):
-    response = client.post(
-        "/api/v1/ai-model-configs",
+    response = seed_http_model(
+        client,
         headers={"Idempotency-Key": uuid4().hex},
         json={
             "name": "固定源hosted Gemini验证",
@@ -185,7 +186,7 @@ def save_gemini_model(
             },
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     model = response.json()
     current = client.get(WORKSPACE).json()
     selection = f"host-{model['id']}::{model['model_key']}"
@@ -347,7 +348,8 @@ def test_queued_native_gemini_freezes_defaults_and_credentials(gemini_runtime):
     current = client.get(path).json()
     profile = deepcopy(current["runtime_profile"])
     profile["default_options"] = {"generationConfig": {"maxOutputTokens": 100}}
-    response = client.patch(
+    response = edit_http_model(
+        client,
         path,
         json={
             "row_version": current["row_version"],

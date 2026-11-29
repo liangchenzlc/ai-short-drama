@@ -878,8 +878,8 @@ def test_default_title_alone_cannot_create_a_paid_image_task(flow, kind):
 
 
 def test_generation_policy_uses_the_execution_scene_instead_of_only_configured_models(flow):
-    from short_drama.service.ai_config.management.models import AIModelConfigService
     from short_drama.service.assistant.tasks.policy import generation_policy_locked
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     for kind in ("video", "audio"):
         AIModelConfigService(flow.session).create(

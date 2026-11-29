@@ -1,18 +1,29 @@
 import { http } from '@host/api/http';
 import type {
   AiModelCapabilitiesDto,
-  AiModelConfigCreateDto,
+  ConfigureModelsDto,
+  ProviderConnectionDto,
   AiModelConfigDto,
   AiModelConfigListDto,
   AiModelConfigUpdateDto,
   ModelDiscoveryDto,
   ModelDiscoveryRequestDto,
-  RuntimeModelDiscoveryRequestDto,
   ServiceTypeDto,
   ModelConfigurationOptionsDto,
 } from '@host/types/ai-config/api';
 const path = '/ai-model-configs';
 export const aiModelConfigs = {
+  async counts(signal?: AbortSignal) {
+    return (await http.get<Partial<Record<ServiceTypeDto, number>>>(`${path}/counts`, { signal })).data;
+  },
+  async connections(signal?: AbortSignal) {
+    return (await http.get<ProviderConnectionDto[]>(`${path}/connections`, { signal })).data;
+  },
+  async configure(body: ConfigureModelsDto, key: string) {
+    return (await http.post<{ connection: ProviderConnectionDto; models: { id: string; row_version: string }[] }>(
+      `${path}/configure`, body, { headers: { 'Idempotency-Key': key } },
+    )).data;
+  },
   async options(serviceType: ServiceTypeDto, signal?: AbortSignal) {
     return (await http.get<ModelConfigurationOptionsDto>(`${path}/options`, { params: { service_type: serviceType }, signal })).data;
   },
@@ -27,24 +38,16 @@ export const aiModelConfigs = {
       })
     ).data;
   },
-  async discoverRuntimeModels(body: RuntimeModelDiscoveryRequestDto, signal?: AbortSignal) {
-    return (
-      await http.post<{ models: { id: string }[] }>('/canvas-runtime/ai/models', body, { signal, timeout: 20_000 })
-    ).data;
-  },
-  async list(serviceType: ServiceTypeDto, offset: number, limit: number, signal?: AbortSignal, createKey?: string) {
+  async list(serviceType: ServiceTypeDto, offset: number, limit: number, signal?: AbortSignal) {
     return (
       await http.get<AiModelConfigListDto>(path, {
-        params: { service_type: serviceType, offset, limit, ...(createKey ? { create_key: createKey } : {}) },
+        params: { service_type: serviceType, offset, limit },
         signal,
       })
     ).data;
   },
   async get(id: string) {
     return (await http.get<AiModelConfigDto>(`${path}/${id}`)).data;
-  },
-  async create(body: AiModelConfigCreateDto, key: string) {
-    return (await http.post<AiModelConfigDto>(path, body, { headers: { 'Idempotency-Key': key } })).data;
   },
   async update(id: string, body: AiModelConfigUpdateDto) {
     return (await http.patch<AiModelConfigDto>(`${path}/${id}`, body)).data;

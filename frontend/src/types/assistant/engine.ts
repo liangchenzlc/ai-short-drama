@@ -58,6 +58,8 @@ export interface UpdateAgentConversation {
 
 export interface AgentModel {
   id: string;
+  connection_id: string;
+  connection_name: string;
   name: string;
   model_key: string;
   row_version: string;

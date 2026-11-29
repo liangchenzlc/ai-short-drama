@@ -1,4 +1,8 @@
-from short_drama.domain.ai_config.management.models import AIModelConfig
+from short_drama.domain.ai_config.management.models import (
+    AIConfigReceipt,
+    AIModelConfig,
+    AIProviderConnection,
+)
 from short_drama.domain.assistant.artifacts.models import AgentArtifact
 from short_drama.domain.assistant.context.context import AgentAttachment, AgentSkill
 from short_drama.domain.assistant.conversations.history import AgentDiscussionRevision
@@ -183,7 +187,9 @@ __all__ = [
     "MediaAsset",
     "Base",
     "Project",
+    "AIConfigReceipt",
     "AIModelConfig",
+    "AIProviderConnection",
     "MediaFile",
     "ProjectAssembly",
     "ProjectAssemblyClip",

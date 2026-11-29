@@ -96,6 +96,8 @@ class CanvasModelRead(InputModel):
     name: str
     model_key: str
     provider: str
+    connection_id: Identifier
+    connection_name: str
     service_type: Literal["text", "image", "video", "audio"]
     enabled: bool
     has_api_key: bool

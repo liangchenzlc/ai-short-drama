@@ -1,0 +1,11 @@
+{
+  "format": "ai-short-drama.model-config",
+  "version": 1,
+  "mode": "encrypted",
+  "encryption": {
+    "suite": "argon2id-v19-aes256gcm-v1",
+    "salt": "sBahtx0HEKn/2R2OOVjXqQ==",
+    "nonce": "bRdruXJuz1Jf1n4L",
+    "ciphertext": "RfrrvQFasLvczLEwqwe/tI74wYYbbeWWoAxgM+ZkZ9NRaQjT2Qo6W+TLk/sFykjB+hJV7/PMfgp4y2TY3eEpxLJH6Syo2A8fUNqJVM9P+KnZoXLJfaNlE70SS2sKXYDc3JkOvFg5sCAa6VfqWlVmkMRD3h2AbuPmfCar9WnTQiv6nE3Fh2wQZ6jUNnnBdqtv4giWFpTUd6rmavvIBTzDurstpGCgKnKcZGweXEmm8vM6HG+/PrO53pDemxxLa9B+ceB82J5SrkT/+86kUaAY3mLfODgrBflLjHxDUFAAqQMX+zsnVtVGcaZAjYs28Haxeo3wYPFJQyRJ8O5dsO79OT1Pjz8wfD5ZXQoqaZQnwvgPMOrK2rgcX19UG1V94KWe6Ybw0+HVXk1wrJh1pSFdEKWG1HD/fN4/2lkwNoosipBryvDE1DIv0EkkYIGzvlYykCJAc/Hqf208pjKUE73G3Rdy6fGT6qAACwx8fQBzsRRqscJuTdswy7Omw13s72lptPA="
+  }
+}

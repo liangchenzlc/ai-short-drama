@@ -1,11 +1,12 @@
+import { ProviderModelMenu } from "@host/features/ai-config/selection/providerModelMenu";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { AppPopover as Popover } from "@/components/ui/product/app-popover";
 
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
-import { compatibleModelInGroup, configuredModelDisplayName, groupModelsByDisplayName, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
+import { configuredModelDisplayName, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
 import { cn } from "@/lib/utils";
-import { modelDisplayName, modelIcon, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
+import { modelDisplayName, modelIcon, modelOptionName, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { ModelLogo } from "@/components/model-logo";
 
@@ -47,7 +48,7 @@ export function ModelPicker({
     const menuRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const options = useMemo(() => Array.from(new Set(selectableModelsByCapability(config, capability).filter(Boolean))), [capability, config]);
-    const optionGroups = useMemo(() => groupModelsByDisplayName(config, options), [config, options]);
+    const [focusLast, setFocusLast] = useState(false);
     const storedCurrent = value?.trim() || "";
     const restoredCurrent = config.hostModelDirectory ? normalizeModelOptionValue(storedCurrent, config.channels) || storedCurrent : storedCurrent;
     // 参数档位会在选中模型后由调用方归一到其能力配置，不能因为旧模型留下的参数而禁止切换。
@@ -98,33 +99,15 @@ export function ModelPicker({
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         setOpen(nextOpen);
     };
-    const focusMenuOption = (last = false) => {
-        window.requestAnimationFrame(() => {
-            const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
-            const target = last ? buttons?.item((buttons?.length || 1) - 1) : buttons?.item(0);
-            target?.focus();
-        });
-    };
     const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         event.preventDefault();
+        setFocusLast(event.key === "ArrowUp");
         setPickerOpen(true);
-        focusMenuOption(event.key === "ArrowUp");
     };
-    const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            setOpen(false);
-            triggerRef.current?.focus();
-            return;
-        }
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
-        if (!buttons.length) return;
-        event.preventDefault();
-        const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowUp" ? Math.max(0, activeIndex - 1) : Math.min(buttons.length - 1, activeIndex + 1);
-        buttons[nextIndex]?.focus();
+    const close = () => {
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
     };
     const content = (
         <div
@@ -136,51 +119,26 @@ export function ModelPicker({
                     background: theme.node.panel,
                     color: theme.node.text,
                     "--canvas-model-picker-trigger-width": triggerWidth ? String(triggerWidth) + "px" : undefined,
+                    "--provider-menu-fg": theme.node.text,
+                    "--provider-menu-muted": theme.node.muted,
+                    "--provider-menu-hover": theme.toolbar.activeBg,
+                    "--provider-menu-border": theme.toolbar.border,
                 } as CSSProperties
             }
-            role="listbox"
-            aria-label={placeholder}
-            onKeyDown={handleMenuKeyDown}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            {optionGroups.length ? (
-                <div className="canvas-model-picker-options grid min-w-0 gap-1">
-                    {optionGroups.map((modelGroup) => {
-                        const selected = modelGroup.models.includes(current);
-                        // 选择后仍可调整素材；能力限制由生成前校验处理。
-                        const model = compatibleModelInGroup(config, modelGroup.models, selectionRequirements, selected ? current : undefined)
-                            || (selected ? current : modelGroup.models[0]);
-                        const duplicatedName = optionGroups.some((group) => group.key !== modelGroup.key && group.label === modelGroup.label);
-                        const displayName = pickerModelDisplayName(config, model, showConfiguredModelName);
-                        const label = duplicatedName ? `${displayName}（${resolveModelChannel(config, model).name}）` : displayName;
-                        const compatibilityError = modelCompatibilityError(config, model, selectionRequirements);
-                        return (
-                            <button
-                                key={modelGroup.key}
-                                type="button"
-                                role="option"
-                                aria-selected={selected}
-                                title={compatibilityError || (duplicatedName ? label : pickerModelOptionLabel(config, model, showConfiguredModelName))}
-                                className="canvas-model-picker-option"
-                                style={{ background: selected ? theme.toolbar.activeBg : "transparent", color: theme.node.text }}
-                                onClick={() => {
-                                    onChange(model);
-                                    setOpen(false);
-                                    window.requestAnimationFrame(() => triggerRef.current?.focus());
-                                }}
-                            >
-                                <ModelLabel label={label} />
-                                {selected ? <Check className="canvas-model-picker-option-check ml-1 shrink-0" style={{ color: theme.node.activeStroke }} /> : null}
-                            </button>
-                        );
-                    })}
-                </div>
-            ) : (
-                <div className="canvas-model-picker-empty" style={{ color: theme.node.muted }}>
-                    {emptyModelLabel(config, capability)}
-                </div>
-            )}
+            {open && <ProviderModelMenu label={placeholder} value={current} focusLast={focusLast} empty={emptyModelLabel(config, capability)}
+                items={options.map(model => {
+                    const channel = resolveModelChannel(config, model);
+                    const label = pickerModelDisplayName(config, model, showConfiguredModelName);
+                    return {
+                        value: model, providerId: channel.connectionId || channel.id, providerName: channel.connectionName || channel.name,
+                        label, detail: label === modelOptionName(model) ? undefined : modelOptionName(model),
+                        title: modelCompatibilityError(config, model, selectionRequirements) || pickerModelOptionLabel(config, model, showConfiguredModelName),
+                        icon: <ModelIcon config={config} model={model} />,
+                    };
+                })} onClose={close} onChoose={model => { if (model) onChange(model); close(); }} />}
         </div>
     );
 
@@ -188,10 +146,11 @@ export function ModelPicker({
         <div className={cn(fullWidth ? "w-full min-w-0" : "w-fit max-w-full")} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
             <Popover
                 open={open}
-                onOpenChange={setPickerOpen}
+                onOpenChange={(next) => { setFocusLast(false); setPickerOpen(next); }}
                 trigger="click"
                 placement="bottomLeft"
                 arrow={false}
+                fresh
                 content={content}
                 classNames={{
                     root: cn("canvas-model-picker-popover", "creation-model-picker-popover", popoverClassName),
@@ -203,7 +162,7 @@ export function ModelPicker({
                     ref={triggerRef}
                     type="button"
                     className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
-                    aria-haspopup="listbox"
+                    aria-haspopup="menu"
                     aria-expanded={open}
                     aria-label={triggerLabel}
                     title={current ? pickerModelOptionLabel(config, current, showConfiguredModelName) : placeholder}
@@ -223,16 +182,6 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     const label = capability === "image" ? "生图" : capability === "video" ? "视频" : capability === "text" ? "文本" : capability === "audio" ? "音频" : "";
     if (capability && config.models.length) return `暂无支持当前输入的${label}模型`;
     return config.models.length ? `暂无匹配的${label}模型` : "当前没有可用模型，请联系管理员或检查模型配置";
-}
-
-function ModelLabel({ label }: { label: string }) {
-    return (
-        <span className="canvas-model-picker-option-content flex w-full min-w-0 items-center overflow-hidden">
-            <span className="canvas-model-picker-option-name block min-w-0 flex-1 truncate text-[var(--fs-label)] font-medium leading-none">
-                {label}
-            </span>
-        </span>
-    );
 }
 
 function pickerModelDisplayName(config: AiConfig, model: string, showConfiguredModelName: boolean) {

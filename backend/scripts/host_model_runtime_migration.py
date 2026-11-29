@@ -5,15 +5,15 @@ import json
 import logging
 from pathlib import Path
 
-from sqlalchemy import inspect, select, text
-from sqlalchemy.dialects.mysql import dialect
-from sqlalchemy.orm import Session
+from sqlalchemy import Column, MetaData, Table, inspect, select, text
+from sqlalchemy.dialects.mysql import MEDIUMTEXT, dialect
+from sqlalchemy.orm import Session, registry
 from sqlalchemy.schema import CreateColumn
 
 from short_drama.core.crypto import KeyCipher
 from short_drama.core.logging import configure_logging
 from short_drama.db.readiness import _normalize_sql, _type_signature
-from short_drama.domain import AIModelConfig, Base, CanvasChannelModel, CanvasModelCatalog
+from short_drama.domain import Base, CanvasChannelModel, CanvasModelCatalog
 from short_drama.service.base import utcnow
 
 logger = logging.getLogger(__name__)
@@ -32,14 +32,18 @@ SQL_PATH = (
 )
 
 
+def legacy_column(table, name):
+    if table == TABLE_NAME and name == "runtime_credentials_cipher":
+        return Column(name, MEDIUMTEXT(), nullable=True)
+    return Base.metadata.tables[table].c[name]
+
+
 def runtime_statements():
     return [
         (
             f"{table_name}.{name}",
             f"ALTER TABLE {table_name} ADD COLUMN "
-            + str(
-                CreateColumn(Base.metadata.tables[table_name].c[name]).compile(dialect=dialect())
-            ).strip(),
+            + str(CreateColumn(legacy_column(table_name, name)).compile(dialect=dialect())).strip(),
         )
         for table_name, columns in RUNTIME_COLUMNS.items()
         for name in columns
@@ -67,9 +71,8 @@ def inspect_runtime_schema(connection):
         return {"database": database, "status": "absent", "missing": sorted(absent), "changed": []}
     for table_name, columns in RUNTIME_COLUMNS.items():
         actual_columns = {column["name"]: column for column in inspector.get_columns(table_name)}
-        table = Base.metadata.tables[table_name]
         for name in columns:
-            actual, expected = actual_columns.get(name), table.c[name]
+            actual, expected = actual_columns.get(name), legacy_column(table_name, name)
             identity = f"{table_name}.{name}"
             if actual is None:
                 missing.append(identity)
@@ -104,6 +107,17 @@ def apply_schema(engine):
         return inspect_runtime_schema(connection)
 
 
+def legacy_model_mapper(engine):
+    mapper = registry()
+    legacy_table = Table(TABLE_NAME, MetaData(), autoload_with=engine)
+
+    class LegacyModel:
+        pass
+
+    mapper.map_imperatively(LegacyModel, legacy_table)
+    return LegacyModel
+
+
 def backfill_catalogs(engine, cipher):
     """运维系统 Session；完整校验后原子回填，不读取 HTTP 身份或改写旧任务。"""
     from short_drama.service.ai_config.management.runtime import (
@@ -111,6 +125,7 @@ def backfill_catalogs(engine, cipher):
         legacy_runtime_profile,
     )
 
+    LegacyModel = legacy_model_mapper(engine)
     report = {"migrated": 0, "already_migrated": 0, "retired": 0, "api_key_difference_ids": []}
     with Session(engine, expire_on_commit=False, autoflush=False) as session, session.begin():
         catalogs = list(
@@ -141,9 +156,9 @@ def backfill_catalogs(engine, cipher):
             configs = {
                 row.id: row
                 for row in session.scalars(
-                    select(AIModelConfig)
-                    .where(AIModelConfig.id.in_([binding.model_config_id for binding in bindings]))
-                    .order_by(AIModelConfig.id)
+                    select(LegacyModel)
+                    .where(LegacyModel.id.in_([binding.model_config_id for binding in bindings]))
+                    .order_by(LegacyModel.id)
                     .with_for_update()
                 )
             }
@@ -251,6 +266,11 @@ def main():
     settings = Settings()
     engine = build_engine(settings)
     try:
+        if "connection_id" in {
+            column["name"] for column in inspect(engine).get_columns(TABLE_NAME)
+        }:
+            logger.info("旧运行时迁移已由供应商连接迁移取代。")
+            return 0
         state = apply_schema(engine) if args.apply else None
         if state is None:
             with engine.connect() as connection:

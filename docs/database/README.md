@@ -1,6 +1,6 @@
 # 数据库设计
 
-完整建库 SQL 为 **123 张表**；本次[导演计划增量](migrations/2026-11-26-director-plan/README.md)未应用到本机应用库。结构以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。2026-11-13 已使用唯一[工作台离线迁移](migrations/2026-11-11-workbench-domain/README.md)完成实际库升级及同版服务恢复，原 checkout 的 `main` 已到审查通过的业务提交 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`。实际原账号手工链及备份恢复已验证，Task22 操作／文档独立审查已通过；详见[验收记录](../reviews/2026-11-11-创作工作台领域重构-验收.md)。下方日期记录保留对应阶段事实。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
+完整建库 SQL 为 **125 张表**；[模型配置增量](migrations/2026-11-29-provider-connections/README.md)已在隔离库演练，未应用到应用库。[导演计划增量](migrations/2026-11-26-director-plan/README.md)未应用到本机应用库。结构以 [SQLAlchemy Domain](../../backend/src/short_drama/domain) 和 [schema.mysql8.sql](schema/schema.mysql8.sql) 为准。2026-11-13 已使用唯一[工作台离线迁移](migrations/2026-11-11-workbench-domain/README.md)完成实际库升级及同版服务恢复，原 checkout 的 `main` 已到审查通过的业务提交 `3fac355593b9110575f2a7aefda3fecf2adfa8d1`。实际原账号手工链及备份恢复已验证，Task22 操作／文档独立审查已通过；详见[验收记录](../reviews/2026-11-11-创作工作台领域重构-验收.md)。下方日期记录保留对应阶段事实。后端保留 API → Service → DAO → ORM；ORM 按业务及具体功能组织。
 
 迁移默认只预览精确删除清单与保留指纹；verify 要求目标库名及同一预览，apply 另需真实外部 mysqldump SQL 备份。只清理获准的普通创作测试图，为保留的普通 Project 建一个空当前 Workspace，不把旧文本猜分集。Project 身份、账号与配置、个人资源、画布、原始任务／调用／批次和共享文件保留，MinIO 对象不批量删除。未知依赖拒绝执行；失败恢复依赖备份和阶段记录，MySQL DDL 不支持整次迁移事务回滚。
 
@@ -30,7 +30,7 @@
 
 | 业务 | 数量 | 表 |
 | --- | --- | --- |
-| ai_config | 2 | `ai_model_configs`、`user_model_preferences` |
+| ai_config | 4 | `ai_provider_connections`、`ai_model_configs`、`ai_model_config_receipts`、`user_model_preferences` |
 | assistant | 27 | `business_tool_invocations`、`agent_artifacts`、`agent_attachments`、`agent_batch_undos`、`agent_conversation_summaries`、`agent_conversations`、`agent_discussion_revisions`、`agent_events`、`agent_execution_scopes`、`agent_graph_checkpoints`、`agent_graph_writes`、`agent_media_requests`、`agent_memory_forget_rules`、`agent_memory_items`、`agent_memory_jobs`、`agent_memory_revisions`、`agent_memory_sources`、`agent_messages`、`agent_operations`、`agent_preferences`、`agent_runs`、`agent_skills`、`agent_task_controls`、`agent_task_inputs`、`agent_tasks`、`agent_tool_calls`、`agent_turns` |
 | canvas | 49 | `canvas_binary_references`、`canvas_binary_resources`、`canvas_channel_models`、`canvas_creation_attempts`、`canvas_creation_resources`、`canvas_director_scenes`、`canvas_drawing_media_references`、`canvas_drawing_versions`、`canvas_drawings`、`canvas_edges`、`canvas_generation_media_deletions`、`canvas_library_asset_references`、`canvas_library_assets`、`canvas_library_folder_items`、`canvas_library_folders`、`canvas_local_jobs`、`canvas_media_references`、`canvas_model_catalogs`、`canvas_node_user_states`、`canvas_nodes`、`canvas_project_folder_items`、`canvas_project_folders`、`canvas_render_jobs`、`canvas_render_media_references`、`canvas_resource_chunks`、`canvas_resource_copy_sources`、`canvas_resource_deletions`、`canvas_resource_uploads`、`canvas_results`、`canvas_revision_drawing_references`、`canvas_revision_media_references`、`canvas_revision_user_states`、`canvas_revisions`、`canvas_style_media_references`、`canvas_style_preferences`、`canvas_style_profiles`、`canvas_task_bindings`、`canvas_task_media_references`、`canvas_task_text_deltas`、`canvas_timelines`、`canvas_tool_runs`、`canvas_tool_submissions`、`canvas_user_binary_references`、`canvas_user_media_references`、`canvas_user_states`、`canvas_workspace_user_states`、`canvas_write_receipts`、`project_canvas_settings`、`project_canvases` |
 | creation | 24 | `asset_version_media_references`、`asset_versions`、`assets`、`character_voices`、`episode_script_revisions`、`episodes`、`project_assemblies`、`project_assembly_clips`、`project_render_jobs`、`project_sound_modes`、`project_sounds`、`project_voice_defaults`、`project_workspaces`、`script_shot_records`、`shot_assets`、`shot_dialogues`、`shot_images`、`shot_scripts`、`shot_videos`、`sound_media_references`、`story_documents`、`subjects`、`user_creation_drafts`、`workspace_settings` |
@@ -39,6 +39,8 @@
 | media | 6 | `image_group_items`、`image_groups`、`image_operations`、`media_assets`、`media_files`、`resource_imports` |
 | projects | 1 | `projects` |
 | skills | 2 | `agent_skill_settings`、`agent_skill_versions` |
+
+模型通过 `(owner_user_id, connection_id)` 引用本人连接；连接持有共享地址和加密鉴权，模型行保存请求 ID、公开运行参数与各自状态。配置和导入回执仅保存请求指纹及非秘密结果。切换见[供应商连接迁移](migrations/2026-11-29-provider-connections/README.md)。
 
 ## 归属、版本与事务
 

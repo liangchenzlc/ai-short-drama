@@ -50,6 +50,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -301,7 +302,8 @@ def test_original_storyboard_video_batch_restores_without_repeating_create(
     owner, user, project, path, request = seed(runtime.app, "storyboard_video_owner", kind="video")
     model_path = "/api/v1/ai-model-configs/" + request["logicalModelId"]
     model = owner.get(model_path).json()
-    changed = owner.patch(
+    changed = edit_http_model(
+        owner,
         model_path,
         json={
             "row_version": model["row_version"],

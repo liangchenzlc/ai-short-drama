@@ -11,8 +11,8 @@ from short_drama.core.config import Settings
 from short_drama.core.crypto import KeyCipher
 from short_drama.domain import AIModelConfig
 from short_drama.main import create_app
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from tests.support.integration.identity import session_factory
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 OLD_KEY = base64.b64encode(b"a" * 32).decode()
@@ -50,7 +50,7 @@ def test_http_credential_repair(
     with db_session.begin():
         row = db_session.get(AIModelConfig, item.id)
         if stored == "corrupt":
-            row.apikey = "invalid-envelope"
+            row.connection.api_key_cipher = "invalid-envelope"
         original_envelope = row.apikey
 
     factory = session_factory(mysql_engine)
@@ -59,13 +59,27 @@ def test_http_credential_repair(
         with factory() as session:
             yield session
 
-    app = create_app(Settings(_env_file=None, encryption_key=current_key))
+    app = create_app(Settings(_env_file=None, auth_enabled=False, encryption_key=current_key))
     app.state.session_factory, app.state.storage = factory, None
     app.dependency_overrides[get_session] = test_session
     with closing(TestClient(app)) as client:
-        response = client.patch(
-            f"/api/v1/ai-model-configs/{item.id}",
-            json={"row_version": "1", **changes},
+        connection = {"id": item.connection.id, "row_version": "1", **changes}
+        models = []
+        if "name" in connection:
+            models = [
+                {
+                    "id": item.id,
+                    "row_version": "1",
+                    "model_key": item.model_key,
+                    "service_type": "text",
+                    "interface_type": "auto",
+                    "name": connection.pop("name"),
+                }
+            ]
+        response = client.post(
+            "/api/v1/ai-model-configs/configure",
+            json={"connection": connection, "models": models},
+            headers={"Idempotency-Key": "credential-repair"},
         )
         assert response.status_code == status, response.text
         assert "apikey" not in response.text
@@ -73,8 +87,7 @@ def test_http_credential_repair(
         assert "original" not in response.text
         assert original_envelope not in response.text
         if status == 200:
-            assert response.json()["row_version"] == version
-            assert response.json()["has_api_key"] is (expected_key is not None)
+            assert response.json()["connection"]["has_api_key"] is (expected_key is not None)
         if status == 503:
             assert response.json()["error"]["code"] == "configuration_error"
 

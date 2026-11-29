@@ -25,7 +25,6 @@ from short_drama.domain import (
     ShotImage,
     ShotScript,
 )
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.creation.storyboard.management.storyboard import ProjectStoryboardService
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.generations.admission.business import GenerationBusinessService
@@ -35,6 +34,7 @@ from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.integration.identity import actor as fixture_actor
 from tests.support.integration.identity import session_factory
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode, saved_image_request
 
 pytestmark = pytest.mark.integration

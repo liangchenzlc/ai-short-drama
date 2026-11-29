@@ -55,6 +55,7 @@ from tests.support.integration.official_stack import (
     official_stack,
     read_json,
 )
+from tests.support.model_config import seed_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -802,8 +803,8 @@ def test_original_table_geometry_media_and_one_explicit_rate_limit_retry(
     assert document["nodes"][0]["metadata"]["storyboard"]["rows"] == []
     secret, models = live_key(), {}
     for kind in ("image", "video"):
-        response = owner.post(
-            "/api/v1/ai-model-configs",
+        response = seed_http_model(
+            owner,
             headers={"Idempotency-Key": uuid4().hex},
             json={
                 "name": "Agnes真实分镜媒体-" + kind,
@@ -822,7 +823,7 @@ def test_original_table_geometry_media_and_one_explicit_rate_limit_retry(
             },
         )
         assert_no_secret(response.text, secret)
-        assert response.status_code == 201, "Could not save the authorized media model"
+        assert response.status_code == 200, "Could not save the authorized media model"
         models[kind] = response.json()
     workspace = owner.get(WORKSPACE).json()
     selected = owner.put(

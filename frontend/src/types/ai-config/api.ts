@@ -34,7 +34,25 @@ export interface ConfigHeaderWriteDto {
   name: string;
   value: string;
 }
+export interface ProviderConnectionDto {
+  id: string;
+  preset_key: string;
+  display_name: string;
+  base_url: string;
+  row_version: string;
+  has_api_key: boolean;
+  has_secret_key: boolean;
+  needs_secret_key: boolean;
+  headers: ConfigHeaderReadDto[];
+}
+export interface ConfigureModelsDto {
+  connection: { id?: string; row_version?: string; preset_key?: string; display_name?: string; base_url?: string;
+    apikey?: string | null; secret_key?: string | null; headers?: ConfigHeaderWriteDto[] };
+  models: { id?: string; row_version?: string; service_type: ServiceTypeDto; name: string; model_key: string;
+    interface_type: string; runtime_profile?: AiRuntimeProfileDto | null }[];
+}
 export interface AiModelConfigDto {
+  connection: ProviderConnectionDto;
   id: string;
   service_type: ServiceTypeDto;
   name: string;
@@ -51,24 +69,10 @@ export interface AiModelConfigDto {
   credential_source: 'manual' | 'beefapi';
   runtime_profile: AiRuntimeProfileDto | null;
   interface_type: string;
-  create_key: string | null;
   created_at: string;
   updated_at: string;
 }
-export interface AiModelConfigCreateDto {
-  service_type: ServiceTypeDto;
-  name: string;
-  provider: string;
-  model_key: string;
-  base_url: string;
-  apikey?: string | null;
-  secret_key?: string | null;
-  headers?: ConfigHeaderWriteDto[];
-  runtime_profile?: AiRuntimeProfileDto | null;
-  interface_type?: string;
-  enabled: 0 | 1;
-}
-export type AiModelConfigUpdateDto = Partial<Omit<AiModelConfigCreateDto, 'service_type'>> & { row_version: string };
+export type AiModelConfigUpdateDto = { enabled: 0 | 1; row_version: string };
 export interface AiModelConfigListDto {
   items: AiModelConfigDto[];
   total: number;
@@ -79,6 +83,7 @@ export interface ModelDiscoveryRequestDto {
   base_url: string;
   apikey?: string | null;
   config_id?: string;
+  connection_id?: string;
   service_type?: ServiceTypeDto;
   interface_type?: string;
 }
@@ -98,7 +103,7 @@ export interface ModelDiscoveryDto {
 }
 export interface ModelConfigurationOptionsDto {
   interfaces: { id: string; label: string; api_format: AiRuntimeProfileDto['api_format']; requires_secret_key: boolean }[];
-  providers: { id: string; label: string; base_url: string; interface_type: string }[];
+  providers: { id: string; label: string; base_url: string; connection_base_url: string; interface_type: string }[];
   models: { id: string; interface_type: string }[];
 }
 export interface AiModelCapabilitiesDto {

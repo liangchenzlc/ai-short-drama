@@ -23,6 +23,7 @@ from tests.integration.standard.identity.test_identity_collaboration import acco
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -38,8 +39,8 @@ def update_defaults(client, model_id, defaults):
     current = client.get(path).json()
     profile = deepcopy(current["runtime_profile"])
     profile["default_options"] = defaults
-    response = client.patch(
-        path, json={"row_version": current["row_version"], "runtime_profile": profile}
+    response = edit_http_model(
+        client, path, json={"row_version": current["row_version"], "runtime_profile": profile}
     )
     assert response.status_code == 200, response.text
 

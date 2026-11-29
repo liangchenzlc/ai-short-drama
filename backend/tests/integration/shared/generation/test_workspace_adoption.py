@@ -224,9 +224,9 @@ def test_mysql_storyboard_provenance_failure_rolls_back_outputs_and_receipt(
 def test_mysql_provenance_keeps_model_reference_and_enforces_workspace_fk(db_session):
     from sqlalchemy.exc import IntegrityError
 
-    from short_drama.service.ai_config.management.models import AIModelConfigService
     from short_drama.service.creation.storyboard.management.records import ScriptShotRecordService
     from short_drama.utils.snowflake import next_id
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
     model = config(db_session, "text")
     model_id, model_version = model.id, model.row_version

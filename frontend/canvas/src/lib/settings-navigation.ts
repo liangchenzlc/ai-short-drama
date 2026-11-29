@@ -22,7 +22,7 @@ export function settingsPath(_section: SettingsSection = "channels", _continueCr
     const returnTo = canvasSettingsReturnTo() || canvasSettingsReturnTo(new URLSearchParams(window.location.search).get("return_to") || "");
     const params = new URLSearchParams();
     if (returnTo) params.set("return_to", returnTo);
-    return `/settings/models/text${params.size ? `?${params}` : ""}`;
+    return `/settings/models${params.size ? `?${params}` : ""}`;
 }
 
 /** 当前编辑器注册可靠保存入口；卸载旧编辑器不能清除新画布的保护。 */

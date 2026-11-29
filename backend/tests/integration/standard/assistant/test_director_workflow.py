@@ -47,7 +47,6 @@ from short_drama.schemas.assistant.tasks.director import (
     DirectorShotEdit,
     DirectorShotValues,
 )
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.assistant.tasks.director_targets import dispatch_director_one
 from short_drama.service.assistant.tasks.task import AssistantTaskService
 from short_drama.service.base import utcnow
@@ -73,6 +72,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
 )
 from tests.integration.standard.shot_video.test_shot_video_workflow import VideoProvider
 from tests.support.assistant_runtime import RuntimeTransport, calls
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 from tests.support.workbench_fixtures import new_episode
 from tests.support.workbench_live import authenticated_client, request
 

@@ -117,6 +117,10 @@ class ModelDiscoveryService:
         secret = payload.apikey
         if payload.config_id is not None and "apikey" not in payload.model_fields_set:
             secret = self.configurations.key_for_discovery(payload.config_id, base)
+        if payload.connection_id is not None and "apikey" not in payload.model_fields_set:
+            secret = self.configurations.connection_key_for_discovery(
+                payload.connection_id, base, payload.service_type
+            )
         key = secret.get_secret_value() if secret else ""
         if len(key) > 16384 or any(ord(c) < 33 or ord(c) > 126 for c in key):
             raise ModelDiscoveryError("credential", 400)

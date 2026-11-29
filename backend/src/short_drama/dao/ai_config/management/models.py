@@ -13,13 +13,6 @@ class AIModelConfigDAO(BaseDAO):
     def lock_owner(self, owner: int) -> int | None:
         return self.session.scalar(select(User.id).where(User.id == owner).with_for_update())
 
-    def created_request(self, owner: int, key: str) -> AIModelConfig | None:
-        return self.session.scalar(
-            select(AIModelConfig).where(
-                AIModelConfig.owner_user_id == owner, AIModelConfig.create_key == key
-            )
-        )
-
     def enabled_service_types(self, owner: int) -> set[str]:
         return set(
             self.session.scalars(

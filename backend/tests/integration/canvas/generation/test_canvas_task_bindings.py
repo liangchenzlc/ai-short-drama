@@ -34,7 +34,6 @@ from short_drama.schemas.canvas.generation.generation import (
     CanvasTaskBindOperation,
     CanvasTaskRegistration,
 )
-from short_drama.service.ai_config.management.models import AIModelConfigService
 from short_drama.service.base import utcnow
 from short_drama.service.canvas.document.canvas import CanvasService
 from short_drama.service.canvas.generation.generation import CanvasGenerationService
@@ -43,6 +42,7 @@ from short_drama.service.canvas.generation.tasks.task_outputs import generated_a
 from short_drama.service.generations.admission.generation import AIGenerationService
 from short_drama.utils.snowflake import next_id
 from tests.integration.canvas.document.test_canvas_workspace import actor, add_user, create, node
+from tests.support.model_config import ModelConfigFixture as AIModelConfigService
 
 pytestmark = pytest.mark.integration
 

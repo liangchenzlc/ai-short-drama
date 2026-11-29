@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { AiModelConfigDto, ModelConfigurationOptionsDto } from '../../src/types/ai-config/api';
+import type { AiModelConfigDto, ConfigureModelsDto, ModelConfigurationOptionsDto, ProviderConnectionDto } from '../../src/types/ai-config/api';
 import type { AssistantSettings } from '../../src/types/assistant/api';
 import type { MemoryItem } from '../../src/types/assistant/settings/memory';
 import { fixture } from '../support/studio-fixture';
@@ -13,19 +13,24 @@ async function settingsFixture(page: Page) {
       { id: 'openai-response', label: 'OpenAI Responses', api_format: 'openai', requires_secret_key: false },
       { id: 'claude-messages', label: 'Claude Messages', api_format: 'claude', requires_secret_key: false },
     ],
-    providers: [{ id: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1', interface_type: 'chat-completion' }], models: [],
+    providers: [{ id: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1', connection_base_url: 'https://api.openai.com/v1', interface_type: 'chat-completion' }], models: [],
+  };
+  const connection: ProviderConnectionDto = {
+    id: '31', preset_key: 'openai', display_name: 'OpenAI', base_url: 'https://api.openai.com/v1', row_version: '9007199254740993',
+    has_api_key: true, has_secret_key: false, needs_secret_key: false, headers: [],
   };
   const row: AiModelConfigDto = {
-    id: '78', service_type: 'text', name: '剧本模型', provider: 'openai', model_key: 'gpt-5',
+    connection,
+    id: '78', service_type: 'text', name: '剧本模型', provider: 'openai', model_key: 'script-model',
     base_url: 'https://api.openai.com/v1', enabled: 1, is_deleted: 0, is_default: 0,
     row_version: '9007199254740993', has_api_key: true, has_secret_key: false,
     headers: [], credential_source: 'manual', runtime_profile: { version: 1, api_format: 'openai', protocol: 'chat-completion', default_options: { temperature: 0 } },
-    interface_type: 'chat-completion', create_key: null, created_at: '2026-11-04T00:00:00Z', updated_at: '2026-11-04T00:00:00Z',
+    interface_type: 'chat-completion', created_at: '2026-11-04T00:00:00Z', updated_at: '2026-11-04T00:00:00Z',
   };
   const value: AssistantSettings = { custom_instructions: null, default_instructions: '系统默认指令',
     workbench_enabled: true, media_generation_enabled: true, long_term_memory_enabled: true, settings_version: '9007199254740993' };
   const state = {
-    rows: [row], value, updates: [] as Record<string, unknown>[], creates: [] as { key: string; body: Record<string, unknown> }[],
+    rows: [row, { ...row, id: '77', name: '分镜出图', service_type: 'image' as const, model_key: 'render-v1', connection: { ...connection, id: '32', display_name: '团队中转', preset_key: 'custom', base_url: 'https://relay.example/v1' }, base_url: 'https://relay.example/v1' }], value, bundles: [] as unknown[], updates: [] as Record<string, unknown>[], creates: [] as { key: string; body: ConfigureModelsDto }[],
     defaults: [] as Record<string, unknown>[], patches: [] as Record<string, unknown>[], discoveries: [] as Record<string, unknown>[],
     loseCreate: false, loseTest: false, conflict: false, modelTests: [] as { key: string; body: Record<string, unknown> }[],
   };
@@ -42,7 +47,23 @@ async function settingsFixture(page: Page) {
   });
   await page.route('**/api/v1/ai-model-configs**', route => {
     const request = route.request(), url = new URL(request.url());
-    const body: Record<string, unknown> = request.postDataJSON() ?? {};
+    const body: Record<string, unknown> = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : {};
+    if (url.pathname.endsWith('/connections')) return route.fulfill({ json: [...new Map(state.rows.map(item => [item.connection.id, item.connection])).values()] });
+    if (url.pathname.endsWith('/counts')) return route.fulfill({ json: { text: state.rows.filter(item => item.service_type === 'text').length, image: 1 } });
+    if (url.pathname.endsWith('/bundles/export')) {
+      state.bundles.push(body);
+      return route.fulfill({ json: { format: 'ai-short-drama.model-config', version: 1, mode: body.mode,
+        ...(body.mode === 'encrypted' ? { encryption: { suite: 'argon2id-v19-aes256gcm-v1', salt: 'fixture-salt', nonce: 'fixture-nonce', ciphertext: 'fixture-ciphertext' } } : { providers: [] }),
+      } });
+    }
+    if (url.pathname.endsWith('/bundles/preview')) return route.fulfill({ json: { preview: 'a'.repeat(64), mode: 'template', providers: [{
+      index: 0, preset: 'custom', name: '共享中转', baseUrl: 'https://shared.example/v1', hasBundledKey: false, needsSecretKey: false, headerNames: [], candidates: [],
+      models: [{ index: 0, type: 'text', displayName: '共享文本', requestModel: 'model-1', protocol: 'chat-completion', baseUrl: 'https://shared.example/v1', matches: {} }],
+    }] } });
+    if (url.pathname.endsWith('/bundles/import')) {
+      state.bundles.push(request.postData());
+      return route.fulfill({ json: { model_ids: ['231'], pending: 1, skipped: 0 } });
+    }
     if (url.pathname.endsWith('/options')) return route.fulfill({ json: textOptions });
     if (url.pathname.endsWith('/discover-models')) { state.discoveries.push(body); return route.fulfill({ json: { items: [{ id: 'gpt-5' }, { id: 'gpt-5-mini' }], truncated: false, status: 'available', source: 'provider' } }); }
     if (url.pathname.endsWith('/default')) {
@@ -54,15 +75,28 @@ async function settingsFixture(page: Page) {
       if ('apikey' in body) row.has_api_key = body.apikey !== null;
       return route.fulfill({ json: row });
     }
-    if (request.method() === 'POST') {
-      const key = request.headers()['idempotency-key']; state.creates.push({ key, body });
-      const created = { ...row, ...body, id: '79', create_key: key } as AiModelConfigDto;
-      state.rows.push(created);
-      return state.loseCreate ? route.abort('failed') : route.fulfill({ status: 201, json: created });
+    if (url.pathname.endsWith('/configure')) {
+      const key = request.headers()['idempotency-key'];
+      const draft = request.postDataJSON() as ConfigureModelsDto;
+      const first = !state.creates.find(item => item.key === key);
+      state.creates.push({ key, body: draft });
+      const picked = state.rows.find(item => item.connection.id === draft.connection.id)?.connection;
+      const configured = picked ?? { ...connection, id: '91', display_name: draft.connection.display_name || 'OpenAI', preset_key: draft.connection.preset_key || 'openai', base_url: draft.connection.base_url || connection.base_url };
+      const saved = draft.models.map((model, index) => ({ id: model.id || String(79 + index), row_version: '9007199254740994' }));
+      if (first) {
+        if ('apikey' in draft.connection) configured.has_api_key = Boolean(draft.connection.apikey);
+        draft.models.forEach((model, index) => {
+          const target = state.rows.find(item => item.id === model.id);
+          const rowDraft = { ...model, ...saved[index], connection: configured, has_api_key: configured.has_api_key, base_url: configured.base_url };
+          if (target) Object.assign(target, rowDraft); else state.rows.push({ ...row, ...rowDraft });
+        });
+      }
+      if (state.loseCreate) { state.loseCreate = false; return route.abort('failed'); }
+      return route.fulfill({ json: { connection: configured, models: saved } });
     }
     if (url.pathname.endsWith('/78')) return route.fulfill({ json: row });
-    const key = url.searchParams.get('create_key'), type = url.searchParams.get('service_type');
-    const rows = state.rows.filter(item => (!key || item.create_key === key) && (!type || item.service_type === type));
+    const type = url.searchParams.get('service_type');
+    const rows = state.rows.filter(item => !type || item.service_type === type);
     return route.fulfill({ json: { items: rows, total: rows.length, offset: 0, limit: 20 } });
   });
   await page.route('**/api/v1/canvas-runtime/model-tests', route => {
@@ -73,73 +107,121 @@ async function settingsFixture(page: Page) {
   return { ...base, state };
 }
 
-for (const width of [1280, 1440]) test(`配置在工作台壳内展示，原位获取模型且编辑测试使用图标 ${width}px`, async ({ page }, info) => {
+for (const width of [1280, 1440]) test(`四类模型卡片、一次勾选多个型号与取消零写 ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 900 });
   const { state, errors } = await settingsFixture(page);
-  await page.goto('/settings/models/text');
-  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
+  await page.goto('/settings/models');
   await expect(page.getByRole('navigation', { name: '配置导航' })).toBeVisible();
-  await expect(page.getByRole('searchbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '编辑模型：剧本模型' })).toBeVisible();
-  await page.getByRole('button', { name: '新增文本模型' }).click();
-  const dialog = page.getByRole('dialog', { name: '新增文本模型' });
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await expect(dialog.getByLabel('接口类型')).toHaveValue('chat-completion');
-  await expect(dialog.getByLabel('接口类型').locator('option')).toHaveCount(4);
-  const model = dialog.getByRole('combobox', { name: '模型标识' }); await model.fill('手填模型');
+  await page.getByRole('link', { name: '图片 1' }).click();
+  await expect(page.getByRole('button', { name: '编辑模型：分镜出图' })).toBeVisible();
+  await page.getByRole('link', { name: '视频 0' }).click();
+  await expect(page.getByRole('heading', { name: '还没有视频模型' })).toBeVisible();
+  await page.getByRole('link', { name: '音频 0' }).click();
+  await expect(page.getByRole('heading', { name: '还没有音频模型' })).toBeVisible();
+  await page.getByRole('link', { name: '文本 1' }).click();
+  const configure = page.getByRole('button', { name: '配置模型', exact: true });
+  await configure.click();
+  const dialog = page.getByRole('dialog', { name: '配置模型' });
+  const provider = dialog.getByRole('combobox', { name: '供应商', exact: true });
+  await expect(dialog.getByLabel('供应商名称')).toBeVisible();
+  await provider.selectOption(width === 1280 ? 'openai' : 'saved:31');
+  await expect(dialog.getByLabel('供应商名称')).toHaveCount(0);
   await dialog.getByRole('button', { name: '获取模型', exact: true }).click();
-  await dialog.getByText('gpt-5-mini', { exact: true }).click();
-  await expect(model).toHaveValue('gpt-5-mini');
-  await expect(dialog.getByRole('combobox', { name: '模型标识' })).toHaveCount(1);
-  const address = dialog.getByLabel('服务地址'); await address.focus();
-  expect(await address.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('none');
-  expect(await address.evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
-  await page.screenshot({ path: info.outputPath(`model-dialog-${width}.png`) });
-  await model.focus(); await model.press('Escape');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.ant-select-open')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog', { name: '未保存的修改' }).getByRole('button', { name: '放弃修改' }).click();
+  await dialog.getByRole('checkbox', { name: 'gpt-5', exact: true }).check();
+  await dialog.getByRole('checkbox', { name: 'gpt-5-mini', exact: true }).check();
+  await dialog.getByRole('button', { name: '加入所选 (2)' }).click();
+  await expect(dialog.getByLabel('实际请求模型 2')).toHaveValue('gpt-5-mini');
+  await dialog.getByLabel('菜单显示名 2').fill('快速改稿');
+  await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-dialog-${width}.png`) });
+  if (width === 1280) {
+    await dialog.getByRole('button', { name: '取消' }).click();
+    expect(state.creates).toHaveLength(0);
+  } else {
+    await dialog.getByRole('button', { name: '保存 2 个模型' }).click();
+    await expect(page.getByRole('button', { name: '编辑模型：快速改稿' })).toBeVisible();
+    expect(state.creates[0].body.models).toHaveLength(2);
+    expect(state.creates[0].body.connection).toEqual({ id: '31', row_version: '9007199254740993' });
+  }
   await expect(dialog).not.toBeVisible();
+  await expect(configure).toBeFocused();
+  await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-cards-${width}.png`) });
   expect(state.discoveries[0]).toMatchObject({ service_type: 'text', interface_type: 'chat-completion' });
   expect(errors).toEqual([]);
 });
 
-test('直接删除遮罩密钥，改名保留隐藏参数，默认操作使用新版本', async ({ page }) => {
-  const { state } = await settingsFixture(page); await page.goto('/settings/models/text');
+test('共享密钥清除、保留隐藏参数、默认项和幂等核对', async ({ page }) => {
+  const { state } = await settingsFixture(page); state.loseCreate = true;
+  await page.goto('/settings/models');
   await page.getByRole('button', { name: '编辑模型：剧本模型' }).click();
-  const dialog = page.getByRole('dialog', { name: '编辑文本模型' });
-  await dialog.getByLabel('显示名称').fill('新模型');
-  await dialog.getByLabel('API 密钥', { exact: true }).press('Backspace');
-  await dialog.getByRole('switch', { name: '设为默认' }).click();
+  const dialog = page.getByRole('dialog', { name: '编辑模型', exact: true });
+  await dialog.getByLabel('菜单显示名 1').fill('新模型');
+  await dialog.getByLabel('API Key', { exact: true }).press('Backspace');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  expect(state.updates[0]).toMatchObject({ apikey: null, name: '新模型' });
-  expect(state.updates[0]).not.toHaveProperty('interface_type');
-  expect(state.updates[0]).not.toHaveProperty('runtime_profile');
+  expect(state.creates[0].key).toBe(state.creates[1].key);
+  expect(state.creates[0].body.connection).toMatchObject({ id: '31', apikey: null });
+  expect(state.creates[0].body.models[0]).not.toHaveProperty('runtime_profile');
+  await page.getByRole('button', { name: '更多操作：新模型' }).click();
+  await page.getByRole('menuitem', { name: '设为默认' }).click();
   expect(state.defaults[0].row_version).toBe('9007199254740994');
-  await page.getByRole('button', { name: '编辑模型：新模型' }).click();
-  await expect(dialog.getByRole('switch', { name: '设为默认' })).toBeChecked();
-  await expect(dialog.getByRole('switch', { name: '设为默认' })).toBeDisabled();
-});
-
-test('创建响应丢失按原create_key核对，模型测试沿原身份核对', async ({ page }) => {
-  const { state } = await settingsFixture(page); state.loseCreate = true;
-  await page.goto('/settings/models/text'); await page.getByRole('button', { name: '新增文本模型' }).click();
-  const dialog = page.getByRole('dialog', { name: '新增文本模型' });
-  await dialog.getByLabel('服务商', { exact: true }).selectOption('openai');
-  await dialog.getByRole('combobox', { name: '模型标识' }).fill('gpt-5-mini');
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await dialog.getByRole('button', { name: '核对保存结果', exact: true }).click();
-  await expect(dialog).not.toBeVisible(); expect(state.creates).toHaveLength(1);
-  state.loseTest = true; await page.getByRole('button', { name: '测试模型：剧本模型', exact: true }).first().click();
+  state.loseTest = true;
+  await page.getByRole('button', { name: '更多操作：新模型' }).click();
+  await page.getByRole('menuitem', { name: '测试模型' }).click();
   await page.getByRole('button', { name: '开始模型测试' }).click();
   await page.getByRole('button', { name: '核对原测试' }).click();
   await expect(page.getByText('OK', { exact: true })).toBeVisible();
-  expect(state.modelTests).toHaveLength(2);
   expect(state.modelTests[0].key).toBe(state.modelTests[1].key);
   expect(state.modelTests[0].body).toMatchObject({ config_id: '78' });
-  expect(state.modelTests[0].body).not.toHaveProperty('channel');
+});
+
+for (const width of [1280, 1440]) test(`导出跨类型勾选不丢失；文件先预览地址再提交导入 ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const { state } = await settingsFixture(page);
+  await page.goto('/settings/models');
+  const exportTrigger = page.getByRole('button', { name: '导出配置' });
+  await exportTrigger.click();
+  const exported = page.getByRole('dialog', { name: '导出模型配置' });
+  await exported.getByRole('checkbox', { name: /剧本模型/ }).check();
+  await exported.getByLabel('搜索要导出的模型').fill('分镜出图');
+  await exported.getByRole('checkbox', { name: '全选筛选结果' }).check();
+  await exported.getByLabel('搜索要导出的模型').clear();
+  await expect(exported.getByText('已选 2 项')).toBeVisible();
+  await expect(exported.getByRole('radio', { name: '不含密钥' })).toBeChecked();
+  if (width === 1280) {
+    const passphrase = 'fixture-only-passphrase';
+    await exported.getByRole('radio', { name: '包含密钥（口令加密）' }).check();
+    await exported.getByLabel('分享口令', { exact: true }).fill(passphrase);
+    await exported.getByLabel('确认口令', { exact: true }).fill('fixture-only-mismatch');
+    await exported.getByRole('button', { name: '导出 JSON' }).click();
+    await expect(exported.getByRole('alert')).toHaveText('两次输入的口令不一致。');
+    expect(state.bundles).toHaveLength(0);
+    await exported.getByLabel('确认口令', { exact: true }).fill(passphrase);
+    await expect(exported.getByRole('alert')).toHaveCount(0);
+  }
+  await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-export-${width}.png`) });
+  const download = page.waitForEvent('download');
+  await exported.getByRole('button', { name: '导出 JSON' }).click();
+  expect((await download).suggestedFilename()).toBe('model-config-v1.json');
+  expect(state.bundles[0]).toEqual(width === 1280
+    ? { mode: 'encrypted', modelIds: ['78', '77'], passphrase: 'fixture-only-passphrase' }
+    : { mode: 'template', modelIds: ['78', '77'] });
+  await expect(exportTrigger).toBeFocused();
+  const importTrigger = page.getByRole('button', { name: '导入配置' });
+  await importTrigger.click();
+  const imported = page.getByRole('dialog', { name: '导入模型配置' });
+  await imported.getByLabel('配置文件').setInputFiles({ name: 'fixture.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await imported.getByRole('button', { name: '预览配置' }).click();
+  await expect(imported.getByText('https://shared.example/v1')).toBeVisible();
+  await expect(imported.getByText('待补凭据', { exact: true })).toBeVisible();
+  expect(state.bundles).toHaveLength(1);
+  await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-import-${width}.png`) });
+  await imported.getByRole('button', { name: '确认导入' }).click();
+  await expect(imported).not.toBeVisible();
+  await expect(importTrigger).toBeFocused();
+  expect(state.bundles).toHaveLength(2);
 });
 
 test('助手父子开关和指令跨页静默自动保存，仅提交改动字段', async ({ page }) => {

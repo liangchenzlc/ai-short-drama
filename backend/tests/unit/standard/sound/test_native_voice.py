@@ -90,12 +90,12 @@ def test_doubao_character_voice_is_archived_or_left_unconfirmed_without_resubmis
     from short_drama.core.exceptions import BusinessError, GenerationRequestError, WorkflowError
     from short_drama.db.session import session_factory
     from short_drama.domain import AIGenerationRecord
-    from short_drama.service.ai_config.management.models import AIModelConfigService
     from short_drama.service.creation.sound.voices.voices import NativeVoiceService
     from short_drama.service.generations.admission.generation import AIGenerationService
     from short_drama.service.generations.execution.execution import GenerationExecutionService
     from tests.integration.standard.assets.test_asset_image_generation import MemoryStorage, drain
     from tests.support.generation_fixtures import generation_session
+    from tests.support.model_config import ModelConfigFixture as AIModelConfigService
     from tests.support.workbench_fixtures import new_asset, new_workbench
 
     settings = Settings(

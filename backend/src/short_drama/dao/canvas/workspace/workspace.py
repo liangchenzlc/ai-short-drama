@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from short_drama.domain import AIModelConfig, CanvasChannelModel
+from short_drama.domain import AIModelConfig
 from short_drama.domain.canvas.document.canvas import CanvasWorkspaceUserState
 from short_drama.domain.identity.accounts.user import User
 
@@ -19,18 +19,11 @@ class CanvasWorkspaceDAO:
             query = query.with_for_update().execution_options(populate_existing=True)
         return self.session.scalar(query)
 
-    def models(self) -> tuple[list[AIModelConfig], dict[int, CanvasChannelModel]]:
-        records = list(
+    def models(self) -> list[AIModelConfig]:
+        return list(
             self.session.scalars(
                 select(AIModelConfig)
-                .where(
-                    AIModelConfig.is_deleted == 0,
-                )
+                .where(AIModelConfig.is_deleted == 0)
                 .order_by(AIModelConfig.id)
             )
         )
-        bindings = {
-            value.model_config_id: value
-            for value in self.session.scalars(select(CanvasChannelModel))
-        }
-        return records, bindings

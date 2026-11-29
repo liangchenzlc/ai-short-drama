@@ -37,6 +37,7 @@ from tests.integration.standard.identity.test_identity_collaboration import PASS
 from tests.integration.standard.identity.test_identity_collaboration import (
     identity_app as identity_app,
 )
+from tests.support.model_config import edit_http_model
 
 pytestmark = [
     pytest.mark.integration,
@@ -110,7 +111,8 @@ def test_original_mask_ui_freezes_pixels_and_restores_one_broker_task(
             "maxOutputs": 15,
         },
     }
-    patched = owner.patch(
+    patched = edit_http_model(
+        owner,
         model_path,
         json={
             "row_version": original_model.json()["row_version"],
