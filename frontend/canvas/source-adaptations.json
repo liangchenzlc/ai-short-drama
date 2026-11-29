@@ -45,8 +45,8 @@
     "upstream_sha256": "36bda99ef73f3758fb91486104d3811fd0c9d742f184dbc654cdfe8ed33fa53b"
   },
   "src/styles/globals.css": {
-    "reason": "复用宿主两级模型菜单样式；移除退役的单级布局并保留画布主题与浮层样式。",
-    "sha256": "941fd3d708d4313c739c2b38a95b5d8b2b9476e09016cfee2d0f0c0ddb2fac66",
+    "reason": "复用宿主两级模型菜单样式；允许模型菜单在供应商面板外展开，保留画布主题与浮层样式。",
+    "sha256": "37568be12e29f1a67795f93097af469d2b6f496a4a12419bfe5328e99f7a3fa3",
     "upstream_sha256": "70ad31bac3489486d71bac3f50b617eb53ec22fcebe74fb92060a6232b0082ce"
   },
   "src/pages/canvas/index.tsx": {

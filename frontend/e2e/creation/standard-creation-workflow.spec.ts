@@ -152,20 +152,61 @@ for (const width of [1280, 1440]) test(`workbench model menu groups providers, s
     return route.fulfill({ json: { items, total: items.length, offset: 0, limit: 100 } });
   });
   await page.setViewportSize({ width, height: 844 });
-  if (width === 1440) await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: width === 1440 ? 'reduce' : 'no-preference' });
   await page.goto(`${root}/assets?asset=501`);
   const trigger = page.getByRole('button', { name: '生图模型', exact: true });
   await trigger.focus(); await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: /供应商甲/ })).toBeFocused();
-  await page.keyboard.press('End'); await page.keyboard.press('ArrowRight');
+  const first = page.getByRole('menuitem', { name: /供应商甲/ });
+  const second = page.getByRole('menuitem', { name: /供应商乙/ });
+  await expect(first).toBeFocused();
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  if (width === 1280) {
+    await first.hover();
+    const shortMenu = page.getByRole('menu', { name: '供应商甲', exact: true });
+    const overflow = await shortMenu.locator('.providerModelLevel').evaluate(level => {
+      // Check the entry frame even when the fade has already finished.
+      for (const animation of level.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+      const list = level.parentElement!;
+      return [list.scrollWidth - list.clientWidth, list.scrollHeight - list.clientHeight];
+    });
+    expect(overflow).toEqual([0, 0]);
+    const secondMenu = page.getByRole('menu', { name: '供应商乙', exact: true });
+    for (const [target, next, previous] of [[second, secondMenu, shortMenu], [first, shortMenu, secondMenu]]) {
+      await target.hover();
+      await expect(previous).toBeHidden();
+      await expect(next).toBeVisible();
+      await target.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(next.getByRole('menuitemradio').first()).toBeFocused();
+    }
+    await page.keyboard.press('Escape');
+    await expect(shortMenu).toBeHidden();
+  }
+  await page.keyboard.press('End');
+  await expect(second).toBeFocused();
+  const menuPosition = () => second.evaluate(node => {
+    const popup = node.closest<HTMLElement>('.ant-popover')!;
+    return [popup.offsetLeft, popup.offsetTop];
+  });
+  const before = await menuPosition();
+  await page.keyboard.press('ArrowRight');
   const menu = page.getByRole('menu', { name: '供应商乙', exact: true });
-  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+  await expect(first).toBeVisible();
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(menuPosition).toEqual(before);
+  await expect(menu).toBeInViewport({ ratio: 1 });
   const box = (await menu.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
+  const anchor = (await second.boundingBox())!;
+  expect(box.x + box.width <= anchor.x || box.x >= anchor.x + anchor.width).toBe(true);
   if (width === 1440) await expect(menu.locator('.providerModelLevel')).toHaveCSS('animation-name', 'none');
   await page.screenshot({ path: info.outputPath(`workbench-model-menu-${width}.png`), animations: 'disabled' });
   await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('menuitem', { name: /供应商乙/ })).toBeFocused();
+  await expect(second).toBeFocused();
+  await expect(menu).toBeHidden();
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('End');
   await expect.poll(() => menu.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press('Enter');

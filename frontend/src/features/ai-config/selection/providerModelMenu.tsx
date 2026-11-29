@@ -1,5 +1,6 @@
-import { ArrowLeft, Check, ChevronRight, Search } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Popover } from 'antd';
+import { Check, ChevronRight, Search } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import './providerModelPicker.css';
 
 export type ProviderModelOption = {
@@ -25,9 +26,12 @@ export function ProviderModelMenu({ items, value, label, empty, clear, onChoose,
 }) {
   const [provider, setProvider] = useState<string>();
   const [search, setSearch] = useState('');
-  const reference = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLDivElement>(null);
+  const submenu = useRef<HTMLDivElement>(null);
+  const submenuId = useId();
+  const focusOnOpen = useRef(false);
   const searchField = useRef<HTMLInputElement>(null);
-  const backTo = useRef<string | undefined>(undefined);
   const groups = new Map<string, ProviderModelOption[]>();
   for (const item of items) {
     const group = groups.get(item.providerId);
@@ -37,38 +41,51 @@ export function ProviderModelMenu({ items, value, label, empty, clear, onChoose,
   const providerNames = [...groups.values()].map(group => group[0].providerName);
   const providerLabel = (item: ProviderModelOption) => providerNames.filter(name => name === item.providerName).length > 1
     ? `${item.providerName} · ${item.providerId.slice(-6)}` : item.providerName;
-  const models = provider ? groups.get(provider) : undefined;
   const query = search.trim().toLowerCase();
   const hits = query ? items.filter(item => [item.providerName, item.label, item.detail, item.title]
     .some(text => text?.toLowerCase().includes(query))) : [];
 
   useEffect(() => {
-    const buttons = reference.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-    if (!buttons?.length) { reference.current?.focus(); return; }
-    const previous = backTo.current && [...buttons].find(button => button.dataset.provider === backTo.current);
-    backTo.current = undefined;
-    const first = models ? [...buttons].find(button => button.getAttribute('role') === 'menuitemradio') ?? buttons[0] : buttons[0];
-    (previous || (!provider && focusLast ? buttons[buttons.length - 1] : first))?.focus();
-  // Focus is moved when traversing levels, not when a parent updates its options.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, focusLast]);
+    const buttons = menuButtons(primary.current);
+    (buttons.at(focusLast ? -1 : 0) ?? primary.current)?.focus();
+  }, [focusLast]);
 
-  function back() { backTo.current = provider; setProvider(undefined); }
+  function setSubmenu(node: HTMLDivElement | null) {
+    submenu.current = node;
+    if (node && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      (menuButtons(node)[0] ?? node).focus({ preventScroll: true });
+    }
+  }
+
+  function openProvider(id: string, focus: boolean) {
+    if (provider === id) {
+      if (focus && submenu.current) (menuButtons(submenu.current)[0] ?? submenu.current).focus();
+      return;
+    }
+    focusOnOpen.current = focus;
+    setProvider(id);
+  }
+
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     const current = event.target as HTMLButtonElement;
     const inSearch = event.target === searchField.current;
-    if (event.key === 'Escape' || (models && !query && !inSearch && event.key === 'ArrowLeft')) {
+    const inSubmenu = submenu.current?.contains(current);
+    if (event.key === 'Escape' || (inSubmenu && event.key === 'ArrowLeft')) {
       event.preventDefault(); event.stopPropagation();
       if (query) { setSearch(''); searchField.current?.focus(); }
-      else if (models) back(); else onClose();
+      else if (provider) {
+        if (inSubmenu) menuButtons(primary.current).find(button => button.dataset.provider === provider)?.focus();
+        setProvider(undefined);
+      } else onClose();
       return;
     }
-    if (event.key === 'ArrowRight' && current.dataset.provider && !models) {
-      event.preventDefault(); setProvider(current.dataset.provider); return;
+    if (event.key === 'ArrowRight' && current.dataset.provider) {
+      event.preventDefault(); event.stopPropagation(); openProvider(current.dataset.provider, true); return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || (inSearch && ['Home', 'End'].includes(event.key))) return;
     event.preventDefault(); event.stopPropagation();
-    const buttons = Array.from(reference.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    const buttons = menuButtons(inSubmenu ? submenu.current : primary.current);
     if (!buttons.length) return;
     const index = buttons.indexOf(current);
     const next = event.key === 'Home' || (index < 0 && event.key === 'ArrowDown') ? 0
@@ -85,28 +102,40 @@ export function ProviderModelMenu({ items, value, label, empty, clear, onChoose,
     {value === item.value && <Check size={14} aria-hidden="true" />}
   </button>;
 
-  return <div className="providerModelPanel" onKeyDown={handleKeys}>
+  return <div ref={panel} className="providerModelPanel" onKeyDown={handleKeys}>
     {!!items.length && <label className="providerModelSearch"><Search size={14} aria-hidden="true" />
-      <input ref={searchField} aria-label="搜索模型" value={search} placeholder="搜索供应商或模型" onChange={event => setSearch(event.target.value)} />
+      <input ref={searchField} aria-label="搜索模型" value={search} placeholder="搜索供应商或模型"
+        onChange={event => { setSearch(event.target.value); setProvider(undefined); }} />
     </label>}
-    <div ref={reference} className="providerModelMenu" role="menu" aria-label={models && !query ? providerLabel(models[0]) : label} tabIndex={-1}>
+    <div ref={primary} className="providerModelMenu" role="menu" aria-label={label} tabIndex={-1}>
       {query ? <div className="providerModelLevel" key="results">
         {hits.length ? hits.map(modelRow) : <div className="providerModelEmpty">没有匹配的模型</div>}
-      </div> : models ? <div className="providerModelLevel" key={provider}>
-        <button type="button" className="providerModelBack" role="menuitem" tabIndex={-1} aria-label="返回供应商" onClick={back}>
-          <ArrowLeft size={15} aria-hidden="true" /><strong>{providerLabel(models[0])}</strong>
-        </button>
-        {models.map(modelRow)}
       </div> : <div className="providerModelLevel" key="providers">
         {!!groups.size && <div className="providerModelHeading" aria-hidden="true">供应商</div>}
-        {[...groups].map(([id, group]) => <button type="button" key={id} role="menuitem" tabIndex={-1} aria-haspopup="menu" data-provider={id}
-          className="providerModelButton" onClick={() => setProvider(id)}>
-          <span className="providerModelIdentity"><strong>{providerLabel(group[0])}</strong></span>
-          <span className="providerModelCount">{group.length}</span><ChevronRight size={14} aria-hidden="true" />
-        </button>)}
+        {[...groups].map(([id, group]) => {
+          const expanded = provider === id;
+          const name = providerLabel(group[0]);
+          return <Popover key={id} open={expanded} fresh trigger={[]} placement="rightTop" arrow={false} transitionName=""
+            align={{ offset: [12, 0], overflow: { adjustX: true, adjustY: true, shiftY: true } }}
+            getPopupContainer={() => panel.current!} classNames={{ root: 'providerModelPopover' }} destroyOnHidden
+            content={expanded && <div ref={setSubmenu} id={submenuId} className="providerModelPanel providerModelMenu" role="menu" aria-label={name} tabIndex={-1}>
+              <div className="providerModelLevel">{group.map(modelRow)}</div>
+            </div>}>
+            <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" aria-expanded={expanded}
+              aria-controls={expanded ? submenuId : undefined} data-provider={id} className="providerModelButton"
+              onMouseEnter={() => openProvider(id, false)} onClick={() => openProvider(id, true)}>
+              <span className="providerModelIdentity"><strong>{name}</strong></span>
+              <span className="providerModelCount">{group.length}</span><ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </Popover>;
+        })}
         {!groups.size && <div className="providerModelEmpty">{empty}</div>}
         {clear && value && <button type="button" role="menuitem" tabIndex={-1} className="providerModelButton providerModelClear" onClick={() => onChoose(undefined)}>清除选择</button>}
       </div>}
     </div>
   </div>;
+}
+
+function menuButtons(menu: HTMLDivElement | null) {
+  return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
 }

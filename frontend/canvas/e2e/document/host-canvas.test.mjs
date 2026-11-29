@@ -1185,10 +1185,28 @@ test("直接切换模型冲突后保留草稿，明确确认才重读并恢复�
         const composer = page.locator(".canvas-node-composer");
         const chooseSecondModel = async () => {
             await composer.locator('.canvas-composer-model-picker[aria-haspopup="menu"]').click();
-            await page.getByRole("menuitem", { name: /供应商乙/ }).click();
+            const first = page.getByRole("menuitem", { name: /供应商甲/ });
+            const second = page.getByRole("menuitem", { name: /供应商乙/ });
+            await first.waitFor();
+            assert.equal(await page.getByRole("menuitemradio").count(), 0);
+            const menuPosition = () => second.evaluate(node => {
+                const popup = node.closest(".ant-popover");
+                return [popup.offsetLeft, popup.offsetTop];
+            });
+            const before = await menuPosition();
+            await first.hover();
+            await page.getByRole("menuitemradio", { name: /通用模型.*video-a/ }).waitFor();
+            await second.hover();
             const model = page.getByRole("menuitemradio", { name: /通用模型.*video-b/ });
-            await model.waitFor({ state: "visible" });
+            await model.waitFor();
+            await page.getByRole("menu", { name: "供应商甲", exact: true }).waitFor({ state: "hidden" });
+            assert.deepEqual(await menuPosition(), before);
             if (!api.modelWrites.length) await page.screenshot({ path: resolve("../../.runtime/browser/canvas-provider-model-menu-1440.png"), animations: "disabled" });
+            const box = await model.boundingBox();
+            const anchor = await second.boundingBox();
+            assert.ok(box.x >= anchor.x + anchor.width, JSON.stringify({ anchor, model: box }));
+            await page.mouse.move(box.x + 4, anchor.y + anchor.height / 2, { steps: 12 });
+            assert.equal(await second.getAttribute("aria-expanded"), "true");
             await model.click();
         };
         await Promise.all([

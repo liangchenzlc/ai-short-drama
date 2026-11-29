@@ -7497,8 +7497,6 @@ html:not(.dark) .creation-studio-control:hover,
         min-width: max(var(--canvas-model-picker-trigger-width, 0px), 260px);
         max-width: calc(100vw - 24px);
         max-height: var(--canvas-model-picker-max-height);
-        overflow: hidden;
-        overflow-x: hidden;
         padding: 4px;
     }
 
@@ -11293,6 +11291,9 @@ html:not(.dark) .creation-chat-control[aria-pressed="true"] > svg { color: var(-
     backdrop-filter: blur(18px) saturate(120%);
     -webkit-backdrop-filter: blur(18px) saturate(120%);
 }
+
+.creation-model-picker-surface { overflow: visible; }
+.canvas-model-picker-menu > .providerModelPanel { width: 100%; }
 
 .creation-control-popover-content,
 .creation-model-picker-surface .ant-popover-inner-content:where(:has(> .ant-popover-content)) { padding: 0 !important; }
@@ -19706,10 +19707,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     transition: background var(--user-motion), border-color var(--user-motion), color var(--user-motion), transform var(--user-motion);
 }
 
-/* 模型选择器保持单层列表，模型较多时在菜单内滚动。 */
+/* 一级面板保持固定宽度，二级浮层向外展开。 */
 .app-user-workspace .creation-model-picker-menu {
     max-height: var(--canvas-model-picker-max-height) !important;
-    overflow: hidden !important;
     width: min(360px, calc(100vw - 24px)) !important;
     padding: 10px !important;
 }
@@ -20050,7 +20050,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
 .app-user-workspace :where(.ant-input:focus, .ant-input-affix-wrapper-focused, .ant-select-focused .ant-select-selector:where(:not(:has(> .ant-select-selection-wrap))), .ant-picker-focused) { border-color: var(--user-accent) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--user-accent) 14%, transparent) !important; }
 .creation-model-picker-surface .creation-model-picker-menu {
     max-height: var(--canvas-model-picker-max-height) !important;
-    overflow: hidden !important;
     width: min(360px, calc(100vw - 24px)) !important;
     padding: 10px !important;
 }
