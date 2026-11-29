@@ -1,5 +1,6 @@
 import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
+import { skillsPath } from '@host/shared/navigation/paths';
 import type { AssistantSkillActivation, TaskExecutionTarget } from '@host/types/assistant/api';
 import type { AgentSkill } from '@host/types/assistant/engine';
 import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
@@ -157,7 +158,7 @@ export function AssistantSkillPicker({
         {!single && <span>
           已选择 {selected.length} / 8{selected.length >= 8 ? '，移除后可继续添加' : '，可多选'}
         </span>}
-        <a href="/skills" target="_blank" rel="noopener noreferrer">
+        <a href={skillsPath} target="_blank" rel="noopener noreferrer">
           管理 Skill
         </a>
       </footer>

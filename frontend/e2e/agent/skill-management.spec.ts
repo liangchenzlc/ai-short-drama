@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { AgentSkillContent, AgentSkillDetail } from '../../src/types/assistant/engine';
 import { fixture } from '../support/studio-fixture';
 
+const skillSettingsPath = '/settings/skills';
 const personalId = '9007199254740995';
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=';
@@ -120,21 +121,42 @@ async function importFile(page: Page) {
   await page.locator('input[type=file]').setInputFiles({ name: 'rain.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture package') });
   await expect(page.getByRole('heading', { name: '雨夜对话方法' })).toBeVisible();
 }
-test('legacy URL redirects with replace; AI config retains model categories and no Skill view', async ({ page }) => {
+test('Skill settings open from configuration without a second entry in the main navigation', async ({ page }) => {
   const data = await skillFixture(page);
-  await page.goto('/ai_config?section=skills&return_to=%2Fcanvas-app%2Fcanvas%2F20');
-  await expect(page).toHaveURL(/\/skills\?return_to=/);
-  await expect(page.getByRole('heading', { name: 'Skill 管理', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '返回画布' })).toBeVisible();
-  await page.getByRole('link', { name: 'AI 配置', exact: true }).click();
-  await expect(page.getByRole('tablist', { name: 'AI 配置类别' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Skill 管理', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tablist', { name: 'AI 配置视图' })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/projects');
+  const navigation = page.getByRole('navigation', { name: '主导航' });
+  await expect(navigation.getByRole('link', { name: /Skill/ })).toHaveCount(0);
+  const configuration = navigation.getByRole('link', { name: '配置', exact: true });
+  await configuration.click();
+  await expect(page).toHaveURL('/settings/models');
+  await expect(page.getByRole('heading', { name: '模型配置', exact: true })).toBeVisible();
+
+  const section = page.getByRole('navigation', { name: '配置导航' }).getByRole('link', { name: 'Skill 配置', exact: true });
+  await section.click();
+  await expect(page).toHaveURL(skillSettingsPath);
+  await expect(configuration).toHaveAttribute('aria-current', 'page');
+  await expect(section).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Skill 配置', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('button', { name: '查看 雨夜连续性检查', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
   expect(data.unexpected).toEqual([]);
+});
+test('the existing canvas shortcut lands in Skill settings and keeps one return action', async ({ page }) => {
+  await skillFixture(page);
+  await page.route('**/canvas-app/canvas/20', route => route.fulfill({ contentType: 'text/html', body: '<main>画布</main>' }));
+  await page.goto('/ai_config?section=skills&return_to=%2Fcanvas-app%2Fcanvas%2F20');
+  await expect(page).toHaveURL(`${skillSettingsPath}?return_to=%2Fcanvas-app%2Fcanvas%2F20`);
+  await page.getByRole('tab', { name: /内置 Skill/ }).click();
+  await expect(page.getByRole('button', { name: '查看 剧本创作', exact: true })).toBeVisible();
+  const returnToCanvas = page.getByRole('button', { name: '返回画布', exact: true });
+  await expect(returnToCanvas).toHaveCount(1);
+  await returnToCanvas.click();
+  await expect(page).toHaveURL('/canvas-app/canvas/20');
 });
 test('cards show concise visible metadata; hidden tags do not match search', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills');
+  await page.goto(skillSettingsPath);
   const card = page.locator('.skill-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('通用');
@@ -146,7 +168,7 @@ test('cards show concise visible metadata; hidden tags do not match search', asy
 });
 test('preview starts at SKILL.md; text stays readonly under typing, cut, paste and drop without writes', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   const editor = page.getByRole('textbox', { name: '只读文件 SKILL.md', exact: true });
   await expect(editor).toContainText('# 检查方法');
   await expect(editor).toHaveAttribute('aria-readonly', 'true');
@@ -167,7 +189,7 @@ test('preview starts at SKILL.md; text stays readonly under typing, cut, paste a
 test('unavailable Skills can be disabled but cannot be enabled again', async ({ page }) => {
   const { state } = await skillFixture(page);
   Object.assign(state.items.get(personalId)!, { compatible: false, issues: ['所需能力已退役，请更新文件'] });
-  await page.goto('/skills');
+  await page.goto(skillSettingsPath);
   await expect(page.locator('.skill-card')).toContainText('所需能力已退役，请更新文件');
   const toggle = page.getByRole('switch', { name: '启用 雨夜连续性检查' });
   await expect(toggle).toBeEnabled(); await toggle.click();
@@ -178,7 +200,7 @@ test('unavailable Skills can be disabled but cannot be enabled again', async ({ 
 });
 test('resource failure retries locally, and a cancelled slow file never replaces current text', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   state.failResource = true;
   await selectFile(page, 'assets', 'checklist.json');
   await expect(page.getByRole('alert')).toContainText('读取失败');
@@ -195,7 +217,7 @@ test('resource failure retries locally, and a cancelled slow file never replaces
 });
 test('new import defaults to general regardless of package modes and offers no metadata fields', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills'); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
   await expect(page.getByRole('radio', { name: '通用', exact: true })).toBeChecked();
   await expect(page.getByRole('textbox', { name: /名称|用途|标签|主指令/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '只读文件 SKILL.md', exact: true })).toContainText('控制单句长度');
@@ -209,7 +231,7 @@ test('new import defaults to general regardless of package modes and offers no m
 test('updates replace the complete package and preserve enabled, modes and hidden tags', async ({ page }) => {
   const { state } = await skillFixture(page);
   Object.assign(state.items.get(personalId)!, { enabled: false, modes: ['standard'], tags: ['隐藏标签'] });
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   await page.getByRole('button', { name: '更新文件', exact: true }).click(); await importFile(page);
   await expect(page.getByRole('radio', { name: '创作', exact: true })).toBeChecked();
   await page.getByText('查看变更', { exact: true }).click();
@@ -225,7 +247,7 @@ test('updates replace the complete package and preserve enabled, modes and hidde
 });
 test('script packages reject the whole import and cannot be confirmed', async ({ page }) => {
   const { state } = await skillFixture(page); state.previewUnsupported = true;
-  await page.goto('/skills'); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click();
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click();
   await page.locator('input[type=file]').setInputFiles({ name: 'scripts.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture') });
   await expect(page.getByText('暂不支持脚本：scripts/run.py', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '确认导入' })).toHaveCount(0);
@@ -258,7 +280,7 @@ test('folder import uploads only Skill files from a repository over the selectio
       compatible: true, issues: [], mode_issues: {}, tags_provided: false,
     }] } });
   });
-  await page.goto('/skills');
+  await page.goto(skillSettingsPath);
   await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click();
   await page.locator('input[webkitdirectory]').setInputFiles(root);
   await expect(page.getByRole('heading', { name: '示例方法', exact: true })).toBeVisible();
@@ -270,7 +292,7 @@ test('folder import uploads only Skill files from a repository over the selectio
 });
 test('unknown accepted create survives refresh and reconciles by original receipt without duplicating', async ({ page }) => {
   const { state } = await skillFixture(page); state.abortCreate = true;
-  await page.goto('/skills'); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
   await page.getByRole('button', { name: '确认导入', exact: true }).click();
   await expect(page.getByRole('button', { name: '核对导入结果' })).toBeVisible();
   await page.reload();
@@ -281,7 +303,7 @@ test('unknown accepted create survives refresh and reconciles by original receip
 });
 test('settings recovery is independent of content and sends no trigger field', async ({ page }) => {
   const { state } = await skillFixture(page); state.abortSettings = true;
-  await page.goto('/skills'); await page.getByRole('switch', { name: '启用 雨夜连续性检查' }).click();
+  await page.goto(skillSettingsPath); await page.getByRole('switch', { name: '启用 雨夜连续性检查' }).click();
   await expect(page.getByRole('dialog', { name: '核对 Skill 操作' })).toBeVisible();
   await page.getByRole('button', { name: '核对原操作' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -290,7 +312,7 @@ test('settings recovery is independent of content and sends no trigger field', a
 });
 test('desktop preview keeps the directory and file visible together without overflow', async ({ page }) => {
   await skillFixture(page); await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   const tree = page.getByRole('tree', { name: 'Skill 文件目录' });
   await expect(tree).toBeVisible();
   await expect(page.getByRole('textbox', { name: '只读文件 SKILL.md', exact: true })).toBeVisible();
@@ -306,7 +328,7 @@ test('preview remains navigable with long names in a short desktop window', asyn
   const name = '雨夜连续性与人物道具动作校准'.repeat(8);
   state.items.get(personalId)!.name = name;
   await page.setViewportSize({ width: 1280, height: 500 });
-  await page.goto('/skills'); await page.getByRole('button', { name: `查看 ${name}`, exact: true }).click();
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: `查看 ${name}`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name, exact: true });
   await expect(dialog).toBeVisible();
   await expect(page.getByRole('textbox', { name: '只读文件 SKILL.md', exact: true })).toBeVisible();
@@ -324,7 +346,7 @@ test('long descriptions expand according to visible overflow and collapse again'
   const description = '检查人物、道具与动作的连续性差异，并将建议按镜头顺序列出。'.repeat(12);
   state.items.get(personalId)!.description = description;
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   await page.getByRole('button', { name: '展开', exact: true }).click();
   await expect(page.locator('.skill-preview-purpose')).toContainText(description);
   await page.getByRole('button', { name: '收起', exact: true }).click();
@@ -333,7 +355,7 @@ test('long descriptions expand according to visible overflow and collapse again'
 
 test('Unicode chunks, empty files and images use the same readonly browser', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   await selectFile(page, 'references', 'continuity.md');
   const editor = page.getByRole('textbox', { name: '只读文件 references/continuity.md' });
   await expect(editor).toContainText('🎬');
@@ -348,7 +370,7 @@ test('Unicode chunks, empty files and images use the same readonly browser', asy
 test('mode compatibility blocks import until an available mode is selected', async ({ page }) => {
   const { state } = await skillFixture(page);
   state.modeIssues = { general: ['所选模式不支持这个方法需要的能力'], infinite_canvas: ['所选模式不支持这个方法需要的能力'] };
-  await page.goto('/skills'); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
   await expect(page.getByRole('button', { name: '确认导入' })).toBeDisabled();
   await page.getByText('创作', { exact: true }).click();
   await expect(page.getByRole('button', { name: '确认导入' })).toBeEnabled();
@@ -358,7 +380,7 @@ test('mode compatibility blocks import until an available mode is selected', asy
 
 test('an accepted replacement is reconciled after refresh without another write', async ({ page }) => {
   const { state } = await skillFixture(page); state.abortUpdate = true;
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   await page.getByRole('button', { name: '更新文件' }).click(); await importFile(page);
   await page.getByRole('button', { name: '确认更新', exact: true }).click();
   await page.getByRole('dialog', { name: '确认完整包替换' }).getByRole('button', { name: '确认更新' }).click();
@@ -371,7 +393,7 @@ test('an accepted replacement is reconciled after refresh without another write'
 
 test('conflicting replacements keep the package and require explicit use of the current version', async ({ page }) => {
   const { state } = await skillFixture(page);
-  await page.goto('/skills'); await openPersonal(page);
+  await page.goto(skillSettingsPath); await openPersonal(page);
   await page.getByRole('button', { name: '更新文件' }).click(); await importFile(page);
   const latest = state.items.get(personalId)!;
   latest.row_version = '9007199254740994'; latest.instructions = '其他窗口保存的正文';
@@ -396,7 +418,7 @@ test('retired pending requests remain downloadable and are never rewritten or re
   const values = { ...metadata, name: '旧草稿', instructions: '旧方法正文', enabled: true, invocation_mode: 'manual', resources: [] };
   const draft = { schema_version: 1, key: 'legacy-create', base: null, values, changed: true, pending: { key: 'legacy-create', body: values, row_version: null }, conflict: false };
   await page.addInitScript(({ account, draft }) => localStorage.setItem(`agent-skill-draft:v1:${account}`, JSON.stringify(draft)), { account: state.account.id, draft });
-  await page.goto('/skills'); await page.getByRole('button', { name: '恢复旧 Skill记录' }).click();
+  await page.goto(skillSettingsPath); await page.getByRole('button', { name: '恢复旧 Skill记录' }).click();
   await expect(page.getByRole('dialog', { name: '恢复 Skill 记录' })).toBeVisible();
   const download = page.waitForEvent('download'); await page.getByRole('button', { name: '下载原记录', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('skill-recovery.json');
@@ -409,7 +431,7 @@ test('retired settings requests offer download and explicit clearing without res
   const { state } = await skillFixture(page);
   const action = { kind: 'settings', item: state.items.get(personalId)!, enabled: false, invocation_mode: 'manual' };
   await page.addInitScript(({ account, action }) => localStorage.setItem(`agent-skill-action:v1:${account}`, JSON.stringify(action)), { account: state.account.id, action });
-  await page.goto('/skills');
+  await page.goto(skillSettingsPath);
   await expect(page.getByRole('dialog', { name: '核对 Skill 操作' })).toBeVisible();
   await expect(page.getByRole('button', { name: '核对原操作' })).toHaveCount(0);
   const download = page.waitForEvent('download'); await page.getByRole('button', { name: '下载记录', exact: true }).click();

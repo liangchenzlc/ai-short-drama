@@ -1,6 +1,5 @@
 import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
-import { safeCanvasReturn } from '@host/features/ai-config/editor/config-form-model';
 import { workflowStorage } from '@host/features/identity/storage/account-storage';
 import { SkillDetailDialog } from '@host/features/skills/details/SkillDetailDialog';
 import { SkillImportDialog } from '@host/features/skills/imports/SkillImportDialog';
@@ -14,7 +13,6 @@ import { useSkillActions } from '@host/features/skills/library/useSkillActions';
 import { SkillFileBrowser } from '@host/features/skills/resources/SkillFileBrowser';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback, StudioMessageProvider, useStudioMessage } from '@host/shared/ui/StudioFeedback';
-import { PageHeader } from '@host/shared/ui/Workspace';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AgentSkill, AgentSkillDetail, AgentSkillFilters } from '@host/types/assistant/engine';
 import type { SkillImportSession } from '@host/types/skills/imports/skill-draft';
@@ -71,7 +69,6 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     message.success(action.kind === 'delete' ? '已删除 Skill' : action.kind === 'copy' ? '已复制 Skill' : '设置已保存');
   });
   const blocked = busy || recovering || actions.busy || !!actions.pending || !!actions.storageError;
-  const returnTo = safeCanvasReturn(params.get('return_to'));
   const filtersActive = !!search || status !== 'all' || mode !== 'all';
   useEffect(() => {
     live.current = true;
@@ -255,19 +252,13 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     updateParams({ q: null, status: null, mode: null, page: null });
   }
   return (
-    <section className="studio-page skills-page" aria-labelledby="skills-title">
-      <PageHeader
-        id="skills-title"
-        title="Skill 管理"
-        actions={
-          <>
-            {returnTo && <Button onClick={() => window.location.assign(returnTo)}>返回画布</Button>}
-            <Button type="primary" icon={<Upload size={16} />} disabled={blocked} onClick={() => beginImport()}>
-              导入 Skill
-            </Button>
-          </>
-        }
-      />
+    <section className="skills-page" aria-labelledby="skills-title">
+      <header className="studio-page-head">
+        <h2 id="skills-title">Skill 配置</h2>
+        <Button type="primary" icon={<Upload size={16} />} disabled={blocked} onClick={() => beginImport()}>
+          导入 Skill
+        </Button>
+      </header>
       {(draft || storageIssue || actions.pending || actions.storageError) && (
         <div className="skill-recovery-entry">
           {(draft || storageIssue) && (
@@ -353,7 +344,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
         </div>
       ) : !list.items.length ? (
         <div className="studio-empty">
-          <h2>{filtersActive ? '没有匹配的 Skill' : source === 'personal' ? '还没有 Skill' : '暂无内置 Skill'}</h2>
+          <h3>{filtersActive ? '没有匹配的 Skill' : source === 'personal' ? '还没有 Skill' : '暂无内置 Skill'}</h3>
           {filtersActive ? (
             <Button onClick={clearFilters}>清除筛选</Button>
           ) : (
@@ -378,7 +369,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
               className={`skill-card${highlight === item.id ? ' highlighted' : ''}`}
             >
               <button className="skill-card-open" aria-label={`查看 ${item.name}`} onClick={() => setSelected(item)}>
-                <h2 title={item.name}>{item.name}</h2>
+                <h3 title={item.name}>{item.name}</h3>
                 <p>{item.compatible ? item.description : item.issues[0] || '此 Skill 暂不可用'}</p>
                 <span className="skill-card-mode">{modeLabel(item.modes)}</span>
               </button>

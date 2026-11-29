@@ -80,7 +80,7 @@
     "frontend/src/types/ai-config/editor/config-model.ts"
   ],
   "frontend/src/pages/skills/SkillsPage.tsx": [
-    "frontend/src/pages/skills/index.tsx"
+    "frontend/src/pages/settings/index.tsx"
   ],
   "frontend/src/pages/media-library/MediaLibraryPage.tsx": [
     "frontend/src/pages/media-library/index.tsx",

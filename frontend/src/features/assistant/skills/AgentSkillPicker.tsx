@@ -2,6 +2,7 @@ import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { SkillFileBrowser } from '@host/features/skills/resources/SkillFileBrowser';
+import { skillsPath } from '@host/shared/navigation/paths';
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { AgentSkill, AgentSkillDetail } from '@host/types/assistant/engine';
 import type { Props } from '@host/types/assistant/skills/AgentSkillPicker';
@@ -76,7 +77,7 @@ function SkillPicker({
     </Button>
   );
   const management = (
-    <a href="/skills" target="_blank" rel="noopener noreferrer">
+    <a href={skillsPath} target="_blank" rel="noopener noreferrer">
       管理 Skill
     </a>
   );

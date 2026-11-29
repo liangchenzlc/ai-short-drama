@@ -1,7 +1,7 @@
 import { Sidebar } from '@host/app/layouts/studio/components/Sidebar';
 import { AccountControls } from '@host/features/identity/account/AccountControls';
 import { useAuth } from '@host/features/identity/session/AuthSession';
-import { accountPath, settingsPath, skillsPath } from '@host/shared/navigation/paths';
+import { accountPath, settingsPath } from '@host/shared/navigation/paths';
 import { RouteBoundary } from '@host/shared/ui/RouteBoundary';
 import type { MainPage } from '@host/types/app/layouts/studio/components/Sidebar';
 import { Skeleton } from 'antd';
@@ -17,17 +17,14 @@ export function StudioLayout() {
   const canvas = useMatch('/projects/:projectId/canvases/:canvasId');
   const page: MainPage = pathname.startsWith('/media-library')
     ? 'media-library'
-    : pathname === skillsPath
-      ? 'skills'
-      : pathname.startsWith(settingsPath)
-        ? 'settings'
-        : pathname === accountPath
-          ? 'account'
-          : 'projects';
+    : pathname.startsWith(settingsPath)
+      ? 'settings'
+      : pathname === accountPath
+        ? 'account'
+        : 'projects';
   const pageLabels: Record<MainPage, string> = {
     projects: '项目管理',
     'media-library': '资产库',
-    skills: 'Skill 管理',
     settings: '配置',
     account: '账号中心',
   };

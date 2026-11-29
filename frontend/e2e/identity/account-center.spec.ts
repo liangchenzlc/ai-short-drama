@@ -24,6 +24,7 @@ async function signedInFixture(page: Page) {
       return reply({ verified: true });
     }
     if (path === '/users/me/model-preferences') return reply({ items: [] });
+    if (path === '/agent/skills') return reply({ items: [], total: 0, offset: 0, limit: 50 });
     if (path === '/projects/10/members') return reply({ can_manage: false, items: [{ user_id: state.user.id, username: state.user.username, display_name: state.user.display_name, role: 'owner' }] });
     if (path === '/projects/10/invitations') return reply({ items: [] });
     if (state.expired) return reply({ error: { code: 'authentication_required' } }, 401);
@@ -151,7 +152,7 @@ for (const width of [1440, 1280]) test(`password verification preserves failed i
 test('every workspace entry reaches the account page and a missing email disables password recovery', async ({ page }) => {
   test.setTimeout(90000);
   const data = await signedInFixture(page); data.state.user.email = '';
-  for (const path of ['/projects', '/media-library/all', '/media-library/image', '/media-library/video', '/media-library/audio', '/skills', '/ai_config']) {
+  for (const path of ['/projects', '/media-library/all', '/media-library/image', '/media-library/video', '/media-library/audio', '/settings/skills', '/settings/models']) {
     await page.goto(path);
     await page.getByRole('link', { name: /^账号中心：/ }).click();
     const center = page.getByRole('region', { name: '账号中心', exact: true });

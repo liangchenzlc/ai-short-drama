@@ -166,6 +166,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === '/ai/generation-batches/6001') return reply({ ...batch, ...paged([0, 1, 2].map((_, i) => ({ id: String(6101 + i), source_id: String(101 + i), name: `分镜 ${i + 1}`, task_id: '8001', status: 'succeeded', error: null, task: task('8001', 'shot_image') }))) });
     if (path === '/ai/generation-batches/preflight') return reply({ preflight_hash: 'test', task_count: 1, output_count: 1, concurrency: 1, items: [{ source_id: '501', name: '林晚', state: 'ready', reason: '', task_id: null }] });
     if (ui && path === '/ai-model-configs') return reply(paged([model(query.get('service_type') || 'text')]));
+    if (ui && path === '/ai-model-configs/counts') return reply({ text: 1, image: 1, video: 1, audio: 1 });
     if (ui && path === '/ai-model-configs/77') return reply(model('text'));
     if (ui && path === '/media-library/items') return reply(paged(media.map(m => query.get('media_type') === 'video' ? { ...m, media_type: 'video', url: null, duration_ms: 3000 } : m)));
     if (ui && /^\/media-library\/items\/\d+$/.test(path)) return reply(media.find(m => m.asset_id === path.split('/').pop()) || media[0]);

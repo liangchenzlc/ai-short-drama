@@ -1,5 +1,11 @@
-.skills-page .studio-page-header {
-  margin-bottom: 22px;
+.skills-page .studio-page-head {
+  margin-bottom: 16px;
+}
+.skills-page .studio-page-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -.02em;
 }
 .skill-recovery-entry {
   display: flex;
@@ -76,7 +82,7 @@
   outline: 2px solid var(--accent-border);
   outline-offset: 3px;
 }
-.skill-card-open h2 {
+.skill-card-open h3 {
   margin: 0 0 10px;
   font-size: 14px;
   font-weight: 600;

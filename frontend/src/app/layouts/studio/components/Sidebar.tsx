@@ -1,5 +1,5 @@
 import { brand } from '@host/shared/branding';
-import { settingsPath, skillsPath } from '@host/shared/navigation/paths';
+import { settingsPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
 import type { MainPage } from '@host/types/app/layouts/studio/components/Sidebar';
 import { Link } from 'react-router-dom';
@@ -29,14 +29,6 @@ export function Sidebar({ page }: { page: MainPage }) {
         >
           <Icon name="scene" />
           资产库
-        </Link>
-        <Link
-          to={skillsPath}
-          className={page === 'skills' ? 'studio-nav active' : 'studio-nav'}
-          aria-current={page === 'skills' ? 'page' : undefined}
-        >
-          <Icon name="library" />
-          Skill 管理
         </Link>
         <Link
           to={settingsPath}

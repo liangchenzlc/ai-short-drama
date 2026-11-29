@@ -1247,7 +1247,7 @@ for (const width of [1440, 1280]) test(`Skill selection uses the single manageme
   await page.getByRole('button', { name: '选择 Skill', exact: true }).click();
   const picker = page.getByRole('region', { name: '选择 Skill', exact: true });
   await expect(picker.getByRole('textbox', { name: '搜索 Skill' })).toHaveAttribute('placeholder', '搜索名称或用途');
-  await expect(picker.getByRole('link', { name: '管理 Skill' })).toHaveAttribute('href', '/skills');
+  await expect(picker.getByRole('link', { name: '管理 Skill' })).toHaveAttribute('href', '/settings/skills');
   await expect(picker.getByRole('button', { name: /上传|编辑|停用|删除/ })).toHaveCount(0);
   await picker.getByRole('checkbox', { name: '我的对白方法', exact: true }).check();
   await page.keyboard.press('Escape');
@@ -1845,7 +1845,7 @@ for (const width of [1440, 1280]) test(`lightweight methods keep frozen versions
   const dialog = page.getByRole('region', { name: '选择 Skill', exact: true });
   await expect(dialog.getByRole('textbox', { name: '搜索 Skill', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /上传|编辑|停用|删除/ })).toHaveCount(0);
-  await expect(dialog.getByRole('link', { name: '管理 Skill', exact: true })).toHaveAttribute('href', '/skills');
+  await expect(dialog.getByRole('link', { name: '管理 Skill', exact: true })).toHaveAttribute('href', '/settings/skills');
   await expect(dialog.getByRole('checkbox', { name: '人物连续性', exact: true })).toBeChecked();
   await expect(dialog.getByText('当前任务使用 v1，目录已更新到 v2', { exact: true })).toBeVisible();
   await dialog.getByRole('checkbox', { name: '我的对白方法', exact: true }).check();

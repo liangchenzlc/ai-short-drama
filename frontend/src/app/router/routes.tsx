@@ -12,11 +12,6 @@ import { settingsPath, skillsPath } from '@host/shared/navigation/paths';
 import { lazy } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import '../../features/generations/tasks/generations.css';
-const SkillsPage = lazy(() =>
-  import('../../pages/skills/index').then((module) => ({
-    default: module.SkillsPage,
-  })),
-);
 const SettingsPage = lazy(() =>
   import('../../pages/settings/index').then((module) => ({
     default: module.SettingsPage,
@@ -77,7 +72,6 @@ export function AppRoutes() {
           <Route path="ai" element={<Navigate to={settingsPath} replace />} />
           <Route path="ai_config" element={<AiConfigRoute />} />
           <Route path="settings/*" element={<SettingsPage />} />
-          <Route path="skills" element={<SkillsPage />} />
           <Route path="account" element={<AccountCenterPage />} />
 
           <Route path="media-library" element={<Navigate to="/media-library/all" replace />} />
