@@ -136,20 +136,6 @@
   font-size: 13px;
   color: var(--sub);
 }
-.page-heading {
-  min-width: 0;
-}
-.page-heading p {
-  max-width: 68ch;
-}
-.page-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-action);
-  flex-shrink: 0;
-}
 .generation-page .ant-tabs {
   margin-top: 0;
 }

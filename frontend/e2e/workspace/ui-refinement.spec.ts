@@ -6,9 +6,9 @@ async function fits(page: Page) {
 }
 
 const routes = [
-  ['projects', '/projects', '项目管理'],
+  ['projects', '/projects', '全部项目'],
   ...['all', 'image', 'video', 'audio'].map(kind => [`media-${kind}`, `/media-library/${kind}`, '资产库']),
-  ['ai-config', '/ai_config', 'AI 配置'],
+  ['ai-config', '/ai_config', '配置'],
   ...['source', 'assets', 'storyboard', 'assembly'].map(stage => [`creation-${stage}`, `${root}/${stage}`, '雨夜来信']),
   ['not-found', '/missing', '没有找到内容'],
 ];
@@ -18,12 +18,14 @@ test.describe('desktop workspace', () => {
     test.setTimeout(90000);
     const state = await fixture(page, true);
     await page.setViewportSize({ width, height: 900 });
-    for (const [name, route] of routes) {
+    for (const [name, route, heading] of routes) {
       await page.goto(route);
       if (route.startsWith(root)) {
         await expect(page.getByRole('button', { name: '雨夜来信', exact: true })).toBeVisible();
         await expect(page.getByRole('navigation', { name: '创作流程' }).getByRole('button')).toHaveCount(4);
-      } else await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      } else if (name === 'ai-config' || name.startsWith('media-')) {
+        await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeAttached();
+      } else await expect(page.getByRole('heading', { level: name === 'projects' ? 2 : 1 })).toBeVisible();
       if (name === 'projects') {
         await expect(page.locator('.project-tile')).toHaveCount(4);
         await expect(page.getByRole('textbox', { name: '搜索项目名称' })).toBeVisible();
@@ -40,13 +42,41 @@ test.describe('desktop workspace', () => {
     expect(state.unexpected).toEqual([]); expect(state.errors).toEqual([]);
   });
 
-  for (const width of [1280, 1366, 1440, 1920]) test(`project cards keep titles readable at ${width}px`, async ({ page }, info) => {
+  for (const width of [1280, 1366, 1440, 1920]) test(`project toolbar fits on one row and card titles stay readable at ${width}px`, async ({ page }, info) => {
     const state = await fixture(page, true);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/projects');
     await expect(page.locator('.project-tile')).toHaveCount(4);
     await expect(page.locator('.continue-episodes')).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: '搜索项目名称' })).toBeVisible();
+    const nav = page.getByRole('navigation', { name: '主导航' });
+    await expect(nav.getByRole('link', { name: '项目', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('项目管理', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('选择项目，开始创作。', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '画布导入导出', exact: true })).toHaveCount(0);
+    const search = page.locator('.project-search');
+    const recycle = page.getByRole('button', { name: '项目回收站', exact: true });
+    const create = page.getByRole('button', { name: '新建项目', exact: true });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await expect(recycle).toBeInViewport({ ratio: 1 });
+    await expect(recycle).toHaveText('');
+    const [searchBox, createBox, recycleBox] = await Promise.all([search.boundingBox(), create.boundingBox(), recycle.boundingBox()]);
+    expect(searchBox!.x + searchBox!.width).toBeLessThan(createBox!.x);
+    expect(createBox!.x + createBox!.width).toBeLessThan(recycleBox!.x);
+    const centers = [searchBox, createBox, recycleBox].map(box => box!.y + box!.height / 2);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+    if (width === 1280) {
+      const tooltip = page.getByRole('tooltip').filter({ hasText: '项目回收站' });
+      await create.focus();
+      await page.keyboard.press('Tab');
+      await expect(recycle).toBeFocused();
+      await expect(tooltip).toBeVisible();
+      await create.focus();
+      await expect(tooltip).toBeHidden();
+      await recycle.hover();
+      await expect(tooltip).toBeVisible();
+      await search.hover();
+      await expect(tooltip).toBeHidden();
+    }
     for (const row of await page.locator('.project-tile').all()) {
       const copy = await row.locator('.project-tile-copy').boundingBox();
       expect(copy!.width).toBeGreaterThanOrEqual(150);

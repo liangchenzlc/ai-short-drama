@@ -1,6 +1,5 @@
 import { ApiError, isCancelled } from '@host/api/http';
 import { projectError, projectsApi } from '@host/api/projects/management';
-import { CanvasArchiveDialog } from '@host/features/canvas-integration/archives/CanvasArchiveDialog';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import {
   clearProjectCreation,
@@ -13,9 +12,8 @@ import { projectPath } from '@host/shared/navigation/paths';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { Icon } from '@host/shared/ui/Icon';
 import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
-import { PageHeader } from '@host/shared/ui/Workspace';
 import type { RemoteProject, WorkspaceMode } from '@host/types/projects/management';
-import { Alert, Button, Input, Pagination, Radio, Skeleton } from 'antd';
+import { Alert, Button, Input, Pagination, Radio, Skeleton, Tooltip } from 'antd';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -40,7 +38,6 @@ export function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [creating, setCreating] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
   const [recycleOpen, setRecycleOpen] = useState(false);
   const recycleButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [deleting, setDeleting] = useState<RemoteProject | null>(null);
@@ -121,23 +118,7 @@ export function ProjectsPage() {
   }
   return (
     <section className="projects-home">
-      <PageHeader
-        title="项目管理"
-        description="选择项目，开始创作。"
-        actions={
-          <>
-            <Button ref={recycleButton} type="text" icon={<Trash2 size={16} />} onClick={() => setRecycleOpen(true)} disabled={!user}>
-              项目回收站
-            </Button>
-            <Button onClick={() => setArchiveOpen(true)} disabled={!user}>
-              画布导入导出
-            </Button>
-            <Button type="primary" icon={<Icon name="plus" size={16} />} onClick={openCreation}>
-              新建项目
-            </Button>
-          </>
-        }
-      />
+      <h1 className="sr-only">项目</h1>
       <div className="project-collection-toolbar">
         <h2>
           {query ? '搜索结果' : '全部项目'}
@@ -159,6 +140,19 @@ export function ProjectsPage() {
               setOffset(0);
             }}
           />
+          <Button type="primary" icon={<Icon name="plus" size={16} />} onClick={openCreation}>
+            新建项目
+          </Button>
+          <Tooltip title="项目回收站" trigger={['hover', 'focus']}>
+            <Button
+              ref={recycleButton}
+              type="text"
+              aria-label="项目回收站"
+              icon={<Trash2 size={16} aria-hidden="true" />}
+              onClick={() => setRecycleOpen(true)}
+              disabled={!user}
+            />
+          </Tooltip>
         </div>
       </div>
       {loadError ? (
@@ -201,12 +195,6 @@ export function ProjectsPage() {
         <ProjectRecycleDialog
           onClose={() => setRecycleOpen(false)}
           onRestored={() => setRevision((value) => value + 1)}
-        />
-      )}
-      {archiveOpen && (
-        <CanvasArchiveDialog
-          onClose={() => setArchiveOpen(false)}
-          onImported={() => setRevision((value) => value + 1)}
         />
       )}
       {deleting && (

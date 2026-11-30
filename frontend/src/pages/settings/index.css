@@ -1,7 +1,11 @@
 .settings-page { max-width: 1440px; margin-inline: auto; }
-.settings-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
-.settings-heading h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.025em; }
-.settings-heading > div { display: flex; align-items: center; gap: 12px; }
+.settings-page .settingsActions:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-group);
+  margin-bottom: var(--space-group);
+}
 .settings-layout { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 28px; min-height: 540px; }
 .settings-navigation { border-right: 1px solid var(--hair); padding-right: 16px; }
 .settings-nav-group { display: grid; gap: 4px; padding-block: 0 18px; margin-bottom: 16px; border-bottom: 1px solid var(--hair); }

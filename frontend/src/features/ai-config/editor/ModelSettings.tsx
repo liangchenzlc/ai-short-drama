@@ -43,14 +43,19 @@ function ActiveModels({ kind, counts, returnTo, onChanged }: {
   const reload = () => { models.reload(); onChanged(); };
   const link = (type: ServiceType) => `/settings/models?${new URLSearchParams({ type, ...(returnTo ? { return_to: returnTo } : {}) })}`;
   return <>
-    <header className="modelSettingsHeader"><h2>模型配置</h2><div className="modelSettingsActions">
-      <Button icon={<Upload size={15} />} onClick={() => setBundle('import')}>导入配置</Button>
-      <Button icon={<Download size={15} />} onClick={() => setBundle('export')}>导出配置</Button>
-      <Button type="primary" icon={<Plus size={16} />} onClick={models.add}>配置模型</Button>
-    </div></header>
-    <nav className="modelTabs" aria-label="模型类型">{modelKinds.map(type => <Link key={type} to={link(type)} aria-current={kind === type ? 'page' : undefined}>
-      {labels[type]} <span>{type === kind && !models.loading ? models.total : counts[type] ?? 0}</span>
-    </Link>)}</nav>
+    <header className="modelSettingsHeader">
+      <h2 className="sr-only">模型配置</h2>
+      <nav className="modelTabs" aria-label="模型类型">
+        {modelKinds.map(type => <Link key={type} to={link(type)} aria-current={kind === type ? 'page' : undefined}>
+          {labels[type]} <span>{type === kind && !models.loading ? models.total : counts[type] ?? 0}</span>
+        </Link>)}
+      </nav>
+      <div className="modelSettingsActions">
+        <Button icon={<Upload size={15} />} onClick={() => setBundle('import')}>导入配置</Button>
+        <Button icon={<Download size={15} />} onClick={() => setBundle('export')}>导出配置</Button>
+        <Button type="primary" icon={<Plus size={16} />} onClick={models.add}>配置模型</Button>
+      </div>
+    </header>
     {models.loading && <div className="modelCardLoading" aria-busy="true"><Skeleton active paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 2 }} /></div>}
     {!models.loading && models.error && <Alert showIcon type="error" message={models.error} action={<Button size="small" onClick={reload}>重试</Button>} />}
     {!models.loading && !models.error && (models.items.length ? <>

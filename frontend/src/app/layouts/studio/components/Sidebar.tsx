@@ -20,7 +20,7 @@ export function Sidebar({ page }: { page: MainPage }) {
           aria-current={page === 'projects' ? 'page' : undefined}
         >
           <Icon name="folder" />
-          项目管理
+          项目
         </Link>
         <Link
           to="/media-library/all"

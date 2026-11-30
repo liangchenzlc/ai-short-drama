@@ -23,7 +23,7 @@ export function StudioLayout() {
         ? 'account'
         : 'projects';
   const pageLabels: Record<MainPage, string> = {
-    projects: '项目管理',
+    projects: '项目',
     'media-library': '资产库',
     settings: '配置',
     account: '账号中心',

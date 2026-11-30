@@ -69,6 +69,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     message.success(action.kind === 'delete' ? '已删除 Skill' : action.kind === 'copy' ? '已复制 Skill' : '设置已保存');
   });
   const blocked = busy || recovering || actions.busy || !!actions.pending || !!actions.storageError;
+  const importBlocked = draft || storageIssue ? busy : blocked;
   const filtersActive = !!search || status !== 'all' || mode !== 'all';
   useEffect(() => {
     live.current = true;
@@ -173,12 +174,12 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
   }, [busy, actions.busy]);
   const loaded = useCallback((detail: AgentSkillDetail) => setSelected(detail), []);
   function beginImport(detail: AgentSkillDetail | null = null) {
-    if (blocked) return;
-    if (draft || storageIssue) {
-      setIssue('请先处理已有导入记录');
+    if (detail ? blocked : importBlocked) return;
+    if (detail && (draft || storageIssue)) {
+      setIssue('请先通过「导入 Skill」处理已有导入记录');
       return;
     }
-    setTarget(detail);
+    setTarget(detail ?? draft?.units.find((unit) => unit.draft?.base)?.draft?.base ?? null);
     setSelected(null);
     setImporting(true);
     setIssue('');
@@ -253,36 +254,22 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
   }
   return (
     <section className="skills-page" aria-labelledby="skills-title">
-      <header className="studio-page-head">
-        <h2 id="skills-title">Skill 配置</h2>
-        <Button type="primary" icon={<Upload size={16} />} disabled={blocked} onClick={() => beginImport()}>
-          导入 Skill
-        </Button>
-      </header>
-      {(draft || storageIssue || actions.pending || actions.storageError) && (
+      <h2 id="skills-title" className="sr-only">Skill 配置</h2>
+      {(actions.pending || actions.storageError) && (
         <div className="skill-recovery-entry">
-          {(draft || storageIssue) && (
-            <Button
-              size="small"
-              disabled={busy}
-              onClick={() => {
-                setTarget(draft?.units.find((unit) => unit.draft?.base)?.draft?.base ?? null);
-                setImporting(true);
-              }}
-            >
-              恢复导入记录
-            </Button>
-          )}
-          {(actions.pending || actions.storageError) && (
-            <Button size="small" disabled={actions.busy} onClick={() => actions.setOpen(true)}>
-              核对待处理操作
-            </Button>
-          )}
+          <Button size="small" disabled={actions.busy} onClick={() => actions.setOpen(true)}>
+            核对待处理操作
+          </Button>
         </div>
       )}
       {issue && <StudioFeedback type="error" message={issue} noticeKey="skill-library" />}
       <Tabs
         activeKey={source}
+        tabBarExtraContent={
+          <Button type="primary" icon={<Upload size={16} />} disabled={importBlocked} onClick={() => beginImport()}>
+            导入 Skill
+          </Button>
+        }
         onChange={(value) =>
           updateParams({
             tab: value === 'builtin' ? 'builtin' : null,
@@ -350,7 +337,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           ) : (
             source === 'personal' && (
               <>
-                <Button type="primary" disabled={blocked} onClick={() => beginImport()}>
+                <Button type="primary" disabled={importBlocked} onClick={() => beginImport()}>
                   导入 Skill
                 </Button>
                 <Button type="text" onClick={() => updateParams({ tab: 'builtin', page: null })}>

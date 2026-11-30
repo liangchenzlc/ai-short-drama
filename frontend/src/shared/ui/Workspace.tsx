@@ -1,25 +1,6 @@
 import type { ReactNode } from 'react';
-/** Common page chrome; feature-specific controls remain with their owners. */
-export function PageHeader({
-  title,
-  id,
-  description,
-  actions,
-}: {
-  title: string;
-  id?: string;
-  description?: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <header className="studio-page-head">
-      <div className="page-heading">
-        <h1 id={id}>{title}</h1>
-        {description && <p>{description}</p>}
-      </div>
-      {actions && <div className="page-actions">{actions}</div>}
-    </header>
-  );
+export function AccessiblePageTitle({ id, title }: { id: string; title: string }) {
+  return <h1 id={id} className="sr-only">{title}</h1>;
 }
 
 export function ListToolbar({ count, hint, actions }: { count: ReactNode; hint?: ReactNode; actions: ReactNode }) {

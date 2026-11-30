@@ -46,6 +46,7 @@ test('assets keep six smaller cards per row across supported desktop viewports',
   const state = await libraryFixture(page);
   await page.goto('/media-library');
   await expect(page).toHaveURL('/media-library/all');
+  await expect(page.getByRole('heading', { name: '资产库', exact: true, level: 1 })).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
   const cards = page.locator('.media-gallery-card');
   await expect(cards).toHaveCount(24);
   await expect(cards.nth(0)).toHaveAccessibleDescription('项目素材');

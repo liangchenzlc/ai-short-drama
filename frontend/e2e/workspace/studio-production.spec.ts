@@ -24,7 +24,7 @@ test('production routes render with deferred editor bundles and compact controls
     resources: performance.getEntriesByType('resource').filter(entry => /\.(js|css)$/.test(entry.name)).map(entry => ({ name: entry.name, duration: entry.duration })),
     note: 'Local production build with intercepted API fixtures; timings are not field performance.',
   }));
-  const controls = await page.locator('.studio-page-head button, .project-search .ant-input-affix-wrapper').evaluateAll(nodes => nodes.map(node => ({
+  const controls = await page.locator('.project-collection-controls > .ant-btn, .project-collection-controls > .project-search').evaluateAll(nodes => nodes.map(node => ({
     text: node.textContent?.trim() || node.getAttribute('aria-label'),
     height: node.getBoundingClientRect().height,
     fontSize: getComputedStyle(node).fontSize,
@@ -36,6 +36,7 @@ test('production routes render with deferred editor bundles and compact controls
   const directory = '../.runtime/restructure/production-review';
   mkdirSync(directory, { recursive: true });
   writeFileSync(`${directory}/performance.json`, JSON.stringify({ firstRouteAssets, controls, firstRouteTiming }, null, 2));
+  expect(controls).toHaveLength(3);
   expect(controls.every(control => control.height >= 28 && control.height <= 38)).toBe(true);
   await page.screenshot({ path: `${directory}/projects-1440.png`, fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: '新建项目', exact: true }).click();

@@ -56,8 +56,11 @@ async function skillFixture(page: Page) {
     }
     if (path === '/skills/imports/preview') {
       if (state.previewUnsupported) return reply({ error: { code: 'invalid_agent_skill_package', message: '暂不支持脚本：scripts/run.py' } }, 422);
-      return reply({ filename: 'rain.zip', draft: { ...metadata, name: '雨夜对话方法', modes: ['standard'], slug: 'rain-dialogue', description: '控制人物目标和对话节奏。', instructions: '# 对话方法\n控制单句长度。', resources: [{ path: 'assets/dialogue.md', kind: 'template', content: '角色：\n台词：' }], enabled: true }, tags_provided: state.tagsProvided, mode_issues: state.modeIssues, compatible: !state.previewUnsupported,
-        issues: state.previewUnsupported ? ['scripts/run.py 是不支持的可执行脚本。'] : [], files: [{ path: 'SKILL.md', byte_size: 50, supported: true }, { path: 'assets/dialogue.md', byte_size: 20, supported: true }, ...(state.previewUnsupported ? [{ path: 'scripts/run.py', byte_size: 20, supported: false }] : [])], byte_size: 70 });
+      return reply({ filename: 'rain.zip', ignored_paths: [], byte_size: 70, units: [{
+        relative_root: '.', draft: { ...metadata, name: '雨夜对话方法', slug: 'rain-dialogue', description: '控制人物目标和对话节奏。', instructions: '# 对话方法\n控制单句长度。', resources: [{ path: 'assets/dialogue.md', kind: 'template', content: '角色：\n台词：' }], enabled: true },
+        tags_provided: state.tagsProvided, mode_issues: state.modeIssues, compatible: true, issues: [],
+        files: [{ path: 'SKILL.md', byte_size: 50, supported: true }, { path: 'assets/dialogue.md', byte_size: 20, supported: true }], byte_size: 70,
+      }] });
     }
     if (path === '/skills' && method === 'POST' || /\/copy$/.test(path) && method === 'POST') {
       const identity = `${path}:${key}`; const previous = receipts.get(identity);
@@ -118,7 +121,7 @@ async function selectFile(page: Page, folder: string, name: string) {
   await page.getByText(name, { exact: true }).click();
 }
 async function importFile(page: Page) {
-  await page.locator('input[type=file]').setInputFiles({ name: 'rain.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture package') });
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles({ name: 'rain.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture package') });
   await expect(page.getByRole('heading', { name: '雨夜对话方法' })).toBeVisible();
 }
 test('Skill settings open from configuration without a second entry in the main navigation', async ({ page }) => {
@@ -130,14 +133,15 @@ test('Skill settings open from configuration without a second entry in the main 
   const configuration = navigation.getByRole('link', { name: '配置', exact: true });
   await configuration.click();
   await expect(page).toHaveURL('/settings/models');
-  await expect(page.getByRole('heading', { name: '模型配置', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '配置', exact: true, level: 1 })).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
+  await expect(page.getByRole('heading', { name: '模型配置', exact: true, level: 2 })).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
 
   const section = page.getByRole('navigation', { name: '配置导航' }).getByRole('link', { name: 'Skill 配置', exact: true });
   await section.click();
   await expect(page).toHaveURL(skillSettingsPath);
   await expect(configuration).toHaveAttribute('aria-current', 'page');
   await expect(section).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Skill 配置', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Skill 配置', exact: true, level: 2 })).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
   await expect(page.getByRole('button', { name: '查看 雨夜连续性检查', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
   expect(data.unexpected).toEqual([]);
@@ -215,14 +219,14 @@ test('resource failure retries locally, and a cancelled slow file never replaces
   await expect(page.getByRole('textbox', { name: '只读文件 references/continuity.md' })).toHaveCount(0);
   expect(writes(state)).toEqual([]);
 });
-test('new import defaults to general regardless of package modes and offers no metadata fields', async ({ page }) => {
+test('new import defaults to general and offers no metadata fields', async ({ page }) => {
   const { state } = await skillFixture(page);
   await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
   await expect(page.getByRole('radio', { name: '通用', exact: true })).toBeChecked();
   await expect(page.getByRole('textbox', { name: /名称|用途|标签|主指令/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '只读文件 SKILL.md', exact: true })).toContainText('控制单句长度');
   await page.getByText('画布', { exact: true }).click();
-  await page.getByRole('button', { name: '确认导入', exact: true }).click();
+  await page.getByRole('button', { name: '导入所选 (1)', exact: true }).click();
   await expect(page.getByRole('button', { name: '查看 雨夜对话方法', exact: true })).toBeVisible();
   const created = writes(state).find(call => call.path === '/skills');
   expect(created?.body).toMatchObject({ enabled: true, modes: ['infinite_canvas'] });
@@ -248,9 +252,9 @@ test('updates replace the complete package and preserve enabled, modes and hidde
 test('script packages reject the whole import and cannot be confirmed', async ({ page }) => {
   const { state } = await skillFixture(page); state.previewUnsupported = true;
   await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'scripts.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture') });
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles({ name: 'scripts.zip', mimeType: 'application/zip', buffer: Buffer.from('fixture') });
   await expect(page.getByText('暂不支持脚本：scripts/run.py', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '确认导入' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^导入所选/ })).toHaveCount(0);
   expect(writes(state).filter(call => call.path === '/skills')).toEqual([]);
 });
 test('folder import uploads only Skill files from a repository over the selection limits', async ({ page }, testInfo) => {
@@ -287,16 +291,19 @@ test('folder import uploads only Skill files from a repository over the selectio
   await expect(page.getByText('已跳过 513 个未归属文件')).toBeVisible();
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.reload();
-  await page.getByRole('button', { name: '恢复导入记录' }).click();
+  const importSkill = page.getByRole('tablist').getByRole('button', { name: '导入 Skill', exact: true });
+  await expect(importSkill).toBeEnabled();
+  await expect(page.getByRole('button', { name: '恢复导入记录', exact: true })).toHaveCount(0);
+  await importSkill.click();
   await expect(page.getByText('已跳过 513 个未归属文件')).toBeVisible();
 });
 test('unknown accepted create survives refresh and reconciles by original receipt without duplicating', async ({ page }) => {
   const { state } = await skillFixture(page); state.abortCreate = true;
   await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
-  await page.getByRole('button', { name: '确认导入', exact: true }).click();
+  await page.getByRole('button', { name: '导入所选 (1)', exact: true }).click();
   await expect(page.getByRole('button', { name: '核对导入结果' })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: '恢复导入记录' }).click();
+  await page.getByRole('tablist').getByRole('button', { name: '导入 Skill', exact: true }).click();
   await page.getByRole('button', { name: '核对导入结果' }).click();
   await expect(page.getByRole('button', { name: '查看 雨夜对话方法', exact: true })).toBeVisible();
   expect(writes(state).filter(call => call.path === '/skills')).toHaveLength(1);
@@ -371,10 +378,11 @@ test('mode compatibility blocks import until an available mode is selected', asy
   const { state } = await skillFixture(page);
   state.modeIssues = { general: ['所选模式不支持这个方法需要的能力'], infinite_canvas: ['所选模式不支持这个方法需要的能力'] };
   await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
-  await expect(page.getByRole('button', { name: '确认导入' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^导入所选/ })).toBeDisabled();
   await page.getByText('创作', { exact: true }).click();
-  await expect(page.getByRole('button', { name: '确认导入' })).toBeEnabled();
-  await page.getByRole('button', { name: '确认导入' }).click();
+  await expect(page.getByRole('button', { name: /^导入所选/ })).toBeEnabled();
+  await page.getByRole('button', { name: /^导入所选/ }).click();
+  await expect(page.getByRole('button', { name: '查看 雨夜对话方法', exact: true })).toBeVisible();
   expect(writes(state).find(call => call.path === '/skills')?.body?.modes).toEqual(['standard']);
 });
 
@@ -385,7 +393,7 @@ test('an accepted replacement is reconciled after refresh without another write'
   await page.getByRole('button', { name: '确认更新', exact: true }).click();
   await page.getByRole('dialog', { name: '确认完整包替换' }).getByRole('button', { name: '确认更新' }).click();
   await expect(page.getByRole('button', { name: '核对导入结果' })).toBeVisible();
-  await page.reload(); await page.getByRole('button', { name: '恢复导入记录' }).click();
+  await page.reload(); await page.getByRole('tablist').getByRole('button', { name: '导入 Skill', exact: true }).click();
   await page.getByRole('button', { name: '核对导入结果' }).click();
   await expect(page.getByRole('button', { name: '查看 雨夜对话方法', exact: true })).toBeVisible();
   expect(writes(state).filter(call => call.method === 'PATCH')).toHaveLength(1);

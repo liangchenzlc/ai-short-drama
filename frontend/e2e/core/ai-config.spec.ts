@@ -328,7 +328,7 @@ test('账号记忆自动保存，关闭重开保留失败草稿，删除使用�
   await editor.getByRole('textbox', { name: '记忆内容' }).fill('让人物用行动表达情绪');
   await expect(editor.getByRole('button', { name: /提示详情/ })).toBeVisible();
   await editor.getByRole('button', { name: '关闭弹窗' }).click();
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '项目管理', exact: true }).click();
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '项目', exact: true }).click();
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '配置', exact: true }).click();
   await page.getByRole('navigation', { name: '配置导航' }).getByRole('link', { name: '长期记忆', exact: true }).click();
   await page.getByRole('button', { name: '管理记忆', exact: true }).click();

@@ -1,6 +1,3 @@
-.projects-home > .studio-page-head {
-  margin-bottom: 28px;
-}
 .project-collection-toolbar {
   display: flex;
   align-items: center;
@@ -36,7 +33,7 @@
 .project-collection-controls {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-group);
   min-width: 0;
 }
 .project-sort-label {

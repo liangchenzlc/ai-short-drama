@@ -38,7 +38,7 @@ async function fits(page: Page) {
 }
 
 const studioRoutes = [
-  ['projects', '/projects', '项目管理'],
+  ['projects', '/projects', '全部项目'],
   ...['source', 'assets', 'storyboard', 'assembly'].map(stage => [`creation-${stage}`, `${root}/${stage}`, '雨夜来信']),
 ];
 
@@ -49,7 +49,7 @@ for (const width of [2048, 1440, 1366, 1280]) test(`account page returns to its 
   for (const [name, path, heading] of studioRoutes) {
     await page.goto(path);
     const episodeRoute = name.startsWith('creation-');
-    const title = episodeRoute ? page.locator('.creation-project-location') : page.getByRole('heading', { name: heading, exact: true, level: 1 });
+    const title = episodeRoute ? page.locator('.creation-project-location') : page.getByRole('heading', { name: heading, level: 2 });
     await expect(title).toBeVisible();
     if (episodeRoute) {
       await expect(title).toContainText(heading);

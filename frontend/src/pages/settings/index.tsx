@@ -10,6 +10,7 @@ import { useSettingsSession } from '@host/features/assistant/settings/SettingsSe
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { settingsPath } from '@host/shared/navigation/paths';
 import { StudioFeedbackIndicator } from '@host/shared/ui/StudioFeedback';
+import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { ServiceType } from '@host/types/ai-config/editor/config-model';
 import { Button, Skeleton } from 'antd';
 import { lazy, Suspense } from 'react';
@@ -44,9 +45,11 @@ export function SettingsPage() {
   if (!(section in sections)) return <Navigate to={`${settingsPath}/models${query}`} replace />;
 
   return <section className="studio-page settings-page" aria-labelledby="settings-title">
-    <header className="settings-heading"><h1 id="settings-title">配置</h1>
-      <div><StudioFeedbackIndicator />{returnTo && <Button onClick={() => window.location.assign(returnTo)}>返回画布</Button>}</div>
-    </header>
+    <AccessiblePageTitle id="settings-title" title="配置" />
+    <div className="settingsActions">
+      <StudioFeedbackIndicator />
+      {returnTo && <Button onClick={() => window.location.assign(returnTo)}>返回画布</Button>}
+    </div>
     <div className="settings-layout">
       <nav className="settings-navigation" aria-label="配置导航">
         <div className="settings-nav-group">{link('models')}{link('skills')}</div>

@@ -1,7 +1,7 @@
 import { mediaLibrary } from '@host/api/media/library';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
 import { Icon } from '@host/shared/ui/Icon';
-import { PageHeader } from '@host/shared/ui/Workspace';
+import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
 import { Alert, Button, Empty, Input, Pagination, Skeleton, Tabs } from 'antd';
 import { Music2 } from 'lucide-react';
@@ -136,7 +136,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
   }
   return (
     <section className="studio-page generation-page media-gallery-page" aria-labelledby="media-library-title">
-      <PageHeader id="media-library-title" title="资产库" />
+      <AccessiblePageTitle id="media-library-title" title="资产库" />
       <div className="media-gallery-sources">
         <Tabs
           activeKey={workspaceMode}

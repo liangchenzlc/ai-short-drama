@@ -4,12 +4,12 @@ import { fixture, root } from '../support/studio-fixture';
 test.use({ actionTimeout: 10000 });
 
 const pages = [
-  ['projects', '/projects', '项目管理'],
+  ['projects', '/projects', '全部项目'],
   ['media-all', '/media-library/all', '资产库'],
   ['media-audio', '/media-library/audio', '资产库'],
   ['media-images', '/media-library/image', '资产库'],
   ['media-videos', '/media-library/video', '资产库'],
-  ['ai-config', '/ai_config', 'AI 配置'],
+  ['ai-config', '/ai_config', '配置'],
   ['writing', `${root}/source`, '雨夜来信'],
   ['creation-assets', `${root}/assets`, '雨夜来信'],
   ['storyboard', `${root}/storyboard`, '雨夜来信'],
@@ -53,8 +53,12 @@ for (const width of [1280, 1440, 1920]) test(`all routes use the dark workspace 
     if (url.startsWith(root)) {
       await expect(page.locator('.creation-project-location')).toContainText(heading);
       await expect(page.getByRole('navigation', { name: '创作流程', exact: true })).toBeVisible();
+    } else if (name === 'projects') {
+      await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
+      await expect(page.locator('.project-tile')).toHaveCount(4);
+    } else if (name === 'ai-config' || name.startsWith('media-')) {
+      await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeAttached();
     } else await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
-    if (name === 'projects') await expect(page.locator('.project-tile')).toHaveCount(4);
     if (name === 'storyboard') await expect(page.locator('.storyboard-summary')).toHaveCount(20);
     if (name === 'assembly') await expect(page.getByRole('region', { name: '视频时间轴' })).toBeVisible();
     await capture(page, info, name);

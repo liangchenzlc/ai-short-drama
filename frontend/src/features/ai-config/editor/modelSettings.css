@@ -1,7 +1,6 @@
-.modelSettingsHeader { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 16px; }
-.modelSettingsHeader h2 { font-size: 20px; letter-spacing: -.02em; margin: 0; font-weight: 650; }
-.modelSettingsActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.modelTabs { display: flex; gap: 24px; border-bottom: 1px solid var(--hair); }
+.modelSettingsHeader { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--hair); }
+.modelSettingsActions { display: flex; gap: 8px; }
+.modelTabs { display: flex; gap: 24px; }
 .modelTabs a { color: var(--sub); text-decoration: none; padding: 10px 1px 11px; border-bottom: 2px solid transparent; transition: border-color 160ms ease, color 160ms ease; }
 .modelTabs a span { margin-left: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .modelTabs a:hover, .modelTabs a[aria-current] { color: var(--ink); }
