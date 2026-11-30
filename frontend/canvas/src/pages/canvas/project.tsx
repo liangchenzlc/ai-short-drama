@@ -852,9 +852,12 @@ function InfiniteCanvasPage() {
     const assistantMentionReferences = useMemo<AssistantMentionReference[]>(() => nodes.map(node => ({
         kind: "node", id: node.id, name: node.title || node.type,
     })), [nodes]);
+    const assistantScriptNode = nodes.find(node => assistantSelectedNodeIds.includes(node.id) && node.type === CanvasNodeType.Script
+        && (node.metadata?.composerContent?.trim() || node.metadata?.storyboard?.rows.length || node.metadata?.content?.trim()))
+        ?? nodes.find(node => assistantSelectedNodeIds.includes(node.id) && node.type === CanvasNodeType.Text && node.metadata?.content?.trim());
     const assistantContextIdentity = useRef({ projectId, projectLoaded, accessError, readOnly });
     assistantContextIdentity.current = { projectId, projectLoaded, accessError, readOnly };
-    const prepareAssistantContext = useCallback(async (include: boolean, references?: readonly AssistantReference[], purpose?: "director-edit"): Promise<AssistantMessageContext | null> => {
+    const prepareAssistantContext = useCallback(async (include: boolean, references?: readonly AssistantReference[], purpose?: "director-start" | "director-edit"): Promise<AssistantMessageContext | null> => {
         if (!include && !references?.length && purpose !== "director-edit") return null;
         const expected = captureUserScope();
         const assertCurrent = () => {
@@ -3399,7 +3402,8 @@ function InfiniteCanvasPage() {
                         onClose={closeAssistant}
                         contextPreview={{ key: `canvas:${projectId}`, label: `当前画布 · ${currentProject?.canvasTitle || "主画布"}` }}
                         mentionReferences={assistantMentionReferences}
-                        directorSelection={assistantSelectedNodeIds}
+                        directorScript={assistantScriptNode && { kind: "node", id: assistantScriptNode.id, name: assistantScriptNode.title || "剧本" }}
+                        workspaceSelection={assistantSelectedNodeIds}
                         prepareContext={prepareAssistantContext}
                         selectedConversationId={searchParams.get("agent") === "1" || searchParams.get("mode") === "agent" ? null : searchParams.get("conversation")}
                         onConversationChange={id => {

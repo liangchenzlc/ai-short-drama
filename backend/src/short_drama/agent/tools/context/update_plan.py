@@ -35,7 +35,7 @@ class UpdatePlanInput(InputModel):
 class StandardUpdatePlanInput(UpdatePlanInput):
     delivery: StandardDelivery | None = Field(
         default=None,
-        description="标准工作台写入前登记本轮原生交付；提交一次，后续更新进度不传此字段。",
+        description="短剧工作台写入前登记本轮原生交付；提交一次，后续更新进度不传此字段。",
     )
 
 

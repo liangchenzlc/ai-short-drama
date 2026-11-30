@@ -152,6 +152,8 @@ def _current(
                 key: deepcopy(value)
                 for key, value in row.content_json.get("metadata", {}).items()
                 if key in NODE_FIELDS
+                or row.kind == "script"
+                and key in {"composerContent", "storyboard"}
             },
         }
         revision, content_revision = row.row_version, row.content_version

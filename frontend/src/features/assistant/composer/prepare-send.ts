@@ -1,5 +1,5 @@
 import { ApiError } from '@host/api/http';
-import { subjectSelectionFor } from '@host/features/assistant/references/assistant-material-service';
+import { inspectMaterials, subjectSelectionFor } from '@host/features/assistant/references/assistant-material-service';
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { attemptStorage, requestAttempt } from '@host/features/shared/async/request-receipt';
 import type {
@@ -21,6 +21,7 @@ export async function prepareAssistantSend({
   executionTarget,
   skillsDirty,
   director,
+  directorSource,
   directorEdit,
   skills,
   attemptScope,
@@ -28,20 +29,20 @@ export async function prepareAssistantSend({
 }: PrepareAssistantSendInput) {
   if (!inputContext) throw new ApiError('输入资料尚未就绪，请稍后重试。', 'assistant_context_loading');
   const input = inputContext.snapshot();
+  const references: AssistantReference[] = captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose }) => ({
+    kind, id, revision, workspace_id, episode_id, purpose,
+  }));
+  const source = directorSource && !references.some(item => item.kind === directorSource.kind && item.id === directorSource.id)
+    ? directorSource : undefined;
+  if (source) {
+    const { kind, id, revision, workspace_id, episode_id } = source;
+    references.push({ kind, id, revision, workspace_id, episode_id });
+  }
   let context: AssistantMessageContext | null;
   try {
-    context = await captured.prepareContext(
-      false,
-      captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose }) => ({
-        kind: kind as AssistantReference['kind'],
-        id,
-        revision,
-        workspace_id,
-        episode_id,
-        purpose,
-      })),
-      directorEdit ? 'director-edit' : undefined,
-    );
+    context = await captured.prepareContext(false, references,
+      director ? 'director-start' : task?.director ? 'director-edit' : undefined);
+
   } catch (cause) {
     if (
       cause instanceof Error &&
@@ -53,16 +54,23 @@ export async function prepareAssistantSend({
   }
   if (context && (context.selected?.length ?? 0) > 16)
     throw new ApiError('一条消息最多引用 16 个对象，请减少选择后再发送。', 'assistant_context_limit');
+  if (references.length && context?.selected?.length !== references.length)
+    throw new ApiError('当前引用尚未就绪或已变化，请重新选择。', 'assistant_context_changed');
   const materials = captured.materials.map((material) => ({
     ...material,
     ...context?.selected?.find(
       (item) => materialIdentity({ ...material, ...item }) === materialIdentity(material),
     ),
   }));
+  if (source && context && executionTarget) {
+    materials.push(...await inspectMaterials(executionTarget.project_id, {
+      ...context, selected: context.selected?.filter(item => item.kind === source.kind && item.id === source.id),
+    }, [source]));
+  }
   const selection = await subjectSelectionFor(task?.id ?? null, materials);
   if (!matches()) throw new ApiError('当前作品或素材已变化，消息草稿已保留，请再次发送。', 'assistant_context_changed');
   const body: AssistantTaskSendInput = {
-    content: submitted.trim(),
+    content: submitted.trim() || '按引用的剧本拆分镜头。',
     ...input,
     ...(layout === 'standard' ? { script_reference: null } : {}),
     ...(task
@@ -76,11 +84,9 @@ export async function prepareAssistantSend({
         }
       : {}),
   };
-  if (director && !task) {
-    body.director = true;
-    body.skills = [{ id: director.id, content_version: director.content_version }];
-  } else if (directorEdit) {
-    body.director_edit = directorEdit;
+  if (director || task?.director) {
+    if (director) body.director = true;
+    if (directorEdit) body.director_edit = directorEdit;
     delete body.skills;
   } else if (skillsDirty)
     body.skills = skills.map(({ id, content_version }) => ({ id, content_version }));

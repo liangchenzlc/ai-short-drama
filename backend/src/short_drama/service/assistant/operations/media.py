@@ -184,7 +184,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
         item.target_kind not in {"asset", "shot", "shot_video"} for item in values.requests
     ):
         raise WorkflowError(
-            "assistant_standard_media_only", "标准工作台仅支持素材图、分镜图和分镜视频", 409
+            "assistant_standard_media_only", "短剧工作台仅支持素材图、分镜图和分镜视频", 409
         )
     references = set()
     if identity.scope.subject_policy == "project":

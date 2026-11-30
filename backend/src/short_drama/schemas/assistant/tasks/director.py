@@ -117,13 +117,18 @@ class DirectorSceneRead(ReadModel):
 
 class DirectorProposalDecision(InputModel):
     proposal_id: Identifier
-    decision: Literal["apply", "dismiss"]
+    decision: Literal["apply", "dismiss", "undo"]
 
 
 class DirectorProposalRead(ReadModel):
     id: Identifier
     before: dict[str, DirectorShotValues]
     edits: list[DirectorShotEdit]
+
+
+class DirectorDraftUndoRead(ReadModel):
+    id: Identifier
+    shots: list[DirectorShotVersion]
 
 
 class DirectorModeChange(InputModel):
@@ -207,4 +212,5 @@ class DirectorPlanRead(ReadModel):
     models: list[DirectorModelRead]
     pending: bool
     proposal: DirectorProposalRead | None = None
+    draft_undo: DirectorDraftUndoRead | None = None
     scene: DirectorSceneRead

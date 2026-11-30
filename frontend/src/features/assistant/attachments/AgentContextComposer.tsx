@@ -14,14 +14,15 @@ import type {
   PendingReference,
   PendingUpload,
 } from '@host/types/assistant/attachments/AgentContextComposer';
-import type { AgentAttachment, AgentConversation, AgentSkill } from '@host/types/assistant/engine';
+import type { AgentAttachment, AgentSkill } from '@host/types/assistant/engine';
 import { Button, Checkbox, Dropdown, Tag, Tooltip } from 'antd';
 import { FileText, Music2, Video, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 export const AgentContextComposer = forwardRef<
   AgentContextController,
   {
-    conversation: Pick<AgentConversation, 'id' | 'project_id'>;
+    conversationId: string;
+    ensureConversation: () => Promise<string>;
     disabled: boolean;
     attachmentApi?: Pick<
       typeof assistantApi,
@@ -47,7 +48,8 @@ export const AgentContextComposer = forwardRef<
   }
 >(function AgentContextComposer(
   {
-    conversation,
+    conversationId,
+    ensureConversation,
     initialSkills,
     skillSummary,
     skillsManaged,
@@ -72,7 +74,9 @@ export const AgentContextComposer = forwardRef<
 ) {
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const [skills, setSkills] = useState<AgentSkill[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 新草稿的附件由本组件上传；只有打开已有会话时才需要恢复服务端附件。
+  const [existingId] = useState(conversationId);
+  const [loading, setLoading] = useState(!!existingId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -94,11 +98,12 @@ export const AgentContextComposer = forwardRef<
     };
   }, []);
   useEffect(() => {
+    if (!existingId) return;
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
     attachmentApi
-      .attachments(conversation.id, 0, controller.signal)
+      .attachments(existingId, 0, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
         setAttachments(page.items.filter((item) => item.pending));
@@ -111,7 +116,7 @@ export const AgentContextComposer = forwardRef<
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversation.id, revision, attachmentApi]);
+  }, [existingId, revision, attachmentApi]);
   useEffect(() => {
     if (skillsManaged || skillPicker || !initialSkills.length) return;
     const controller = new AbortController();
@@ -142,14 +147,14 @@ export const AgentContextComposer = forwardRef<
         if (!controller.signal.aborted) setSkillsLoading(false);
       });
     return () => controller.abort();
-  }, [conversation.id]);
+  }, [conversationId]);
   function changeSkills(next: AgentSkill[]) {
     onSkillsEdited?.();
     setSkills(next);
     onSkills(next.map(({ id, content_version }) => ({ id, content_version })));
   }
   const issue = pendingUpload || pendingReference ? '附件添加结果尚未确认，请使用原请求核对后再发送。' : '';
-  const blockReason = loadError ? '附件恢复失败，请重新载入后再发送。' : issue;
+  const blockReason = loadError ? '附件恢复失败，请重新载入后再发送。' : issue || (busy ? '正在处理素材，请稍候。' : '');
   const canAdd = !disabled && !busy && !loading && !loadError && !issue && attachments.length < 16;
   useEffect(() => {
     onBlockReason(blockReason);
@@ -198,7 +203,7 @@ export const AgentContextComposer = forwardRef<
       sent: (ids) => setAttachments((previous) => previous.filter((item) => !ids.includes(item.id))),
       reference,
     }),
-    [attachments, skills, videoAudio, blockReason, busy, loading, skillsLoading, loadError, disabled, attachmentApi, canAdd],
+    [attachments, skills, videoAudio, blockReason, busy, loading, skillsLoading, loadError, disabled, attachmentApi, canAdd, ensureConversation],
   );
   async function perform(operation: () => Promise<void>) {
     if (lock.current || disabled || loading || loadError) return false;
@@ -232,7 +237,8 @@ export const AgentContextComposer = forwardRef<
         : Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (byte) =>
             byte.toString(16).padStart(2, '0'),
           ).join('');
-      const attemptScope = retry?.scope ?? `agent-upload:${conversation.id}:${fingerprint}`;
+      const ownerId = await ensureConversation();
+      const attemptScope = retry?.scope ?? `agent-upload:${ownerId}:${fingerprint}`;
       const key =
         retry?.key ??
         (await requestAttempt(
@@ -242,7 +248,7 @@ export const AgentContextComposer = forwardRef<
         ));
       const pending = { file, key, scope: attemptScope, kind };
       try {
-        const item = await attachmentApi.uploadAttachment(conversation.id, file, key);
+        const item = await attachmentApi.uploadAttachment(ownerId, file, key);
         clearAttempt(attemptScope, attemptStorage());
         if (alive.current) {
           setPendingUpload(null);
@@ -263,11 +269,12 @@ export const AgentContextComposer = forwardRef<
         throw new ApiError('一次消息最多添加 16 项附件。', 'assistant_attachment_limit');
       if (!retry && (pendingUpload || pendingReference))
         throw new ApiError('附件添加结果尚未确认，请先使用原请求核对。', 'assistant_attachment_pending');
-      const attemptScope = retry?.scope ?? `agent-reference:${conversation.id}:${type}:${id}`;
+      const ownerId = await ensureConversation();
+      const attemptScope = retry?.scope ?? `agent-reference:${ownerId}:${type}:${id}`;
       const key =
         retry?.key ?? (await requestAttempt(attemptScope, { source_type: type, source_id: id }, attemptStorage()));
       try {
-        const item = await attachmentApi.referenceAttachment(conversation.id, type, id, key);
+        const item = await attachmentApi.referenceAttachment(ownerId, type, id, key);
         clearAttempt(attemptScope, attemptStorage());
         add(item);
         if (alive.current) {
@@ -291,7 +298,7 @@ export const AgentContextComposer = forwardRef<
     contextDisabled || loading || !!loadError || !!pendingUpload || !!pendingReference || attachments.length >= 16;
   function remove(item: AgentAttachment) {
     return perform(async () => {
-      await attachmentApi.removeAttachment(conversation.id, item.id);
+      await attachmentApi.removeAttachment(conversationId, item.id);
       if (alive.current) setAttachments((previous) => previous.filter((old) => old.id !== item.id));
     });
   }

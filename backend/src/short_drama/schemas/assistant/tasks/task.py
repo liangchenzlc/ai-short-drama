@@ -276,8 +276,8 @@ class AssistantTaskMessage(AssistantMessageCreate):
 
     @model_validator(mode="after")
     def independent_task(self):
-        if self.director and (not self.new_task or len(self.skills or []) != 1):
-            raise ValueError("导演任务需要新建任务并选择一种导演方法")
+        if self.director and (not self.new_task or len(self.skills or []) > 1):
+            raise ValueError("导演任务须独立启动，最多指定一种导演方法")
         if self.director_edit and (self.task_id is None or len(self.director_edit.shots) > 16):
             raise ValueError("修改请求须指定导演任务，最多选择 16 镜")
         if self.new_task and self.task_id is not None:

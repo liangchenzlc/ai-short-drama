@@ -40,7 +40,7 @@ export interface AssistantTranscriptProps {
   localMessage: { text: string; error?: string } | null;
   onRetryMessage?: () => void;
   onDismissMessage: () => void;
-  setDraft: (text: string) => void;
+  isStarting: boolean;
   setHistoryRequest?: (request: HistoryRequest) => void;
   onCancelQueued: (run: AgentRun) => void;
   directorHistory?: { defaultPlanTaskId?: string; reviewedDirectorId?: string; disabled: boolean; onToggle: (taskId: string) => void };

@@ -1,7 +1,7 @@
 import { AssistantSkillPicker } from '@host/features/assistant/skills/AssistantSkillPicker';
 import type { AssistantComposerToolsProps } from '@host/types/assistant/composer/tools';
 import { Button, Dropdown, Popover } from 'antd';
-import { Library, Plus } from 'lucide-react';
+import { Library, Paperclip } from 'lucide-react';
 import { useImperativeHandle, useRef, useState } from 'react';
 export function AssistantComposerTools({
   ref,
@@ -11,9 +11,7 @@ export function AssistantComposerTools({
   toolsDisabled,
   contextBlockReason,
   inputContext,
-  mentionReferences,
-  addMaterials,
-  setActionError,
+  onAddCanvasSelection,
   selectedSkills,
   changeSkills,
 }: AssistantComposerToolsProps) {
@@ -47,11 +45,13 @@ export function AssistantComposerTools({
         }}
         trigger={['click']}
         placement="topLeft"
+        transitionName=""
         overlayClassName={
           layout === 'standard' ? 'standard-assistant-menu standard-creation-menu standard-creation-popup' : undefined
         }
         disabled={toolsDisabled || !!contextBlockReason}
         menu={{
+          className: 'assistantAttachmentMenu',
           items: [
             { key: 'image', label: '图片' },
             { key: 'text', label: '文本' },
@@ -59,11 +59,11 @@ export function AssistantComposerTools({
               key: 'canvas',
               label: (
                 <span>
-                  从当前画布选择
-                  {!canvasMode && <small className="ai-assistant-menu-hint">仅画布模式可用</small>}
+                  引用画布选中节点
+                  {!canvasMode && <small className="ai-assistant-menu-hint">仅画布可用</small>}
                 </span>
               ),
-              disabled: !canvasMode,
+              disabled: !canvasMode || !onAddCanvasSelection,
             },
             { key: 'assets', label: '从资产库选择' },
           ],
@@ -71,10 +71,7 @@ export function AssistantComposerTools({
             setAddOpen(false);
             if (key === 'image' || key === 'text') inputContext.current?.openUpload(key);
             else if (key === 'assets') inputContext.current?.openAssets();
-            else if (key === 'canvas') {
-              if (mentionReferences?.length) void addMaterials(mentionReferences);
-              else setActionError('请先在画布中选中需要引用的节点。');
-            }
+            else if (key === 'canvas') onAddCanvasSelection?.();
           },
         }}
       >
@@ -83,8 +80,9 @@ export function AssistantComposerTools({
           aria-label="添加附件"
           aria-expanded={addOpen}
           disabled={toolsDisabled || !!contextBlockReason}
-          icon={<Plus size={17} />}
-        />
+          icon={<Paperclip size={16} />}
+          title="添加素材"
+        ><span className="assistantToolLabel">素材</span></Button>
       </Dropdown>
       <Popover
         open={skillsOpen}
@@ -142,7 +140,8 @@ export function AssistantComposerTools({
           aria-label="选择 Skill"
           aria-expanded={skillsOpen}
           disabled={toolsDisabled}
-          icon={<Library size={17} />}
+          title="选择 Skill"
+          icon={<Library size={16} />}
           onKeyDown={(event) => {
             if (skillsOpen && event.key === 'Escape') {
               event.preventDefault();
@@ -150,7 +149,7 @@ export function AssistantComposerTools({
               closeSkills();
             }
           }}
-        />
+        ><span className="assistantToolLabel">Skill</span></Button>
       </Popover>
     </div>
   );

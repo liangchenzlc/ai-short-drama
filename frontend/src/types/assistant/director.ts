@@ -60,6 +60,7 @@ export interface DirectorPlan {
   models: DirectorModel[];
   pending: boolean;
   scene: DirectorScene;
+  draft_undo?: { id: string; shots: DirectorShotVersion[] } | null;
   proposal: { id: string; before: Record<string, DirectorShotValues>; edits: (DirectorShotVersion & { values: DirectorShotValues })[] } | null;
 }
 export interface DirectorStep extends DirectorShotVersion {

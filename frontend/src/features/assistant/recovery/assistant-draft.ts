@@ -41,6 +41,9 @@ export function readAssistantDraft(accountId: string, conversationId: string, st
       ...(typeof record.skillsDirty === 'boolean' ? { skillsDirty: record.skillsDirty } : {}),
       ...(identifier(record.taskId) ? { taskId: record.taskId } : {}),
       ...(typeof record.newTask === 'boolean' ? { newTask: record.newTask } : {}),
+      ...(record.directorStart && typeof record.directorStart === 'object' && !Array.isArray(record.directorStart) ? {
+        directorStart: 'episodeId' in record.directorStart && identifier(record.directorStart.episodeId) ? { episodeId: record.directorStart.episodeId } : {},
+      } : {}),
       ...(record.executionTarget === null || validTarget(record.executionTarget)
         ? {
             executionTarget: record.executionTarget as TaskExecutionTarget | null,
@@ -79,6 +82,7 @@ export function saveAssistantDraft(
         skillsDirty: draft.skillsDirty,
         taskId: draft.taskId,
         newTask: draft.newTask,
+        directorStart: draft.directorStart,
         executionTarget: draft.executionTarget,
         settingsDirty: draft.settingsDirty,
         materials: draft.materials?.map(

@@ -11,6 +11,7 @@ import { ArrowUp, Square } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 export function AssistantMentionTextarea({
   value,
+  placeholder = '写下创作想法，@ 引用素材，/ 选择 Skill',
   disabled,
   references = [],
   highlights = [],
@@ -22,24 +23,22 @@ export function AssistantMentionTextarea({
   skillMode,
   modelControl,
   toolControl,
-  footer,
   action,
   layout,
 }: {
-  projectId: string;
   value: string;
+  placeholder?: string;
   disabled: boolean;
   onChange: (value: string) => void;
   references?: readonly AssistantMentionReference[];
   highlights?: readonly string[];
   onSubmit: () => void;
   onReference: (reference: AssistantMentionReference) => Promise<boolean>;
-  onSkill?: (skill: AgentSkill) => boolean;
-  onBrowseSkills?: () => void;
+  onSkill: (skill: AgentSkill) => boolean;
+  onBrowseSkills: () => void;
   skillMode?: 'standard' | 'infinite_canvas';
-  modelControl?: ReactNode;
-  toolControl?: ReactNode;
-  footer?: ReactNode;
+  modelControl: ReactNode;
+  toolControl: ReactNode;
   action: {
     generating: boolean;
     stopping: boolean;
@@ -85,14 +84,7 @@ export function AssistantMentionTextarea({
             value: `skill:${item.id}:${item.content_version}`,
             label: skillLabel(item.name, item.description),
           })),
-          ...(onBrowseSkills
-            ? [
-                {
-                  value: 'skill:browse',
-                  label: skillLabel('浏览全部 Skill', '按名称、用途或标签查找'),
-                },
-              ]
-            : []),
+          { value: 'skill:browse', label: skillLabel('浏览全部 Skill', '按名称、用途或标签查找') },
         ]
       : [
           ...attachments
@@ -150,7 +142,7 @@ export function AssistantMentionTextarea({
     onChange(text);
     const match = /(?:^|\s)([@/])([^\s@/]*)$/.exec(text.slice(0, caret));
     setMention(
-      match && (match[1] === '@' || onSkill)
+      match
         ? {
             kind: match[1] === '/' ? 'skill' : 'subject',
             start: caret - match[2].length - 1,
@@ -171,11 +163,11 @@ export function AssistantMentionTextarea({
     if (key === 'skill:browse') {
       onChange(value.slice(0, mention.start) + value.slice(mention.end));
       setMention(null);
-      onBrowseSkills?.();
+      onBrowseSkills();
       return;
     }
     const skill = availableSkills.find((item) => `skill:${item.id}:${item.content_version}` === key);
-    if (!skill || !onSkill?.(skill)) return;
+    if (!skill || !onSkill(skill)) return;
     // 选中的方法以 /名称 留在正文里，并由高亮层标出；顶栏不再单列标签。
     const inserted = `/${skill.name} `;
     const caret = mention.start + inserted.length;
@@ -253,7 +245,7 @@ export function AssistantMentionTextarea({
       <span id={mentionHelpId} className="sr-only" role="status">
         {suggestionOpen
           ? `找到 ${items.length} 项${mention?.kind === 'skill' ? '方法选项' : '引用'}。使用上下方向键选择，Enter 添加，Escape 关闭。`
-          : `输入 @ 查询并引用素材，${onSkill ? '输入 / 选择 Skill。' : ''}Enter 发送消息，Shift + Enter 换行。`}
+          : '输入 @ 引用素材，输入 / 选择 Skill。Enter 发送，Shift + Enter 换行。'}
       </span>
       {layout !== 'standard' && mentionStatus}
       <PromptTokenProvider tokens={[...highlights, ...attachments.map((item) => `@${item.name}`)]}>
@@ -285,44 +277,41 @@ export function AssistantMentionTextarea({
               loading={action.generating}
               actions={false}
               footer={() => (
-                <>
-                  <div className="ai-assistant-sender-footer">
-                    {modelControl}
-                    {toolControl}
-                    {action.generating && value.trim() ? (
-                      <Button
-                        size="small"
-                        className="ai-assistant-interject"
-                        aria-label="发送补充要求"
-                        disabled={adding || !!mention || action.submitting}
-                        title="补充要求将在当前步骤结束后生效"
-                        onClick={onSubmit}
-                      >
-                        补充要求
-                      </Button>
-                    ) : null}
+                <div className="ai-assistant-sender-footer">
+                  {toolControl}
+                  {modelControl}
+                  {action.generating && value.trim() ? (
                     <Button
-                      type="primary"
-                      className="ai-assistant-send"
-                      aria-label={action.generating ? '停止当前回复' : '发送'}
-                      aria-busy={action.submitting || action.stopping}
-                      loading={action.stopping}
-                      disabled={action.disabled || (action.generating ? action.canStop === false : adding || !!mention)}
-                      title={action.generating
-                        ? '停止当前回复 · 已提交的生成会继续保存'
-                        : 'Enter 发送 · Shift + Enter 换行'}
-                      onClick={action.generating ? action.onStop : onSubmit}
-                      icon={action.generating ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />}
-                    />
-                  </div>
-                  {footer}
-                </>
+                      size="small"
+                      className="ai-assistant-interject"
+                      aria-label="发送补充要求"
+                      disabled={adding || !!mention || action.submitting}
+                      title="补充要求将在当前步骤结束后生效"
+                      onClick={onSubmit}
+                    >
+                      补充要求
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="primary"
+                    className="ai-assistant-send"
+                    aria-label={action.generating ? '停止当前回复' : '发送'}
+                    aria-busy={action.submitting || action.stopping}
+                    loading={action.stopping}
+                    disabled={action.disabled || (action.generating ? action.canStop === false : adding || !!mention)}
+                    title={action.generating
+                      ? '停止当前回复 · 已提交的生成会继续保存'
+                      : 'Enter 发送 · Shift + Enter 换行'}
+                    onClick={action.generating ? action.onStop : onSubmit}
+                    icon={action.generating ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />}
+                  />
+                </div>
               )}
               submitType={false}
               aria-expanded={suggestionOpen}
               aria-haspopup="menu"
               aria-describedby={mentionHelpId}
-              placeholder={onSkill ? '描述想法，@ 引用素材，/ 选择 Skill' : '描述你的想法，或用 @ 引用素材'}
+              placeholder={placeholder}
               onChange={(text, event) => change(text, event?.currentTarget.selectionStart ?? text.length)}
               onSubmit={() => { if (!mention && !adding) onSubmit(); }}
               onKeyDown={(event) => {

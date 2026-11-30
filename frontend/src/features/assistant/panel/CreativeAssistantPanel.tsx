@@ -3,12 +3,10 @@ import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssistantConversationBody } from '@host/features/assistant/conversations/AssistantConversationBody';
 import { AssistantHistory } from '@host/features/assistant/history/AssistantHistory';
-import { AssistantStart } from '@host/features/assistant/panel/AssistantStart';
 import { accountStorage } from '@host/features/identity/storage/account-storage';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ProjectAssistantConversation } from '@host/types/assistant/api';
-import type { AssistantStartSend } from '@host/types/assistant/conversations/AssistantConversationBody';
 import type { CreativeAssistantPanelProps } from '@host/types/assistant/panel/CreativeAssistantPanel';
 import { Button, Skeleton, Tooltip } from 'antd';
 import { History, MessageSquarePlus, Plus, X } from 'lucide-react';
@@ -25,10 +23,9 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState(false);
-  const [startSend, setStartSend] = useState<({ conversationId: string } & AssistantStartSend) | null>(null);
+  const [composerKey, setComposerKey] = useState('draft');
   const alive = useRef(true);
   const request = useRef(0);
-  const starting = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -38,8 +35,10 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
     id: string;
   } | null>(null);
   const selectionKey = `assistant-conversation:v3:${projectId}`;
-  const remember = (item: ProjectAssistantConversation) => {
+  const remember = (item: ProjectAssistantConversation, keepDraft = false) => {
     if (item.project_id !== latest.current.projectId) return;
+    // 首次写入只给现有草稿分配会话 ID，不卸载输入框或文件选择器。
+    setComposerKey(keepDraft ? 'draft' : item.id);
     setConversation(item);
     loadedSelection.current = accountId ? { accountId, projectId, id: item.id } : null;
     if (accountId) {
@@ -124,8 +123,8 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
       });
     return () => read.abort();
   }, [accountId, projectId, selectedConversationId, open, revision]);
-  async function create(reportError = true) {
-    if (busy || sending || !accountId || readOnly) return null;
+  async function create(keepDraft = false) {
+    if (busy || (!keepDraft && sending) || !accountId || readOnly) return null;
     setBusy(true);
     setError('');
     const generation = ++request.current;
@@ -136,10 +135,10 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
       const item = await assistantApi.createGlobalConversation(projectId, key);
       clearAttempt(scope, attemptStorage());
       if (!alive.current || generation !== request.current) return null;
-      remember(item);
+      remember(item, keepDraft);
       return item;
     } catch (cause) {
-      if (reportError && alive.current && generation === request.current) setError(errorMessage(cause));
+      if (!keepDraft && alive.current && generation === request.current) setError(errorMessage(cause));
       throw cause;
     } finally {
       if (alive.current) {
@@ -165,7 +164,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
               type="text"
               size="small"
               aria-label="新对话"
-              disabled={busy || sending || loading || !accountId || readOnly}
+              disabled={busy || sending || loading || !conversation || readOnly}
               loading={busy}
               icon={layout === 'standard' ? <Plus size={18} /> : <MessageSquarePlus size={16} />}
               onClick={() => {
@@ -221,64 +220,36 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
           <div className="ai-assistant-log">
             <Skeleton active paragraph={{ rows: 5 }} />
           </div>
-        ) : conversation?.project_id === projectId ? (
+        ) : (conversation?.project_id === projectId || (!conversation && !error)) ? (
           <AssistantConversationBody
-            key={`${accountId}:${projectId}:${conversation.id}`}
-            conversation={conversation}
+            key={`${accountId}:${projectId}:${conversation ? composerKey : 'draft'}`}
+            conversationId={conversation?.id ?? ''}
+            ensureConversation={async () => {
+              if (conversation) return conversation.id;
+              const item = await create(true);
+              if (!item) throw new ApiError('对话已切换，本次操作未提交。', 'assistant_context_changed');
+              return item.id;
+            }}
             accountId={accountId}
             projectId={projectId}
             executionTarget={props.executionTarget}
             layout={layout}
             discussionHistory={props.discussionHistory}
-            readOnly={readOnly || conversation.status !== 'active'}
+            readOnly={readOnly || (!!conversation && conversation.status !== 'active')}
             visible={open}
-            directorSelection={props.directorSelection}
+            directorEpisodes={props.directorEpisodes}
+            directorScript={props.directorScript}
+            onDirectorStarted={props.onDirectorStarted}
+            workspaceSelection={props.workspaceSelection}
             onDirectorPick={props.onDirectorPick}
             onLocateDirectorShot={props.onLocateDirectorShot}
             onDirectorChange={props.onDirectorChange}
-            pendingSend={startSend?.conversationId === conversation.id ? startSend : null}
             contextPreview={props.contextPreview}
             mentionReferences={readOnly ? [] : props.mentionReferences}
             prepareContext={props.prepareContext}
             onOpenModelSettings={props.onOpenModelSettings}
-            onSendingChange={(value) => {
-              setSending(value);
-              // 首屏正文已进入发送流程，清掉交接状态，避免再次进入该会话时重复发送。
-              if (value) setStartSend(null);
-            }}
+            onSendingChange={setSending}
             onConversationTitleChange={updateTitle}
-          />
-        ) : !error ? (
-          <AssistantStart
-            projectId={projectId}
-            layout={layout}
-            readOnly={readOnly}
-            submitting={busy || sending}
-            onOpenModelSettings={props.onOpenModelSettings}
-            references={readOnly ? [] : props.mentionReferences}
-            executionTarget={props.executionTarget}
-            onStart={async (text, modelId, references, director) => {
-              if (starting.current) return;
-              starting.current = true;
-              try {
-                const key = latest.current.contextPreview?.key;
-                const context = references.length ? await props.prepareContext(false, references.map(({ name: _name, ...item }) => item)) : null;
-                if (references.length && (context?.selected?.length !== references.length || key !== latest.current.contextPreview?.key))
-                  throw new Error('当前引用尚未就绪或已变化，请重新选择。');
-                const materials = context?.selected?.map((reference) => ({
-                  ...reference,
-                  project_id: projectId,
-                  source_kind: context.kind,
-                  source_id: context.id,
-                  revision: reference.revision ?? context.revision,
-                  name: references.find((item) => item.kind === reference.kind && item.id === reference.id)?.name ?? reference.id,
-                }));
-                const item = await create(false);
-                if (item && alive.current) setStartSend({ conversationId: item.id, text, modelId, materials, director });
-              } finally {
-                starting.current = false;
-              }
-            }}
           />
         ) : null}
         {history && accountId && (
@@ -290,7 +261,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             conversation={conversation}
             currentId={conversation?.id ?? ''}
             onNew={async () => {
-              await create().catch(() => {});
+              if (conversation) await create().catch(() => {});
             }}
             onClose={() => setHistory(false)}
             onUpdated={(item) => setConversation((old) => (old?.id === item.id ? item : old))}

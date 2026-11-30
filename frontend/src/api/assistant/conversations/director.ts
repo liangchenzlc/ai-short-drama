@@ -15,13 +15,13 @@ export const directorApi = {
   async editScene(taskId: string, body: DirectorScene) {
     return (await http.patch<DirectorPlan>(`${path(taskId)}/scene`, body)).data;
   },
-  async decideProposal(taskId: string, proposal_id: string, decision: 'apply' | 'dismiss') {
+  async decideProposal(taskId: string, proposal_id: string, decision: 'apply' | 'dismiss' | 'undo') {
     return (await http.post<DirectorPlan>(`${path(taskId)}/proposal`, { proposal_id, decision })).data;
   },
   async approve(taskId: string, body: DirectorApproval, key: string) {
     return (await http.post<DirectorPlan>(`${path(taskId)}/approve`, body, { headers: { 'Idempotency-Key': key } })).data;
   },
-  async manual(taskId: string) {
+  async stopPending(taskId: string) {
     return (await http.post<DirectorPlan>(`${path(taskId)}/mode`, { mode: 'manual' })).data;
   },
   async adopt(taskId: string, shot_id: string, generation_id: string) {

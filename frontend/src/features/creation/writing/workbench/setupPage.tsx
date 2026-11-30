@@ -30,10 +30,9 @@ export function SetupPage({ settings: savedSettings, active, initial, saving, on
   onSubmit: (targets: GenerationTarget[], archiveCurrent: boolean) => Promise<boolean>;
   onCancel: () => void;
 }) {
-  const [settings, setSettings] = useState<WorkspaceSettingsValues>(() => {
-    const value = settingsValues(savedSettings);
-    return initial && !value.origin ? { ...value, origin: 'idea' } : value;
-  });
+  const saved = settingsValues(savedSettings);
+  const initialValues: WorkspaceSettingsValues = initial && !saved.origin ? { ...saved, origin: 'idea' } : saved;
+  const [settings, setSettings] = useState(initialValues);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [generationOpen, setGenerationOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -41,12 +40,18 @@ export function SetupPage({ settings: savedSettings, active, initial, saving, on
   const [customCount, setCustomCount] = useState(settings.planned_episode_count !== null && !episodePresets.includes(settings.planned_episode_count));
   const [customDuration, setCustomDuration] = useState(settings.target_episode_duration_seconds !== null && !durations.includes(settings.target_episode_duration_seconds));
   const [customGenre, setCustomGenre] = useState(!!settings.genre && !briefGenres.includes(settings.genre));
-  const dirty = JSON.stringify(settings) !== JSON.stringify(settingsValues(savedSettings));
-  useEffect(() => { onDirtyChange(dirty); }, [dirty]);
+  const savedKey = JSON.stringify(saved);
+  const initialKey = JSON.stringify(initialValues);
+  const draftKey = JSON.stringify(settings);
+  const dirty = draftKey !== savedKey;
+  // The initial suggestion is not a user edit and must not lock the rest of the workspace.
+  const unsettled = dirty && draftKey !== initialKey;
+  useEffect(() => { onDirtyChange(unsettled); }, [unsettled]);
   const patch = (change: Partial<WorkspaceSettingsValues>) => {
     const next = { ...settings, ...change };
     setSettings(next);
-    onDirtyChange(JSON.stringify(next) !== JSON.stringify(settingsValues(savedSettings)));
+    const nextKey = JSON.stringify(next);
+    onDirtyChange(nextKey !== savedKey && nextKey !== initialKey);
   };
   const sourceLabel = settings.origin && settings.origin !== 'idea' ? sourceLabels[settings.origin] : '';
   const sourceCount = Array.from(settings.source_text.replace(/\s/g, '')).length;
@@ -82,7 +87,7 @@ export function SetupPage({ settings: savedSettings, active, initial, saving, on
     <header className="writingPageHeader"><h1>作品设置</h1>
       <Button type="text" onClick={onArchives}>归档记录</Button>
       {!initial && <Button type="text" onClick={onCancel}>返回</Button>}
-      {initial && dirty && <Button type="text" onClick={() => void discardInitial()}>放弃修改</Button>}
+      {initial && unsettled && <Button type="text" onClick={() => void discardInitial()}>放弃修改</Button>}
     </header>
     <div className="writingSetupScroll"><div className="writingSetupContent">
       <section className="writingSetupOrigins">

@@ -72,9 +72,7 @@ class TaskMessageOperations(TaskServiceBase):
                 task = dao.task(inputs.task_id, conversation_id=conversation.id, lock=True)
                 if task is None:
                     raise NotFound("任务不存在或不属于此对话")
-                if task.status == "succeeded" and not (
-                    inputs.director_edit and task.effective_state.get("director")
-                ):
+                if task.status == "succeeded" and not task.effective_state.get("director"):
                     raise WorkflowError(
                         "assistant_task_finished", "此任务已完成，请发起新任务", 409
                     )
@@ -83,7 +81,9 @@ class TaskMessageOperations(TaskServiceBase):
             inputs = self._project_inputs(conversation, task, inputs)
             from short_drama.service.assistant.tasks.director import validate_director_message
 
-            director_targets = validate_director_message(self.session, conversation, task, inputs)
+            inputs, director_targets = validate_director_message(
+                self.session, conversation, task, inputs
+            )
             previous = dao.latest_run(task.id) if task else None
             continuing = (
                 previous is not None
@@ -91,7 +91,7 @@ class TaskMessageOperations(TaskServiceBase):
                 and (
                     task.status in {"stopped", "paused_error", "paused_budget"}
                     or task.status == "succeeded"
-                    and inputs.director_edit is not None
+                    and task.effective_state.get("director")
                 )
             )
             if task is None:

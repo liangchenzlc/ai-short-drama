@@ -34,7 +34,7 @@ export function AssistantTranscript({
   readOnly,
   controlsBlocked,
   directorHistory,
-  setDraft,
+  isStarting,
   setHistoryRequest,
   onCancelQueued,
   localMessage,
@@ -133,7 +133,7 @@ export function AssistantTranscript({
         ref={transcript}
         className="ai-assistant-log"
         aria-label="助手消息"
-        tabIndex={0}
+        tabIndex={isStarting ? undefined : 0}
         onScroll={(event) => {
           const node = event.currentTarget;
           pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
@@ -161,8 +161,8 @@ export function AssistantTranscript({
         ) : null}
         {runtime.loading && !localMessage ? (
           <Skeleton active title={false} paragraph={{ rows: 5 }} />
-        ) : !runtime.messages.length && !localMessage && !active && !runtime.traceBlocks.length ? (
-          <AssistantWelcome accessEnded={runtime.accessEnded} readOnly={readOnly} onPick={setDraft} />
+        ) : isStarting || runtime.accessEnded ? (
+          <AssistantWelcome accessEnded={runtime.accessEnded} readOnly={readOnly} />
         ) : null}
         {showBubbles ? (
           <Bubble.List

@@ -329,13 +329,15 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 ## 导演工作流
 
-项目会话发送 `director:true`、`new_task:true` 和一项 `skills:[{id,content_version}]`，绑定当前 `execution_target`。已完成导演任务可用 `task_id` 和 `director_edit:{shots:[{shot_id,revision}],prompts_only}` 补充局部修改。普通任务不暴露导演提案工具；导演任务不向模型暴露工作台写入与媒体提交工具。
+输入框中的「导演执导」显式发送 `director:true`、`new_task:true` 和当前 `execution_target`。省略 `skills` 使用内置默认拍法；显式指定时至多一项 `{id,content_version}`。标准目标没带分集时，受理事务内复用唯一分集或创建首集；多集须先指定。响应的 `task.execution_target` 是最终绑定。画布只绑定当前画布。剧本引用走既有 `subject_selection`，不启用旧 `script_reference`。
 
-`GET /assistant/tasks/{task_id}/director` 返回拍摄计划、当前工作台的可用图片、模型能力、待审差异和逐镜结果；尚未提案时返回 `null`。`proposal.before` 是提案时的原值，`proposal.edits` 是拟议值。`POST /proposal` 接收 `{proposal_id,decision:"apply"|"dismiss"}`，应用前校验全部目标版本，一次事务仅写差异；任一冲突整批不写。`PATCH /shot` 保存一镜，`POST /build` 只建尚未绑定的分镜。`PATCH /scene` 接收 `{revision,reference_ids,direction}`。镜头可分别设置 `inherit_scene_references`、`first_frame_id`，普通参考不隐式作为首帧。
+导演任务可用 `task_id` 续写；同时传 `director_edit:{shots:[{shot_id,revision}],prompts_only}` 才限制为显式选镜。普通任务不暴露导演提案工具；导演任务不向模型暴露工作台写入与媒体提交工具。
 
-`POST /approve` 携带 `Idempotency-Key` 和 `{mode,scene_revision,steps}`。每步为 `{shot_id,revision,kind,model_id,model_revision}`；单镜重做可加 `redo_generation_id`。单批最多 16 镜，同镜同类至多一步。手动只确认一种类型并且先建分镜；启用本批自动后，可额外明确批准关键帧图，让特定视频步骤的 `after_image_shot_id` 指向同批已批准的图片镜头。未批准的媒体类型不提交。有效普通参考、首帧、约束与模型版本均在受理边界复核；首帧与其他普通参考的组合不在导演入口放行。
+`GET /assistant/tasks/{task_id}/director` 返回拍摄计划、当前工作台的可用图片、模型能力、待审差异和逐镜结果；尚未提案时返回 `null`。未建镜的修改直接保存，`draft_undo` 记录最近一次可撤销修改；用 `POST /proposal` 发送 `{proposal_id:draft_undo.id,decision:"undo"}` 恢复。涉及已建镜时，`proposal.before` 是原值、`proposal.edits` 是拟议值，发送 `{proposal_id,decision:"apply"|"dismiss"}` 审阅；应用前核对工作台版本，任一冲突整批不写。`PATCH /shot` 保存一镜，`POST /build` 只建尚未绑定的分镜。`PATCH /scene` 接收 `{revision,reference_ids,direction}`。镜头可分别设置 `inherit_scene_references`、`first_frame_id`，普通参考不隐式作为首帧。
 
-`steps` 显示待提交、等首帧或被阻断；前置失败、待核实只影响依赖它的步骤。`POST /mode` 切回手动时只撤仍未受理的步骤，已受理任务继续记录进度；批次提交完恢复手动。受理超时先用同一确认正文和原键核对，已受理则返回原确认，不用新键再提交。媒体结果按原生成 ID 查询，未知不是失败。
+`POST /approve` 携带 `Idempotency-Key` 和 `{mode,scene_revision,steps}`。每步为 `{shot_id,revision,kind,model_id,model_revision}`；单镜重做可加 `redo_generation_id`。单批最多 16 镜，同镜同类至多一步。界面一次批准清单，使用 `mode:"automatic"`，并明确告知是否同时建立未绑定的分镜。默认只提交所选生成类型；只有明确添加关键帧图时，才让特定视频步骤的 `after_image_shot_id` 指向同批已批准的图片镜头。未批准的媒体类型不提交。有效普通参考、首帧、约束与模型版本均在受理边界复核；首帧与其他普通参考的组合不在导演入口放行。
+
+`steps` 显示待提交、等首帧或被阻断；前置失败、待核实只影响依赖它的步骤。「停止未提交」调用 `POST /mode`（`{mode:"manual"}`），只撤仍未受理的步骤，已受理任务继续记录进度；批次提交完恢复手动。受理超时先用同一确认正文和原键核对，已受理则返回原确认，不用新键再提交。媒体结果按原生成 ID 查询，未知不是失败。
 
 `adopted_video` 始终读取原生当前分镜视频或画布主版本，与本计划候选无关。连播只读取采用版与对应媒体时长，不修改剪辑稿；`POST /adopt` 才将所选 `generation_id` 设为该镜头当前版本，旧版留在历史。
 

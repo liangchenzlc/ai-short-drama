@@ -41,7 +41,6 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
   const [plan, setPlan] = useState<DirectorPlan | null>(null);
   const [kind, setKind] = useState<DirectorKind>('video');
   const [modelId, setModelId] = useState('');
-  const [automatic, setAutomatic] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drafts, setDrafts] = useState<Set<string>>(new Set());
   const [sceneDraft, setSceneDraft] = useState<DirectorScene>();
@@ -154,7 +153,6 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
       setShowRecovery(false);
       setSubmission(undefined);
       setSelected(new Set());
-      setAutomatic(false);
     } catch (cause) { setApprovalError(errorMessage(cause)); }
     finally { lock.current = false; setBusy(''); }
   }
@@ -168,10 +166,9 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
   const shots = plan.shots.filter(shot => selected.has(shot.id));
   const workspaceShots = plan.shots.filter(shot => !!shot.target_id && workspaceSelection.includes(shot.target_id));
   const canEdit = (items: DirectorShot[]) => !active && !plan.proposal && items.length > 0 && items.length <= 16 && !items.some(shot => drafts.has(shot.id));
-  const chosenMode = automatic || plan.mode === 'automatic' ? 'automatic' : 'manual';
   const models = plan.models.filter(model => model.kind === kind);
   const model = models.find(item => item.id === modelId) ?? models[0];
-  const disabled = readOnly || !inCurrentTarget || !!busy || !!pendingApproval || !!recovery.error;
+  const disabled = readOnly || !inCurrentTarget || active || !!busy || !!pendingApproval || !!recovery.error;
   const canGenerate = (shot: DirectorShot) => {
     const result = shot.results.filter(item => item.kind === kind).at(-1);
     return !shot.pending && !!shot[`${kind}_prompt`].trim() && (!result ||
@@ -182,7 +179,7 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
     const config = plan.models.find(item => item.id === modelId && item.kind === media) ?? plan.models.find(item => item.kind === media);
     if (!config) { setError(`请先配置并启用${kindLabel[media]}模型`); return; }
     setApprovalError('');
-    setSubmission({ shots: items, model: config, mode: chosenMode, sceneRevision: plan.scene.revision, drafts, redo });
+    setSubmission({ shots: items, model: config, sceneRevision: plan.scene.revision, drafts, redo });
   };
   const edit = (items: DirectorShot[], promptsOnly = false) => onEdit({ shots: items.map(shotVersion), prompts_only: promptsOnly },
     items.map(shot => shotNumber(plan.shots.indexOf(shot))));
@@ -192,7 +189,6 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
     () => directorApi.decideProposal(task.id, proposal.id, decision), () => heading.current?.focus());
   const hasDrafts = shots.some(shot => drafts.has(shot.id));
   const canBuild = !hasDrafts && shots.length <= 16 && shots.some(shot => !shot.built);
-  const showBuild = !model || (chosenMode === 'manual' && shots.some(shot => !shot.built));
   const adopt = (shot: DirectorShot, result: DirectorResult) => perform('adopt', () => directorApi.adopt(task.id, shot.id, result.generation_id));
   return <section className="assistantPlanCard directorPlan" aria-label="拍摄计划" data-testid="director-plan">
     <header className="planTop">
@@ -200,12 +196,11 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
         <Clapperboard size={15} aria-hidden /><span className="planTitle">拍摄计划 <span className="planCount">· {plan.shots.length} 镜</span></span>
         <ChevronDown size={14} className="planChevron" aria-hidden />
       </button>
-      <Dropdown trigger={['click']} menu={{ selectedKeys: [chosenMode], items: [{ key: 'manual', label: '手动' }, { key: 'automatic', label: '本批自动', disabled: plan.pending }],
-        onClick: ({ key }) => { setAutomatic(key === 'automatic'); if (key === 'manual' && plan.mode === 'automatic') void perform('mode', () => directorApi.manual(task.id)); } }}>
-        <Button size="small" type="text" disabled={disabled} aria-label={`生成模式：${chosenMode === 'automatic' ? '本批自动' : '手动'}`}>
-          {chosenMode === 'automatic' ? '本批自动' : '手动'} <ChevronDown size={12} aria-hidden />
-        </Button>
-      </Dropdown>
+      {plan.pending ? <Button size="small" type="text" disabled={disabled} loading={busy === 'stop-pending'}
+        onClick={() => void perform('stop-pending', () => directorApi.stopPending(task.id))}>停止未提交</Button>
+        : plan.draft_undo && !proposal && <Button size="small" type="text" disabled={disabled || !!drafts.size}
+          icon={<RotateCcw size={13} aria-hidden="true" />} onClick={() => void perform('undo',
+            () => directorApi.decideProposal(task.id, plan.draft_undo!.id, 'undo'), () => heading.current?.focus())}>撤销改镜</Button>}
     </header>
     <div id={listId} className="directorBody" hidden={collapsed}>
       <div className="directorBar">
@@ -270,15 +265,15 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
           </div>
           <div className="directorActions">
             <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'build', label: '只建分镜', disabled: !canBuild },
               { key: 'edit', label: '用助手修改所选镜头', disabled: !canEdit(shots) },
               { key: 'prompts', label: '仅优化所选提示词', disabled: !canEdit(shots) },
-            ], onClick: ({ key }) => key === 'build' ? void build() : edit(shots, key === 'prompts') }}>
+            ], onClick: ({ key }) => edit(shots, key === 'prompts') }}>
               <Button size="small" type="text" aria-label="镜头操作" disabled={disabled} icon={<Ellipsis size={17} />} />
             </Dropdown>
-            {showBuild ? <Button type="primary" size="small" disabled={disabled || !canBuild} onClick={() => void build()}>建分镜</Button>
-              : <Button type="primary" size="small" disabled={disabled || plan.pending || !!sceneDraft || hasDrafts || !shots.length || shots.length > 16 || !shots.every(canGenerate)}
-                onClick={() => confirm(shots)}>{shots.length ? `确认生成 ${shots.length} ${unit[kind]}` : '选择镜头生成'}</Button>}
+            <Button type={model ? 'text' : 'primary'} size="small" loading={busy === 'build'} disabled={disabled || !canBuild}
+              onClick={() => void build()}>只建分镜</Button>
+            {model && <Button type="primary" size="small" disabled={disabled || plan.pending || !!sceneDraft || hasDrafts || !shots.length || shots.length > 16 || !shots.every(canGenerate)}
+              onClick={() => confirm(shots)}>{shots.length ? `生成 ${shots.length} ${unit[kind]}` : '选择镜头生成'}</Button>}
           </div>
         </>}
       </footer>

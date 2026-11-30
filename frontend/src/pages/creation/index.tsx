@@ -2,6 +2,7 @@ import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { useWorkbenchGenerationObserver, WorkbenchGenerationsContext } from '@host/features/creation/workspace/sync/workbenchGenerations';
 import { StarOutlined } from '@ant-design/icons';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
+import { ApiError } from '@host/api/http';
 import { workspacesApi } from '@host/api/creation/workspaces/lifecycle';
 import { projectsApi } from '@host/api/projects/management';
 import { withCreationView } from '@host/features/assistant/runtime/agent-navigation';
@@ -150,7 +151,8 @@ function CreationPageBody({
     [session.projectId, navigate],
   );
   const parameters = assistantView(location.search);
-  const step = writing.needsSetup ? 'source' : stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
+  const step = stage === 'storyboard' && writing.episodes.length > 0 ? 'storyboard'
+    : writing.needsSetup || stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
   const requestedEpisode = parameters.get('episode');
   const isSeries = writing.settings.getSnapshot().value?.format === 'series';
   const currentEpisode = !isSeries ? writing.episodes[0] : requestedEpisode !== null ? writing.episodes.find((item) => item.id === requestedEpisode) : (step === 'storyboard' ? writing.episodes[0] : undefined);
@@ -255,13 +257,13 @@ function CreationPageBody({
   }, [directorScope, navigate, session.projectId, getStoryboardBarrier]);
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
-  const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = []): Promise<AssistantMessageContext | null> => {
-    if (!writingRef.current.loaded) throw new Error('当前工作台尚未载入，请稍后再发送。');
+  const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = [], purpose?: 'director-start' | 'director-edit'): Promise<AssistantMessageContext | null> => {
+    if (!writingRef.current.loaded) throw new ApiError('当前工作台尚未载入，请稍后再发送。', 'assistant_context_loading');
     const workspaceId = writingRef.current.workspaceId;
-    if (writingRef.current.needsSetup) throw new Error('请先保存作品设置，再发送。');
+    if (writingRef.current.needsSetup && !purpose) throw new ApiError('请先在「作品设置」中点击「保存」，再发送消息。', 'assistant_context_blocked');
     if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) ||
       !(await flushStandardProjectSessions(session.projectId, workspaceId)))
-      throw new Error('当前作品尚未保存成功，请处理同步提示后再发送。');
+      throw new ApiError('当前作品尚未保存成功，请处理同步提示后再发送。', 'assistant_context_blocked');
     const selected = references.length ? await assistantApi.inspectSubjects(references.map((reference) => ({
       ...reference, project_id: session.projectId, source_kind: 'project', source_id: session.projectId,
       workspace_id: reference.workspace_id ?? workspaceId,
@@ -374,7 +376,13 @@ function CreationPageBody({
                     updateParameters((previous) => selectAssistantConversation(previous.toString(), id))
                   }
                   onOpenModelSettings={() => navigate('/settings/models')}
-                  directorSelection={pickingShots?.ids}
+                  directorEpisodes={writing.loaded ? writing.episodes : undefined}
+                  onDirectorStarted={async (target) => {
+                    if (target.mode !== 'standard' || target.workspace_id !== writing.workspaceId || !target.episode_id) return;
+                    if (!writingRef.current.episodes.some(item => item.id === target.episode_id)) await writingRef.current.refreshEpisodes();
+                    if (directorScopeRef.current === directorScope) await setEpisode(target.episode_id);
+                  }}
+                  workspaceSelection={pickingShots?.ids}
                   onDirectorPick={pickDirectorShots}
                   onLocateDirectorShot={async (target, id, take) => {
                     if (target.mode !== 'standard' || target.workspace_id !== writing.workspaceId || !target.episode_id || target.episode_id !== currentEpisode?.id)

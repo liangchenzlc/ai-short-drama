@@ -1,4 +1,4 @@
-import type { AssistantMentionReference, AssistantTask, TaskExecutionTarget } from '@host/types/assistant/api';
+import type { AssistantTask, TaskExecutionTarget } from '@host/types/assistant/api';
 import type { AgentContextController } from '@host/types/assistant/attachments/AgentContextComposer';
 import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
 import type { Ref, RefObject } from 'react';
@@ -13,9 +13,7 @@ export interface AssistantComposerToolsProps {
   toolsDisabled: boolean;
   contextBlockReason: string;
   inputContext: RefObject<AgentContextController | null>;
-  mentionReferences?: readonly AssistantMentionReference[];
-  addMaterials: (selected: readonly AssistantMentionReference[]) => Promise<boolean>;
-  setActionError: (message: string) => void;
+  onAddCanvasSelection?: () => void;
   selectedSkills: AssistantSkillChoice[];
   changeSkills: (skills: AssistantSkillChoice[]) => void;
 }

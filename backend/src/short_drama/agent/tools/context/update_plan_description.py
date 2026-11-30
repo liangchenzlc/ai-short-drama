@@ -19,7 +19,7 @@ DESCRIPTION = _PLAN.render()
 STANDARD_DESCRIPTION = replace(
     _PLAN,
     when_to_use=(
-        "标准工作台写剧本、素材、分镜或提示词前，按用户要求一次登记 delivery。纯讨论不登记。"
+        "短剧工作台写剧本、素材、分镜或提示词前，按用户要求一次登记 delivery。纯讨论不登记。"
         "仅写剧本用 episode_script；拆镜用 shots，分别声明脚本、原文引用（from_episode_script）、"
         "图片提示词、视频提示词中用户要求的交付项；替换前先锁定范围。"
     ),

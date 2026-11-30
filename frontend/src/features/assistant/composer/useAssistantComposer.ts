@@ -31,47 +31,52 @@ import type { AssistantControlInput, AssistantMentionReference, AssistantTask } 
 import type { AgentContextController } from '@host/types/assistant/attachments/AgentContextComposer';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
 import type { HistoryRequest } from '@host/types/assistant/history/AssistantDiscussionHistory';
-import type { AssistantPendingAction, AssistantPendingSend } from '@host/types/assistant/recovery/assistant-draft';
+import type { AssistantDraft, AssistantPendingAction, AssistantPendingSend } from '@host/types/assistant/recovery/assistant-draft';
 import type { MessageMaterial } from '@host/types/assistant/references/assistant-materials';
 import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
 import { useEffect, useRef, useState } from 'react';
 
 /** 集中维护会话输入、恢复记录与幂等操作；视图只绑定当前状态和事件。 */
 export function useAssistantComposer({
-  conversation,
+  conversationId,
+  ensureConversation,
   accountId,
   projectId,
   executionTarget,
+  directorEpisodes,
+  directorScript,
+  onDirectorStarted,
   layout,
   readOnly,
   contextPreview,
   prepareContext,
-  pendingSend,
   onSendingChange,
 }: AssistantConversationProps) {
-  const runtime = useAssistantRuntime(conversation.id);
+  const runtime = useAssistantRuntime(conversationId);
   const pinned = useRef(true);
   const [historyRequest, setHistoryRequest] = useState<HistoryRequest | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyPending, setHistoryPending] = useState(false);
-  const [restored] = useState(() => readAssistantDraft(accountId, conversation.id, workflowStorage()));
-  const [restoredSend, setRestoredSend] = useState(() => readAssistantPendingSend(accountId, conversation.id, workflowStorage()));
+  const [restored] = useState<AssistantDraft>(() => conversationId
+    ? readAssistantDraft(accountId, conversationId, workflowStorage()) : { version: 1, text: '', skills: [] });
+  const [restoredSend, setRestoredSend] = useState(() => conversationId
+    ? readAssistantPendingSend(accountId, conversationId, workflowStorage()) : { pending: null, error: '' });
   const [restoredControl, setRestoredControl] = useState(() =>
-    readAssistantPendingAction(accountId, conversation.id, 'control', workflowStorage()),
+    conversationId ? readAssistantPendingAction(accountId, conversationId, 'control', workflowStorage()) : { pending: null, error: '' },
   );
   const [draft, setDraft] = useState(() =>
-    ensureSkillTokens(restored.text || pendingSend?.text || '', restored.skills),
+    ensureSkillTokens(restored.text, restored.skills),
   );
   const [skills, setSkills] = useState(restored.skills);
   const [skillsDirty, setSkillsDirty] = useState(restored.skillsDirty ?? restored.skills.length > 0);
   const [draftError, setDraftError] = useState('');
   const { models, modelId, setModelId, modelsLoading, modelsError, setModelRevision } = useAssistantModels(
-    restored.modelId || pendingSend?.modelId,
+    restored.modelId,
   );
   const [contextBusy, setContextBusy] = useState(false);
   const [contextBlockReason, setContextBlockReason] = useState('');
   const [materials, setMaterials] = useState<MessageMaterial[]>([]);
-  const [restoreMaterials, setRestoreMaterials] = useState(restored.materials ?? pendingSend?.materials ?? []);
+  const [restoreMaterials, setRestoreMaterials] = useState(restored.materials ?? []);
   const [restoringMaterials, setRestoringMaterials] = useState(restoreMaterials.length > 0);
   const [materialsError, setMaterialsError] = useState(
     restored.materialsInvalid ? '本机引用记录无法读取，请移除后重新选择引用。' : '',
@@ -79,22 +84,30 @@ export function useAssistantComposer({
   const [materialsRevision, setMaterialsRevision] = useState(0);
   const [taskId, setTaskId] = useState(restored.taskId ?? '');
   const [independent, setIndependent] = useState(restored.newTask ?? false);
-  const [director, setDirector] = useState(pendingSend?.director);
+  const [directorStart, setDirectorStart] = useState(restored.directorStart);
+  const [directorAccepted, setDirectorAccepted] = useState(executionTarget?.mode === 'standard' && !executionTarget.episode_id ? restored.taskId : undefined);
   const [directorEdit, setDirectorEdit] = useState<{ taskId: string; selection: DirectorEditSelection; numbers: string[] }>();
   const [reviewedDirectorId, setReviewedDirectorId] = useState<string>();
-  const task = directorEdit ? runtime.tasks.find((item) => item.id === directorEdit.taskId) ?? null
-    : independent ? null
-      : runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded') ?? runtime.task;
+  const latestTask = runtime.tasks.reduce<AssistantTask | null>((latest, item) =>
+    !latest || BigInt(item.id) > BigInt(latest.id) ? item : latest, null);
+  const currentDirector = latestTask?.director && sameDirectorTarget(latestTask.execution_target, executionTarget) ? latestTask : null;
+  const task = directorStart ? null : directorEdit
+    ? runtime.tasks.find((item) => item.id === directorEdit.taskId) ?? null
+    : independent ? null : currentDirector ?? runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded' && !item.director)
+      ?? (runtime.task?.director ? null : runtime.task);
   const invalidDirectorTarget = !!directorEdit && !sameDirectorTarget(task?.execution_target, executionTarget);
   useEffect(() => {
     if (invalidDirectorTarget) setDirectorEdit(undefined);
   }, [invalidDirectorTarget]);
-  const latestTask = runtime.tasks.reduce<AssistantTask | null>((latest, item) =>
-    !latest || BigInt(item.id) > BigInt(latest.id) ? item : latest, null);
-  const runTask = runtime.run
-    ? runtime.tasks.find((item) => item.id === runtime.run?.task_id) ?? null
-    : runtime.task;
-  const defaultPlanTask = independent ? null : runTask ?? (latestTask?.director ? latestTask : null);
+  const acceptedTarget = runtime.tasks.find(item => item.id === directorAccepted && item.director)?.execution_target;
+  useEffect(() => {
+    if (!acceptedTarget || !onDirectorStarted) return;
+    setDirectorAccepted(undefined);
+    if (!sameDirectorTarget(acceptedTarget, executionTarget))
+      void onDirectorStarted(acceptedTarget).catch(cause => { if (alive.current) setActionError(errorMessage(cause)); });
+  }, [acceptedTarget, onDirectorStarted, executionTarget]);
+  const defaultPlanTask = independent ? (latestTask?.director ? latestTask : null)
+    : runtime.tasks.find((item) => item.id === runtime.run?.task_id) ?? runtime.task ?? (latestTask?.director ? latestTask : null);
   const planTask = (directorEdit ? task : runtime.tasks.find((item) => item.id === reviewedDirectorId && item.director))
     ?? defaultPlanTask;
   const selectedSkills = skillsDirty ? skills : (task?.skills ?? []);
@@ -121,9 +134,8 @@ export function useAssistantComposer({
   const recoveryError = restoredSend.error || restoredControl.error;
   const [uncertain, setUncertain] = useState<AssistantPendingSend | null>(restoredSend.pending);
   const [sendLookup, setSendLookup] = useState<'checking' | 'missing' | 'error' | null>(null);
-  const [localMessage, setLocalMessage] = useState<{ text: string; receipt?: string; error?: string } | null>(
-    () => pendingSend ? { text: pendingSend.text } : null,
-  );
+  const [localMessage, setLocalMessage] = useState<{ text: string; receipt?: string; error?: string } | null>(null);
+  const [sendAfterCreate, setSendAfterCreate] = useState(false);
   const inputContext = useRef<AgentContextController>(null);
   const locked = useRef(false);
   const alive = useRef(true);
@@ -132,6 +144,7 @@ export function useAssistantComposer({
     readOnly,
     prepareContext,
     contextKey: contextPreview?.key,
+    directorScriptId: directorScript?.id,
     materials,
     accessEnded: runtime.accessEnded,
     uncertainKey: uncertain?.key,
@@ -141,13 +154,26 @@ export function useAssistantComposer({
     readOnly,
     prepareContext,
     contextKey: contextPreview?.key,
+    directorScriptId: directorScript?.id,
     materials,
     accessEnded: runtime.accessEnded,
     uncertainKey: uncertain?.key,
   };
+  function directorInput(start: NonNullable<AssistantDraft['directorStart']>) {
+    if (executionTarget?.mode !== 'standard') return { target: executionTarget, source: directorScript, needsEpisode: false };
+    const episodeId = executionTarget.episode_id ?? start.episodeId ?? (directorEpisodes?.length === 1 ? directorEpisodes[0].id : undefined);
+    const episode = directorEpisodes?.find(item => item.id === episodeId);
+    const source: AssistantMentionReference | undefined = episode?.has_script ? {
+      kind: 'episode', id: episode.id, episode_id: episode.id, workspace_id: executionTarget.workspace_id,
+      name: episode.title || `第 ${episode.position} 集`, revision: episode.row_version,
+    } : undefined;
+    return { target: { ...executionTarget, episode_id: episodeId }, source,
+      needsEpisode: !episodeId && (directorEpisodes?.length ?? 0) > 1 };
+  }
+  const directorInputState = directorStart ? directorInput(directorStart) : undefined;
   const active = isAgentRunActive(runtime.run?.status);
   const model = models.find((item) => item.id === modelId);
-  const attemptScope = `assistant-send:${conversation.id}`;
+  const attemptScope = `assistant-send:${conversationId}`;
   const previousTask = useRef(task?.id);
   useEffect(() => {
     if (!task && previousTask.current && !skillsDirty) {
@@ -215,15 +241,15 @@ export function useAssistantComposer({
     return () => controller.abort();
   }, [restoreMaterials, materialsRevision]);
   useEffect(() => {
-    onSendingChange(!!busy || historyBusy);
+    onSendingChange(!!busy || historyBusy || contextBusy);
     return () => onSendingChange(false);
-  }, [busy, historyBusy, onSendingChange]);
+  }, [busy, historyBusy, contextBusy, onSendingChange]);
   useEffect(() => {
-    if (restored.materialsInvalid && materialsError) return;
+    if (!conversationId || (restored.materialsInvalid && materialsError)) return;
     setDraftError(
       saveAssistantDraft(
         accountId,
-        conversation.id,
+        conversationId,
         {
           version: 1,
           text: draft,
@@ -232,6 +258,7 @@ export function useAssistantComposer({
           skillsDirty,
           taskId,
           newTask: independent,
+          directorStart,
           materials: restoreMaterials.length
             ? restoreMaterials
             : materials.map((item) => ({
@@ -246,13 +273,14 @@ export function useAssistantComposer({
     );
   }, [
     accountId,
-    conversation.id,
+    conversationId,
     draft,
     modelId,
     skills,
     skillsDirty,
     taskId,
     independent,
+    directorStart,
     materials,
     restoreMaterials,
     materialsError,
@@ -260,19 +288,20 @@ export function useAssistantComposer({
   ]);
   function finishSend(pending: AssistantPendingSend, acceptedTaskId: string) {
     const storage = workflowStorage();
-    const cleared = clearAssistantPendingSend(accountId, conversation.id, pending.key, storage);
+    const cleared = clearAssistantPendingSend(accountId, conversationId, pending.key, storage);
     if (cleared) clearAttempt(attemptScope, attemptStorage());
     if (!alive.current) {
-      const saved = readAssistantDraft(accountId, conversation.id, storage);
+      const saved = readAssistantDraft(accountId, conversationId, storage);
       if (saved.text === pending.draft)
-        saveAssistantDraft(accountId, conversation.id, { ...saved, text: '' }, storage);
+        saveAssistantDraft(accountId, conversationId, { ...saved, text: '' }, storage);
       return;
     }
     setUncertain(cleared ? null : pending);
     setAcceptedSend(cleared ? null : pending.key);
     setLocalMessage(null);
     setTaskId(acceptedTaskId);
-    setDirector(undefined);
+    if (pending.body.director) setDirectorAccepted(acceptedTaskId);
+    setDirectorStart(undefined);
     setDirectorEdit(undefined);
     setReviewedDirectorId(undefined);
     setIndependent(false);
@@ -288,7 +317,7 @@ export function useAssistantComposer({
   async function checkSend(request: AssistantPendingSend, signal?: AbortSignal) {
     setSendLookup('checking');
     try {
-      const message = await assistantApi.taskMessageReceipt(conversation.id, request.key, signal);
+      const message = await assistantApi.taskMessageReceipt(conversationId, request.key, signal);
       if (!alive.current || signal?.aborted || current.current.accessEnded || current.current.uncertainKey !== request.key) return;
       if (!message?.task_id) {
         setSendLookup('missing');
@@ -313,10 +342,12 @@ export function useAssistantComposer({
     void checkSend(uncertain, controller.signal);
     return () => controller.abort();
   }, [uncertain?.key, acceptedSend, runtime.accessEnded, receivedMessage?.id]);
-  async function send(retry?: AssistantPendingSend) {
+  async function send(retry?: AssistantPendingSend, start = directorStart) {
+    const directorRequest = !retry && start ? directorInput(start) : undefined;
+    const sendingTask = directorRequest ? null : task;
     if (locked.current || (retry
       ? readOnly || runtime.accessEnded || historyBusy || sendLookup !== 'missing' || uncertain?.key !== retry.key
-      : blocked)) return;
+      : cannotSend(sendingTask, directorRequest))) return;
     if (!retry && restoringMaterials) {
       setMaterialsError('部分引用尚未就绪，请重试恢复或移除旧引用。');
       return;
@@ -324,42 +355,51 @@ export function useAssistantComposer({
     if (!retry && (materialsError || contextBlockReason)) return;
     const submitted = retry?.draft ?? current.current.draft;
     const captured = current.current;
+    const outgoing = retry?.body.content ?? (submitted.trim() || '按引用的剧本拆分镜头。');
     const matches = () =>
       alive.current &&
       !current.current.readOnly &&
       !current.current.accessEnded &&
       current.current.contextKey === captured.contextKey &&
+      (directorRequest?.source?.kind !== 'node' || current.current.directorScriptId === captured.directorScriptId) &&
       current.current.materials === captured.materials;
     locked.current = true;
     pinned.current = true;
-    setLocalMessage({ text: submitted.trim() });
+    setLocalMessage({ text: outgoing });
     setBusy('save');
     setActionError('');
     try {
+      if (!conversationId) {
+        await ensureConversation();
+        if (!matches()) throw new ApiError('当前作品或素材已变化，消息草稿已保留，请再次发送。', 'assistant_context_changed');
+        setSendAfterCreate(true);
+        return;
+      }
       const pending = retry ?? await prepareAssistantSend({
         inputContext: inputContext.current,
         context: captured,
-        task,
+        task: sendingTask,
         submitted,
         layout,
         modelId,
         confirmUnknown,
-        executionTarget,
+        executionTarget: directorRequest?.target ?? executionTarget,
         skillsDirty,
         skills,
-        director,
-        directorEdit: directorEdit?.selection,
+        director: !!directorRequest,
+        directorSource: directorRequest?.source,
+        directorEdit: directorRequest ? undefined : directorEdit?.selection,
         attemptScope,
         matches,
       });
       const { body, key } = pending;
-      const receipt = await assistantSendReceipt(conversation.id, key);
+      const receipt = await assistantSendReceipt(conversationId, key);
       if (!alive.current) return;
       if (!retry && !matches()) throw new ApiError('引用已变化，请重新发送。', 'assistant_context_changed');
       setLocalMessage({ text: body.content, receipt });
       const storage = workflowStorage();
-      if (!saveAssistantPendingSend(accountId, conversation.id, pending, storage)) {
-        const existing = readAssistantPendingSend(accountId, conversation.id, storage);
+      if (!saveAssistantPendingSend(accountId, conversationId, pending, storage)) {
+        const existing = readAssistantPendingSend(accountId, conversationId, storage);
         setUncertain(existing.pending);
         throw new ApiError(
           existing.error || '浏览器无法保存发送记录，本次尚未发送。请允许本机存储后重试。',
@@ -368,17 +408,18 @@ export function useAssistantComposer({
       }
       setBusy('send');
       try {
-        const result = await assistantApi.sendTask(conversation.id, body, key);
+        const result = await assistantApi.sendTask(conversationId, body, key);
         if (alive.current) runtime.accept(result);
         finishSend(pending, result.task.id);
       } catch (cause) {
         const rejected = cause instanceof ApiError && isAssistantAdmissionRejection(cause);
-        const cleared = rejected && clearAssistantPendingSend(accountId, conversation.id, key, storage);
+        const cleared = rejected && clearAssistantPendingSend(accountId, conversationId, key, storage);
         if (cleared) clearAttempt(attemptScope, attemptStorage());
         if (alive.current) {
           if (cleared) {
             setUncertain(null);
-            setLocalMessage({ text: submitted.trim(), error: errorMessage(cause) });
+            if (submitted.trim()) setLocalMessage({ text: outgoing, error: errorMessage(cause) });
+            else { setLocalMessage(null); setActionError(errorMessage(cause)); }
           } else {
             setUncertain(pending);
             if (retry) void checkSend(pending);
@@ -387,8 +428,11 @@ export function useAssistantComposer({
         }
       }
     } catch (cause) {
-      if (alive.current) setLocalMessage(cause instanceof ApiError && cause.code === 'assistant_attachments_loading'
-        ? null : { text: submitted.trim(), error: errorMessage(cause) });
+      if (alive.current) {
+        const waiting = cause instanceof ApiError && cause.code === 'assistant_attachments_loading';
+        setLocalMessage(!waiting && submitted.trim() ? { text: outgoing, error: errorMessage(cause) } : null);
+        if (!waiting && !submitted.trim()) setActionError(errorMessage(cause));
+      }
     } finally {
       locked.current = false;
       if (alive.current) setBusy('');
@@ -410,7 +454,7 @@ export function useAssistantComposer({
         key: await requestAttempt(scope, body, attemptStorage()),
       };
       const storage = workflowStorage();
-      if (!saveAssistantPendingAction(accountId, conversation.id, request, storage))
+      if (!saveAssistantPendingAction(accountId, conversationId, request, storage))
         throw new ApiError(
           '浏览器无法保存停止/继续的记录，本次尚未执行。请允许本机存储后重试。',
           'assistant_recovery_unavailable',
@@ -418,7 +462,7 @@ export function useAssistantComposer({
       setPendingControl(request);
       try {
         const result = await assistantApi.controlTask(request.targetId, request.body, request.key);
-        const cleared = clearAssistantPendingAction(accountId, conversation.id, 'control', request.key, storage);
+        const cleared = clearAssistantPendingAction(accountId, conversationId, 'control', request.key, storage);
         if (cleared) clearAttempt(scope, attemptStorage());
         if (alive.current) {
           setPendingControl(cleared ? null : request);
@@ -430,7 +474,7 @@ export function useAssistantComposer({
         if (
           cause instanceof ApiError &&
           isAssistantAdmissionRejection(cause) &&
-          clearAssistantPendingAction(accountId, conversation.id, 'control', request.key, storage)
+          clearAssistantPendingAction(accountId, conversationId, 'control', request.key, storage)
         ) {
           clearAttempt(scope, attemptStorage());
           if (alive.current) setPendingControl(null);
@@ -451,8 +495,8 @@ export function useAssistantComposer({
   }
   function rereadRecovery() {
     const storage = workflowStorage();
-    const nextSend = readAssistantPendingSend(accountId, conversation.id, storage);
-    const nextControl = readAssistantPendingAction(accountId, conversation.id, 'control', storage);
+    const nextSend = readAssistantPendingSend(accountId, conversationId, storage);
+    const nextControl = readAssistantPendingAction(accountId, conversationId, 'control', storage);
     setRestoredSend(nextSend);
     setRestoredControl(nextControl);
     if (!nextSend.error) setUncertain(nextSend.pending);
@@ -465,13 +509,13 @@ export function useAssistantComposer({
     const storage = workflowStorage();
     // 已确认受理才允许仅清本机记录；未知受理仍只能以原键核对。
     const sendCleared = restoredSend.error
-      ? clearCorruptAssistantRecovery(accountId, conversation.id, 'send', storage)
-      : acceptedSend ? clearAssistantPendingSend(accountId, conversation.id, acceptedSend, storage) : true;
+      ? clearCorruptAssistantRecovery(accountId, conversationId, 'send', storage)
+      : acceptedSend ? clearAssistantPendingSend(accountId, conversationId, acceptedSend, storage) : true;
     const controlCleared = restoredControl.error
-      ? clearCorruptAssistantRecovery(accountId, conversation.id, 'control', storage)
-      : acceptedControl ? clearAssistantPendingAction(accountId, conversation.id, 'control', acceptedControl, storage) : true;
+      ? clearCorruptAssistantRecovery(accountId, conversationId, 'control', storage)
+      : acceptedControl ? clearAssistantPendingAction(accountId, conversationId, 'control', acceptedControl, storage) : true;
     const reread = rereadRecovery();
-    if (sendCleared && acceptedSend) { setAcceptedSend(null); clearAttempt(`assistant-send:${conversation.id}`, attemptStorage()); }
+    if (sendCleared && acceptedSend) { setAcceptedSend(null); clearAttempt(`assistant-send:${conversationId}`, attemptStorage()); }
     if (controlCleared && acceptedControl) { setAcceptedControl(null); if (pendingControl) clearAttempt(`assistant-control:${pendingControl.targetId}:${pendingControl.body.kind}`, attemptStorage()); }
     if (!sendCleared || !controlCleared) setActionError(
       (reread.nextSend.pending && !acceptedSend) || (reread.nextControl.pending && !acceptedControl)
@@ -519,7 +563,7 @@ export function useAssistantComposer({
   function newTask() {
     setIndependent(true);
     setTaskId('');
-    setDirector(undefined);
+    setDirectorStart(undefined);
     setDirectorEdit(undefined);
     setReviewedDirectorId(undefined);
     if (!skillsDirty) setSkills([]);
@@ -563,7 +607,7 @@ export function useAssistantComposer({
     !!stopTaskId && (runtime.run?.stopping === true || stopTask?.control_state === 'stop_pending');
   const controlsBlocked = readOnly || runtime.accessEnded || !!busy || historyBusy || historyPending ||
     !!uncertain || !!pendingControl || !!restoredControl.error;
-  const blocked =
+  const cannotSend = (candidate: AssistantTask | null, request?: typeof directorInputState) =>
     readOnly ||
     runtime.loading ||
     runtime.accessEnded ||
@@ -574,22 +618,27 @@ export function useAssistantComposer({
     !!pendingControl ||
     !!restoredSend.error ||
     !!restoredControl.error ||
-    (needsUnknownConfirmation && !confirmUnknown) ||
-    invalidDirectorTarget ||
-    (!!task?.director && active) ||
-    !draft.trim();
-  const startedSend = useRef(false);
+    (!request && ((needsUnknownConfirmation && !confirmUnknown) || invalidDirectorTarget)) ||
+    ((!candidate || candidate.can_change_model) && (modelsLoading || !model)) ||
+    !!contextBlockReason || !!materialsError ||
+    (!conversationId && contextBusy) ||
+    ((!!candidate?.director || !!request) && (active || runtime.queuedRuns.length > 0)) ||
+    !!request?.needsEpisode || (!draft.trim() && !request?.source);
+  const blocked = cannotSend(task, directorInputState);
+  function startDirector(start: NonNullable<AssistantDraft['directorStart']>) {
+    setDirectorStart(start);
+    setDirectorEdit(undefined);
+    setReviewedDirectorId(undefined);
+    if (selectedSkills.length) changeSkills([]);
+    const request = directorInput(start);
+    if (!draft.trim() && request.source && !cannotSend(null, request)) void send(undefined, start);
+  }
   useEffect(() => {
-    if (!pendingSend || startedSend.current || modelsLoading) return;
-    if (modelsError || !model) {
-      startedSend.current = true;
-      setLocalMessage(null);
-      return;
-    }
-    if (blocked || contextBusy || restoringMaterials || materialsError) return;
-    startedSend.current = true;
-    void send();
-  }, [pendingSend, modelsLoading, modelsError, model?.id, blocked, contextBusy, restoringMaterials, materialsError]);
+    if (!sendAfterCreate || !conversationId || runtime.loading || contextBusy || busy) return;
+    setSendAfterCreate(false);
+    if (blocked || runtime.error || materialsError || contextBlockReason) setLocalMessage(null);
+    else void send();
+  }, [sendAfterCreate, conversationId, runtime.loading, runtime.error, contextBusy, busy, blocked, materialsError, contextBlockReason]);
   const taskModelName = taskRun?.model_name || '沿用当前任务模型';
 
   return {
@@ -636,8 +685,10 @@ export function useAssistantComposer({
     defaultPlanTaskId: defaultPlanTask?.id,
     reviewedDirectorId,
     setReviewedDirectorId,
-    director,
-    setDirector,
+    directorStart,
+    directorInputState,
+    startDirector,
+    setDirectorStart,
     directorEdit,
     setDirectorEdit,
     acceptHistory: (result: Parameters<typeof runtime.accept>[0]) => {
@@ -653,6 +704,7 @@ export function useAssistantComposer({
     uncertain,
     sendLookup,
     checkSend,
+    creatingForSend: (!conversationId || sendAfterCreate) && !!localMessage && !localMessage.error,
     localMessage: runtime.accessEnded || receivedMessage ? null : localMessage,
     dismissLocalMessage: () => {
       if (!localMessage?.error) return;

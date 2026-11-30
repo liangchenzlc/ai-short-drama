@@ -70,7 +70,7 @@ class TaskInputOperations(TaskServiceBase):
             require_project(self.session, target.project_id, lock=False)
             project = self.session.get(Project, target.project_id)
             if project.workspace_mode != target.mode:
-                raise WorkflowError("scope_mismatch", "写入目标的创作模式不匹配", 422)
+                raise WorkflowError("scope_mismatch", "写入目标的项目类型不匹配", 422)
             if target.mode == "standard":
                 workspace = require_workspace(self.session, project.id, target.workspace_id)
                 if workspace.archived_at is not None or project.active_workspace_id != workspace.id:

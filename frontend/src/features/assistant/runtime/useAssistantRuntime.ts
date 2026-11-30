@@ -65,7 +65,7 @@ export function useAssistantRuntime(conversationId: string) {
   const operationPages = useRef<Record<string, OperationPagination>>({});
   const taskBeforeId = useRef<string | null>(null);
   const [run, setRun] = useState<AgentRun | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!!conversationId);
   const [olderLoading, setOlderLoading] = useState(false);
   const [error, setError] = useState('');
   const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'error'>('connecting');
@@ -182,7 +182,7 @@ export function useAssistantRuntime(conversationId: string) {
       }
   }
   const reload = useCallback(async () => {
-    if (accessEndedRef.current) return;
+    if (!conversationId || accessEndedRef.current) return;
     const request = ++refreshRequest.current;
     readController.current?.abort();
     const controller = new AbortController();
@@ -264,8 +264,9 @@ export function useAssistantRuntime(conversationId: string) {
     }
   }, [conversationId, endAccess, rememberTraceHistory]);
   useEffect(() => {
+    setProjection(emptyTaskProjection(conversationId));
     void reload();
-  }, [reload]);
+  }, [conversationId, reload]);
   useEffect(() => {
     const refresh = () => void reload();
     window.addEventListener('agent-run-updated', refresh);

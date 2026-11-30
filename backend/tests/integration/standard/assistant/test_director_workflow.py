@@ -21,13 +21,14 @@ from short_drama.agent.tools.registry import get_spec
 from short_drama.ai import GenerationResult
 from short_drama.ai.adapters.submission import build_submission
 from short_drama.core.config import Settings
-from short_drama.core.exceptions import Conflict
+from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.domain import (
     AgentDirectorPlan,
     AIGenerationRecord,
     AIModelConfig,
     AsyncTask,
     CanvasTaskBinding,
+    Episode,
     MediaFile,
     Project,
     ShotScript,
@@ -385,15 +386,27 @@ def native_count(flow):
         return session.scalar(select(func.count()).select_from(AsyncTask))
 
 
-def edit_with_director(flow, plan, indices, *, prompts_only, key, extra_edits=None, apply=True):
+def edit_with_director(
+    flow, plan, indices, *, prompts_only, key, extra_edits=None, apply=True, explicit=True
+):
     selected = [selector(plan.shots[index]) for index in indices]
     with flow.factory() as session:
         accepted = service(flow, session).send_task_message(
             flow.conversation,
             {
-                "content": "只改所选提示词" if prompts_only else "只改选中镜头",
+                "content": (
+                    "只改第 3 镜"
+                    if not explicit
+                    else "只改所选提示词"
+                    if prompts_only
+                    else "只改选中镜头"
+                ),
                 "task_id": flow.task,
-                "director_edit": {"shots": selected, "prompts_only": prompts_only},
+                **(
+                    {"director_edit": {"shots": selected, "prompts_only": prompts_only}}
+                    if explicit
+                    else {}
+                ),
             },
             key,
         )
@@ -421,6 +434,9 @@ def edit_with_director(flow, plan, indices, *, prompts_only, key, extra_edits=No
     replies.extend((tool("propose_director_plan", edits=edits), {"text": "选中镜头已修改"}))
     _, errors = run_director(flow, accepted, *replies)
     draft = read(flow)
+    if not any(plan.shots[index].built for index in indices):
+        assert not draft.proposal and draft.draft_undo
+        return draft, errors
     assert draft.proposal and draft.shots == plan.shots
     assert all(
         draft.proposal.before[item.id].camera == item.camera
@@ -495,9 +511,20 @@ def test_director_six_shots_review_and_deliver_only_selected_takes(task_workspac
         shot.reference_ids == [int(flow.mid)] for shot in original.shots
     )
     assert native_count(flow) == 0 and not dispatch_director_one(flow.factory, flow.settings)
-    plan, errors = edit_with_director(flow, original, [2], prompts_only=False, key="rewrite-3")
+    plan, errors = edit_with_director(
+        flow, original, [2], prompts_only=False, key="rewrite-3", explicit=False
+    )
     assert not errors and plan.shots[2].camera == "固定"
     assert [i for i in range(6) if original.shots[i] != plan.shots[i]] == [2]
+    undone = change(
+        flow, "proposal", DirectorProposalDecision(proposal_id=plan.draft_undo.id, decision="undo")
+    )
+    assert undone.shots[2].camera == original.shots[2].camera and not undone.draft_undo
+    assert [i for i in range(6) if undone.shots[i] != plan.shots[i]] == [2]
+    plan, errors = edit_with_director(
+        flow, undone, [2], prompts_only=False, key="rewrite-3-again", explicit=False
+    )
+    assert not errors and plan.shots[2].camera == "固定"
     edited, errors = edit_with_director(
         flow,
         plan,
@@ -793,6 +820,91 @@ def test_director_six_shots_review_and_deliver_only_selected_takes(task_workspac
     current = read(flow).shots[1]
     assert not current.results and current.adopted_video.media_id == b.media_id
     assert current.adopted_video.duration_ms == 2000
+
+
+@pytest.mark.parametrize("episode_count", [0, 1, 2])
+def test_director_without_skill_binds_episode_in_the_send_transaction(
+    task_workspace, episode_count
+):
+    factory, _, model = task_workspace
+    settings = Settings(
+        _env_file=None, auth_enabled=True, agent_enabled=True, public_origin="https://testserver"
+    )
+    with factory() as session:
+        assistant = task_service(session, settings)
+        project = ProjectService(session).create_project({"name": "新导演项目"})
+        ids = [new_episode(session, project).id for _ in range(episode_count)]
+        conversation = assistant.create_global_conversation(
+            {"project_id": project.id}, "director-new"
+        )
+        target = {
+            "mode": "standard",
+            "project_id": project.id,
+            "workspace_id": project.active_workspace_id,
+        }
+        payload = {
+            "content": story,
+            "model_config_id": model,
+            "new_task": True,
+            "director": True,
+            "execution_target": target,
+        }
+        if episode_count == 0:
+            with pytest.raises(WorkflowError, match="模型"):
+                assistant.send_task_message(
+                    conversation.id, {**payload, "model_config_id": 1}, "rejected-model"
+                )
+            with session.begin():
+                assert (
+                    session.scalar(
+                        select(func.count())
+                        .select_from(Episode)
+                        .where(Episode.workspace_id == project.active_workspace_id)
+                    )
+                    == 0
+                )
+        if episode_count > 1:
+            with pytest.raises(WorkflowError, match="请选择要执导的分集"):
+                assistant.send_task_message(conversation.id, payload, "multiple-episodes")
+            target["episode_id"] = ids[-1]
+        accepted = assistant.send_task_message(conversation.id, payload, "start")
+        replayed = assistant.send_task_message(conversation.id, payload, "start")
+        assert accepted.task.id == replayed.task.id and accepted.message.id == replayed.message.id
+        assert accepted.task.director and not accepted.task.skills
+        bound = accepted.task.execution_target.episode_id
+        with session.begin():
+            current = session.scalars(
+                select(Episode.id).where(Episode.workspace_id == project.active_workspace_id)
+            ).all()
+            assert len(current) == max(episode_count, 1)
+            assert bound == (ids[-1] if ids else current[0])
+    flow = SimpleNamespace(
+        factory=factory,
+        settings=settings,
+        storage=MemoryStorage(),
+        task=accepted.task.id,
+        conversation=conversation.id,
+    )
+    transport, errors = run_director(
+        flow,
+        accepted,
+        tool(
+            "propose_director_plan",
+            shots=[
+                {
+                    "title": "钥匙特写",
+                    "action": "女主捡起钥匙",
+                    "duration_seconds": 3,
+                    "image_prompt": "手里的钥匙",
+                    "video_prompt": "抬手，钥匙在窗光下反光",
+                }
+            ],
+        ),
+        {"text": "已保存拍摄计划"},
+    )
+    assert not errors and read(flow).skill.name == "默认拍法"
+    assert "没有剧本时请用户补充" in json.dumps(transport.main_requests[0], ensure_ascii=False)
+    assert native_count(flow) == 0
 
 
 def test_personal_director_reuses_edited_skill_version(task_workspace):

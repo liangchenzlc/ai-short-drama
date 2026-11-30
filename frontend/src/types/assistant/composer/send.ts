@@ -1,4 +1,4 @@
-import type { AssistantTask, TaskExecutionTarget } from '@host/types/assistant/api';
+import type { AssistantMentionReference, AssistantTask, TaskExecutionTarget } from '@host/types/assistant/api';
 import type { AgentContextController } from '@host/types/assistant/attachments/AgentContextComposer';
 import type { AssistantContextProps } from '@host/types/assistant/conversations/AssistantConversationBody';
 import type { MessageMaterial } from '@host/types/assistant/references/assistant-materials';
@@ -8,7 +8,8 @@ export interface PrepareAssistantSendInput {
   context: { materials: MessageMaterial[]; prepareContext: AssistantContextProps['prepareContext'] };
   task: AssistantTask | null;
   submitted: string;
-  director?: AssistantSkillChoice;
+  director?: boolean;
+  directorSource?: AssistantMentionReference;
   directorEdit?: import('@host/types/assistant/director').DirectorEditSelection;
   layout?: 'standard';
   modelId?: string;

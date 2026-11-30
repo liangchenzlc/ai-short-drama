@@ -254,61 +254,89 @@
   color: var(--assistant-secondary);
   line-height: 1.7;
 }
-.ai-assistant-empty {
+/* 空会话把唯一的输入框移到创作起点，消息出现后回到对话底部。 */
+.ai-assistant-runtime.isStarting {
+  container-type: inline-size;
+  overflow-y: auto;
+  padding: 20px clamp(12px, 1.5vw, 24px);
+  overscroll-behavior: contain;
+
+  &::before, &::after { content: ''; flex: 1 0 0; }
+  &::after { flex-grow: 1.35; }
+
+  .ai-assistant-log {
+    flex: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .ai-assistant-composer {
+    margin-top: 22px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .ai-assistant-sender {
+    border-radius: var(--assistant-large-radius);
+  }
+  .ai-assistant-sender .ant-sender-content { padding: 14px 14px 2px; }
+  .ai-assistant-sender .ant-sender-footer { padding: 4px 8px 8px; }
+  .ai-assistant-sender-footer .ai-assistant-model { flex-basis: 116px; }
+}
+.assistantWelcome {
   display: grid;
-  gap: 20px;
-  padding-block: 20px;
-}
-.ai-assistant-empty .ant-welcome-title {
-  margin: 0;
-  font-size: 17px;
-  line-height: 1.5;
-  font-weight: 600;
-}
-.ai-assistant-empty .ant-welcome {
-  padding: 0;
+  justify-items: center;
   gap: 12px;
+  padding: 4px 0;
+  text-align: center;
+  color: var(--assistant-foreground);
+
+  .assistantSlate { color: var(--assistant-secondary); }
+  h3 {
+    margin: 0;
+    font-size: clamp(22px, 5cqi, 28px);
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+  }
+  p { margin: 0; color: var(--assistant-secondary); line-height: 1.6; }
 }
-.ai-assistant-empty .ant-welcome-description {
-  color: var(--assistant-secondary);
-  font-size: 12px;
-  line-height: 1.8;
-}
-.ai-assistant-empty .ant-prompts-list {
-  gap: 8px;
-}
-.ai-assistant-empty .ant-prompts-item {
-  padding: 0;
-  background: transparent;
-  border-color: var(--assistant-border);
-}
-.ai-assistant-empty .ant-prompts-item:hover {
-  background: var(--assistant-muted);
-}
-.ai-assistant-empty .ant-prompts-label {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 400;
-  white-space: normal;
-}
-.ai-assistant-starter {
+.assistantStarters {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  line-height: 1.7;
-  cursor: pointer;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+  margin-top: 10px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--assistant-small-radius);
+    background: transparent;
+    color: var(--assistant-secondary);
+    font: inherit;
+    font-size: var(--assistant-body-size);
+    cursor: pointer;
+  }
+  button:hover, button:focus-visible {
+    background: var(--assistant-muted);
+    color: var(--assistant-foreground);
+  }
 }
-.ai-assistant-starter > svg {
-  flex: 0 0 auto;
+@media (prefers-reduced-motion: no-preference) {
+  .assistantWelcome { animation: assistantSlateIn 220ms ease-out; }
+  .assistantStarters button { transition: color 140ms ease, background-color 140ms ease; }
+  /* 只改变透明度，避免鼠标按下与抬起之间素材菜单的点击区域缩到零。 */
+  .assistantAttachmentMenu { animation: assistantMenuIn 120ms ease-out; }
+}
+@keyframes assistantMenuIn { from { opacity: .65; } }
+@keyframes assistantSlateIn {
+  from { opacity: .7; transform: translateY(4px); }
 }
 .ai-assistant-composer {
   flex-shrink: 0;
@@ -416,7 +444,8 @@
   min-height: 32px;
 }
 .ai-assistant-sender-footer .ai-assistant-model {
-  flex: 0 1 150px;
+  flex: 0 1 132px;
+  margin-left: auto;
   min-width: 0;
   max-width: calc(100% - 120px);
   height: 30px;
@@ -445,7 +474,43 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-right: auto;
+  flex: none;
+}
+.assistantToolLabel { display: none; }
+.isStarting .ai-assistant-composer-tools > .ant-btn { width: auto; gap: 5px; padding: 0 7px; }
+.isStarting .assistantToolLabel { display: inline; font-size: var(--assistant-caption-size); }
+.assistantDirectorToggle.ant-btn {
+  flex: none;
+  gap: 4px;
+  padding-inline: 6px;
+  font-size: var(--assistant-caption-size);
+  color: var(--assistant-secondary);
+}
+.assistantDirectorToggle.ant-btn[aria-pressed='true'] {
+  background: var(--assistant-muted);
+  color: var(--assistant-foreground);
+}
+.assistantDirectorToggle.ant-btn:focus-visible {
+  outline: 2px solid var(--assistant-ring);
+  outline-offset: 2px;
+}
+.assistantDirectorEpisode { width: 100%; margin-bottom: 6px; }
+@container (max-width: 340px) {
+  .isStarting .ai-assistant-sender-footer:has(.assistantDirectorToggle) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 32px;
+    grid-template-areas: 'tools director director' 'model model send';
+    gap: 2px 4px;
+    .ai-assistant-composer-tools { grid-area: tools; }
+    .assistantDirectorToggle { grid-area: director; justify-self: end; max-width: 100%; }
+    .ai-assistant-model { grid-area: model; width: 116px; margin: 0; max-width: 100%; }
+    .ai-assistant-send { grid-area: send; }
+  }
+}
+@container (max-width: 310px) {
+  .isStarting .ai-assistant-composer-tools > .ant-btn { padding: 0 5px; }
+  .assistantStarters { column-gap: 0; }
+  .assistantStarters button { padding-inline: 6px; }
 }
 .ai-assistant-composer-tools > .ant-btn {
   flex-shrink: 0;

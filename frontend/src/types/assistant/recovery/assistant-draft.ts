@@ -14,6 +14,7 @@ export interface AssistantDraft {
   skillsDirty?: boolean;
   taskId?: string;
   newTask?: boolean;
+  directorStart?: { episodeId?: string };
   executionTarget?: TaskExecutionTarget | null;
   settingsDirty?: boolean;
   materials?: (AssistantSubjectReference & { name: string })[];

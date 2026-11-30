@@ -5,24 +5,24 @@ import { AssistantComposerTools } from '@host/features/assistant/composer/Assist
 import { AssistantMentionTextarea } from '@host/features/assistant/composer/AssistantMentionTextarea';
 import { useAssistantComposer } from '@host/features/assistant/composer/useAssistantComposer';
 import { AssistantDiscussionHistory } from '@host/features/assistant/history/AssistantDiscussionHistory';
-import { DirectorPicker } from '@host/features/assistant/plan/directorPicker';
 import { DirectorPlanCard } from '@host/features/assistant/plan/directorPlanCard';
 import { sameDirectorTarget } from '@host/features/assistant/plan/directorPresentation';
 import { AssistantPlanCard } from '@host/features/assistant/plan/assistantPlanCard';
+import { AssistantStarters } from '@host/features/assistant/messages/assistantStarters';
 import { AssistantTranscript } from '@host/features/assistant/messages/AssistantTranscript';
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import type { AssistantComposerToolsController } from '@host/types/assistant/composer/tools';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
-import { Button, Checkbox, Tooltip } from 'antd';
-import { LockKeyhole } from 'lucide-react';
+import { Button, Checkbox, Select, Tooltip } from 'antd';
+import { Clapperboard, LockKeyhole } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 export function AssistantConversationBody(props: AssistantConversationProps) {
   const {
-    conversation,
+    conversationId,
+    ensureConversation,
     accountId,
-    projectId,
     executionTarget,
     layout,
     discussionHistory,
@@ -73,8 +73,10 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     defaultPlanTaskId,
     reviewedDirectorId,
     setReviewedDirectorId,
-    director,
-    setDirector,
+    directorStart,
+    directorInputState,
+    startDirector,
+    setDirectorStart,
     directorEdit,
     setDirectorEdit,
     acceptHistory,
@@ -88,6 +90,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     sendLookup,
     checkSend,
     localMessage,
+    creatingForSend,
     dismissLocalMessage,
     inputContext,
     active,
@@ -138,8 +141,19 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       }))} onChange={id => { if (id) setModelId(id); }} />
   );
   const toolsDisabled = contextDisabled || contextBusy || runtime.loading || runtime.accessEnded;
+  const isStarting = !runtime.loading && !runtime.accessEnded && !localMessage && !active && !runtime.messages.length && !runtime.traceBlocks.length;
   const composer = useRef<HTMLElement>(null);
   const toolsRef = useRef<AssistantComposerToolsController>(null);
+  function focusInput(preferEpisode = false) {
+    requestAnimationFrame(() => {
+      const picker = preferEpisode && composer.current?.querySelector<HTMLInputElement>('.assistantDirectorEpisode input');
+      if (picker) { picker.focus(); return; }
+      const input = composer.current?.querySelector('textarea');
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    });
+  }
+  const directing = !!directorStart || !!task?.director;
   const toolControl = (
     <><AssistantComposerTools
       ref={toolsRef}
@@ -149,13 +163,25 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       toolsDisabled={toolsDisabled}
       contextBlockReason={contextBlockReason}
       inputContext={inputContext}
-      mentionReferences={mentionReferences}
-      addMaterials={addMaterials}
-      setActionError={setActionError}
+      onAddCanvasSelection={props.workspaceSelection?.length ? () => {
+        const ids = new Set(props.workspaceSelection);
+        void addMaterials((mentionReferences ?? []).filter(item => item.kind === 'node' && ids.has(item.id)));
+      } : undefined}
       selectedSkills={selectedSkills}
-      changeSkills={changeSkills}
+      changeSkills={(next) => {
+        if (next.length && directing) newTask();
+        changeSkills(next);
+      }}
     />
-    {!task && <DirectorPicker target={executionTarget} value={director} onChange={setDirector} disabled={toolsDisabled} />}
+    {executionTarget && <Button type="text" size="small" className="assistantDirectorToggle"
+      icon={<Clapperboard size={15} aria-hidden="true" />} aria-pressed={directing}
+      title={directing ? '切回普通聊天' : undefined} disabled={toolsDisabled || active || !!runtime.queuedRuns.length || (executionTarget.mode === 'standard' && !props.directorEpisodes)}
+      onClick={() => {
+        if (directorStart) setDirectorStart(undefined);
+        else if (task?.director) newTask();
+        else startDirector({});
+        focusInput(!directing);
+      }}>导演执导</Button>}
     </>
   );
   // A single action slot: clearing the highest-priority blocker reveals the next one.
@@ -184,7 +210,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             </Button>)
           : null;
   const question = runtime.pendingQuestions.some((item) => item.status === 'pending' && item.request !== null)
-    ? <AssistantQuestionDock key={conversation.id} accountId={accountId} conversationId={conversation.id}
+    ? <AssistantQuestionDock key={conversationId} accountId={accountId} conversationId={conversationId}
         questions={runtime.pendingQuestions} runs={runtime.runs} tasks={runtime.tasks}
         disabled={readOnly || runtime.accessEnded || stopping} refresh={runtime.refreshQuestion} />
     : null;
@@ -216,10 +242,10 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             : null);
 
   return (
-    <div className="ai-assistant-runtime">
+    <div className={`ai-assistant-runtime${isStarting ? ' isStarting' : ''}`}>
       <AssistantTranscript
         accountId={accountId}
-        conversationId={conversation.id}
+        conversationId={conversationId}
         pinned={pinned}
         runtime={runtime}
         layout={layout}
@@ -228,7 +254,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         contextDisabled={contextDisabled}
         readOnly={readOnly}
         controlsBlocked={controlsBlocked}
-        setDraft={setDraft}
+        isStarting={isStarting}
         directorHistory={{ defaultPlanTaskId, reviewedDirectorId, disabled: !!directorEdit || !!busy,
           onToggle: id => setReviewedDirectorId(current => current === id ? undefined : id) }}
         setHistoryRequest={discussionHistory ? setHistoryRequest : undefined}
@@ -241,15 +267,21 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         active={active && runtime.run?.task_id === planTask.id} visible={props.visible !== false}
         readOnly={readOnly || runtime.accessEnded}
         inCurrentTarget={sameDirectorTarget(planTask.execution_target, executionTarget)}
-        workspaceSelection={props.directorSelection} onPick={props.onDirectorPick}
+        workspaceSelection={props.workspaceSelection} onPick={props.onDirectorPick}
         onLocate={props.onLocateDirectorShot} onChange={props.onDirectorChange}
         onEdit={(selection, numbers) => {
+          setDirectorStart(undefined);
           setDirectorEdit({ taskId: planTask.id, selection, numbers });
           if (selection.prompts_only) setDraft('仅优化所选镜头的图／视频提示词，保持其他字段不变。');
           requestAnimationFrame(() => composer.current?.querySelector('textarea')?.focus());
         }} /> : planTask && <AssistantPlanCard key={planTask.id} task={planTask}
         run={runtime.run?.task_id === planTask.id ? runtime.run : null} />}
       <footer ref={composer} className="ai-assistant-composer">
+        {directorInputState?.needsEpisode && <Select className="assistantDirectorEpisode" size="small" virtual={false}
+          classNames={{ popup: { root: 'standard-assistant-select-popup standard-creation-popup' } }}
+          aria-label="选择执导分集" placeholder="选择执导分集" disabled={toolsDisabled}
+          options={props.directorEpisodes?.map(item => ({ value: item.id, label: `第 ${item.position} 集${item.title ? ` · ${item.title}` : ''}` }))}
+          onChange={(episodeId: string) => { startDirector({ episodeId }); focusInput(); }} />}
         {directorEdit && <div className="ai-assistant-notice" role="group" aria-label="定点修改">
           <span>{directorEdit.selection.prompts_only ? '优化提示词' : '修改镜头'}</span>
           <span className="directorEditNumbers">{directorEdit.numbers.map(number => <span key={number}>{number}</span>)}</span>
@@ -258,7 +290,8 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         <AgentContextComposer
           key={composerVersion}
           ref={inputContext}
-          conversation={{ id: conversation.id, project_id: projectId }}
+          conversationId={conversationId}
+          ensureConversation={ensureConversation}
           layout={layout}
           attachmentApi={assistantApi}
           dialogClassName={`ai-assistant-context-dialog${layout === 'standard' ? ' standard-creation-dialog standard-assistant-dialog' : ''}`}
@@ -282,11 +315,11 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             <div className="ai-assistant-input">
               <AssistantMentionTextarea
                 layout={layout}
-                projectId={projectId}
                 references={mentionReferences}
                 highlights={[...skills.map(skillToken), ...materials.map((item) => `@${item.name}`)]}
                 value={visibleDraft}
-                disabled={readOnly || runtime.accessEnded}
+                placeholder={directorStart && !directorInputState?.source ? '粘贴剧本，然后发送' : task?.director ? '说说你想怎么改镜头' : undefined}
+                disabled={readOnly || runtime.accessEnded || creatingForSend}
                 modelControl={modelControl}
                 toolControl={toolControl}
                 onChange={changeDraft}
@@ -309,6 +342,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
                     setActionError('一个任务最多手动指定 8 项方法，请先移除其他方法。');
                     return false;
                   }
+                  if (directing) newTask();
                   setSkills([
                     ...selectedSkills.filter((item) => item.id !== skill.id),
                     {
@@ -331,10 +365,14 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         />
         {readOnly && <span className="sr-only">当前项目只读，可以查看已有对话。</span>}
       </footer>
-      {discussionHistory && (
+      {isStarting && !readOnly && !directing && <AssistantStarters onPick={(prompt) => {
+        setDraft(previous => previous.includes(prompt) ? previous : [previous.trimEnd(), prompt].filter(Boolean).join('\n'));
+        focusInput();
+      }} />}
+      {discussionHistory && conversationId && (
         <AssistantDiscussionHistory
           accountId={accountId}
-          conversationId={conversation.id}
+          conversationId={conversationId}
           request={historyRequest}
           disabled={readOnly || !!busy}
           newRequestBlocked={!!uncertain || !!pendingControl || !!recoveryError}

@@ -55,7 +55,7 @@ def freeze_delivery(task, operation, delivery):
     if target.get("mode") != "standard" or (
         delivery.episode_id and target.get("episode_id") not in (None, str(delivery.episode_id))
     ):
-        raise WorkflowError("business_workspace_scope", "交付清单必须属于当前标准工作台和分集", 403)
+        raise WorkflowError("business_workspace_scope", "交付清单必须属于当前短剧工作台和分集", 403)
     values = delivery.model_dump(mode="json")
     if previous:
         if previous["values"] != values:

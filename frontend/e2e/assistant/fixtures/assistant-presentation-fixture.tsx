@@ -13,8 +13,10 @@ const projectId = parameters.get('project') ?? '10';
 createRoot(document.getElementById('root')!).render(<StrictMode><ConfigProvider theme={studioTheme} button={{ autoInsertSpace: false }}>
   <main style={{ width: director ? 'clamp(344px, 25vw, 410px)' : 'min(360px, 100%)', height: '100dvh' }}><CreativeAssistantPanel
     accountId="9007199254740993" projectId={projectId} projectTitle="展示兼容性" layout={standard ? 'standard' : undefined}
-    discussionHistory={standard}
+    discussionHistory={standard} readOnly={parameters.has('readOnly')}
     selectedConversationId={parameters.get('conversation')}
+    workspaceSelection={parameters.getAll('selectedNode')}
+    directorScript={parameters.has('script') ? { kind: 'node', id: parameters.get('script')!, name: '雨夜车站' } : undefined}
     mentionReferences={parameters.get('mentions') === 'nodes' ? [
       { kind: 'node', id: 'rain', name: '雨夜车站' }, { kind: 'node', id: 'hero', name: 'Hero Closeup' },
       { kind: 'node', id: 'rain', name: '雨夜车站' },

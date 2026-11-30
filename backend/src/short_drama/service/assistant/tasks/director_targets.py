@@ -162,7 +162,7 @@ def _references(session, task, references):
     return references
 
 
-def target_versions(session, task, owner, shots):
+def target_versions(session, task, owner, shots, *, skip_missing=False):
     target = task.execution_target
     versions = dict.fromkeys(shot["id"] for shot in shots)
     bound = [shot for shot in shots if shot.get("target_id")]
@@ -170,7 +170,12 @@ def target_versions(session, task, owner, shots):
         return versions
     if target["mode"] == "standard":
         for shot in bound:
-            row = _native_shot(session, target, shot)
+            try:
+                row = _native_shot(session, target, shot)
+            except NotFound:
+                if not skip_missing:
+                    raise
+                continue
             versions[shot["id"]] = {"id": str(row.id), "row_version": str(row.row_version)}
     else:
         canvas, native, _ = _canvas_context(session, owner, target)
@@ -178,6 +183,8 @@ def target_versions(session, task, owner, shots):
         for shot in bound:
             key = shot["target_id"]
             if key not in nodes:
+                if skip_missing:
+                    continue
                 raise Conflict(f"「{shot['values']['title']}」的原镜头节点已删除")
             versions[shot["id"]] = {"id": key, **nodes[key]}
     return versions

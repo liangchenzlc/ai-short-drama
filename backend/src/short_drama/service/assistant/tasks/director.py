@@ -5,6 +5,8 @@ from copy import deepcopy
 from sqlalchemy import select
 
 from short_drama.agent.task.director import (
+    draft_undo,
+    edit_drafts,
     edit_shot,
     invalidate_steps,
     plan_row,
@@ -17,7 +19,11 @@ from short_drama.agent.task.director import (
 from short_drama.agent.task.events import task_event
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.domain import AIModelConfig, MediaFile
-from short_drama.schemas.assistant.tasks.director import DirectorPlanRead, DirectorShotEdit
+from short_drama.schemas.assistant.tasks.director import (
+    DirectorEditSelection,
+    DirectorPlanRead,
+    DirectorShotEdit,
+)
 from short_drama.service.assistant.context.attachment import attachment_key
 from short_drama.service.assistant.operations.authorization import (
     require_assistant_capability_locked,
@@ -35,41 +41,78 @@ from short_drama.service.assistant.tasks.director_targets import (
     workspace_references,
 )
 from short_drama.service.assistant.tasks.policy import generation_policy_locked
+from short_drama.service.creation.workspaces.access import require_workspace
+from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.media.files.storage import StorageService
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
 
 
+def bind_director_start(session, conversation, inputs):
+    target = inputs.execution_target
+    if conversation.project_id is None or target is None:
+        raise WorkflowError("director_target", "请在短剧项目或画布中启动导演执导", 422)
+    if target.mode != "standard" or target.episode_id is not None:
+        return inputs
+
+    workspace = require_workspace(session, target.project_id, target.workspace_id, writable=True)
+    episodes = EpisodeService(session)
+    existing = episodes.dao.ordered_for_update(workspace.id)
+    if len(existing) > 1:
+        raise WorkflowError("director_episode_required", "请选择要执导的分集", 422)
+    if existing:
+        episode_id = existing[0].id
+    else:
+        require_assistant_capability_locked(session, conversation.owner_user_id, "workbench_write")
+        created = episodes.create_locked(
+            workspace,
+            {
+                "episodes_version": workspace.episodes_version,
+                "title": "",
+                "outline": "",
+                "script": "",
+            },
+        )
+        episode_id = created.episode.id
+    return inputs.model_copy(
+        update={"execution_target": target.model_copy(update={"episode_id": episode_id})}
+    )
+
+
 def validate_director_message(session, conversation, task, inputs):
     if inputs.director:
-        target = inputs.execution_target
-        if (
-            conversation.project_id is None
-            or target is None
-            or (target.mode == "standard" and target.episode_id is None)
-        ):
-            raise WorkflowError("director_target", "请先选择当前剧集或画布", 422)
-        return
+        return bind_director_start(session, conversation, inputs), None
     if task is None or not task.effective_state.get("director"):
         if inputs.director_edit:
             raise NotFound("拍摄计划不存在")
-        return
+        return inputs, None
     if "skills" in inputs.model_fields_set:
-        raise Conflict("导演方法已固定；换导演请新建任务")
+        raise WorkflowError("director_method_frozen", "导演方法已固定，请新建任务后切换")
     if task.status not in {"succeeded", "stopped", "paused_error", "paused_budget"}:
-        raise Conflict("请等当前导演回复结束再修改")
+        raise WorkflowError("director_run_active", "请等当前导演回复结束再修改")
     row = plan_row(session, task, lock=True)
     if row is None:
         if inputs.director_edit:
             raise NotFound("拍摄计划不存在")
-        return
-    if inputs.director_edit is None:
-        raise Conflict("请先勾选要修改的镜头")
+        return inputs, None
+    explicit = inputs.director_edit is not None
+    if not explicit:
+        selection = DirectorEditSelection.model_validate(
+            {
+                "shots": [
+                    {"shot_id": shot["id"], "revision": shot["revision"]}
+                    for shot in row.document["shots"]
+                ],
+            }
+        )
+        inputs = inputs.model_copy(update={"director_edit": selection})
     proposal = row.document.get("proposal")
     if proposal and not proposal.get("decision"):
-        raise Conflict("请先应用或取消上一次导演建议")
+        raise WorkflowError("director_review_pending", "请先应用或取消上一次导演建议")
     shots = selected_shots(row.document, inputs.director_edit.shots)
-    return target_versions(session, task, conversation.owner_user_id, shots)
+    return inputs, target_versions(
+        session, task, conversation.owner_user_id, shots, skip_missing=not explicit
+    )
 
 
 def _models(session, owner, target):
@@ -122,9 +165,19 @@ class DirectorOperations(TaskServiceBase):
                     apply_bound_edits(
                         self.session, task, owner, [(shot, updated)], versions, document
                     )
-                edit_shot(shot, updated)
+                    edit_shot(shot, updated)
+                else:
+                    edit_drafts(document, [(shot, updated)], next_id())
             elif action == "scene":
                 _edit_scene(self.session, task, document, values)
+            elif action == "proposal" and values.decision == "undo":
+                undo = draft_undo(document)
+                if not undo or undo["id"] != str(values.proposal_id):
+                    raise Conflict("草稿已变化，不能撤销这次修改")
+                shots = {shot["id"]: shot for shot in document["shots"]}
+                for item in undo["shots"]:
+                    edit_shot(shots[item["shot_id"]], item["values"])
+                document.pop("draft_undo")
             elif action == "proposal":
                 proposal = document.get("proposal")
                 if not proposal or proposal["id"] != str(values.proposal_id):
@@ -292,6 +345,7 @@ class DirectorOperations(TaskServiceBase):
                 }
             )
         proposal = document.get("proposal")
+        undo = draft_undo(document)
         return DirectorPlanRead(
             revision=document["revision"],
             mode=document["mode"],
@@ -302,6 +356,15 @@ class DirectorOperations(TaskServiceBase):
                 "before": proposal["before"],
             }
             if proposal and not proposal.get("decision")
+            else None,
+            draft_undo={
+                "id": undo["id"],
+                "shots": [
+                    {"shot_id": item["shot_id"], "revision": item["revision"]}
+                    for item in undo["shots"]
+                ],
+            }
+            if undo
             else None,
             scene=scene_values(document),
             shots=shots,
@@ -449,7 +512,7 @@ def _ticket_input(shot, scene, step, catalog, model, mode):
 def _approve(session, task, owner, document, values):
     require_assistant_capability_locked(session, owner, "media_generate")
     if any(shot.get("tickets") for shot in document["shots"]):
-        raise Conflict("请等待当前批次受理，或切回手动停止未提交步骤")
+        raise Conflict("请等当前批次提交，或停止尚未提交的镜头")
     shots = selected_shots(document, values.steps)
     proposal = document.get("proposal")
     if (

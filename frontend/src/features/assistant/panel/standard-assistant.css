@@ -35,16 +35,6 @@
 .ai-assistant-standard .ai-assistant-bubbles {
   gap: 16px;
 }
-.ai-assistant-standard .ai-assistant-empty {
-  gap: 14px;
-  padding-block: 12px;
-}
-.ai-assistant-standard .ai-assistant-empty .ant-welcome-title {
-  font-size: 16px;
-}
-.ai-assistant-standard .ai-assistant-starter {
-  padding: 8px 10px;
-}
 .ai-assistant-standard .ai-assistant-composer {
   padding: 10px 12px;
   gap: 6px;

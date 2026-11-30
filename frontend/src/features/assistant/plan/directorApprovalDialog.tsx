@@ -1,9 +1,9 @@
 import { kindLabel, shotNumber, shotVersion, unit, effectiveReferenceIds } from './directorPresentation';
-import type { DirectorApproval, DirectorKind, DirectorMode, DirectorModel, DirectorPlan, DirectorResult, DirectorShot, DirectorStep } from '@host/types/assistant/director';
+import type { DirectorApproval, DirectorKind, DirectorModel, DirectorPlan, DirectorResult, DirectorShot, DirectorStep } from '@host/types/assistant/director';
 import { Checkbox, Modal, Select } from 'antd';
 import { useState } from 'react';
 
-export type DirectorSubmission = { shots: DirectorShot[]; model: DirectorModel; mode: DirectorMode; sceneRevision: string; drafts: ReadonlySet<string>; redo?: DirectorResult };
+export type DirectorSubmission = { shots: DirectorShot[]; model: DirectorModel; sceneRevision: string; drafts: ReadonlySet<string>; redo?: DirectorResult };
 export type PendingDirectorApproval = { body: DirectorApproval; key: string };
 
 type DirectorApprovalDialogProps = {
@@ -33,7 +33,7 @@ export function DirectorApprovalDialog({ plan, submission, pending, error, busy,
   const [dependent, setDependent] = useState<string[]>([]);
   const source = keyframe?.source;
   const imageModels = plan.models.filter(model => model.kind === 'image');
-  const canLink = submission?.mode === 'automatic' && submission.model.kind === 'video' && submission.model.first_frame
+  const canLink = submission?.model.kind === 'video' && submission.model.first_frame
     && !submission.redo && !!imageModels.length;
   const numberFor = (id: string) => shotNumber(plan.shots.findIndex(shot => shot.id === id));
   const imageSources = canLink ? plan.shots.filter(shot => {
@@ -50,7 +50,7 @@ export function DirectorApprovalDialog({ plan, submission, pending, error, busy,
     ...(source && dependent.includes(shot.id) ? { after_image_shot_id: source.id } : {}),
     ...(submission.redo ? { redo_generation_id: submission.redo.generation_id } : {}),
   })) ?? [];
-  const body: DirectorApproval = pending?.body ?? { mode: submission?.mode ?? 'manual', scene_revision: submission?.sceneRevision ?? plan.scene.revision, steps: [
+  const body: DirectorApproval = pending?.body ?? { mode: 'automatic', scene_revision: submission?.sceneRevision ?? plan.scene.revision, steps: [
     ...(keyframe ? [stepFor(keyframe.source, keyframe.model)] : []), ...steps,
   ] };
   const counts = (['image', 'video'] as const).flatMap(kind => {
@@ -81,7 +81,8 @@ export function DirectorApprovalDialog({ plan, submission, pending, error, busy,
           </li>)}</ul>
         </div>)}
       </div>
-      {!pending && !!imageSources.length && <div className="directorDependency">
+      {!pending && !!imageSources.length && <details className="directorDependency">
+        <summary>加生成一张关键帧（可选）</summary>
         <label>本批新首帧<Select aria-label="本批新首帧" placeholder="不生成图片" allowClear value={source?.id}
           options={imageSources.map(shot => ({ value: shot.id, label: `${numberFor(shot.id)} · ${shot.title}` }))}
           onChange={id => {
@@ -101,8 +102,9 @@ export function DirectorApprovalDialog({ plan, submission, pending, error, busy,
             }))} />
           </fieldset>
         </>}
-      </div>}
-      <p>{body.mode === 'automatic' ? '本批自动提交所列步骤。' : '本次只提交所列步骤。'}生成可能产生模型费用，不会替换已采用版本。</p>
+      </details>}
+      {body.steps.some(step => plan.shots.some(shot => shot.id === step.shot_id && !shot.built)) && <p>同时建立清单中尚未创建的分镜。</p>}
+      <p>生成可能产生模型费用，不会替换已采用版本。</p>
       {pending && <p>上一笔确认尚未核实。只会按原确认核对，不会另开一批。</p>}
       {(error || issue || modelChanged || !!issues.length) && <p role="alert" className="directorConfirmError">
         {[error, issue, modelChanged && '模型已变化，请返回后重新确认。', ...issues].filter(Boolean).join(' ')}
