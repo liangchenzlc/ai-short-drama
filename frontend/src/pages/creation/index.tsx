@@ -315,9 +315,9 @@ function CreationPageBody({
               onChange={setEpisode}
             />
           )}
-          {step !== 'source' && <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
-            {readOnly ? '只读模式' : '创作模式'}
-          </span>}
+          <span className="creation-mode-label" title={readOnly ? '当前为只读模式，可查看当前作品内容。' : undefined}>
+            {readOnly ? '只读模式' : '短剧工作台'}
+          </span>
         </div>
         <div className="creation-project-actions">
           {step !== 'source' && <StandardSaveStatus><WritingSyncReview workspace={writing} /></StandardSaveStatus>}

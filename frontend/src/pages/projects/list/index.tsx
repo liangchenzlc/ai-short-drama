@@ -95,7 +95,7 @@ export function ProjectsPage() {
       return;
     }
     if (workspaceMode === 'infinite_canvas' && !user) {
-      setError('无限画布需要登录账号后创建。');
+      setError('登录后才能创建画布项目。');
       return;
     }
     setBusy(true);
@@ -230,7 +230,7 @@ export function ProjectsPage() {
               />
             </label>
             <fieldset className="project-mode-field">
-              <legend>项目模式</legend>
+              <legend>项目类型</legend>
               <Radio.Group
                 className="project-mode-options"
                 name="workspace-mode"
@@ -238,18 +238,18 @@ export function ProjectsPage() {
                 disabled={busy}
                 onChange={(event) => setWorkspaceMode(event.target.value)}
               >
-                <Radio className="project-mode-option" value="standard" aria-label="创作模式">
+                <Radio className="project-mode-option" value="standard" aria-label="短剧">
                   <span className="project-mode-copy">
                     <Icon name="film" size={22} />
-                    <strong>创作模式</strong>
-                    <span>创建后直接进入剧本、素材、分镜与成片创作。</span>
+                    <strong>短剧</strong>
+                    <span>剧本、素材、分镜，分步制作。</span>
                   </span>
                 </Radio>
-                <Radio className="project-mode-option" value="infinite_canvas" aria-label="无限画布模式">
+                <Radio className="project-mode-option" value="infinite_canvas" aria-label="画布">
                   <span className="project-mode-copy">
                     <Icon name="scene" size={22} />
-                    <strong>无限画布模式</strong>
-                    <span>创建后进入主画布，自由组织节点、连接素材并创作。</span>
+                    <strong>画布</strong>
+                    <span>在主画布自由编排节点与素材。</span>
                   </span>
                 </Radio>
               </Radio.Group>

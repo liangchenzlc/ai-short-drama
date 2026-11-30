@@ -307,12 +307,12 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           ]}
         />
         <Select
-          aria-label="Skill 适用模式筛选"
+          aria-label="Skill 适用范围筛选"
           value={mode}
           onChange={(value) => updateParams({ mode: value === 'all' ? null : value, page: null })}
           options={[
-            { value: 'all', label: '全部模式' },
-            { value: 'standard', label: '创作可用' },
+            { value: 'all', label: '不限范围' },
+            { value: 'standard', label: modeLabel(['standard']) },
             { value: 'infinite_canvas', label: '画布可用' },
           ]}
         />
@@ -445,7 +445,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
             {actions.pending && <p>{actions.pending.item.name}</p>}
             {actions.latest && (
               <p>
-                当前模式：{modeLabel(actions.latest.modes)}，{actions.latest.enabled ? '已启用' : '已停用'}
+                当前适用范围：{modeLabel(actions.latest.modes)}，{actions.latest.enabled ? '已启用' : '已停用'}
               </p>
             )}
           </div>

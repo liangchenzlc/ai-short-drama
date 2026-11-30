@@ -78,7 +78,7 @@ export function CanvasArchiveDialog({ onClose, onImported }: { onClose: () => vo
       signal.throwIfAborted();
       if (action === 'export') {
         const selected = projects.find((project) => project.projectId === projectId);
-        if (!selected) throw new Error('请选择要导出的无限画布项目。');
+        if (!selected) throw new Error('请选择要导出的画布项目。');
         await bridge.exportArchive(selected.projectId, selected.name, user.id, signal);
         if (!signal.aborted) setProgress('画布 ZIP 已下载。');
       } else {
@@ -196,7 +196,7 @@ export function CanvasArchiveDialog({ onClose, onImported }: { onClose: () => vo
             </Button>
           </>
         ) : (
-          <p className="muted">还没有可导出的无限画布项目。</p>
+          <p className="muted">还没有可导出的画布项目。</p>
         )}
         {error && <Alert type="error" showIcon message={error} />}
         {progress && (

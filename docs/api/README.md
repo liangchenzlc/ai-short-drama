@@ -19,7 +19,7 @@
 - 分页一般为 `{items,total,offset,limit}`，`offset>=0`，HTTP `limit` 为 1–100，默认 20；分镜列表默认 100，并额外返回集合版本。
 - 错误格式为 `{error:{code,message,fields?,details?}}`。字段错误为 `{field,message}`；业务 details 仅包含允许的版本或引用信息，不回显任意请求、凭据或供应商异常。
 - 404 表示不存在或嵌套归属错误；409 为版本/业务冲突；422 为参数/内容校验；413 为上传超限；503 为依赖不可用。
-- `Idempotency-Key` 通常长度 1–128，生成、新任务重试、素材/分镜新建必填；助手消息及明确新建会话必填且长度 1–64。同键同请求返回原结果，同键异参 409。创作模式项目创建可选该键；无限画布模式项目创建要求该键并原子创建主画布。
+- `Idempotency-Key` 通常长度 1–128，生成、新任务重试、素材/分镜新建必填；助手消息及明确新建会话必填且长度 1–64。同键同请求返回原结果，同键异参 409。短剧项目创建可选该键；画布项目创建要求该键并原子创建主画布。
 - 读取内容不创建空白稿，不自动生成或采用。未保存内容应先成功保存，再提交依赖它的操作。
 
 ## 账号与个人资源
@@ -48,23 +48,23 @@
 
 ## 项目 AI 创作助手与私有候选
 
-创作模式与画布共用 [助手 API](assistant.md)，现行会话路径保留 `/assistant/global/conversations` 前缀，按本人及当前项目过滤。唯一执行引擎为 `assistant-runtime.1`；控制只接受 stop，成功终态拒绝新的停止请求。普通消息继续未完成任务或在停止后建立新 Run；resume/redirect 等旧控制返回422。006离线切换终结旧引擎活动编排，保留历史消息和业务成果，旧图不恢复；scope 0–2 专属 HTTP 入口已删除。附件仅接收当前会话，模型能力仍在 `/agent/models`，方法包独立见 [Skill API](skills.md)。
+短剧与画布共用 [助手 API](assistant.md)，现行会话路径保留 `/assistant/global/conversations` 前缀，按本人及当前项目过滤。唯一执行引擎为 `assistant-runtime.1`；控制只接受 stop，成功终态拒绝新的停止请求。普通消息继续未完成任务或在停止后建立新 Run；resume/redirect 等旧控制返回422。006离线切换终结旧引擎活动编排，保留历史消息和业务成果，旧图不恢复；scope 0–2 专属 HTTP 入口已删除。附件仅接收当前会话，模型能力仍在 `/agent/models`，方法包独立见 [Skill API](skills.md)。
 
 发送／控制／重试的受理不明必须核对原请求与原幂等键，不能根据当前页面重建载荷。任务成果仍属于受理时冻结的项目及画布，切换页面不改变目标。候选只有明确采用后才写入作品。
 
-本人候选以 [Agent artifact 路由](../../backend/src/short_drama/api/v1/assistant/operations/artifacts.py) 与 [artifact schema](../../backend/src/short_drama/schemas/assistant/operations/artifacts.py) 为准，同时校验作者及项目访问权，独立于私有会话 API。作者仍可读取本人未丢弃工作台的历史候选；普通创作助手的新工具与旧候选采用本轮延期，不根据当前页面推断目标。
+本人候选以 [Agent artifact 路由](../../backend/src/short_drama/api/v1/assistant/operations/artifacts.py) 与 [artifact schema](../../backend/src/short_drama/schemas/assistant/operations/artifacts.py) 为准，同时校验作者及项目访问权，独立于私有会话 API。作者仍可读取本人未丢弃工作台的历史候选；短剧工作台中的助手新工具与旧候选采用本轮延期，不根据当前页面推断目标。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `E/agent-artifacts` | 按 kind/status 筛选、分页本人候选 |
 | GET | `E/agent-artifacts/{artifact_id}` | 本人候选正文/patch/差异与来源快照 |
-| POST | `E/agent-artifacts/{artifact_id}/adopt` | 旧普通创作采用入口明确不可用，历史读取保留 |
+| POST | `E/agent-artifacts/{artifact_id}/adopt` | 短剧工作台的旧采用入口明确不可用，历史读取保留 |
 
 候选返回稳定的 `workspace_id/episode_id`，画布候选两者为 null。归档工作台的历史候选可读、采用返回 409 `workspace_archived`；丢弃后列表和详情不可读，原始任务、调用、消息与账号记忆保留。当前工作台旧候选采用返回 409 `assistant_creation_tools_deferred`；素材提取与分镜候选分别沿用 `agent_artifact_retired/storyboard_source_unavailable`。普通生成结果和图片组采用继续使用各自现行接口。
 
-候选详情的 `content` 来自冻结的原稿快照；后续编辑不会改变该快照。没有正文快照的候选返回 null，不以当前正文代替。退役的普通创作步骤迟到成功只结算原始成功结果，不创建新候选、不改投当前工作台；原始供应商结果不因工作台归档、丢弃或项目删除改判失败。画布与私人媒体继续沿原范围结算。
+候选详情的 `content` 来自冻结的原稿快照；后续编辑不会改变该快照。没有正文快照的候选返回 null，不以当前正文代替。短剧工作台已退役的步骤迟到成功只结算原始成功结果，不创建新候选、不改投当前工作台；原始供应商结果不因工作台归档、丢弃或项目删除改判失败。画布与私人媒体继续沿原范围结算。
 
-素材提取、分镜、图像、视频、音频、批量生成、生成任务 API、媒体资产库及成片历史中的私人任务、候选和未发布资产，仍按发起人或作者校验列表总数、详情、下载、恢复/重试与采用。创作模式素材图和分镜图的完整图片组及原图历史仅所有者可读，任务、提示词、模型配置与操作记录仅本人可读，见[图片组合同](image-groups.md)。已采用音色通过 `current_voice` 读取（含 `media_id/url/duration_ms/row_version`），已采用成片通过 `assembly.current_work` 及 `/assembly/current/download` 读取；已发布标记不能绕过所有者权限。
+素材提取、分镜、图像、视频、音频、批量生成、生成任务 API、媒体资产库及成片历史中的私人任务、候选和未发布资产，仍按发起人或作者校验列表总数、详情、下载、恢复/重试与采用。短剧工作台的素材图和分镜图的完整图片组及原图历史仅所有者可读，任务、提示词、模型配置与操作记录仅本人可读，见[图片组合同](image-groups.md)。已采用音色通过 `current_voice` 读取（含 `media_id/url/duration_ms/row_version`），已采用成片通过 `assembly.current_work` 及 `/assembly/current/download` 读取；已发布标记不能绕过所有者权限。
 
 ## 项目与模式
 
@@ -77,7 +77,7 @@
 | GET | `/projects/recycle-bin` | 仅本人整项目归档记录，按归档时间倒序分页；每项为 `id/name/workspace_mode/row_version/archived_at` |
 | POST | `/projects/recycle-bin/{project_id}/restore?row_version=版本` | 恢复本人原项目；使用回收站版本，成功 204，旧版本 409，不在回收站或越权 404 |
 
-`name` 去除首尾空格后为 1–120 字符，允许重名。`workspace_mode` 仅为 `standard/infinite_canvas`，创建后不可修改。界面称 `standard` 为“创作模式”，创建成功直接进入项目的四阶段工作台。项目不接受或返回 `synopsis/aspect/style/episode_count`。普通创作阶段只接受 `standard` 项目，画布入口只接受 `infinite_canvas` 项目。
+`name` 去除首尾空格后为 1–120 字符，允许重名。`workspace_mode` 仅为 `standard/infinite_canvas`，创建后不可修改。界面将 `standard` 显示为「短剧」，创建后进入含剧本、素材和分镜三个阶段的短剧工作台；将 `infinite_canvas` 显示为「画布」，创建后进入主画布。项目不接受或返回 `synopsis/aspect/style/episode_count`。短剧工作台只接受 `standard` 项目，画布入口只接受 `infinite_canvas` 项目。
 
 普通项目创建同事务建立首个工作台、默认设置与空故事文档，响应 `active_workspace_id` 为十进制字符串，不预建实际分集。提供 `Idempotency-Key` 时按账号和规范化后的创建参数绑定：同键同参重放返回同一项目（201），异参返回 409；原项目已归档时不重建。画布项目该字段为 null，继续使用原画布创建与幂等语义。
 
@@ -121,7 +121,7 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 `POST /generation-references/uploads` 继续上传本人参考图片并返回稳定媒体ID；它不修改资产、镜头、采用媒体或角色制作快照。旧 `GET/POST /generation-references/{kind}/{owner_id}` 与其 `DELETE /{media_id}` 已退役。上传后通过上述 PUT 绑定私人草稿。保存草稿本身不产生任务、候选、AI record 或制作快照。
 
-`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version`，镜头图片／视频再带对应 `context_hash`。标准素材图和分镜图必须引用保存成功的 `source.draft_id/draft_version`；其他支持草稿的来源引用时二者必须成对；`shot_image` 还须使用 `context_mode=saved`。普通创作来源必须带真实项目、工作台和分集归属。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
+`source_version` 由服务端在保存时读取，用于追溯当时来源，不是前端缓存的生成许可。生成仍须提交来源的最新 `row_version`，镜头图片／视频再带对应 `context_hash`。标准素材图和分镜图必须引用保存成功的 `source.draft_id/draft_version`；其他支持草稿的来源引用时二者必须成对；`shot_image` 还须使用 `context_mode=saved`。短剧工作台的生成来源必须带真实项目、工作台和分集归属。服务端校验本人、对象、用途及版本后冻结草稿；未选模型、模型不一致、来源或草稿版本冲突均阻止生成。
 
 引用私人图片草稿时，本次补充提示词、模型和可见图像参数使用冻结稿；素材资料、镜头名称、景别、正文及机位／运镜由服务端读取，分镜 `layout` 必须匹配草稿布局。私人视频 `input_text` 用作当次补充提示词；设置 `video_settings.duration_ms` 时用于当次生成时长，未设置则沿用镜头 `duration_ms`，不覆盖镜头保存的预期时长。草稿中的输入和时长设置不参与共享事实摘要，后来保存草稿不会改写已冻结任务或让其来源失效。任务 `source_snapshot.creation_draft` 保存私人输入、草稿版本及 `source_version/current_source_version`，实际参数和媒体身份在任务中冻结。素材图与分镜图引用私人草稿时均只使用草稿的显式 `reference_media_ids`（包括空数组），不自动补入关联素材图片；参考按永久 ID 去重，并校验 16 张及模型上限。图片和视频的参考分别保存。
 
@@ -154,7 +154,7 @@ PUT 只更新提供的字段，`model_config_id:null` 清除模型。首次携�
 
 对外状态为 `queued/running/succeeded/failed/cancelled`。调用记录中的未知受理结果不是自动重发依据。取消不保证远端取消或免费；retry 可能再次计费，复用原输入快照；resume 不是再次付费生成的快捷方式。客户端依据 `can_*` 显示操作，不自行猜测。
 
-普通创作来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version/draft_id/draft_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`，其中 `shot_image` 也必填 `draft_id/draft_version`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
+短剧工作台的生成来源使用闭合模型：`script_shots/script_rewrite` 必填 `project_id/workspace_id/episode_id/row_version`；`asset_image` 必填 `project_id/workspace_id/asset_id/row_version/draft_id/draft_version`；`shot_image/shot_video` 再明确 `episode_id/shot_id`，其中 `shot_image` 也必填 `draft_id/draft_version`。HTTP `row_version` 是目标实体的并发令牌，冻结快照统一使用 `source_row_version`。不接受旧 `script_id/content_version/episode_number/script_text`，也不从当前工作台指针推导目标。通用私人生成和画布继续沿用各自来源，画布节点 `content_version` 不变。
 
 `GET /ai/generations` 可按 `project_id/workspace_id/episode_id` 的真实冻结来源筛选，三个参数均为可选 Identifier；过滤后再分页并计算 total。`source_scene=script_shots|script_rewrite` 的 `source_id` 指稳定 Episode ID，资产／镜头来源仍指各自实体 ID。旧 `episode_number` 查询已退役。无筛选读取保留原始历史，缺少稳定范围的旧记录不猜测归属，不在前端拉取项目分页后再次筛集。
 
@@ -205,7 +205,7 @@ ID/版本为示例值，调用时使用真实读取值。先保存本人生成�
 
 图片组通过外键保留来源及媒体。目标仍有效但正文、主体或参考内容变化时，成功图保留在历史中，不自动选为主图；目标归档、丢弃或删除时仅保留原始／本人输出，不再回填原组。部分输出失败沿用 `partial_result`，成功图保留原序号；恢复保存修复原任务，不重新调用模型。retry 先核对原来源依赖，再复用冻结请求；使用最新内容需新建任务。旧生成来源缺少稳定身份时，历史可读，显式采用与重试明确拒绝。
 
-创作模式使用 OpenAI Images 或 Ark Images 同步协议时，`count=2..4` 与画布一样拆为对应数量的并行单图请求，每次只请求一张，按请求序号回填固定图位，不依赖供应商一次返回多张。执行后的 `resolved_parameters` 记录单次请求参数及总请求数 `request_count`。某个请求失败不丢弃其他成功图片，也不自动重发失败请求；异步图片协议仍沿用供应商任务查询流程。
+短剧工作台使用 OpenAI Images 或 Ark Images 同步协议时，`count=2..4` 与画布一样拆为对应数量的并行单图请求，每次只请求一张，按请求序号回填固定图位，不依赖供应商一次返回多张。执行后的 `resolved_parameters` 记录单次请求参数及总请求数 `request_count`。某个请求失败不丢弃其他成功图片，也不自动重发失败请求；异步图片协议仍沿用供应商任务查询流程。
 
 `partial_result` 的安全错误文案区分生成数量不足和已返回结果保存失败，并说明请求、返回及保存数量。失败的图位保留原序号。旧 Worker 已归档但尚未回填图片组的结果仍可通过 `can_resume` 恢复本地回填；恢复保存不调用模型，如果只剩未生成成功的图位，不再提供恢复保存。
 
@@ -263,7 +263,7 @@ ID/版本为示例值，调用时使用真实读取值。先保存本人生成�
 
 资料、关联及媒体变化只推进目标row_version；无变化保存不推进。新建、删除、有效排序只推进所属分集shots_version；排序与删除补位不推进其余镜头row_version。每集在用镜头最多500个。删除镜头解除资产关联并紧缩本集位置；删除分集逻辑删除其在用镜头并解绑，工作台主体和资产保留。镜头媒体槽、文件及历史物理保留，普通读取、历史、采用、当前封面和预览排除已删镜头及分集。行版本冲突409 shot_version_conflict，集合冲突409 collection_version_conflict；重复删除404。归档可读、写入409 workspace_archived；丢弃及嵌套错误404。
 
-普通 script_shots 已接通上述稳定来源及原分集采用。旧整体剧本结果写入入口与旧助手 storyboard_candidate 仍返回409 storyboard_source_unavailable。旧普通创作结构批次整体返回409 assistant_creation_tools_deferred，不执行部分动作；旧项目级正文／分镜工具不推断工作台和分集。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
+普通 script_shots 已接通上述稳定来源及原分集采用。旧整体剧本结果写入入口与旧助手 storyboard_candidate 仍返回409 storyboard_source_unavailable。短剧工作台的旧结构批次整体返回409 assistant_creation_tools_deferred，不执行部分动作；旧项目级正文／分镜工具不推断工作台和分集。新结构化创作助手工具本轮延期，不把旧项目级storyboard_version作为任何分集令牌。
 
 保留的图视频采用和撤销使用实际工作台、分集、目标身份及目标行版本；镜头媒体回执记录 assistant_shot_transition 的 before_row_version／after_row_version，分集集合版本不变。统一图片组采用和视频历史选择保留文件与历史；来源不可写时只保存成功原始媒体，不采用到其他工作台。具体规则见[媒体撤销](assistant.md#明确选择的批次撤销)。
 
@@ -285,7 +285,7 @@ ID/版本为示例值，调用时使用真实读取值。先保存本人生成�
 
 示例 hash 需替换为读取的真实 context_hash。必须引用本人已保存设置并冻结其输入和图像设置，layout 必须匹配草稿布局；任务的原始请求及冻结快照不随后来编辑草稿重算。不提供无保存设置的标准 inline 生成通道，不读取已经删除的资产／镜头重复输入。私人草稿使用本人选定的参考图并校验权限，最终参考图最多16张。绑定主体的非空 profile 加入最终提示词，无主体资产仍可使用。saved 模式 prompt 仅为补充要求，最长4000字符，允许空。视频来源追踪镜头事实、采用参考图、冻结资产参考的真实媒体及原生声音；后来改变私人草稿本身不使旧作品失效。
 
-图片组与逐图工具独立使用[图片组 API](image-groups.md)。创作模式与无限画布继续共用 `AIGenerationService`、生成执行、适配器和归档服务，两套 HTTP 入口各自保留。
+图片组与逐图工具独立使用[图片组 API](image-groups.md)。短剧与画布继续共用 `AIGenerationService`、生成执行、适配器和归档服务，两套 HTTP 入口各自保留。
 
 ## 媒体资产与采用
 
@@ -295,7 +295,7 @@ ID/版本为示例值，调用时使用真实读取值。先保存本人生成�
 | GET / PATCH | `/media-library/items/{asset_id}` | 详情、重命名 `{name,row_version}` |
 | POST | `/media-library/items/{asset_id}/apply` | 现仅支持分镜视频；图片请求返回 422 image_group_adoption_required |
 
-`media_type` 可省略或为 `image/video/audio`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略工作台条件时包含无项目来源的本人历史生成；指定时按媒体所属项目模式过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序。工作台手工作品上传进入本目录，`record_id/generation_id/source` 为 null；私人参考输入上传不收录。权限从 MediaFile 解析，不能因生成记录为空而漏掉结果。主页每页请求 24 项。
+`media_type` 可省略或为 `image/video/audio`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略项目类型时包含无项目来源的本人历史生成；指定时按媒体所属项目类型过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序。工作台手工作品上传进入本目录，`record_id/generation_id/source` 为 null；私人参考输入上传不收录。权限从 MediaFile 解析，不能因生成记录为空而漏掉结果。主页每页请求 24 项。
 
 > 2026-10-28：主页资产库已改为纯预览，打开时重新 GET 详情获取签名地址；不再展示重命名、采用或任务跳转。PATCH 和视频 apply 保留。独立任务管理页面已退役，后台生成及批次接口保留。
 
@@ -352,6 +352,6 @@ ID、版本及 hash 必须替换为实际读取值。`reference_media_id` 可省
 
 声音与成片的已有隐藏接口统一使用 `W/sound`、`W/assembly`、`W/sound-mode`、`W/characters/{asset_id}/voice` 和 `W/shots/{shot_id}/dialogue`；Project 级旧路径不保留。声音生成必须显式提交原 Workspace 与目标行版本，角色声线、制作模式和原生对白的版本输出为十进制字符串。归档只读、丢弃不可读，迟到媒体结果保留在原任务且不改投新工作台，详见同一接口文档。
 
-## 无限画布项目
+## 画布项目
 
-创建项目增加默认 standard 的 workspace_mode，无限画布使用独立前端与画布资源合同。[无限画布接口](canvases.md)记录当前已接通的持久化、历史、账号保护和模型偏好能力。
+创建项目时 `workspace_mode` 默认 `standard`，画布项目使用独立前端与画布资源合同。[画布接口](canvases.md)记录当前已接通的持久化、历史、账号保护和模型偏好能力。

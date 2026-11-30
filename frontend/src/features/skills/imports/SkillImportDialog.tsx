@@ -279,7 +279,7 @@ export function SkillImportDialog({
             <h3>{draft?.values.name ?? active.relative_root}</h3>
             {draft && <>
               <Typography.Paragraph className="skill-preview-purpose" ellipsis={{ rows: 2, expandable: 'collapsible', symbol: (expanded) => expanded ? '收起用途' : '展开用途' }}>{draft.values.description}</Typography.Paragraph>
-              <div className="skill-mode-control"><span>适用模式</span><Segmented aria-label="适用模式" options={modeOptions} value={choice} disabled={busy || !!draft.pending || draft.conflict || !!active.receipt}
+              <div className="skill-mode-control"><span>适用范围</span><Segmented aria-label="适用范围" options={modeOptions} value={choice} disabled={busy || !!draft.pending || draft.conflict || !!active.receipt}
                 onChange={(value) => void rememberUnit(active.relative_root, { draft: { ...draft, values: { ...draft.values, modes: modeValues(value as SkillModeChoice) } } })} /></div>
               {!base && !active.receipt && sameNames.includes(draft.values.name) && <p role="status">已有同名 Skill，将新增一份</p>}
             </>}

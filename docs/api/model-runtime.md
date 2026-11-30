@@ -35,7 +35,7 @@ Seedream 4.5、5.0 Lite 的公告关停时间为 2026-11-24 14:00（北京时间
 
 「豆包语音」预设使用 `https://openspeech.bytedance.com/api/v3` 与新版豆包语音 API 密钥，
 不是方舟密钥。`Doubao-Seed-VoiceDesign-1.0` 是音色设计配置标识，不是 TTS 模型 ID；
-不可设为默认配音或发起通用模型测试。使用入口及请求限制见[标准模式角色声音](episode-assembly.md#声音与原生声线)。
+不可设为默认配音或发起通用模型测试。使用入口及请求限制见[短剧工作台的角色声音](episode-assembly.md#声音与原生声线)。
 
 官方参考：[方舟模型目录](https://docs.volcengine.com/docs/ark/model-list)、
 [图片生成](https://docs.volcengine.com/docs/ark/image-generation-api)、
@@ -106,7 +106,7 @@ Midjourney 在四图拆分完成后按序保存；画布单节点沿用首图展
 
 > 2026-10-28：画布模型目录只使用当前宿主模型身份，不再返回 `selection_aliases` 或恢复旧渠道标识。个人偏好不保存全局 `systemPrompt`；单次操作传入提示词的能力保留。下文涉及旧选择别名的描述为历史记录。
 
-管理入口为 `/ai_config`，标准模式与无限画布使用同一套本人 `AIModelConfig`。创建、更新、删除、默认设置继续使用 `/api/v1/ai-model-configs`，编辑和删除沿用 `row_version`，冲突保留草稿。
+管理入口为 `/ai_config`，短剧与画布使用同一套本人 `AIModelConfig`。创建、更新、删除、默认设置继续使用 `/api/v1/ai-model-configs`，编辑和删除沿用 `row_version`，冲突保留草稿。
 
 ## 新增字段
 
@@ -246,7 +246,7 @@ API Key 沿既有服务端加密配置保存，公开目录和浏览器仅接收
 当前文字、文生图、图生图×两屏宽六场完整通过；视频390px已通过真实生成、归档、
 原UI播放/fresh恢复及可见无文字内容，实际1280×720/4.48秒。桌面仍队列满未通过；
 视频存在音频流，听觉内容未验，明确队列满不记为成功。
-共用纯对话助手在画布和标准模式中已分批实际验证 Chat Completions 与 Responses
+共用纯对话助手在画布和短剧工作台中已分批实际验证 Chat Completions 与 Responses
 两协议/两屏宽，已保存作品上下文、移除作品后的历史、复制和仅cookies恢复通过。
 画布和标准Chat图片/Skill四场分批完整通过；Agnes Responses图片输入实测HTTP400，
 普通文字Responses通过不能当图片通过。当前图片上下文优先使用已验Chat配置。

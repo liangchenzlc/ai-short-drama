@@ -86,7 +86,7 @@ export function ProjectRecycleDialog({ onClose, onRestored }: ProjectRecycleDial
                     </span>
                     <div>
                       <h3 title={project.name}>{project.name}</h3>
-                      <span>{isCanvas ? '无限画布' : '创作模式'}</span>
+                      <span>{isCanvas ? '画布' : '短剧'}</span>
                     </div>
                   </div>
                   <div className="projectRecycleCardFooter">

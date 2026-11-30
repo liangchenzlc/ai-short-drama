@@ -167,7 +167,7 @@ for (const width of [1440, 1280, 390]) test(`项目回收站失败重试和原�
   await entry.click();
   const restore = bin.getByRole('button', { name: '恢复 雨夜来信', exact: true });
   await expect(restore).toBeVisible();
-  await expect(bin.getByText(width === 1280 ? '无限画布' : '创作模式', { exact: true })).toBeVisible();
+  await expect(bin.getByText(width === 1280 ? '画布' : '短剧', { exact: true })).toBeVisible();
   await expect(bin.locator('time')).toHaveAttribute('datetime', '2026-11-29T10:12:00Z');
   const bounds = await bin.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);

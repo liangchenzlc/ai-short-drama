@@ -36,7 +36,7 @@ export function ProjectCard({
             </div>
           )}
           <span className="project-tile-mode">
-            {isCanvas ? `无限画布模式 / ${project.canvasCount} 个画布` : '创作模式'}
+            {isCanvas ? `画布 / ${project.canvasCount} 个` : '短剧'}
           </span>
         </div>
         <div className="project-tile-copy">

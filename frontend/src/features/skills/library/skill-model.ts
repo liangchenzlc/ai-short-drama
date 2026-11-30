@@ -2,7 +2,7 @@ import type { AgentSkill, AgentSkillContent, AgentSkillDetail } from '@host/type
 import type { SkillFileNode, SkillModeChoice } from '@host/types/skills/library/skill-model';
 export const modeOptions = [
   { value: 'general', label: '通用' },
-  { value: 'standard', label: '创作' },
+  { value: 'standard', label: '短剧可用' },
   { value: 'infinite_canvas', label: '画布' },
 ];
 export function modeChoice(modes: AgentSkill['modes']): SkillModeChoice {

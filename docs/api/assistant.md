@@ -77,7 +77,7 @@ OperationRead、轨迹块、快照和详情共用 `action/target/title`；target
 
 内部 `task` 沿上游 TaskToolSchema 接受 `description/subagent_type`，只允许 `workbench-task`。仅一层，冻结并发值为1–3；父子共用 Run、租约及内部模型预算，媒体用量按真实受理收据统计，不新增子会话、后台子任务接口或 MCP 暴露。工具调用和活动块都带真实 `turn_id`，子范围仍由 `parent_call_id/scope_id` 确定归属；`step.started/step.updated/step.finished` 带 `scope_id`，父委派等待由实际叶子等待派生，wait_state 仍只有 generation／user_input。
 
-description 末尾可附唯一的 `workbench-inputs` JSON 围栏块：只允许 `subjects`（subject_key 或 kind:id 列表）、`resources`（完整 ResourceRef 列表）、`generation_ids`（生成ID字符串列表）及 `script`（布尔）；每列表最多16项，块最多32768字符，description最多40000字符。声明与父当前真实授权求交并冻结到父委派 Operation.result，恢复使用同一交接，不从 description 推导 scope 身份。生成结果读取须同时交接生成身份及所属主体。未交接的父对象、剧本、文件、收据和兄弟成果不能读取；标准工作台的分集、主体和素材由主助手新增，子任务对既有对象只取得明确交接的权限，新增分镜须明确交接所属分集，单个镜头引用不授予分集容器权限，其他目标的新建仍受原授权范围约束。子图不提供 task、会话历史或全局记忆工具，Skill 依赖不能重新加入这些能力。
+description 末尾可附唯一的 `workbench-inputs` JSON 围栏块：只允许 `subjects`（subject_key 或 kind:id 列表）、`resources`（完整 ResourceRef 列表）、`generation_ids`（生成ID字符串列表）及 `script`（布尔）；每列表最多16项，块最多32768字符，description最多40000字符。声明与父当前真实授权求交并冻结到父委派 Operation.result，恢复使用同一交接，不从 description 推导 scope 身份。生成结果读取须同时交接生成身份及所属主体。未交接的父对象、剧本、文件、收据和兄弟成果不能读取；短剧工作台的分集、主体和素材由主助手新增，子任务对既有对象只取得明确交接的权限，新增分镜须明确交接所属分集，单个镜头引用不授予分集容器权限，其他目标的新建仍受原授权范围约束。子图不提供 task、会话历史或全局记忆工具，Skill 依赖不能重新加入这些能力。
 
 成功 task 返回摘要、`scope_id`、实际成果 `result_refs` 及 `business_receipts=[{operation_id,tool_name}]`。后两者只由该子 scope 的真实成功业务收据生成；父收到后可按原 operation_id 读回对应成果／收据，继续修改或再次明确交接主体，查询／等待已交付生成身份。摘要自报 ID 不授予权限，其他子 Operation 和兄弟成果仍不可读。文件仍通过完整 ResourceRef 导入归档成果。剧本提案与正文读取均要求显式 `script=true`，遵守交接时冻结的身份、版本和选区，跨 Worker 恢复不改取父当前引用。子问题通过主会话 pending_questions 展示并按 interrupt 身份恢复，已完成兄弟不重跑。停止取消全部子分支、未答问题与可取消代码命令；删除会话沿现有 purge 清除委派说明、交接正文、摘要与等待正文。
 
@@ -125,7 +125,7 @@ Harness 处于 `stopped/paused_error/paused_budget` 时，向原任务发送普�
 
 </details>
 
-标准模式和无限画布共用 `/api/v1/assistant`。当前入口使用本人项目会话（`scope_version=3`、绑定 `project_id`）、逻辑任务与可恢复的执行尝试；同项目切阶段不更换会话，跨项目分别读取。`/global` 保留为兼容路径前缀，历史未绑定项目的 V3 不自动回填或并入项目。V3 已开放目标说明、主动主体读取、操作回执、本任务成果读取、四个只读记忆工具、四个显式记忆写工具、三个 Skill 工具、有界标准／画布结构批次、标准图片组冻结目录与主图设置，以及标准素材／分镜图片、普通／原生有声分镜视频、角色音色、旧声音文档台词配音和画布图片／视频／音频批次生成与完整结算。多批次反序撤销、Skill 广义语义消歧及真实模型验收仍在实施。工具的自动测试不代表真实模型或媒体供应商验收。进度与证据见[实施记录](../plans/2026-10/2026-10-21-AI创作助手实施与验证记录.md)。
+短剧和画布共用 `/api/v1/assistant`。当前入口使用本人项目会话（`scope_version=3`、绑定 `project_id`）、逻辑任务与可恢复的执行尝试；同项目切阶段不更换会话，跨项目分别读取。`/global` 保留为兼容路径前缀，历史未绑定项目的 V3 不自动回填或并入项目。V3 已开放目标说明、主动主体读取、操作回执、本任务成果读取、四个只读记忆工具、四个显式记忆写工具、三个 Skill 工具、有界标准／画布结构批次、标准图片组冻结目录与主图设置，以及标准素材／分镜图片、普通／原生有声分镜视频、角色音色、旧声音文档台词配音和画布图片／视频／音频批次生成与完整结算。多批次反序撤销、Skill 广义语义消歧及真实模型验收仍在实施。工具的自动测试不代表真实模型或媒体供应商验收。进度与证据见[实施记录](../plans/2026-10/2026-10-21-AI创作助手实施与验证记录.md)。
 
 所有接口注入可信 Actor，禁止客户端指定 owner 或系统 Session。会话、消息、任务、操作、附件、模型和记忆仅本人可见；作品须另行校验所有权。数据库 ID、行版本、内容版本及控制水位使用十进制字符串；事件 seq/cursor、分页和消息位置使用数值。JSON 拒绝未声明字段，写请求沿用 Cookie、Origin 和 CSRF 校验。
 
@@ -246,7 +246,7 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 媒体回退保留生成文件、候选和原回执，不退生成费用。图片恢复原绑定、当前图片组和主图；角色首次音色撤销保留空绑定版本行，后续采用必须使用递增的新版本。画布未实际绑定的项不能回退。已完整结算为 `failed/conflict` 的媒体批次也可预览其中有采用证明的安全项，原失败状态保持不变；受理不明或仍在执行的批次不能撤销。旧回执缺少采用／轨道快照时拒绝。
 
-保留的普通创作图视频回执使用原 `workspace_id / episode_id / shot_id` 和镜头真实行版本；工作台资产使用 `workspace_id / asset_id` 和资产行版本。镜头采用记录 `assistant_shot_transition` 的 `before_row_version / after_row_version`，不生成项目级分镜差异，也不推进分集集合版本。归档、丢弃、删除分集或目标后，成功原始媒体仍保存，但拒绝采用和撤销，不改投当前页面或新工作台。
+短剧工作台保留的图视频回执使用原 `workspace_id / episode_id / shot_id` 和镜头真实行版本；工作台资产使用 `workspace_id / asset_id` 和资产行版本。镜头采用记录 `assistant_shot_transition` 的 `before_row_version / after_row_version`，不生成项目级分镜差异，也不推进分集集合版本。归档、丢弃、删除分集或目标后，成功原始媒体仍保存，但拒绝采用和撤销，不改投当前页面或新工作台。
 
 保留的声音历史、采用与撤销沿原 `sound_binding.assembly_id` 解析真实 Project／Workspace，并冻结 `workspace_id`；`line_id` 仅在该声音文档内唯一。A／B 即使台词 ID 相同，也不互相替代。旧回执缺少归属证明时不可采用或撤销；历史仍保留原始内容，不从当前工作台补猜目标。
 
@@ -262,7 +262,7 @@ pending_questions每项包含operation_id、run_id、scope_id、parent_tool_call
 
 重答只使用原消息、原讨论之前的有限历史、原任务仍有效附件和冻结手动方法，不装入后来消息、旧回复或后来模型历史；所有工具禁用。停止后明确继续保持只读重答边界，补充／改向不能将其扩成业务执行。修订使本会话旧摘要及在途摘要／抽取失效，来源哈希包含消息版本，迟到输出不得重新发布旧事实。
 
-本机修订草稿按账号／会话隔离。受理不明跨刷新保留原正文、版本和幂等键，仅用原请求核对；409 保留草稿，先读取当前消息，再明确采用新版本才可发送。损坏记录须明确清除。修订记录随会话删除清除，作品成果保留。前端历史操作当前接入标准模式，共享画布保持原交互边界。
+本机修订草稿按账号／会话隔离。受理不明跨刷新保留原正文、版本和幂等键，仅用原请求核对；409 保留草稿，先读取当前消息，再明确采用新版本才可发送。损坏记录须明确清除。修订记录随会话删除清除，作品成果保留。前端历史操作当前接入短剧工作台，共享画布保持原交互边界。
 
 ## 任务创作方法与资料
 
@@ -292,7 +292,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 配置 → AI 创作助手 → 通用设置使用「工作台操作」父开关，开启后显示一颗「允许生成图片、视频、音频」开关。关闭工作台操作后仍允许读取用户主动引用的资料并分析，但禁止修改工作台及生成媒体。媒体开关隐藏时保留偏好；MCP 使用令牌自身的独立授权，不读取内置助手开关。
 
-内部只读 `get_generation_policy` 返回 `workbench_enabled/long_term_memory_enabled/media_generation_enabled/settings_version/configured_media/available_media`；其中媒体开启状态为工作台与媒体偏好的有效合取，`available_media` 还要求本人已配置启用的相应模型。该工具不是 HTTP 设置接口，也不能修改开关。标准模式与画布继续受各自模型能力、真实执行目标及用户授权范围限制。
+内部只读 `get_generation_policy` 返回 `workbench_enabled/long_term_memory_enabled/media_generation_enabled/settings_version/configured_media/available_media`；其中媒体开启状态为工作台与媒体偏好的有效合取，`available_media` 还要求本人已配置启用的相应模型。该工具不是 HTTP 设置接口，也不能修改开关。短剧工作台与画布继续受各自模型能力、真实执行目标及用户授权范围限制。
 
 每项工具通过 `ToolSpec.required_capability` 声明所需能力；目录投影、真实工具执行、业务受理与最终供应商外发共用能力判断，覆盖主助手、子任务和间接调用。设置版本在模型发送前变化时重装尚未发送的输入，不增加真实调用次数。关闭权限后阻止未外发请求；已经外发的请求仍沿原收据查询、归档与结算。自动采用单独复核 `workbench_write`：只关闭媒体生成不影响已发产物采用，关闭工作台则仅保存候选，画布私人产物照常交付。MCP 在受理、外发及自动采用时检查来源令牌有效性和对应工具权限，已外发后撤销不阻止归档，但不再自动修改工作台。已合法采用的事实与审计保留；用户手动采用不读取助手开关。
 
@@ -300,7 +300,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 ## 标准图片批次生成
 
-标准工作台助手支持素材图、分镜图和分镜视频。普通图片工具先用 `save_generation_settings` 保存本人目标的模型、prompt、参考图和图片设置，再将回执的 `settings_version` 传给 `submit_generation_batch`：
+短剧工作台助手支持素材图、分镜图和分镜视频。普通图片工具先用 `save_generation_settings` 保存本人目标的模型、prompt、参考图和图片设置，再将回执的 `settings_version` 传给 `submit_generation_batch`：
 
 ```json
 {
@@ -321,7 +321,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 状态包含原生 `generation_status` 和交付 `status`：`submitted/running/candidate_available/adopted/adoption_conflict/partial/failed/cancelled/needs_review`。`result_refs` 携带真实项目、工作台、分集、目标、图片组、图位、媒体及输出序号。归档完成不等于采用；当前绑定仍与采用快照一致才返回 `adopted`。人工修改后保留候选并报告 `adoption_conflict`，不会占用新版本。`partial` 不表示全部生成成功；各结果引用分别标记是否已采用。
 
-`get_generation_policy.available_media` 同时检查本人开关、启用模型和执行场景：标准工作台只含 image，画布保留其已配置的 image/video/audio。图片批次面板同样要求本人已保存设置，显式批次模型、张数、比例和分辨率会同步进入有效冻结快照；视频批次沿用原生协议。
+`get_generation_policy.available_media` 同时检查本人开关、启用模型和执行场景：短剧工作台只含 image，画布保留其已配置的 image/video/audio。图片批次面板同样要求本人已保存设置，显式批次模型、张数、比例和分辨率会同步进入有效冻结快照；视频批次沿用原生协议。
 
 ## 标准分镜视频
 
@@ -452,7 +452,7 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 执行目标为 `{mode:'standard',project_id,workspace_id,episode_id?}` 或 `{mode:'infinite_canvas',project_id,canvas_id}`。工作台任务、精确选入、真实读取快照和已提交成果构成授权；模型传入 ID 不能自行扩权，精确对象任务不会因当前页面而放大为整工作台。子任务保存原目标并仅接收显式授权交接的快照。主体目录 `/assistant/subjects` 查询标准作品时须带 workspace_id，可用 episode_id 过滤镜头；metadata 接口按完整定位核验真实归属。`memory_project_ids` 与 `media_limits` 已从消息和任务 DTO 移除，传入返回 422；没有媒体数量配置或默认数量继承。实际媒体受理数量保留在 `media_usage`，原生生成任务、系统预算与并发保护继续生效。
 
-前端任务设置和上下文管理入口及弹窗已移除，新任务使用当前项目／画布目标，补充不发送新目标；受理不明仍逐字重放原请求及原幂等键。引用通过 `@`、当前主体和画布选择添加，已有引用标签支持移除、主动刷新和来源定位，来源版本与任务输入水位校验保留。添加图标只列图片、文本、当前画布和资产库，创作模式禁用当前画布项；原视频／音频附件 API 为兼容保留。
+前端任务设置和上下文管理入口及弹窗已移除，新任务使用当前项目／画布目标，补充不发送新目标；受理不明仍逐字重放原请求及原幂等键。引用通过 `@`、当前主体和画布选择添加，已有引用标签支持移除、主动刷新和来源定位，来源版本与任务输入水位校验保留。添加图标只列图片、文本、当前画布和资产库，短剧项目禁用当前画布项；原视频／音频附件 API 为兼容保留。
 
 文本最多 32000 字，附件最多 16 项、所选 Skill 最多 8 项。附件继续使用 `/conversations/{id}/attachments`（可筛选 pending）、`/uploads`、`/references` 和 `/{attachment_id}` DELETE；上传与引用必带幂等键。共享附件路径同时支持 V2/V3 会话，继续校验本人及项目归属；V0/V1 保持只读限制，旧聊天消息接口仍仅接受 V2。前端自动衔接当前任务，完成后开始新任务，不提供“独立新任务”下拉框。多模态大小、校验和及本人媒体访问沿用[Agent 上下文](agent.md)。本次未进行新增多模态真实供应商验收。
 
@@ -595,7 +595,7 @@ RunRead.recovery_states默认为[]，元素为{scope_id,model_call_id,kind:outpu
 
 工具runtime__read_operation_receipt增加include_result=false、character_offset=0、character_limit=4000（最大6000），通过result_page返回content、total_characters、checksum_sha256和next_offset；checksum针对整份原文。回读保持原scope／交接／来源资格；Skill正文须用原专用工具。
 
-## 标准工作台原生读取
+## 短剧工作台原生读取
 
 `workbench__read_standard_workspace` 仅在标准作品任务中按需启用，可用于子任务，不向 MCP 暴露。入口必填 `project_id`、`workspace_id`、`query`，任务冻结身份、选入对象和显式子任务交接共同约束读取范围。切换当前工作台不会移动任务目标。`runtime__describe_creation_target` 返回可信 `target`、`available_queries`、`collection_versions`；当前任务未启用标准写入工具时 `write_authorized=false`。
 

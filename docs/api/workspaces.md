@@ -1,6 +1,6 @@
-# 工作台生命周期
+# 短剧工作台生命周期
 
-`P=/api/v1/projects/{project_id}`，`W=P/workspaces/{workspace_id}`。仅用于普通创作项目，沿用项目所有者、Cookie、Origin 和 CSRF 校验。ID 与并发版本输出十进制字符串，输入复用 Identifier；请求拒绝未声明字段。
+`P=/api/v1/projects/{project_id}`，`W=P/workspaces/{workspace_id}`。仅用于短剧项目，沿用项目所有者、Cookie、Origin 和 CSRF 校验。ID 与并发版本输出十进制字符串，输入复用 Identifier；请求拒绝未声明字段。
 
 | 方法 | 路径 | 输入／结果 |
 | --- | --- | --- |

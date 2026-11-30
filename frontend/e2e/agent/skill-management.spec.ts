@@ -165,6 +165,9 @@ test('cards show concise visible metadata; hidden tags do not match search', asy
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('通用');
   await expect(card).not.toContainText(/文件|标签|自动|手动|版本|连续性，/);
+  await page.getByRole('combobox', { name: 'Skill 适用范围筛选' }).press('Enter');
+  await page.getByText('短剧可用', { exact: true }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'standard');
   await page.getByRole('textbox', { name: '搜索 Skill' }).fill('隐藏标签');
   await expect(page.getByRole('heading', { name: '没有匹配的 Skill' })).toBeVisible();
   await expect(page).toHaveURL(/q=/);
@@ -237,7 +240,7 @@ test('updates replace the complete package and preserve enabled, modes and hidde
   Object.assign(state.items.get(personalId)!, { enabled: false, modes: ['standard'], tags: ['隐藏标签'] });
   await page.goto(skillSettingsPath); await openPersonal(page);
   await page.getByRole('button', { name: '更新文件', exact: true }).click(); await importFile(page);
-  await expect(page.getByRole('radio', { name: '创作', exact: true })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '短剧可用', exact: true })).toBeChecked();
   await page.getByText('查看变更', { exact: true }).click();
   await expect(page.getByText(/移除：/)).toContainText('references/continuity.md');
   await page.getByRole('button', { name: '确认更新', exact: true }).click();
@@ -379,7 +382,7 @@ test('mode compatibility blocks import until an available mode is selected', asy
   state.modeIssues = { general: ['所选模式不支持这个方法需要的能力'], infinite_canvas: ['所选模式不支持这个方法需要的能力'] };
   await page.goto(skillSettingsPath); await page.getByRole('button', { name: '导入 Skill', exact: true }).first().click(); await importFile(page);
   await expect(page.getByRole('button', { name: /^导入所选/ })).toBeDisabled();
-  await page.getByText('创作', { exact: true }).click();
+  await page.getByText('短剧可用', { exact: true }).click();
   await expect(page.getByRole('button', { name: /^导入所选/ })).toBeEnabled();
   await page.getByRole('button', { name: /^导入所选/ }).click();
   await expect(page.getByRole('button', { name: '查看 雨夜对话方法', exact: true })).toBeVisible();

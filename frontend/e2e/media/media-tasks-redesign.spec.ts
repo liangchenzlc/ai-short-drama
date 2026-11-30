@@ -75,7 +75,7 @@ test('assets keep six smaller cards per row across supported desktop viewports',
 test('workspace and media buttons combine all twelve server filters with accurate totals', async ({ page }) => {
   const state = await libraryFixture(page);
   await page.goto('/media-library/all');
-  for (const [mode, label] of [['all', '生成历史'], ['standard', '创作模式'], ['infinite_canvas', '画布模式']]) {
+  for (const [mode, label] of [['all', '全部'], ['standard', '短剧'], ['infinite_canvas', '画布']]) {
     await page.getByRole('tab', { name: label, exact: true }).click();
     for (const [kind, text] of [['all', '全部'], ['image', '图片'], ['video', '视频'], ['audio', '音频']]) {
       const button = page.getByRole('group', { name: '按媒体类型筛选' }).getByRole('button', { name: text, exact: true });
@@ -104,7 +104,7 @@ test('name search resets pagination and survives media changes, reload, history 
   await expect(page).toHaveURL(url => url.pathname === '/media-library/video' && url.searchParams.get('name') === '片段' && url.searchParams.get('workspace_mode') === 'standard');
   await page.reload();
   await expect(search).toHaveValue('片段');
-  await expect(page.getByRole('tab', { name: '创作模式' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: '短剧' })).toHaveAttribute('aria-selected', 'true');
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === '/media-library/all' && url.searchParams.get('name') === '片段');
   await expect(search).toHaveValue('片段');

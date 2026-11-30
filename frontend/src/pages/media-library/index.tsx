@@ -140,12 +140,12 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
       <div className="media-gallery-sources">
         <Tabs
           activeKey={workspaceMode}
-          aria-label="按生成工作台筛选"
+          aria-label="按项目类型筛选"
           onChange={(value) => updateFilter('workspace_mode', value === 'all' ? '' : value)}
           items={[
             { key: 'all', label: '生成历史' },
-            { key: 'standard', label: '创作模式' },
-            { key: 'infinite_canvas', label: '画布模式' },
+            { key: 'standard', label: '短剧' },
+            { key: 'infinite_canvas', label: '画布' },
           ]}
         />
       </div>

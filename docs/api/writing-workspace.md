@@ -1,6 +1,6 @@
-# 剧本创作工作台接口
+# 短剧工作台 · 剧本接口
 
-适用于 standard 项目，项目仅所有者访问。路径均在 /api/v1 下，E 表示 /projects/{project_id}，W 表示 E/workspaces/{workspace_id}。HTTP 响应中的 ID 与并发版本均无损输出为十进制字符串，前端请求须发送字符串，不得转为 Number。入口沿用现有 Identifier，接受正整数或十进制字符串，并按相同的正 uint64 规则解析；领域与 DTO 内部使用 int。时间为 UTC ISO 8601，写请求沿用 Cookie、同源 Origin 和 CSRF 校验。
+适用于短剧（`standard`）项目，项目仅所有者访问。路径均在 /api/v1 下，E 表示 /projects/{project_id}，W 表示 E/workspaces/{workspace_id}。HTTP 响应中的 ID 与并发版本均无损输出为十进制字符串，前端请求须发送字符串，不得转为 Number。入口沿用现有 Identifier，接受正整数或十进制字符串，并按相同的正 uint64 规则解析；领域与 DTO 内部使用 int。时间为 UTC ISO 8601，写请求沿用 Cookie、同源 Origin 和 CSRF 校验。
 
 > 2026-10-28：小说／大纲保存及 novel_script、story_outline、script_generate 场景已退役，不保留兼容 API。旧说明保存在[历史记录](../reviews/2026-10-28-重构前数据库与写作契约记录.md)。
 

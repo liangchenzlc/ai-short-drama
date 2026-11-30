@@ -70,7 +70,7 @@ function RemoteProjectRoute({ projectId, canvasId }: { projectId: string; canvas
     <Suspense
       fallback={
         <div className="studio-empty" role="status">
-          <Spin /> 正在载入创作工作区…
+          <Spin /> 正在载入短剧工作台…
         </div>
       }
     >

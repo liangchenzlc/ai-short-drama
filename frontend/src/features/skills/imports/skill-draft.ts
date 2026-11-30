@@ -67,7 +67,7 @@ export function skillDraftIssue(values: SkillFormValues): string {
     return '名称最多 120 字，用途最多 2000 字。';
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug) || values.slug.length > 64)
     return '格式标识只使用小写字母、数字和连字符，最多 64 字符。';
-  if (!values.modes.length) return '至少选择一种适用模式。';
+  if (!values.modes.length) return '请选择 Skill 的适用范围。';
   if (values.instructions.includes('\0') || bytes(values.instructions) > 65536 ||
       (values.source_markdown && (values.source_markdown.includes('\0') || bytes(values.source_markdown) > 65536)))
     return '主指令最多 64 KiB，不能包含 NUL 字符。';

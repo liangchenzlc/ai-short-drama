@@ -76,7 +76,7 @@ test('dialogs, drawers and nested confirmations retain input and restore keyboar
   const project = page.getByRole('dialog', { name: '新建项目', exact: true });
   await expect(project.getByLabel('项目名称')).toBeFocused();
   await project.getByLabel('项目名称').fill('键盘切换时保留的项目名称');
-  const canvasMode = project.getByRole('radio', { name: '无限画布模式', exact: true });
+  const canvasMode = project.getByRole('radio', { name: '画布', exact: true });
   await canvasMode.focus();
   await canvasMode.press('Space');
   await expect(canvasMode).toBeChecked();

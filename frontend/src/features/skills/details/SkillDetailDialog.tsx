@@ -72,12 +72,12 @@ export function SkillDetailDialog({
         </Typography.Paragraph>
         <div className="skill-detail-toolbar">
           <div className="skill-mode-control">
-            <span>适用模式</span>
+            <span>适用范围</span>
             {item.builtin ? (
               <span>{modeLabel(current.modes)}</span>
             ) : (
               <Segmented
-                aria-label="适用模式"
+                aria-label="适用范围"
                 value={modeChoice(current.modes)}
                 options={modeOptions}
                 disabled={disabled || !detail}

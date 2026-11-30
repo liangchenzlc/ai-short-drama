@@ -940,8 +940,8 @@
     "upstream_sha256": "069592586a1c458cd741db5e8bb61e7e4933f2adea01f5ca7d47aab33fd95226"
   },
   "src/components/canvas/canvas-config-node-panel.tsx": {
-    "reason": "宿主RunningHub条目按稳定logicalModelId选择，同供应商ID的多条本人配置保持独立，保留源Workflow/App分组、模式、字段控件和布局；切换模式或回到普通模型清除旧身份。 只读时禁止更改模式、工作流和参数或触发生成，保留提示词查看。",
-    "sha256": "03142adb58c35d1adb900ebac24d762daf523b0bd665be6fc858961e95321e41",
+    "reason": "宿主RunningHub条目按稳定logicalModelId选择，同供应商ID的多条本人配置保持独立，保留源Workflow/App分组、模式、字段控件和布局；切换模式或回到普通模型清除旧身份。 只读时禁止更改模式、工作流和参数或触发生成，保留提示词查看。 节点用途错配提示指向生成类型。",
+    "sha256": "304421d252592141a6a2d2a24f42aae113dcc8dbdfc7b03e6e9927d431592661",
     "upstream_sha256": "f9bb0650b4f4efb1940ecb4225ec8c50649328d966af3b089e404db0c3a9cc69"
   },
   "src/lib/canvas/canvas-generation-task-sync.ts": {

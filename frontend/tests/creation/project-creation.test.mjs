@@ -8,7 +8,7 @@ function storage() {
 }
 const body = { name: '故事', workspace_mode: 'infinite_canvas' };
 
-test('无限画布创建结果不明时复用原键，改动内容才换键', () => {
+test('画布创建结果不明时复用原键，改动内容才换键', () => {
   const data = storage();
   const first = prepareProjectCreation(data, 'actor1', body, () => 'first');
   assert.equal(prepareProjectCreation(data, 'actor1', { ...body }, () => 'different').key, first.key);
@@ -26,7 +26,7 @@ test('创建恢复按账号隔离，存储失败时请求前中止', () => {
   assert.throws(() => prepareProjectCreation({ ...data, setItem: () => { throw new Error('quota'); } }, 'actor2', body, () => 'second'), /quota/);
 });
 
-test('创作模式和画布均保存原创建请求，模式改变才换键', () => {
+test('短剧和画布均保存原创建请求，项目类型改变才换键', () => {
   const data = storage();
   const creation = { name: '作品', workspace_mode: 'standard' };
   const first = prepareProjectCreation(data, 'actor1', creation, () => 'creation');

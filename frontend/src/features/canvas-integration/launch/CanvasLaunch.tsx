@@ -31,7 +31,7 @@ export function CanvasLaunch({ projectId, canvasId }: { projectId: string; canva
     />
   ) : (
     <div className="studio-empty" role="status">
-      <Spin /> 正在打开无限画布…
+      <Spin /> 正在打开画布…
     </div>
   );
 }

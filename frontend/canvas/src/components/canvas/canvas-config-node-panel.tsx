@@ -200,7 +200,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     : !selectedRunningHubWorkflow
                       ? "当前画布引用的 RunningHub 条目已不存在，请重新选择"
                       : selectedRunningHubCapability !== workflowCapability
-                        ? `当前条目用途为${capabilityLabel(selectedRunningHubCapability || "image")}，请切换画布模式或重新选择条目`
+                        ? `当前条目用途为${capabilityLabel(selectedRunningHubCapability || "image")}，请切换生成类型或重新选择条目`
                         : undefined
             : undefined);
     const canGenerate = (hasComposerContent || (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput)) && !capabilityError;
