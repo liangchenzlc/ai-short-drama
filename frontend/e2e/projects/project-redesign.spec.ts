@@ -158,7 +158,7 @@ for (const width of [1440, 1280, 390]) test(`项目回收站失败重试和原�
   await page.getByRole('menuitem', { name: '删除项目' }).click();
   const confirmation = page.getByRole('dialog', { name: '删除项目' });
   await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeFocused();
-  await expect(confirmation).toContainText('已受理的生成任务不会自动取消');
+  await expect(confirmation.getByText('「雨夜来信」将移入回收站。', { exact: true })).toBeVisible();
   await confirmation.screenshot({ path: info.outputPath('move-to-recycle-bin.png'), animations: 'disabled' });
   await confirmation.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(page.getByRole('link', { name: '打开项目 雨夜来信' })).toHaveCount(0);
@@ -177,7 +177,7 @@ for (const width of [1440, 1280, 390]) test(`项目回收站失败重试和原�
   await expect(bin.getByRole('alert')).toContainText('服务暂时不可用，请稍后重试');
   await expect(restore).toBeEnabled();
   await restore.click();
-  await expect(bin.getByRole('status')).toContainText('已恢复「雨夜来信」');
+  await expect(bin.getByRole('status').filter({ hasText: '已恢复「雨夜来信」' })).toBeVisible();
   await expect(bin.getByText('回收站为空')).toBeVisible();
   await expect(bin.locator('.projectRecycleBody')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -185,6 +185,51 @@ for (const width of [1440, 1280, 390]) test(`项目回收站失败重试和原�
   await expect(page.getByRole('link', { name: '打开项目 雨夜来信' })).toHaveAttribute('href', /\/projects\/10(?:\/|$)/);
   await expect(page).toHaveURL(/\/projects$/);
   expect(restoreVersions).toEqual(['2', '2']);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('项目回收站卡片保持页头和分页可见', async ({ page }, info) => {
+  const state = await fixture(page, true);
+  const titles = ['雨夜来信', '海岸线以北', '漫长的星期天：片尾改稿与场景衔接试拍的导演讨论版', '零点电台', '未寄出的日记', '山风来信', '月下车站', '雾里的灯塔', '无人来电'];
+  const projects = Array.from({ length: 21 }, (_, index) => ({
+    id: String(100 + index), name: titles[index] ?? `验收项目 ${index + 1}`, row_version: '2',
+    workspace_mode: index % 2 ? 'infinite_canvas' : 'standard',
+    archived_at: `2026-11-${String(29 - index).padStart(2, '0')}T10:12:00Z`,
+  }));
+  await page.route('**/api/v1/projects/recycle-bin?*', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    return route.fulfill({ json: { items: projects.slice(offset, offset + 20), total: projects.length, offset, limit: 20 } });
+  });
+  await page.route('**/api/v1/projects/recycle-bin/119/restore?*', route =>
+    route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: '暂时无法恢复' } } }),
+  );
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.goto('/projects');
+  await page.getByRole('button', { name: '项目回收站', exact: true }).click();
+  const bin = page.getByRole('dialog', { name: '项目回收站' });
+  const body = bin.locator('.projectRecycleBody');
+  const cards = body.getByRole('listitem');
+  await expect(cards).toHaveCount(20);
+  const rows = await cards.evaluateAll(elements => elements.slice(0, 4).map(card => card.getBoundingClientRect().top));
+  expect(rows.slice(0, 3)).toEqual([rows[0], rows[0], rows[0]]);
+  expect(rows[3]).toBeGreaterThan(rows[0]);
+  await expect(body.getByRole('heading', { name: titles[2], exact: true })).toHaveAttribute('title', titles[2]);
+  expect(await body.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await bin.screenshot({ path: info.outputPath('project-recycle-cards.png'), animations: 'disabled' });
+
+  await page.keyboard.press('Tab');
+  await expect(cards.first().getByRole('button', { name: '恢复 雨夜来信', exact: true })).toBeFocused();
+  await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect(cards.last()).toBeInViewport();
+  await cards.last().getByRole('button').click();
+  await expect(bin.getByRole('alert')).toBeInViewport();
+  await expect(bin.getByRole('button', { name: '关闭弹窗' })).toBeInViewport();
+  const nextPage = bin.getByTitle('2', { exact: true });
+  await expect(nextPage).toBeInViewport();
+  await nextPage.click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('验收项目 21');
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

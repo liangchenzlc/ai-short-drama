@@ -2,6 +2,7 @@ import { ApiError } from '@host/api/http';
 import { projectError, projectsApi } from '@host/api/projects/management';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
 import { Dialog } from '@host/shared/ui/Dialog';
+import { Icon } from '@host/shared/ui/Icon';
 import type { RecycledProject } from '@host/types/projects/management';
 import { Alert, Button, Empty, Pagination, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -50,55 +51,71 @@ export function ProjectRecycleDialog({ onClose, onRestored }: ProjectRecycleDial
 
   return (
     <Dialog title="项目回收站" className="projectRecycleDialog" canClose={!restoring} onClose={onClose}>
+      <p className="projectRecycleStatus" role="status">{announcement}</p>
+      {(error || failure) && (
+        <Alert
+          className="projectRecycleAlert"
+          type={failure?.refreshRequired ? 'warning' : 'error'}
+          showIcon
+          message={error || failure?.message}
+          action={
+            (error || failure?.refreshRequired) && (
+              <Button onClick={() => { setFailure(null); refresh(); onRestored(); }}>刷新回收站</Button>
+            )
+          }
+        />
+      )}
       <div ref={body} className="projectRecycleBody" tabIndex={-1}>
-        <p className="projectRecycleStatus" role="status">{announcement}</p>
-        {(error || failure) && (
-          <Alert
-            type={failure?.refreshRequired ? 'warning' : 'error'}
-            showIcon
-            message={error || failure?.message}
-            action={
-              (error || failure?.refreshRequired) && (
-                <Button onClick={() => { setFailure(null); refresh(); onRestored(); }}>刷新回收站</Button>
-              )
-            }
-          />
-        )}
         {loading ? (
-          <div role="status" aria-label="正在加载项目回收站"><Skeleton title={false} paragraph={{ rows: 2 }} active /></div>
+          <div role="status" aria-label="正在加载项目回收站">
+            <ul className="projectRecycleGrid" aria-hidden="true">
+              {[0, 1, 2].map((key) => (
+                <li key={key}><Skeleton paragraph={{ rows: 2 }} active /></li>
+              ))}
+            </ul>
+          </div>
         ) : !error && (items.length ? (
-          <ul className="projectRecycleList">
-            {items.map((project) => (
-              <li key={project.id}>
-                <div className="projectRecycleInfo">
-                  <strong title={project.name}>{project.name}</strong>
-                  <div>
-                    <span>{project.workspace_mode === 'standard' ? '创作模式' : '无限画布'}</span>
-                    <time dateTime={project.archived_at}>{archiveDate.format(new Date(project.archived_at))}</time>
+          <ul className="projectRecycleGrid">
+            {items.map((project) => {
+              const isCanvas = project.workspace_mode === 'infinite_canvas';
+              return (
+                <li key={project.id}>
+                  <div className="projectRecycleInfo">
+                    <span className="projectRecycleIcon">
+                      <Icon name={isCanvas ? 'scene' : 'film'} size={18} />
+                    </span>
+                    <div>
+                      <h3 title={project.name}>{project.name}</h3>
+                      <span>{isCanvas ? '无限画布' : '创作模式'}</span>
+                    </div>
                   </div>
-                </div>
-                <Button
-                  aria-label={`恢复 ${project.name}`}
-                  disabled={Boolean(failure?.refreshRequired || (restoring && restoring !== project.id))}
-                  loading={restoring === project.id}
-                  onClick={() => void restore(project)}
-                >
-                  恢复
-                </Button>
-              </li>
-            ))}
+                  <div className="projectRecycleCardFooter">
+                    <time dateTime={project.archived_at} title="移入时间">{archiveDate.format(new Date(project.archived_at))}</time>
+                    <Button
+                      aria-label={`恢复 ${project.name}`}
+                      disabled={Boolean(failure?.refreshRequired || (restoring && restoring !== project.id))}
+                      loading={restoring === project.id}
+                      onClick={() => void restore(project)}
+                    >
+                      恢复
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="回收站为空" />)}
-        <Pagination
-          current={offset / pageSize + 1}
-          pageSize={pageSize}
-          total={total}
-          disabled={loading || !!restoring}
-          hideOnSinglePage
-          showSizeChanger={false}
-          onChange={(page) => setOffset((page - 1) * pageSize)}
-        />
       </div>
+      <Pagination
+        className="projectRecyclePagination"
+        current={offset / pageSize + 1}
+        pageSize={pageSize}
+        total={total}
+        disabled={loading || !!restoring}
+        hideOnSinglePage
+        showSizeChanger={false}
+        onChange={(page) => setOffset((page - 1) * pageSize)}
+      />
     </Dialog>
   );
 }

@@ -349,9 +349,7 @@ function ProjectDeleteDialog({
         <span className="studio-confirm-icon">
           <Icon name="warning" size={22} />
         </span>
-        <p>
-          「{target.name}」及其内容将移入项目回收站，可一起恢复。个人素材和其他项目的素材不受影响。已受理的生成任务不会自动取消。
-        </p>
+        <p>「{target.name}」将移入回收站。</p>
       </div>
       {failure && (
         <StudioFeedback
