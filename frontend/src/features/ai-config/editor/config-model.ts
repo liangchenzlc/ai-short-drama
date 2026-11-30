@@ -14,5 +14,5 @@ export function modelCardState(model: AiConfig) {
   const testUnavailable = model.interfaceType === VOLC_VOICE_DESIGN_INTERFACE;
   const connection = model.connection;
   const missing = !connection.has_api_key || (connection.needs_secret_key && !connection.has_secret_key) || connection.headers.some(header => !header.has_value);
-  return { testUnavailable, status: model.isDefault ? '默认' : model.enabled ? '' : missing ? '待补凭据' : '已停用' };
+  return { testUnavailable, status: model.isDefault ? '默认' : !model.enabled && missing ? '待补凭据' : '' };
 }

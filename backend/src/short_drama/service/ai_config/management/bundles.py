@@ -5,11 +5,15 @@ from types import SimpleNamespace
 from pydantic import SecretStr
 from sqlalchemy import select
 
+from short_drama.ai.adapters.catalog import select_adapter
 from short_drama.ai.adapters.model_protocols import (
     INTERFACE_BY_ID,
+    INTERFACES,
     PRESETS_BY_ID,
     provider_model_url,
 )
+from short_drama.ai.model_identity import model_credential_identity
+from short_drama.ai.types import GenerationError
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.domain import AIModelConfig
 from short_drama.service.ai_config.management.bundle_codec import (
@@ -31,24 +35,46 @@ def _preset(connection):
     return connection.preset_key if connection.preset_key in PRESETS_BY_ID else "custom"
 
 
-def _exported_model(row):
+def _export_protocol(row):
+    protocol = (row.runtime_profile or {}).get("protocol", "auto")
+    if protocol != "auto":
+        return protocol
+    adapter = select_adapter(
+        {
+            "base_url": row.base_url,
+            "model_key": row.model_key,
+            "service_type": row.service_type,
+            "capability_cache": row.capability_cache,
+            "credential_identity": model_credential_identity(row),
+        }
+    )
+    return next(
+        (
+            item.id
+            for item in INTERFACES
+            if item.adapter_id == adapter and item.kind == row.service_type
+        ),
+        protocol,
+    )
+
+
+def _portable_settings(row, protocol):
     runtime = row.runtime_profile or {}
-    protocol = runtime.get("protocol", "auto")
+    settings = {key: value for key, value in runtime.items() if key not in {"protocol", "version"}}
+    if runtime.get("protocol") == "auto" and settings.get("api_format") == "auto":
+        settings.pop("api_format")
+    profile = portable_profile(protocol, row.service_type, settings)
+    return {key: value for key, value in profile.items() if key not in {"protocol", "version"}}
+
+
+def _exported_model(row):
     try:
-        profile = portable_profile(
-            protocol,
-            row.service_type,
-            {
-                field: value
-                for field, value in runtime.items()
-                if field not in {"protocol", "version"}
-            },
-        )
-    except WorkflowError:
+        protocol = _export_protocol(row)
+        settings = _portable_settings(row, protocol)
+    except (GenerationError, WorkflowError):
         raise WorkflowError(
             "model_bundle_not_portable", f"「{row.name}」没有可移植的接口或公开运行参数", 422
         ) from None
-    settings = {key: value for key, value in profile.items() if key not in {"protocol", "version"}}
     return {
         "type": row.service_type,
         "displayName": row.name,
@@ -171,27 +197,25 @@ def _candidates(provider, connections):
 
 def _model_match(model, rows):
     identity = model_identity(model["type"], model["requestModel"], model["profile"])
-    matched = [
-        row
-        for row in rows
-        if model_identity(row.service_type, row.model_key, row.runtime_profile) == identity
-    ]
-    if not matched:
-        return None
-    for row in matched:
-        if row.name == model["displayName"]:
-            try:
-                prior = _exported_model(row)["settings"]
-            except WorkflowError:
+    model_options = {
+        key: value for key, value in model["profile"].items() if key not in {"protocol", "version"}
+    }
+    matched = False
+    for row in rows:
+        if (row.service_type, row.model_key) != identity[:2]:
+            continue
+        try:
+            if _export_protocol(row) != identity[2]:
                 continue
-            model_options = {
-                key: value
-                for key, value in model["profile"].items()
-                if key not in {"protocol", "version"}
-            }
-            if prior == model_options:
+            matched = True
+            if (
+                row.name == model["displayName"]
+                and _portable_settings(row, identity[2]) == model_options
+            ):
                 return "skip"
-    return "conflict"
+        except (GenerationError, WorkflowError):
+            continue
+    return "conflict" if matched else None
 
 
 def _provider_preview(index, provider, candidates, by_connection):

@@ -1,6 +1,7 @@
 import { ApiError, errorMessage, isCancelled } from '@host/api/http';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
 import { useStudioMessage } from '@host/shared/ui/StudioFeedback';
+import type { ProviderConnectionDto } from '@host/types/ai-config/api';
 import type { AiConfig, ServiceType } from '@host/types/ai-config/editor/config-model';
 import { useEffect, useState } from 'react';
 
@@ -15,8 +16,7 @@ export function useModelSettings(serviceType: ServiceType) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<AiConfig | null>(null);
+  const [form, setForm] = useState<{ saved?: ProviderConnectionDto; existing?: AiConfig } | null>(null);
   const [testing, setTesting] = useState<AiConfig | null>(null);
   const [deleting, setDeleting] = useState<AiConfig | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -50,11 +50,11 @@ export function useModelSettings(serviceType: ServiceType) {
     finally { setLoadingMore(false); }
   }
 
-  async function edit(item: AiConfig) {
+  async function openModel(item: AiConfig, mode: 'edit' | 'add') {
     setBusyId(item.id);
     try {
-      setEditing(await aiModelConfigs.get(item.id));
-      setFormOpen(true);
+      const latest = await aiModelConfigs.get(item.id);
+      setForm({ saved: latest.connection, existing: mode === 'edit' ? latest : undefined });
     } catch (cause) { message.error(errorMessage(cause)); }
     finally { setBusyId(null); }
   }
@@ -62,9 +62,13 @@ export function useModelSettings(serviceType: ServiceType) {
   async function change(item: AiConfig, action: 'default' | 'enabled') {
     setBusyId(item.id);
     try {
-      if (action === 'default') await aiModelConfigs.setDefault(item.id, item.rowVersion);
-      else await aiModelConfigs.setEnabled(item.id, item.rowVersion, !item.enabled);
-      reload();
+      if (action === 'default') {
+        await aiModelConfigs.setDefault(item.id, item.rowVersion);
+        reload();
+      } else {
+        const updated = await aiModelConfigs.setEnabled(item.id, item.rowVersion, !item.enabled);
+        setItems(current => current.map(model => model.id === updated.id ? updated : model));
+      }
     } catch (cause) { message.error(errorMessage(cause)); }
     finally { setBusyId(null); }
   }
@@ -85,12 +89,14 @@ export function useModelSettings(serviceType: ServiceType) {
 
   return {
     items, total, loadingMore, loading, error, busyId, reload, loadMore,
-    formOpen, editing, testing, deleting, deleteError, deleteConflict,
-    setTesting, setDeleting, edit, remove,
+    form, testing, deleting, deleteError, deleteConflict,
+    setTesting, setDeleting, remove,
+    edit: (item: AiConfig) => openModel(item, 'edit'),
+    addToConnection: (item: AiConfig) => openModel(item, 'add'),
     setDefault: (item: AiConfig) => change(item, 'default'),
     toggleEnabled: (item: AiConfig) => change(item, 'enabled'),
-    add() { setEditing(null); setFormOpen(true); },
-    closeForm() { setFormOpen(false); setEditing(null); },
+    add() { setForm({}); },
+    closeForm() { setForm(null); },
     confirmDelete(item: AiConfig) { setDeleting(item); setDeleteError(''); setDeleteConflict(false); },
   };
 }

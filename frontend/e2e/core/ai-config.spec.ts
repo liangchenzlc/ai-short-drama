@@ -48,7 +48,6 @@ async function settingsFixture(page: Page) {
   await page.route('**/api/v1/ai-model-configs**', route => {
     const request = route.request(), url = new URL(request.url());
     const body: Record<string, unknown> = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : {};
-    if (url.pathname.endsWith('/connections')) return route.fulfill({ json: [...new Map(state.rows.map(item => [item.connection.id, item.connection])).values()] });
     if (url.pathname.endsWith('/counts')) return route.fulfill({ json: { text: state.rows.filter(item => item.service_type === 'text').length, image: 1 } });
     if (url.pathname.endsWith('/bundles/export')) {
       state.bundles.push(body);
@@ -122,11 +121,19 @@ for (const width of [1280, 1440]) test(`四类模型卡片、一次勾选多个�
   await page.getByRole('link', { name: '文本 1' }).click();
   const configure = page.getByRole('button', { name: '配置模型', exact: true });
   await configure.click();
-  const dialog = page.getByRole('dialog', { name: '配置模型' });
-  const provider = dialog.getByRole('combobox', { name: '供应商', exact: true });
-  await expect(dialog.getByLabel('供应商名称')).toBeVisible();
-  await provider.selectOption(width === 1280 ? 'openai' : 'saved:31');
-  await expect(dialog.getByLabel('供应商名称')).toHaveCount(0);
+  const fresh = page.getByRole('dialog', { name: '配置模型', exact: true });
+  const provider = fresh.getByRole('combobox', { name: '供应商', exact: true });
+  await expect(fresh.getByLabel('供应商名称')).toBeVisible();
+  expect(await provider.locator('option').allTextContents()).toEqual(['OpenAI', '自定义供应商']);
+  await provider.selectOption('openai');
+  await expect(fresh.getByLabel('供应商名称')).toHaveCount(0);
+  if (width === 1440) {
+    await fresh.getByRole('button', { name: '取消' }).click();
+    await page.getByRole('button', { name: '更多操作：剧本模型' }).click();
+    await page.getByRole('menuitem', { name: '添加同供应商模型' }).click();
+  }
+  const dialog = width === 1280 ? fresh : page.getByRole('dialog', { name: '添加模型', exact: true });
+  await expect(dialog.getByLabel('请求地址')).toHaveValue('https://api.openai.com/v1');
   await dialog.getByRole('button', { name: '获取模型', exact: true }).click();
   await dialog.getByRole('checkbox', { name: 'gpt-5', exact: true }).check();
   await dialog.getByRole('checkbox', { name: 'gpt-5-mini', exact: true }).check();
@@ -144,10 +151,34 @@ for (const width of [1280, 1440]) test(`四类模型卡片、一次勾选多个�
     expect(state.creates[0].body.connection).toEqual({ id: '31', row_version: '9007199254740993' });
   }
   await expect(dialog).not.toBeVisible();
-  await expect(configure).toBeFocused();
+  if (width === 1280) await expect(configure).toBeFocused();
   await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-cards-${width}.png`) });
-  expect(state.discoveries[0]).toMatchObject({ service_type: 'text', interface_type: 'chat-completion' });
+  expect(state.discoveries[0]).toEqual({ service_type: 'text', interface_type: 'chat-completion', base_url: 'https://api.openai.com/v1',
+    ...(width === 1440 ? { connection_id: '31' } : {}),
+  });
   expect(errors).toEqual([]);
+});
+
+test('卡片悬停保留名称；开关保存状态而不打开编辑', async ({ page }) => {
+  const { state } = await settingsFixture(page);
+  await page.goto('/settings/models');
+  const edit = page.getByRole('button', { name: '编辑模型：剧本模型' });
+  await edit.hover();
+  await expect(edit).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(edit.getByText('剧本模型', { exact: true })).toBeVisible();
+  await expect(edit.getByText('OpenAI · script-model', { exact: true })).toBeVisible();
+  const enabled = page.getByRole('switch', { name: '启用模型：剧本模型' });
+  await expect(enabled).toBeChecked();
+  await enabled.click();
+  await expect(enabled).not.toBeChecked();
+  await enabled.focus();
+  await enabled.press('Space');
+  await expect(enabled).toBeChecked();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.updates).toEqual([
+    { row_version: '9007199254740993', enabled: 0 },
+    { row_version: '9007199254740994', enabled: 1 },
+  ]);
 });
 
 test('共享密钥清除、保留隐藏参数、默认项和幂等核对', async ({ page }) => {
@@ -185,6 +216,7 @@ for (const width of [1280, 1440]) test(`导出跨类型勾选不丢失；文件�
   await exportTrigger.click();
   const exported = page.getByRole('dialog', { name: '导出模型配置' });
   await exported.getByRole('checkbox', { name: /剧本模型/ }).check();
+  await expect(exported.locator('.ant-checkbox-checked .ant-checkbox-inner').first()).toHaveCSS('background-color', 'rgb(21, 128, 61)');
   await exported.getByLabel('搜索要导出的模型').fill('分镜出图');
   await exported.getByRole('checkbox', { name: '全选筛选结果' }).check();
   await exported.getByLabel('搜索要导出的模型').clear();
@@ -212,9 +244,13 @@ for (const width of [1280, 1440]) test(`导出跨类型勾选不丢失；文件�
   const importTrigger = page.getByRole('button', { name: '导入配置' });
   await importTrigger.click();
   const imported = page.getByRole('dialog', { name: '导入模型配置' });
+  await expect(imported.getByRole('button', { name: /选择 JSON 文件/ })).toBeFocused();
+  await expect(imported.getByRole('button', { name: '预览配置' })).toBeDisabled();
+  await expect(imported.getByLabel('配置文件')).toBeHidden();
   await imported.getByLabel('配置文件').setInputFiles({ name: 'fixture.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await imported.getByRole('button', { name: '预览配置' }).click();
   await expect(imported.getByText('https://shared.example/v1')).toBeVisible();
+  await expect(imported.getByText('1 个供应商 · 1 个模型')).toBeVisible();
   await expect(imported.getByText('待补凭据', { exact: true })).toBeVisible();
   expect(state.bundles).toHaveLength(1);
   await page.screenshot({ animations: 'disabled', path: info.outputPath(`model-import-${width}.png`) });

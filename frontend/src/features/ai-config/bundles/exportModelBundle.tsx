@@ -83,7 +83,7 @@ export function ExportModelBundle({ onClose }: { onClose: () => void }) {
               <Checkbox checked={count === models.length} indeterminate={count > 0 && count < models.length} disabled={pending}
                 onChange={event => toggle(models, event.target.checked)}><strong>{models[0].connection.display_name}</strong></Checkbox>
               <div>{models.map(item => <Checkbox key={item.id} disabled={pending} checked={selected.has(item.id)} onChange={event => toggle([item], event.target.checked)}>
-                <span className="modelBundleRow"><span>{serviceLabels[item.serviceType].slice(0, 2)}</span><strong>{item.name}</strong><span title={item.modelKey}>{item.modelKey}</span></span>
+                <span className="modelBundleRow"><span>{serviceLabels[item.serviceType].slice(0, 2)}</span><strong>{item.name}</strong>{item.modelKey !== item.name && <span title={item.modelKey}>{item.modelKey}</span>}</span>
               </Checkbox>)}</div>
             </div>;
           })}</div>
@@ -93,11 +93,11 @@ export function ExportModelBundle({ onClose }: { onClose: () => void }) {
           <Radio.Group value={mode} onChange={event => { setMode(event.target.value as BundleMode); setError(''); }}>
             <Radio value="template">不含密钥</Radio><Radio value="encrypted">包含密钥（口令加密）</Radio>
           </Radio.Group>
-          {mode === 'encrypted' ? <>
+          {mode === 'encrypted' && <>
             <p className="modelBundleHint">密钥原有权限不会随勾选的模型缩小。请另行发送口令。</p>
             <label>分享口令<input type="password" minLength={12} maxLength={1024} required autoComplete="new-password" value={password} onChange={event => { setPassword(event.target.value); setError(''); }} /></label>
             <label>确认口令<input type="password" minLength={12} maxLength={1024} required autoComplete="new-password" value={confirmation} onChange={event => { setConfirmation(event.target.value); setError(''); }} /></label>
-          </> : <p className="modelBundleHint">导出可编辑的 JSON，接收者使用自己的密钥。</p>}
+          </>}
           {error && <p role="alert" className="form-error">{error}</p>}
         </fieldset>
       </div>

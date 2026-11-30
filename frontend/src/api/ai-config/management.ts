@@ -16,9 +16,6 @@ export const aiModelConfigs = {
   async counts(signal?: AbortSignal) {
     return (await http.get<Partial<Record<ServiceTypeDto, number>>>(`${path}/counts`, { signal })).data;
   },
-  async connections(signal?: AbortSignal) {
-    return (await http.get<ProviderConnectionDto[]>(`${path}/connections`, { signal })).data;
-  },
   async configure(body: ConfigureModelsDto, key: string) {
     return (await http.post<{ connection: ProviderConnectionDto; models: { id: string; row_version: string }[] }>(
       `${path}/configure`, body, { headers: { 'Idempotency-Key': key } },

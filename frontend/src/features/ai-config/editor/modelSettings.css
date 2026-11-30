@@ -6,26 +6,25 @@
 .modelTabs a span { margin-left: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .modelTabs a:hover, .modelTabs a[aria-current] { color: var(--ink); }
 .modelTabs a[aria-current] { border-bottom-color: var(--ink); font-weight: 650; }
-.modelCardGroups { display: grid; gap: 25px; margin-top: 23px; animation: modelEnter 180ms ease-out both; }
-.modelGroupHeading { display: flex; gap: 12px; align-items: baseline; margin-bottom: 10px; min-width: 0; }
-.modelGroupHeading h3 { flex: none; margin: 0; font-size: 14px; font-weight: 650; }
-.modelGroupHeading > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); font-size: 12px; }
-.modelCardGrid, .modelCardLoading { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; }
-.modelCard { position: relative; isolation: isolate; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 73px; padding: 10px; border: 1px solid var(--hair); background: var(--surface, var(--pale)); border-radius: 12px; transition: transform 150ms ease, background 150ms ease, border-color 150ms ease; }
-.modelCard:hover { transform: translateY(-2px); background: var(--pale); border-color: var(--sub); }
+.modelCardGrid, .modelCardLoading { display: grid; grid-template-columns: repeat(auto-fill, minmax(278px, 1fr)); gap: 12px; padding: 0; margin: 22px 0 0; list-style: none; }
+.modelCardGrid { animation: modelEnter 180ms var(--ease-out) both; }
+.modelCard { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 76px; padding: 8px 10px 8px 0; border: 1px solid var(--hair); background: var(--surface); border-radius: var(--radius-panel); transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease; }
+.modelCard:hover { transform: translateY(-2px); background: var(--surface-muted); border-color: var(--border-control); }
 .modelCard:has(.modelCardTarget:active) { transform: translateY(0); }
-.modelCard:has(.modelCardTarget:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-.modelCardTarget { position: absolute; inset: 0; background: none; border: 0; border-radius: inherit; width: 100%; cursor: pointer; }
-.modelCardTarget:focus-visible { outline: none; }
-.modelKindGlyph { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--pale); color: var(--sub); }
-.modelCardIdentity { flex: 1; min-width: 0; display: grid; gap: 4px; pointer-events: none; }
-.modelCardIdentity > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.modelCardIdentity strong { font-size: 14px; font-weight: 650; }
-.modelCardIdentity span { color: var(--sub); font-size: 12px; }
-.modelCardStatus { flex: none; color: var(--sub); font-size: 11px; background: var(--pale); border: 1px solid var(--hair); padding: 3px 6px; border-radius: 5px; }
-.modelCardStatus[data-default] { color: var(--ink); background: var(--surface-selected, var(--pale)); }
-.modelCard .modelCardMore { position: relative; z-index: 1; margin-left: auto; flex: none; }
-.modelCardLoading, .modelMore { margin-top: 22px; }
+.modelCard .modelCardTarget, .modelCard .modelCardTarget:hover:not(:disabled) { border: 0; background: transparent; }
+.modelCard .modelCardTarget { align-self: stretch; flex: 1; display: flex; align-items: center; gap: 11px; padding: 0 0 0 13px; min-width: 0; text-align: left; color: var(--ink); }
+.modelCardTarget:focus-visible { outline-offset: -2px; }
+.modelKindGlyph { width: 34px; height: 34px; border-radius: var(--radius-control); display: grid; place-items: center; flex: none; background: var(--pale); color: var(--sub); }
+.modelCardIdentity { min-width: 0; display: grid; gap: 1px; }
+.modelCardTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.modelCardTitle strong, .modelCardDetails { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.modelCardTitle strong { font-size: 14px; font-weight: 650; }
+.modelCardDetails { color: var(--sub); font-size: 12px; }
+.modelCardStatus { flex: none; color: var(--warning); font-size: 11px; }
+.modelCardStatus[data-default] { color: var(--sub); background: var(--pale); border-radius: 4px; padding: 0 4px; }
+.modelCard .modelCardMore { flex: none; color: var(--sub); }
+.modelCard .ant-switch, .modelCardMore { flex-shrink: 0; }
+.modelMore { margin-top: 22px; }
 .modelMore { display: flex; justify-content: center; }
 .modelEmpty { display: grid; align-content: center; justify-items: center; min-height: 245px; }
 .modelEmpty h3 { font-weight: 650; margin: 0; font-size: 15px; }
@@ -37,6 +36,8 @@
 .modelConfigBody label:not(.ant-checkbox-wrapper) { display: grid; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; }
 .modelConfigBody :is(input:not([type='checkbox']), select) { min-height: 36px; width: 100%; min-width: 0; }
 .modelConfigBody :is(input, select):focus-visible, .modelTabs a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.modelSavedProvider { display: grid; gap: 6px; }
+.modelSavedProvider strong { font-size: 14px; font-weight: 650; }
 .modelFieldPair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .modelDialogActions.dialog-actions { padding: 14px 24px; margin: 0; border-top: 1px solid var(--hair); position: sticky; bottom: 0; background: var(--surface); }
 .modelDraftSection { border-top: 1px solid var(--hair); padding-top: 16px; margin-top: 4px; display: grid; gap: 12px; }
@@ -48,13 +49,12 @@
 .modelDraftRows { display: grid; gap: 8px; }
 .modelDraftLabels, .modelDraftRow { display: grid; grid-template-columns: 98px minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) 34px; align-items: center; gap: 8px; }
 .modelDraftLabels { font-size: 12px; color: var(--sub); }
-.modelDraftEmpty { margin: 0; color: var(--sub); font-size: 13px; padding-block: 13px; }
 .modelCandidates { border: 1px solid var(--hair); border-radius: 9px; padding: 12px; display: grid; gap: 9px; }
 .modelCandidateList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 176px; overflow-y: auto; padding-block: 3px; }
 .modelCandidateList label { overflow-wrap: anywhere; }
 .modelFormNotice { margin: 0; font-size: 12px; color: var(--sub); }
 @keyframes modelEnter { from { opacity: .82; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) { .modelCardGroups { animation: none; } .modelCard, .modelTabs a { transition: none; } .modelCard:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .modelCardGrid { animation: none; } .modelCard, .modelTabs a { transition: none; } .modelCard:hover { transform: none; } }
 
 :is(.modelConfigBody, .modelBundleBody) :is(input:not([type='checkbox']):not([type='radio']), select) {
   box-sizing: border-box; border: 1px solid var(--hair); border-radius: 8px; background: var(--pale); color: var(--ink); padding: 7px 10px; font: inherit;

@@ -16,19 +16,18 @@ type SecretDraft = { value: string; clear: boolean };
 const defaults = { text: 'chat-completion', image: 'openai-image', video: 'newapi', audio: 'openai-audio' };
 const emptySecret = { value: '', clear: false };
 
-export function ConfigureModels({ kind, existing, onClose, onSaved }: {
+export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
   kind: ServiceType;
-  existing: AiConfig | null;
+  saved?: ProviderConnectionDto;
+  existing?: AiConfig;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const initial = existing?.connection;
-  const [provider, setProvider] = useState(initial ? `saved:${initial.id}` : 'custom');
-  const [connections, setConnections] = useState<ProviderConnectionDto[]>([]);
+  const [provider, setProvider] = useState('custom');
   const [options, setOptions] = useState<Options>();
   const [optionRetry, setOptionRetry] = useState(0);
-  const [name, setName] = useState(initial?.display_name ?? '');
-  const [address, setAddress] = useState(initial?.base_url ?? '');
+  const [name, setName] = useState(saved?.display_name ?? '');
+  const [address, setAddress] = useState(saved?.base_url ?? '');
   const [apiKey, setApiKey] = useState<SecretDraft>(emptySecret);
   const [secretKey, setSecretKey] = useState<SecretDraft>(emptySecret);
   const [headers, setHeaders] = useState<Record<string, SecretDraft>>({});
@@ -48,7 +47,6 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
   const [loadError, setLoadError] = useState('');
   const request = useRef({ body: '', key: '' });
   const discovery = useRef<AbortController | null>(null);
-  const saved = initial ?? connections.find(item => `saved:${item.id}` === provider);
   const preset = saved?.preset_key ?? provider;
   const presets = [...new Map(modelKinds.flatMap(type => options?.[type].providers ?? []).map(item => [item.id, item])).values()];
   const custom = preset === 'custom' || !presets.some(item => item.id === preset);
@@ -62,12 +60,8 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
   useEffect(() => {
     const abort = new AbortController();
     setLoadError('');
-    Promise.all([
-      aiModelConfigs.connections(abort.signal),
-      Promise.all(modelKinds.map(async layer => [layer, await aiModelConfigs.options(layer, abort.signal)] as const)),
-    ]).then(([items, settings]) => {
+    Promise.all(modelKinds.map(async layer => [layer, await aiModelConfigs.options(layer, abort.signal)] as const)).then(settings => {
       if (abort.signal.aborted) return;
-      setConnections(items);
       setOptions(Object.fromEntries(settings) as Options);
     }).catch(cause => { if (!abort.signal.aborted) setLoadError(errorMessage(cause)); });
     return () => abort.abort();
@@ -75,14 +69,13 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
   useEffect(() => () => discovery.current?.abort(), []);
 
   function switchProvider(value: string) {
-    const connection = connections.find(item => `saved:${item.id}` === value);
     setProvider(value);
-    setName(connection?.display_name ?? '');
-    setAddress(connection?.base_url ?? presets.find(item => item.id === value)?.connection_base_url ?? '');
+    setName('');
+    setAddress(presets.find(item => item.id === value)?.connection_base_url ?? '');
     setApiKey(emptySecret);
     setSecretKey(emptySecret);
     setHeaders({});
-    setRows(rows.map(row => ({ ...row, interface_type: options?.[row.service_type].providers.find(item => item.id === (connection?.preset_key ?? value))?.interface_type ?? defaults[row.service_type] })));
+    setRows(rows.map(row => ({ ...row, interface_type: options?.[row.service_type].providers.find(item => item.id === value)?.interface_type ?? defaults[row.service_type] })));
     setCatalog(undefined);
     setDiscoveryError('');
   }
@@ -151,18 +144,18 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
 
   const visible = catalog?.ids.filter(id => id.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
   const saveLabel = rows.length > 1 ? `保存 ${rows.length} 个模型` : '保存';
-  return <Dialog title={existing ? '编辑模型' : '配置模型'} className="modelConfigDialog" onClose={onClose} canClose={!pending}>
+  return <Dialog title={existing ? '编辑模型' : saved ? '添加模型' : '配置模型'} className="modelConfigDialog" onClose={onClose} canClose={!pending}>
     <form className="modelConfigForm" onSubmit={submit}>
       <div className="modelConfigBody">
         {!options && !loadError && <Skeleton active paragraph={{ rows: 4 }} />}
         {loadError && <div role="alert" className="modelFormFeedback">{loadError} <Button onClick={() => setOptionRetry(value => value + 1)}>重试</Button></div>}
         {options && <fieldset disabled={locked}>
-          <div className={custom ? "modelFieldPair" : undefined}>
-            <label>供应商<select value={provider} onChange={event => switchProvider(event.target.value)} disabled={!!existing}>
-              {connections.length > 0 && <optgroup label="已配置">{connections.map(item => <option key={item.id} value={`saved:${item.id}`}>{item.display_name} · {item.base_url || '未设置地址'}{connections.some(other => other.id !== item.id && other.display_name === item.display_name && other.base_url === item.base_url) ? ` · ${item.id.slice(-6)}` : ''}</option>)}</optgroup>}
+          <div className={custom && !saved ? 'modelFieldPair' : undefined}>
+            {!saved && <label>供应商<select value={provider} onChange={event => switchProvider(event.target.value)}>
               <optgroup label="常用预设">{presets.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}</optgroup>
               <option value="custom">自定义供应商</option>
-            </select></label>
+            </select></label>}
+            {saved && !custom && <div className="modelSavedProvider"><span>供应商</span><strong>{saved.display_name}</strong></div>}
             {custom && <label>供应商名称<input required maxLength={120} value={name} placeholder="例如：团队中转" onChange={event => setName(event.target.value)} /></label>}
           </div>
           <label>请求地址<input required maxLength={2048} value={address} placeholder="https://…/v1" onChange={event => { setAddress(event.target.value); setCatalog(undefined); }} /></label>
@@ -178,7 +171,7 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
           </div>}
           {connectionChanged && <p className="modelFormNotice">{addressChanged && '更改地址时请重新填写或清除原有鉴权。'}保存会更新此连接下的全部模型。</p>}
           <section className="modelDraftSection" aria-label="模型列表">
-            <div className="modelDraftHeading"><h3>模型列表 <span>{rows.length}</span></h3><div>
+            <div className="modelDraftHeading"><h3>模型列表{rows.length > 0 && <span>{rows.length}</span>}</h3><div>
               <select aria-label="待获取模型类型" value={sourceKind} onChange={event => { setSourceKind(event.target.value as ServiceType); setCatalog(undefined); }}>
                 {modelKinds.map(type => <option key={type} value={type}>{serviceLabels[type]}</option>)}
               </select>
@@ -195,7 +188,7 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
                 const next = new Set(value); if (event.target.checked) next.add(id); else next.delete(id); return next;
               })}>{id}</Checkbox>)}</div> : <p className="modelFormNotice">没有匹配的候选，可手动添加。</p>}
             </div>}
-            {rows.length ? <div className="modelDraftRows">
+            {rows.length > 0 && <div className="modelDraftRows">
               <div className="modelDraftLabels" aria-hidden="true"><span>类型</span><span>菜单显示名</span><span>实际请求模型</span><span>接口协议</span></div>
               {rows.map((row, index) => {
                 const available = options[row.service_type].interfaces;
@@ -214,7 +207,7 @@ export function ConfigureModels({ kind, existing, onClose, onSaved }: {
                   <Button htmlType="button" type="text" aria-label={`移除第 ${index + 1} 项`} icon={<X size={16} />} disabled={!!row.id} onClick={() => setRows(value => value.filter(item => item.key !== row.key))} />
                 </div>;
               })}
-            </div> : <p className="modelDraftEmpty">从供应商获取候选，或手动添加型号。</p>}
+            </div>}
           </section>
         </fieldset>}
         {error && <p className="form-error" role="alert">{error}</p>}

@@ -19,8 +19,20 @@ export function ImportModelBundle({ onClose, onImported }: { onClose: () => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const request = useRef({ json: '', key: '' });
   const message = useStudioMessage();
+
+  function chooseFile(next?: File) {
+    if (!next) return;
+    setFile(next);
+    setPreview(undefined);
+    setPassword('');
+    setNeedPassword(false);
+    setError('');
+    setStale(false);
+    request.current = { json: '', key: '' };
+  }
 
   async function inspectBundle() {
     if (!file) return;
@@ -59,29 +71,45 @@ export function ImportModelBundle({ onClose, onImported }: { onClose: () => void
       setError(errorMessage(cause));
     } finally { setBusy(false); }
   }
-  return <Dialog title="导入模型配置" className="modelBundleDialog" onClose={onClose} canClose={!busy}>
+  const modelCount = preview?.providers.reduce((count, provider) => count + provider.models.length, 0);
+  return <Dialog title="导入模型配置" className={`modelBundleDialog ${preview ? 'modelBundleReview' : 'modelBundleImport'}`} onClose={onClose} canClose={!busy}>
     <form onSubmit={submit}>
+      <input ref={input} type="file" hidden aria-label="配置文件" accept=".json,application/json" disabled={busy} onChange={event => {
+        chooseFile(event.currentTarget.files?.[0]);
+        event.currentTarget.value = '';
+      }} />
       <div className="modelBundleBody">
-        {!preview && <div className="modelBundleUpload">
-          <label><span><FileJson size={18} aria-hidden="true" /> 配置文件</span><input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
-            setFile(event.target.files?.[0]); setPassword(''); setNeedPassword(false); setError(''); request.current = { json: '', key: '' };
-          }} /></label>
-          <a href="/api/v1/ai-model-configs/bundles/schema" download="model-bundle-v1.schema.json">下载 JSON 结构定义</a>
+        {!preview && <div className="modelBundleUpload" onDragOver={event => event.preventDefault()} onDrop={event => {
+          event.preventDefault();
+          if (!busy) chooseFile(event.dataTransfer.files[0]);
+        }}>
+          <button type="button" className="modelBundleFileTarget" data-dialog-autofocus disabled={busy} onClick={() => input.current?.click()}>
+            <span className="modelBundleFileIcon"><FileJson size={21} aria-hidden="true" /></span>
+            <strong title={file?.name}>{file?.name ?? '选择 JSON 文件'}</strong>
+            <span className="modelBundleHint">{file ? '点击更换文件' : '或将文件拖到这里'}</span>
+          </button>
           {needPassword && <label>分享口令<input type="password" maxLength={1024} required autoComplete="off" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} /></label>}
         </div>}
         {preview && <>
-          <div className="modelBundleSelectionBar"><strong>{file?.name}</strong><Button size="small" disabled={busy} onClick={() => { setPreview(undefined); setFile(undefined); setPassword(''); setNeedPassword(false); setError(''); }}>换文件</Button></div>
-          <p className="modelBundleHint">先确认请求地址。导入不会测试模型、调用供应商或覆盖已有密钥。</p>
-          {preview.providers.map(provider => {
+          <div className="modelBundleFileSummary">
+            <span className="modelBundleFileIcon"><FileJson size={20} aria-hidden="true" /></span>
+            <div><strong title={file?.name}>{file?.name}</strong><span className="modelBundleHint">{preview.providers.length} 个供应商 · {modelCount} 个模型</span></div>
+            <Button size="small" disabled={busy} onClick={() => input.current?.click()}>更换文件</Button>
+          </div>
+          <p className="modelBundleHint">请核对请求地址；导入不会调用供应商或覆盖已有密钥。</p>
+          <div className="modelBundleProviders">{preview.providers.map(provider => {
             const choice = choices[provider.index];
             return <BundleProvider key={provider.index} provider={provider} choice={choice} disabled={busy || stale}
               onChange={changes => setChoices(value => value.map(item => item.index === provider.index ? { ...item, ...changes } : item))} />;
-          })}
+          })}</div>
         </>}
         {error && <p role="alert" className="form-error">{error}</p>}
       </div>
-      <div className="dialog-actions modelDialogActions"><Button disabled={busy} onClick={onClose}>取消</Button>
-        <Button htmlType="submit" type="primary" loading={busy} disabled={!file}>{stale ? '重新预览' : preview ? '确认导入' : '预览配置'}</Button></div>
+      <div className="dialog-actions modelDialogActions">
+        {!preview && <a className="modelBundleSchema" href="/api/v1/ai-model-configs/bundles/schema" download="model-bundle-v1.schema.json">下载 JSON 结构定义</a>}
+        <Button disabled={busy} onClick={onClose}>取消</Button>
+        <Button htmlType="submit" type="primary" loading={busy} disabled={!file}>{stale ? '重新预览' : preview ? '确认导入' : '预览配置'}</Button>
+      </div>
     </form>
   </Dialog>;
 }
@@ -92,9 +120,9 @@ function BundleProvider({ provider, choice, onChange, disabled }: {
   const linked = provider.candidates.find(item => item.id === choice.connectionId);
   const canEnterCredentials = choice.action === 'new' || (!!linked && !linked.has_api_key && !linked.has_secret_key && !linked.headers.some(header => header.has_value));
   const hasKey = !!choice.apiKey || !!linked?.has_api_key || (choice.action === 'new' && provider.hasBundledKey);
-  return <fieldset className="modelBundleProvider" disabled={disabled}>
-    <legend>{provider.name}</legend>
-    <div className="modelBundleProviderHead"><code>{provider.baseUrl}</code>
+  return <fieldset className="modelBundleProvider" aria-label={provider.name} disabled={disabled}>
+    <div className="modelBundleProviderHead">
+      <div><h3>{provider.name}</h3><code>{provider.baseUrl}</code></div>
       <select aria-label={`${provider.name} 导入方式`} value={choice.connectionId ? `link:${choice.connectionId}` : choice.action} onChange={event => {
         const value = event.target.value;
         onChange({ action: value.startsWith('link:') ? 'link' : value === 'skip' ? 'skip' : 'new', connectionId: value.startsWith('link:') ? value.slice(5) : undefined,
@@ -118,7 +146,7 @@ function BundleProvider({ provider, choice, onChange, disabled }: {
       return <div key={model.index}>
         <Checkbox checked={match !== 'skip' && !choice.excluded.includes(model.index)} disabled={match === 'skip'} onChange={event => onChange({
           excluded: event.target.checked ? choice.excluded.filter(index => index !== model.index) : [...choice.excluded, model.index],
-        })}><span className="modelBundleRow"><span>{serviceLabels[model.type].slice(0, 2)}</span><strong>{model.displayName}</strong><span>{model.requestModel}</span></span></Checkbox>
+        })}><span className="modelBundleRow"><span>{serviceLabels[model.type].slice(0, 2)}</span><strong>{model.displayName}</strong>{model.requestModel !== model.displayName && <span>{model.requestModel}</span>}</span></Checkbox>
         <span className="modelBundleHint">{match === 'skip' ? '已存在 · 跳过' : match === 'conflict' ? '冲突 · 默认跳过' : hasKey ? '新增' : '待补凭据'}</span>
         {model.baseUrl !== provider.baseUrl && <code className="modelBundleEffective">{model.baseUrl}</code>}
         {match === 'conflict' && !choice.excluded.includes(model.index) && <input maxLength={120} aria-label={`${model.displayName} 的独立显示名`} placeholder="输入新名称可另存变体" value={choice.variants[model.index] ?? ''} onChange={event => {

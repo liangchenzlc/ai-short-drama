@@ -1,10 +1,17 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from short_drama.core.exceptions import WorkflowError
-from short_drama.service.ai_config.management.bundle_codec import FILE_LIMIT, pack, unpack
+from short_drama.service.ai_config.management.bundle_codec import (
+    FILE_LIMIT,
+    pack,
+    portable_profile,
+    unpack,
+)
+from short_drama.service.ai_config.management.bundles import _exported_model, _model_match
 
 FIXTURES = Path(__file__).resolve().parents[5] / "docs/data/2026-11-29-AI模型配置包"
 PASSWORD = "demo-only-do-not-reuse"
@@ -63,3 +70,51 @@ def test_untrusted_template_never_accepts_secrets_retired_types_or_bad_json(case
         unpack(content, None)
     assert error.value.status_code == 422
     assert "must-not-echo" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("kind", "base", "runtime", "protocol"),
+    [
+        ("text", "https://relay.example/v1", None, "chat-completion"),
+        (
+            "text",
+            "https://relay.example/v1/responses",
+            {"protocol": "auto", "api_format": "auto"},
+            "openai-response",
+        ),
+        ("video", "https://api.modelhub.cc/v1", None, "modelhub-video"),
+        (
+            "image",
+            "https://relay.example",
+            {"protocol": "midjourney-image", "default_options": {"speed": "relax"}},
+            "midjourney-image",
+        ),
+    ],
+)
+def test_existing_model_exports_and_previews_as_the_same_model(kind, base, runtime, protocol):
+    row = SimpleNamespace(
+        name="Existing model",
+        model_key="fixture-model",
+        base_url=base,
+        service_type=kind,
+        runtime_profile=runtime,
+        capability_cache=None,
+        apikey="fixture-at-rest-ciphertext",
+    )
+    exported = _exported_model(row)
+    assert exported["protocol"] == protocol
+    assert exported["settings"]["api_format"] == "openai"
+    assert exported["settings"].get("default_options") == (runtime or {}).get("default_options")
+    content = pack(
+        [{"preset": "custom", "name": "Gateway", "baseUrl": base, "models": [exported]}],
+        "template",
+        None,
+    )
+    assert b"fixture-at-rest-ciphertext" not in content
+    imported = unpack(content, None)[1][0]["models"][0]
+    assert _model_match(imported, [row]) == "skip"
+
+
+def test_midjourney_speed_only_accepts_known_portable_strings():
+    with pytest.raises(WorkflowError, match="settings"):
+        portable_profile("midjourney-image", "image", {"default_options": {"speed": "not-a-speed"}})

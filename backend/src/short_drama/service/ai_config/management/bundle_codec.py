@@ -209,6 +209,8 @@ def portable_profile(protocol, kind, settings):
         for key, value in (profile.get("default_options") or {}).items():
             if key in _PUBLIC_DEFAULTS and type(value) in {bool, int, float}:
                 continue
+            if protocol == "midjourney-image" and key == "speed" and value in ("fast", "relax"):
+                continue
             if (
                 key in _PUBLIC_LABELS
                 and isinstance(value, str)

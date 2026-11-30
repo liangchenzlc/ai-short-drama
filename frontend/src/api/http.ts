@@ -194,8 +194,10 @@ http.interceptors.response.use(
         : undefined;
     // 服务端业务错误自带面向用户的中文说明；校验失败与 5xx 的 detail 不回显，避免泄露内部信息。
     const serverMessage = typeof envelope?.message === 'string' ? envelope.message.trim() : '';
+    const url = cause.config?.url ?? '';
+    const bundleError = url.startsWith('/ai-model-configs/bundles/') && /^model_bundle_/.test(envelope?.code ?? '');
     const usableServerMessage =
-      /^\/(?:assistant|agent)(?:\/|$)/.test(cause.config?.url ?? '') &&
+      (/^\/(?:assistant|agent)(?:\/|$)/.test(url) || bundleError) &&
       status &&
       status >= 400 &&
       status < 500 &&
