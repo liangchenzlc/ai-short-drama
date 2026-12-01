@@ -264,6 +264,11 @@ def guard_writes(session, _context, _instances):
         ]:
             if field not in table.c or not getattr(entity, field, None):
                 continue
+            if name == "agent_attachments" and field == "media_id" and not new:
+                if inspect(entity).attrs.media_id.history.has_changes():
+                    raise WorkflowError("ownership_immutable", "附件原件不可更换", 403)
+                if entity.deleted_at is not None:
+                    continue  # Removing a private reference does not require reading its source.
             model = next(
                 m.class_ for m in Base.registry.mappers if m.local_table.name == target_name
             )
@@ -289,6 +294,10 @@ def guard_writes(session, _context, _instances):
                 allowed_scopes.add(scope_of(session, target))
             if name == "agent_attachments" and field == "media_id":
                 allowed_scopes.add((actor.user_id, None))
+                # A private attachment may read an owned project file without publishing it.
+                if target is not None and target.project_id is not None:
+                    require_project(session, target.project_id, lock=False)
+                    allowed_scopes.add((None, target.project_id))
             if name == "canvas_user_media_references" and field == "media_id":
                 allowed_scopes.add((actor.user_id, None))
             if name == "canvas_render_media_references" and field == "media_id":

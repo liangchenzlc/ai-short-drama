@@ -16,6 +16,18 @@ class MediaAssetDAO(BaseDAO):
     def __init__(self, session):
         super().__init__(session, MediaAsset)
 
+    def reference_files(self, media_ids):
+        return dict(
+            self.session.execute(
+                select(MediaFile.id, MediaFile)
+                .join(MediaAsset, MediaAsset.media_id == MediaFile.id)
+                .where(
+                    MediaFile.id.in_(media_ids),
+                    MediaAsset.media_type.in_(("image", "video", "audio")),
+                )
+            ).all()
+        )
+
     def history(self, filters, offset, limit):
         conditions = source_conditions(AIGenerationRecord, filters, scoped=True)
         conditions.extend(scope_conditions(MediaFile, filters, self.session))
@@ -29,6 +41,8 @@ class MediaAssetDAO(BaseDAO):
             )
         if filters.get("media_type"):
             conditions.append(MediaAsset.media_type == filters["media_type"])
+        else:
+            conditions.append(MediaAsset.media_type != "document")
         if filters.get("name"):
             conditions.append(MediaAsset.name.contains(filters["name"], autoescape=True))
         for key, op in (

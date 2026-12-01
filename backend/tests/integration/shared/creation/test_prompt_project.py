@@ -1,0 +1,931 @@
+"""Admission and replay through the production router and disposable MySQL."""
+
+import base64
+import os
+import subprocess
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from io import BytesIO
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from PIL import Image
+from sqlalchemy import func, select
+
+from short_drama.agent.context.business_scope import assistant_invocation_locked
+from short_drama.agent.resources.resolver import attachment_ref
+from short_drama.agent.task.state import apply_inputs_locked
+from short_drama.core.config import Settings
+from short_drama.core.exceptions import WorkflowError
+from short_drama.db.session import session_factory
+from short_drama.domain import (
+    AIGenerationRecord,
+    AIModelConfig,
+    AsyncTask,
+    Episode,
+    MediaAsset,
+    MediaFile,
+    Project,
+    ProjectCanvas,
+    ProjectPromptUpload,
+)
+from short_drama.domain.assistant.context.context import AgentAttachment
+from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
+from short_drama.domain.assistant.execution.models import AgentRun
+from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskInput
+from short_drama.domain.creation.writing.settings.settings import WorkspaceSettings
+from short_drama.main import create_app
+from short_drama.schemas.assistant.operations.workspace import ReadStandardWorkspace
+from short_drama.service.assistant.execution.scope import root_scope_locked
+from short_drama.service.assistant.operations.invocation import BusinessInvocationService
+from short_drama.service.assistant.operations.workspace import read_standard_workspace_locked
+from short_drama.service.assistant.tasks.task import AssistantTaskService
+from short_drama.storage.minio import MinioStorage
+from tests.integration.standard.assistant.test_business_invocations import scope_operation
+from tests.integration.standard.identity.test_identity_collaboration import account
+from tests.support.integration.identity import actor
+from tests.support.model_config import ModelConfigFixture
+
+pytestmark = pytest.mark.integration
+URL = "/api/v1/projects/from-prompt"
+KEY = {"Idempotency-Key": "home-test"}
+
+
+@pytest.fixture
+def prompt_identity(mysql_engine, db_session):
+    settings = Settings(
+        _env_file=None,
+        auth_enabled=True,
+        agent_enabled=True,
+        auth_cookie_secure=False,
+        public_origin="http://testserver",
+        encryption_key=base64.b64encode(b"x" * 32).decode(),
+    )
+    factory = session_factory(mysql_engine)
+    app = create_app(settings)
+    app.state.session_factory, app.state.storage = factory, None
+    return app, factory, settings
+
+
+@pytest.fixture
+def prompt_client(prompt_identity, db_session):
+    client, user = account(prompt_identity, "home_owner")
+    db_session.info["actor"] = actor(int(user["id"]))
+    return client
+
+
+def create_model(session, *, model_key="fixture", make_default=True):
+    service = ModelConfigFixture(session)
+    model = service.create(
+        {
+            "service_type": "text",
+            "name": "Test assistant",
+            "model_key": model_key,
+            "provider": "compatible",
+            "base_url": "https://model.invalid/v1",
+        }
+    )
+    return service.set_default(model.id, model.row_version) if make_default else model
+
+
+def submit(client, payload, headers=KEY):
+    return client.post(URL, json=payload, headers=headers)
+
+
+def stage(client, name, body):
+    response = client.post(f"{URL}/uploads", files={"file": (name, body)})
+    assert response.status_code == 201, response.text
+    return response.json()["upload_id"]
+
+
+def agent_payload(model, prompt):
+    return {
+        "prompt": prompt,
+        "workspace_mode": "infinite_canvas",
+        "canvas_kind": "agent",
+        "model_config_id": str(model.id),
+    }
+
+
+def drama_settings(origin="idea", style="", count=1, aspect="9:16"):
+    return {
+        "origin": origin,
+        "visual_style": style,
+        "aspect_ratio": aspect,
+        "format": "single" if count == 1 else "series",
+        "planned_episode_count": count,
+    }
+
+
+@pytest.mark.parametrize("count", [None, 1, 2, 24, 100])
+def test_creates_target_and_one_message_and_replays(prompt_client, db_session, count):
+    model = create_model(db_session)
+    text = "  🌕！ “一二三四五六七八九十甲乙丙丁戊己庚”\n第二段  "
+    payload = (
+        agent_payload(model, text)
+        if count is None
+        else {
+            "prompt": text,
+            "workspace_mode": "standard",
+            "model_config_id": str(model.id),
+            "settings": drama_settings(count=count, aspect="9:16" if count == 1 else "16:9"),
+        }
+    )
+    assert prompt_client.get(URL, headers=KEY).status_code == 404
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    assert receipt["destination"] == ("canvas_agent" if count is None else "short_drama")
+    assert prompt_client.get(URL, headers=KEY).json() == receipt
+    assert submit(prompt_client, payload).json() == receipt
+    assert submit(prompt_client, {**payload, "prompt": text + "结尾"}).status_code == 409
+
+    with db_session.begin():
+        for table in (Project, AgentConversation, AgentMessage, AgentTask, AgentRun):
+            assert db_session.scalar(select(func.count()).select_from(table)) == 1
+        project = db_session.get(Project, int(receipt["project_id"]))
+        assert project.name == "🌕 一二三四五六七八九十甲乙丙丁"
+        message = db_session.get(AgentMessage, int(receipt["message_id"]))
+        assert message.seq == 1 and message.role == "user" and message.content == text
+        task = db_session.get(AgentTask, message.task_id)
+        assert task.execution_target["project_id"] == receipt["project_id"]
+        assert db_session.scalar(select(AgentRun.model_config_id)) == model.id
+        if count is None:
+            canvas = db_session.scalar(
+                select(ProjectCanvas).where(ProjectCanvas.project_id == project.id)
+            )
+            assert canvas.title == project.name
+            assert (
+                task.execution_target["canvas_id"]
+                == receipt["canvas_source_key"]
+                == canvas.source_key
+            )
+        else:
+            workspace = int(receipt["workspace_id"])
+            settings = db_session.get(WorkspaceSettings, workspace)
+            assert {key: getattr(settings, key) for key in payload["settings"]} == payload[
+                "settings"
+            ]
+            assert project.active_workspace_id == workspace
+            episodes = db_session.scalars(select(Episode).order_by(Episode.position)).all()
+            assert [item.position for item in episodes] == list(range(1, count + 1))
+            assert {item.workspace_id for item in episodes} == {workspace}
+            assert task.execution_target.get("episode_id") == (
+                str(episodes[0].id) if count == 1 else None
+            )
+
+    if count is None:
+        document = prompt_client.get(canvas_document_url(prompt_client, receipt) + "/my-document")
+        assert document.status_code == 200, document.text
+        assert document.json()["source_document"]["nodes"] == []
+
+
+def test_first_run_uses_selected_model_without_changing_default(prompt_client, db_session):
+    default_model = create_model(db_session)
+    selected = create_model(db_session, model_key="selected", make_default=False)
+    payload = {
+        "prompt": "列车穿过晨雾",
+        "workspace_mode": "infinite_canvas",
+        "model_config_id": str(selected.id),
+        "canvas_kind": "agent",
+    }
+    unavailable = submit(prompt_client, {**payload, "model_config_id": "1"})
+    assert unavailable.status_code == 422
+    assert unavailable.json()["error"]["code"] == "agent_model_unavailable"
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    assert submit(prompt_client, payload).json() == response.json()
+    conflict = submit(prompt_client, {**payload, "model_config_id": str(default_model.id)})
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "idempotency_conflict"
+
+    with db_session.begin():
+        assert db_session.scalar(select(func.count()).select_from(Project)) == 1
+        run = db_session.scalar(select(AgentRun))
+        assert run.trigger_message_id == int(response.json()["message_id"])
+        assert run.model_config_id == selected.id
+        assert (
+            db_session.scalar(select(AIModelConfig.id).where(AIModelConfig.is_default == 1))
+            == default_model.id
+        )
+
+
+def test_rejected_inputs_do_not_create_a_partial_project(prompt_client, db_session):
+    payload = {
+        "prompt": "按这段故事创作",
+        "workspace_mode": "standard",
+        "model_config_id": "1",
+        "settings": drama_settings(count=2),
+    }
+    for invalid in (1, 101):
+        payload["settings"]["planned_episode_count"] = invalid
+        assert submit(prompt_client, payload).status_code == 422
+    payload["settings"]["planned_episode_count"] = 2
+    response = submit(prompt_client, payload)
+    assert response.json()["error"]["code"] == "agent_model_unavailable"
+    payload["model_config_id"] = str(create_model(db_session).id)
+    assert (
+        submit(prompt_client, {**payload, "upload_ids": [str(i) for i in range(1, 14)]}).status_code
+        == 422
+    )
+    assert submit(prompt_client, {**payload, "upload_ids": ["123"]}).status_code == 422
+    requirements_only = {**payload, "settings": drama_settings("novel"), "prompt": "保留原结局"}
+    refused = submit(prompt_client, requirements_only)
+    assert refused.status_code == 422
+    assert "请上传或粘贴创作原文" in refused.text
+    assert prompt_client.get(URL, headers=KEY).status_code == 404
+    with db_session.begin():
+        assert db_session.scalar(select(func.count()).select_from(Project)) == 0
+
+
+def test_concurrent_replay_is_private_and_archived_receipt_stays_consumed(
+    prompt_identity,
+    prompt_client,
+    db_session,
+):
+    payload = agent_payload(create_model(db_session), "列车穿过晨雾")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(submit, prompt_client, payload) for _ in range(2)]
+        first, second = (future.result(timeout=30) for future in futures)
+    assert first.status_code == second.status_code == 201, (first.text, second.text)
+    assert first.json() == second.json()
+    other, _ = account(prompt_identity, "home_other")
+    assert other.get(URL, headers=KEY).status_code == 404
+    project = f"/api/v1/projects/{first.json()['project_id']}"
+    assert prompt_client.delete(project, params={"row_version": "1"}).status_code == 204
+    assert prompt_client.get(URL, headers=KEY).status_code == 410
+    assert submit(prompt_client, payload).status_code == 410
+
+
+def test_replaced_drama_workspace_makes_receipt_unavailable(prompt_client, db_session):
+    payload = {
+        "prompt": "列车穿过晨雾",
+        "workspace_mode": "standard",
+        "model_config_id": str(create_model(db_session).id),
+        "settings": drama_settings(),
+    }
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    project_path = f"/api/v1/projects/{receipt['project_id']}"
+    workspace_id = receipt["workspace_id"]
+    settings = prompt_client.get(f"{project_path}/workspaces/{workspace_id}/settings").json()
+    replaced = prompt_client.post(
+        f"{project_path}/workspaces",
+        headers={"Idempotency-Key": "replace-home-workspace"},
+        json={
+            "project_row_version": prompt_client.get(project_path).json()["row_version"],
+            "active_workspace_id": workspace_id,
+            "settings_row_version": settings["row_version"],
+            "archive_current": True,
+        },
+    )
+    assert replaced.status_code == 201, replaced.text
+    assert replaced.json()["project"]["active_workspace_id"] != workspace_id
+    for unavailable in (prompt_client.get(URL, headers=KEY), submit(prompt_client, payload)):
+        assert unavailable.status_code == 410, unavailable.text
+        assert unavailable.json()["error"]["code"] == "prompt_destination_unavailable"
+    with db_session.begin():
+        for table in (Project, AgentMessage, AgentTask):
+            assert db_session.scalar(select(func.count()).select_from(table)) == 1
+
+
+def test_home_freezes_one_compatible_skill_and_filters_by_mode(prompt_client, db_session):
+    model = create_model(db_session)
+
+    def skill(name, mode):
+        result = prompt_client.post(
+            "/api/v1/agent/skills",
+            headers={"Idempotency-Key": uuid4().hex},
+            json={
+                "name": name,
+                "slug": name.lower(),
+                "description": "整理用户的创作材料。",
+                "instructions": "先核对明确约束。",
+                "modes": [mode],
+            },
+        )
+        assert result.status_code == 201, result.text
+        item = result.json()
+        return {"id": item["id"], "content_version": item["content_version"]}
+
+    selected = skill("Canvas", "infinite_canvas")
+    drama = skill("Drama", "standard")
+    page = "/api/v1/agent/skills?mode=infinite_canvas&enabled=true&compatible_only=true"
+    assert [item["id"] for item in prompt_client.get(page).json()["items"]] == [selected["id"]]
+    payload = agent_payload(model, "整理车站构思")
+    mismatched = submit(prompt_client, {**payload, "skill": drama})
+    assert mismatched.status_code == 422
+    assert mismatched.json()["error"]["code"] == "agent_skill_mode"
+    response = submit(prompt_client, {**payload, "skill": selected})
+    assert response.status_code == 201, response.text
+    assert submit(prompt_client, {**payload, "skill": selected}).json() == response.json()
+    with db_session.begin():
+        skills = db_session.scalar(select(AgentTaskInput.payload))["selected_skills"]
+        assert [item["id"] for item in skills] == [selected["id"]]
+        assert str(skills[0]["content_version"]) == selected["content_version"]
+    stale = {**selected, "content_version": "2"}
+    assert (
+        submit(
+            prompt_client, {**payload, "skill": stale}, headers={"Idempotency-Key": "stale-skill"}
+        ).status_code
+        == 409
+    )
+
+
+@pytest.fixture
+def prompt_minio(prompt_identity):
+    key = os.environ.get("PROMPT_TEST_MINIO_ACCESS_KEY")
+    if not key:
+        pytest.skip("Configure the disposable local MinIO acceptance fixture")
+    app, _, settings = prompt_identity
+    prefix = "home-test-" + uuid4().hex
+    buckets = {f"minio_{kind}_bucket": f"{prefix}-{kind}" for kind in ("image", "video", "audio")}
+    local = Settings.model_validate(
+        {
+            **settings.model_dump(),
+            **buckets,
+            "minio_endpoint": "127.0.0.1:9000",
+            "minio_access_key": key,
+            "minio_secret_key": os.environ["PROMPT_TEST_MINIO_SECRET_KEY"],
+        }
+    )
+    storage = app.state.storage = MinioStorage(local)
+    app.state.settings = local
+    owned = []
+    try:
+        for bucket in buckets.values():
+            storage.client.make_bucket(bucket)
+            owned.append(bucket)
+        yield storage, owned
+    finally:
+        for bucket in owned:
+            for item in storage.client.list_objects(bucket, recursive=True):
+                storage.client.remove_object(bucket, item.object_name)
+            storage.client.remove_bucket(bucket)
+        storage.close()
+
+
+def sample_files(tmp_path):
+    image, background, audio = BytesIO(), BytesIO(), BytesIO()
+    Image.new("RGB", (96, 96), (25, 55, 110)).save(image, "PNG")
+    Image.new("RGB", (96, 96), (110, 55, 25)).save(background, "PNG")
+    with wave.open(audio, "wb") as output:
+        output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        output.writeframes(bytes(8000))
+    video = tmp_path / "platform.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=96x96:r=12:d=0.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=16000:cl=mono",
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return {
+        "站台.png": image.getvalue(),
+        "背景.png": background.getvalue(),
+        "环境.wav": audio.getvalue(),
+        "片段.mp4": video.read_bytes(),
+        "线索.markdown": "# 线索\n编号 301".encode(),
+        "对白.txt": b"Evening train",
+    }
+
+
+def test_originals_and_cross_project_references_use_the_same_owned_media(
+    prompt_minio,
+    prompt_identity,
+    prompt_client,
+    db_session,
+    tmp_path,
+):
+    model = create_model(db_session)
+    data = sample_files(tmp_path)
+    ids = [stage(prompt_client, name, body) for name, body in data.items()]
+    canvas = {**agent_payload(model, "雨夜的站台"), "upload_ids": ids}
+    result = submit(prompt_client, canvas)
+    assert result.status_code == 201, result.text
+    origin = result.json()
+    assert submit(prompt_client, canvas).json() == origin
+    assert submit(prompt_client, {**canvas, "upload_ids": ids[:-1]}).status_code == 409
+    root = "/api/v1/media-library/items"
+    query = {"project_id": origin["project_id"]}
+    assets = prompt_client.get(root, params=query).json()["items"]
+    assert len(assets) == 4
+    assert {item["media_type"] for item in assets} == {"image", "video", "audio"}
+    by_name = {item["name"]: item for item in assets}
+    photo, background = by_name["站台.png"], by_name["背景.png"]
+    with db_session.begin():
+        originals = db_session.execute(select(MediaAsset.id, MediaAsset.name)).all()
+    assert {name for _, name in originals} == data.keys()
+    for identifier, name in originals:
+        item = prompt_client.get(f"{root}/{identifier}")
+        assert item.status_code == 200
+        download = httpx.get(item.json()["url"], trust_env=False, timeout=10)
+        assert download.content == data[name]
+
+    # Generated media can have a library name but no original filename.
+    with db_session.begin():
+        for item in (photo, background):
+            db_session.get(MediaFile, int(item["media_id"])).original_name = ""
+    character_token, background_token = "@女主", "@" + "夜" * 255 + " (2)"
+    drama = {
+        "prompt": f"参考 {character_token} 的角色和 {background_token} 的背景创作",
+        "workspace_mode": "standard",
+        "model_config_id": str(model.id),
+        "settings": drama_settings(),
+        "media_attachment_ids": [photo["media_id"]],
+        "media_references": [
+            {"media_id": photo["media_id"], "token": character_token},
+            {"media_id": background["media_id"], "token": background_token},
+        ],
+    }
+    key = {"Idempotency-Key": "reference-project"}
+    only_mentions = {**drama, "prompt": f"{character_token} {background_token}"}
+    assert submit(prompt_client, only_mentions, headers=key).status_code == 422
+    referenced = submit(prompt_client, drama, headers=key)
+    assert referenced.status_code == 201, referenced.text
+    other, user = account(prompt_identity, "home_other")
+    with prompt_identity[1]() as session:
+        session.info["actor"] = actor(int(user["id"]))
+        other_model = create_model(session)
+    denied = submit(other, {**drama, "model_config_id": str(other_model.id)}, headers=key)
+    assert (
+        denied.status_code == 422
+        and denied.json()["error"]["code"] == "prompt_reference_unavailable"
+    )
+    assert other.get(root, params=query).json()["total"] == 0
+    assert other.get(f"{root}/{photo['asset_id']}").status_code == 404
+    with db_session.begin():
+        assert db_session.scalar(select(func.count()).select_from(MediaAsset)) == len(data)
+        uploads = db_session.scalars(
+            select(AgentAttachment).where(
+                AgentAttachment.conversation_id == int(origin["conversation_id"])
+            )
+        ).all()
+        assert {item.name: item.checksum_sha256 for item in uploads} == {
+            name: sha256(body).hexdigest() for name, body in data.items()
+        }
+        assert all(
+            item.attached_message_id == int(origin["message_id"]) and item.media_id
+            for item in uploads
+        )
+        assert {item.text_content for item in uploads if item.kind == "text"} == {
+            "# 线索\n编号 301",
+            "Evening train",
+        }
+        message = db_session.get(AgentMessage, int(referenced.json()["message_id"]))
+        assert message.content == drama["prompt"]
+        expected = {item["media_id"]: item["token"] for item in drama["media_references"]}
+        assert {item["media_id"]: item["name"] for item in message.references} == expected
+        frozen = db_session.scalar(
+            select(AgentTaskInput.payload).where(AgentTaskInput.message_id == message.id)
+        )["attachments"]
+        assert len(frozen) == len(expected)
+        for item in frozen:
+            attachment = db_session.get(AgentAttachment, int(item["id"]))
+            original = db_session.get(MediaFile, attachment.media_id)
+            assert attachment.attached_message_id == message.id
+            assert (
+                original.project_id == int(origin["project_id"]) and original.scope_user_id is None
+            )
+            resource = attachment_ref(item)
+            assert resource.uri == original.storage_locator
+            assert resource.metadata["name"] == expected[str(original.id)]
+
+
+def test_failed_admission_preserves_ready_upload_and_does_not_claim_other_users_upload(
+    prompt_minio,
+    prompt_identity,
+    prompt_client,
+    db_session,
+    monkeypatch,
+):
+    model = create_model(db_session)
+    upload = stage(prompt_client, "note.txt", b"notes")
+    bad = prompt_client.post(f"{URL}/uploads", files={"file": ("invalid.pdf", b"invalid")})
+    assert bad.status_code == 422
+    payload = {**agent_payload(model, "新建"), "upload_ids": [upload]}
+    other, _ = account(prompt_identity, "home_other")
+    denied = submit(other, payload)
+    assert (
+        denied.status_code == 422 and denied.json()["error"]["code"] == "prompt_upload_unavailable"
+    )
+
+    def fail(*args, **kwargs):
+        raise WorkflowError("test_admission_failure", "拒绝新建", 422)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AssistantTaskService, "send_task_message_locked", fail)
+        response = submit(prompt_client, payload)
+        assert response.json()["error"]["code"] == "test_admission_failure", response.text
+        assert prompt_client.get(URL, headers=KEY).status_code == 404
+    storage, buckets = prompt_minio
+    assert (
+        sum(len(list(storage.client.list_objects(bucket, recursive=True))) for bucket in buckets)
+        == 1
+    )
+    with db_session.begin():
+        for table in (Project, AgentConversation, AgentAttachment, MediaAsset, MediaFile):
+            assert db_session.scalar(select(func.count()).select_from(table)) == 0
+        assert db_session.get(ProjectPromptUpload, int(upload)) is not None
+    retry = submit(prompt_client, payload)
+    assert retry.status_code == 201, retry.text
+    with db_session.begin():
+        assert db_session.get(ProjectPromptUpload, int(upload)) is None
+
+
+@pytest.mark.parametrize(
+    ("origin", "style", "pasted", "requirements", "with_file"),
+    [
+        ("novel", "国风水墨", "", "", True),
+        ("script", "", "第一幕　内景\n雨声。", "保留原结局并缩短对白", True),
+        ("novel", "", "第一章\n她忘了带车票。", "", False),
+    ],
+)
+def test_document_source_is_readable_and_is_not_sent_as_first_message(
+    prompt_minio,
+    prompt_identity,
+    prompt_client,
+    db_session,
+    origin,
+    style,
+    pasted,
+    requirements,
+    with_file,
+):
+    model = create_model(db_session)
+    full = "# 开端\n" + "小城记忆\n" * 8000 + "结尾标记"
+    source_ids = [stage(prompt_client, "原文.markdown", full.encode())] if with_file else []
+    payload = {
+        "prompt": requirements,
+        "source_text": pasted,
+        "workspace_mode": "standard",
+        "settings": drama_settings(origin, style),
+        "model_config_id": str(model.id),
+        "source_upload_ids": source_ids,
+    }
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    assert receipt["destination"] == "short_drama"
+    path = f"/api/v1/projects/{receipt['project_id']}/workspaces/{receipt['workspace_id']}/settings"
+    settings = prompt_client.get(path).json()
+    assert settings["origin"] == origin and settings["visual_style"] == style
+    expected = "\n\n".join(filter(None, [pasted, full if with_file else ""]))
+    assert settings["source_text"] == expected
+    with db_session.begin():
+        message = db_session.get(AgentMessage, int(receipt["message_id"]))
+        assert "完整创作原文" in message.content and "结尾标记" not in message.content
+        if pasted:
+            assert pasted not in message.content
+        if requirements:
+            assert message.content.endswith(requirements) and requirements not in expected
+        elif with_file:
+            assert "原文.markdown" in message.content
+        task = db_session.get(AgentTask, message.task_id)
+        assert task.effective_state["standard_workspace_scope"]
+        assert task.execution_target["workspace_id"] == receipt["workspace_id"]
+
+        if not pasted:
+            conversation = db_session.get(AgentConversation, task.conversation_id)
+            run = db_session.scalar(select(AgentRun).where(AgentRun.task_id == task.id))
+            root = root_scope_locked(db_session, run)
+            assert apply_inputs_locked(db_session, conversation, task, run)
+    if pasted:
+        return
+
+    tool = "workbench__read_standard_workspace"
+    operation_id = scope_operation(
+        prompt_identity[1], SimpleNamespace(run=run, task=task), root.id, tool
+    )
+    with db_session.begin():
+        authority = assistant_invocation_locked(
+            db_session, conversation, task, run, db_session.get(AgentOperation, operation_id)
+        )
+        assert authority.scope.standard_workspace_scope
+        for offset in (0, len(expected) - 8):
+            result = BusinessInvocationService(db_session).execute_locked(
+                authority,
+                tool,
+                ReadStandardWorkspace(
+                    project_id=receipt["project_id"],
+                    workspace_id=receipt["workspace_id"],
+                    query={"kind": "workspace_context"},
+                    character_offset=offset,
+                    character_limit=128,
+                ),
+                read_standard_workspace_locked,
+                mutating=False,
+            )
+            assert result["settings"]["source_text"] == expected[offset : offset + 128]
+            assert result["text_pages"]["settings.source_text"] == {
+                "offset": offset,
+                "next_offset": 128 if offset == 0 else None,
+                "total_characters": len(expected),
+            }
+
+
+def create_media_model(session, kind, *, settings):
+    name, protocol = {
+        "image": ("gpt-image-1", "openai-image"),
+        "video": ("doubao-seedance-1-0-pro-250528", "volcengine-ark-video"),
+        "audio": ("gpt-4o-mini-tts", "openai-audio"),
+    }[kind]
+    return ModelConfigFixture(session, settings=settings).create(
+        {
+            "service_type": kind,
+            "model_key": name,
+            "name": f"原生{kind}模型",
+            "provider": "ark" if kind == "video" else "openai",
+            "apikey": "fixture-only-placeholder",
+            "base_url": "https://ark.cn-beijing.volces.com/api/v3"
+            if kind == "video"
+            else "https://api.openai.com/v1",
+            "runtime_profile": {"version": 1, "api_format": "openai", "protocol": protocol},
+        }
+    )
+
+
+def canvas_document_url(client, receipt):
+    root = f"/api/v1/projects/{receipt['project_id']}"
+    project = client.get(root)
+    assert project.status_code == 200, project.text
+    return f"{root}/canvases/{project.json()['primary_canvas_id']}"
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "audio"])
+def test_native_node_and_selected_model_survive_replay_without_agent(
+    prompt_client, db_session, kind, prompt_identity
+):
+    model = create_media_model(db_session, kind, settings=prompt_identity[2])
+    directory = prompt_client.get("/api/v1/canvas-runtime/workspace/model-config")
+    assert directory.status_code == 200, directory.text
+    matching = next(item for item in directory.json()["models"] if item["id"] == str(model.id))
+    assert matching["direct_generation"] and matching["service_type"] == kind
+    payload = {**agent_payload(model, "雨后的车站\n第二行"), "canvas_kind": kind}
+    rejected = submit(
+        prompt_client, {**payload, "canvas_kind": "image" if kind != "image" else "video"}
+    )
+    assert (
+        rejected.status_code == 422
+        and rejected.json()["error"]["code"] == "prompt_model_unavailable"
+    )
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    assert receipt["destination"] == "canvas_node"
+    assert (
+        prompt_client.get(URL, headers=KEY).json()
+        == receipt
+        == submit(prompt_client, payload).json()
+    )
+    document = prompt_client.get(canvas_document_url(prompt_client, receipt) + "/my-document")
+    assert document.status_code == 200, document.text
+    [node] = document.json()["source_document"]["nodes"]
+    assert node["type"] == kind and node["id"] == receipt["node_id"]
+    assert node["metadata"]["prompt"] == payload["prompt"]
+    assert node["metadata"]["model"] == f"host-{model.id}::{model.model_key}"
+    assert not node["metadata"].get("content")
+    with db_session.begin():
+        for table, count in (
+            (Project, 1),
+            (AgentConversation, 0),
+            (AgentMessage, 0),
+            (AgentRun, 0),
+            (AsyncTask, 0),
+        ):
+            assert db_session.scalar(select(func.count()).select_from(table)) == count
+
+
+def test_upload_reference_uses_prepared_owner_and_becomes_one_assistant_attachment(
+    prompt_minio, prompt_identity, prompt_client, db_session
+):
+    upload_id = stage(prompt_client, "节奏.txt", "加速第二幕。".encode())
+    model = create_model(db_session)
+    payload = {
+        **agent_payload(model, "参考 @节奏.txt 改写。"),
+        "media_references": [{"upload_id": upload_id, "token": "@节奏.txt"}],
+    }
+    other, _ = account(prompt_identity, "home_upload_reference_other")
+    invalid = submit(other, payload)
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "prompt_upload_unavailable"
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    with db_session.begin():
+        receipt = response.json()
+        message = db_session.get(AgentMessage, int(receipt["message_id"]))
+        assert message.content == payload["prompt"]
+        [attachment] = db_session.scalars(select(AgentAttachment)).all()
+        assert attachment.input_metadata["reference_token"] == "@节奏.txt"
+        assert attachment.text_content == "加速第二幕。"
+        assert db_session.scalar(select(func.count()).select_from(MediaFile)) == 1
+        assert db_session.get(ProjectPromptUpload, int(upload_id)) is None
+
+
+@pytest.mark.parametrize("from_library", [True, False])
+def test_native_node_uses_private_inputs_and_a_dual_channel_media_is_saved_once(
+    prompt_minio,
+    prompt_identity,
+    prompt_client,
+    db_session,
+    from_library,
+):
+    image = BytesIO()
+    Image.new("RGB", (96, 96), (30, 60, 90)).save(image, "PNG")
+    raw = image.getvalue()
+    upload_id = stage(prompt_client, "夜景.png", raw)
+    if from_library:
+        original = submit(
+            prompt_client,
+            {**agent_payload(create_model(db_session), "保留原件"), "upload_ids": [upload_id]},
+            headers={"Idempotency-Key": "seed"},
+        )
+        assert original.status_code == 201, original.text
+        library = prompt_client.get(
+            "/api/v1/media-library/items", params={"project_id": original.json()["project_id"]}
+        ).json()
+        [media] = library["items"]
+        identity = {"media_id": media["media_id"]}
+        attachments = {"media_attachment_ids": [media["media_id"]]}
+    else:
+        identity = {"upload_id": upload_id}
+        attachments = {"upload_ids": [upload_id]}
+    model = create_media_model(db_session, "image", settings=prompt_identity[2])
+    payload = {
+        **agent_payload(model, "请参考 @夜景 两次 @夜景"),
+        **attachments,
+        "canvas_kind": "image",
+        "media_references": [{**identity, "token": "@夜景"}],
+    }
+    response = submit(prompt_client, payload)
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    path = canvas_document_url(prompt_client, receipt)
+    private = prompt_client.get(path + "/my-document").json()["source_document"]
+    nodes = {item["id"]: item for item in private["nodes"]}
+    target = nodes.pop(receipt["node_id"])
+    [source] = nodes.values()
+    assert target["metadata"]["homeInputs"] == {
+        "attachments": [source["id"]],
+        "references": {"@夜景": source["id"]},
+    }
+    [edge] = private["connections"]
+    assert (edge["fromNodeId"], edge["toNodeId"]) == (source["id"], target["id"])
+    file_url = source["metadata"]["content"]
+    shared = prompt_client.get(path).json()["source_document"]
+    assert file_url not in str(shared) and "@夜景" not in str(shared)
+    read = prompt_client.get(file_url, follow_redirects=False)
+    assert read.status_code in {200, 307}, read.text
+    assert (
+        read.content
+        if read.status_code == 200
+        else httpx.get(read.headers["location"], trust_env=False).content
+    ) == raw
+    other, _ = account(prompt_identity, "home_private_other")
+    assert other.get(file_url, follow_redirects=False).status_code == 404
+    assert other.get(path + "/my-document").status_code == 404
+    with db_session.begin():
+        [asset_media_id] = db_session.scalars(select(MediaAsset.media_id)).all()
+        assert asset_media_id == (
+            int(identity["media_id"]) if from_library else int(file_url.split("/")[-2])
+        )
+        assert db_session.scalar(select(func.count()).select_from(MediaFile)) == 1 + int(
+            from_library
+        )
+
+
+def test_audio_upload_validation_and_reference_incompatibility(
+    prompt_minio, prompt_client, db_session, prompt_identity
+):
+    model = create_media_model(db_session, "audio", settings=prompt_identity[2])
+    invalid_image = prompt_client.post(
+        f"{URL}/uploads", files={"file": ("误标.png", b"not an image")}
+    )
+    assert invalid_image.status_code == 422, invalid_image.text
+    invalid_text = prompt_client.post(f"{URL}/uploads", files={"file": ("乱码.txt", b"\xff")})
+    assert invalid_text.status_code == 422
+    assert invalid_text.json()["error"]["message"] == "原文须使用 UTF-8 或 GB18030 编码"
+    audio = BytesIO()
+    with wave.open(audio, "wb") as output:
+        output.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        output.writeframes(bytes(2 * 8000 * 121))
+    long_audio = prompt_client.post(
+        f"{URL}/uploads", files={"file": ("过长.wav", audio.getvalue())}
+    )
+    assert long_audio.status_code == 422 and "120" in long_audio.json()["error"]["message"]
+    audio = BytesIO()
+    with wave.open(audio, "wb") as output:
+        output.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        output.writeframes(bytes(16000))
+    upload_id = stage(prompt_client, "雨声.wav", audio.getvalue())
+    seed = submit(
+        prompt_client,
+        {
+            **agent_payload(create_model(db_session), "保留原声"),
+            "upload_ids": [upload_id],
+        },
+        headers={"Idempotency-Key": "seed-audio"},
+    )
+    assert seed.status_code == 201, seed.text
+    [clip] = prompt_client.get(
+        "/api/v1/media-library/items", params={"media_type": "audio"}
+    ).json()["items"]
+    payload = {**agent_payload(model, "朗读文字，并参考 @雨声"), "canvas_kind": "audio"}
+    failed = submit(
+        prompt_client,
+        {**payload, "media_references": [{"media_id": clip["media_id"], "token": "@雨声"}]},
+    )
+    assert (
+        failed.status_code == 422 and failed.json()["error"]["code"] == "prompt_reference_modality"
+    )
+    assert prompt_client.get(URL, headers=KEY).status_code == 404
+    assert submit(prompt_client, {**payload, "prompt": "朗读文字"}).status_code == 201
+    with db_session.begin():
+        assert db_session.scalar(select(func.count()).select_from(Project)) == 2
+        assert db_session.scalar(select(func.count()).select_from(AsyncTask)) == 0
+
+
+def test_native_generation_admission_uses_versioned_skill_not_editable_prompt(
+    prompt_client, db_session, prompt_identity
+):
+    model = create_media_model(db_session, "image", settings=prompt_identity[2])
+    instructions = "检查主光和轮廓。"
+    skill = prompt_client.post(
+        "/api/v1/agent/skills",
+        headers={"Idempotency-Key": "home-light-skill"},
+        json={
+            "slug": "home-light-skill",
+            "name": "主光",
+            "description": "检查构图",
+            "instructions": instructions,
+            "modes": ["infinite_canvas"],
+        },
+    )
+    assert skill.status_code == 201, skill.text
+    chosen = {key: skill.json()[key] for key in ("id", "content_version")}
+    text = "给窗边的植物画出轮廓。"
+    payload = {**agent_payload(model, text), "canvas_kind": "image", "skill": chosen}
+    stale = submit(prompt_client, {**payload, "skill": {**chosen, "content_version": "2"}})
+    assert stale.status_code == 409, stale.text
+    created = submit(prompt_client, payload)
+    assert created.status_code == 201, created.text
+    receipt = created.json()
+    path = canvas_document_url(prompt_client, receipt)
+    [node] = prompt_client.get(path + "/my-document").json()["source_document"]["nodes"]
+    assert node["metadata"]["homeSkill"] == chosen and node["metadata"]["prompt"] == text
+    with db_session.begin():
+        assert db_session.scalar(select(func.count()).select_from(AsyncTask)) == 0
+    result = prompt_client.post(
+        "/api/v1/canvas-runtime/tasks",
+        headers={
+            "X-Canvas-Actor": str(db_session.info["actor"].user_id),
+        },
+        json={
+            "projectId": receipt["canvas_source_key"],
+            "type": "canvas_image",
+            "operation": "image",
+            "prompt": text,
+            "model": model.model_key,
+            "logicalModelId": str(model.id),
+            "input": {
+                "mode": "image",
+                "prompt": text,
+                "config": {"count": "1", "size": "1:1"},
+                "metadata": {
+                    "nodeId": node["id"],
+                    "sourceNodeId": node["id"],
+                    "clientOperationId": "home-skill-admission",
+                },
+            },
+        },
+    )
+    assert result.status_code == 202, result.text
+    with db_session.begin():
+        frozen = db_session.scalar(select(AIGenerationRecord.request_data))
+        assert (
+            frozen["canvas_request"]["input"]["prompt"] == f"{text}\n\n【创作技能】\n{instructions}"
+        )
+    [saved] = prompt_client.get(path + "/my-document").json()["source_document"]["nodes"]
+    assert saved["metadata"]["prompt"] == text

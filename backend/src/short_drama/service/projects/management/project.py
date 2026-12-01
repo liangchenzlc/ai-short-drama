@@ -63,24 +63,35 @@ class ProjectService(BaseService):
                 initial_creation, replay = self._standard_creation(values, idempotency_key)
                 if replay is not None:
                     return self._read(replay)
-            values = self._creation_audit(values)
-            values["last_opened_at"] = values["created_at"]
-            project = self.dao.create(values)
+            project, target = self.initialize_locked(values, workspace_init=initial_creation)
+            result = self._read(project)
             if canvas_service:
-                canvas = canvas_service.initialize_project(project)
-                result = self._read(project)
                 canvas_service.record_write(
                     key=idempotency_key,
                     operation="project.create",
                     digest=digest,
-                    canvas=canvas,
+                    canvas=target,
                     result=result.model_dump(mode="json"),
                 )
-                return result
+            return result
+
+    def initialize_locked(self, values, *, workspace_init=None, canvas_init=None):
+        """Create the project and its initial destination in the caller's transaction."""
+        values = self._creation_audit(values)
+        values["last_opened_at"] = values["created_at"]
+        project = self.dao.create(values)
+        if project.workspace_mode == "infinite_canvas":
+            from short_drama.service.canvas.document.canvas import CanvasService
+
+            return project, CanvasService(self.session).initialize_project(
+                project, **(canvas_init or {})
+            )
+        else:
             from short_drama.service.creation.workspaces.lifecycle import WorkspaceService
 
-            WorkspaceService(self.session).initialize_locked(project, **initial_creation)
-            return self._read(project)
+            return project, WorkspaceService(self.session).initialize_locked(
+                project, **(workspace_init or {})
+            )
 
     def _standard_creation(self, values, key):
         key = key.strip()

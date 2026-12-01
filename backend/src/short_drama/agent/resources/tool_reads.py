@@ -1,10 +1,10 @@
 from sqlalchemy import select
 
-from short_drama.agent.context.capabilities import input_capabilities
+from short_drama.agent.context.capabilities import input_capabilities, require_resource_modality
 from short_drama.agent.resources.catalog import attachments_locked
 from short_drama.agent.resources.contracts import HydrationIntent
 from short_drama.agent.resources.resolver import attachment_ref
-from short_drama.core.exceptions import NotFound, WorkflowError
+from short_drama.core.exceptions import NotFound
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
 from short_drama.domain.assistant.tasks.task import AgentTaskInput
 
@@ -42,17 +42,9 @@ def read_resource_locked(session, conversation, task, operation, values, setting
         run = session.get(AgentRun, operation.run_id)
         capabilities = input_capabilities(run.config_snapshot)
         intent = _intent(session, reference, operation, values)
-        if (
-            reference.kind == "audio"
-            and not capabilities["audio"]
-            or reference.kind in {"image", "video"}
-            and not capabilities["image"]
-            or reference.kind == "video"
-            and reference.metadata.get("has_audio", True)
-            and intent["video_audio"] != "visual_only"
-            and not capabilities["audio"]
-        ):
-            raise WorkflowError("agent_resource_modality", "模型不支持所需媒体理解模态", 422)
+        require_resource_modality(
+            reference.kind, reference.metadata, capabilities, video_audio=intent["video_audio"]
+        )
         return {
             "resource_ref": reference.model_dump(mode="json"),
             "hydration_intent": intent,

@@ -163,7 +163,9 @@ class TaskInputOperations(TaskServiceBase):
         payload["attachments"] = attachments
         payload["video_audio"] = inputs.video_audio
         if "skills" in inputs.model_fields_set:
-            payload["selected_skills"] = self._freeze_task_skills(conversation, task, inputs.skills)
+            payload["selected_skills"] = self._freeze_task_skills(
+                conversation, task, inputs.skills, inputs.execution_target
+            )
         if "execution_target" in inputs.model_fields_set:
             payload["execution_target"] = (
                 inputs.execution_target.model_dump(mode="json", exclude_none=True)
@@ -236,7 +238,7 @@ class TaskInputOperations(TaskServiceBase):
         )
         return message
 
-    def _freeze_task_skills(self, conversation, task, selections):
+    def _freeze_task_skills(self, conversation, task, selections, target):
         retained = task.selected_skills
         for item in AgentTaskDAO(self.session).inputs(task):
             if "selected_skills" in item.payload:
@@ -248,6 +250,7 @@ class TaskInputOperations(TaskServiceBase):
             [item for item in selections if (item.id, str(item.content_version)) not in frozen],
             tool_lookup=self.tool_lookup,
             metadata_only=task.effective_state.get("engine") == ENGINE_VERSION,
+            mode=target.mode if target else None,
         )
         frozen.update(((item["id"], str(item["content_version"])), item) for item in added)
         result = [deepcopy(frozen[item.id, str(item.content_version)]) for item in selections]

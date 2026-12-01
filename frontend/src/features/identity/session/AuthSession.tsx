@@ -189,5 +189,5 @@ export function safeReturn(value: string | null) {
     !value.includes('\\') &&
     !/^\/(login|register|verify-email|reset-password)(?:[/?]|$)/.test(value)
     ? value
-    : '/projects';
+    : '/';
 }

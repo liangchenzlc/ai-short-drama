@@ -30,7 +30,7 @@ MAX_DURATION_MS = 120000
 
 def inspect_attachment(data, filename, settings):
     suffix = Path(filename).suffix.lower()
-    if suffix in {".txt", ".md"}:
+    if suffix in {".txt", ".md", ".markdown"}:
         if not 0 < len(data) <= MAX_INPUT_BYTES["text"]:
             raise ValueError("文本附件须为 1 MiB 以内的 TXT 或 Markdown")
         try:
@@ -39,7 +39,7 @@ def inspect_attachment(data, filename, settings):
             content = data.decode("gb18030")
         if not content.strip() or "\x00" in content:
             raise ValueError("文本附件须包含有效正文")
-        return "text", "text/plain", content, {}
+        return "text", "text/plain" if suffix == ".txt" else "text/markdown", content, {}
     if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
         inspected = inspect_image_upload(io.BytesIO(data))
         try:

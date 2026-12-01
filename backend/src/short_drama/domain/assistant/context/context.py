@@ -42,7 +42,7 @@ class AgentAttachment(Base):
             "kind IN ('text','image','video','audio')", name="ck_agent_attachment_kind"
         ),
         CheckConstraint(
-            "(kind = 'text' AND text_content IS NOT NULL AND media_id IS NULL) OR "
+            "(kind = 'text' AND text_content IS NOT NULL) OR "
             "(kind <> 'text' AND media_id IS NOT NULL)",
             name="ck_agent_attachment_content",
         ),

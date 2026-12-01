@@ -3,6 +3,7 @@ import { AccountControls } from '@host/features/identity/account/AccountControls
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { accountPath, settingsPath } from '@host/shared/navigation/paths';
 import { RouteBoundary } from '@host/shared/ui/RouteBoundary';
+import { StudioFeedbackIndicator } from '@host/shared/ui/StudioFeedback';
 import type { MainPage } from '@host/types/app/layouts/studio/components/Sidebar';
 import { Skeleton } from 'antd';
 import { Suspense, useLayoutEffect } from 'react';
@@ -15,14 +16,13 @@ export function StudioLayout() {
   const creation = useMatch('/projects/:projectId/:stage');
   const project = useMatch('/projects/:projectId');
   const canvas = useMatch('/projects/:projectId/canvases/:canvasId');
-  const page: MainPage = pathname.startsWith('/media-library')
-    ? 'media-library'
-    : pathname.startsWith(settingsPath)
-      ? 'settings'
-      : pathname === accountPath
-        ? 'account'
-        : 'projects';
+  let page: MainPage = 'projects';
+  if (pathname === '/') page = 'home';
+  else if (pathname.startsWith('/media-library')) page = 'media-library';
+  else if (pathname.startsWith(settingsPath)) page = 'settings';
+  else if (pathname === accountPath) page = 'account';
   const pageLabels: Record<MainPage, string> = {
+    home: '首页',
     projects: '项目',
     'media-library': '资产库',
     settings: '配置',
@@ -44,7 +44,10 @@ export function StudioLayout() {
             <span>
               创作空间 <span className="topbar-divider">/</span> {pageLabels[page]}
             </span>
-            {auth.enabled && auth.user ? <AccountControls /> : <span className="workspace-label">个人创作空间</span>}
+            <div className="studioTopbarActions">
+              {page === 'home' && <StudioFeedbackIndicator />}
+              {auth.enabled && auth.user ? <AccountControls /> : <span className="workspace-label">个人创作空间</span>}
+            </div>
           </header>
         )}
         <main id="main" tabIndex={-1} className="studio-main">

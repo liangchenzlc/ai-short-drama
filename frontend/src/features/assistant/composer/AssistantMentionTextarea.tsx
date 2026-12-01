@@ -1,8 +1,8 @@
-import { Sender, Suggestion } from '@ant-design/x';
-import { errorMessage } from '@host/api/http';
-import { skillsApi } from '@host/api/skills/catalog';
+import { Sender } from '@ant-design/x';
 import { ComposerAttachmentsContext } from '@host/features/assistant/attachments/agent-composer-context';
 import { AssistantPromptInput, PromptTokenProvider } from '@host/features/assistant/composer/AssistantPromptField';
+import { browseSkillKey, ComposerSuggestions, composerTokenAt, handleSuggestionKey, skillKey, skillSuggestions } from '@host/features/assistant/skills/composerSuggestions';
+import { useSkillCandidates } from '@host/features/assistant/skills/useSkillCandidates';
 import type { AssistantMentionReference } from '@host/types/assistant/api';
 import type { MentionReference } from '@host/types/assistant/composer/AssistantMentionTextarea';
 import type { AgentSkill } from '@host/types/assistant/engine';
@@ -49,16 +49,9 @@ export function AssistantMentionTextarea({
   };
   layout?: 'standard';
 }) {
-  const [mention, setMention] = useState<{
-    kind: 'subject' | 'skill';
-    start: number;
-    end: number;
-    query: string;
-  } | null>(null);
-  const [skills, setSkills] = useState<AgentSkill[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [mention, setMention] = useState<ReturnType<typeof composerTokenAt>>(null);
+  const { items: availableSkills, loading, error } = useSkillCandidates(mention?.query ?? '', skillMode, mention?.kind === 'skill');
   const [adding, setAdding] = useState(false);
-  const [error, setError] = useState('');
   const input = useRef<GetRef<typeof Sender>>(null);
   const composing = useRef(false);
   const selecting = useRef(false);
@@ -74,18 +67,8 @@ export function AssistantMentionTextarea({
     (item, index, all) =>
       all.findIndex((candidate) => candidate.kind === item.kind && candidate.id === item.id) === index,
   );
-  const availableSkills = skills.filter(
-    (item) => item.enabled && item.compatible && (!skillMode || item.modes.includes(skillMode)),
-  );
-  const items =
-    mention?.kind === 'skill'
-      ? [
-          ...availableSkills.map((item) => ({
-            value: `skill:${item.id}:${item.content_version}`,
-            label: skillLabel(item.name, item.description),
-          })),
-          { value: 'skill:browse', label: skillLabel('浏览全部 Skill', '按名称、用途或标签查找') },
-        ]
+  const items = mention?.kind === 'skill'
+      ? skillSuggestions(availableSkills)
       : [
           ...attachments
             .filter((item) => item.name.toLowerCase().includes(query))
@@ -108,31 +91,6 @@ export function AssistantMentionTextarea({
           })),
         ];
   useEffect(() => {
-    setLoading(false);
-    setError('');
-    setSkills([]);
-    if (mention?.kind !== 'skill') return;
-    const controller = new AbortController();
-    setLoading(true);
-    const timer = setTimeout(() => {
-      skillsApi
-          .skills(0, controller.signal, { query: mention.query || undefined })
-          .then((page) => {
-            if (!controller.signal.aborted) setSkills(page.items);
-          })
-          .catch((cause) => {
-            if (!controller.signal.aborted) setError(errorMessage(cause));
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLoading(false);
-          });
-    }, 150);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [mention?.kind, mention?.query, !!mention]);
-  useEffect(() => {
     if (!adding && restoreFocus.current) {
       restoreFocus.current = false;
       input.current?.focus();
@@ -140,17 +98,7 @@ export function AssistantMentionTextarea({
   }, [adding]);
   function change(text: string, caret: number) {
     onChange(text);
-    const match = /(?:^|\s)([@/])([^\s@/]*)$/.exec(text.slice(0, caret));
-    setMention(
-      match
-        ? {
-            kind: match[1] === '/' ? 'skill' : 'subject',
-            start: caret - match[2].length - 1,
-            end: caret,
-            query: match[2],
-          }
-        : null,
-    );
+    setMention(composerTokenAt(text, caret));
   }
   function placeCaret(position: number) {
     requestAnimationFrame(() => {
@@ -160,13 +108,13 @@ export function AssistantMentionTextarea({
   }
   function selectSkill(key: string) {
     if (disabled || adding || !mention) return;
-    if (key === 'skill:browse') {
+    if (key === browseSkillKey) {
       onChange(value.slice(0, mention.start) + value.slice(mention.end));
       setMention(null);
       onBrowseSkills();
       return;
     }
-    const skill = availableSkills.find((item) => `skill:${item.id}:${item.content_version}` === key);
+    const skill = availableSkills.find((item) => skillKey(item) === key);
     if (!skill || !onSkill(skill)) return;
     // 选中的方法以 /名称 留在正文里，并由高亮层标出；顶栏不再单列标签。
     const inserted = `/${skill.name} `;
@@ -249,10 +197,9 @@ export function AssistantMentionTextarea({
       </span>
       {layout !== 'standard' && mentionStatus}
       <PromptTokenProvider tokens={[...highlights, ...attachments.map((item) => `@${item.name}`)]}>
-        <Suggestion
-          block
+        <ComposerSuggestions
           open={suggestionOpen}
-          rootClassName={`ai-assistant-suggestions${layout === 'standard' ? ' standard-assistant-suggestions' : ''}`}
+          rootClassName={layout === 'standard' ? 'standard-assistant-suggestions' : undefined}
           items={items}
           onOpenChange={(open) => {
             if (!open && !selecting.current) setMention(null);
@@ -316,21 +263,15 @@ export function AssistantMentionTextarea({
               onSubmit={() => { if (!mention && !adding) onSubmit(); }}
               onKeyDown={(event) => {
                 if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                if (mention && event.key === 'Escape') {
+                if (mention && handleSuggestionKey(event, suggestionOpen, onKeyDown, () => setMention(null))) return;
+                if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
-                  event.stopPropagation();
-                  setMention(null);
-                } else if (suggestionOpen && ['ArrowDown', 'ArrowUp'].includes(event.key)) onKeyDown(event);
-                else if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  if (mention) {
-                    if (suggestionOpen) onKeyDown(event);
-                  } else if (!adding) onSubmit();
+                  if (!mention && !adding) onSubmit();
                 }
               }}
             />
           )}
-        </Suggestion>
+        </ComposerSuggestions>
       </PromptTokenProvider>
     </div>
   );
@@ -348,14 +289,5 @@ export function AssistantMentionTextarea({
     </Popover>
   ) : (
     content
-  );
-}
-
-function skillLabel(name: string, description: string) {
-  return (
-    <span className="ai-assistant-skill-option">
-      <span className="ai-assistant-skill-option-name">{name}</span>
-      {description ? <span className="ai-assistant-skill-option-desc">{description}</span> : null}
-    </span>
   );
 }

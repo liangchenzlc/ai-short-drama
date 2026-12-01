@@ -52,3 +52,39 @@ export interface ProjectCreateFields {
   name: string;
   workspace_mode: WorkspaceMode;
 }
+
+export type PromptCanvasKind = 'agent' | 'image' | 'video' | 'audio';
+export type PromptUploadKind = 'image' | 'video' | 'audio' | 'text';
+
+export interface PromptDramaSettings {
+  origin: 'idea' | 'novel' | 'script';
+  visual_style: string;
+  aspect_ratio: '9:16' | '16:9';
+  format: 'single' | 'series';
+  planned_episode_count: number;
+}
+
+export type PromptMediaReference = { token: string } & ({ media_id: string } | { upload_id: string });
+
+export interface PromptProjectFields {
+  workspace_mode: WorkspaceMode;
+  canvas_kind?: PromptCanvasKind;
+  prompt: string;
+  source_text?: string;
+  model_config_id: string;
+  settings?: PromptDramaSettings;
+  skill?: { id: string; content_version: string };
+  media_attachment_ids: string[];
+  media_references: PromptMediaReference[];
+  upload_ids: string[];
+  source_upload_ids: string[];
+}
+
+export type PromptUploadReceipt = { upload_id: string; kind: PromptUploadKind };
+
+type PromptConversation = { conversation_id: string; message_id: string };
+export type PromptProjectReceipt = { project_id: string } & (
+  | ({ destination: 'short_drama'; workspace_mode: 'standard'; workspace_id: string } & PromptConversation)
+  | ({ destination: 'canvas_agent'; workspace_mode: 'infinite_canvas'; canvas_source_key: string } & PromptConversation)
+  | { destination: 'canvas_node'; workspace_mode: 'infinite_canvas'; canvas_source_key: string; node_id: string }
+);

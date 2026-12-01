@@ -9,7 +9,7 @@ export function ProjectCard({
   onDelete,
 }: {
   project: RemoteProject;
-  onDelete: (project: RemoteProject) => void;
+  onDelete?: (project: RemoteProject) => void;
 }) {
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const moreTrigger = useRef<HTMLButtonElement | null>(null);
@@ -22,8 +22,8 @@ export function ProjectCard({
       <Link
         className="project-tile-link"
         to={projectPath(project.projectId)}
-        target="_blank"
-        rel="noopener noreferrer"
+        target={onDelete ? '_blank' : undefined}
+        rel={onDelete ? 'noopener noreferrer' : undefined}
         aria-label={`打开项目 ${project.name}`}
       >
         <div className="project-tile-media">
@@ -31,12 +31,12 @@ export function ProjectCard({
             <img src={coverUrl} alt="" loading="lazy" decoding="async" onError={() => setFailedCover(coverUrl)} />
           ) : (
             <div className="project-tile-placeholder">
-              <Icon name={isCanvas ? 'scene' : 'film'} size={36} />
-              <span>{project.coverUrl ? '封面暂不可用' : '暂无封面'}</span>
+              <Icon name={isCanvas ? 'scene' : 'film'} size={onDelete ? 36 : 24} />
+              {onDelete && <span>{project.coverUrl ? '封面暂不可用' : '暂无封面'}</span>}
             </div>
           )}
           <span className="project-tile-mode">
-            {isCanvas ? `画布 / ${project.canvasCount} 个` : '短剧'}
+            {isCanvas ? '画布' : '短剧'}{isCanvas && onDelete ? ` / ${project.canvasCount} 个` : ''}
           </span>
         </div>
         <div className="project-tile-copy">
@@ -55,25 +55,27 @@ export function ProjectCard({
           </time>
         </div>
       </Link>
-      <Dropdown
-        trigger={['click']}
-        menu={{
-          items: [{ key: 'delete', label: '删除项目', danger: true }],
-          onClick: () => {
-            moreTrigger.current?.focus();
-            onDelete(project);
-          },
-        }}
-      >
-        <Button
-          ref={moreTrigger}
-          type="text"
-          className="project-tile-more"
-          icon={<Icon name="more" size={18} />}
-          aria-label={`项目 ${project.name} 的更多操作`}
-          title="更多操作"
-        />
-      </Dropdown>
+      {onDelete && (
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [{ key: 'delete', label: '删除项目', danger: true }],
+            onClick: () => {
+              moreTrigger.current?.focus();
+              onDelete(project);
+            },
+          }}
+        >
+          <Button
+            ref={moreTrigger}
+            type="text"
+            className="project-tile-more"
+            icon={<Icon name="more" size={18} />}
+            aria-label={`项目 ${project.name} 的更多操作`}
+            title="更多操作"
+          />
+        </Dropdown>
+      )}
     </article>
   );
 }

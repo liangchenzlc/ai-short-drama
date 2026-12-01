@@ -127,6 +127,24 @@ test("缺失引用拒绝生成，单独显式引用不会自动补入另一条�
     assert.equal(selected.prompt, "参考 @图片1。");
 });
 
+test("首页同名引用按素材标识定位、去重，不丢仅挂标签的图片", () => {
+    const extra = node("extra", "image", { content: "/extra.png", storageKey: "resource:103" });
+    const prompt = "先看 @雨夜 (2)，再看 @雨夜，回到 @雨夜 (2)。";
+    const generator = node("home-generation", "image", {
+        prompt,
+        homeInputs: { references: { "@雨夜": red.id, "@雨夜 (2)": blue.id }, attachments: [red.id, extra.id] },
+    });
+    const inputs = [red, blue, extra];
+    const wired = inputs.map(({ id }) => ({ id, fromNodeId: id, toNodeId: generator.id }));
+    const build = (text, nodes = [...inputs, generator]) => source.buildNodeGenerationContext(generator.id, nodes, wired, text, []);
+    const context = build(prompt);
+    assert.equal(context.prompt, "先看 @图片1，再看 @图片2，回到 @图片1。");
+    assert.deepEqual(context.referenceImages.map(item => item.id), [blue.id, red.id, extra.id]);
+    assert.equal(generator.metadata.prompt, prompt);
+    assert.deepEqual(build("请生成雨夜").referenceImages.map(item => item.id), [red.id, extra.id]);
+    assert.throws(() => build(prompt, [red, extra, generator]), /没有对应的画布资源/);
+});
+
 test("绘图作为图片引用保留子文档、精确版本及笔画数量，提示词保留绘图标签", () => {
     const drawing = node("drawing-node", "drawing", { drawingId: "drawing-document", drawingRevision: "9007199254740993", drawingShapeCount: 2 });
     const context = source.buildNodeGenerationContext(target.id, [drawing, target], [{ id: "drawing-text", fromNodeId: drawing.id, toNodeId: target.id }], "描述 @绘图1。", []);

@@ -1,13 +1,13 @@
 import { Button, Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LoaderCircle, Music2, Puzzle, Search, Upload, UserRound, Video } from "lucide-react";
+import { ChevronDown, FolderOpen, HardDrive, Info, Puzzle, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUserStore } from "@/stores/use-user-store";
 
 import { AssetMediaPreview } from "@/components/asset-media-preview";
-import { AssetLibraryCard } from "@/components/assets/asset-library-card";
+import { AssetPickerFallback, AssetPickerFilters, AssetPickerView, assetPickerKindLabels, togglePickerSelection, type PickerTile, type AssetPickerMediaKind } from "@host/features/media/selection/assetPickerView";
 import {
     assetPickerQueryKey,
     expectedScopeFromQueryKey,
@@ -25,9 +25,8 @@ import type { Asset } from "@/stores/use-asset-store";
 import { loadAssetLibraryPage } from "@/services/local-workspace-sync";
 import { isUnsavedWorkspaceAsset, usesWorkspaceAssetLibraryApi, workspaceAssetTraversalTotal } from "@/services/workspace-asset-read";
 
-export type AssetPickerMediaKind = "image" | "video" | "audio" | "text";
-
-export const ASSET_PICKER_MEDIA_KIND_LABELS: Record<AssetPickerMediaKind, string> = { image: "图片", video: "视频", audio: "音频", text: "文本" };
+export type { AssetPickerMediaKind };
+export const ASSET_PICKER_MEDIA_KIND_LABELS = assetPickerKindLabels;
 
 const DEFAULT_MEDIA_KINDS: AssetPickerMediaKind[] = ["image", "video", "audio"];
 
@@ -187,7 +186,6 @@ function AssetLibraryPickerModalSession({
             disabledReason: workspaceAssetPickerDisabledReason(asset, items, mediaKinds, remoteKind),
         };
     }), [items, mediaKinds, remoteKind, remoteQuery.data]);
-    const uploadInputRef = useRef<HTMLInputElement>(null);
     const initialSelectedIdsRef = useRef(initialSelectedIds);
     const itemsRef = useRef(items);
     initialSelectedIdsRef.current = initialSelectedIds;
@@ -277,16 +275,10 @@ function AssetLibraryPickerModalSession({
         setError("");
     };
 
-    const toggle = (item: AssetLibraryPickerItem) => {
-        if (item.disabledReason || working) return;
+    const toggle = (id: string) => {
+        if (working) return;
         setError("");
-        setSelected((current) => {
-            if (!multiple) return current.has(item.id) ? new Set() : new Set([item.id]);
-            const next = new Set(current);
-            if (next.has(item.id)) next.delete(item.id);
-            else next.add(item.id);
-            return next;
-        });
+        setSelected((current) => togglePickerSelection(current, id, multiple));
     };
 
     const confirm = async () => {
@@ -334,7 +326,6 @@ function AssetLibraryPickerModalSession({
             setError(reason instanceof Error ? reason.message : "素材上传失败，请重试");
         } finally {
             if (userScopeMatches(entryScope)) {
-                if (uploadInputRef.current) uploadInputRef.current.value = "";
                 setWorking(false);
                 setUploadingCount(0);
             }
@@ -388,7 +379,6 @@ function AssetLibraryPickerModalSession({
             : []),
     ];
     const activeUpload = source === "plugin" ? upload?.external : upload;
-    const uploading = uploadingCount > 0;
 
     return (
         <AppModal
@@ -406,139 +396,46 @@ function AssetLibraryPickerModalSession({
             className="workspace-modal workspace-modal-wide asset-library-picker-modal"
             flush
         >
-            <div className="asset-picker-shell">
-                <header className="asset-picker-toolbar">
-                    <div className="asset-picker-heading">
-                        <div className="asset-picker-heading-copy">
-                            <span>{eyebrow}</span>
-                            <Dropdown
-                                trigger={["click"]}
-                                placement="bottomLeft"
-                                rootClassName="asset-picker-source-dropdown"
-                                onOpenChange={setSourceMenuOpen}
-                                menu={{
-                                    selectedKeys: [source],
-                                    items: sourceMenuItems,
-                                    onClick: ({ key }) => {
-                                        if (key === "local" || key === "plugin") selectSource(key);
-                                    },
-                                }}
-                            >
-                                <button type="button" className="asset-picker-title-trigger" aria-haspopup="menu" aria-expanded={sourceMenuOpen} aria-label={"素材库来源：" + sourceLabel}>
-                                    <strong>{title}</strong>
-                                    <ChevronDown aria-hidden="true" />
-                                </button>
-                            </Dropdown>
-                        </div>
-                    </div>
-                    <label className="asset-picker-search">
-                        <Search aria-hidden />
-                        <input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索素材名称或标签" aria-label="搜索素材" />
-                    </label>
-                    <span className="asset-picker-count">
-                        已选 {selectedIds.length} · {effectivePagination ? effectivePagination.total : visibleItems.length} 个素材
-                    </span>
-                </header>
-                <div className="asset-picker-body">
-                    <nav className="asset-picker-categories" aria-label="素材分类">
-                        {mediaKindOptions.length > 1 ? (
-                            <>
-                                <span className="asset-picker-nav-label">媒体类型</span>
-                                {(["all", ...mediaKindOptions] as const).map((value) => (
-                                    <button key={value} type="button" className={cn("assets-filter-item", mediaKind === value && "is-active")} aria-pressed={mediaKind === value} onClick={() => setMediaKind(value)}>
-                                        <span className="assets-filter-item-label">{value === "all" ? "全部类型" : ASSET_PICKER_MEDIA_KIND_LABELS[value]}</span>
-                                    </button>
-                                ))}
-                            </>
-                        ) : null}
-                        {sourceFolders.length ? (
-                            <>
-                                <span className="asset-picker-nav-label">文件夹</span>
-                                <button type="button" className={cn("assets-filter-item", folderId === "all" && "is-active")} aria-pressed={folderId === "all"} onClick={() => setFolderId("all")}>
-                                    <span className="assets-filter-item-label">全部文件夹</span>
-                                    <span className="assets-filter-count">{sourceItems.length}</span>
-                                </button>
-                                {renderPickerFolders(sourceFolders, activeSourceItems, folderId, setFolderId)}
-                            </>
-                        ) : null}
-                        {showCategories ? (
-                            <>
-                                <span className="asset-picker-nav-label">分类</span>
-                                {normalCategories.map((value) => (
-                                    <button key={value} type="button" className={cn("assets-filter-item", category === value && "is-active")} aria-pressed={category === value} onClick={() => setCategory(value)}>
-                                        <span className="assets-filter-item-label">{categoryLabels[value] || (value === "all" ? "全部素材" : "其他")}</span>
-                                        <span className="assets-filter-count">{countFor(value)}</span>
-                                    </button>
-                                ))}
-                            </>
-                        ) : null}
-                    </nav>
-                    <div className="asset-picker-grid-wrap">
-                        <div className="asset-picker-grid">
-                            {readError || remoteEnabled && remoteQuery.isError ? (
-                                <div className="asset-picker-empty" role="alert">
-                                    <strong>素材读取失败</strong>
-                                    <span>{readError || "请稍后重试。"}</span>
-                                    <Button onClick={() => readError ? onRetry?.() : void remoteQuery.refetch()}>重试</Button>
-                                </div>
-                            ) : loading || (remoteEnabled && !remoteQuery.isSuccess) ? (
-                                <div className="asset-picker-empty">
-                                    <LoaderCircle className="animate-spin" />
-                                    <strong>正在读取素材</strong>
-                                    <span>正在加载已保存的素材。</span>
-                                </div>
-                            ) : visibleItems.length ? (
-                                visibleItems.map((item) => <PickerCard key={item.id} item={item} selected={selected.has(item.id)} onToggle={() => toggle(item)} onDetails={setDetailAsset} />)
-                            ) : (
-                                <div className="asset-picker-empty">
-                                    <FolderOpen />
-                                    <strong>{emptyTitle}</strong>
-                                    <span>{activeUpload ? "换个分类，或从底部上传一份新素材。" : emptyDescription}</span>
-                                </div>
-                            )}
-                        </div>
-                        {effectivePagination ? <PaginationBar alwaysShow current={effectivePagination.current} pageSize={effectivePagination.pageSize} total={effectivePagination.total} itemLabel="项" pageSizeOptions={[20, 40, 80]} onChange={effectivePagination.onChange} /> : null}
-                    </div>
-                </div>
-                <footer className={cn("asset-picker-footer", !activeUpload && "is-compact")}>
-                    {activeUpload ? (
-                        <>
-                            <input ref={uploadInputRef} type="file" hidden accept={activeUpload.accept} multiple={multiple} onChange={(event) => void handleUpload(event.target.files)} />
-                            <button type="button" className="asset-picker-upload" onClick={() => uploadInputRef.current?.click()} disabled={working} aria-busy={uploading}>
-                                {uploading ? <LoaderCircle className="animate-spin" /> : <Upload />}
-                                <span>
-                                    <strong>{uploading ? `正在上传 ${uploadingCount} 个素材` : "上传新素材"}</strong>
-                                    <small>{uploading ? "保存完成后会自动选中" : activeUpload.description}</small>
-                                </span>
-                            </button>
-                        </>
-                    ) : footerNote ? (
-                        <span className="asset-picker-footer-note">{footerNote}</span>
-                    ) : (
-                        <span />
-                    )}
-                    {error ? (
-                        <span className="asset-picker-footer-error" role="alert">
-                            {error}
-                        </span>
-                    ) : null}
-                    <div className="asset-picker-actions">
-                        <>
-                            {onFolderAction && folderId !== "all" && (folderActionSource !== "local" || source === "local") ? (
-                                <Button type="text" icon={<FolderOpen />} disabled={working} onClick={() => void runFolderAction()}>
-                                    {folderActionLabel}
-                                </Button>
-                            ) : null}
-                            <Button type="text" onClick={onClose} disabled={working}>
-                                取消
-                            </Button>
-                            <Button type="primary" icon={<Check />} disabled={working || loading || Boolean(readError) || !selectedIds.length} loading={working && !uploading} onClick={() => void confirm()}>
-                                {confirmLabel(selectedIds.length)}
-                            </Button>
-                        </>
-                    </div>
-                </footer>
-            </div>
+            <AssetPickerView
+                heading={<>
+                    <span>{eyebrow}</span>
+                    <Dropdown trigger={["click"]} placement="bottomLeft" rootClassName="asset-picker-source-dropdown"
+                        onOpenChange={setSourceMenuOpen} menu={{ selectedKeys: [source], items: sourceMenuItems,
+                            onClick: ({ key }) => { if (key === "local" || key === "plugin") selectSource(key); } }}>
+                        <button type="button" className="asset-picker-title-trigger" aria-haspopup="menu" aria-expanded={sourceMenuOpen} aria-label={"素材库来源：" + sourceLabel}>
+                            <strong>{title}</strong><ChevronDown aria-hidden />
+                        </button>
+                    </Dropdown>
+                </>}
+                keyword={keyword} onSearch={setKeyword}
+                count={`已选 ${selectedIds.length} · ${effectivePagination ? effectivePagination.total : visibleItems.length} 个素材`}
+                filters={<>
+                    {mediaKindOptions.length > 1 && <AssetPickerFilters label="媒体类型" active={mediaKind}
+                        options={[{ value: "all", label: "全部类型" }, ...mediaKindOptions.map((value) => ({ value, label: assetPickerKindLabels[value] }))]}
+                        onChange={(value) => setMediaKind(value as typeof mediaKind)} />}
+                    {sourceFolders.length > 0 && <>
+                        <AssetPickerFilters label="文件夹" active={folderId} options={[{ value: "all", label: "全部文件夹", count: sourceItems.length }]} onChange={setFolderId} />
+                        {renderPickerFolders(sourceFolders, activeSourceItems, folderId, setFolderId)}
+                    </>}
+                    {showCategories && <AssetPickerFilters label="分类" active={category}
+                        options={normalCategories.map((value) => ({ value, label: categoryLabels[value] || (value === "all" ? "全部素材" : "其他"), count: countFor(value) }))}
+                        onChange={setCategory} />}
+                </>}
+                tiles={visibleItems.map((item) => pickerTile(item, setDetailAsset))}
+                selected={selected} onToggle={toggle}
+                error={readError || (remoteEnabled && remoteQuery.isError ? "请稍后重试。" : undefined)}
+                onRetry={() => readError ? onRetry?.() : void remoteQuery.refetch()}
+                loading={loading || (remoteEnabled && !remoteQuery.isSuccess)}
+                emptyTitle={emptyTitle} emptyDescription={activeUpload ? "换个分类，或从底部上传一份新素材。" : emptyDescription}
+                pagination={effectivePagination && <PaginationBar alwaysShow current={effectivePagination.current} pageSize={effectivePagination.pageSize} total={effectivePagination.total} itemLabel="项" pageSizeOptions={[20, 40, 80]} onChange={effectivePagination.onChange} />}
+                upload={activeUpload && { accept: activeUpload.accept, description: activeUpload.description, multiple, onUpload: (files) => void handleUpload(files) }}
+                uploading={uploadingCount} working={working} footerNote={footerNote} actionError={error}
+                extraAction={onFolderAction && folderId !== "all" && (folderActionSource !== "local" || source === "local") ? (
+                    <Button type="text" icon={<FolderOpen />} disabled={working} onClick={() => void runFolderAction()}>{folderActionLabel}</Button>
+                ) : undefined}
+                confirmationDisabled={loading || Boolean(readError) || !selectedIds.length}
+                confirmLabel={confirmLabel(selectedIds.length)} onCancel={onClose} onConfirm={() => void confirm()}
+            />
             <CanvasAssetDetailDrawer target={open && detailAsset ? { asset: detailAsset, scope: entryScope } : null} onClose={() => setDetailAsset(null)} />
         </AppModal>
     );
@@ -575,45 +472,22 @@ function resolvePickerCatalogItem(id: string, localItems: AssetLibraryPickerItem
     return remoteItems.find((item) => item.id === id) || localItems.find((item) => item.id === id);
 }
 
-function PickerCard({ item, selected, onToggle, onDetails }: { item: AssetLibraryPickerItem; selected: boolean; onToggle: () => void; onDetails: (asset: Asset) => void }) {
-    const disabled = Boolean(item.disabledReason);
+function pickerTile(item: AssetLibraryPickerItem, onDetails: (asset: Asset) => void): PickerTile {
     const asset = item.external ? undefined : item.asset;
-    return (
-        <AssetLibraryCard selected={selected} className={cn("asset-picker-card relative", disabled && "is-disabled")}>
-            <button type="button" className="asset-picker-card-action" onClick={onToggle} disabled={disabled} aria-pressed={selected} title={item.disabledReason || item.title}>
-                <div className="assets-cover asset-picker-card-media">
-                    {item.imageUrl || item.imageStorageKey ? (
-                        <CachedResourceImage
-                            storageKey={item.imageStorageKey}
-                            src={item.imageUrl}
-                            alt={item.title}
-                            loading="lazy"
-                            decoding="async"
-                            className={item.imageFit === "contain" ? "is-contain" : undefined}
-                            fallback={<div className="assets-cover-fallback">{kindIcon(item.kindLabel)}</div>}
-                        />
-                    ) : (
-                        <AssetMediaPreview asset={item.asset} alt={item.title} fallback={<div className="assets-cover-fallback">{kindIcon(item.kindLabel)}</div>} />
-                    )}
-                    <span className="assets-cover-vignette" aria-hidden="true" />
-                    <span className="assets-cover-badges" aria-hidden="true">
-                        <span className="assets-cover-badge is-kind">{item.kindLabel}</span>
-                    </span>
-                    <span className="asset-picker-card-check" aria-hidden="true">
-                        <Check />
-                    </span>
-                    {item.disabledReason ? <span className="asset-picker-card-lock">{item.disabledReason}</span> : null}
-                </div>
-                <div className="asset-picker-card-copy" style={asset ? { paddingRight: 36 } : undefined}>
-                    <strong>{item.title || "未命名素材"}</strong>
-                    {asset?.projectId !== undefined && <span>{asset.projectId ? "项目素材" : "个人素材"}</span>}
-                    {item.description ? <span>{item.description}</span> : null}
-                    {item.asset && isUnsavedWorkspaceAsset(item.asset) ? <span>未保存</span> : null}
-                </div>
-            </button>
-            {asset && <button type="button" className="absolute bottom-1.5 right-1.5 grid size-7 place-items-center rounded-md opacity-65 hover:opacity-100" aria-label={`查看素材详情：${item.title}`} title="素材详情" onClick={() => onDetails(asset)}><Info className="size-4" /></button>}
-        </AssetLibraryCard>
-    );
+    const fallback = item.kindLabel.includes("角色") ? <div className="assets-cover-fallback"><UserRound /></div> : <AssetPickerFallback label={item.kindLabel} />;
+    return {
+        id: item.id, title: item.title, kindLabel: item.kindLabel, disabledReason: item.disabledReason,
+        cover: item.imageUrl || item.imageStorageKey ? (
+            <CachedResourceImage storageKey={item.imageStorageKey} src={item.imageUrl} alt={item.title} loading="lazy" decoding="async"
+                className={item.imageFit === "contain" ? "is-contain" : undefined} fallback={fallback} />
+        ) : <AssetMediaPreview asset={item.asset} alt={item.title} fallback={fallback} />,
+        copy: <>
+            {asset?.projectId !== undefined && <span>{asset.projectId ? "项目素材" : "个人素材"}</span>}
+            {item.description && <span>{item.description}</span>}
+            {item.asset && isUnsavedWorkspaceAsset(item.asset) && <span>未保存</span>}
+        </>,
+        action: asset && <button type="button" className="absolute bottom-1.5 right-1.5 grid size-7 place-items-center rounded-md opacity-65 hover:opacity-100" aria-label={`查看素材详情：${item.title}`} title="素材详情" onClick={() => onDetails(asset)}><Info className="size-4" /></button>,
+    };
 }
 
 function renderPickerFolders(folders: AssetLibraryPickerFolder[], items: AssetLibraryPickerItem[], selectedId: string, onSelect: (folderId: string) => void, parentId = "", depth = 0, visited: ReadonlySet<string> = new Set()): ReactNode {
@@ -640,12 +514,4 @@ function renderPickerFolders(folders: AssetLibraryPickerFolder[], items: AssetLi
                 </span>
             );
         });
-}
-
-function kindIcon(label: string): ReactNode {
-    if (label.includes("角色")) return <UserRound />;
-    if (label.includes("视频")) return <Video />;
-    if (label.includes("音频")) return <Music2 />;
-    if (label.includes("文本")) return <FileText />;
-    return <ImageIcon />;
 }

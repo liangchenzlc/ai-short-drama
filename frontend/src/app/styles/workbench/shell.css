@@ -97,8 +97,9 @@
   margin-inline: 8px;
   line-height: 1.8;
 }
+.studio-content { --studio-topbar-height: 52px; }
 .studio-topbar {
-  height: 52px;
+  height: var(--studio-topbar-height, 52px);
   padding-inline: 30px;
   background: var(--navigation);
   border-bottom: 1px solid var(--hair);

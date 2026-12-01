@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import './promptField.css';
 const TokenContext = createContext<readonly string[]>([]);
 
 /** 只提供高亮词表，输入框本身仍由 Sender 驱动，避免受控值被重建。 */
@@ -112,8 +113,8 @@ export function AssistantPromptInput({ value, onScroll, onKeyDown, className, ..
       <Input.TextArea
         {...props}
         value={value}
-        maxLength={32000}
-        aria-label="给助手的消息"
+        maxLength={props.maxLength ?? 32000}
+        aria-label={props['aria-label'] ?? '给助手的消息'}
         className={['ai-assistant-field-input', className].filter(Boolean).join(' ')}
         onKeyDown={handleKeyDown}
         onScroll={(event) => {

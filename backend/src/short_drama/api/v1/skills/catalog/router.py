@@ -32,6 +32,7 @@ def list_skills(
     source: Annotated[str | None, Query(pattern="^(builtin|personal)$")] = None,
     enabled: bool | None = None,
     mode: Annotated[str | None, Query(pattern="^(standard|infinite_canvas)$")] = None,
+    compatible_only: bool = False,
 ):
     return service.list(
         offset,
@@ -40,6 +41,7 @@ def list_skills(
         source=source,
         enabled=enabled,
         mode=mode,
+        compatible_only=compatible_only,
     )
 
 

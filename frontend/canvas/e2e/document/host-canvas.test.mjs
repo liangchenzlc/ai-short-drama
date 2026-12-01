@@ -3188,3 +3188,58 @@ test("批量下载展示失败素材并仅重试失败项", { timeout: 120000 },
         } finally { await context.close(); }
     } finally { await browser?.close(); await server?.close(); }
 });
+
+
+test("首页图片节点直达提示词，画布选材仍读取画布资产库", { timeout: 120000 }, async () => {
+    const baseUrl = process.env.CANVAS_BROWSER_BASE_URL || "http://127.0.0.1:4197";
+    const server = process.env.CANVAS_BROWSER_BASE_URL ? null : await createServer({ cacheDir: testCacheDir, server: { host: "127.0.0.1", port: 4197, strictPort: true }, logLevel: "error" });
+    await server?.listen();
+    await mkdir(resolve(".runtime/browser"), { recursive: true });
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+            const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+            await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
+            const page = await context.newPage();
+            const prompt = "窗边植物，侧光从左进入。";
+            const img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGklEQVR4nGPoWHXmPyWYYdSAUQNGDRguBgAAg4/9H3pBC7cAAAAASUVORK5CYII=";
+            const asset = {
+                id: "canvas-picture", userId: "111", kind: "image", title: "仅画布图库可见的场景", category: "environment",
+                status: "confirmed", tags: [], coverUrl: img, createdAt: initial.createdAt, updatedAt: initial.updatedAt,
+                data: { dataUrl: img, width: 16, height: 16, bytes: Buffer.from(img.split(",")[1], "base64").length, mimeType: "image/png" },
+            };
+            let reads = 0;
+            const api = await installApi(page, {
+                nodes: [{ id: "home-generation", type: "image", title: "图片生成", position: { x: 240, y: 200 }, width: 320, height: 220, metadata: { nodeRole: "generator", prompt } }],
+                route: async (route, path) => {
+                    const query = new URL(route.request().url()).searchParams;
+                    if (path !== "/canvas-runtime/assets" || !query.has("page")) return false;
+                    reads++;
+                    const assets = query.has("q") && !asset.title.includes(query.get("q")) ? [] : [asset];
+                    await route.fulfill({ json: { assets, categoryCounts: { environment: 1 }, page: 1, pageSize: 40, total: assets.length, hasMore: false } });
+                    return true;
+                },
+            });
+            await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas?node=home-generation`);
+            const editor = page.getByRole("textbox", { name: "图片提示词" });
+            await editor.waitFor({ state: "visible", timeout: 45000 });
+            assert.equal(await editor.evaluate(element => element.isContentEditable ? element.innerText : element.value), prompt);
+            await page.mouse.click(85, 200, { button: "right" });
+            await page.getByRole("button", { name: "从素材库插入", exact: true }).click();
+            const picker = page.getByRole("dialog").filter({ has: page.getByRole("textbox", { name: "搜索素材" }) });
+            const item = picker.getByRole("button", { name: asset.title, exact: true });
+            await item.click();
+            assert.equal(await item.getAttribute("aria-pressed"), "true");
+            const details = picker.getByRole("button", { name: `查看素材详情：${asset.title}` });
+            assert.equal(await details.evaluate(button => button.offsetParent === button.closest("article")), true);
+            await page.screenshot({ path: resolve(`.runtime/browser/canvas-library-${viewport.width}.png`), animations: "disabled" });
+            await picker.getByRole("textbox", { name: "搜索素材" }).fill("找不到的素材");
+            await picker.getByText("这个分类还没有素材", { exact: true }).waitFor();
+            await picker.getByRole("button", { name: "取消", exact: true }).click();
+            await picker.waitFor({ state: "hidden" });
+            assert.ok(reads >= 2);
+            assert.ok(![...api.unimplemented].some((key) => key.includes("/media-library/items")));
+            await context.close();
+        }
+    } finally { await browser.close(); await server?.close(); }
+});

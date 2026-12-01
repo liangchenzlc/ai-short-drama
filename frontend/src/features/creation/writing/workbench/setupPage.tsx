@@ -1,4 +1,4 @@
-import { audienceAges, audienceGenders, briefAspects, briefGenres, briefStyles, episodePresets } from '@host/features/creation/writing/brief/briefOptions';
+import { audienceAges, audienceGenders, briefAspects, briefGenres, briefStyles, episodePresets, writingOriginLabels } from '@host/features/creation/writing/brief/briefOptions';
 import { GenerationDialog } from '@host/features/creation/writing/brief/generationDialog';
 import { SourceTextDialog } from '@host/features/creation/writing/brief/sourceTextDialog';
 import { confirmAction } from '@host/shared/ui/confirm';
@@ -11,10 +11,10 @@ import { BookOpenText, FileText, Lightbulb, ListTree, Sparkles, Upload } from 'l
 import { useEffect, useState, type ReactNode } from 'react';
 
 const origins: { value: NonNullable<WorkspaceSettingsValues['origin']>; label: string; icon: typeof Lightbulb }[] = [
-  { value: 'idea', label: '从想法开始', icon: Lightbulb },
-  { value: 'novel', label: '从小说改编', icon: BookOpenText },
-  { value: 'outline', label: '从大纲扩写', icon: ListTree },
-  { value: 'script', label: '已有剧本', icon: FileText },
+  { value: 'idea', label: writingOriginLabels.idea, icon: Lightbulb },
+  { value: 'novel', label: writingOriginLabels.novel, icon: BookOpenText },
+  { value: 'outline', label: writingOriginLabels.outline, icon: ListTree },
+  { value: 'script', label: writingOriginLabels.script, icon: FileText },
 ];
 const durations = [30, 60, 90, 120, 180];
 const sourceLabels = { novel: '小说', outline: '大纲', script: '剧本' };

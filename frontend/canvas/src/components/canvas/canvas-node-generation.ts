@@ -1,3 +1,4 @@
+import { tokenRanges } from "@host/features/assistant/composer/prompt-tokens";
 import type { AiTextMessage } from "@/services/api/image";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { resolveReferenceMediaDuration } from "@/lib/reference-media-metadata";
@@ -56,8 +57,19 @@ export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData
         const reason = status === "stale" ? "输入或方式已变化" : status === "processing" ? "仍在处理中" : "尚未完成本地转换";
         throw new Error(`转换节点「${pendingConversion.title || pendingConversion.id}」${reason}，完成后才能执行下游生成`);
     }
-    const connectedInputs = withArkAssetReferenceInputs(buildNodeGenerationInputs(nodeId, nodes, connections), nodes, assets);
     const sourceNode = nodes.find((node) => node.id === nodeId);
+    const home = sourceNode?.metadata?.homeInputs;
+    const referenceNodeIds = new Set(Object.values(home?.references ?? {}));
+    const attachmentIds = new Set(home?.attachments);
+    const connectedInputs = withArkAssetReferenceInputs(buildNodeGenerationInputs(nodeId, nodes, connections), nodes, assets)
+        .filter((input) => !referenceNodeIds.has(input.nodeId) || attachmentIds.has(input.nodeId));
+    // Keep the editable @name spelling; resolve it only when preparing a native request.
+    if (home) {
+        for (const { start, end } of tokenRanges(prompt, Object.keys(home.references)).reverse()) {
+            const separator = hasMentionBoundary(prompt, end) ? "" : " ";
+            prompt = `${prompt.slice(0, start)}@[node:${home.references[prompt.slice(start, end)]}]${separator}${prompt.slice(end)}`;
+        }
+    }
     const portraitTextureInput = sourceNode?.type === CanvasNodeType.Image && sourceNode.metadata?.content && sourceNode.metadata?.portraitTexture
         ? (() => {
               const image = readReferenceImage(sourceNode, nodes, connections);
@@ -82,6 +94,7 @@ export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData
             promptOnly,
             autoIncludeWorkflowMedia || (promptOnly && hasConnectedMedia),
             connectedInputs,
+            connectedInputs.filter((input) => attachmentIds.has(input.nodeId)),
         );
     }
 
@@ -169,6 +182,7 @@ function buildComposerGenerationContext(
     promptOnly = false,
     autoIncludeWorkflowMedia = false,
     workflowMediaInputs: NodeGenerationInput[] = [],
+    attachedInputs: NodeGenerationInput[] = [],
 ): NodeGenerationContext {
     const normalizedPrompt = normalizeGenerationNodeMentionTokens(prompt, inputs);
     const slotInputByToken = new Map(generationSlotEntries(inputs).map(({ token, input }) => [token, input]));
@@ -234,6 +248,11 @@ function buildComposerGenerationContext(
     }
     // 首尾帧是结构化生成参数，不受提示词中的 @ 引用筛选影响。
     const selectedNodeIds = new Set(selectedInputs.map((input) => input.nodeId));
+    attachedInputs.forEach((input) => {
+        if (selectedNodeIds.has(input.nodeId)) return;
+        selectedInputs.push(input);
+        selectedNodeIds.add(input.nodeId);
+    });
     videoFrameNodeIds.forEach((nodeId) => {
         const input = nodeInputById.get(nodeId);
         if (!input?.image || selectedNodeIds.has(nodeId)) return;

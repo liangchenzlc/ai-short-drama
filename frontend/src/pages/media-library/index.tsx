@@ -78,7 +78,7 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
   );
 }
 
-export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_type'] }) {
+export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilters['media_type']> }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const rawMode = params.get('workspace_mode');

@@ -101,6 +101,7 @@ class CanvasModelRead(InputModel):
     service_type: Literal["text", "image", "video", "audio"]
     enabled: bool
     has_api_key: bool
+    direct_generation: bool = False
     runtime_profile: ModelRuntimeProfile | None = None
     default_capability_config: dict[str, JsonValue] | None = None
     credential_source: Literal["manual", "beefapi"] = "manual"

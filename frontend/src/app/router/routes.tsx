@@ -12,6 +12,7 @@ import { settingsPath, skillsPath } from '@host/shared/navigation/paths';
 import { lazy } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import '../../features/generations/tasks/generations.css';
+const HomePage = lazy(() => import('../../pages/home/index').then((module) => ({ default: module.HomePage })));
 const SettingsPage = lazy(() =>
   import('../../pages/settings/index').then((module) => ({
     default: module.SettingsPage,
@@ -61,7 +62,7 @@ export function AppRoutes() {
 
       <Route element={<AuthGate />}>
         <Route element={<StudioLayout />}>
-          <Route index element={<Navigate to="/projects" replace />} />
+          <Route index element={<HomePage />} />
           <Route path="projects" element={<ProjectLayout />}>
             <Route index element={<ProjectsPage />} />
             <Route path=":projectId" element={<ProjectRoute />} />

@@ -4,69 +4,7 @@
   min-width: 0;
   align-self: center;
 }
-.ai-assistant-field {
-  position: relative;
-  min-width: 0;
-}
-.ai-assistant-field-mirror {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  color: transparent;
-}
-.ai-assistant-field-mirror > span {
-  color: transparent;
-}
-/* 词条高亮用 box-shadow 模拟内边距：真实 padding 会把镜像层文字挤偏，和输入框错位。 */
-.ai-assistant-field-token {
-  color: transparent;
-  --token-bg: rgb(127 127 127 / 18%);
-  background: var(--token-bg);
-  box-shadow: 0 0 0 3px var(--token-bg);
-  border-radius: 5px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-@supports (background: color-mix(in srgb, white 22%, transparent)) {
-  .ai-assistant-field-token {
-    --token-bg: color-mix(in srgb, var(--assistant-ring) 22%, transparent);
-  }
-}
-.ai-assistant-field-input {
-  position: relative;
-  z-index: 1;
-}
-.ai-assistant-suggestions .ant-suggestion-item {
-  align-items: center;
-  gap: 6px;
-}
-.ai-assistant-suggestions .ai-assistant-skill-option {
-  display: grid;
-  gap: 1px;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-block: 1px;
-}
-.ai-assistant-suggestions .ai-assistant-skill-option-name {
-  color: var(--assistant-foreground);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.ai-assistant-suggestions .ai-assistant-skill-option-desc {
-  color: var(--assistant-secondary);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-assistant-suggestions .ant-suggestion-item-extra {
-  flex: none;
-  color: var(--assistant-secondary);
-  font-size: 11px;
-}
+
 .ai-assistant-mention-thumb {
   width: 28px;
   height: 28px;

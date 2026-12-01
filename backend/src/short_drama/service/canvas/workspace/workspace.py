@@ -14,6 +14,7 @@ from short_drama.service.ai_config.management.runtime import (
     model_runtime_public,
 )
 from short_drama.service.base import BaseService, utcnow
+from short_drama.service.canvas.generation.direct_media import direct_media_adapter
 from short_drama.service.canvas.models.model_catalog import CanvasModelCatalogService
 from short_drama.utils.snowflake import next_id
 
@@ -68,6 +69,7 @@ class CanvasWorkspaceService(BaseService):
                 "connection_name": value.connection.display_name,
                 "service_type": value.service_type,
                 "enabled": bool(value.enabled),
+                "direct_generation": direct_media_adapter(value) is not None,
                 "has_api_key": bool(value.apikey),
                 "is_default": bool(value.is_default),
                 "default_capability_config": canvas_model_default_capability_config(value),

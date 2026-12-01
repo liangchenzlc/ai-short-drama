@@ -9548,6 +9548,23 @@
       "previous_path": "backend/tests/integration/test_project_creation_mysql.py"
     },
     {
+      "path": "backend/tests/integration/shared/creation/test_prompt_project.py",
+      "features": [
+        "shared.creation"
+      ],
+      "runner": "mysql",
+      "level": "mysql",
+      "requires": [],
+      "support": [
+        "backend/tests/__init__.py",
+        "backend/tests/conftest.py",
+        "backend/tests/integration/conftest.py",
+        "backend/tests/integration/standard/identity/test_identity_collaboration.py",
+        "backend/tests/support/integration/identity.py",
+        "backend/tests/support/model_config.py"
+      ]
+    },
+    {
       "path": "backend/tests/integration/shared/generation/test_ai_generations.py",
       "features": [
         "shared.generation"
@@ -13409,6 +13426,18 @@
         "frontend/e2e/support/studio-fixture.ts"
       ],
       "previous_path": "frontend/e2e/project-modes.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/projects/home.spec.ts",
+      "features": [
+        "standard.projects"
+      ],
+      "runner": "playwright",
+      "level": "browser",
+      "requires": [],
+      "support": [
+        "frontend/e2e/support/studio-fixture.ts"
+      ]
     },
     {
       "path": "frontend/e2e/projects/project-redesign.spec.ts",
@@ -17666,6 +17695,15 @@
         "standard.shot_video"
       ],
       "kind": "fixture",
+      "status": "active"
+    },
+    {
+      "path": "backend/tests/support/model_config.py",
+      "features": [
+        "shared.model_config",
+        "shared.creation"
+      ],
+      "kind": "support",
       "status": "active"
     },
     {

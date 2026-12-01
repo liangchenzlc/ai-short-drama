@@ -163,7 +163,7 @@ export interface MediaAsset {
   record_id: string;
   generation_id: string;
   media_id: string;
-  media_type: 'image' | 'video' | 'audio';
+  media_type: 'image' | 'video' | 'audio' | 'document';
   name: string;
   row_version: string;
   url: string | null;

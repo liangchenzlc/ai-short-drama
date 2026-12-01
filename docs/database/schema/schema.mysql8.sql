@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 125 tables.
+-- Canonical MySQL 8 schema: 126 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -286,11 +286,24 @@ CREATE TABLE `mcp_access_tokens` (
   KEY `idx_mcp_tokens_owner` (`owner_user_id`, `deleted_at`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
+CREATE TABLE `project_prompt_uploads` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `owner_user_id` BIGINT UNSIGNED NOT NULL,
+  `expires_at` DATETIME(6) NOT NULL,
+  `storage_locator` VARCHAR(700) COLLATE utf8mb4_0900_bin NOT NULL,
+  `facts` JSON NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT fk_project_prompt_uploads_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  KEY `idx_project_prompt_upload_expiry` (`expires_at`)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
 CREATE TABLE `projects` (
   `id` BIGINT UNSIGNED NOT NULL COMMENT '应用雪花算法生成；稳定且不可变的记录标识',
   `owner_user_id` BIGINT UNSIGNED NOT NULL,
   `row_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
   `archived_at` DATETIME(6) NULL,
+  `prompt_request_key` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `prompt_admission` JSON NULL,
   `active_workspace_id` BIGINT UNSIGNED NULL,
   `name` VARCHAR(120) NOT NULL COMMENT '项目名称，允许重名',
   `workspace_mode` VARCHAR(16) NOT NULL DEFAULT 'standard',
@@ -304,6 +317,7 @@ CREATE TABLE `projects` (
   CONSTRAINT ck_projects_name CHECK (CHAR_LENGTH(TRIM(`name`)) > 0),
   CONSTRAINT ck_projects_workspace_mode CHECK (workspace_mode IN ('standard','infinite_canvas')),
   CONSTRAINT fk_projects_owner_user_id FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  UNIQUE KEY `uk_projects_prompt_request` (owner_user_id, prompt_request_key),
   KEY `idx_projects_last_opened` (`last_opened_at`, `id`)
 ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC CHARSET=utf8mb4 COMMENT='项目' COLLATE utf8mb4_0900_ai_ci;
 
@@ -663,7 +677,7 @@ CREATE TABLE `media_files` (
   CONSTRAINT ck_media_duration CHECK ((`duration_ms` IS NULL OR `duration_ms` > 0) AND (`format_code` LIKE 'video/%' OR `format_code` LIKE 'audio/%' OR `duration_ms` IS NULL)),
   CONSTRAINT ck_media_file_scope CHECK ((scope_user_id IS NULL) <> (project_id IS NULL)),
   CONSTRAINT ck_media_files_audit_time CHECK (`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`),
-  CONSTRAINT ck_media_format CHECK (`format_code` = 'demo:image' OR `format_code` LIKE 'image/%' OR `format_code` LIKE 'video/%' OR `format_code` LIKE 'audio/%'),
+  CONSTRAINT ck_media_format CHECK (`format_code` = 'demo:image' OR `format_code` LIKE 'image/%' OR `format_code` LIKE 'video/%' OR `format_code` LIKE 'audio/%' OR `format_code` IN ('text/plain','text/markdown')),
   CONSTRAINT ck_media_locator CHECK (CHAR_LENGTH(TRIM(`storage_locator`)) > 0),
   CONSTRAINT ck_media_video_metadata CHECK (video_metadata IS NULL OR JSON_TYPE(video_metadata) = 'OBJECT'),
   CONSTRAINT fk_media_files_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -2128,7 +2142,7 @@ CREATE TABLE `media_assets` (
   CONSTRAINT ck_media_assets_name CHECK (CHAR_LENGTH(TRIM(name)) > 0),
   CONSTRAINT ck_media_assets_numbers CHECK (output_index > 0 AND row_version > 0),
   CONSTRAINT ck_media_assets_time CHECK (updated_at >= created_at),
-  CONSTRAINT ck_media_assets_type CHECK (media_type IN ('image','video','audio')),
+  CONSTRAINT ck_media_assets_type CHECK (media_type IN ('image','video','audio','document')),
   CONSTRAINT fk_media_assets_media FOREIGN KEY (media_id) REFERENCES media_files (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_media_assets_record FOREIGN KEY (record_id) REFERENCES ai_generation_records (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   UNIQUE KEY `uk_media_assets_media` (media_id),
@@ -2256,7 +2270,7 @@ CREATE TABLE `agent_attachments` (
   `deleted_at` DATETIME(6) NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_attachment_content CHECK ((kind = 'text' AND text_content IS NOT NULL AND media_id IS NULL) OR (kind <> 'text' AND media_id IS NOT NULL)),
+  CONSTRAINT ck_agent_attachment_content CHECK ((kind = 'text' AND text_content IS NOT NULL) OR (kind <> 'text' AND media_id IS NOT NULL)),
   CONSTRAINT ck_agent_attachment_create_pair CHECK ((create_key IS NULL) = (create_hash IS NULL)),
   CONSTRAINT ck_agent_attachment_kind CHECK (kind IN ('text','image','video','audio')),
   CONSTRAINT ck_agent_attachment_metadata CHECK (JSON_TYPE(input_metadata) = 'OBJECT'),

@@ -104,7 +104,7 @@ for (const width of [1440, 1366, 1280]) test(`account details support long ident
   await fits(page);
   await page.screenshot({ path: info.outputPath('account-long-identity.png'), animations: 'disabled' });
   await center.getByRole('link', { name: '返回创作', exact: true }).click();
-  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page).toHaveURL(new URL('/', page.url()).href);
   expect(data.errors).toEqual([]);
 });
 
@@ -189,7 +189,7 @@ test('the account return link rejects external and self-referencing destinations
   await signedInFixture(page);
   for (const next of ['//untrusted.invalid', '/account?next=/account']) {
     await page.goto(`/account?next=${encodeURIComponent(next)}`);
-    await expect(page.getByRole('link', { name: '返回创作', exact: true })).toHaveAttribute('href', '/projects');
+    await expect(page.getByRole('link', { name: '返回创作', exact: true })).toHaveAttribute('href', '/');
   }
 });
 

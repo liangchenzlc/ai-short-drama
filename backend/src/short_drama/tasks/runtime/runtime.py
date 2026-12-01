@@ -156,8 +156,12 @@ def main():
                     prune_limits(factory)
                     purge_credentials(factory)
                     from short_drama.service.media.imports.resources import cleanup_imports
+                    from short_drama.service.projects.management.prompt_uploads import (
+                        cleanup_prompt_uploads,
+                    )
 
                     cleanup_imports(factory, storage, settings)
+                    cleanup_prompt_uploads(factory, storage, settings)
                     cleanup_render_scratch(settings)
                     if canvas_text_available:
                         from short_drama.service.canvas.generation.text.text_stream import (

@@ -167,7 +167,11 @@ export async function executeAudioGeneration({
         position: reuseSourceNode ? sourceNode!.position : { x: parent.x + (sourceNode?.width || spec.width) + 96, y: parent.y + ((sourceNode?.height || spec.height) - spec.height) / 2 },
         width: reuseSourceNode ? sourceNode!.width : spec.width,
         height: reuseSourceNode ? sourceNode!.height : spec.height,
-        metadata: mediaResultMetadata("generated", { ...canvasGenerationPromptMetadata(prompt, effectivePrompt), status: NODE_STATUS_LOADING, ...buildAudioGenerationMetadata(generationConfig), ...skillMetadata, generatedFromNodeId: nodeId }),
+        metadata: mediaResultMetadata("generated", {
+            ...(reuseSourceNode && sourceNode?.metadata?.homeSkill ? { homeSkill: sourceNode.metadata.homeSkill } : {}),
+            ...canvasGenerationPromptMetadata(prompt, effectivePrompt), status: NODE_STATUS_LOADING,
+            ...buildAudioGenerationMetadata(generationConfig), ...skillMetadata, generatedFromNodeId: nodeId,
+        }),
     };
     registerPendingNodeIds([audioId]);
     setNodes((current) =>

@@ -2,6 +2,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from short_drama.dao.base import BaseDAO
+from short_drama.db.access.policies.project_recycle_access import accessing_archived_projects
 from short_drama.domain import (
     Episode,
     MediaFile,
@@ -43,6 +44,16 @@ class ProjectDAO(BaseDAO):
             .join(workspace, workspace.c.project_id == project.c.id)
             .where(User.id == owner_id, workspace.c.creation_key == key)
         ).one_or_none()
+
+    def prompt_receipt(self, owner_id: int, key: str):
+        # Account-key lookup must still recognize a receipt after its project is archived.
+        query = select(
+            Project.archived_at, Project.active_workspace_id, Project.prompt_admission
+        ).where(Project.owner_user_id == owner_id, Project.prompt_request_key == key)
+        if row := self.session.execute(query).one_or_none():
+            return row
+        with accessing_archived_projects(self.session):
+            return self.session.execute(query).one_or_none()
 
     def has_active_canvas(self, project_id: int, *, lock=False) -> bool:
         return (

@@ -11,7 +11,9 @@ from short_drama.storage.models import ObjectLocation, StoredObject
 from short_drama.utils.snowflake import next_id
 
 _MIME = re.compile(r"^(image|video|audio)/[a-z0-9][a-z0-9!#$&^_.+-]*$")
+_DOCUMENT_EXTENSIONS = {"text/plain": ".txt", "text/markdown": ".md"}
 _EXTENSIONS = {
+    **_DOCUMENT_EXTENSIONS,
     "audio/mpeg": ".mp3",
     "audio/wav": ".wav",
     "audio/mp4": ".m4a",
@@ -53,14 +55,29 @@ class StorageService:
     def upload(self, data: BinaryIO, *, length: int, content_type: str) -> StoredObject:
         if type(length) is not int or not 0 <= length <= 5 * 1024**4:
             raise BusinessError("Upload length must be a nonnegative integer of at most 5 TiB")
-        match = _MIME.fullmatch(content_type) if isinstance(content_type, str) else None
-        if match is None or len(content_type) > 127:
-            raise BusinessError("Only canonical image or video MIME types are supported")
+        if (
+            not isinstance(content_type, str)
+            or len(content_type) > 127
+            or not (_MIME.fullmatch(content_type) or content_type in _DOCUMENT_EXTENSIONS)
+        ):
+            raise BusinessError("Unsupported media MIME type")
         if not callable(getattr(data, "read", None)):
             raise BusinessError("Upload requires a binary stream")
-        bucket = self._buckets[match.group(1)]
+        location = self.upload_location(content_type)
+        return self.storage.put(location.bucket, location.object_name, data, length, content_type)
+
+    def upload_location(self, content_type: str) -> ObjectLocation:
+        kind = content_type.split("/", 1)[0]
+        bucket = self._buckets["image" if kind == "text" else kind]
         key = f"{datetime.now(UTC):%Y/%m/%d}/{next_id()}{_EXTENSIONS.get(content_type, '')}"
-        return self.storage.put(bucket, key, data, length, content_type)
+        return ObjectLocation(bucket, key)
+
+    def copy_for_upload(self, locator: str, content_type: str) -> StoredObject:
+        source = self._location(locator)
+        target = self.upload_location(content_type)
+        return self.storage.copy(
+            target.bucket, source.object_name, target.object_name, source_bucket=source.bucket
+        )
 
     def stat(self, locator: str) -> StoredObject:
         location = self._location(locator)

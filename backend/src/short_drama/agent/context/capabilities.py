@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from short_drama.agent.context.budget import input_limit
 from short_drama.agent.gateway.inputs import select_protocol
 from short_drama.ai.types import GenerationError
+from short_drama.core.exceptions import WorkflowError
 
 
 def context_profile(snapshot):
@@ -97,3 +98,17 @@ def input_capabilities(snapshot):
         "video": "sampled_frames" if image else "unsupported",
         "evidence": evidence,
     }
+
+
+def require_resource_modality(kind, metadata, capabilities, *, video_audio="include"):
+    if (
+        kind == "audio"
+        and not capabilities["audio"]
+        or kind in {"image", "video"}
+        and not capabilities["image"]
+        or kind == "video"
+        and metadata.get("has_audio", True)
+        and video_audio != "visual_only"
+        and not capabilities["audio"]
+    ):
+        raise WorkflowError("agent_resource_modality", "模型不支持所需媒体理解模态", 422)

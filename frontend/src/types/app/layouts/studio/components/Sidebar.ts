@@ -1,1 +1,1 @@
-export type MainPage = 'projects' | 'media-library' | 'settings' | 'account';
+export type MainPage = 'home' | 'projects' | 'media-library' | 'settings' | 'account';

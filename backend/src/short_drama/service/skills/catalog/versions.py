@@ -214,7 +214,9 @@ def markdown_content(data, filename):
     return name[:255], content
 
 
-def freeze_skills(session, owner_user_id, selections, *, tool_lookup=None, metadata_only=False):
+def freeze_skills(
+    session, owner_user_id, selections, *, tool_lookup=None, metadata_only=False, mode=None
+):
     """Called inside the caller's transaction; selected versions cannot drift."""
     lock_skill_owner(session, owner_user_id)
     builtins = {item.id: item for item in builtin_skills(session, summary=metadata_only)}
@@ -268,6 +270,8 @@ def freeze_skills(session, owner_user_id, selections, *, tool_lookup=None, metad
             )
         if skill.content_version != selection.content_version:
             raise Conflict("技能内容已更新，请核对新版本后重新加载")
+        if mode is not None and mode not in skill.modes:
+            raise WorkflowError("agent_skill_mode", "所选技能不适用于当前创作模式", 422)
         item = skill.model_dump(mode="json")
         if version:
             item["version_id"] = str(version.id)

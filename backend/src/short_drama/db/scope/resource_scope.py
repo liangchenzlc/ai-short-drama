@@ -128,7 +128,12 @@ def scope_of(session, entity):
         return (entity.scope_user_id, None)
     if isinstance(entity, ResourceScope):
         return (entity.scope_user_id, entity.project_id)
-    if name in {"ai_model_configs", "ai_provider_connections", "ai_model_config_receipts"}:
+    if name in {
+        "ai_model_configs",
+        "ai_provider_connections",
+        "ai_model_config_receipts",
+        "project_prompt_uploads",
+    }:
         return (entity.owner_user_id, None)
     if name in {
         "canvas_style_preferences",

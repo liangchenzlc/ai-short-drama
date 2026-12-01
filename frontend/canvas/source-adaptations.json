@@ -45,8 +45,8 @@
     "upstream_sha256": "36bda99ef73f3758fb91486104d3811fd0c9d742f184dbc654cdfe8ed33fa53b"
   },
   "src/styles/globals.css": {
-    "reason": "复用宿主两级模型菜单样式；允许模型菜单在供应商面板外展开，保留画布主题与浮层样式。",
-    "sha256": "37568be12e29f1a67795f93097af469d2b6f496a4a12419bfe5328e99f7a3fa3",
+    "reason": "Move asset picker styles to the shared host asset picker view",
+    "sha256": "0c44bbee59a98317e80811bdc3f7efac497058747815d289e4e88e80a5bae223",
     "upstream_sha256": "70ad31bac3489486d71bac3f50b617eb53ec22fcebe74fb92060a6232b0082ce"
   },
   "src/pages/canvas/index.tsx": {
@@ -245,8 +245,8 @@
     "upstream_sha256": "b1a46b1ca2718b1b01416f5bef2778a4d574be1a655080a237f5bf8812e11eaa"
   },
   "src/types/canvas.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 节点任务元数据增加按输出槽记录的真实传输状态。 表情编辑记录裁片使用的原图资源身份。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "1ed1ec696d90cb2604b2e03d6dd3e5ed967cb4e22ee2791280033d30cb24895e",
+    "reason": "Type home launch node reference bindings and frozen skill selection",
+    "sha256": "4419ae75b96430a181ecc3ad695987a450ee2f9228fb209c861d6e3f3e00e382",
     "upstream_sha256": "8910399f5d6836a2feb09a7ddf0ef91f3034aa178a6b0e42213b4efe2b5333a1"
   },
   "src/types/image.ts": {
@@ -270,8 +270,8 @@
     "upstream_sha256": "0bb8ce026fbd3e63fcbad6de0793b1c4b08e86156676d7543167039844dd487a"
   },
   "src/components/canvas/canvas-node-generation.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "dc7445b1593844a1433c90426d5e8e9d2923a9ee592a7b5f6109a38a5dc537a4",
+    "reason": "Resolve home launch reference aliases and independent attachments during native generation preparation",
+    "sha256": "ebd477bbd3190aa34d6ac1b24668fd024b99d760be15d75e50ff490c74cb751d",
     "upstream_sha256": "adbc889e5f389167ec451364b0edc86fc11f99b73bac9b1df6f4d7cc9c73b112"
   },
   "src/lib/canvas/canvas-color-grade.ts": {
@@ -305,8 +305,8 @@
     "upstream_sha256": "3ff3676850c0471db5599521af903dbc851ed43e5b13507581de9b3364b066cf"
   },
   "src/components/assets/asset-library-picker-modal.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 可选外部目录 error/retry 复用源错误区域，loading/error 禁确认；其他素材库默认行为和成功布局保持。 在画布素材入口展示通过本人任务与输出匹配的生成信息。 Label saved assets by their canonical project or account ownership in the picker.",
-    "sha256": "eda27a45679bc7150a261185b2c0d7fed7fdad4d385dfc2e05285dc9f2eb1eb8",
+    "reason": "Share the asset picker view with the host home composer while preserving the canvas data sources and actions",
+    "sha256": "56ef45aa049e70a8e99ce0cfb0818b6671c9d79017b328241328f6268c385a02",
     "upstream_sha256": "0c03ae7af9211186314c789bd9132df49ddf741f3166dfa8d824081ec8bd694a"
   },
   "src/components/canvas/canvas-image-preview.tsx": {
@@ -1410,8 +1410,8 @@
     "upstream_sha256": "54991ab2101301b692c6c796a9e6e1c0da6c9b7141bf713faf2bc54f8cc31b84"
   },
   "src/pages/canvas/canvas-media-generation-executors.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。",
-    "sha256": "f877ca84f790a9152a54bf3a12faa836f9e958a30d792891203bc9df2e1366d1",
+    "reason": "Preserve the saved home skill when generating audio in place",
+    "sha256": "b9c491ea897c22849907cd9e9ad0a16d7dc6b71d5cdce956a6fccbfcb2556b34",
     "upstream_sha256": "85f2559cd4d82455b144fecc3936286f170325e54541da8e2466fed579c60f98"
   },
   "src/pages/canvas/canvas-project-context-menu.tsx": {

@@ -57,6 +57,8 @@ export const briefLanguages: { id: BriefLanguage; label: string }[] = [
   { id: 'en', label: 'English' },
 ];
 
+export const writingOriginLabels = { idea: '从想法开始', novel: '从小说改编', outline: '从大纲扩写', script: '已有剧本' };
+
 export const briefStyles = ['写实电影', '日系赛璐璐', '国风水墨', '3D 动画', '美式卡通', 'Q 版'];
 
 export const audienceGenders = ['不限', '女性', '男性'];

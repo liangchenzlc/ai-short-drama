@@ -5,6 +5,9 @@ import type {
   ProjectCreateFields,
   ProjectDto,
   ProjectFields,
+  PromptProjectFields,
+  PromptProjectReceipt,
+  PromptUploadReceipt,
   RecycledProject,
   RemoteProject,
 } from '@host/types/projects/management';
@@ -22,9 +25,9 @@ const project = (dto: ProjectDto): RemoteProject => ({
   lastOpenedAt: dto.last_opened_at ?? dto.created_at ?? '',
 });
 export const projectsApi = {
-  async list(offset = 0, q = '', signal?: AbortSignal) {
+  async list(offset = 0, q = '', signal?: AbortSignal, limit = 20) {
     const { data } = await http.get<Page<ProjectDto>>('/projects', {
-      params: { offset, limit: 20, q },
+      params: { offset, limit, q },
       signal,
     });
     return { ...data, items: data.items.map(project) };
@@ -56,6 +59,26 @@ export const projectsApi = {
         })
       ).data,
     );
+  },
+  async preparePromptUpload(file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return (await http.post<PromptUploadReceipt>('/projects/from-prompt/uploads', body, { timeout: 120_000 })).data;
+  },
+  async createFromPrompt(fields: PromptProjectFields, key: string, signal: AbortSignal) {
+    return (await http.post<PromptProjectReceipt>('/projects/from-prompt', fields, {
+      headers: { 'Idempotency-Key': key }, timeout: 120_000, signal,
+    })).data;
+  },
+  async promptReceipt(key: string, signal: AbortSignal) {
+    try {
+      return (await http.get<PromptProjectReceipt>('/projects/from-prompt', {
+        headers: { 'Idempotency-Key': key }, signal,
+      })).data;
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'prompt_receipt_missing') return null;
+      throw cause;
+    }
   },
   async canvas(id: string, canvasId: string, signal?: AbortSignal) {
     return (

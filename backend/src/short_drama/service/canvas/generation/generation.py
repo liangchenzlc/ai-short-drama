@@ -44,6 +44,7 @@ from short_drama.service.canvas.generation.generation_inputs import (
     generation_payload,
     normalize_video_request,
 )
+from short_drama.service.canvas.generation.home_skill import apply_home_skill
 from short_drama.service.canvas.generation.tasks.task import CanvasTaskService
 from short_drama.service.canvas.generation.tasks.task_state import canvas_task_stage
 from short_drama.service.canvas.generation.text.text_admission import freeze_text_references
@@ -224,6 +225,8 @@ class CanvasGenerationService(BaseService):
                 raise WorkflowError(
                     "reference_media_requires_url", "请先配置供应商可访问的 HTTPS 素材地址", 422
                 )
+        if tool is None and payload.operation not in {"upscale", "draft_to_final"}:
+            payload = apply_home_skill(self.session, self.canvases.actor_id, payload, source)
         if adapter in VIDEO_ADAPTERS:
             payload = normalize_video_request(payload, config.capability_cache)
         frozen_request = payload.model_dump(mode="json", by_alias=True, exclude_none=True)

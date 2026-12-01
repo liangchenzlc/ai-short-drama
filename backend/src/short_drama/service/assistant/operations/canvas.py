@@ -34,6 +34,27 @@ _SETTINGS = {
 }
 
 
+def new_canvas_node(key, kind, title=None):
+    spec = CANVAS_NODE_SPECS[kind]
+    return {
+        "id": key,
+        "type": kind,
+        "title": title or spec["title"],
+        "position": {"x": 0, "y": 0},
+        "width": spec["width"],
+        "height": spec["height"],
+        "metadata": {
+            "content": "",
+            "status": "idle",
+            **({"fontSize": 14} if kind == "text" else {"nodeRole": "generator"}),
+        },
+    }
+
+
+def canvas_model_identity(model):
+    return f"host-{model.id}::{model.model_key}"
+
+
 def node_input_kind(node: dict) -> str:
     if node.get("metadata", {}).get("workflowKind") == "character":
         return "character"
@@ -239,20 +260,7 @@ class AssistantCanvasService(BaseService):
                 if key in nodes:
                     raise Conflict("节点身份已存在，请核对原操作回执")
                 values = action.values
-                spec = CANVAS_NODE_SPECS[values.type]
-                node = {
-                    "id": key,
-                    "type": values.type,
-                    "title": values.title or spec["title"],
-                    "position": {"x": 0, "y": 0},
-                    "width": spec["width"],
-                    "height": spec["height"],
-                    "metadata": {"content": "", "status": "idle"},
-                }
-                if values.type == "text":
-                    node["metadata"]["fontSize"] = 14
-                else:
-                    node["metadata"]["nodeRole"] = "generator"
+                node = new_canvas_node(key, values.type, values.title)
                 self._update(node, values.model_dump(exclude={"type", "title"}), owner)
                 nodes[key] = node
                 temporary[action.key] = key
@@ -507,7 +515,7 @@ class AssistantCanvasService(BaseService):
                 if values["model_config_id"] is not None
                 else None
             )
-            metadata["model"] = f"host-{model.id}::{model.model_key}" if model else ""
+            metadata["model"] = canvas_model_identity(model) if model else ""
         for key, value in (values.get("settings") or {}).items():
             if key not in _SETTINGS[node["type"]] and value is not None:
                 raise WorkflowError(
@@ -527,7 +535,7 @@ class AssistantCanvasService(BaseService):
         if match is None:
             return None
         model = self._model(match[1], node["type"], owner)
-        if selection != f"host-{model.id}::{model.model_key}":
+        if selection != canvas_model_identity(model):
             raise Conflict("节点所选模型已变化，请先核对并重新选择模型")
         return model.runtime_profile
 

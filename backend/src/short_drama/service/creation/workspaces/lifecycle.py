@@ -29,7 +29,7 @@ class WorkspaceService(BaseService):
         super().__init__(session)
         self.dao = WorkspaceDAO(session)
 
-    def initialize_locked(self, project, *, creation_key=None, creation_hash=None):
+    def initialize_locked(self, project, *, creation_key=None, creation_hash=None, settings=None):
         now = utcnow()
         user_id = getattr(self.session.info.get("actor"), "user_id", None)
         audit = {"created_at": now, "updated_at": now, "created_by": user_id, "updated_by": user_id}
@@ -45,7 +45,7 @@ class WorkspaceService(BaseService):
         )
         project.active_workspace_id = workspace.id
         self.session.flush()
-        dao.create_settings(workspace.id, audit)
+        dao.create_settings(workspace.id, audit, settings)
         dao.create_story_document(workspace.id, audit)
         self._initialize_sound_mode(workspace)
         return workspace

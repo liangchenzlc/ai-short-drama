@@ -32,6 +32,9 @@ drawingPreviewStorageKey drawingPreviewUrl drawingShapeCount drawingPageCount
 referenceAssetNodeIds assetBindings characterVoiceName characterVoiceProfile
     """.split()
 )
+HOME_INPUT_METADATA = frozenset(
+    {"content", "storageKey", "mimeType", "bytes", "durationMs", "naturalWidth", "naturalHeight"}
+)
 SKILL_BODY_METADATA = frozenset({"content", "previewContent", "richText"})
 PRIVATE_ROOT = frozenset(
     {
@@ -238,6 +241,8 @@ def split_document(document: CanvasDocument, *, strict_media=True) -> tuple[dict
             elif key in SHARED_METADATA and not (
                 node.get("type") == "skill"
                 and key in SKILL_BODY_METADATA
+                or metadata.get("homePrivateInput") is True
+                and key in HOME_INPUT_METADATA
                 or character_node(node)
                 and key in CHARACTER_UNVERIFIED_FIELDS
             ):

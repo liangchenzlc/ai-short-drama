@@ -196,8 +196,9 @@ http.interceptors.response.use(
     const serverMessage = typeof envelope?.message === 'string' ? envelope.message.trim() : '';
     const url = cause.config?.url ?? '';
     const bundleError = url.startsWith('/ai-model-configs/bundles/') && /^model_bundle_/.test(envelope?.code ?? '');
+    const promptError = url === '/projects/from-prompt' || url === '/projects/from-prompt/uploads';
     const usableServerMessage =
-      (/^\/(?:assistant|agent)(?:\/|$)/.test(url) || bundleError) &&
+      (/^\/(?:assistant|agent)(?:\/|$)/.test(url) || bundleError || promptError) &&
       status &&
       status >= 400 &&
       status < 500 &&

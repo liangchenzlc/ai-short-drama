@@ -185,7 +185,7 @@ class AgentModelService(BaseService):
             )
         )
 
-    def select_model(self, identifier=None):
+    def select_model(self, identifier=None, *, lock=True):
         actor = self._actor()
         if identifier is None:
             identifier = self.preferred_id()
@@ -204,7 +204,7 @@ class AgentModelService(BaseService):
         if identifier is None:
             raise WorkflowError("agent_model_required", "请先配置用于 Agent 决策的文本模型", 422)
         try:
-            return self.available(identifier, lock=True)
+            return self.available(identifier, lock=lock)
         except NotFound:
             raise WorkflowError(
                 "agent_model_unavailable", "文本模型已不可用，请选择其他模型后发送", 422

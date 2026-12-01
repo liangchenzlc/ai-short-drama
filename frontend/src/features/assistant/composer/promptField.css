@@ -1,0 +1,34 @@
+.ai-assistant-field {
+  position: relative;
+  min-width: 0;
+}
+.ai-assistant-field-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+}
+.ai-assistant-field-mirror > span {
+  color: transparent;
+}
+/* 词条高亮用 box-shadow 模拟内边距：真实 padding 会把镜像层文字挤偏，和输入框错位。 */
+.ai-assistant-field-token {
+  color: transparent;
+  --token-bg: rgb(127 127 127 / 18%);
+  background: var(--token-bg);
+  box-shadow: 0 0 0 3px var(--token-bg);
+  border-radius: 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@supports (background: color-mix(in srgb, white 22%, transparent)) {
+  .ai-assistant-field-token {
+    --token-bg: color-mix(in srgb, var(--assistant-ring) 22%, transparent);
+  }
+}
+.ai-assistant-field-input {
+  position: relative;
+  z-index: 1;
+}

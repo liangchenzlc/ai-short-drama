@@ -48,30 +48,35 @@ class ConversationOperations(TaskServiceBase):
                 if row.scope_version != 3 or row.create_hash != request_hash:
                     raise Conflict("此请求身份已经用于其他对话")
                 return self._read_conversation(row)
-            now = utcnow()
-            row = AgentConversation(
-                id=next_id(),
-                owner_user_id=actor.user_id,
-                project_id=values.get("project_id"),
-                stage=None,
-                subject_type=None,
-                subject_id=None,
-                task_type=None,
-                scope_version=3,
-                title=values.get("title", "新对话"),
-                status="active",
-                row_version=1,
-                next_message_seq=1,
-                next_event_seq=1,
-                fixed_requirements={},
-                create_key=key,
-                create_hash=request_hash,
-                created_at=now,
-                updated_at=now,
-            )
-            self.session.add(row)
-            self.session.flush()
+            row = self.initialize_conversation_locked(values, key=key, request_hash=request_hash)
             return self._read_conversation(row)
+
+    def initialize_conversation_locked(self, values, *, key, request_hash):
+        actor = self._actor()
+        now = utcnow()
+        row = AgentConversation(
+            id=next_id(),
+            owner_user_id=actor.user_id,
+            project_id=values.get("project_id"),
+            stage=None,
+            subject_type=None,
+            subject_id=None,
+            task_type=None,
+            scope_version=3,
+            title=values.get("title", "新对话"),
+            status="active",
+            row_version=1,
+            next_message_seq=1,
+            next_event_seq=1,
+            fixed_requirements={},
+            create_key=key,
+            create_hash=request_hash,
+            created_at=now,
+            updated_at=now,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return row
 
     def list_global_conversations(self, offset=0, limit=20, *, search=None, project_id=None):
         actor = self._actor()

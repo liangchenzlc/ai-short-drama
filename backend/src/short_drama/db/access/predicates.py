@@ -238,7 +238,12 @@ def _condition(table, user_id):
         return and_(c.archived_at.is_(None), c.owner_user_id == user_id)
     if name == "assets":
         return and_(c.project_id.in_(project_ids(user_id)), c.deleted_at.is_(None))
-    if name in {"ai_model_configs", "ai_provider_connections", "ai_model_config_receipts"}:
+    if name in {
+        "ai_model_configs",
+        "ai_provider_connections",
+        "ai_model_config_receipts",
+        "project_prompt_uploads",
+    }:
         return c.owner_user_id == user_id
     if "scope_user_id" in c:
         return (

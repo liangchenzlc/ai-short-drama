@@ -1,20 +1,10 @@
 import type { HighlightPart, TokenRange } from '@host/types/assistant/composer/prompt-tokens';
 /** 正文里所有需要高亮/整词删除的词条区间，重叠时只保留先出现的。 */
 export function tokenRanges(value: string, tokens: readonly string[]): TokenRange[] {
-  const ranges: TokenRange[] = [];
-  tokens
-    .filter((token) => token.length > 1)
-    .forEach((token) => {
-      let from = 0;
-      while (from <= value.length - token.length) {
-        const start = value.indexOf(token, from);
-        if (start < 0) break;
-        const end = start + token.length;
-        if (!ranges.some((range) => start < range.end && end > range.start)) ranges.push({ start, end });
-        from = end;
-      }
-    });
-  return ranges.sort((left, right) => left.start - right.start);
+  const pattern = [...tokens].filter((token) => token.length > 1).sort((left, right) => right.length - left.length)
+    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  if (!pattern) return [];
+  return Array.from(value.matchAll(new RegExp(pattern, 'g')), (match) => ({ start: match.index, end: match.index + match[0].length }));
 }
 
 /** 把已选中的 Skill、@ 引用词条从文本里切出来，其余部分保持原样。 */

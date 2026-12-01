@@ -5,11 +5,14 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.mysql import (
     BIGINT,
+    CHAR,
     DATETIME,
+    JSON,
     VARCHAR,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -36,6 +39,10 @@ class Project(Base):
         BIGINT(unsigned=True), nullable=False, server_default=text("1")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6), nullable=True)
+    prompt_request_key: Mapped[str | None] = mapped_column(
+        CHAR(64, charset="ascii", collation="ascii_bin")
+    )
+    prompt_admission: Mapped[dict | None] = mapped_column(JSON)
     active_workspace_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True), nullable=True)
     name: Mapped[str] = mapped_column(VARCHAR(120), nullable=False, comment="项目名称，允许重名")
     workspace_mode: Mapped[str] = mapped_column(
@@ -78,6 +85,7 @@ class Project(Base):
             onupdate="RESTRICT",
             use_alter=True,
         ),
+        UniqueConstraint("owner_user_id", "prompt_request_key", name="uk_projects_prompt_request"),
         Index("idx_projects_last_opened", "last_opened_at", "id"),
         CheckConstraint(
             "`created_at` IS NULL OR `updated_at` IS NULL OR `updated_at` >= `created_at`",

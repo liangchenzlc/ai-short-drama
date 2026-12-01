@@ -51,7 +51,7 @@ export function AssemblyMaterialDialog({
               limit: 40,
             })
             .then((value) => ({
-              items: value.items.map((m) => ({
+              items: value.items.flatMap((m) => m.media_type === 'document' ? [] : [{
                 media_id: m.media_id,
                 kind: m.media_type,
                 name: m.name,
@@ -61,7 +61,7 @@ export function AssemblyMaterialDialog({
                 width: m.width ?? null,
                 height: m.height ?? null,
                 has_audio: m.media_type !== 'image',
-              })),
+              }]),
               more: value.items.length === 40,
             }));
     void load

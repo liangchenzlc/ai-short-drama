@@ -119,6 +119,7 @@ from short_drama.domain.generations.runtime.tasks import AsyncTask
 from short_drama.domain.media.files.files import MediaFile
 from short_drama.domain.media.library.assets import MediaAsset
 from short_drama.domain.projects.management.project import Project
+from short_drama.domain.projects.management.prompt import ProjectPromptUpload
 from short_drama.domain.skills.catalog.skill import AgentSkillSetting, AgentSkillVersion
 
 __all__ = [
@@ -187,6 +188,7 @@ __all__ = [
     "MediaAsset",
     "Base",
     "Project",
+    "ProjectPromptUpload",
     "AIConfigReceipt",
     "AIModelConfig",
     "AIProviderConnection",

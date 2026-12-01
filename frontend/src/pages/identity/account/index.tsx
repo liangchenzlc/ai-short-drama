@@ -18,7 +18,7 @@ export function AccountCenterPage() {
   const title = useRef<HTMLHeadingElement>(null);
   const busy = passwordBusy || logoutBusy;
   const returnPath = safeReturn(params.get('next'));
-  const next = /^\/account(?:[/?]|$)/.test(returnPath) ? '/projects' : returnPath;
+  const next = /^\/account(?:[/?]|$)/.test(returnPath) ? '/' : returnPath;
 
   useEffect(() => {
     title.current?.focus();
@@ -48,7 +48,7 @@ export function AccountCenterPage() {
   }
 
   const user = auth.user;
-  if (!auth.enabled || !user) return <Navigate to="/projects" replace />;
+  if (!auth.enabled || !user) return <Navigate to="/" replace />;
   return (
     <section className="studio-page account-center-page" aria-labelledby="account-center-title">
       <header className="account-page-heading">

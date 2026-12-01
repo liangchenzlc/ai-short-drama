@@ -50,7 +50,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
     await home.focus();
     await expect(home).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page).toHaveURL(new URL('/', page.url()).href);
+    await expect(page.getByRole('link', { name: '首页', exact: true })).toHaveAttribute('aria-current', 'page');
     await brandMetadata(page);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await page.screenshot({ path: info.outputPath('sidebar.png'), animations: 'disabled' });

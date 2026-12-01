@@ -228,6 +228,8 @@ def test_read_schema_covers_exact_domain_columns_except_secret(class_name):
         expected -= {"before_content", "after_content", "created_by"}
     if class_name == "ProjectRead":
         expected.remove("archived_at")
+        # 首页提交的幂等键与受理记录只在服务端内部使用，不对外暴露。
+        expected -= {"prompt_request_key", "prompt_admission"}
         expected.update({"capabilities", "primary_canvas_id", "canvas_count", "cover_url"})
     if class_name == "MediaFileRead":
         expected -= {"scope_user_id", "project_id"}

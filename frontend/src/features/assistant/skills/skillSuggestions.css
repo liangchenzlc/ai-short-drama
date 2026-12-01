@@ -1,0 +1,31 @@
+.ai-assistant-suggestions .ant-suggestion-item {
+  align-items: center;
+  gap: 6px;
+}
+.ai-assistant-suggestions .ai-assistant-skill-option {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-block: 1px;
+}
+.ai-assistant-suggestions .ai-assistant-skill-option-name {
+  color: var(--assistant-foreground, var(--ink));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ai-assistant-suggestions .ai-assistant-skill-option-desc {
+  color: var(--assistant-secondary, var(--sub));
+  font-size: 11px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-assistant-suggestions .ant-suggestion-item-extra {
+  flex: none;
+  color: var(--assistant-secondary, var(--sub));
+  font-size: 11px;
+}
+
+.assistant-skill-group-name { color: var(--sub); font-size: var(--text-label); }

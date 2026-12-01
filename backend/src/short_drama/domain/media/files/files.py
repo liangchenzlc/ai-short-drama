@@ -111,7 +111,8 @@ class MediaFile(ResourceScope, Base):
         CheckConstraint("CHAR_LENGTH(TRIM(`storage_locator`)) > 0", name="ck_media_locator"),
         CheckConstraint(
             "`format_code` = 'demo:image' OR `format_code` LIKE 'image/%' "
-            "OR `format_code` LIKE 'video/%' OR `format_code` LIKE 'audio/%'",
+            "OR `format_code` LIKE 'video/%' OR `format_code` LIKE 'audio/%' "
+            "OR `format_code` IN ('text/plain','text/markdown')",
             name="ck_media_format",
         ),
         CheckConstraint(

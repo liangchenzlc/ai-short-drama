@@ -186,6 +186,8 @@ export type CanvasVideoFinalResolution = "1080p" | "4k";
 export type CanvasVideoDraft = { modelId: string; resolutions: CanvasVideoFinalResolution[] };
 
 export type CanvasNodeMetadata = {
+    homeInputs?: { references: Record<string, string>; attachments: string[] };
+    homeSkill?: { id: string; content_version: string };
     /** Media interaction role. `generator` owns generation controls; `result` is an inspect/process object. */
     nodeRole?: CanvasMediaNodeRole;
     /** How a media result entered the canvas. Only meaningful when nodeRole is `result`. */

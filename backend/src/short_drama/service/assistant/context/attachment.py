@@ -43,7 +43,7 @@ def attachment_read(row, storage, media=None):
     return AttachmentRead(
         id=row.id,
         kind=row.kind,
-        name=row.name,
+        name=row.input_metadata.get("reference_token", row.name),
         mime_type=row.mime_type,
         byte_size=row.byte_size,
         media_id=row.media_id,
@@ -74,11 +74,12 @@ def freeze_attachments(session, conversation, identifiers, snapshot, video_audio
         media = session.get(MediaFile, row.media_id) if row.media_id else None
         if row.media_id and media is None:
             raise NotFound("Attachment media is no longer accessible")
+        name = row.input_metadata.get("reference_token", row.name)
         frozen.append(
             {
                 "id": str(row.id),
                 "kind": row.kind,
-                "name": row.name,
+                "name": name,
                 "text_content": row.text_content,
                 "storage_locator": media.storage_locator if media else None,
                 "checksum_sha256": row.checksum_sha256,
@@ -90,7 +91,7 @@ def freeze_attachments(session, conversation, identifiers, snapshot, video_audio
                 "type": "attachment",
                 "id": str(row.id),
                 "kind": row.kind,
-                "name": row.name,
+                "name": name,
                 "mime_type": row.mime_type,
                 "media_id": str(row.media_id) if row.media_id else None,
                 "text_preview": (row.text_content or "")[:500] or None,
@@ -310,7 +311,7 @@ class AgentAttachmentService(AgentConversationService):
             if media is not None and media.project_id:
                 require_project(self.session, media.project_id, lock=False)
             kind = media.format_code.split("/")[0] if media else "text"
-            if kind not in MAX_INPUT_BYTES:
+            if kind not in MAX_INPUT_BYTES or kind == "text" and media is not None:
                 raise WorkflowError("invalid_agent_attachment", "该媒体格式不支持作为对话输入", 422)
             if media:
                 if not media.byte_size or media.byte_size > MAX_INPUT_BYTES[kind]:

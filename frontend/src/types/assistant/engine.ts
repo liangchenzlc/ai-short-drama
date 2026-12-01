@@ -286,6 +286,7 @@ export interface AgentSkillFilters {
   source?: 'builtin' | 'personal';
   enabled?: boolean;
   mode?: 'standard' | 'infinite_canvas';
+  compatible_only?: boolean;
 }
 export interface AgentSendResult {
   message: AgentMessage;

@@ -92,6 +92,8 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     const paged = (items: any[]) => { const offset = Number(query.get('offset') || 0); const limit = Number(query.get('limit') || 20); return { items: items.slice(offset, offset + limit), total: items.length, offset, limit }; };
     if (path === '/auth/capabilities') return reply({ enabled: ui });
     if (path === '/auth/me') return reply({ user: { id: '1', username: 'studio', display_name: '验收用户', role: 'admin' } });
+    if (path === '/agent/models' && method === 'GET') return reply({ items: [], preferred_id: null });
+    if (path === '/agent/skills' && method === 'GET') return reply(paged([]));
     if (path === '/assistant/workbench-sources') return reply(paged([]));
     if (path === `${workspaceRoot}/settings`) return reply({ workspace_id: '20', row_version: '2', origin: 'script', format: 'series',
       source_text: '', planned_episode_count: 1, target_episode_duration_seconds: 60, aspect_ratio: '16:9', genre: '', visual_style: '',
