@@ -13522,6 +13522,14 @@
       "previous_path": "frontend/e2e/storyboard-recovery.spec.ts"
     },
     {
+      "path": "frontend/e2e/workspace/dramaSettings.spec.ts",
+      "features": ["standard.writing", "shared.workspace"],
+      "runner": "playwright",
+      "level": "browser",
+      "requires": [],
+      "support": ["frontend/e2e/support/studio-fixture.ts"]
+    },
+    {
       "path": "frontend/e2e/workspace/episode-workflow-refinement.spec.ts",
       "features": [
         "shared.workspace",

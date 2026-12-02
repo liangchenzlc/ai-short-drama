@@ -2,6 +2,9 @@ import { http } from '@host/api/http';
 import type { ApplyAssetRequest, AssetFilters, MediaAsset, Page } from '@host/types/generations/api';
 const root = '/media-library/items';
 export const mediaLibrary = {
+  originalUrl(id: string) {
+    return http.getUri({ url: `${root}/${encodeURIComponent(id)}/download` });
+  },
   async list(params: AssetFilters, signal?: AbortSignal) {
     return (await http.get<Page<MediaAsset>>(root, { params, signal })).data;
   },

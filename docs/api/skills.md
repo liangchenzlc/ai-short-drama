@@ -10,7 +10,7 @@
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/agent/skills` | 摘要分页，不返回正文或 manifest；支持 `query/source/enabled/mode/compatible_only`，搜索仅匹配名称和用途 |
+| GET | `/agent/skills` | 摘要分页，不返回正文或 manifest；支持 `query/source/enabled/mode/compatible_only/order_by_usage`，搜索仅匹配名称和用途 |
 | POST | `/agent/skills` | 保存已检查的完整导入包；必带 `Idempotency-Key`，返回 201；兼容直接请求同样执行写入校验 |
 | GET | `/agent/skills/requests/{key}` | 按当前账号和原创建键只读核对受理结果；未找到 404，原记录已删除 409；不重放旧请求 |
 | POST | `/agent/skills/imports/preview` | multipart `file`，解析 Markdown／ZIP；仅检查和预览，不创建 Skill |
@@ -24,7 +24,7 @@
 | GET | `/agent/skills/{skill_id}/versions/{version}/resources` | 按 manifest 的 `path` 只读获取文件；文本 `offset/limit` 按 Unicode 字符分段，limit 最多 6000；图片完整返回 Base64 |
 | DELETE | `/agent/skills/{skill_id}` | JSON body 必带 `row_version`；软删除并停用，返回 204 |
 
-`compatible_only=true` 只返回兼容的 Skill，可与 `enabled=true` 和 `mode` 一起筛选首页创作候选。
+`order_by_usage=true` 与 `mode` 同传时，在分页前按本人该模式的受理消息中显式选用次数降序；同频沿用目录顺序，重放、继承和自动加载不计次。
 
 内置稳定 ID、内容版本与发布流程由内置包目录及数据库发布记录决定。内置原件不可修改／删除（403），可更改本人启停并导出；在本地修改后重新导入为个人 Skill。目录读取数据库已发布的完整方法包，未发布时不再显示旧短提示；任务加载及冻结资源见 [助手 API](assistant.md#任务创作方法与资料)。
 

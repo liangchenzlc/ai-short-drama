@@ -5,6 +5,11 @@ from pydantic import Field, model_validator
 
 from short_drama.schemas.assistant.context.context import SkillSelection
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
+from short_drama.schemas.creation.writing.settings.settings import (
+    DramaOrigin,
+    DramaStyle,
+    EpisodeCount,
+)
 from short_drama.schemas.creation.writing.text import WritingText
 
 PROMPT_MATERIAL_LIMIT = 12
@@ -13,11 +18,11 @@ PromptUploadKind = Literal["text", "image", "video", "audio"]
 
 
 class PromptDramaSettings(InputModel):
-    origin: Literal["idea", "novel", "script"]
-    visual_style: Annotated[str, Field(max_length=120)]
+    origin: DramaOrigin | None
+    visual_style: DramaStyle
     aspect_ratio: Literal["9:16", "16:9"]
     format: Literal["single", "series"]
-    planned_episode_count: Annotated[int, Field(strict=True, ge=1, le=100)]
+    planned_episode_count: EpisodeCount
 
     @model_validator(mode="after")
     def matching_episode_count(self):
@@ -66,7 +71,7 @@ class PromptProjectCreate(InputModel):
 
     @property
     def has_document_source(self) -> bool:
-        return self.settings is not None and self.settings.origin != "idea"
+        return self.settings is not None and self.settings.origin in ("novel", "script")
 
     @property
     def material_upload_ids(self):
@@ -130,6 +135,7 @@ class PromptProjectCreate(InputModel):
 class PromptUploadRead(ReadModel):
     upload_id: Identifier
     kind: PromptUploadKind
+    text_characters: int
 
 
 class PromptReceipt(ReadModel):

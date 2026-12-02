@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from short_drama.core.exceptions import NotFound, WorkflowError
-from short_drama.domain import AIModelConfig, Episode, Project, ShotScript
+from short_drama.domain import AIModelConfig, Episode, Project, ShotScript, WorkspaceSettings
 from short_drama.service.projects.management.project import ProjectService
 from tests.support.generation_fixtures import generation_session
 from tests.support.integration.identity import actor
@@ -29,24 +29,24 @@ def test_new_workspace_copies_saved_settings_only_and_restore_preserves_versions
         p = new_workbench(session)
         settings = WorkspaceSettingsService(session)
         a = settings.get(p.id, p.active_workspace_id)
+        with session.begin():
+            row = session.get(WorkspaceSettings, p.active_workspace_id)
+            row.target_episode_duration_seconds, row.genre = 90, "悬疑"
+            row.audience_gender = row.audience_age = None
         values = a.model_dump(
             exclude={"workspace_id", "created_at", "updated_at", "created_by", "updated_by"}
         )
         saved = settings.save(
             p.id,
             p.active_workspace_id,
-            values
-            | {
+            {
+                "row_version": a.row_version,
                 "origin": "novel",
                 "source_text": "已保存原文",
                 "format": "series",
                 "planned_episode_count": 12,
-                "target_episode_duration_seconds": 90,
                 "aspect_ratio": "9:16",
-                "genre": "悬疑",
                 "visual_style": "",
-                "audience_gender": None,
-                "audience_age": None,
             },
         )
         story = StoryDocumentService(session).patch(
@@ -380,10 +380,7 @@ def test_complete_workspace_roundtrip_retains_ids_inputs_and_media_history(monke
         WorkspaceSettingsService(session).save(
             p.id,
             b.workspace.id,
-            inherited.model_dump(
-                exclude={"workspace_id", "created_at", "updated_at", "created_by", "updated_by"}
-            )
-            | {"source_text": "B原文"},
+            {"row_version": inherited.row_version, "source_text": "B原文"},
         )
         restored = service.restore(
             p.id,
@@ -565,8 +562,9 @@ def test_standard_project_has_current_workspace_and_empty_documents():
             story = session.get(StoryDocument, workspace.id)
             assert settings.row_version == story.row_version == 1
             assert (settings.origin, settings.source_text, settings.format) == (None, "", "single")
+            assert (settings.planned_episode_count, settings.aspect_ratio) == (1, "9:16")
             assert (settings.visual_style, settings.audience_gender, settings.audience_age) == (
-                "写实电影",
+                "",
                 "all",
                 "young",
             )

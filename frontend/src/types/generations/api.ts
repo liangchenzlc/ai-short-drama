@@ -264,10 +264,11 @@ export interface GenerationFilters {
   limit: number;
 }
 export interface AssetFilters {
-  media_type?: 'image' | 'video' | 'audio';
+  media_type?: MediaAsset['media_type'];
   workspace_mode?: 'standard' | 'infinite_canvas';
   resource_scope?: 'all' | 'personal' | 'project';
   project_id?: string;
+  uploads_only?: boolean;
   name?: string;
   source_scene?: string;
   source_id?: string;

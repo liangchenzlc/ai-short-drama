@@ -3,6 +3,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from short_drama.core.exceptions import BusinessError, WorkflowError
+from short_drama.domain import WorkspaceSettings
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.service.assistant.operations.invocation import (
     BusinessInvocation,
@@ -173,6 +174,14 @@ def apply(session, project, actions, *, identity=None, **versions):
 def test_batch_saves_native_documents_and_script_with_field_receipt_and_revision(db_session):
     p = new_workbench(db_session)
     episode = new_episode(db_session, p, script="原文")
+    with db_session.begin():
+        row = db_session.get(WorkspaceSettings, p.active_workspace_id)
+        row.source_text, row.genre = "长原文\n" * 10000, "悬疑"
+        row.target_episode_duration_seconds, row.audience_gender, row.audience_age = (
+            90,
+            "female",
+            "senior",
+        )
     settings = WorkspaceSettingsService(db_session).get(p.id, p.active_workspace_id)
     result = apply(
         db_session,
@@ -180,7 +189,7 @@ def test_batch_saves_native_documents_and_script_with_field_receipt_and_revision
         [
             {
                 "action": "save_workspace_settings",
-                "values": settings_payload(settings, genre="悬疑"),
+                "values": settings_payload(settings, aspect_ratio="16:9"),
             },
             {"action": "update_story_document", "patch": {"row_version": "1", "synopsis": "梗概"}},
             {
@@ -190,7 +199,11 @@ def test_batch_saves_native_documents_and_script_with_field_receipt_and_revision
             },
         ],
     )
-    assert WorkspaceSettingsService(db_session).get(p.id, p.active_workspace_id).genre == "悬疑"
+    saved = WorkspaceSettingsService(db_session).get(p.id, p.active_workspace_id)
+    assert saved.aspect_ratio == "16:9"
+    assert saved.model_dump(
+        exclude={"aspect_ratio", "row_version", "updated_at"}
+    ) == settings.model_dump(exclude={"aspect_ratio", "row_version", "updated_at"})
     assert StoryDocumentService(db_session).get(p.id, p.active_workspace_id).synopsis == "梗概"
     episodes = EpisodeService(db_session)
     assert episodes.get(p.id, p.active_workspace_id, episode.id).script == "助手剧本"
@@ -213,6 +226,9 @@ def test_batch_saves_native_documents_and_script_with_field_receipt_and_revision
     }
     with db_session.begin():
         receipt = db_session.get(BusinessToolInvocation, int(result["business_invocation_id"]))
+        change = next(item for item in receipt.changes if item["kind"] == "workspace_settings")
+        assert change["before"] == {"row_version": "1", "aspect_ratio": "9:16"}
+        assert change["after"] == {"row_version": "2", "aspect_ratio": "16:9"}
         story = next(change for change in receipt.changes if change["kind"] == "story")
         assert story["before"] == {"synopsis": "", "row_version": "1"}
         assert story["after"] == {"synopsis": "梗概", "row_version": "2"}
@@ -1125,7 +1141,7 @@ def test_native_eighteen_action_inverses_restore_fields_and_domain_relationships
     settings = WorkspaceSettingsService(db_session).get(project.id, wid)
     story = StoryDocumentService(db_session).get(project.id, wid)
     actions = {
-        "save_workspace_settings": {"values": settings_payload(settings, genre="inverse")},
+        "save_workspace_settings": {"values": settings_payload(settings, format="single")},
         "update_story_document": {
             "patch": {"row_version": story.row_version, "synopsis": "changed"}
         },
@@ -1199,6 +1215,9 @@ def test_native_eighteen_action_inverses_restore_fields_and_domain_relationships
         receipt = db_session.get(BusinessToolInvocation, int(result["business_invocation_id"]))
         operation = SimpleNamespace(id=receipt.id, result=result)
         changes = consolidated_changes(receipt.changes)
+        if action_name == "save_workspace_settings":
+            assert receipt.changes[0]["before"]["planned_episode_count"] == 10
+            assert receipt.changes[0]["after"]["planned_episode_count"] == 1
         service = SimpleNamespace(session=db_session)
         previews = [
             preview_standard_change(service, project, operation, change, changes, [])
@@ -1275,7 +1294,7 @@ def test_seven_result_kinds_read_current_native_content_and_paginate(db_session)
         [
             {
                 "action": "save_workspace_settings",
-                "values": settings_payload(settings, genre="first"),
+                "values": settings_payload(settings, visual_style="国风水墨"),
             },
             {"action": "update_story_document", "patch": {"row_version": "2", "synopsis": "first"}},
             {
@@ -1326,7 +1345,7 @@ def test_seven_result_kinds_read_current_native_content_and_paginate(db_session)
         [
             {
                 "action": "save_workspace_settings",
-                "values": settings_payload(settings, genre="current"),
+                "values": settings_payload(settings, visual_style="Q 版"),
             },
             {
                 "action": "update_story_document",
@@ -1394,7 +1413,6 @@ def test_seven_result_kinds_read_current_native_content_and_paginate(db_session)
             "generation_settings",
         }
         for kind, field in [
-            ("workspace_settings", "genre"),
             ("story", "synopsis"),
             ("episode", "script"),
             ("subject", "summary"),
@@ -1403,6 +1421,7 @@ def test_seven_result_kinds_read_current_native_content_and_paginate(db_session)
             ("generation_settings", "input_text"),
         ]:
             assert content[kind][field] == "current"
+        assert content["workspace_settings"]["visual_style"] == "Q 版"
         assert content["generation_settings"]["settings_version"] == "2"
         with pytest.raises(WorkflowError) as caught:
             read_standard_results_locked(
@@ -1558,6 +1577,38 @@ def test_standard_inverse_blocks_later_fields_dependencies_and_collection_edits(
             reasons[f"episode:{result['temporary_ids']['newEpisode']}"]
             == "原生集合已有后续新增、删除或排序"
         )
+
+
+def test_old_settings_receipt_can_restore_retired_fields(db_session):
+    from types import SimpleNamespace
+
+    from short_drama.service.assistant.undo.standard_undo import (
+        consolidated_changes,
+        preview_standard_change,
+        restore_standard_locked,
+    )
+
+    project = new_workbench(db_session)
+    wid = project.active_workspace_id
+    change = {
+        "kind": "workspace_settings",
+        "id": str(wid),
+        "before": {"origin": "outline", "genre": "都市", "row_version": "1"},
+        "after": {"origin": "idea", "genre": "悬疑", "row_version": "2"},
+    }
+    changes = consolidated_changes([change])
+    operation = SimpleNamespace(id=1, result={"workspace_id": wid})
+    service = SimpleNamespace(session=db_session)
+    with db_session.begin():
+        row = db_session.get(WorkspaceSettings, wid)
+        row.origin, row.genre, row.row_version = "idea", "悬疑", 2
+        db_session.flush()
+        reason, _, _ = preview_standard_change(service, project, operation, change, changes, [])
+        assert reason is None
+        inverse, _ = restore_standard_locked(service, project, operation, changes, set(changes))
+        assert inverse[0]["after"] == {**change["before"], "row_version": "3"}
+    saved = WorkspaceSettingsService(db_session).get(project.id, wid)
+    assert (saved.genre, saved.origin) == ("都市", "outline")
 
 
 def test_generation_settings_inverse_uses_current_version_after_proven_later_undo(db_session):

@@ -66,7 +66,11 @@ class PromptUploads(BaseService):
                 text=text,
                 metadata=metadata,
             )
-        return PromptUploadRead(upload_id=identifier, kind=kind)
+        return PromptUploadRead(
+            upload_id=identifier,
+            kind=kind,
+            text_characters=sum(not char.isspace() for char in (text or "")),
+        )
 
     def prepared_locked(self, owner, identifiers):
         if not identifiers:

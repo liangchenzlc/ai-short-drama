@@ -342,40 +342,30 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
   });
 }
 
-for (const existing of [false, true]) test(`新作品未保存时保留消息，保存后可重试（已有会话：${existing}）`, async ({ page }) => {
+for (const existing of [false, true]) test(`空设置或设置草稿不阻止助手发送（已有会话：${existing}）`, async ({ page }) => {
   const state = await assistantFixture(page);
   if (!existing) state.conversations.splice(0);
   const settings = { workspace_id: '20', row_version: '1', origin: null, source_text: '', format: 'single',
-    planned_episode_count: null, target_episode_duration_seconds: null, aspect_ratio: null, genre: '',
-    visual_style: '写实电影', audience_gender: 'all', audience_age: 'young' };
+    planned_episode_count: 1, target_episode_duration_seconds: null, aspect_ratio: '9:16', genre: '', visual_style: '', audience_gender: 'all', audience_age: 'young' };
+  const writes: string[] = [];
   await page.route('**/workspaces/20/settings', route => {
-    if (route.request().method() === 'PUT') Object.assign(settings, route.request().postDataJSON(), { row_version: '2' });
+    if (route.request().method() !== 'GET') writes.push(route.request().method());
     return route.fulfill({ json: settings });
   });
   await page.route('**/workspaces/20/episodes?**', route => route.fulfill({ json: { items: [], total: 0, offset: 0, limit: 100, episodes_version: '1' } }));
-  await page.goto(`${root}/source?assistant=open`);
+  await page.goto(`${root}/source?setup=open&assistant=open`);
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
-  const input = panel.getByRole('textbox', { name: '给助手的消息' });
-  const setup = page.getByRole('heading', { name: '作品设置', exact: true });
-  const text = '雨夜的候车厅里，她在木椅下捡到一把钥匙。帮我梳理六个镜头。';
-  await expect(setup).toBeVisible();
-  await input.fill(text);
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  if (existing) await page.getByRole('radio', { name: '国风水墨' }).check();
+  const text = '雨夜的候车厅里，她捡到一把钥匙。';
+  await panel.getByRole('textbox', { name: '给助手的消息' }).fill(text);
   await panel.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(panel.locator('[data-assistant-local-message="failed"]').getByRole('alert')).toHaveText('请先在「作品设置」中点击「保存」，再发送消息。');
-  await expect(input).toHaveValue(text);
-  const posts = () => state.calls.filter(call => call.method === 'POST');
-  expect(posts().filter(call => call.path.endsWith('/messages'))).toHaveLength(0);
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(setup).toBeHidden();
-  if (!existing) {
-    await page.reload();
-    await expect(input).toHaveValue(text);
-  }
-  await panel.getByRole('button', { name: existing ? '重试' : '发送', exact: true }).click();
   await expect(panel.locator('[data-message-id="1001"]')).toHaveText(text);
-  expect(posts().filter(call => call.path === '/global/conversations')).toHaveLength(existing ? 0 : 1);
-  expect(posts().filter(call => call.path.endsWith('/messages')).map(call => call.body.content)).toEqual([text]);
-  expect(state.errors).toEqual([]);
+  const posts = state.calls.filter(call => call.method === 'POST');
+  expect(posts.filter(call => call.path === '/global/conversations')).toHaveLength(existing ? 0 : 1);
+  expect(posts.filter(call => call.path.endsWith('/messages')).map(call => call.body.content)).toEqual([text]);
+  if (existing) await expect(page.getByRole('radio', { name: '国风水墨' })).toBeChecked();
+  expect(writes).toEqual([]);
 });
 
 for (const mode of ['standard', 'infinite_canvas'] as const) test(`director entry sends no empty request and starts without a Skill in ${mode}`, async ({ page }, info) => {
@@ -425,6 +415,25 @@ for (const mode of ['standard', 'infinite_canvas'] as const) test(`director entr
 const directorEpisode = (id: string, position: number, has_script = false) => ({
   id, workspace_id: '20', position, title: `车站 ${position}`, outline_excerpt: '',
   has_outline: false, has_script, row_version: '1', shots_version: '1',
+});
+
+test('计划改为单集后仍在实际第 2 集，助手使用第 2 集作为新指令目标', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await assistantFixture(page); state.conversations.splice(0);
+  Object.assign(state.workspaceSettings, { origin: 'idea', format: 'series', planned_episode_count: 3 });
+  const items = [directorEpisode('40', 1), directorEpisode('41', 2), directorEpisode('42', 3)];
+  await page.route('**/workspaces/20/episodes?**', r => r.fulfill({ json: { items, total: 3, offset: 0, limit: 100, episodes_version: '1' } }));
+  await page.goto(`${root}/source?episode=41&assistant=open`); await page.getByRole('button', { name: '作品设置', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+  expect(await page.locator('.writingSetupContent').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('settings-1280-assistant.png'), animations: 'disabled' });
+  await page.getByRole('radio', { name: '单集', exact: true }).check(); await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '切换当前集' })).toContainText('第 02 集');
+  await page.getByRole('textbox', { name: '给助手的消息' }).fill('整理本集梗概'); await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect.poll(() => state.calls.find(r => r.method === 'POST' && r.path.endsWith('/messages'))?.body.execution_target)
+    .toMatchObject({ workspace_id: '20', episode_id: '41' });
+  expect(state.workspaceSettings.planned_episode_count).toBe(1);
 });
 
 test('director asks only for an unselected series episode and uses its saved script', async ({ page }) => {
@@ -678,15 +687,11 @@ test('first slash Skill survives a failed conversation creation and can be retri
   state.conversations.splice(0);
   await page.route('**/assistant/global/conversations', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: '暂时无法创建对话' } } }) : route.fallback(), { times: 1 });
-  state.skills.push({ ...state.skills[0], id: 'director_reveal.v1', slug: 'director-reveal', name: '悬念揭示' });
   await page.goto(assistantSurface);
-  await page.getByRole('button', { name: '选择导演' }).click();
-  await page.getByRole('checkbox', { name: '悬念揭示' }).press('Space');
   const input = page.getByRole('textbox', { name: '给助手的消息' });
   await input.fill('润色对白 /人物');
   await page.getByText('人物连续性', { exact: true }).click();
   await expect(input).toHaveValue('润色对白 /人物连续性 ');
-  await expect(page.getByRole('button', { name: '选择导演' })).toBeVisible();
   await input.press('Enter');
   const failed = page.locator('[data-assistant-local-message="failed"]');
   await expect(failed).toBeVisible();
@@ -1236,15 +1241,23 @@ test('Task11 trace history pages and reconnect replay keep one byte-accurate rea
   await expect(log.getByText('最早的目标记录《节奏方法》', { exact: true })).toBeVisible(); expect(pages).toBe(1);
   const thinking = log.locator('summary').filter({ hasText: /^思考$/ }); await expect(log.getByText('雨🙂', { exact: true })).toBeVisible();
   await expect.poll(() => state.cursors.length).toBeGreaterThan(0);
-  const payload = { block_id: '250', block_version: '2', execution_scope_id: '701', parent_call_id: null, source: 'assistant', channel: 'reasoning', offset: 7, delta: '声' };
-  const frame = `data: ${JSON.stringify({ seq: 2, event_type: 'trace.delta', run_id: '901', payload, created_at: time })}\n\n`;
-  // Keep the earlier snapshot watermark until the live delta has been verified.
-  state.nextStream(frame + frame);
-  await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible(); await expect(thinking).toHaveCount(1);
-  Object.assign(reasoning, { block_version: '2', channels: { reasoning: { preview: '雨🙂声', offset: 0, total_bytes: 10, truncated: false } } });
-  state.emit('trace.delta', payload);
+  const chunk = '🙂'.repeat(2048);
+  const fullText = `雨🙂${chunk}${chunk}`;
+  const payloads = [7, 7 + Buffer.byteLength(chunk)].map(offset => ({ block_id: '250', block_version: '2', execution_scope_id: '701', parent_call_id: null, source: 'assistant', channel: 'reasoning', offset, delta: chunk }));
+  const channel = { preview: '', offset: 0, total_bytes: Buffer.byteLength(fullText), truncated: false };
+  const metadata = { ...reasoning, block_version: '2', channels: { reasoning: channel } };
+  const frame = (seq: number, event_type: string, payload: unknown) => `data: ${JSON.stringify({ seq, event_type, run_id: '901', payload, created_at: time })}\n\n`;
+  const frames = payloads.map((payload, index) => frame(index + 2, 'trace.delta', payload));
+  // Keep the earlier snapshot watermark until the live deltas and block update are verified.
+  state.nextStream(frames[0] + frames.join('') + frame(4, 'trace.block', metadata));
+  const reasoningText = log.locator('.assistant-reasoning-block pre');
+  await expect(reasoningText).toBeVisible(); await expect(reasoningText).toHaveText(fullText);
+  await expect(thinking).toHaveCount(1);
+  Object.assign(reasoning, { ...metadata, channels: { reasoning: { ...channel, preview: fullText } } });
+  for (const payload of payloads) state.emit('trace.delta', payload);
+  state.emit('trace.block', metadata);
   state.nextStream('event: resync\ndata: {"code":"agent_event_resync_required"}\n\n'); await expect.poll(() => state.cursors.filter(value => value === 0).length).toBeGreaterThanOrEqual(2);
-  await page.reload(); await expect(log.getByText('雨🙂声', { exact: true })).toBeVisible();
+  await page.reload(); await expect(reasoningText).toBeVisible(); await expect(reasoningText).toHaveText(fullText);
   expect(state.calls.filter(call => call.method !== 'GET')).toHaveLength(0); expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 

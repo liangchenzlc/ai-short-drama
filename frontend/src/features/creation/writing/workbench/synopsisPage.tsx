@@ -4,7 +4,7 @@ import { Sparkles } from 'lucide-react';
 
 export function SynopsisPage({ workspace }: { workspace: WritingWorkspace }) {
   const story = workspace.story.getSnapshot().value;
-  const settings = workspace.settings.getSnapshot().value;
+  const settings = workspace.settings;
   if (!story || !settings) return null;
   return <div className="writingDocument">
     <header className="writingPageHeader"><h1>故事梗概</h1><Button type="primary" disabled title="梗概 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>{story.synopsis.trim() ? '重新生成' : '生成梗概'}</Button></header>

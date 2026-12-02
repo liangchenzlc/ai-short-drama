@@ -68,20 +68,7 @@ def workspace_path(project):
 
 
 def settings_body(read, **changes):
-    fields = (
-        "origin",
-        "source_text",
-        "format",
-        "planned_episode_count",
-        "target_episode_duration_seconds",
-        "aspect_ratio",
-        "genre",
-        "visual_style",
-        "audience_gender",
-        "audience_age",
-        "row_version",
-    )
-    return {key: read[key] for key in fields} | changes
+    return {"row_version": read["row_version"]} | changes
 
 
 def test_get_defaults_is_read_only_and_uses_decimal_ids_and_utc(documents_http):
@@ -102,15 +89,19 @@ def test_get_defaults_is_read_only_and_uses_decimal_ids_and_utc(documents_http):
         assert read["workspace_id"] == str(project.active_workspace_id)
         assert int(read["workspace_id"]) > 2**53
         assert read["row_version"] == "1"
-        assert settings_body(read) == {
+        assert {
+            key: read[key]
+            for key in read
+            if key not in {"workspace_id", "created_at", "updated_at", "created_by", "updated_by"}
+        } == {
             "origin": None,
             "source_text": "",
             "format": "single",
-            "planned_episode_count": None,
+            "planned_episode_count": 1,
             "target_episode_duration_seconds": None,
-            "aspect_ratio": None,
+            "aspect_ratio": "9:16",
             "genre": "",
-            "visual_style": "写实电影",
+            "visual_style": "",
             "audience_gender": "all",
             "audience_age": "young",
             "row_version": "1",
@@ -136,38 +127,37 @@ def test_settings_save_is_independent_and_no_change_keeps_token(documents_http):
     old = client.get(path + "/settings")
     assert old.status_code == 200, old.text
     source = "  这是载入材料\n\r\n保留原文🙂  "
-    saved = client.put(
+    saved = client.patch(
         path + "/settings",
         json=settings_body(
             old.json(),
             source_text=source,
             format="series",
             planned_episode_count=24,
-            target_episode_duration_seconds=90,
+            origin="novel",
         ),
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["source_text"] == source
     assert saved.json()["row_version"] == "2"
-    assert client.put(path + "/settings", json=settings_body(saved.json())).json() == saved.json()
-    changed_origin = client.put(
-        path + "/settings", json=settings_body(saved.json(), origin="script", format="single")
+    assert client.patch(path + "/settings", json=settings_body(saved.json())).json() == saved.json()
+    changed_origin = client.patch(
+        path + "/settings",
+        json=settings_body(saved.json(), origin="script", source_text=source, format="single"),
     )
     assert changed_origin.status_code == 200, changed_origin.text
     assert changed_origin.json()["source_text"] == source
-    assert changed_origin.json()["planned_episode_count"] == 24
+    assert changed_origin.json()["planned_episode_count"] == 1
     story = client.get(path + "/story").json()
     assert story["row_version"] == "1" and story["global_outline"] == ""
     with factory() as session:
         for model in (AIModelConfig, Episode, ShotScript):
             assert session.scalar(select(func.count()).select_from(model)) == 0
         assert session.get(ProjectWorkspace, project.active_workspace_id).episodes_version == 1
-    stale = client.put(
-        path + "/settings", json=settings_body(old.json(), source_text="不应写入", genre="旧写入")
-    )
+    stale = client.patch(path + "/settings", json=settings_body(old.json(), source_text="不应写入"))
     assert stale.status_code == 409, stale.text
     assert stale.json()["error"]["code"] == "entity_version_conflict"
-    unchanged_stale = client.put(
+    unchanged_stale = client.patch(
         path + "/settings", json=settings_body(changed_origin.json(), row_version="1")
     )
     assert unchanged_stale.status_code == 409, unchanged_stale.text
@@ -209,29 +199,25 @@ def test_story_patch_preserves_unmentioned_fields_and_rejects_stale_version(docu
     assert client.get(path + "/settings").json()["row_version"] == "1"
 
 
-@pytest.mark.parametrize("duration", [30, 60, 90, 120, 180, 1, 3600])
-def test_settings_allow_seconds_presets_and_cleared_choices(documents_http, duration):
-    client, project, _factory = documents_http
+def test_patch_preserves_legacy_fields_and_long_source(documents_http):
+    client, project, factory = documents_http
     path = workspace_path(project) + "/settings"
-    old = client.get(path)
-    assert old.status_code == 200, old.text
-    body = settings_body(
-        old.json(),
-        origin=None,
-        source_text="",
-        planned_episode_count=None,
-        target_episode_duration_seconds=duration,
-        aspect_ratio=None,
-        genre="自定义题材",
-        visual_style="未来画风",
-        audience_gender=None,
-        audience_age=None,
+    with factory.begin() as session:
+        row = session.get(WorkspaceSettings, project.active_workspace_id)
+        row.target_episode_duration_seconds, row.genre = 90, "悬疑"
+        row.audience_age, row.audience_gender = "senior", "female"
+        row.origin, row.source_text, row.visual_style = "outline", "大纲\n" * 10000, "旧画风"
+        row.format, row.planned_episode_count = "series", 180
+    before = client.get(path).json()
+    assert client.patch(path, json={"row_version": "1", "origin": "novel"}).status_code == 422
+    saved = client.patch(path, json={"row_version": "1", "aspect_ratio": "16:9"})
+    assert saved.status_code == 200, saved.text[:500]
+    assert all(
+        saved.json()[key] == value
+        for key, value in before.items()
+        if key not in {"aspect_ratio", "updated_at", "row_version"}
     )
-    saved = client.put(path, json=body)
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["target_episode_duration_seconds"] == duration
-    assert saved.json()["visual_style"] == "未来画风"
-    assert saved.json()["audience_gender"] is saved.json()["audience_age"] is None
+    assert saved.json()["aspect_ratio"] == "16:9"
 
 
 def test_versions_above_javascript_safe_integer_and_logline_boundary(documents_http):
@@ -244,7 +230,9 @@ def test_versions_above_javascript_safe_integer_and_logline_boundary(documents_h
     old = client.get(path + "/settings")
     assert old.status_code == 200, old.text
     assert old.json()["row_version"] == "9007199254740993"
-    saved = client.put(path + "/settings", json=settings_body(old.json(), genre="新题材"))
+    saved = client.patch(
+        path + "/settings", json=settings_body(old.json(), visual_style="写实电影")
+    )
     assert saved.status_code == 200, saved.text
     assert saved.json()["row_version"] == "9007199254740994"
     story = client.patch(
@@ -255,14 +243,13 @@ def test_versions_above_javascript_safe_integer_and_logline_boundary(documents_h
     assert story.json()["logline"] == "🙂" * 2000
 
 
-def test_settings_put_requires_complete_fields_and_a_version(documents_http):
+def test_settings_patch_requires_version_and_rejects_retired_fields(documents_http):
     client, project, _factory = documents_http
     path = workspace_path(project) + "/settings"
-    old = client.get(path)
-    assert old.status_code == 200, old.text
-    for body in ({"row_version": "1", "origin": "idea"}, {"genre": "未带版本"}):
-        assert client.put(path, json=body).status_code == 422
-    assert client.get(path).json() == old.json()
+    for body in ({"origin": "idea"}, {"row_version": "1", "genre": "悬疑"}):
+        assert client.patch(path, json=body).status_code == 422
+    assert client.put(path, json={"row_version": "1"}).status_code == 405
+    assert client.get(path).json()["row_version"] == "1"
 
 
 @pytest.mark.parametrize(
@@ -287,7 +274,7 @@ def test_long_text_uses_utf8_byte_limit_and_rejections_do_not_partially_write(
         if suffix == "settings"
         else {"row_version": old.json()["row_version"], field: boundary}
     )
-    write = client.put if suffix == "settings" else client.patch
+    write = client.patch
     saved = write(path, json=payload)
     assert saved.status_code == 200, saved.text[:500]
     assert saved.json()[field] == boundary
@@ -301,6 +288,11 @@ def test_long_text_uses_utf8_byte_limit_and_rejections_do_not_partially_write(
     "change",
     [
         {"origin": "unknown"},
+        {"origin": "outline"},
+        {"planned_episode_count": 101},
+        {"planned_episode_count": 2.5},
+        {"format": "series", "planned_episode_count": 1},
+        {"format": "single", "planned_episode_count": 2},
         {"format": "unknown"},
         {"planned_episode_count": 0},
         {"planned_episode_count": 201},
@@ -326,7 +318,9 @@ def test_invalid_settings_are_atomic(documents_http, change):
     path = workspace_path(project) + "/settings"
     old = client.get(path)
     assert old.status_code == 200, old.text
-    rejected = client.put(path, json=settings_body(old.json(), source_text="不能部分写入") | change)
+    rejected = client.patch(
+        path, json=settings_body(old.json(), source_text="不能部分写入") | change
+    )
     assert rejected.status_code == 422, rejected.text[:500]
     assert client.get(path).json() == old.json()
 
@@ -353,7 +347,7 @@ def test_documents_keep_cookie_origin_csrf_and_nested_scope_rules(documents_http
     assert old.status_code == 200, old.text
     for headers in ({"Origin": "https://other.test"}, {"X-CSRF-Token": "wrong"}):
         assert (
-            client.put(
+            client.patch(
                 path + "/settings", json=settings_body(old.json()), headers=headers
             ).status_code
             == 403
@@ -365,7 +359,7 @@ def test_documents_keep_cookie_origin_csrf_and_nested_scope_rules(documents_http
     with factory.begin() as session:
         session.get(ProjectWorkspace, project.active_workspace_id).archived_at = utcnow()
     assert client.get(path + "/settings").status_code == 200
-    assert client.put(path + "/settings", json=settings_body(old.json())).status_code == 409
+    assert client.patch(path + "/settings", json=settings_body(old.json())).status_code == 409
     assert (
         client.patch(path + "/story", json={"row_version": "1", "logline": "只读"}).status_code
         == 409

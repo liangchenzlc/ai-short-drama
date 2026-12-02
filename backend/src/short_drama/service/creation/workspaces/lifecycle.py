@@ -45,7 +45,17 @@ class WorkspaceService(BaseService):
         )
         project.active_workspace_id = workspace.id
         self.session.flush()
-        dao.create_settings(workspace.id, audit, settings)
+        dao.create_settings(
+            workspace.id,
+            audit,
+            settings
+            if settings is not None
+            else {
+                "planned_episode_count": 1,
+                "aspect_ratio": "9:16",
+                "visual_style": "",
+            },
+        )
         dao.create_story_document(workspace.id, audit)
         self._initialize_sound_mode(workspace)
         return workspace

@@ -52,8 +52,8 @@ from short_drama.schemas.creation.writing.episodes.revisions import (
     EpisodeRevisionRead,
 )
 from short_drama.schemas.creation.writing.settings.settings import (
+    WorkspaceSettingsPatch,
     WorkspaceSettingsRead,
-    WorkspaceSettingsSave,
     WorkspaceSettingsValues,
 )
 from short_drama.schemas.creation.writing.story.document import (
@@ -86,7 +86,7 @@ __all__ = [
     "EpisodeRevisionDetail",
     "EpisodeRevisionRead",
     "WorkspaceSettingsValues",
-    "WorkspaceSettingsSave",
+    "WorkspaceSettingsPatch",
     "WorkspaceSettingsRead",
     "StoryDocumentPatch",
     "StoryDocumentRead",

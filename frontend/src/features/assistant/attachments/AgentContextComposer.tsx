@@ -520,8 +520,8 @@ export const AgentContextComposer = forwardRef<
           dialogClassName={dialogClassName}
           disabled={contextDisabled}
           onClose={() => setShowAssets(false)}
-          onSelect={async (type, id) => {
-            await reference(type, id);
+          onSelect={async (item) => {
+            await reference('media', item.media_id);
           }}
         />
       )}

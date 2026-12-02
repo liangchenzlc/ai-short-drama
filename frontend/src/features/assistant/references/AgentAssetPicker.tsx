@@ -6,6 +6,7 @@ import type { Kind } from '@host/types/assistant/references/AgentAssetPicker';
 import type { MediaAsset } from '@host/types/generations/api';
 import { Alert, Button, Input, Segmented, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
+import './assetPicker.css';
 export function AgentAssetPicker({
   disabled,
   onSelect,
@@ -16,7 +17,7 @@ export function AgentAssetPicker({
   disabled: boolean;
   dialogClassName?: string;
   layout?: 'standard';
-  onSelect: (type: 'media', id: string) => Promise<void>;
+  onSelect: (item: MediaAsset) => void | Promise<void>;
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<Kind>('image');
@@ -127,7 +128,7 @@ export function AgentAssetPicker({
                   </div>
                   <Button
                     disabled={disabled}
-                    onClick={() => void onSelect('media', item.media_id)}
+                    onClick={() => void onSelect(item)}
                   >
                     添加
                   </Button>

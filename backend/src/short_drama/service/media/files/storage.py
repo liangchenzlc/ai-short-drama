@@ -3,6 +3,7 @@ import io
 import re
 from datetime import UTC, datetime
 from typing import BinaryIO
+from urllib.parse import quote
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import BusinessError, NotFound
@@ -129,11 +130,21 @@ class StorageService:
         location = self._location(locator)
         self.storage.remove(location.bucket, location.object_name, version_id=version_id)
 
-    def download_url(self, locator: str, *, expires_seconds: int | None = None) -> str:
+    def download_url(
+        self, locator: str, *, expires_seconds: int | None = None, filename: str | None = None
+    ) -> str:
         location = self._location(locator)
         expiry = self.settings.minio_presign_expiry if expires_seconds is None else expires_seconds
         if type(expiry) is not int or not 1 <= expiry <= 604800:
             raise BusinessError("Signed URL expiry must be an integer between 1 and 604800 seconds")
         if getattr(self.settings, "auth_enabled", True):
             expiry = min(expiry, 300)
+        if filename is not None:
+            disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+            return self.storage.presigned_get(
+                location.bucket,
+                location.object_name,
+                expiry,
+                response_headers={"response-content-disposition": disposition},
+            )
         return self.storage.presigned_get(location.bucket, location.object_name, expiry)

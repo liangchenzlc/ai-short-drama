@@ -4,7 +4,7 @@ import { isServerId } from '@host/features/shared/async/request-receipt';
 import type { MediaAsset } from '@host/types/generations/api';
 import { Button, Image, Modal, Spin } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-export function AssetPreview({ id, onClose }: { id: string; onClose: () => void }) {
+export function AssetPreview({ id, projectId, onClose }: { id: string; projectId?: string; onClose: () => void }) {
   const [asset, setAsset] = useState<MediaAsset | null>(null);
   const [error, setError] = useState('');
   const [failed, setFailed] = useState(false);
@@ -29,13 +29,16 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
     void mediaLibrary
       .detail(id, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setAsset(value);
+        if (!controller.signal.aborted) {
+          if (projectId && value.project_id !== projectId) setError('文件不属于当前项目。');
+          else setAsset(value);
+        }
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(generationError(cause));
       });
     return () => controller.abort();
-  }, [id, revision]);
+  }, [id, projectId, revision]);
   useEffect(() => {
     const media = player.current;
     return () => {
@@ -47,7 +50,7 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
     };
   }, [asset?.url, failed]);
 
-  if (asset?.media_type === 'image' && asset.url && !failed)
+  if (!projectId && asset?.media_type === 'image' && asset.url && !failed)
     return (
       <Image
         src={asset.url}
@@ -74,10 +77,12 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
     <Modal
       open
       centered
-      title={asset?.media_type === 'video' ? '视频预览' : asset?.media_type === 'audio' ? '音频预览' : '资产预览'}
+      title={asset?.media_type === 'video' ? '视频预览' : asset?.media_type === 'audio' ? '音频预览' : asset?.media_type === 'document' ? '文档' : '资产预览'}
       rootClassName="media-asset-preview"
       width={asset?.media_type === 'video' ? 'min(1200px, calc(100vw - 64px))' : 560}
-      footer={null}
+      footer={asset && (projectId || asset.media_type === 'document') ? (
+        <Button href={mediaLibrary.originalUrl(asset.asset_id)} target="_blank" rel="noopener noreferrer">下载原件</Button>
+      ) : null}
       onCancel={onClose}
       focusTriggerAfterClose={false}
     >
@@ -96,7 +101,8 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
           <p className="media-asset-preview-name" title={asset.name}>
             {asset.name}
           </p>
-          {asset.media_type === 'video' ? (
+          {asset.media_type === 'image' && <Image src={asset.url!} alt={asset.name} onError={() => setFailed(true)} />}
+          {asset.media_type === 'video' && (
             <video
               ref={(element) => {
                 player.current = element;
@@ -109,7 +115,8 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
               aria-label={asset.name}
               onError={() => setFailed(true)}
             />
-          ) : (
+          )}
+          {asset.media_type === 'audio' && (
             <audio
               ref={(element) => {
                 player.current = element;

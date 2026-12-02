@@ -287,6 +287,7 @@ export interface AgentSkillFilters {
   enabled?: boolean;
   mode?: 'standard' | 'infinite_canvas';
   compatible_only?: boolean;
+  order_by_usage?: boolean;
 }
 export interface AgentSendResult {
   message: AgentMessage;

@@ -22,6 +22,9 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
   const errors: string[] = [];
   const subjects: SubjectRead[] = [];
   const modelPreferences = new Map<string, string>();
+  const workspaceSettings = { workspace_id: '20', row_version: '2', origin: 'script', format: 'series',
+      source_text: '', planned_episode_count: 24, target_episode_duration_seconds: 60, aspect_ratio: '16:9', genre: '', visual_style: '',
+      audience_gender: null, audience_age: null };
   let storySettings = { row_version: '0', logline: '', synopsis: '', genre: '', character_bios: '' };
   const project = { id: '10', name: '雨夜来信', workspace_mode: 'standard', active_workspace_id: '20', row_version: '1', canvas_count: 0, primary_canvas_id: null };
   const writing = { project_id: '10', content_version: '1', novel: { id: '30', content: '雨夜，林晚拿着一封旧信走入车站。', updated_at: time }, outline: null as WritingDocument | null, active_writing_tasks: [] as WritingTask[], editing_script: { id: '40', content: '林晚走进车站，抬头寻找站台。', state: 'confirmed', updated_at: time }, confirmed_script_id: '40' as string | null };
@@ -95,9 +98,13 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === '/agent/models' && method === 'GET') return reply({ items: [], preferred_id: null });
     if (path === '/agent/skills' && method === 'GET') return reply(paged([]));
     if (path === '/assistant/workbench-sources') return reply(paged([]));
-    if (path === `${workspaceRoot}/settings`) return reply({ workspace_id: '20', row_version: '2', origin: 'script', format: 'series',
-      source_text: '', planned_episode_count: 1, target_episode_duration_seconds: 60, aspect_ratio: '16:9', genre: '', visual_style: '',
-      audience_gender: null, audience_age: null });
+    if (path === `${workspaceRoot}/settings`) {
+      if (method === 'PATCH') {
+        if (body.row_version !== workspaceSettings.row_version) return reply({ error: { code: 'entity_version_conflict', message: '设置已被改动' } }, 409);
+        Object.assign(workspaceSettings, body, { row_version: String(BigInt(workspaceSettings.row_version) + 1n) });
+      }
+      return reply(workspaceSettings);
+    }
     if (path === `${workspaceRoot}/story`) return reply({ workspace_id: '20', row_version: '1', logline: '', synopsis: '', world_background: '', global_outline: '' });
     if (path === `${workspaceRoot}/subjects`) return reply(paged(subjects.filter(item => !query.get('kind') || item.kind === query.get('kind'))));
     const episode = { id: '40', workspace_id: '20', position: 1, title: '雨夜来信', outline: '', script: writing.editing_script.content,
@@ -320,5 +327,5 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === '/media-library/items') return reply(paged([]));
     unexpected.push(`${method} ${path}`); return reply({ error: { code: 'UNEXPECTED_FIXTURE', message: path } }, 501);
   });
-  return { requests, unexpected, errors, writing, shots, asset, assets, subjects, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
+  return { requests, unexpected, errors, workspaceSettings, writing, shots, asset, assets, subjects, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
 }

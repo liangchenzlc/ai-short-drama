@@ -105,7 +105,7 @@ export function ProjectsPage() {
       const attempt = prepareProjectCreation(sessionStorage, user?.id ?? 'anonymous', body, () => crypto.randomUUID());
       const project = await projectsApi.create(body, attempt.key);
       clearProjectCreation(sessionStorage, user?.id ?? 'anonymous', attempt.key);
-      navigate(projectPath(project.projectId));
+      navigate(workspaceMode === 'standard' ? `${projectPath(project.projectId, 'source')}?setup=open` : projectPath(project.projectId));
     } catch (cause) {
       setError(
         workspaceMode === 'infinite_canvas'

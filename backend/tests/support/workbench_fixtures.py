@@ -148,21 +148,15 @@ def new_workbench_graph(session):
     project = new_workbench(session)
     settings_service = WorkspaceSettingsService(session)
     initial = settings_service.get(project.id, project.active_workspace_id)
-    values = initial.model_dump(
-        exclude={"workspace_id", "created_at", "updated_at", "created_by", "updated_by"}
-    )
     settings_service.save(
         project.id,
         project.active_workspace_id,
-        values
-        | {
+        {
+            "row_version": initial.row_version,
             "origin": "novel",
             "source_text": "雨夜的原始小说",
             "format": "series",
             "planned_episode_count": 10,
-            "target_episode_duration_seconds": 90,
-            "audience_gender": None,
-            "audience_age": None,
         },
     )
     StoryDocumentService(session).patch(

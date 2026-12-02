@@ -172,6 +172,7 @@ def test_authenticated_signed_url_caps_configured_expiry_to_five_minutes():
         "image",
         "a",
         expires=timedelta(seconds=300),
+        response_headers=None,
     )
 
 

@@ -229,13 +229,9 @@
 .wbNovelDialog {
   width: min(720px, calc(100vw - 48px));
 }
-.wbNovelDialog[open],
-.wbGenerationDialog[open] {
+.wbNovelDialog[open] {
   display: flex;
   flex-direction: column;
-}
-.wbGenerationDialog {
-  width: min(420px, calc(100vw - 48px));
 }
 .wbDialogBody {
   display: flex;
@@ -285,41 +281,6 @@
   padding: 14px 22px 18px;
   border-top: 1px solid var(--hair);
 }
-.wbTargets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px 12px;
-}
-.wbTargets .ant-checkbox-wrapper {
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-}
-.wbTargets .ant-checkbox-wrapper-disabled {
-  color: var(--disabled-ink);
-}
-.wbModelRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.wbModelLabel {
-  flex: 0 0 auto;
-  color: var(--sub);
-  font-size: 12px;
-}
-.wbModelRow .ant-select,
-.wbModelRow .generation-config-select {
-  flex: 1;
-  min-width: 0;
-}
-.wbDialogHint {
-  margin: 0;
-  color: var(--sub);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
 .wbSourceDrawer {
   .ant-drawer-content { background: var(--writing-panel); }
   .ant-drawer-header { padding: 20px 24px; }
@@ -332,21 +293,4 @@
   .wbDialogFoot { padding: 16px 24px; border: 0; }
   .ant-btn { min-height: 34px; padding-inline: 14px; border-radius: 8px; }
 }
-.writingSetupGeneration.ui-dialog {
-  width: min(480px, calc(100vw - 48px));
-  border-color: var(--writing-field-border);
-  border-radius: 12px;
-  background: var(--writing-panel);
-  > header { padding: 20px 24px; }
-  .wbDialogBody { gap: 24px; padding: 24px; }
-  .writingGenerationField { display: grid; gap: 12px; }
-  .writingGenerationField > span { color: var(--sub); font-size: 13px; }
-  .wbTargets { gap: 12px 20px; }
-  .wbTargets .ant-checkbox-wrapper { min-height: 28px; align-items: center; }
-  .wbModelLabel { font-size: 13px; }
-  .ant-select { height: 36px; }
-  .wbDialogFoot { padding: 16px 24px 20px; background: var(--writing-panel); }
-  .ant-btn { min-height: 36px; padding-inline: 14px; border-radius: 8px; }
-}
-
 /* 立项单列宽 820 */

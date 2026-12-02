@@ -167,13 +167,14 @@ class StandardPatchExecutor:
         self.require("workspace", self.workspace.id)
         service = WorkspaceSettingsService(self.session)
         row = service._settings(self.values.project_id, self.workspace.id, writable=True)
-        fields = action.values.model_dump(exclude={"row_version"})
-        before = self.state(row, fields)
+        fields = action.values.model_dump(exclude_unset=True, exclude={"row_version"})
+        keys = set(fields) | ({"planned_episode_count"} if "format" in fields else set())
+        before = self.state(row, keys)
         version = self.version(
             "workspace_settings", self.workspace.id, action.values.row_version, row.row_version
         )
-        saved = service.save_locked(row, fields, row_version=version)
-        self.record("workspace_settings", self.workspace.id, before, self.state(saved, fields))
+        saved = service.patch_locked(row, fields, row_version=version)
+        self.record("workspace_settings", self.workspace.id, before, self.state(saved, keys))
 
     def story(self, action):
         self.require("story", self.workspace.id)

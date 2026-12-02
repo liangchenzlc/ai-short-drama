@@ -184,6 +184,7 @@ def test_reasoning_flush_writes_one_latest_block_with_contiguous_utf8_replay(
             if row.event_type == "trace.block" and row.payload["kind"] == "reasoning"
         ]
         assert len(blocks) == len(batches) + 4  # empty start, completed, archive pending/available
+        assert all(not row.payload["channels"]["reasoning"]["preview"] for row in blocks)
         assert "".join(row.payload["delta"] for row in deltas) == text
         offset = 0
         for row in deltas:
@@ -195,18 +196,17 @@ def test_reasoning_flush_writes_one_latest_block_with_contiguous_utf8_replay(
         assert [int(row.payload["block_version"]) for row in blocks] == list(
             range(1, len(blocks) + 1)
         )
-        final = AssistantTraceDAO(session).page(conversation.id, run.id, rows[-1].seq).items[0]
+        dao = AssistantTraceDAO(session)
+        final = dao.page(conversation.id, run.id, rows[-1].seq).items[0]
         assert final.status == "succeeded" and final.channels["reasoning"].total_bytes == offset
-        assert "\ufffd" not in final.channels["reasoning"].preview
+        assert final.channels["reasoning"].preview == text
+        assert not final.channels["reasoning"].truncated
         # A disconnect after any delta must resume from the same byte watermark.
         for row in deltas:
-            before = [block for block in blocks if block.seq < row.seq][-1]
-            trailing = [item for item in deltas if before.seq < item.seq <= row.seq]
-            replay = AssistantTraceDAO(session).block(before, trailing)
-            assert replay.channels["reasoning"].total_bytes == row.payload["offset"] + len(
-                row.payload["delta"].encode()
-            )
-            assert "\ufffd" not in replay.channels["reasoning"].preview
+            replay = dao.page(conversation.id, run.id, row.seq).items[0].channels["reasoning"]
+            end = row.payload["offset"] + len(row.payload["delta"].encode())
+            assert replay.total_bytes == end
+            assert replay.preview.encode() == text.encode()[:end]
 
 
 @pytest.mark.parametrize("channel", ["reasoning", "output"])
@@ -611,13 +611,12 @@ def test_running_refresh_replay_and_utf8_reasoning_use_same_watermark(task_works
         assert len(page.items) == 1 and page.items[0].status == "succeeded"
         assert page.items[0].channels["reasoning"].preview == "雨🙂声"
         later = service.events(conversation.id, snapshot.snapshot_cursor)
-        blocks = {item.block_id: item.model_dump(mode="json") for item in snapshot.trace_blocks}
-        for event in [*later, *later]:
-            if event.event_type == "trace.block":
-                old = blocks.get(int(event.payload["block_id"]))
-                if not old or event.payload["block_version"] > old["block_version"]:
-                    blocks[int(event.payload["block_id"])] = event.payload
-        assert blocks[page.items[0].block_id] == page.items[0].model_dump(mode="json")
+        resumed = [event.payload for event in later if event.event_type == "trace.delta"]
+        assert [(item["offset"], item["delta"]) for item in resumed] == [(7, "声")]
+        metadata = [event.payload for event in later if event.event_type == "trace.block"][-1]
+        expected = page.items[0].model_dump(mode="json")
+        expected["channels"]["reasoning"]["preview"] = ""
+        assert metadata == expected
         all_events = service.events(conversation.id)
         thoughts = [event.payload for event in all_events if event.event_type == "trace.delta"]
         assert [(item["offset"], item["delta"]) for item in thoughts] == [(0, "雨🙂"), (7, "声")]
@@ -755,6 +754,7 @@ def test_skill_titles_frozen_versions_resources_and_failure_targets(resources):
 
 def test_replacement_worker_interrupts_old_block_and_archives_large_visible_reasoning(resources):
     from short_drama.agent.core.access import lock_run
+    from short_drama.agent.runtime.events import AgentEventAdapter
     from short_drama.domain.assistant.execution.models import AgentTurn
     from short_drama.service.assistant.execution.scope import root_scope_locked
     from short_drama.utils.snowflake import next_id
@@ -767,26 +767,10 @@ def test_replacement_worker_interrupts_old_block_and_archives_large_visible_reas
     with factory.begin() as session:
         _, current, run = lock_run(session, accepted.run.id)
         scope = root_scope_locked(session, run)
-        save_block_locked(
-            session,
-            current,
-            run,
-            {
-                "block_id": str(old_id),
-                "model_call_id": str(old_id),
-                "run_id": str(run.id),
-                "execution_scope_id": str(scope.id),
-                "kind": "reasoning",
-                "source": "assistant",
-                "action": "模型思考",
-                "title": "模型提供的思考",
-                "target": {"kind": "model", "id": str(model), "display_name": "冻结模型"},
-                "status": "running",
-                "started_at": utcnow(),
-                "updated_at": utcnow(),
-                "channels": {"reasoning": {"preview": "崩溃前", "total_bytes": 9}},
-            },
+        turn = SimpleNamespace(
+            id=old_id, scope_id=scope.id, usage={"source": "assistant"}, started_at=utcnow()
         )
+        AgentEventAdapter(None)._model_block(session, current, run, turn, scope, "崩溃前", 0)
     prefix = "a" * 16382 + "雨"
     thought = prefix + "z"
     runtime_for(
@@ -800,8 +784,8 @@ def test_replacement_worker_interrupts_old_block_and_archives_large_visible_reas
         assert old.status == "interrupted" and old.channels["reasoning"].preview == "崩溃前"
         assert fresh.status == "succeeded" and fresh.model_call_id == fresh.block_id
         assert fresh.channels["reasoning"].total_bytes == len(thought.encode("utf-8"))
-        assert len(fresh.channels["reasoning"].preview.encode("utf-8")) <= 16384
-        assert fresh.channels["reasoning"].preview == "a" * 16382
+        assert fresh.channels["reasoning"].preview == thought
+        assert not fresh.channels["reasoning"].truncated
         archive = next(item for item in fresh.resources if item.kind == "archive")
         assert (
             archive.available

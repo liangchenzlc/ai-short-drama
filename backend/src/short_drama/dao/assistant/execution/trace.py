@@ -74,7 +74,7 @@ class AssistantTraceDAO:
             if selected
             else []
         )
-        trailing = (
+        channel_updates = (
             self.session.scalars(
                 select(AgentEvent)
                 .where(
@@ -86,7 +86,12 @@ class AssistantTraceDAO:
                             and_(
                                 AgentEvent.payload["block_id"].as_string()
                                 == row.payload["block_id"],
-                                AgentEvent.seq > row.seq,
+                                AgentEvent.seq
+                                > (
+                                    row.payload["started_seq"]
+                                    if row.payload["kind"] == "reasoning"
+                                    else row.seq
+                                ),
                             )
                             for row in rows
                         )
@@ -98,7 +103,7 @@ class AssistantTraceDAO:
             else []
         )
         deltas = {}
-        for delta in trailing:
+        for delta in channel_updates:
             deltas.setdefault(delta.payload["block_id"], []).append(delta)
         blocks = {row.seq: self.block(row, deltas.get(row.payload["block_id"], [])) for row in rows}
         return TracePage(
@@ -113,6 +118,9 @@ class AssistantTraceDAO:
         from short_drama.agent.runtime.trace_content import utf8_preview
 
         block = TraceBlock.model_validate(public_event_payload("trace.block", snapshot.payload))
+        if block.kind == "reasoning":
+            self._restore_reasoning(block, snapshot.seq, deltas)
+            return block
         # A producer flush normally writes delta+snapshot atomically. Reading a trailing
         # delta is still necessary for a snapshot followed by an in-flight channel update.
         for row in deltas:
@@ -129,3 +137,23 @@ class AssistantTraceDAO:
             block.block_version = int(delta["block_version"])
             block.updated_at = row.created_at
         return block
+
+    @staticmethod
+    def _restore_reasoning(block: TraceBlock, snapshot_seq: int, deltas: list[AgentEvent]) -> None:
+        from short_drama.agent.runtime.trace_content import display_safe
+
+        parts, total_bytes = [], 0
+        for row in deltas:
+            if block.finished_at is not None and row.seq > snapshot_seq:
+                break
+            delta = row.payload
+            if delta["offset"] != total_bytes:
+                continue
+            parts.append(delta["delta"])
+            total_bytes += len(delta["delta"].encode("utf-8"))
+            if row.seq > snapshot_seq:
+                block.block_version = int(delta["block_version"])
+                block.updated_at = row.created_at
+        block.channels["reasoning"] = TraceChannel(
+            preview=display_safe("".join(parts)), total_bytes=total_bytes
+        )

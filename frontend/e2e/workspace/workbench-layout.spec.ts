@@ -13,8 +13,8 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }, 
     await expect(nav.getByRole('button')).toHaveCount(4);
     await nav.getByRole('button', { name: '剧本创作', exact: true }).focus();
     await expect(page.getByRole('tooltip', { name: '剧本创作', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '作品设置', exact: true }).click();
     await expect(page.getByRole('heading', { name: '作品设置', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '悬疑', exact: true }).click();
     await startWriting(page);
     await page.getByRole('textbox', { name: '一句话故事', exact: true }).fill('她发现每次重拍都会改变现实。');
     const synopsis = '一名剪辑师在整理旧胶片时，发现画面里出现了尚未发生的事故。她试着重剪片段，却让身边人的记忆随之改变。为了找回失踪的搭档，她不断回到同一场戏，逐渐发现每一次修改都在抹去自己的过去。最终，她必须在保留共同的记忆与阻止事故之间作出选择。';
@@ -168,7 +168,6 @@ test('正式分镜页保存机位、运镜与声音设想', async ({ page }) => 
 test('local synopsis remains independent of server story-settings conflicts', async ({ page }) => {
   const data = await fixture(page, true);
   await page.goto(`${root}/source`);
-  await page.getByRole('button', { name: '都市', exact: true }).click();
   await startWriting(page);
   const logline = page.getByRole('textbox', { name: '一句话故事', exact: true });
   await logline.fill('本机保留的卖点');
@@ -182,7 +181,6 @@ test('story settings defer Chinese composition and restore unsent input after re
   await page.clock.install();
   const data = await fixture(page, true);
   await page.goto(`${root}/source`);
-  await page.getByRole('button', { name: '都市', exact: true }).click();
   await startWriting(page);
   const synopsis = page.getByRole('textbox', { name: '故事梗概', exact: true });
   await synopsis.focus(); await synopsis.dispatchEvent('compositionstart', { data: '' });

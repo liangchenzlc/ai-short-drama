@@ -1,10 +1,14 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, field_serializer
+from pydantic import Field, field_serializer, field_validator
 
 from short_drama.schemas.base import Identifier, InputModel, ReadModel
 from short_drama.schemas.creation.writing.text import WritingText
+
+DramaOrigin = Literal["idea", "novel", "script"]
+DramaStyle = Literal["写实电影", "日系赛璐璐", "国风水墨", "3D 动画", "美式卡通", "Q 版", ""]
+EpisodeCount = Annotated[int, Field(strict=True, ge=1, le=100)]
 
 
 class WorkspaceSettingsValues(InputModel):
@@ -14,7 +18,7 @@ class WorkspaceSettingsValues(InputModel):
     ]
     source_text: Annotated[WritingText, Field(description="来源文本或创作想法。")]
     format: Annotated[
-        Literal["single", "series"], Field(description="作品形式：single 单集，series 连续剧。")
+        Literal["single", "series"], Field(description="剧集：single 单集，series 多集。")
     ]
     planned_episode_count: Annotated[
         Annotated[int, Field(strict=True, ge=1, le=200)] | None,
@@ -39,8 +43,24 @@ class WorkspaceSettingsValues(InputModel):
     ]
 
 
-class WorkspaceSettingsSave(WorkspaceSettingsValues):
+class WorkspaceSettingsPatch(InputModel):
+    origin: DramaOrigin | None = None
+    source_text: WritingText | None = None
+    format: Literal["single", "series"] | None = None
+    planned_episode_count: EpisodeCount | None = None
+    aspect_ratio: Literal["9:16", "16:9"] | None = None
+    visual_style: DramaStyle | None = None
+
     row_version: Annotated[Identifier, Field(description="最近读取的工作台设定 row_version。")]
+
+    @field_validator(
+        "origin", "source_text", "format", "planned_episode_count", "aspect_ratio", "visual_style"
+    )
+    @classmethod
+    def omitted_not_null(cls, value):
+        if value is None:
+            raise ValueError("未修改的字段请省略；无风格使用空字符串")
+        return value
 
 
 class WorkspaceSettingsRead(WorkspaceSettingsValues, ReadModel):

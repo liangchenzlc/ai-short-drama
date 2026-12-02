@@ -1,12 +1,13 @@
 """Task reads share the caller's conversation lock and never commit."""
 
+from collections import Counter
 from types import SimpleNamespace
 
-from sqlalchemy import JSON, case, select
+from sqlalchemy import JSON, case, func, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
-from short_drama.domain.assistant.conversations.models import AgentMessage
+from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.tasks.task import (
     AgentOperation,
@@ -117,6 +118,28 @@ class AgentTaskDAO:
 
     def __init__(self, session):
         self.session = session
+
+    def skill_usage(self, owner, mode):
+        payload = AgentTaskInput.payload
+        target_mode = func.coalesce(
+            payload["execution_target"]["mode"].as_string(),
+            AgentTask.execution_target["mode"].as_string(),
+        )
+        selections = self.session.scalars(
+            select(_CatalogArray(payload["selected_skills"], (("id", "id"),)))
+            .select_from(AgentTaskInput)
+            .join(AgentTask, AgentTask.id == AgentTaskInput.task_id)
+            .join(AgentConversation, AgentConversation.id == AgentTask.conversation_id)
+            .where(
+                AgentConversation.owner_user_id == owner,
+                target_mode == mode,
+                func.json_length(payload["selected_skills"]) > 0,
+            )
+        )
+        # The input table has one row per message; inherited skills are not in this array.
+        return Counter(
+            identifier for items in selections for identifier in {item["id"] for item in items}
+        )
 
     def latest_operation_error(self, run_id, tool_name, input_revision, codes):
         return self.session.scalar(

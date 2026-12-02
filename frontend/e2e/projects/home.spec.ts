@@ -9,7 +9,9 @@ const option = (page: Page, name: RegExp) => suggestions(page).getByRole('menuit
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const send = (page: Page) => button(page, '发送');
 const card = (page: Page) => page.getByTestId('homeComposer');
-const tabs = (page: Page, name: string) => page.getByLabel('创作方式').getByText(name, { exact: true }).click();
+const tabs = (page: Page, name: string) => page.getByRole('radiogroup', { name: '创作方式' }).getByText(name, { exact: true }).click();
+const episodePicker = (page: Page) => button(page, /^剧集：/);
+const episodeFormat = (page: Page, name: string) => page.getByRole('radiogroup', { name: '剧集形式' }).getByText(name, { exact: true });
 const mode = (page: Page, name: string) => page.getByLabel('创作模式').getByText(name, { exact: true }).click();
 const tempFile = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('一行原文') });
 const draft = '夜班列车停在没有名字的站台。';
@@ -55,7 +57,7 @@ async function homeFixture(page: Page, extraSkills = 0) {
   await page.route(`${PROMPT_ROUTE}/uploads`, (route) => {
     const data = route.request().postDataBuffer()?.toString('utf8') ?? '';
     if (data.includes('reject.txt')) return route.fulfill({ status: 422, json: { error: { code: 'invalid_agent_attachment', message: '无效的原文文件' } } });
-    return route.fulfill({ status: 201, json: { upload_id: String(200 + ++uploaded), kind: 'text' } });
+    return route.fulfill({ status: 201, json: { upload_id: String(200 + ++uploaded), kind: 'text', text_characters: 4 } });
   });
   return { state, uploaded: () => uploaded };
 }
@@ -280,19 +282,22 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await chooseSkill(page, '故事大纲');
   await (await library(page)).getByRole('button', { name: '车辆驶过' }).click();
   await button(page, '使用已选素材').click();
-  await page.getByRole('radio', { name: '短剧' }).focus();
+  const origins = card(page).getByRole('radiogroup', { name: '创作方式' });
+  const radio = (name: string) => origins.getByRole('radio', { name, exact: true });
+  await expect(origins.getByRole('radio')).toHaveCount(3);
+  for (const origin of ['想法', '小说', '剧本']) await expect(radio(origin)).not.toBeChecked();
+  expect((await origins.boundingBox())!.width).toBeGreaterThan(850);
+  await page.getByRole('radio', { name: '短剧', exact: true }).focus();
   await page.keyboard.press('Tab');
-  const idea = card(page).getByRole('radio', { name: '从想法开始' });
-  await expect(idea).toBeFocused();
-  expect((await card(page).getByLabel('创作方式').boundingBox())!.width).toBeGreaterThan(850);
+  await expect(radio('想法')).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('radio', { name: '从小说改编' })).toBeChecked();
+  await expect(radio('小说')).toBeChecked();
   await page.keyboard.press('ArrowLeft');
   await button(page, '技能').focus();
   await page.keyboard.press('Tab');
   await expect(button(page, '剧集：单集')).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('radio', { name: '单集' })).toBeFocused();
+  await expect(page.getByRole('radio', { name: '单集', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Tab');
   const count = page.getByRole('spinbutton', { name: '集数' });
@@ -300,22 +305,26 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await expect(count).toHaveValue('24');
   await count.press('ArrowUp');
   await expect(count).toHaveValue('25');
-  await expect(count).toBeFocused();
   await count.press('ArrowDown');
-  await page.keyboard.press('Escape');
+  await count.fill('24.5');
+  await expect(send(page)).toBeDisabled();
+  await count.fill('24');
+  await count.press('Escape');
   await expect(button(page, '剧集：多集 24 集')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(page, '文本模型')).toBeFocused();
   await button(page, '风格').click();
   const styles = page.getByRole('dialog', { name: '风格' });
-  await expect(styles.getByRole('button', { name: '无风格' })).toBeFocused();
+  const noStyle = styles.getByRole('button', { name: '无风格', exact: true });
+  await expect(noStyle).toBeFocused();
+  await expect(noStyle).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: info.outputPath('home-styles.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(button(page, '风格')).toBeFocused();
   await button(page, '风格').click();
-  await styles.getByRole('button', { name: '国风水墨' }).click();
-  await chooseMenu(page, '画幅：9:16', '16:9');
-  await tabs(page, '从小说改编');
+  await styles.getByRole('button', { name: '国风水墨', exact: true }).click();
+  await chooseMenu(page, '画幅：9:16', '16:9 横屏');
+  await tabs(page, '小说');
   await expect(sourceText(page)).toHaveAttribute('placeholder', '或粘贴小说原文，TXT 或 Markdown');
   await expect(input(page)).toHaveAttribute('placeholder', '补充改编要求（可选）');
   await expect(send(page)).toBeDisabled();
@@ -325,14 +334,15 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await input(page).press('Enter');
   await expect(input(page)).toHaveValue(`${draft}\n`);
   const chooser = page.waitForEvent('filechooser');
-  await button(page, '上传小说').click();
+  await button(page, '载入小说').click();
   await (await chooser).setFiles([tempFile('第一章.md'), tempFile('reject.txt')]);
   await expect(button(page, '移除 第一章.md')).toBeVisible();
   await expect(card(page).getByText('未发送 · 无效的原文文件')).toBeVisible();
-  await tabs(page, '从想法开始');
+  await tabs(page, '想法');
   await expect(button(page, '移除 第一章.md')).toHaveCount(0);
   for (const item of ['故事大纲', '车辆驶过']) await expect(button(page, `移除 ${item}`)).toBeVisible();
-  await tabs(page, '已有剧本');
+  await tabs(page, '剧本');
+  await button(page, '使用这份原文').click();
   await expect(sourceText(page)).toHaveAttribute('placeholder', '或粘贴剧本原文，TXT 或 Markdown');
   await expect(sourceText(page)).toHaveValue('粘贴的原文第一章');
   await expect(input(page)).toHaveAttribute('placeholder', '补充创作要求（可选）');
@@ -366,13 +376,15 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await expect(sourceText(page)).toHaveValue('粘贴的原文第一章');
   await expect(button(page, '移除 第一章.md')).toBeVisible();
   await expect(button(page, '风格：国风水墨')).toBeVisible();
+  await expect(button(page, '画幅：16:9')).toBeVisible();
+  await expect(button(page, '剧集：多集 24 集')).toBeVisible();
   expect(submissions).toBe(1);
   expect(uploaded()).toBe(1);
   await mode(page, '画布');
   await expect(input(page)).toHaveValue(`${draft}\n`);
 });
 
-test('workbench shows the source and style received from home without dropping the outline option', async ({ page }) => {
+test('home selectors carry source, seven episodes, aspect and style into the workbench', async ({ page }) => {
   await homeFixture(page);
   let settings: { origin: string; visual_style: string } | undefined;
   let savedSource = '';
@@ -381,7 +393,7 @@ test('workbench shows the source and style received from home without dropping t
     expect(request).toMatchObject({ prompt: '', source_text: draft });
     settings = request.settings;
     savedSource = request.source_text;
-    expect(settings).toMatchObject({ origin: 'novel', visual_style: '国风水墨' });
+    expect(settings).toEqual({ origin: 'novel', format: 'series', planned_episode_count: 7, aspect_ratio: '16:9', visual_style: '国风水墨' });
     return route.fulfill({ status: 201, json: assistantReceipt });
   });
   await page.route('**/api/v1/projects/10/workspaces/20/settings', (route) => {
@@ -393,23 +405,47 @@ test('workbench shows the source and style received from home without dropping t
   });
   await page.goto('/');
   await mode(page, '短剧');
-  await tabs(page, '从小说改编');
+  await tabs(page, '小说');
   await sourceText(page).fill(draft);
+  await episodePicker(page).click();
+  await episodeFormat(page, '多集').click();
+  const count = page.getByRole('spinbutton', { name: '集数' });
+  await count.fill('7');
+  await count.press('Escape');
+  await chooseMenu(page, '画幅：9:16', '16:9 横屏');
   await button(page, '风格').click();
-  await page.getByRole('dialog', { name: '风格' }).getByRole('button', { name: '国风水墨' }).click();
+  await page.getByRole('dialog', { name: '风格' }).getByRole('button', { name: '国风水墨', exact: true }).click();
   await send(page).click();
   await expect(page).toHaveURL('/projects/10/source?workspace=20&assistant=open&conversation=902');
   await button(page, '作品设置').click();
-  await expect(button(page, '从小说改编')).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(page, '国风水墨')).toHaveAttribute('aria-pressed', 'true');
-  for (const option of ['从想法开始', '从大纲扩写', '已有剧本']) await expect(button(page, option)).toBeVisible();
+  await page.reload();
+  for (const name of ['小说', '多集', '16:9 横屏', '国风水墨']) await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: '集数' })).toHaveValue('7');
+  await expect(button(page, '保存')).toBeDisabled();
+  await expect(page.getByRole('radio', { name: '从大纲扩写' })).toHaveCount(0);
+});
+
+test('未选择方式也可发送有效要求：单集固定为 1，不默认选想法', async ({ page }) => {
+  await homeFixture(page);
+  await page.route(PROMPT_ROUTE, route => route.fulfill({ status: 201, json: assistantReceipt }));
+  await page.goto('/');
+  await mode(page, '短剧');
+  await episodePicker(page).click();
+  await episodeFormat(page, '多集').click();
+  const count = page.getByRole('spinbutton', { name: '集数' });
+  await count.fill('9');
+  await episodeFormat(page, '单集').click();
+  await expect(count).toHaveCount(0);
+  await input(page).fill(draft); const request = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/from-prompt'));
+  await send(page).click(); expect((await request).postDataJSON().settings).toEqual({ origin: null, format: 'single', planned_episode_count: 1, aspect_ratio: '9:16', visual_style: '' });
+  await expect(page).toHaveURL(/assistant=open/); await expect(button(page, '作品设置')).toBeVisible();
 });
 
 test('drop and paste deduplicate the file and enforce the twelve slots across both channels', async ({ page }) => {
   const { uploaded } = await homeFixture(page);
   await page.goto('/');
   await mode(page, '短剧');
-  await tabs(page, '从小说改编');
+  await tabs(page, '小说');
   await expect(send(page)).toBeDisabled();
   await sourceText(page).fill('第一章\n雨夜');
   const transfer = await page.evaluateHandle(() => {

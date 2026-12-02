@@ -5,7 +5,6 @@ import { fixture, root } from '../support/studio-fixture';
 async function setup(page: Page) {
   const data = await fixture(page, true);
   await page.goto(`${root}/source`);
-  await page.getByRole('button', { name: '悬疑', exact: true }).click();
   await startWriting(page);
   return data;
 }

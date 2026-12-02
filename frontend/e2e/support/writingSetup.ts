@@ -1,11 +1,10 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
-export async function startWriting(page: Page, replacing = false) {
-  await page.getByRole('button', { name: 'AI 生成', exact: true }).click();
-  if (replacing) await page.getByRole('dialog', { name: '重新 AI 生成', exact: true }).getByRole('button', { name: '继续', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '生成剧本创作', exact: true });
-  for (const checkbox of await dialog.getByRole('checkbox').all()) {
-    if (await checkbox.isChecked()) await checkbox.uncheck();
-  }
-  await dialog.getByRole('button', { name: '开始写', exact: true }).click();
+export async function startWriting(page: Page, series = false) {
+  if (!new URL(page.url()).searchParams.has('setup')) await page.getByRole('button', { name: '作品设置', exact: true }).click();
+  await page.getByRole('radio', { name: '想法', exact: true }).check();
+  await page.getByRole('radio', { name: series ? '多集' : '单集', exact: true }).check();
+  const save = page.getByRole('button', { name: '保存', exact: true });
+  await (await save.isEnabled() ? save : page.getByRole('button', { name: '返回', exact: true })).click();
+  await expect(page.getByRole('heading', { name: '作品设置' })).toBeHidden();
 }

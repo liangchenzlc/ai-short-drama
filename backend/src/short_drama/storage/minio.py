@@ -167,10 +167,15 @@ class MinioStorage:
                     last_modified=item.last_modified,
                 )
 
-    def presigned_get(self, bucket: str, key: str, expires_seconds: int) -> str:
+    def presigned_get(
+        self, bucket: str, key: str, expires_seconds: int, *, response_headers=None
+    ) -> str:
         with self._errors():
             return self.client.presigned_get_object(
-                bucket, key, expires=timedelta(seconds=expires_seconds)
+                bucket,
+                key,
+                expires=timedelta(seconds=expires_seconds),
+                response_headers=response_headers,
             )
 
     def provider_presigned_get(self, bucket: str, key: str) -> str:

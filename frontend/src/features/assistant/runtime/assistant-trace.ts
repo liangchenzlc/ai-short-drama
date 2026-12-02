@@ -19,10 +19,13 @@ function drainTraceDeltas(old: AssistantTraceBlock, pending: AssistantTraceDelta
     const channel = block.channels[delta.channel] ?? { preview: '', offset: 0, total_bytes: 0, truncated: false };
     if (delta.offset < channel.total_bytes) continue;
     if (delta.offset !== channel.total_bytes) { remaining.push(delta); continue; }
-    // 一旦前缀被截断，后续字符不能填入被截掉的 UTF-8 字符位置。
-    const text = channel.truncated ? channel.preview : preview(channel.preview + delta.delta);
+    const reasoning = delta.channel === 'reasoning';
+    let text = channel.preview;
+    if (reasoning) text += delta.delta;
+    // 工具日志的前缀一旦截断，后续字符不能填入被截掉的 UTF-8 字符位置。
+    else if (!channel.truncated) text = preview(text + delta.delta);
     const total = delta.offset + encoder.encode(delta.delta).byteLength;
-    block.channels[delta.channel] = { ...channel, preview: text, total_bytes: total, truncated: total > encoder.encode(text).byteLength };
+    block.channels[delta.channel] = { ...channel, preview: text, total_bytes: total, truncated: !reasoning && total > encoder.encode(text).byteLength };
     if (version(delta.block_version) > version(block.block_version)) block.block_version = delta.block_version;
     block.updated_at = delta.created_at;
   }
@@ -32,6 +35,10 @@ function drainTraceDeltas(old: AssistantTraceBlock, pending: AssistantTraceDelta
 function mergeTraceBlock(state: AssistantTraceProjection, block: AssistantTraceBlock) {
   const old = state.traceBlocks[block.block_id];
   if (old && (version(old.block_version) > version(block.block_version) || (terminal(old) && !terminal(block)))) return;
+  // 实时思考快照只更新状态，不能覆盖已收到的正文。
+  if (block.kind === 'reasoning' && !block.channels.reasoning?.preview) {
+    block = { ...block, channels: old?.channels ?? {} };
+  }
   const pending = (state.traceDeltas[block.block_id] ?? []).filter(
     delta => !terminal(block) && version(delta.block_version) > version(block.block_version),
   );

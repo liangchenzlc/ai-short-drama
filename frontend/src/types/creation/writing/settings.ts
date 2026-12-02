@@ -1,3 +1,7 @@
+import type { PromptDramaSettings } from '@host/types/projects/management';
+
+export type DramaSettingsDraft = Omit<PromptDramaSettings, 'planned_episode_count'> & { planned_episode_count: number | null };
+
 export interface WorkspaceSettingsValues {
   origin: 'idea' | 'novel' | 'outline' | 'script' | null;
   source_text: string;
@@ -11,8 +15,9 @@ export interface WorkspaceSettingsValues {
   audience_age: 'all' | 'young' | 'middle' | 'senior' | null;
 }
 
-export interface WorkspaceSettingsSave extends WorkspaceSettingsValues { row_version: string }
-export interface WorkspaceSettingsRead extends WorkspaceSettingsSave {
+export type WorkspaceSettingsPatch = Partial<Omit<PromptDramaSettings, 'origin'>> & { origin?: NonNullable<PromptDramaSettings['origin']>; source_text?: string; row_version: string };
+export interface WorkspaceSettingsRead extends WorkspaceSettingsValues {
+  row_version: string;
   workspace_id: string;
   created_at: string;
   updated_at: string;

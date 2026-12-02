@@ -152,9 +152,9 @@ function CreationPageBody({
   );
   const parameters = assistantView(location.search);
   const step = stage === 'storyboard' && writing.episodes.length > 0 ? 'storyboard'
-    : writing.needsSetup || stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
+    : stage === 'script' ? 'source' : (creationStages.find((item) => item.id === stage)?.id ?? 'source');
   const requestedEpisode = parameters.get('episode');
-  const isSeries = writing.settings.getSnapshot().value?.format === 'series';
+  const isSeries = writing.multipleEpisodes;
   const currentEpisode = !isSeries ? writing.episodes[0] : requestedEpisode !== null ? writing.episodes.find((item) => item.id === requestedEpisode) : (step === 'storyboard' ? writing.episodes[0] : undefined);
   const episodeSession = currentEpisode ? writing.episodeSession(currentEpisode.id) : null;
   const episode = currentEpisode?.position ?? 1;
@@ -219,7 +219,7 @@ function CreationPageBody({
     navigate(withCreationView(projectPath(session.projectId, next), window.location.search));
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  async function returnToProjects() { if ((await writing.flush()) && (await getStoryboardBarrier().flush())) navigate('/projects'); }
+  async function returnToProjects() { if (sourceBarrier.current?.confirmLeave && !(await sourceBarrier.current.confirmLeave())) return; if ((await writing.flush()) && (await getStoryboardBarrier().flush())) navigate('/projects'); }
   async function restoreWorkspace(workspaceId: string) {
     const currentWorkspace = writingRef.current.workspaceId;
     if (writingRef.current.busy || !(await getStoryboardBarrier().flush()) ||
@@ -257,10 +257,9 @@ function CreationPageBody({
   }, [directorScope, navigate, session.projectId, getStoryboardBarrier]);
   const assistantContext = useRef({ step, subject, writing, readOnly });
   assistantContext.current = { step, subject, writing, readOnly };
-  const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = [], purpose?: 'director-start' | 'director-edit'): Promise<AssistantMessageContext | null> => {
+  const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = []): Promise<AssistantMessageContext | null> => {
     if (!writingRef.current.loaded) throw new ApiError('当前工作台尚未载入，请稍后再发送。', 'assistant_context_loading');
     const workspaceId = writingRef.current.workspaceId;
-    if (writingRef.current.needsSetup && !purpose) throw new ApiError('请先在「作品设置」中点击「保存」，再发送消息。', 'assistant_context_blocked');
     if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) ||
       !(await flushStandardProjectSessions(session.projectId, workspaceId)))
       throw new ApiError('当前作品尚未保存成功，请处理同步提示后再发送。', 'assistant_context_blocked');

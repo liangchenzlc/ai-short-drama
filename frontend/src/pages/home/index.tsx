@@ -1,3 +1,4 @@
+import { defaultDramaSettings } from '@host/features/creation/writing/brief/dramaSettings';
 import type { WorkspaceMode } from '@host/types/projects/management';
 import { Input, Segmented, type GetRef } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,7 +13,7 @@ export function HomePage() {
   const [draft, setDraft] = useState<HomeDraft>({
     mode: 'infinite_canvas',
     canvasKind: 'agent',
-    settings: { origin: 'idea', visual_style: '', aspect_ratio: '9:16', format: 'single', planned_episode_count: 24 },
+    settings: defaultDramaSettings,
     text: '', sourceText: '', materials: [], references: [], skill: null,
   });
   const mode = draft.mode;

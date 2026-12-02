@@ -88,7 +88,17 @@ def test_explicit_region_static_credentials_sign_without_region_or_http_lookup(m
         storage.close()
 
 
-def test_browser_presign_keeps_internal_endpoint_and_five_minute_cap():
+@pytest.mark.parametrize(
+    ("filename", "response_headers"),
+    [
+        (None, None),
+        (
+            "线索.md",
+            {"response-content-disposition": "attachment; filename*=UTF-8''%E7%BA%BF%E7%B4%A2.md"},
+        ),
+    ],
+)
+def test_browser_presign_keeps_internal_endpoint_and_five_minute_cap(filename, response_headers):
     from short_drama.service.media.files.storage import StorageService
 
     sdk = Mock()
@@ -96,5 +106,9 @@ def test_browser_presign_keeps_internal_endpoint_and_five_minute_cap():
     settings = configured(minio_presign_expiry=1800)
     storage = MinioStorage(settings, client=sdk)
     service = StorageService(storage, settings)
-    assert service.download_url("minio://image/a").startswith("http://localhost:9000/")
-    sdk.presigned_get_object.assert_called_once_with("image", "a", expires=timedelta(seconds=300))
+    assert service.download_url("minio://image/a", filename=filename).startswith(
+        "http://localhost:9000/"
+    )
+    sdk.presigned_get_object.assert_called_once_with(
+        "image", "a", expires=timedelta(seconds=300), response_headers=response_headers
+    )

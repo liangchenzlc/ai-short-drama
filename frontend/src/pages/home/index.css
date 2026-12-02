@@ -163,6 +163,7 @@
     }
     .ant-segmented-item-selected .ant-segmented-item-label { font-weight: 500; }
   }
+  .homeSourceCount { grid-column: 1 / -1; color: var(--sub); font-size: 12px; }
   .homeSourceDrop {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

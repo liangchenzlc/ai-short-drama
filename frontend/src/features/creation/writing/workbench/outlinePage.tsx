@@ -8,9 +8,9 @@ export function OutlinePage({ workspace, onAdd, onManage }: {
   workspace: WritingWorkspace; onAdd: () => void; onManage: () => void;
 }) {
   const [tab, setTab] = useState('global');
-  const story = workspace.story.getSnapshot().value, settings = workspace.settings.getSnapshot().value;
+  const story = workspace.story.getSnapshot().value, settings = workspace.settings;
   if (!story || !settings) return null;
-  const series = settings.format === 'series';
+  const series = workspace.multipleEpisodes;
   const globalOutline = <div className="writingDocumentScroll writingGlobalOutline"><textarea className="writingSingleOutlineInput" aria-label={series ? '全局大纲' : '故事大纲'} value={story.global_outline} placeholder={series ? '写下全局大纲' : '写下故事大纲'} onChange={(event) => workspace.editStory({ global_outline: event.target.value })} /></div>;
   return <div className={`writingDocument writingOutline${series ? '' : ' writingSingleOutline'}`}>
     <header className="writingPageHeader"><h1>{series ? '剧本大纲' : '故事大纲'}</h1><Button type="primary" disabled title="大纲 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>AI 生成</Button></header>
@@ -32,7 +32,7 @@ function EpisodeOutlineList({ workspace, onAdd, onManage }: {
     ids.splice(to, 0, ids.splice(from, 1)[0]);
     void workspace.reorderEpisodes(ids);
   }
-  const planned = workspace.settings.getSnapshot().value?.planned_episode_count;
+  const planned = workspace.settings?.planned_episode_count;
   return <div className="writingDocumentScroll"><div className="writingEpisodeOutlineContent">
     <div className="writingEpisodeOutlineToolbar"><span>{workspace.episodes.length} 集{planned ? ` / 计划 ${planned} 集` : ''}</span><div><Button icon={<ListPlus size={15} aria-hidden="true" />} onClick={onAdd} disabled={workspace.busy}>手动添加</Button><Button type="text" onClick={onManage}>管理剧集</Button></div></div>
     {workspace.episodes.length ? <div className="writingEpisodeOutlineList">{workspace.episodes.map((episode, index) => {

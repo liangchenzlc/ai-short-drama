@@ -8,6 +8,7 @@ import { hostCanvasAccess } from "@/services/host-canvas-access";
 import type { Dispatch, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { appHref } from "@/lib/app-routing";
+import { projectFilesPath } from "@host/shared/navigation/paths";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { uploadMediaFile } from "@/services/file-storage";
@@ -3030,6 +3031,7 @@ function InfiniteCanvasPage() {
                                 <CanvasAssetTray
                                     assetImages={assets}
                                     canvasImages={nodes}
+                                    projectFilesHref={assistantWorkspaceProjectId ? projectFilesPath(assistantWorkspaceProjectId) : undefined}
                                     showLibrary
                                     activeNodeId={selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null}
                                     onInsertAssetImage={(asset) => void createImageAssetNode(asset)}

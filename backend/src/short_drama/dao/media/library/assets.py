@@ -41,8 +41,10 @@ class MediaAssetDAO(BaseDAO):
             )
         if filters.get("media_type"):
             conditions.append(MediaAsset.media_type == filters["media_type"])
-        else:
+        elif not filters.get("uploads_only"):
             conditions.append(MediaAsset.media_type != "document")
+        if filters.get("uploads_only"):
+            conditions.append(MediaAsset.record_id.is_(None))
         if filters.get("name"):
             conditions.append(MediaAsset.name.contains(filters["name"], autoescape=True))
         for key, op in (

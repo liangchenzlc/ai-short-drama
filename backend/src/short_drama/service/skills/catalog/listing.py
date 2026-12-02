@@ -7,6 +7,7 @@ from sqlalchemy.orm import defer
 
 from short_drama.core.exceptions import WorkflowError
 from short_drama.core.skill_catalog import BUILTIN_NAMES as BUILTIN_NAMES
+from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.context.context import AgentSkill
 from short_drama.domain.skills.catalog.skill import AgentSkillSetting, AgentSkillVersion
 from short_drama.schemas.skills.catalog.skill import (
@@ -37,6 +38,7 @@ class SkillListing(SkillServiceBase):
         enabled=None,
         mode=None,
         compatible_only=False,
+        order_by_usage=False,
         exclude_keys=(),
     ):
         self.dao.validate_pagination(offset, limit)
@@ -128,22 +130,18 @@ class SkillListing(SkillServiceBase):
                 )
             )
         joined = joined.where(*conditions)
-        total = self.session.scalar(
-            select(func.count()).select_from(joined.with_only_columns(AgentSkill.id).subquery())
-        )
-        items = builtin[offset : offset + limit]
+        rank = order_by_usage and mode is not None
+        items = builtin if rank else builtin[offset : offset + limit]
         remaining = limit - len(items)
-        if remaining:
-            rows = self.session.execute(
-                joined.options(
-                    defer(AgentSkill.instructions),
-                    defer(version.instructions),
-                    defer(version.resources),
-                )
-                .order_by(AgentSkill.updated_at.desc(), AgentSkill.id.desc())
-                .offset(max(0, offset - len(builtin)))
-                .limit(remaining)
-            ).all()
+        if rank or remaining:
+            personal = joined.options(
+                defer(AgentSkill.instructions),
+                defer(version.instructions),
+                defer(version.resources),
+            ).order_by(AgentSkill.updated_at.desc(), AgentSkill.id.desc())
+            if not rank:
+                personal = personal.offset(max(0, offset - len(builtin))).limit(remaining)
+            rows = self.session.execute(personal).all()
             items += [
                 read_skill(
                     row,
@@ -155,6 +153,15 @@ class SkillListing(SkillServiceBase):
                 )
                 for row, revision, preference, count in rows
             ]
+        if rank:
+            usage = AgentTaskDAO(self.session).skill_usage(owner, mode)
+            items.sort(key=lambda item: -usage[item.id])
+            return Page(
+                items=items[offset : offset + limit], total=len(items), offset=offset, limit=limit
+            )
+        total = self.session.scalar(
+            select(func.count()).select_from(joined.with_only_columns(AgentSkill.id).subquery())
+        )
         return Page(items=items, total=total + len(builtin), offset=offset, limit=limit)
 
     def detail(self, identifier):

@@ -4,7 +4,7 @@ import type { ArchiveActions } from '@host/types/creation/workspaces/archiveView
 import type { WritingWorkspace } from './useWritingWorkspace';
 import { confirmAction } from '@host/shared/ui/confirm';
 import { Button, Drawer, Dropdown, Spin, message } from 'antd';
-import { ArrowDown, ArrowUp, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, FileText, GripVertical, ListTree, Plus, Settings2, Shapes, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, FileText, GripVertical, ListTree, Plus, Settings2, Shapes, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -30,19 +30,20 @@ export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspac
   const latest = useRef(workspace); latest.current = workspace;
   const requested = parameters.get('writing') as WritingPage | null;
   const page = requested && pages.includes(requested) ? requested : 'synopsis';
-  const settings = workspace.settings.getSnapshot().value, story = workspace.story.getSnapshot().value;
-  const series = settings?.format === 'series';
+  const settings = workspace.settings, story = workspace.story.getSnapshot().value;
+  const series = workspace.multipleEpisodes;
   const selectedEpisode = series ? workspace.episodes.find((episode) => episode.id === parameters.get('episode')) : workspace.episodes[0];
   const episodeId = selectedEpisode?.id;
   const showingScriptList = page === 'script' && series && !selectedEpisode;
-  const setupActive = parameters.get('setup') === 'open' || workspace.needsSetup;
+  const setupActive = parameters.get('setup') === 'open';
   const saveLabel = setupDirty ? '未保存' : { loading: '读取中', saved: '已保存', saving: '保存中', unsaved: '未保存', conflict: '版本冲突', error: '保存失败' }[workspace.status];
   useLayoutEffect(() => { const target = document.getElementById('writingHeader'); setHeader((previous) => previous === target ? previous : target); });
   useEffect(() => {
     registerBarrier?.({
       hasUnsettled: () => setupDirtyRef.current || latest.current.hasUnsettled() || !!generationBarrier.current?.hasUnsettled(),
       hasMemoryOnlyChanges: () => setupDirtyRef.current || latest.current.hasMemoryOnlyChanges(),
-      flush: async () => { if (setupDirtyRef.current) { void message.warning('请先保存或返回作品设置'); return false; } return (await latest.current.flush()) && ((await generationBarrier.current?.flush()) ?? true); },
+      confirmLeave: confirmDiscard,
+      flush: async () => (await latest.current.flush()) && ((await generationBarrier.current?.flush()) ?? true),
     });
     return () => registerBarrier?.(null);
   }, [registerBarrier]);
@@ -65,8 +66,11 @@ export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspac
     const created = await workspace.createEpisode();
     if (created && open) await navigate('script', created.id);
   }
+  async function confirmDiscard() {
+    return !setupDirtyRef.current || await confirmAction('返回后将丢弃本次修改。', { title: '未保存的作品设置', confirmText: '放弃修改' });
+  }
   async function returnFromSettings() {
-    if (setupDirtyRef.current && !(await confirmAction('作品设置尚未保存，返回后将丢弃本次修改。', { title: '未保存的作品设置', confirmText: '放弃修改' }))) return;
+    if (!(await confirmDiscard())) return;
     setupDirtyRef.current = false; setSetupDirty(false); setSetupOpen(false);
   }
   const items = [
@@ -77,6 +81,7 @@ export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspac
   ];
   const headerControls = <div className="writingHeaderControls">
     {!setupActive && <><Button type="text" className="writingSettingsButton" icon={<Settings2 size={15} />} onClick={async () => { if (await workspace.flush()) setSetupOpen(true); }}>作品设置</Button>
+      <Button type="text" icon={<Archive size={15} />} onClick={() => setArchiveOpen(true)}>归档记录</Button>
       {series && workspace.episodes.length > 0 && <Dropdown trigger={['click']} menu={{ selectedKeys: [episodeId ?? 'all'], items: [{ key: 'all', label: '全部剧集' }, { type: 'divider' as const }, ...workspace.episodes.map((episode) => ({ key: episode.id, label: `第 ${String(episode.position).padStart(2, '0')} 集${episode.title ? ` · ${episode.title}` : ''}` })), { type: 'divider' as const }, { key: 'manage', label: '管理剧集' }], onClick: ({ key }) => { if (key === 'manage') { setDrawer(true); return; } void selectEpisode(key === 'all' ? undefined : key); }, style: { maxHeight: 360, overflowY: 'auto' } }}><button type="button" className="writingEpisodePicker" aria-label="切换当前集">{selectedEpisode ? `第 ${String(selectedEpisode.position).padStart(2, '0')} 集${selectedEpisode.title ? ` · ${selectedEpisode.title}` : ''}` : '全部剧集'}<ChevronDown size={13} /></button></Dropdown>}
     </>}
     <span className="writingHeaderSave" role="status">{saveLabel}</span><WritingSyncReview workspace={workspace} />
@@ -85,16 +90,9 @@ export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspac
   return <>
     {header && createPortal(headerControls, header)}
     {workspace.message && <div className="writingConfirm" role="alert">{workspace.message}</div>}
-    {(setupActive || setupDirty) && <SetupPage settings={settings} active={setupActive} initial={workspace.needsSetup} saving={workspace.settings.getSnapshot().busy}
-      onDirtyChange={(dirty) => { setupDirtyRef.current = dirty; setSetupDirty(dirty); }}
-      onSave={async (next, continueGeneration) => {
-        setSetupOpen(true); workspace.editSettings(next);
-        if (!(await workspace.settings.flush())) return false;
-        setupDirtyRef.current = false; setSetupDirty(false); void message.success('作品设置保存成功');
-        if (!continueGeneration) setSetupOpen(false);
-        return true;
-      }} onArchives={() => setArchiveOpen(true)}
-      onSubmit={async (targets) => { if (targets.length) return false; setSetupOpen(false); return true; }}
+    {(setupActive || setupDirty) && <SetupPage settings={settings} active={setupActive} save={workspace.saveSettings} read={workspace.refreshSettings}
+      onDirtyChange={dirty => { setupDirtyRef.current = dirty; setSetupDirty(dirty); }}
+      onSaved={() => { setupDirtyRef.current = false; setSetupDirty(false); setSetupOpen(false); void message.success('作品设置保存成功'); }}
       onCancel={() => void returnFromSettings()} />}
     {!setupActive && <div className={`writingWorkbench${collapsed ? ' isNavCollapsed' : ''}`}>
       <nav className="writingNav" aria-label="剧本创作"><div className="writingNavTitle"><span>剧本创作</span><button type="button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? '展开功能列表' : '收起功能列表'}>{collapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}</button></div>

@@ -9,7 +9,7 @@ from threading import Barrier
 import pytest
 
 from short_drama.core.exceptions import WorkflowError
-from short_drama.domain import Project, ProjectWorkspace
+from short_drama.domain import Project, ProjectWorkspace, WorkspaceSettings
 from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
 from short_drama.service.creation.writing.story.document import StoryDocumentService
 from tests.support.integration.identity import session_factory
@@ -22,6 +22,10 @@ pytestmark = pytest.mark.integration
 def test_new_process_reads_mysql_settings_and_story_without_ai(db_session):
     project = new_workbench(db_session)
     service = WorkspaceSettingsService(db_session)
+    with db_session.begin():
+        row = db_session.get(WorkspaceSettings, project.active_workspace_id)
+        row.target_episode_duration_seconds, row.visual_style = 90, "未来画风"
+        row.audience_gender = row.audience_age = None
     old = service.get(project.id, project.active_workspace_id)
     saved = service.save(
         project.id,
@@ -31,10 +35,7 @@ def test_new_process_reads_mysql_settings_and_story_without_ai(db_session):
             source_text="\r\n 载入材料🙂 \t",
             format="series",
             planned_episode_count=24,
-            target_episode_duration_seconds=90,
-            visual_style="未来画风",
-            audience_gender=None,
-            audience_age=None,
+            origin="novel",
         ),
     )
     outline = "🙂" * (1024**2 // 4)
@@ -113,7 +114,11 @@ def test_mysql_competing_saves_have_one_winner_and_no_partial_write(db_session, 
                     row = WorkspaceSettingsService(session).save(
                         project.id,
                         project.active_workspace_id,
-                        settings_payload(settings, source_text=text, genre=text),
+                        settings_payload(
+                            settings,
+                            source_text=text,
+                            visual_style="国风水墨" if text == "甲" else "写实电影",
+                        ),
                     )
                     return "saved", row.row_version, row.source_text
                 row = StoryDocumentService(session).patch(
@@ -133,7 +138,8 @@ def test_mysql_competing_saves_have_one_winner_and_no_partial_write(db_session, 
     assert sum(result[0] == "conflict" and result[1] == 409 for result in results) == 1
     if kind == "settings":
         current = WorkspaceSettingsService(db_session).get(project.id, project.active_workspace_id)
-        assert current.source_text == current.genre == winner[2]
+        assert current.source_text == winner[2]
+        assert current.visual_style == ("国风水墨" if winner[2] == "甲" else "写实电影")
     else:
         current = StoryDocumentService(db_session).get(project.id, project.active_workspace_id)
         assert current.synopsis == current.global_outline == winner[2]

@@ -16,7 +16,7 @@ from short_drama.schemas.creation.storyboard.management.storyboard import (
 )
 from short_drama.schemas.creation.subjects.subject import SubjectCreate, SubjectPatch
 from short_drama.schemas.creation.writing.episodes.episode import EpisodePatch, EpisodeValues
-from short_drama.schemas.creation.writing.settings.settings import WorkspaceSettingsSave
+from short_drama.schemas.creation.writing.settings.settings import WorkspaceSettingsPatch
 from short_drama.schemas.creation.writing.story.document import StoryDocumentPatch
 
 LocalKey = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")]
@@ -26,11 +26,11 @@ ObjectReference = Identifier | Annotated[str, Field(pattern=r"^\$[A-Za-z][A-Za-z
 class SaveWorkspaceSettings(InputModel):
     action: Annotated[
         Literal["save_workspace_settings"],
-        Field(description="保存工作台完整设定；固定为 save_workspace_settings。"),
+        Field(description="修改创作方式、剧集、画幅或风格；固定为 save_workspace_settings。"),
     ]
     values: Annotated[
-        WorkspaceSettingsSave,
-        Field(description="当前完整设定及其 row_version；保留本次未修改字段。"),
+        WorkspaceSettingsPatch,
+        Field(description="只提供修改的字段及最近读取的 row_version；不要回传未修改的原文。"),
     ]
 
 

@@ -28,14 +28,14 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
   const viewRef = useRef<EditorView | null>(null);
   const positions = useRef<Record<string, number>>({});
   const episode = state.value;
-  const series = workspace.settings.getSnapshot().value?.format === 'series';
+  const series = workspace.multipleEpisodes;
   const generationTarget = series ? '本集正文' : '正文';
   const number = workspace.episodes.find((item) => item.id === episodeId)?.position ?? 1;
   const content = episode?.script ?? '';
   const words = Array.from(content.replace(/\s/g, '')).length;
   const seconds = Math.round(words / 10);
   const sceneCount = Array.from(content.matchAll(/^\d+-\d+[^\n]*/gm)).length;
-  const duration = workspace.settings.getSnapshot().value?.target_episode_duration_seconds;
+  const duration = workspace.settings?.target_episode_duration_seconds;
   const warning = words > 0 && !!duration && Math.abs(seconds - duration) > duration * 0.3;
   useEffect(() => { void session.load(); }, [session]);
 

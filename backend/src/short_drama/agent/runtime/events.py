@@ -95,6 +95,9 @@ def save_block_locked(session, conversation, run, block, *, bindings=()):
     if previous.get("status") in TERMINAL_TRACE and block["status"] not in TERMINAL_TRACE:
         return previous
     block = deepcopy(block)
+    if block["kind"] == "reasoning":
+        # Reasoning text lives in deltas, not in every block snapshot.
+        block["channels"]["reasoning"].update(preview="", truncated=False)
     event_seq = conversation.next_event_seq
     block["block_version"] = int(previous.get("block_version", 0)) + 1
     block["started_seq"] = previous.get("started_seq", event_seq)
@@ -476,11 +479,7 @@ class AgentEventAdapter:
             block = deepcopy(prior.payload)
         if block["status"] in TERMINAL_TRACE:
             return
-        current = block["channels"]["reasoning"]
-        if not current["truncated"]:
-            current["preview"] = utf8_preview(current["preview"] + text)
-        current["total_bytes"] = offset + len(text.encode("utf-8"))
-        current["truncated"] = current["total_bytes"] > len(current["preview"].encode("utf-8"))
+        block["channels"]["reasoning"]["total_bytes"] = offset + len(text.encode("utf-8"))
         for start in range(0, len(text), 2048):
             piece = text[start : start + 2048]
             append_event(

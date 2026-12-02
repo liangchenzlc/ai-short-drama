@@ -1,15 +1,15 @@
-import { errorMessage } from '@host/api/http';
-import { skillsApi } from '@host/api/skills/catalog';
 import { skillsPath } from '@host/shared/navigation/paths';
 import type { AssistantSkillActivation, TaskExecutionTarget } from '@host/types/assistant/api';
 import type { AgentSkill } from '@host/types/assistant/engine';
 import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
 import { Button, Checkbox, Input, Skeleton } from 'antd';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { skillGroups, useSkillCandidates } from './useSkillCandidates';
 export function AssistantSkillPicker({
   selected,
   activations = [],
   single = false,
+  initialQuery = '',
   mode,
   disabled,
   onChange,
@@ -17,51 +17,15 @@ export function AssistantSkillPicker({
   selected: AssistantSkillChoice[];
   activations?: AssistantSkillActivation[];
   single?: boolean;
+  initialQuery?: string;
   mode?: TaskExecutionTarget['mode'];
   disabled: boolean;
   onChange: (value: AssistantSkillChoice[]) => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [offset, setOffset] = useState(0);
-  const [items, setItems] = useState<AgentSkill[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    if (offset === 0) setItems([]);
-    const timer = setTimeout(
-      () =>
-        skillsApi
-          .skills(offset, controller.signal, {
-            query: query.trim() || undefined,
-          })
-          .then((page) => {
-            if (!controller.signal.aborted) {
-              setItems((previous) =>
-                offset === 0
-                  ? page.items
-                  : [...previous.filter((item) => !page.items.some((next) => next.id === item.id)), ...page.items],
-              );
-              setTotal(page.total);
-            }
-          })
-          .catch((cause) => {
-            if (!controller.signal.aborted) setError(errorMessage(cause));
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLoading(false);
-          }),
-      150,
-    );
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, offset, revision]);
+  const { items, total, loading, error } = useSkillCandidates(query, mode, true, offset, revision);
   function choose(skill: AgentSkill) {
     if (disabled || (selected.length >= 8 && !selected.some((item) => item.id === skill.id))) return;
     onChange([
@@ -100,46 +64,50 @@ export function AssistantSkillPicker({
         )}
         {items.length > 0 && (
           <div className="assistant-skill-options">
-            {(single && !query ? [...items].sort((a, b) =>
-              Number(b.builtin && b.slug.startsWith('director-')) - Number(a.builtin && a.slug.startsWith('director-'))) : items).map((skill) => {
-              const chosen = selected.find((item) => item.id === skill.id);
-              const reason = !skill.enabled
-                ? '已停用，不能新加载'
-                : !skill.compatible
-                  ? skill.issues.join('；') || '此方法需要先适配'
-                  : mode && !skill.modes.includes(mode)
-                    ? '不适用于当前写入目标模式'
-                    : '';
-              const changed = !!chosen && chosen.content_version !== skill.content_version;
-              return (
-                <article key={skill.id}>
-                  <Checkbox
-                    checked={!!chosen}
-                    disabled={disabled || (!chosen && (!!reason || selected.length >= 8))}
-                    onChange={(event) =>
-                      event.target.checked ? choose(skill) : onChange(selected.filter((item) => item.id !== skill.id))
-                    }
-                  >
-                    {skill.name}
-                  </Checkbox>
-                  {changed ||
-                  activations.some((item) => item.active && item.source === 'auto' && item.skill_id === skill.id) ? (
-                    <span className="assistant-skill-version">
-                      {changed
-                        ? `当前任务使用 v${chosen.content_version}，目录已更新到 v${skill.content_version}`
-                        : '自动使用中'}
-                    </span>
-                  ) : null}
-                  {!single && <p>{skill.description}</p>}
-                  {reason && <p className="assistant-skill-issue">{reason}</p>}
-                  {changed && (
-                    <Button size="small" disabled={disabled || !!reason} onClick={() => choose(skill)}>
-                      改用 v{skill.content_version}
-                    </Button>
-                  )}
-                </article>
-              );
-            })}
+            {skillGroups(items).map((group) => (
+              <div key={group.name} role="group" aria-label={group.name}>
+                <div className="assistant-skill-group-name">{group.name}</div>
+                {group.items.map((skill) => {
+                  const chosen = selected.find((item) => item.id === skill.id);
+                  const reason = !skill.enabled
+                    ? '已停用，不能新加载'
+                    : !skill.compatible
+                      ? skill.issues.join('；') || '此方法需要先适配'
+                      : mode && !skill.modes.includes(mode)
+                        ? '不适用于当前写入目标模式'
+                        : '';
+                  const changed = !!chosen && chosen.content_version !== skill.content_version;
+                  return (
+                    <article key={skill.id}>
+                      <Checkbox
+                        checked={!!chosen}
+                        disabled={disabled || (!chosen && (!!reason || selected.length >= 8))}
+                        onChange={(event) =>
+                          event.target.checked ? choose(skill) : onChange(selected.filter((item) => item.id !== skill.id))
+                        }
+                      >
+                        {skill.name}
+                      </Checkbox>
+                      {changed ||
+                      activations.some((item) => item.active && item.source === 'auto' && item.skill_id === skill.id) ? (
+                        <span className="assistant-skill-version">
+                          {changed
+                            ? `当前任务使用 v${chosen.content_version}，目录已更新到 v${skill.content_version}`
+                            : '自动使用中'}
+                        </span>
+                      ) : null}
+                      {!single && <p>{skill.description}</p>}
+                      {reason && <p className="assistant-skill-issue">{reason}</p>}
+                      {changed && (
+                        <Button size="small" disabled={disabled || !!reason} onClick={() => choose(skill)}>
+                          改用 v{skill.content_version}
+                        </Button>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         )}
         {loading && <Skeleton active title={false} paragraph={{ rows: 3 }} />}

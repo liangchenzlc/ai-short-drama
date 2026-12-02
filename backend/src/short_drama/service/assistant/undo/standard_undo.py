@@ -323,7 +323,7 @@ def _restore_one(session, project, workspace, change):
     if fields:
         match kind:
             case "workspace_settings":
-                service.save_locked(row, fields, row_version=row.row_version)
+                service.apply_fields_locked(row, fields)
             case "story":
                 service.patch_locked(row, fields, row_version=row.row_version)
             case "subject":

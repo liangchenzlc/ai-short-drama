@@ -452,7 +452,7 @@ test('unified trace snapshot plus replay equals full replay and retains frozen t
   assert.deepEqual(refreshed.traceBlocks[block.block_id].target, block.target);
 });
 
-test('unified trace orders byte offsets, handles same-version channels and bounds every preview', () => {
+test('unified trace orders byte offsets and retains full reasoning through terminal metadata', () => {
   const block = traceBlock();
   let state = projection.applyTaskEvent(projection.emptyTaskProjection('3'), traceEvent(1, 'trace.block', block));
   state = projection.applyTaskEvent(state, traceEvent(3, 'trace.delta', traceDelta(10, '后', '9007199254740995')));
@@ -460,12 +460,16 @@ test('unified trace orders byte offsets, handles same-version channels and bound
   assert.equal(state.traceBlocks[block.block_id].channels.reasoning.preview, '雨🙂声后');
   state = projection.applyTaskEvent(state, traceEvent(4, 'trace.delta', { ...traceDelta(0, '错误🙂', '9007199254740995'), channel: 'stderr' }));
   assert.equal(state.traceBlocks[block.block_id].channels.stderr.total_bytes, 10);
-  state = projection.applyTaskEvent(state, traceEvent(5, 'trace.delta', traceDelta(13, '雨🙂'.repeat(4000), '9007199254740996')));
-  const channel = state.traceBlocks[block.block_id].channels.reasoning;
-  assert.ok(Buffer.byteLength(channel.preview) <= 16384);
-  assert.equal(channel.total_bytes, 28013);
-  assert.equal(channel.truncated, true);
-  assert.ok(!channel.preview.includes('\ufffd'));
+  const tail = '雨🙂'.repeat(4000);
+  state = projection.applyTaskEvent(state, traceEvent(5, 'trace.delta', traceDelta(13, tail, '9007199254740996')));
+  const finished = traceBlock('9007199254740997', '', 'succeeded');
+  finished.channels.reasoning.total_bytes = 28013;
+  state = projection.applyTaskEvent(state, traceEvent(6, 'trace.block', finished));
+  const result = state.traceBlocks[block.block_id];
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.channels.reasoning.preview, `雨🙂声后${tail}`);
+  assert.equal(result.channels.reasoning.total_bytes, 28013);
+  assert.equal(result.channels.reasoning.truncated, false);
 });
 
 test('unified trace drains pending channels when a snapshot fills their byte gaps', () => {

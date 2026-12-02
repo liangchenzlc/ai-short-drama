@@ -1,3 +1,4 @@
+import { dramaAspects, dramaFormats, dramaFormValues, dramaOrigins } from '@host/features/creation/writing/brief/dramaSettings';
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { serverDate } from '@host/shared/dates';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
@@ -26,18 +27,13 @@ export function ArchivePreview({ projectId, workspaceId }: ArchivePreviewProps) 
   const episodes = useMemo(() => (offset: number, signal: AbortSignal) => episodesApi.list(projectId, workspaceId, offset, 20, signal), [projectId, workspaceId]);
   const assets = useMemo(() => (offset: number, signal: AbortSignal) => projectAssetsApi.list(scope, { offset, limit: 20 }, signal), [scope]);
   return <Tabs className="writingArchiveTabs" items={[
-    { key: 'settings', label: '作品设置', children: <ArchiveResource load={settings}>{(value) => <>
-      <dl className="writingArchiveSettings">{[
-        ['创作来源', value.origin ? { idea: '从想法开始', novel: '从小说改编', outline: '从大纲扩写', script: '已有剧本' }[value.origin] : '未选择'],
-        ['作品类型', value.format === 'series' ? '多剧集' : '单集'],
-        ['计划集数', value.planned_episode_count === null ? '未设置' : value.planned_episode_count + ' 集'],
-        ['单集时长', value.target_episode_duration_seconds === null ? '未设置' : value.target_episode_duration_seconds + ' 秒'],
-        ['画幅', value.aspect_ratio ?? '未设置'], ['题材', value.genre || '未设置'], ['画风风格', value.visual_style || '未设置'],
-        ['受众性别', value.audience_gender ? { all: '不限', female: '女性', male: '男性' }[value.audience_gender] : '未设置'],
-        ['受众年龄', value.audience_age ? { all: '全龄', young: '青年', middle: '中年', senior: '中老年' }[value.audience_age] : '未设置'],
-      ].map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
-      <ArchiveText sections={[['载入原文', value.source_text]]} />
-    </>}</ArchiveResource> },
+    { key: 'settings', label: '作品设置', children: <ArchiveResource load={settings}>{(value) => {
+      const form = dramaFormValues(value);
+      return <dl className="writingArchiveSettings">{[
+        ['创作方式', form.origin ? dramaOrigins[form.origin] : '未选择'], ['剧集', dramaFormats[form.format]],
+        ['集数', value.format === 'single' ? '1 集' : value.planned_episode_count === null ? '未设置' : `${value.planned_episode_count} 集`], ['画幅', value.aspect_ratio ? dramaAspects[value.aspect_ratio] : '未设置'], ['风格', form.visual_style || '无风格'],
+      ].map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>;
+    }}</ArchiveResource> },
     { key: 'story', label: '故事', children: <ArchiveResource load={story}>{(value) =>
       <ArchiveText sections={[['一句话故事', value.logline], ['故事梗概', value.synopsis], ['世界背景', value.world_background], ['全局大纲', value.global_outline]]} />}
     </ArchiveResource> },

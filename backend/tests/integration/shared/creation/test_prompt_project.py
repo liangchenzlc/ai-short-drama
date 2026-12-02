@@ -20,6 +20,7 @@ from short_drama.agent.resources.resolver import attachment_ref
 from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import WorkflowError
+from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.db.session import session_factory
 from short_drama.domain import (
     AIGenerationRecord,
@@ -131,7 +132,11 @@ def test_creates_target_and_one_message_and_replays(prompt_client, db_session, c
             "prompt": text,
             "workspace_mode": "standard",
             "model_config_id": str(model.id),
-            "settings": drama_settings(count=count, aspect="9:16" if count == 1 else "16:9"),
+            "settings": drama_settings(
+                origin=None if count == 1 else "idea",
+                count=count,
+                aspect="9:16" if count == 1 else "16:9",
+            ),
         }
     )
     assert prompt_client.get(URL, headers=KEY).status_code == 404
@@ -293,47 +298,71 @@ def test_replaced_drama_workspace_makes_receipt_unavailable(prompt_client, db_se
             assert db_session.scalar(select(func.count()).select_from(table)) == 1
 
 
-def test_home_freezes_one_compatible_skill_and_filters_by_mode(prompt_client, db_session):
+def test_skills_count_explicit_selections_by_account_and_mode_before_pagination(
+    prompt_identity,
+    prompt_client,
+    db_session,
+):
     model = create_model(db_session)
 
-    def skill(name, mode):
-        result = prompt_client.post(
+    def create_skill(name, client=prompt_client):
+        result = client.post(
             "/api/v1/agent/skills",
             headers={"Idempotency-Key": uuid4().hex},
             json={
                 "name": name,
-                "slug": name.lower(),
+                "slug": f"method-{name[-1]}",
                 "description": "整理用户的创作材料。",
                 "instructions": "先核对明确约束。",
-                "modes": [mode],
+                "modes": ["standard", "infinite_canvas"],
             },
         )
         assert result.status_code == 201, result.text
-        item = result.json()
-        return {"id": item["id"], "content_version": item["content_version"]}
+        return result.json()
 
-    selected = skill("Canvas", "infinite_canvas")
-    drama = skill("Drama", "standard")
-    page = "/api/v1/agent/skills?mode=infinite_canvas&enabled=true&compatible_only=true"
-    assert [item["id"] for item in prompt_client.get(page).json()["items"]] == [selected["id"]]
-    payload = agent_payload(model, "整理车站构思")
-    mismatched = submit(prompt_client, {**payload, "skill": drama})
-    assert mismatched.status_code == 422
-    assert mismatched.json()["error"]["code"] == "agent_skill_mode"
-    response = submit(prompt_client, {**payload, "skill": selected})
+    selected, default_first, default_second = [create_skill(f"方法 {i}") for i in range(3)]
+    page = "/api/v1/agent/skills?mode=infinite_canvas&enabled=true&compatible_only=true&limit=1"
+    assert prompt_client.get(page).json()["items"][0]["id"] == default_second["id"]
+    payload = {
+        "prompt": "整理车站构思",
+        "workspace_mode": "infinite_canvas",
+        "canvas_kind": "agent",
+        "model_config_id": str(model.id),
+        "skill": {
+            "id": selected["id"],
+            "content_version": selected["content_version"],
+        },
+    }
+    response = submit(prompt_client, payload)
     assert response.status_code == 201, response.text
-    assert submit(prompt_client, {**payload, "skill": selected}).json() == response.json()
+    assert submit(prompt_client, payload).json() == response.json()
     with db_session.begin():
         skills = db_session.scalar(select(AgentTaskInput.payload))["selected_skills"]
         assert [item["id"] for item in skills] == [selected["id"]]
         assert str(skills[0]["content_version"]) == selected["content_version"]
-    stale = {**selected, "content_version": "2"}
+        assert AgentTaskDAO(db_session).skill_usage(
+            db_session.info["actor"].user_id, "infinite_canvas"
+        ) == {selected["id"]: 1}
     assert (
-        submit(
-            prompt_client, {**payload, "skill": stale}, headers={"Idempotency-Key": "stale-skill"}
-        ).status_code
-        == 409
+        prompt_client.get(page + "&order_by_usage=true").json()["items"][0]["id"] == selected["id"]
     )
+    assert (
+        prompt_client.get(page + "&order_by_usage=true&offset=1").json()["items"][0]["id"]
+        == default_second["id"]
+    )
+    assert (
+        prompt_client.get(
+            page.replace("infinite_canvas", "standard") + "&order_by_usage=true"
+        ).json()["items"][0]["id"]
+        == default_second["id"]
+    )
+    other, _ = account(prompt_identity, "home_other")
+    assert other.get(page + "&order_by_usage=true").json()["items"] == []
+    stale = {**payload, "skill": {**payload["skill"], "content_version": "2"}}
+    assert (
+        submit(prompt_client, stale, headers={"Idempotency-Key": "stale-skill"}).status_code == 409
+    )
+    assert default_first["id"] != default_second["id"]
 
 
 @pytest.fixture
@@ -348,7 +377,7 @@ def prompt_minio(prompt_identity):
         {
             **settings.model_dump(),
             **buckets,
-            "minio_endpoint": "127.0.0.1:9000",
+            "minio_endpoint": os.environ.get("PROMPT_TEST_MINIO_ENDPOINT", "127.0.0.1:9000"),
             "minio_access_key": key,
             "minio_secret_key": os.environ["PROMPT_TEST_MINIO_SECRET_KEY"],
         }
@@ -429,20 +458,18 @@ def test_originals_and_cross_project_references_use_the_same_owned_media(
     assert submit(prompt_client, canvas).json() == origin
     assert submit(prompt_client, {**canvas, "upload_ids": ids[:-1]}).status_code == 409
     root = "/api/v1/media-library/items"
-    query = {"project_id": origin["project_id"]}
+    query = {"project_id": origin["project_id"], "uploads_only": "true"}
     assets = prompt_client.get(root, params=query).json()["items"]
-    assert len(assets) == 4
-    assert {item["media_type"] for item in assets} == {"image", "video", "audio"}
+    assert {item["media_type"] for item in assets} == {"image", "video", "audio", "document"}
+    assert prompt_client.get(root, params={"project_id": origin["project_id"]}).json()["total"] == 4
     by_name = {item["name"]: item for item in assets}
     photo, background = by_name["站台.png"], by_name["背景.png"]
-    with db_session.begin():
-        originals = db_session.execute(select(MediaAsset.id, MediaAsset.name)).all()
-    assert {name for _, name in originals} == data.keys()
-    for identifier, name in originals:
-        item = prompt_client.get(f"{root}/{identifier}")
-        assert item.status_code == 200
-        download = httpx.get(item.json()["url"], trust_env=False, timeout=10)
-        assert download.content == data[name]
+    for item in assets:
+        original = prompt_client.get(f"{root}/{item['asset_id']}/download", follow_redirects=False)
+        assert original.status_code == 307
+        download = httpx.get(original.headers["location"], trust_env=False, timeout=10)
+        assert download.content == data[item["name"]]
+        assert download.headers["content-disposition"].startswith("attachment;")
 
     # Generated media can have a library name but no original filename.
     with db_session.begin():
@@ -475,7 +502,9 @@ def test_originals_and_cross_project_references_use_the_same_owned_media(
         and denied.json()["error"]["code"] == "prompt_reference_unavailable"
     )
     assert other.get(root, params=query).json()["total"] == 0
-    assert other.get(f"{root}/{photo['asset_id']}").status_code == 404
+    assert (
+        other.get(f"{root}/{photo['asset_id']}/download", follow_redirects=False).status_code == 404
+    )
     with db_session.begin():
         assert db_session.scalar(select(func.count()).select_from(MediaAsset)) == len(data)
         uploads = db_session.scalars(
@@ -581,7 +610,7 @@ def test_document_source_is_readable_and_is_not_sent_as_first_message(
         "prompt": requirements,
         "source_text": pasted,
         "workspace_mode": "standard",
-        "settings": drama_settings(origin, style),
+        "settings": drama_settings(origin, style, count=7, aspect="16:9"),
         "model_config_id": str(model.id),
         "source_upload_ids": source_ids,
     }
@@ -591,7 +620,7 @@ def test_document_source_is_readable_and_is_not_sent_as_first_message(
     assert receipt["destination"] == "short_drama"
     path = f"/api/v1/projects/{receipt['project_id']}/workspaces/{receipt['workspace_id']}/settings"
     settings = prompt_client.get(path).json()
-    assert settings["origin"] == origin and settings["visual_style"] == style
+    assert {key: settings[key] for key in payload["settings"]} == payload["settings"]
     expected = "\n\n".join(filter(None, [pasted, full if with_file else ""]))
     assert settings["source_text"] == expected
     with db_session.begin():

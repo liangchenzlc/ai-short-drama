@@ -71,7 +71,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET / POST | `/projects` | 列表与创建；创建只接受 `name/workspace_mode` |
-| POST | `/projects/from-prompt/uploads` | 逐文件暂存；multipart `file`，校验成功后返回 `{upload_id, kind}`，仅本人可认领，24 小时过期 |
+| POST | `/projects/from-prompt/uploads` | 逐文件暂存；multipart `file`，校验成功后返回 `{upload_id, kind, text_characters}`（非空白原文字数），仅本人可认领，24 小时过期 |
 | POST | `/projects/from-prompt` | 首页启动；JSON 正文及 `Idempotency-Key`，成功 201 |
 | GET | `/projects/from-prompt` | 依原 `Idempotency-Key` 查询本人受理回执，不触发任务 |
 | GET / PATCH | `E` | 读取项目；带 `row_version` 修改名称 |
@@ -86,7 +86,7 @@
 
 首页启动接受 JSON：
 
-- `workspace_mode` 与 `model_config_id` 必传。画布传 `canvas_kind=agent|image|video|audio`，不传 `settings`；短剧传 `settings:{origin,visual_style,aspect_ratio,format,planned_episode_count}`（单集 1，多集 2–100），不传 `canvas_kind`。首页的 `origin` 为 `idea|novel|script`，无风格传空字符串。模型必须是本人启用且可用于对应类型的模型，不改变账号默认值。
+- `workspace_mode` 与 `model_config_id` 必传。画布传 `canvas_kind=agent|image|video|audio`，不传 `settings`；短剧传 `settings:{origin,visual_style,aspect_ratio,format,planned_episode_count}`（单集 1，多集 2–100），不传 `canvas_kind`。首页未选择方式时显式传 `origin:null`，也可选 `idea|novel|script`，无风格传空字符串。模型必须是本人启用且可用于对应类型的模型，不改变账号默认值。
 - `media_attachment_ids` 是独立素材标签，`upload_ids` 是就绪的普通上传。`media_references` 绑定正文中的 `@名称`：已添加的库素材传 `{media_id,token}`，已就绪的上传传 `{upload_id,token}`；同一原件在标签与正文中同时出现算两项，只认领或读取一份。普通附件、引用及原文文件合计最多 12 项。可选 `skill:{id,content_version}`。
 - 想法、画布的 `prompt` 必须是非空正文。小说/剧本至少提供非空 `source_text` 或一份有效的 `source_upload_ids`（TXT / Markdown）；粘贴原文与文件正文按顺序写入工作台原文，可选 `prompt` 则进入首条助手消息，不写入原文。完整原文由助手按页读取。助手启动保留已有媒体的归属；媒体节点启动把参考复制或转入新画布的私有文档，仅创建可编辑节点，不排生成任务。
 - 项目、短剧设置/分集或画布文档、上传认领和回执在同一事务保存；助手分支还同时排队首条任务，不等待模型响应。受理失败不认领暂存文件。
@@ -305,9 +305,10 @@ ID/版本为示例值，调用时使用真实读取值。先保存本人生成�
 | --- | --- | --- |
 | GET | `/media-library/items` | 可访问的生成媒体和手工作品上传，可选媒体类型、工作台、名称、来源、项目与时间筛选 |
 | GET / PATCH | `/media-library/items/{asset_id}` | 详情、重命名 `{name,row_version}` |
+| GET | `/media-library/items/{asset_id}/download` | 核对访问权限后以 307 跳往带原件文件名的短时签名下载 |
 | POST | `/media-library/items/{asset_id}/apply` | 现仅支持分镜视频；图片请求返回 422 image_group_adoption_required |
 
-`media_type` 可省略或为 `image/video/audio`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略项目类型时包含无项目来源的本人历史生成；指定时按媒体所属项目类型过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序。工作台手工作品上传进入本目录，`record_id/generation_id/source` 为 null；私人参考输入上传不收录。权限从 MediaFile 解析，不能因生成记录为空而漏掉结果。首页素材库每页请求 24 项；文档原件随项目保存，不出现在素材候选列表。
+`media_type` 可省略或为 `image/video/audio/document`；`workspace_mode` 可省略或为 `standard/infinite_canvas`，其他值返回 422。省略项目类型时包含无项目来源的本人历史生成；指定时按媒体所属项目类型过滤。`name` 仅匹配资产名称。所有条件先过滤再计算 `total` 与 `offset/limit`，按资产 `created_at DESC, id DESC` 排序。项目文件入口用 `project_id` 和 `uploads_only=true` 获取本项目原件（包括 TXT／Markdown）；普通不分类型的媒体列表默认不含文档。手工上传的 `record_id/generation_id/source` 为 null；私人参考输入上传不收录。权限从 MediaFile 解析，不能因生成记录为空而漏掉结果。主页每页请求 24 项。
 
 > 2026-10-28：主页资产库已改为纯预览，打开时重新 GET 详情获取签名地址；不再展示重命名、采用或任务跳转。PATCH 和视频 apply 保留。独立任务管理页面已退役，后台生成及批次接口保留。
 

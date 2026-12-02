@@ -1,5 +1,5 @@
 .standard-creation-layout.is-source .standard-creation-work { grid-template-columns: minmax(0, 1fr); }
-.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog {
+.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog {
   --writing-control-height: 36px;
   --writing-radius: 8px;
   --writing-transition: 160ms ease-out;
@@ -17,7 +17,7 @@
   -webkit-font-smoothing: antialiased;
   scrollbar-color: var(--writing-field-border) transparent;
 }
-:is(.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .writingSetupGeneration, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog) {
+:is(.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog) {
   .lucide { flex-shrink: 0; stroke-width: 1.7; }
   ::selection { background: #45454d; color: var(--ink); }
   :is(input, textarea) { caret-color: var(--ink); }
@@ -104,48 +104,13 @@
 .writingPageHeader h1 { flex: 1; margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; line-height: 1.5; }
 .writingPageHeader .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .writingDocumentScroll, .writingSetupScroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.writingSetupContent { width: min(100% - 80px, 1120px); margin: 0 auto; padding: 32px 0 40px; }
-.writingSetupOrigins h2 { margin: 0 0 12px; color: var(--sub); font-size: 13px; font-weight: 400; }
-.writingOrigins { display: flex; flex-wrap: wrap; gap: 8px; }
-.writingOrigin { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 8px 16px; border: 1px solid var(--writing-field-border); border-radius: 8px; background: var(--writing-panel); color: var(--sub); font: inherit; text-align: left; cursor: pointer; }
-.writingOrigin svg { flex: 0 0 auto; }
-.writingOrigin:hover { border-color: var(--writing-border-hover); background: var(--writing-field); color: var(--ink); }
-.writingOrigin.isSelected { border-color: var(--writing-focus); background: var(--writing-selected); color: var(--ink); }
-.writingSourceAction { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
-.writingSourceAction .ant-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
-.writingSourceAction > span { color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
-.writingSetupFields { display: grid; gap: 14px; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--hair); }
-.writingSetupRow { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; min-height: 40px; gap: 20px; }
-.writingSetupLabel { color: var(--sub); font-size: 13px; font-weight: 400; line-height: 36px; white-space: nowrap; }
-.writingSetupValue { min-width: 0; }
-.writingSetup .writingChoices { gap: 8px; }
-.writingSetup .writingChoices button { min-height: 36px; padding: 7px 12px; border-radius: var(--writing-radius); font-size: 13px; line-height: 20px; white-space: nowrap; }
-.writingSetup .ant-switch { flex: 0 0 auto; width: 44px; min-width: 44px; height: 22px; min-height: 22px; margin-block: 5px; padding: 0; border: 0; border-radius: 100px; line-height: 22px; }
-.writingSetup .ant-switch .ant-switch-handle { top: 2px; width: 18px; height: 18px; }
-.writingSetup .ant-switch:not(.ant-switch-checked) { background: var(--writing-field-border); }
-.writingSetup .ant-switch.ant-switch-checked { background: #d4d4db; }
-.writingSetup .ant-switch.ant-switch-checked:hover:not(:disabled) { background: #e5e5ea; }
-.writingSetup .ant-switch.ant-switch-checked .ant-switch-handle::before { background: #303034; }
-.writingSetupOptions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.writingSetupOptions .ant-input-number { width: 112px; }
-.writingSetupOptions .ant-input-number-affix-wrapper { width: 112px; }
-.writingSetupOptions > .writingInput { width: 200px; padding: 7px 12px; }
-.writingSetup .ant-input-number .ant-input-number-input { height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; }
-.writingAudienceOptions { display: flex; flex-wrap: wrap; gap: 12px 20px; }
-.writingAudienceOptions > .writingChoices + .writingChoices { padding-left: 20px; border-left: 1px solid var(--hair); }
-.writingChoices { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.writingChoices button { min-height: var(--writing-control-height); padding: 7px 14px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-panel); color: var(--sub); font: inherit; cursor: pointer; }
-.writingChoices button:hover { border-color: var(--writing-border-hover); background: var(--writing-field); color: var(--ink); }
-.writingChoices button.isSelected { border-color: var(--writing-focus); background: var(--writing-selected); color: var(--ink); }
+.writingSetup[hidden] { display: none; }
+.writingSetupContent { width: min(calc(100% - 56px), 720px); display: grid; gap: 24px; margin: 0 auto; padding: 32px 0 40px; }
+.writingConflictActions { display: flex; flex-wrap: wrap; gap: 6px; }
 .writingInput { box-sizing: border-box; min-height: var(--writing-control-height); padding: 8px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }
 .writingInput:hover { border-color: var(--writing-border-hover); }
 .writingInput:focus { border-color: var(--writing-focus); outline: none; }
-.writingSetupFooter { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 8px; padding: 16px 28px; border-top: 1px solid var(--hair); background: var(--writing-panel); }
-.writingRegenerateConfirm {
-  .writingArchiveChoice { min-width: 0; }
-  .writingArchiveChoice .ant-checkbox-wrapper { color: var(--ink); }
-  .writingArchiveChoice p { margin: 12px 0 0; }
-}
+.writingSetupFooter { display: flex; justify-content: flex-end; padding-top: 20px; border-top: 1px solid var(--hair); }
 .writingArchiveDialog.ui-dialog[open] {
   display: flex;
   flex-direction: column;
@@ -298,4 +263,4 @@
 .standard-creation-layout.is-source.is-assistant-open .writingWorkbench { grid-template-columns: 48px minmax(0, 1fr); }
 .standard-creation-layout.is-source.is-assistant-open .writingNavTitle span, .standard-creation-layout.is-source.is-assistant-open .writingNavItem span { display: none; }
 .standard-creation-layout.is-source.is-assistant-open .writingNavTitle, .standard-creation-layout.is-source.is-assistant-open .writingNavItem { justify-content: center; padding-inline: 0; }
-@media (prefers-reduced-motion: reduce) { .writingWorkbench *, .writingSetup *, .writingDialog *, .writingEpisodeDrawer *, .writingSelectionBar *, .writingRewritePanel *, .writingSubjectPopover *, .writingSetupGeneration *, .wbSourceDrawer *, .wbNovelDialog * { scroll-behavior: auto; transition-duration: 0.01ms !important; } }
+@media (prefers-reduced-motion: reduce) { .writingWorkbench *, .writingSetup *, .writingDialog *, .writingEpisodeDrawer *, .writingSelectionBar *, .writingRewritePanel *, .writingSubjectPopover *, .wbSourceDrawer *, .wbNovelDialog * { scroll-behavior: auto; transition-duration: 0.01ms !important; } }

@@ -1,10 +1,12 @@
 import { mediaLibrary } from '@host/api/media/library';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
+import { isServerId } from '@host/features/shared/async/request-receipt';
+import { projectFilesPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
 import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
 import { Alert, Button, Empty, Input, Pagination, Skeleton, Tabs } from 'antd';
-import { Music2 } from 'lucide-react';
+import { FileText, Music2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
@@ -20,6 +22,7 @@ const mediaKinds = [
   { key: 'video', label: '视频' },
   { key: 'audio', label: '音频' },
 ];
+const kindLabel = { image: '图片', video: '视频', audio: '音频', document: '文档' };
 
 function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: string) => void }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -35,9 +38,9 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
       aria-describedby={scope ? scopeId : undefined}
       aria-haspopup="dialog"
     >
-      {asset.media_type === 'audio' ? (
+      {asset.media_type === 'audio' || asset.media_type === 'document' ? (
         <span className="media-gallery-placeholder" aria-hidden="true">
-          <Music2 size={30} />
+          {asset.media_type === 'document' ? <FileText size={30} /> : <Music2 size={30} />}
         </span>
       ) : available ? (
         asset.media_type === 'video' ? (
@@ -67,7 +70,7 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
       )}
       {asset.media_type !== 'image' && (
         <span className="media-gallery-kind" aria-hidden="true">
-          {asset.media_type === 'video' ? '视频' : '音频'}
+          {kindLabel[asset.media_type]}
         </span>
       )}
       {scope && <span id={scopeId} className="mediaGalleryScope">{scope}</span>}
@@ -78,9 +81,11 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
   );
 }
 
-export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilters['media_type']> }) {
+export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_type'] }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const projectId = params.get('project_id') ?? '';
+  const projectFiles = params.get('uploads_only') === '1' && isServerId(projectId);
   const rawMode = params.get('workspace_mode');
   const workspaceMode = rawMode === 'standard' || rawMode === 'infinite_canvas' ? rawMode : 'all';
   const name = (params.get('name') ?? '').trim();
@@ -91,6 +96,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilt
   const query: AssetFilters = {
     offset,
     limit: pageSize,
+    ...(projectFiles ? { project_id: projectId, uploads_only: true } : {}),
     ...(kind !== 'all' ? { media_type: kind } : {}),
     ...(workspaceMode !== 'all' ? { workspace_mode: workspaceMode } : {}),
     ...(name ? { name } : {}),
@@ -136,8 +142,8 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilt
   }
   return (
     <section className="studio-page generation-page media-gallery-page" aria-labelledby="media-library-title">
-      <AccessiblePageTitle id="media-library-title" title="资产库" />
-      <div className="media-gallery-sources">
+      {projectFiles ? <h1 id="media-library-title">项目文件</h1> : <AccessiblePageTitle id="media-library-title" title="资产库" />}
+      {!projectFiles && <div className="media-gallery-sources">
         <Tabs
           activeKey={workspaceMode}
           aria-label="按项目类型筛选"
@@ -148,7 +154,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilt
             { key: 'infinite_canvas', label: '画布' },
           ]}
         />
-      </div>
+      </div>}
       <div className="media-gallery-toolbar">
         <div className="media-gallery-filters" role="group" aria-label="按媒体类型筛选">
           {mediaKinds.map((item) => (
@@ -207,10 +213,10 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilt
                 ? '暂时无法加载资产'
                 : filtered
                   ? '没有符合条件的资产'
-                  : '还没有资产，在工作台生成图片、视频或音频后会显示在这里'
+                  : projectFiles ? '还没有项目文件' : '还没有资产，在工作台生成图片、视频或音频后会显示在这里'
             }
           />
-          {filtered && !error && <Button onClick={() => navigate('/media-library/all')}>清除筛选</Button>}
+          {filtered && !error && <Button onClick={() => navigate(projectFiles ? projectFilesPath(projectId) : '/media-library/all')}>清除筛选</Button>}
         </div>
       )}
       <Pagination
@@ -235,7 +241,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | NonNullable<AssetFilt
             </p>
           }
         >
-          <AssetPreview key={selected} id={selected} onClose={() => selectAsset()} />
+          <AssetPreview key={selected} id={selected} projectId={projectFiles ? projectId : undefined} onClose={() => selectAsset()} />
         </Suspense>
       )}
     </section>

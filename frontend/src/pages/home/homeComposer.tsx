@@ -10,7 +10,11 @@ import type { PromptCanvasKind, PromptProjectFields, PromptUploadKind } from '@h
 import { Alert, Button, Input, type GetRef } from 'antd';
 import { ArrowUp, CircleAlert, Check, FileText, FolderOpen, Image, Music2, Plus, Slash, Upload, Video, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
-import { DramaEpisodePicker, DramaSourceTabs, DramaTools, HomeToolMenu } from './dramaSettings';
+import { documentOrigin, validSeriesCount } from '@host/features/creation/writing/brief/dramaSettings';
+import { scriptCharacterCount } from '@host/features/creation/writing/editor/script-selection';
+import { confirmAction } from '@host/shared/ui/confirm';
+import { DramaEpisodePicker, DramaSourceTabs, DramaTools } from './dramaSettings';
+import { HomeToolMenu } from './homeToolMenu';
 import { HomeAssetPicker, type HomeMediaKind } from './homeAssetPicker';
 import { useHomeModels } from './useHomeModels';
 import { homeMaterialAccept, homeMaterialLimit, homeMaterialLimitMessage, homeSourceAccept, useHomeUploads, type HomeFile } from './useHomeUploads';
@@ -23,8 +27,8 @@ const canvasTypes = {
   audio: ['音频生成', '描述声音、情绪与时长'],
 } as const;
 const documentSources = {
-  novel: { upload: '上传小说', placeholder: '或粘贴小说原文，TXT 或 Markdown', request: '补充改编要求（可选）' },
-  script: { upload: '上传剧本', placeholder: '或粘贴剧本原文，TXT 或 Markdown', request: '补充创作要求（可选）' },
+  novel: { upload: '载入小说', placeholder: '或粘贴小说原文，TXT 或 Markdown', request: '补充改编要求（可选）' },
+  script: { upload: '载入剧本', placeholder: '或粘贴剧本原文，TXT 或 Markdown', request: '补充创作要求（可选）' },
 };
 const mediaKinds: readonly HomeMediaKind[] = ['image', 'video', 'audio'];
 const materialIcons = { image: Image, video: Video, audio: Music2, text: FileText };
@@ -50,11 +54,12 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const materialsTrigger = useRef<HTMLButtonElement>(null);
   const skillsTrigger = useRef<HTMLButtonElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
+  const lastDocument = useRef<'novel' | 'script' | null>(null);
   const sourceInput = useRef<HTMLInputElement>(null);
   const aliases = useRef(new Map<string, string>());
   const composing = useRef(false);
   const drama = draft.mode === 'standard';
-  const source = drama && draft.settings.origin !== 'idea' ? documentSources[draft.settings.origin] : null;
+  const source = drama && documentOrigin(draft.settings.origin) ? documentSources[draft.settings.origin] : null;
   const kind = draft.canvasKind;
   const mediaMode = !drama && kind !== 'agent';
   const allowed = mediaMode && kind !== 'video' ? [kind] : mediaKinds;
@@ -62,9 +67,10 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const files = uploads.files.filter((item) => !item.source || source);
   const pending = files.some((item) => item.status === 'pending');
   const failed = files.some((item) => item.status === 'failed');
-  const hasContent = source
+  const countValid = !drama || draft.settings.format === 'single' || validSeriesCount(draft.settings.planned_episode_count);
+  const hasContent = countValid && (source
     ? !!draft.sourceText.trim() || files.some((item) => item.source && item.status === 'ready')
-    : splitHighlightedText(draft.text, tokens).some((part) => !part.token && part.text.trim());
+    : splitHighlightedText(draft.text, tokens).some((part) => !part.token && part.text.trim()));
   const slots = draft.materials.length + uploads.files.length + draft.references.length;
   const slash = mention?.kind === 'skill' ? mention : null;
   const skills = useSkillCandidates(slash?.query ?? '', draft.mode, (!!slash || skillMenu) && !busy);
@@ -204,7 +210,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
     setIssue('');
     onSubmit({
       workspace_mode: draft.mode,
-      ...(drama ? { settings: { ...draft.settings, planned_episode_count: draft.settings.format === 'single' ? 1 : draft.settings.planned_episode_count } }
+      ...(drama ? { settings: { ...draft.settings, planned_episode_count: draft.settings.format === 'single' ? 1 : draft.settings.planned_episode_count! } }
         : { canvas_kind: kind }),
       prompt: draft.text,
       ...(source ? { source_text: draft.sourceText } : {}),
@@ -230,7 +236,12 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
     error={file.error} pending={file.status === 'pending'} busy={busy} onRemove={() => {
       uploads.remove(file.key); setIssue(''); onClearError();
     }} />;
-  const settings = { value: draft.settings, disabled: busy, onChange: (patch: Partial<HomeDraft['settings']>) => {
+  const settings = { value: draft.settings, disabled: busy, onChange: async (patch: Partial<HomeDraft['settings']>) => {
+    if (patch.origin && documentOrigin(patch.origin)) {
+      if (lastDocument.current && lastDocument.current !== patch.origin && (draft.sourceText.trim() || uploads.files.some(file => file.source)) &&
+        !(await confirmAction('切换创作方式后，使用已载入的原文？', { title: '沿用原文', confirmText: '使用这份原文' }))) return;
+      lastDocument.current = patch.origin;
+    }
     setIssue(''); onChange({ settings: { ...draft.settings, ...patch } });
   } };
 
@@ -262,6 +273,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
           <Input.TextArea aria-label="创作原文" className="homePromptInput" variant="borderless" disabled={busy}
             autoSize={{ minRows: 2, maxRows: 5 }} maxLength={131072} value={draft.sourceText} placeholder={source.placeholder}
             onChange={(event) => { onChange({ sourceText: event.currentTarget.value }); setIssue(''); }} />
+          <span className="homeSourceCount">已载入 {(scriptCharacterCount(draft.sourceText) + files.reduce((total, file) => total + (file.source ? file.characters ?? 0 : 0), 0)).toLocaleString()} 字</span>
         </div>}
         {source && files.some((item) => item.source) && <div className="homeDraftTags" aria-label="原文文件">{files.filter((item) => item.source).map(fileTag)}</div>}
         <ComposerSuggestions block={false} open={inlineOpen} items={inlineOptions} rootClassName="homeSuggestionMenu"

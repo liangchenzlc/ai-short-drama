@@ -264,8 +264,11 @@ class PromptProjectService(ProjectService):
                     "prompt_document_required", f"「{facts['name']}」不是 TXT 或 Markdown 原文", 422
                 )
             passages.append(facts["text"])
+        source = "\n\n".join(passages)
+        if not source.strip():
+            raise WorkflowError("missing_source_text", "请载入小说或剧本正文", 422)
         try:
-            return writing_text("\n\n".join(passages))
+            return writing_text(source)
         except ValueError as error:
             raise WorkflowError("prompt_source_too_large", str(error), 422) from None
 
@@ -375,7 +378,7 @@ class PromptProjectService(ProjectService):
         )
         content = payload.prompt
         if payload.has_document_source:
-            source_name = "从小说改编" if settings.origin == "novel" else "已有剧本"
+            source_name = "小说" if settings.origin == "novel" else "剧本"
             instruction = "请读取当前工作台设置中的完整创作原文后继续。"
             if content.strip():
                 content = f"{source_name}。{instruction}\n\n{content}"

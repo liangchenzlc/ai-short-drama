@@ -4,15 +4,16 @@ import { useAuth } from '@host/features/identity/session/AuthSession';
 import { attemptStorage } from '@host/features/shared/async/request-receipt';
 import { creationSourcePath } from '@host/shared/navigation/paths';
 import type { AssistantSkillChoice } from '@host/types/assistant/skills/AssistantSkillPicker';
-import type { PromptCanvasKind, PromptDramaSettings, PromptProjectFields, PromptProjectReceipt, WorkspaceMode } from '@host/types/projects/management';
+import type { PromptCanvasKind, PromptProjectFields, PromptProjectReceipt, WorkspaceMode } from '@host/types/projects/management';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { DramaSettingsDraft } from '@host/types/creation/writing/settings';
 import type { HomeMaterial, HomeReference } from './useHomeUploads';
 
 export type HomeDraft = {
   mode: WorkspaceMode;
   canvasKind: PromptCanvasKind;
-  settings: PromptDramaSettings;
+  settings: DramaSettingsDraft;
   text: string;
   sourceText: string;
   materials: HomeMaterial[];

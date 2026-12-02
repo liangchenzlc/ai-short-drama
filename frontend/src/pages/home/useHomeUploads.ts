@@ -16,6 +16,7 @@ export type HomeFile = {
   status: 'pending' | 'ready' | 'failed';
   id?: string;
   error?: string;
+  characters?: number;
 };
 
 export const homeMaterialLimit = 12;
@@ -52,7 +53,7 @@ export function useHomeUploads() {
     for (const { file, entry } of pending) {
       if (entry.error) continue;
       void projectsApi.preparePromptUpload(file).then(
-        ({ upload_id, kind }) => settle(entry, { status: 'ready', id: upload_id, kind }),
+        ({ upload_id, kind, text_characters }) => settle(entry, { status: 'ready', id: upload_id, kind, characters: text_characters }),
         (error) => settle(entry, { status: 'failed', error: errorMessage(error) }),
       );
     }

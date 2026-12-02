@@ -1,16 +1,16 @@
-import { briefStyles, writingOriginLabels } from '@host/features/creation/writing/brief/briefOptions';
-import type { PromptDramaSettings } from '@host/types/projects/management';
-import { Button, Dropdown, InputNumber, Modal, Popover, Segmented, type MenuProps } from 'antd';
+import { dramaAspects, dramaFormats, dramaOrigins, dramaStyles, validSeriesCount } from '@host/features/creation/writing/brief/dramaSettings';
+import type { DramaSettingsDraft } from '@host/types/creation/writing/settings';
+import { Button, InputNumber, Modal, Popover, Segmented } from 'antd';
 import { Ban, Check, ChevronDown, Clapperboard, Ratio } from 'lucide-react';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { HomeToolMenu } from './homeToolMenu';
 
-type Props = { value: PromptDramaSettings; disabled: boolean; onChange: (patch: Partial<PromptDramaSettings>) => void };
-const origins = ['idea', 'novel', 'script'] as const;
+type Props = { value: DramaSettingsDraft; disabled: boolean; onChange: (patch: Partial<DramaSettingsDraft>) => void };
 
 export function DramaSourceTabs({ value, disabled, onChange }: Props) {
-  return <Segmented<PromptDramaSettings['origin']> aria-label="创作方式" tabIndex={-1} block
+  return <Segmented<DramaSettingsDraft['origin']> aria-label="创作方式" tabIndex={-1} block
     value={value.origin} disabled={disabled} className="homeSources"
-    options={origins.map((origin) => ({ value: origin, label: writingOriginLabels[origin] }))}
+    options={(Object.keys(dramaOrigins) as (keyof typeof dramaOrigins)[]).map((origin) => ({ value: origin, label: dramaOrigins[origin] }))}
     onChange={(origin) => onChange({ origin })} />;
 }
 
@@ -21,7 +21,8 @@ export function DramaEpisodePicker({ value, disabled, onChange }: Props) {
     node?.querySelector<HTMLInputElement>('input:checked')?.focus();
   }, []);
   const series = value.format === 'series';
-  const summary = series ? `多集 ${value.planned_episode_count} 集` : '单集';
+  const count = value.planned_episode_count;
+  const summary = series && validSeriesCount(count) ? `${dramaFormats.series} ${count} 集` : dramaFormats[value.format];
   return <div onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
@@ -33,12 +34,12 @@ export function DramaEpisodePicker({ value, disabled, onChange }: Props) {
             setOpen(false);
             trigger.current?.focus();
           }}>
-            <Segmented<PromptDramaSettings['format']> aria-label="剧集形式" tabIndex={-1} value={value.format}
+            <Segmented<DramaSettingsDraft['format']> aria-label="剧集形式" tabIndex={-1} value={value.format}
               ref={focusFormat}
-              options={[{ label: '单集', value: 'single' }, { label: '多集', value: 'series' }]}
-              onChange={(format) => onChange({ format })} />
-            {series && <InputNumber aria-label="集数" min={2} max={100} precision={0} value={value.planned_episode_count}
-              onChange={(count) => { if (count !== null && count >= 2 && count <= 100) onChange({ planned_episode_count: count }); }} />}
+              options={(Object.keys(dramaFormats) as (keyof typeof dramaFormats)[]).map((format) => ({ value: format, label: dramaFormats[format] }))}
+              onChange={(format) => onChange({ format, planned_episode_count: format === 'single' ? 1 : 24 })} />
+            {series && <InputNumber aria-label="集数" min={2} max={100} value={count} aria-invalid={!validSeriesCount(count)}
+              onChange={(planned_episode_count) => onChange({ planned_episode_count })} />}
           </div>
         )}</>}>
         <Button type="text" ref={trigger} disabled={disabled} className="homeTool" aria-expanded={open && !disabled}
@@ -55,12 +56,12 @@ export function DramaTools({ value, disabled, onChange }: Props) {
       aria-label={value.visual_style ? `风格：${value.visual_style}` : '风格'} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{value.visual_style || '风格'}<ChevronDown size={14} aria-hidden /></Button>
     <HomeToolMenu label={`画幅：${value.aspect_ratio}`} disabled={disabled} icon={<Ratio size={15} aria-hidden />}
-      options={['9:16', '16:9'].map((key) => ({ key, label: key }))} value={value.aspect_ratio}
-      onChoose={(aspect) => onChange({ aspect_ratio: aspect as PromptDramaSettings['aspect_ratio'] })}>{value.aspect_ratio}</HomeToolMenu>
+      options={Object.entries(dramaAspects).map(([key, label]) => ({ key, label }))} value={value.aspect_ratio}
+      onChoose={(aspect) => onChange({ aspect_ratio: aspect as DramaSettingsDraft['aspect_ratio'] })}>{value.aspect_ratio}</HomeToolMenu>
     <Modal title="风格" open={open && !disabled} centered width={648} footer={null} onCancel={() => setOpen(false)}
       afterOpenChange={(visible) => { if (visible) cards.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus(); }}>
       <div ref={cards} className="homeStyleGrid">
-        {['', ...briefStyles].map((style) => <button key={style} type="button" className="homeStyleCard"
+        {dramaStyles.map((style) => <button key={style} type="button" className="homeStyleCard"
           aria-label={style || '无风格'} aria-pressed={style === value.visual_style} onClick={() => {
             onChange({ visual_style: style });
             setOpen(false);
@@ -71,22 +72,4 @@ export function DramaTools({ value, disabled, onChange }: Props) {
       </div>
     </Modal>
   </>;
-}
-
-export function HomeToolMenu({ label, value, icon, options, disabled, onChoose, children, triggerRef }: {
-  label: string; value?: string; icon?: ReactNode; options: MenuProps['items']; disabled: boolean;
-  onChoose: (key: string) => void; children: ReactNode; triggerRef?: React.RefObject<HTMLButtonElement | null>;
-}) {
-  const [open, setOpen] = useState(false);
-  const ownTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = triggerRef ?? ownTrigger;
-  function close() { setOpen(false); trigger.current?.focus({ preventScroll: true }); }
-  return <Dropdown trigger={['click']} placement="bottomLeft" autoFocus open={open && !disabled} onOpenChange={setOpen}
-    menu={{ items: options, selectable: !!value, selectedKeys: value ? [value] : [],
-      onClick: ({ key }) => { close(); onChoose(key); }, onKeyDown: (event) => {
-        if (event.key === 'Escape') { event.stopPropagation(); close(); }
-      } }}>
-    <Button ref={trigger} type="text" className="homeTool" disabled={disabled} icon={icon} aria-label={label}
-      aria-haspopup="menu" aria-expanded={open && !disabled}>{children}{value && <ChevronDown size={14} aria-hidden />}</Button>
-  </Dropdown>;
 }

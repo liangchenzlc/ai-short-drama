@@ -4,10 +4,7 @@ from sqlalchemy import func, select
 
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import Project, ProjectWorkspace, StoryDocument, WorkspaceSettings
-from short_drama.schemas.creation.writing.settings.settings import (
-    WorkspaceSettingsSave,
-    WorkspaceSettingsValues,
-)
+from short_drama.schemas.creation.writing.settings.settings import WorkspaceSettingsPatch
 from short_drama.schemas.creation.writing.story.document import StoryDocumentPatch
 from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
 from short_drama.service.creation.writing.story.document import StoryDocumentService
@@ -17,8 +14,7 @@ from tests.support.workbench_fixtures import new_workbench
 
 
 def settings_payload(read, **changes):
-    values = {key: getattr(read, key) for key in WorkspaceSettingsValues.model_fields}
-    return WorkspaceSettingsSave(**(values | {"row_version": read.row_version} | changes))
+    return WorkspaceSettingsPatch(**({"row_version": read.row_version} | changes))
 
 
 def test_loaded_source_is_independent_and_no_change_keeps_versions_and_audit():
@@ -34,7 +30,7 @@ def test_loaded_source_is_independent_and_no_change_keeps_versions_and_audit():
                 source_text="这是载入材料",
                 format="series",
                 planned_episode_count=24,
-                target_episode_duration_seconds=90,
+                origin="novel",
             ),
         )
         story = StoryDocumentService(session).get(project.id, project.active_workspace_id)
@@ -58,7 +54,7 @@ def test_new_session_reads_saved_empty_text_and_cleared_choices():
         saved = settings.save(
             project.id,
             project.active_workspace_id,
-            settings_payload(read, visual_style="", audience_gender=None, audience_age=None),
+            settings_payload(read, visual_style=""),
         )
         StoryDocumentService(session).patch(
             project.id,
@@ -121,7 +117,7 @@ def test_settings_stale_version_rejects_even_when_content_is_unchanged():
         service = WorkspaceSettingsService(session)
         old = service.get(project.id, project.active_workspace_id)
         current = service.save(
-            project.id, project.active_workspace_id, settings_payload(old, genre="悬疑")
+            project.id, project.active_workspace_id, settings_payload(old, visual_style="国风水墨")
         )
         with pytest.raises(WorkflowError) as conflict:
             service.save(
@@ -171,9 +167,7 @@ def test_save_revalidates_tampered_dto_before_entering_a_transaction():
         project = new_workbench(session)
         settings = WorkspaceSettingsService(session)
         old = settings.get(project.id, project.active_workspace_id)
-        tampered = settings_payload(old).model_copy(
-            update={"target_episode_duration_seconds": True}
-        )
+        tampered = settings_payload(old).model_copy(update={"planned_episode_count": True})
         with pytest.raises(ValidationError):
             settings.save(project.id, project.active_workspace_id, tampered)
         assert settings.get(project.id, project.active_workspace_id) == old

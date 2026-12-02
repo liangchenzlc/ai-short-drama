@@ -10,15 +10,15 @@ import type {
 } from '@host/types/creation/writing/brief/ProjectBrief';
 
 export const briefOrigins: { id: BriefOrigin; label: string }[] = [
-  { id: 'original', label: '原创' },
-  { id: 'novel', label: '改编小说' },
+  { id: 'original', label: '想法' },
+  { id: 'novel', label: '小说' },
   { id: 'outline', label: '已有大纲' },
-  { id: 'script', label: '已有剧本' },
+  { id: 'script', label: '剧本' },
 ];
 
 export const briefFormats: { id: BriefFormat; label: string }[] = [
   { id: 'single', label: '单集' },
-  { id: 'series', label: '剧集' },
+  { id: 'series', label: '多集' },
 ];
 
 export const briefAspects: { id: BriefAspect; label: string }[] = [
@@ -56,8 +56,6 @@ export const briefLanguages: { id: BriefLanguage; label: string }[] = [
   { id: 'zh', label: '中文' },
   { id: 'en', label: 'English' },
 ];
-
-export const writingOriginLabels = { idea: '从想法开始', novel: '从小说改编', outline: '从大纲扩写', script: '已有剧本' };
 
 export const briefStyles = ['写实电影', '日系赛璐璐', '国风水墨', '3D 动画', '美式卡通', 'Q 版'];
 

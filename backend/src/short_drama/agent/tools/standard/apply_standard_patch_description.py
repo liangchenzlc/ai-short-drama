@@ -11,7 +11,7 @@ DESCRIPTION = ToolDescription(
     prerequisites=(
         "新增或重排分集前，用 runtime__describe_creation_target 核对冻结范围。"
         "如果 target 有 episode_id，不可新增或重排分集。请用户切到剧本页的「全部剧集」后重新发起；"
-        "若作品是单集，先由用户在「作品设置」切为多剧集并选择「仅保存」。"
+        "计划剧集设置不增删实际分集。"
         "不要为得不到授权的写入登记 delivery，不能省掉请求里的 episode_id 来绕过限制。"
         "首次新建或修改剧本、素材、分镜及提示词前，"
         "先单独调用 runtime__update_plan 登记本轮 delivery，"
@@ -27,6 +27,7 @@ DESCRIPTION = ToolDescription(
         "update_shot(shot,patch)、delete_shot(shot,row_version)、reorder_shots(shot_ids)、"
         "set_shot_assets(shot,row_version,asset_ids)、save_generation_settings(purpose,object,values)、"
         "clear_current_image(target_kind,target,row_version)。"
+        "save_workspace_settings 只传本次修改的字段，不回传未改的正文或历史设置。"
         "各values/patch使用原生字段，带当前row_version；分集新增/删除/排序在外层带episodes_version，"
         "镜头新增/删除/排序在外层带shots_version，所有镜头动作须带episode_id；排序提交完整有序ID列表。"
         "create_shot支持title/script/source_excerpt/shot_size/details/duration_ms/asset_ids，省略title保存未命名分镜；"

@@ -49,13 +49,14 @@ type CanvasAssetTrayProps = {
     assetImages: Asset[];
     canvasImages: CanvasNodeData[];
     showLibrary?: boolean;
+    projectFilesHref?: string;
     activeNodeId?: string | null;
     onInsertAssetImage: (asset: CanvasTrayAsset) => void;
     onFocusCanvasImage: (nodeId: string) => void;
     libtvReadonlyDense?: boolean;
 };
 
-export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true, activeNodeId, onInsertAssetImage, onFocusCanvasImage, libtvReadonlyDense = false }: CanvasAssetTrayProps) {
+export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true, projectFilesHref, activeNodeId, onInsertAssetImage, onFocusCanvasImage, libtvReadonlyDense = false }: CanvasAssetTrayProps) {
     const library = useCanvasAssetLibrary(showLibrary);
     const theme = canvasThemes[useActiveTheme()];
     const reducedMotion = useReducedMotion();
@@ -213,6 +214,11 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                                 <span className="grid size-8 shrink-0 place-items-center rounded-[var(--dock-item-radius)]" style={{ background: theme.spatial.surface, color: theme.accent.primary }}>
                                     <FolderOpen className="size-3.5" />
                                 </span>
+                                {projectFilesHref && (
+                                    <a href={projectFilesHref} target="_blank" rel="noopener noreferrer" className="rounded-sm text-xs font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: theme.node.text }}>
+                                        项目文件
+                                    </a>
+                                )}
                             </div>
                             <motion.button type="button" whileHover={motionEnabled ? { rotate: -5, scale: 1.05 } : undefined} whileTap={motionEnabled ? { scale: 0.92 } : undefined} className="grid size-7 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2" style={{ background: theme.spatial.surface, color: theme.node.muted }} onClick={() => setOpen(false)} aria-label="收起素材空间">
                                 <PanelLeftClose className="size-3" />

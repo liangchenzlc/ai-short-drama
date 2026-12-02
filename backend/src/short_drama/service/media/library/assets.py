@@ -83,6 +83,14 @@ class MediaAssetService(BaseService):
 
     get = detail
 
+    def original_url(self, identifier):
+        with self._transaction(read_only=True):
+            asset = self._require(MediaAsset, identifier, for_update=False)
+            media = self._require(MediaFile, asset.media_id, for_update=False)
+            return StorageService(self.storage, self.settings).download_url(
+                media.storage_locator, filename=media.original_name or asset.name
+            )
+
     def rename(self, identifier, payload):
         parsed = MediaAssetRename.model_validate(payload)
         with self._transaction():

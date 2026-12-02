@@ -57,7 +57,7 @@ export type PromptCanvasKind = 'agent' | 'image' | 'video' | 'audio';
 export type PromptUploadKind = 'image' | 'video' | 'audio' | 'text';
 
 export interface PromptDramaSettings {
-  origin: 'idea' | 'novel' | 'script';
+  origin: 'idea' | 'novel' | 'script' | null;
   visual_style: string;
   aspect_ratio: '9:16' | '16:9';
   format: 'single' | 'series';
@@ -80,7 +80,7 @@ export interface PromptProjectFields {
   source_upload_ids: string[];
 }
 
-export type PromptUploadReceipt = { upload_id: string; kind: PromptUploadKind };
+export type PromptUploadReceipt = { upload_id: string; kind: PromptUploadKind; text_characters: number };
 
 type PromptConversation = { conversation_id: string; message_id: string };
 export type PromptProjectReceipt = { project_id: string } & (

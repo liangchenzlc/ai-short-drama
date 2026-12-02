@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, Path
 from short_drama.api.dependencies.creation import get_workspace_settings_service
 from short_drama.schemas.base import Identifier
 from short_drama.schemas.creation.writing.settings.settings import (
+    WorkspaceSettingsPatch,
     WorkspaceSettingsRead,
-    WorkspaceSettingsSave,
 )
 from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
 
@@ -22,8 +22,8 @@ def get_settings(project_id: ScopedId, workspace_id: ScopedId, service: Settings
     return service.get(project_id, workspace_id)
 
 
-@router.put("", response_model=WorkspaceSettingsRead)
+@router.patch("", response_model=WorkspaceSettingsRead)
 def save_settings(
-    project_id: ScopedId, workspace_id: ScopedId, payload: WorkspaceSettingsSave, service: Settings
+    project_id: ScopedId, workspace_id: ScopedId, payload: WorkspaceSettingsPatch, service: Settings
 ):
     return service.save(project_id, workspace_id, payload)

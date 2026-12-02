@@ -51,7 +51,7 @@ def create_manual_content(client, project):
     settings = request(client, "GET", root + "/settings")
     settings = request(
         client,
-        "PUT",
+        "PATCH",
         root + "/settings",
         json=settings_body(
             settings,
@@ -59,8 +59,7 @@ def create_manual_content(client, project):
             source_text="载入原文：林晚在车站找到信。",
             format="series",
             planned_episode_count=24,
-            target_episode_duration_seconds=95,
-            genre="悬疑",
+            visual_style="写实电影",
         ),
     )
     assert request(client, "GET", root + "/episodes")["total"] == 0
@@ -109,7 +108,7 @@ def create_manual_content(client, project):
     assert len(revisions) == 1
     request(
         client,
-        "PUT",
+        "PATCH",
         root + "/settings",
         json=settings_body(settings, format="single", planned_episode_count=1),
     )
