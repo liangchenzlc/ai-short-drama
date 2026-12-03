@@ -40,7 +40,7 @@ class BaseService:
         self.dao = BaseDAO(session, self.model)
 
     @contextmanager
-    def _transaction(self, *, read_only=False, lock_request_project=True):
+    def _transaction(self, *, read_only=False, lock_request_project=True, isolation_level=None):
         # 创建跨项目来源时仅延后隐式行锁，当前请求项目授权仍先核验。
         if self.session.in_transaction():
             raise BusinessError("Service operation requires its own transaction")
@@ -51,6 +51,8 @@ class BaseService:
                 else nullcontext()
             )
             with mutex, self.session.begin():
+                if isolation_level is not None:
+                    self.session.connection(execution_options={"isolation_level": isolation_level})
                 project_id = self.session.info.get("request_project")
                 if project_id:
                     from short_drama.db.scope.resource_scope import require_project

@@ -203,6 +203,22 @@ export const assistantApi = {
       )
     ).data;
   },
+  async undoPreview(id: string) {
+    return (await http.get<{ preview_hash: string; items: { key: string; kind: string; id: string; allowed: boolean; reason?: string }[] }>(
+      `${root}/operations/${encodeURIComponent(id)}/undo-preview`,
+    )).data;
+  },
+  async undo(id: string, previewHash: string, selectedKeys: string[], key: string) {
+    return (await http.post<Pick<AssistantOperation, 'workbench_change'>>(
+      `${root}/operations/${encodeURIComponent(id)}/undo`,
+      { preview_hash: previewHash, selected_keys: selectedKeys }, { headers: { 'Idempotency-Key': key } },
+    )).data;
+  },
+  async adoptSubjects(id: string, selected: number[]) {
+    return (await http.post<Pick<AssistantOperation, 'workbench_change'>>(
+      `${root}/operations/${encodeURIComponent(id)}/adopt-subjects`, { selected },
+    )).data;
+  },
   async attachments(id: string, offset = 0, signal?: AbortSignal) {
     return (
       await http.get<Page<AgentAttachment>>(`${conversationPath(id)}/attachments`, {

@@ -6,8 +6,6 @@ from dataclasses import replace
 from hashlib import sha256
 from itertools import chain
 
-from sqlalchemy import select
-
 from short_drama.agent.context.business_scope import assistant_invocation_locked
 from short_drama.agent.context.delegation_results import visible_business_outputs_locked
 from short_drama.agent.skill.delivery import required_skills, skill_delivery
@@ -27,6 +25,7 @@ from short_drama.service.assistant.operations.authorization import (
     require_assistant_capability_locked,
 )
 from short_drama.service.assistant.operations.invocation import _invocation_context
+from short_drama.service.assistant.operations.workspace import read_current_episode
 from short_drama.service.creation.workspaces.access import require_workspace
 
 DELIVERY_STEP = "核对原生交付"
@@ -49,6 +48,8 @@ def current_delivery(task):
 
 def freeze_delivery(task, operation, delivery):
     previous = current_delivery(task)
+    if task.effective_state.get("creative_turn"):
+        return None
     if delivery is None:
         return previous
     target = task.execution_target or {}
@@ -99,6 +100,10 @@ def _episode(session, workspace_id, identifier):
 
 
 def guard_standard_write(session, task, run, operation, values, identity, state):
+    if task.effective_state.get("creative_turn"):
+        from short_drama.service.assistant.operations.creative import guard_creative_patch
+
+        return guard_creative_patch(session, task, operation, values, identity), {}, None
     record = current_delivery(task)
     source_hash = None
     if record and "repair" in record:
@@ -190,25 +195,7 @@ def _guard_source(session, operation, identity, episode_id, record):
     digest = sha256(row.script.encode()).hexdigest()
     if record.get("source_hash", digest) != digest:
         raise WorkflowError("standard_source_changed", "分镜来源正文已变更，请先确认新版本", 409)
-    read = session.scalar(
-        select(AgentOperation.id)
-        .join(AgentToolCall, AgentToolCall.id == AgentOperation.tool_call_id)
-        .where(
-            AgentToolCall.turn_id < session.get(AgentToolCall, operation.tool_call_id).turn_id,
-            AgentOperation.run_id == operation.run_id,
-            AgentOperation.scope_id == operation.scope_id,
-            AgentOperation.input_revision == operation.input_revision,
-            AgentOperation.id < operation.id,
-            AgentOperation.tool_name == "workbench__read_standard_workspace",
-            AgentOperation.status == "succeeded",
-            AgentOperation.result["workspace_id"].as_string() == target["workspace_id"],
-            AgentOperation.result["episode"]["id"].as_string() == episode_id,
-            AgentOperation.result["episode"]["row_version"].as_string() == str(row.row_version),
-            AgentOperation.result["episode"]["script"].as_string() != "",
-        )
-        .limit(1)
-    )
-    if read is None:
+    if not read_current_episode(session, operation, row, "script"):
         raise WorkflowError(
             "standard_source_required", "请先读取当前版本的本集剧本，再保存分镜", 409
         )
@@ -323,6 +310,10 @@ def verify_replacement_locked(session, conversation, task, run, values, pending)
 
 
 def assess_delivery_locked(session, conversation, task, run, turn, activations):
+    if task.effective_state.get("creative_route"):
+        from short_drama.service.assistant.operations.creative import incomplete_creative_delivery
+
+        return incomplete_creative_delivery(session, task), {}
     record = current_delivery(task)
     if record is None:
         failed = AgentTaskDAO(session).latest_operation_error(

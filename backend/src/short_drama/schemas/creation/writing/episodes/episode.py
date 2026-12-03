@@ -53,6 +53,7 @@ class EpisodeSummary(ReadModel):
     outline_excerpt: str
     has_outline: bool
     has_script: bool
+    has_storyboard: bool = False
     row_version: Identifier
     shots_version: Identifier
 

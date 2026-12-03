@@ -68,8 +68,10 @@ def lock_run(session, run_id, *, skip_locked=False):
 
 def may_decide(session, project, conversation, run):
     # Locking reads see current committed identity/membership after waiting for
-    # the Project lock; ordinary MySQL REPEATABLE READ could use an older view.
-    user = session.scalar(select(User).where(User.id == run.initiated_by).with_for_update())
+    # the Project lock; a shared lock sees revocations without blocking Run foreign keys.
+    user = session.scalar(
+        select(User).where(User.id == run.initiated_by).with_for_update(read=True)
+    )
     if (
         user is None
         or user.status != "active"

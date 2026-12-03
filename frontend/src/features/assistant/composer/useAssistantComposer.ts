@@ -49,6 +49,7 @@ export function useAssistantComposer({
   layout,
   readOnly,
   contextPreview,
+  creative,
   prepareContext,
   onSendingChange,
 }: AssistantConversationProps) {
@@ -76,6 +77,8 @@ export function useAssistantComposer({
   const [contextBusy, setContextBusy] = useState(false);
   const [contextBlockReason, setContextBlockReason] = useState('');
   const [materials, setMaterials] = useState<MessageMaterial[]>([]);
+  const [releasedSelection, setReleasedSelection] = useState<AssistantMentionReference['selection']>();
+  const activeSubject = creative?.active;
   const [restoreMaterials, setRestoreMaterials] = useState(restored.materials ?? []);
   const [restoringMaterials, setRestoringMaterials] = useState(restoreMaterials.length > 0);
   const [materialsError, setMaterialsError] = useState(
@@ -90,12 +93,15 @@ export function useAssistantComposer({
   const [reviewedDirectorId, setReviewedDirectorId] = useState<string>();
   const latestTask = runtime.tasks.reduce<AssistantTask | null>((latest, item) =>
     !latest || BigInt(item.id) > BigInt(latest.id) ? item : latest, null);
-  const currentDirector = latestTask?.director && sameDirectorTarget(latestTask.execution_target, executionTarget) ? latestTask : null;
+  const referencedEpisode = materials.find(item => item.kind === 'episode')?.episode_id;
+  const directorTarget = executionTarget?.mode === 'standard' && referencedEpisode
+    ? { ...executionTarget, episode_id: referencedEpisode } : executionTarget;
+  const currentDirector = [...runtime.tasks].reverse().find(item => item.director && sameDirectorTarget(item.execution_target, directorTarget)) ?? null;
   const task = directorStart ? null : directorEdit
     ? runtime.tasks.find((item) => item.id === directorEdit.taskId) ?? null
     : independent ? null : currentDirector ?? runtime.tasks.find((item) => item.id === taskId && item.status !== 'succeeded' && !item.director)
       ?? (runtime.task?.director ? null : runtime.task);
-  const invalidDirectorTarget = !!directorEdit && !sameDirectorTarget(task?.execution_target, executionTarget);
+  const invalidDirectorTarget = !!directorEdit && !sameDirectorTarget(task?.execution_target, executionTarget) && layout !== 'standard';
   useEffect(() => {
     if (invalidDirectorTarget) setDirectorEdit(undefined);
   }, [invalidDirectorTarget]);
@@ -210,8 +216,8 @@ export function useAssistantComposer({
               !restoreMaterials.some(
                 (original) =>
                   materialIdentity(original) === materialIdentity(item) &&
-                  original.revision === item.revision &&
-                  (!original.checksum || original.checksum === item.checksum),
+                  (original.field || (original.revision === item.revision &&
+                  (!original.checksum || original.checksum === item.checksum))),
               ),
           )
         ) {
@@ -344,7 +350,8 @@ export function useAssistantComposer({
   }, [uncertain?.key, acceptedSend, runtime.accessEnded, receivedMessage?.id]);
   async function send(retry?: AssistantPendingSend, start = directorStart) {
     const directorRequest = !retry && start ? directorInput(start) : undefined;
-    const sendingTask = directorRequest ? null : task;
+    const sendingTask = directorRequest ? null : layout === 'standard' && !task?.director &&
+      !['stopped', 'paused_error', 'paused_budget'].includes(task?.status ?? '') ? null : task;
     if (locked.current || (retry
       ? readOnly || runtime.accessEnded || historyBusy || sendLookup !== 'missing' || uncertain?.key !== retry.key
       : cannotSend(sendingTask, directorRequest))) return;
@@ -389,6 +396,8 @@ export function useAssistantComposer({
         director: !!directorRequest,
         directorSource: directorRequest?.source,
         directorEdit: directorRequest ? undefined : directorEdit?.selection,
+        activeSubject: activeSubject?.selection && activeSubject.selection === releasedSelection
+          ? { ...activeSubject, selection: undefined } : activeSubject,
         attemptScope,
         matches,
       });
@@ -524,6 +533,12 @@ export function useAssistantComposer({
     );
   }
   /** 素材卡片/分镜卡片与上传文件走同一条素材行：添加后进输入框顶部，发送后清空。 */
+  function removeMaterial(item: MessageMaterial) {
+    const selection = activeSubject?.selection;
+    if (selection && item.selection && item.id === activeSubject.id && item.selection.start === selection.start &&
+      item.selection.end === selection.end && item.selection.text === selection.text) setReleasedSelection(selection);
+    setMaterials(previous => previous.filter(candidate => candidate !== item));
+  }
   async function addMaterials(selected: readonly AssistantMentionReference[]) {
     const reason = pendingControl ? '停止操作的结果还未确认，请先核对这次操作，再添加素材。'
       : uncertain ? '上一条消息的结果还未确认，请先核对原消息，再添加素材。'
@@ -543,10 +558,11 @@ export function useAssistantComposer({
       const incoming = await inspectMaterials(
         projectId,
         context,
-        selected.map(({ kind, id, name, revision }) => ({
+        selected.map(({ kind, id, name, revision, field }) => ({
           kind,
           id,
           name,
+          field,
           ...(revision ? { revision } : {}),
         })),
       );
@@ -622,6 +638,7 @@ export function useAssistantComposer({
     ((!candidate || candidate.can_change_model) && (modelsLoading || !model)) ||
     !!contextBlockReason || !!materialsError ||
     (!conversationId && contextBusy) ||
+    (layout === 'standard' && (active || runtime.queuedRuns.length > 0)) ||
     ((!!candidate?.director || !!request) && (active || runtime.queuedRuns.length > 0)) ||
     !!request?.needsEpisode || (!draft.trim() && !request?.source);
   const blocked = cannotSend(task, directorInputState);
@@ -717,6 +734,7 @@ export function useAssistantComposer({
     send,
     control,
     addMaterials,
+    removeMaterial,
     newTask,
     changeDraft,
     changeSkills,

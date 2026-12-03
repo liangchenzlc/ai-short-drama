@@ -245,6 +245,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             onLocateDirectorShot={props.onLocateDirectorShot}
             onDirectorChange={props.onDirectorChange}
             contextPreview={props.contextPreview}
+            creative={props.creative}
             mentionReferences={readOnly ? [] : props.mentionReferences}
             prepareContext={props.prepareContext}
             onOpenModelSettings={props.onOpenModelSettings}

@@ -152,6 +152,28 @@ class TaskQueryOperations(TaskServiceBase):
             result = display_safe(row.result)
             if result and result.get("error"):
                 result["error"] = public_tool_error(result["error"])
+            if result and row.status == "succeeded":
+                edits = {
+                    (ref["kind"], ref["id"]): ref["creative_change"]
+                    for ref in row.result_refs
+                    if ref.get("creative_change")
+                }
+                if edits:
+                    result["text_changes"] = [
+                        {
+                            "kind": change["kind"],
+                            "id": change["id"],
+                            "field": field,
+                            "before": change["before"][field],
+                            "after": change["after"][field],
+                        }
+                        for change in row.changes
+                        if (edit := edits.get((change["kind"], change["id"])))
+                        and change["before"]
+                        and not edit.get("archive_id")
+                        for field in edit["fields"]
+                        if field in change["before"] and field in change["after"]
+                    ]
             return OperationDetailRead(
                 **read_operations(self.session, [row])[0].model_dump(),
                 result=result,

@@ -68,6 +68,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const pending = files.some((item) => item.status === 'pending');
   const failed = files.some((item) => item.status === 'failed');
   const countValid = !drama || draft.settings.format === 'single' || validSeriesCount(draft.settings.planned_episode_count);
+  const idea = drama && !source ? draft.idea : undefined;
   const hasContent = countValid && (source
     ? !!draft.sourceText.trim() || files.some((item) => item.source && item.status === 'ready')
     : splitHighlightedText(draft.text, tokens).some((part) => !part.token && part.text.trim()));
@@ -210,10 +211,11 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
     setIssue('');
     onSubmit({
       workspace_mode: draft.mode,
-      ...(drama ? { settings: { ...draft.settings, planned_episode_count: draft.settings.format === 'single' ? 1 : draft.settings.planned_episode_count! } }
+      ...(drama ? { settings: { ...draft.settings, planned_episode_count: draft.settings.format === 'single' ? 1 : draft.settings.planned_episode_count! },
+        format_explicit: !!draft.formatExplicit, count_explicit: !!draft.countExplicit }
         : { canvas_kind: kind }),
       prompt: draft.text,
-      ...(source ? { source_text: draft.sourceText } : {}),
+      ...(source || idea ? { source_text: source ? draft.sourceText : idea } : {}),
       model_config_id: models.id,
       ...(draft.skill ? { skill: { id: draft.skill.id, content_version: draft.skill.content_version } } : {}),
       media_attachment_ids: draft.materials.map((item) => item.id),
@@ -242,7 +244,9 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
         !(await confirmAction('切换创作方式后，使用已载入的原文？', { title: '沿用原文', confirmText: '使用这份原文' }))) return;
       lastDocument.current = patch.origin;
     }
-    setIssue(''); onChange({ settings: { ...draft.settings, ...patch } });
+    setIssue(''); onChange({ settings: { ...draft.settings, ...patch },
+      ...(patch.format !== undefined ? { formatExplicit: true, countExplicit: false }
+        : patch.planned_episode_count !== undefined ? { countExplicit: true } : {}) });
   } };
 
   return <>
@@ -257,6 +261,18 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
       } }}>
       {drama && <DramaSourceTabs {...settings} />}
       <div className="homeComposerBody">
+        {drama && !source && !idea && draft.text.trim() && !draft.references.length && (
+          <Button type="text" size="small" className="homeIdeaSuggestion" disabled={busy} onClick={() => {
+            const prompt = '把这个想法写成故事梗概。';
+            updateText(prompt, [], { idea: draft.text });
+            restoreCaret(prompt.length);
+          }}>把这个想法写成故事梗概</Button>
+        )}
+        {idea && <div className="homeIdeaSuggestion"><DraftTag busy={busy} name="故事想法" onRemove={() => {
+          const text = draft.text === '把这个想法写成故事梗概。' ? idea : `${idea}\n\n${draft.text}`;
+          updateText(text, undefined, { idea: undefined });
+          restoreCaret(text.length);
+        }} /></div>}
         {(draft.skill || draft.materials.length > 0 || files.some((item) => !item.source)) && <div className="homeDraftTags" aria-label="已添加的技能和素材">
           {draft.materials.map((item) => <DraftTag key={item.id} name={item.name} kind={item.kind} preview={item.url} busy={busy}
             onRemove={() => { onChange({ materials: draft.materials.filter((material) => material.id !== item.id) }); setIssue(''); }} />)}

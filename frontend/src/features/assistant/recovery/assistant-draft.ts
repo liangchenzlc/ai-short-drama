@@ -143,6 +143,8 @@ const subjectFields = [
   'revision',
   'content_revision',
   'checksum',
+  'field',
+  'selection',
 ];
 function validDraftMaterial(value: unknown): value is AssistantSubjectReference & { name: string } {
   if (!record(value) || typeof value.name !== 'string' || value.name.length > 120) return false;
@@ -172,6 +174,9 @@ export function validSubjectReference(value: unknown): value is AssistantSubject
         (value.purpose !== 'asset_image' && !identifier(value.episode_id))
       : value.purpose != null) ||
     (value.checksum != null && (typeof value.checksum !== 'string' || !/^[0-9a-f]{64}$/.test(value.checksum))) ||
+    (value.field != null && !['source_text', 'logline', 'synopsis', 'global_outline', 'outline', 'script', 'description'].includes(String(value.field))) ||
+    (value.selection != null && (!record(value.selection) || value.field !== 'script' ||
+      !Number.isSafeInteger(value.selection.start) || !Number.isSafeInteger(value.selection.end) || typeof value.selection.text !== 'string')) ||
     (value.content_revision != null && (!identifier(value.content_revision) || value.kind !== 'node'))
   )
     return false;
@@ -200,6 +205,8 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
       'script_reference',
       'director',
       'director_edit',
+      'creative',
+      'active_subject',
     ]) ||
     typeof value.content !== 'string' ||
     !value.content.trim() ||
@@ -214,6 +221,8 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
   )
     return false;
   if (value.director !== undefined && typeof value.director !== 'boolean') return false;
+  if (value.creative !== undefined && typeof value.creative !== 'boolean') return false;
+  if (value.active_subject !== undefined && !validSubjectReference(value.active_subject)) return false;
   if (value.director_edit !== undefined) {
     const edit = value.director_edit;
     if (!record(edit) || !only(edit, ['shots', 'prompts_only']) || !Array.isArray(edit.shots) ||

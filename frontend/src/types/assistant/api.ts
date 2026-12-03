@@ -37,12 +37,25 @@ export interface AssistantMessageContext {
     workspace_id?: string | null;
     episode_id?: string | null;
     purpose?: CreationPurpose | null;
+    field?: AssistantWritingField | null;
+    selection?: AssistantScriptSelection | null;
   }[];
 }
 
 export type AssistantReference = NonNullable<AssistantMessageContext['selected']>[number];
 export interface AssistantMentionReference extends AssistantReference {
   name: string;
+}
+export type AssistantWritingField = 'source_text' | 'logline' | 'synopsis' | 'global_outline' | 'outline' | 'script' | 'description';
+export interface AssistantScriptSelection { start: number; end: number; text: string }
+export interface AssistantSuggestion {
+  label: string;
+  prompt: string;
+  reference?: AssistantMentionReference;
+}
+export interface AssistantCreativeContext {
+  active?: AssistantMentionReference;
+  suggestions: readonly AssistantSuggestion[];
 }
 
 export type AssistantSendInput = Pick<AgentSendInput, 'content' | 'model_config_id' | 'attachment_ids' | 'skills' | 'video_audio'>;
@@ -79,6 +92,8 @@ export interface AssistantSubjectReference {
   revision: string;
   content_revision?: string | null;
   checksum?: string | null;
+  field?: AssistantWritingField | null;
+  selection?: AssistantScriptSelection | null;
 }
 export interface AssistantSubjectOption extends AssistantSubjectReference {
   name: string;
@@ -251,6 +266,8 @@ export interface AssistantTask {
   updated_at: string;
 }
 export interface AssistantTaskSendInput extends AssistantSendInput {
+  creative?: boolean;
+  active_subject?: AssistantSubjectReference;
   director?: boolean;
   director_edit?: import('./director').DirectorEditSelection;
   confirm_unknown?: boolean;

@@ -91,6 +91,39 @@ def new_task(workspace):
     return conversation, accepted
 
 
+def test_two_new_conversations_can_accept_messages_in_parallel(task_workspace):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    factory, settings, model = task_workspace
+    with factory() as session:
+        service = task_service(session, settings)
+        conversations = [service.create_global_conversation({}, key) for key in ("first", "second")]
+    looked_up = Barrier(2, timeout=10)
+
+    def overlap_receipt_lookups(_conn, _cursor, statement, *_args):
+        if "AND agent_messages.idempotency_key =" in statement:
+            looked_up.wait()
+
+    def send(conversation):
+        with factory() as session:
+            return task_service(session, settings).send_task_message(
+                conversation.id, {"content": "并行发送", "model_config_id": model}, "message"
+            )
+
+    engine = factory.kw["bind"]
+    event.listen(engine, "after_cursor_execute", overlap_receipt_lookups)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = [pool.submit(send, conversation) for conversation in conversations]
+            accepted = [result.result(timeout=15) for result in pending]
+    finally:
+        event.remove(engine, "after_cursor_execute", overlap_receipt_lookups)
+    assert len({value.run.id for value in accepted}) == 2
+    for conversation, value in zip(conversations, accepted, strict=True):
+        assert send(conversation).message.id == value.message.id
+
+
 def test_send_receipt_is_private_read_only_and_matches_the_message_projection(task_workspace):
     factory, settings, model = task_workspace
     conversation, first = new_task(task_workspace)

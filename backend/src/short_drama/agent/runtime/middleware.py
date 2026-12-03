@@ -12,6 +12,7 @@ from langchain_core.messages.utils import convert_to_openai_messages
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
 
+from short_drama.agent.context.attachments import message_attachment_keys
 from short_drama.agent.context.budget import (
     MIN_ASSISTANT_OUTPUT_TOKENS,
     SAFETY_TOKENS,
@@ -50,6 +51,12 @@ class ExecutionMiddleware(AgentMiddleware):
             "task_id": info.task_id,
         }
         signature, saved = await asyncio.to_thread(service.model_input, request.state, identity)
+        if signature is None:
+            # The saved graph may have paused between context refresh and the model call.
+            return ExtendedModelResponse(
+                model_response=ModelResponse(result=[]),
+                command=Command(update={"jump_to": "model", "tool_failure_streak": {}}),
+            )
         if saved is not None:
             return saved
         permitted = set(request.state.get("permitted_tool_names", []))
@@ -60,6 +67,8 @@ class ExecutionMiddleware(AgentMiddleware):
                 request.override(tools=[tool for tool in request.tools if tool.name in permitted])
             )
             message = response if isinstance(response, AIMessage) else response.result[-1]
+            if keys := message_attachment_keys(request.state["messages"]):
+                message.additional_kwargs["subject_keys"] = sorted(keys)
             await asyncio.to_thread(service.model_result, signature, message)
             return response
         finally:

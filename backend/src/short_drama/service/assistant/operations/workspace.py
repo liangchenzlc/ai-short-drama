@@ -1,10 +1,13 @@
 """Authorized native reads reuse the workbench services inside the invocation transaction."""
 
 from pydantic import TypeAdapter
+from sqlalchemy import select
 
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.context.context import AssistantContextDAO
 from short_drama.domain import Project
+from short_drama.domain.assistant.execution.models import AgentToolCall
+from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.schemas.assistant.tasks.task import TaskSubjectReference
 from short_drama.schemas.creation.workspaces.changes import workbench_key
 from short_drama.service.assistant.context.subject import freeze_subject
@@ -16,6 +19,32 @@ from short_drama.service.creation.workspaces.access import require_workspace
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
 from short_drama.service.creation.writing.story.document import StoryDocumentService
+
+
+def read_current_episode(session, operation, episode, field):
+    current = AgentOperation.result["episode"]
+    call = session.get(AgentToolCall, operation.tool_call_id)
+    return (
+        session.scalar(
+            select(AgentOperation.id)
+            .join(AgentToolCall, AgentToolCall.id == AgentOperation.tool_call_id)
+            .where(
+                AgentToolCall.turn_id < call.turn_id,
+                AgentOperation.run_id == operation.run_id,
+                AgentOperation.scope_id == operation.scope_id,
+                AgentOperation.input_revision == operation.input_revision,
+                AgentOperation.id < operation.id,
+                AgentOperation.tool_name == "workbench__read_standard_workspace",
+                AgentOperation.status == "succeeded",
+                AgentOperation.result["workspace_id"].as_string() == str(episode.workspace_id),
+                current["id"].as_string() == str(episode.id),
+                current["row_version"].as_string() == str(episode.row_version),
+                current[field].as_string() != "",
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def read_standard_workspace_locked(session, identity, values, receipt_id, settings):

@@ -286,6 +286,7 @@ def test_plan_delivery_is_standard_only_and_frozen_for_the_input_revision():
         plan={},
         applied_input_revision=1,
         execution_target={"mode": "standard", "episode_id": "10"},
+        effective_state={},
     )
     operation = SimpleNamespace(id=11)
     record = freeze_delivery(task, operation, values.delivery)
@@ -397,7 +398,11 @@ def test_standard_reply_uses_write_evidence_not_workspace_mode(monkeypatch, atte
     emitted = []
     interrupted = []
     task = SimpleNamespace(
-        input_revision=1, applied_input_revision=1, execution_target={"mode": "standard"}, plan={}
+        input_revision=1,
+        applied_input_revision=1,
+        execution_target={"mode": "standard"},
+        plan={},
+        effective_state={},
     )
     conversation = SimpleNamespace(id=10, next_message_seq=1, next_item_seq=1)
     execution = SimpleNamespace(id=12, task_id=11, lease_token="claimed", checkpoint={})

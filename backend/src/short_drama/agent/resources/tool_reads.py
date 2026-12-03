@@ -1,5 +1,10 @@
 from sqlalchemy import select
 
+from short_drama.agent.context.attachments import (
+    TEXT_ATTACHMENT_INDEX,
+    TEXT_ATTACHMENT_PAGE,
+    text_attachments,
+)
 from short_drama.agent.context.capabilities import input_capabilities, require_resource_modality
 from short_drama.agent.resources.catalog import attachments_locked
 from short_drama.agent.resources.contracts import HydrationIntent
@@ -31,7 +36,20 @@ def _intent(session, reference, operation, values):
 
 
 def read_resource_locked(session, conversation, task, operation, values, settings):
-    attachment = attachments_locked(session, conversation, task).get(values.ref_id)
+    attachments = attachments_locked(session, conversation, task)
+    if (
+        values.ref_id == TEXT_ATTACHMENT_INDEX
+        and (task.execution_target or {}).get("mode") == "standard"
+    ):
+        files = list(text_attachments(attachments).values())
+        end = values.offset + min(values.limit, TEXT_ATTACHMENT_PAGE)
+        return {
+            "text_files": [
+                attachment_ref(item).model_dump(mode="json") for item in files[values.offset : end]
+            ],
+            "next_offset": end if end < len(files) else None,
+        }
+    attachment = attachments.get(values.ref_id)
     if attachment is None:
         raise NotFound(
             "附件目录中没有此 ref_id。Skill 的 references、scripts 和示例图请使用 "

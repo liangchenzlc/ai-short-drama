@@ -13,11 +13,13 @@ import { AssistantTranscript } from '@host/features/assistant/messages/Assistant
 import { AssistantQuestionDock } from '@host/features/assistant/questions/AssistantQuestionDock';
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
+import { confirmAction } from '@host/shared/ui/confirm';
+import type { AssistantSuggestion } from '@host/types/assistant/api';
 import type { AssistantComposerToolsController } from '@host/types/assistant/composer/tools';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
 import { Button, Checkbox, Select, Tooltip } from 'antd';
 import { Clapperboard, LockKeyhole } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 export function AssistantConversationBody(props: AssistantConversationProps) {
   const {
     conversationId,
@@ -97,6 +99,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     send,
     control,
     addMaterials,
+    removeMaterial,
     newTask,
     changeDraft,
     changeSkills,
@@ -144,6 +147,28 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
   const isStarting = !runtime.loading && !runtime.accessEnded && !localMessage && !active && !runtime.messages.length && !runtime.traceBlocks.length;
   const composer = useRef<HTMLElement>(null);
   const toolsRef = useRef<AssistantComposerToolsController>(null);
+  const [planSelection, setPlanSelection] = useState<Parameters<NonNullable<ComponentProps<typeof DirectorPlanCard>['onSelection']>>[0]>();
+  const preparedSuggestion = useRef<{ text: string; key?: string }>(undefined);
+  async function prepareSuggestion(suggestion: AssistantSuggestion) {
+    if (executionTarget?.mode !== 'standard') return;
+    const previous = preparedSuggestion.current;
+    const extra = previous && draft.startsWith(previous.text) ? draft.slice(previous.text.length) : '';
+    if (draft.trim() && !extra && draft !== previous?.text && draft !== suggestion.prompt &&
+      !await confirmAction('使用建议会替换当前输入的文字，已选引用会保留。', { title: '替换当前草稿', confirmText: '使用建议' })) return;
+    const reference = suggestion.reference;
+    const item = reference && { ...reference, project_id: executionTarget.project_id,
+      workspace_id: executionTarget.workspace_id, source_kind: 'project' as const, source_id: executionTarget.project_id,
+      revision: reference.revision ?? '1', project_name: '当前作品', source_name: '工作台' };
+    const key = item ? materialIdentity(item) : undefined;
+    const kept = materials.filter(value => materialIdentity(value) !== previous?.key);
+    const alreadyChosen = !!key && kept.some(value => materialIdentity(value) === key);
+    if (item && !alreadyChosen && kept.length === 16) return false;
+    setMaterials(item && !alreadyChosen ? [item, ...kept] : kept);
+    preparedSuggestion.current = { text: suggestion.prompt, key: alreadyChosen ? undefined : key };
+    changeDraft(suggestion.prompt + extra);
+    focusInput();
+    return true;
+  }
   function focusInput(preferEpisode = false) {
     requestAnimationFrame(() => {
       const picker = preferEpisode && composer.current?.querySelector<HTMLInputElement>('.assistantDirectorEpisode input');
@@ -154,6 +179,19 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     });
   }
   const directing = !!directorStart || !!task?.director;
+  const selectedPlan = layout === 'standard' && !props.creative?.active?.selection && planSelection?.taskId === planTask?.id
+    ? planSelection : undefined;
+  const samePlanTarget = sameDirectorTarget(planTask?.execution_target, executionTarget);
+  const planEpisode = props.directorEpisodes?.find(episode => episode.id === planTask?.execution_target?.episode_id);
+  async function preparePlanSuggestion(promptsOnly: boolean) {
+    if (!selectedPlan) return;
+    const prompt = promptsOnly ? '只优化所选镜头的图／视频提示词，保持其他字段不变。' : '调整所选镜头的节奏，只改这些镜头的时长。';
+    if (await prepareSuggestion({ label: prompt, prompt })) {
+      setDirectorStart(undefined);
+      setDirectorEdit({ ...selectedPlan, selection: { ...selectedPlan.selection, prompts_only: promptsOnly } });
+    }
+  }
+  const currentContent = props.creative?.active;
   const toolControl = (
     <><AssistantComposerTools
       ref={toolsRef}
@@ -167,13 +205,16 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         const ids = new Set(props.workspaceSelection);
         void addMaterials((mentionReferences ?? []).filter(item => item.kind === 'node' && ids.has(item.id)));
       } : undefined}
+      onAddCurrentContent={currentContent ? async () => {
+        if (await addMaterials([currentContent])) focusInput();
+      } : undefined}
       selectedSkills={selectedSkills}
       changeSkills={(next) => {
         if (next.length && directing) newTask();
         changeSkills(next);
       }}
     />
-    {executionTarget && <Button type="text" size="small" className="assistantDirectorToggle"
+    {executionTarget && layout !== 'standard' && <Button type="text" size="small" className="assistantDirectorToggle"
       icon={<Clapperboard size={15} aria-hidden="true" />} aria-pressed={directing}
       title={directing ? '切回普通聊天' : undefined} disabled={toolsDisabled || active || !!runtime.queuedRuns.length || (executionTarget.mode === 'standard' && !props.directorEpisodes)}
       onClick={() => {
@@ -266,8 +307,11 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       {planTask?.director ? <DirectorPlanCard key={planTask.id} task={planTask} accountId={accountId}
         active={active && runtime.run?.task_id === planTask.id} visible={props.visible !== false}
         readOnly={readOnly || runtime.accessEnded}
-        inCurrentTarget={sameDirectorTarget(planTask.execution_target, executionTarget)}
-        workspaceSelection={props.workspaceSelection} onPick={props.onDirectorPick}
+        inCurrentTarget={samePlanTarget || (executionTarget?.mode === 'standard' && planTask.execution_target?.workspace_id === executionTarget.workspace_id)}
+        episodeLabel={planEpisode ? `第 ${planEpisode.position} 集` : undefined}
+        workspaceSelection={samePlanTarget ? props.workspaceSelection : undefined} onPick={samePlanTarget ? props.onDirectorPick : undefined}
+        onSelection={layout === 'standard' ? setPlanSelection : undefined}
+        selectionScope={layout === 'standard' ? props.contextPreview?.key : undefined}
         onLocate={props.onLocateDirectorShot} onChange={props.onDirectorChange}
         onEdit={(selection, numbers) => {
           setDirectorStart(undefined);
@@ -277,15 +321,25 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         }} /> : planTask && <AssistantPlanCard key={planTask.id} task={planTask}
         run={runtime.run?.task_id === planTask.id ? runtime.run : null} />}
       <footer ref={composer} className="ai-assistant-composer">
+        {!readOnly && !runtime.accessEnded && (selectedPlan || !!props.creative?.suggestions.length) && !directorEdit && (
+          <div className="assistantNextSteps" role="group" aria-label="建议下一步">
+            <span>建议下一步</span>
+            {selectedPlan ? <>
+              <Button size="small" disabled={toolsDisabled} onClick={() => void preparePlanSuggestion(false)}>调整所选镜头的节奏</Button>
+              <Button size="small" disabled={toolsDisabled} onClick={() => void preparePlanSuggestion(true)}>只优化所选镜头的提示词</Button>
+            </> : props.creative?.suggestions.map(suggestion => <Button key={suggestion.label} size="small"
+              disabled={toolsDisabled} onClick={() => void prepareSuggestion(suggestion)}>{suggestion.label}</Button>)}
+          </div>
+        )}
         {directorInputState?.needsEpisode && <Select className="assistantDirectorEpisode" size="small" virtual={false}
           classNames={{ popup: { root: 'standard-assistant-select-popup standard-creation-popup' } }}
           aria-label="选择执导分集" placeholder="选择执导分集" disabled={toolsDisabled}
           options={props.directorEpisodes?.map(item => ({ value: item.id, label: `第 ${item.position} 集${item.title ? ` · ${item.title}` : ''}` }))}
           onChange={(episodeId: string) => { startDirector({ episodeId }); focusInput(); }} />}
         {directorEdit && <div className="ai-assistant-notice" role="group" aria-label="定点修改">
-          <span>{directorEdit.selection.prompts_only ? '优化提示词' : '修改镜头'}</span>
+          <span>{layout === 'standard' ? `${planEpisode ? `第 ${planEpisode.position} 集 · ` : ''}镜头` : directorEdit.selection.prompts_only ? '优化提示词' : '修改镜头'}</span>
           <span className="directorEditNumbers">{directorEdit.numbers.map(number => <span key={number}>{number}</span>)}</span>
-          <Button type="text" size="small" disabled={!!busy} onClick={() => setDirectorEdit(undefined)}>取消</Button>
+          <Button type="text" size="small" aria-label="移除选中镜头" disabled={!!busy} onClick={() => setDirectorEdit(undefined)}>{layout === 'standard' ? '×' : '取消'}</Button>
         </div>}
         <AgentContextComposer
           key={composerVersion}
@@ -300,7 +354,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             name: item.name,
             kind: item.kind,
             thumbnail: null,
-            onRemove: () => setMaterials((previous) => previous.filter((candidate) => candidate !== item)),
+            onRemove: () => removeMaterial(item),
           }))}
           initialSkills={composerVersion ? [] : restored.skills}
           onSkills={setSkills}
@@ -318,7 +372,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
                 references={mentionReferences}
                 highlights={[...skills.map(skillToken), ...materials.map((item) => `@${item.name}`)]}
                 value={visibleDraft}
-                placeholder={directorStart && !directorInputState?.source ? '粘贴剧本，然后发送' : task?.director ? '说说你想怎么改镜头' : undefined}
+                placeholder={directorStart && !directorInputState?.source ? '粘贴剧本，然后发送' : directorEdit ? '说说你想怎么改镜头' : undefined}
                 disabled={readOnly || runtime.accessEnded || creatingForSend}
                 modelControl={modelControl}
                 toolControl={toolControl}
@@ -365,7 +419,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         />
         {readOnly && <span className="sr-only">当前项目只读，可以查看已有对话。</span>}
       </footer>
-      {isStarting && !readOnly && !directing && <AssistantStarters onPick={(prompt) => {
+      {layout !== 'standard' && isStarting && !readOnly && !directing && <AssistantStarters onPick={(prompt) => {
         setDraft(previous => previous.includes(prompt) ? previous : [previous.trimEnd(), prompt].filter(Boolean).join('\n'));
         focusInput();
       }} />}

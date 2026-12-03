@@ -12,6 +12,7 @@ export function AssistantComposerTools({
   contextBlockReason,
   inputContext,
   onAddCanvasSelection,
+  onAddCurrentContent,
   selectedSkills,
   changeSkills,
 }: AssistantComposerToolsProps) {
@@ -19,7 +20,7 @@ export function AssistantComposerTools({
   const [skillsOpen, setSkillsOpen] = useState(false);
   const skillEntry = useRef<HTMLButtonElement>(null);
   const skillList = useRef<HTMLDivElement>(null);
-  const canvasMode = executionTarget?.mode === 'infinite_canvas';
+  const canvasMode = layout !== 'standard' && executionTarget?.mode === 'infinite_canvas';
   useImperativeHandle(
     ref,
     () => ({
@@ -55,16 +56,8 @@ export function AssistantComposerTools({
           items: [
             { key: 'image', label: '图片' },
             { key: 'text', label: '文本' },
-            {
-              key: 'canvas',
-              label: (
-                <span>
-                  引用画布选中节点
-                  {!canvasMode && <small className="ai-assistant-menu-hint">仅画布可用</small>}
-                </span>
-              ),
-              disabled: !canvasMode || !onAddCanvasSelection,
-            },
+            ...(layout === 'standard' ? [{ key: 'current', label: '引用当前内容', disabled: !onAddCurrentContent }] : []),
+            ...(canvasMode ? [{ key: 'canvas', label: '引用画布选中节点', disabled: !onAddCanvasSelection }] : []),
             { key: 'assets', label: '从资产库选择' },
           ],
           onClick: ({ key }) => {
@@ -72,6 +65,7 @@ export function AssistantComposerTools({
             if (key === 'image' || key === 'text') inputContext.current?.openUpload(key);
             else if (key === 'assets') inputContext.current?.openAssets();
             else if (key === 'canvas') onAddCanvasSelection?.();
+            else if (key === 'current') onAddCurrentContent?.();
           },
         }}
       >

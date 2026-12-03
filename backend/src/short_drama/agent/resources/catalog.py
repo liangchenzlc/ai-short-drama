@@ -1,8 +1,8 @@
-"""Task-owned resource indexes; directory reads never fetch storage entities."""
+"""Scoped resource indexes; directory reads never fetch binary storage."""
 
 from sqlalchemy import select
 
-from short_drama.agent.context.attachments import available_attachment_ids, task_attachments
+from short_drama.agent.context.attachments import readable_attachments
 from short_drama.agent.context.delegation import delegated_inputs_locked, scope_snapshot_locked
 from short_drama.agent.context.subjects import snapshot_subjects
 from short_drama.agent.memory.sources import restricted_messages
@@ -14,13 +14,17 @@ from short_drama.domain.media.files.files import MediaFile
 from short_drama.service.assistant.context.subject import selection_metadata
 
 
-def attachments_locked(session, conversation, task):
+def attachments_locked(session, conversation, task, *, files=None):
     binding = session.info.get("assistant_scope")
     delegated = delegated_inputs_locked(session, *binding) if binding else None
     restricted, _ = restricted_messages(session, conversation.id)
-    attached = task_attachments(session, task, restricted_ids=restricted)
-    available = available_attachment_ids(session, conversation, attached)
-    result = {key: item for key, item in attached.items() if key in available}
+    result = dict(
+        readable_attachments(
+            session, conversation, task, restricted_ids=restricted, delegated=delegated
+        )
+        if files is None
+        else files
+    )
     snapshot = scope_snapshot_locked(session, task)
     metadata = selection_metadata(session, conversation.owner_user_id, snapshot)
     selected = {item["subject_key"] for item in metadata if item["availability"] != "unavailable"}
@@ -50,10 +54,10 @@ def attachments_locked(session, conversation, task):
     return result
 
 
-def catalog_locked(session, conversation, task):
+def catalog_locked(session, conversation, task, *, files=None):
     return [
         attachment_ref(item).model_dump(mode="json")
-        for item in attachments_locked(session, conversation, task).values()
+        for item in attachments_locked(session, conversation, task, files=files).values()
     ] + archived_references_locked(session, conversation, task)
 
 

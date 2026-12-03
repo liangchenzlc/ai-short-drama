@@ -528,10 +528,6 @@
   outline: 2px solid var(--assistant-ring);
   outline-offset: 2px;
 }
-.ai-assistant-menu-hint {
-  display: block;
-  font-size: 12px;
-}
 .assistant-skill-popover {
   max-width: calc(100vw - 24px);
 }

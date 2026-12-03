@@ -181,6 +181,7 @@ export function AssistantTranscript({
                 replyStatus,
                 conversationId,
                 layout,
+                readOnly,
                 historyDisabled: contextDisabled || runtime.loading || runtime.accessEnded,
                 userAction: (message) => queuedActions.get(message.id),
                 taskAction: (message) => {

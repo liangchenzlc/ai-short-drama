@@ -9,6 +9,11 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
 from sqlalchemy import select
 
+from short_drama.agent.context.attachments import (
+    available_attachment_ids,
+    message_attachment_keys,
+    text_attachment_keys,
+)
 from short_drama.agent.context.delegation import delegated_inputs_locked
 from short_drama.agent.context.delegation_results import business_outputs_locked
 from short_drama.agent.context.subjects import subject_memory_keys
@@ -17,6 +22,7 @@ from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
 from short_drama.agent.core.events import append_event, initial_usage
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.core.items import allocate_item_seq
+from short_drama.agent.memory.sources import reply_source_references
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.events import operation_block_locked, text_parts_for_turn
 from short_drama.agent.runtime.trace_content import display_safe
@@ -35,6 +41,19 @@ from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
+
+
+def _tool_attachment_keys(task, name, result):
+    if (task.execution_target or {}).get("mode") != "standard":
+        return set()
+    if name == "runtime__read_resource":
+        refs = (
+            [result["resource_ref"]] if "resource_ref" in result else result.get("text_files", [])
+        )
+        return text_attachment_keys({ref["ref_id"]: ref for ref in refs})
+    if name in {"runtime__read_conversation_history", "runtime__read_operation_receipt"}:
+        return set(result.get("attachment_source_keys", []))
+    return set()
 
 
 class AgentToolExecutionService:
@@ -75,6 +94,15 @@ class AgentToolExecutionService:
                 run,
                 through_revision=state.get("applied_input_revision", 0),
             )
+            file_ids = {
+                key.removeprefix("attachment:")
+                for key in message_attachment_keys(state["messages"])
+            }
+            if file_ids and (
+                state.get("memory_epoch", 0) != run.checkpoint.get("memory_epoch", 0)
+                or not file_ids.issubset(available_attachment_ids(session, conversation, file_ids))
+            ):
+                return None, None
             turn = AgentRunDAO(session).model_result(run.id, self.context.scope_id, signature)
             if turn is None:
                 return signature, None
@@ -143,7 +171,9 @@ class AgentToolExecutionService:
                     role="assistant",
                     kind="narration",
                     content=display_safe(message.text),
-                    references=[],
+                    references=reply_source_references(
+                        task, turn.response["graph_message"]["data"]
+                    ),
                     artifacts=[],
                     created_at=utcnow(),
                 )
@@ -309,7 +339,9 @@ class AgentToolExecutionService:
                         set(state.get("permitted_tool_names", []))
                         & set(self.context.permitted_tool_names)
                     ),
-                    "subject_keys": sorted(subject_memory_keys(snapshot)),
+                    "subject_keys": sorted(
+                        subject_memory_keys(snapshot) | message_attachment_keys(state["messages"])
+                    ),
                     **{
                         key: sorted(
                             {
@@ -459,6 +491,10 @@ class AgentToolExecutionService:
             if source_context is not None:
                 source_context = {
                     **source_context,
+                    "subject_keys": sorted(
+                        set(source_context["subject_keys"])
+                        | _tool_attachment_keys(task, operation.tool_name, result)
+                    ),
                     "source_message_ids": sorted(
                         set(
                             source_context.get("source_message_ids", [])

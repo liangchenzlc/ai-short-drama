@@ -124,6 +124,13 @@ def _current(
         fields = {field: deepcopy(getattr(row, field)) for field in NATIVE_FIELDS[reference.kind]}
         if reference.kind == "subject":
             fields["archived"] = fields.pop("archived_at") is not None
+        if reference.field:
+            text = fields[reference.field]
+            span = reference.selection
+            if span and text[span.start : span.end] != span.text:
+                raise WorkflowError("assistant_context_changed", "正文选区已变化，请重新选择", 409)
+            if reference.kind != "subject":
+                fields = {reference.field: span.text if span else text}
         if reference.kind == "generation_settings":
             fields.update(
                 row_version=str(row.row_version),
@@ -280,7 +287,15 @@ def _current(
     )
 
 
-def freeze_subject(dao, owner, reference, *, resolved_settings=None, include_current_images=False):
+def freeze_subject(
+    dao,
+    owner,
+    reference,
+    *,
+    resolved_settings=None,
+    include_current_images=False,
+    latest_field=False,
+):
     project, node, current, media_ids = _current(
         dao,
         owner,
@@ -296,7 +311,7 @@ def freeze_subject(dao, owner, reference, *, resolved_settings=None, include_cur
         if reference.content_revision is not None
         else current["revision"]
     )
-    if (
+    if not (latest_field and reference.field and not reference.selection) and (
         actual != str(expected)
         or reference.checksum is not None
         and reference.checksum != current["checksum"]
@@ -313,6 +328,8 @@ def freeze_subject(dao, owner, reference, *, resolved_settings=None, include_cur
         reference.id,
         workspace_id=reference.workspace_id,
         purpose=reference.purpose,
+        field=reference.field,
+        selection=reference.selection,
     )
     media = []
     if node is not None:
@@ -348,18 +365,23 @@ def freeze_subject(dao, owner, reference, *, resolved_settings=None, include_cur
     return result
 
 
-def freeze_selection(session, owner, selection, previous, *, include_current_images=False):
+def freeze_selection(
+    session, owner, selection, previous, *, include_current_images=False, latest_field=False
+):
     existing = {item["subject_key"]: item for item in snapshot_subjects(previous)}
     if any(key not in existing for key in selection.retain_keys):
         raise WorkflowError("selection_required", "只能保留本任务真实存在的主体引用", 409)
     result = [deepcopy(existing[key]) for key in selection.retain_keys]
     dao = AssistantContextDAO(session)
-    for reference in sorted(
-        selection.subjects,
-        key=lambda r: (r.project_id, r.source_id, r.workspace_id or 0, r.kind, r.id),
-    ):
+    for reference in selection.subjects:
         result.append(
-            freeze_subject(dao, owner, reference, include_current_images=include_current_images)
+            freeze_subject(
+                dao,
+                owner,
+                reference,
+                include_current_images=include_current_images,
+                latest_field=latest_field,
+            )
         )
     if len({item["subject_key"] for item in result}) != len(result):
         raise WorkflowError("invalid_selection", "刷新主体时不能同时保留该主体的旧引用", 422)
@@ -464,6 +486,10 @@ def selection_metadata(session, owner, snapshot):
             )
         except NotFound:
             item["availability"] = "unavailable"
+        except WorkflowError as error:
+            if error.code != "assistant_context_changed":
+                raise
+            item["availability"] = "changed"
         result.append(item)
     return result
 

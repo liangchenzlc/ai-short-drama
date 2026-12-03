@@ -255,7 +255,7 @@ class PromptProjectService(ProjectService):
 
     def _source_text(self, payload, uploads):
         if not payload.has_document_source:
-            return payload.prompt
+            return payload.source_text
         passages = [payload.source_text] if payload.source_text.strip() else []
         for identifier in payload.source_upload_ids:
             facts = uploads[identifier].facts
@@ -338,7 +338,7 @@ class PromptProjectService(ProjectService):
             mode=payload.workspace_mode,
             project_id=project.id,
             **(
-                self._initial_episodes(destination, settings)
+                self._initial_episode(destination)
                 if settings
                 else {"canvas_id": destination.source_key}
             ),
@@ -394,9 +394,21 @@ class PromptProjectService(ProjectService):
             attachment_ids=attachments,
             skills=[payload.skill] if payload.skill else [],
             execution_target=target,
+            creative=bool(settings),
             new_task=True,
         ).model_copy(update={"content": content})
-        accepted = self.tasks.send_task_message_locked(conversation, inputs, key, decision=decision)
+        accepted = self.tasks.send_task_message_locked(
+            conversation,
+            inputs,
+            key,
+            decision=decision,
+            creative_launch={
+                "format_explicit": payload.format_explicit,
+                "count_explicit": payload.count_explicit,
+            }
+            if settings
+            else None,
+        )
         values = dict(
             project_id=project.id, conversation_id=conversation.id, message_id=accepted.message.id
         )
@@ -404,22 +416,18 @@ class PromptProjectService(ProjectService):
             return PromptDramaReceipt(workspace_id=destination.id, **values)
         return PromptAgentReceipt(canvas_source_key=destination.source_key, **values)
 
-    def _initial_episodes(self, workspace, settings):
+    def _initial_episode(self, workspace):
         service = EpisodeService(self.session)
-        for number in range(1, settings.planned_episode_count + 1):
-            result = service.create_locked(
-                workspace,
-                {
-                    "episodes_version": workspace.episodes_version,
-                    "title": f"第 {number} 集",
-                    "outline": "",
-                    "script": "",
-                },
-            )
-        return {
-            "workspace_id": workspace.id,
-            "episode_id": result.episode.id if settings.format == "single" else None,
-        }
+        service.create_locked(
+            workspace,
+            {
+                "episodes_version": workspace.episodes_version,
+                "title": "第 1 集",
+                "outline": "",
+                "script": "",
+            },
+        )
+        return {"workspace_id": workspace.id}
 
     def _attach_materials(self, conversation, files):
         rows = [
@@ -447,8 +455,8 @@ class PromptProjectService(ProjectService):
 
 
 def project_title(payload, uploads):
-    text = (
-        payload.source_text if payload.has_document_source else payload.prompt_without_references()
+    text = payload.source_text or (
+        "" if payload.has_document_source else payload.prompt_without_references()
     )
     name = "".join(c for c in text if not unicodedata.category(c).startswith("P"))
     if not name.strip() and payload.source_upload_ids:

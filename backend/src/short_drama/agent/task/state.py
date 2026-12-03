@@ -246,21 +246,44 @@ def close_unstarted_calls(session, run):
             call.result = {"skipped": "task_boundary_changed", "executed": False}
 
 
-def pending_task_locked(session, task):
+def effective_task_input(item, run):
+    binding = run.checkpoint.get("creative_binding") or {}
+    if binding.get("input_revision") == item.input_revision:
+        return {**item.payload, **binding["updates"]}
+    return item.payload
+
+
+def pending_task_locked(session, task, run):
     """只预览已受理输入；检查点落盘之前不前移产品水位。"""
     projection = SimpleNamespace(
         **{key: deepcopy(value) for key, value in vars(task).items() if not key.startswith("_")}
     )
     for item in AgentTaskDAO(session).inputs(task):
+        payload = effective_task_input(item, run)
         for field in (
             "context_snapshot",
             "execution_target",
             "selected_skills",
         ):
-            if field in item.payload:
-                setattr(projection, field, deepcopy(item.payload[field]))
+            if field in payload:
+                setattr(projection, field, deepcopy(payload[field]))
+        update_creative_state(projection, payload)
         projection.applied_input_revision = item.input_revision
     return projection
+
+
+def update_creative_state(task, payload):
+    if "creative" not in payload and not task.effective_state.get("creative_turn"):
+        return
+    route = payload.get("creative_route")
+    task.effective_state = {
+        **task.effective_state,
+        "creative_turn": "creative" in payload,
+        "creative_route": route,
+        "director_edit": payload.get("director_edit"),
+    }
+    if (route or {}).get("action") == "director":
+        task.effective_state = {**task.effective_state, "director": True}
 
 
 def apply_inputs_locked(session, conversation, task, run, *, through_revision=None):
@@ -284,7 +307,8 @@ def apply_inputs_locked(session, conversation, task, run, *, through_revision=No
             task.plan = {"steps": steps}
             task_event(session, conversation, task, "plan.updated", run=run, steps=steps)
     for item in inputs:
-        payload = item.payload
+        payload = effective_task_input(item, run)
+        update_creative_state(task, payload)
         if "script_reference" in payload:
             task.effective_state = {
                 **task.effective_state,

@@ -7,6 +7,7 @@ from unicodedata import normalize
 
 from sqlalchemy import or_, select, tuple_
 
+from short_drama.agent.context.attachments import scoped_text_attachment_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.tool_results import eligible_scope_keys
 from short_drama.agent.memory.sources import restricted_messages
@@ -403,6 +404,7 @@ def load_locked(
             scope_snapshot_locked(session, task),
             restricted,
         )
+        scope_keys.update(scoped_text_attachment_keys(session, conversation, task, restricted))
         if (
             prior
             and prior[0].turn_id > run.checkpoint.get("history_floor_turn_id", 0)

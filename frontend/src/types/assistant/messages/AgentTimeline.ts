@@ -17,6 +17,7 @@ export interface TimelineProps extends TraceExpansionProps {
   replyStatus?: React.ReactNode;
   conversationId?: string;
   layout?: 'standard';
+  readOnly?: boolean;
   historyDisabled?: boolean;
   taskAction?: (message: AgentMessage) => React.ReactNode;
   userAction?: (message: AgentMessage) => React.ReactNode;

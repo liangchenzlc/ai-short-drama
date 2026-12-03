@@ -1,10 +1,6 @@
 from sqlalchemy import select
 
-from short_drama.agent.context.attachments import (
-    attachment_keys,
-    available_attachment_ids,
-    task_attachments,
-)
+from short_drama.agent.context.attachments import attachment_keys, readable_attachments
 from short_drama.agent.context.canvas_scope import canvas_result_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.standard_scope import standard_result_keys, task_execution_target
@@ -253,11 +249,7 @@ def _read_history(session, conversation, task, values, budget):
     restricted_ids, _ = restricted_messages(session, conversation.id)
     keys.update(
         attachment_keys(
-            available_attachment_ids(
-                session,
-                conversation,
-                task_attachments(session, task, restricted_ids=restricted_ids),
-            )
+            readable_attachments(session, conversation, task, restricted_ids=restricted_ids)
         )
     )
     keys.update(standard_result_keys(session, conversation.owner_user_id, task))
@@ -275,7 +267,9 @@ def _read_history(session, conversation, task, values, budget):
         "items": [],
         "next": {"from_seq": page["next_seq"], "character_offset": 0} if page["next_seq"] else None,
     }
+    sources = set()
     for item in page["items"]:
+        sources.update(key for key in item.pop("subject_keys") if key.startswith("attachment:"))
         offset = values.character_offset if item["seq"] == values.from_seq else 0
         content = item["content"][offset : offset + budget]
         result["items"].append(
@@ -289,4 +283,6 @@ def _read_history(session, conversation, task, values, budget):
         if offset + len(content) < len(item["content"]):
             result["next"] = {"from_seq": item["seq"], "character_offset": offset + len(content)}
             break
+    if sources:
+        result["attachment_source_keys"] = sorted(sources)
     return result

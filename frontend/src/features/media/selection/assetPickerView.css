@@ -64,3 +64,58 @@
 .asset-picker-categories button:focus-visible, .asset-picker-upload:focus-visible { outline: 2px solid var(--control-focus-ring); outline-offset: -2px; }
 .asset-picker-actions .ant-btn { box-shadow: none; }
 .asset-picker-actions svg { width: 14px; height: 14px; }
+
+.hostAssetLibrary {
+  --foreground: var(--ink);
+  --ring: var(--accent);
+  --control-focus-ring: var(--accent);
+  --control-selected-bg: var(--pale);
+  --control-selected-hover-bg: var(--pale);
+  --control-selected-fg: var(--ink);
+  --control-check-bg: var(--accent-fill);
+  --control-check-fg: var(--on-accent);
+  --library-cover-surface: var(--surface-muted);
+  --library-selected-stroke: var(--accent-border);
+  --library-surface-hover: var(--pale);
+  --destructive: var(--danger);
+  --r-sm: var(--radius-control);
+  --r-md: var(--radius-control);
+  --fs-micro: 12px;
+  --fs-body: 13px;
+  --fs-label: 14px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-12: 72px;
+
+  .ant-modal-header { display: none; }
+  .asset-picker-shell { min-height: min(460px, calc(100vh - 72px)); }
+  .asset-picker-actions { margin-left: auto; }
+  .asset-picker-card { border-radius: var(--radius-control); background: var(--surface-raised); }
+  .asset-picker-card:active { transform: none; }
+  .asset-picker-card-copy { min-height: 52px; }
+  .asset-picker-card:focus-within img,
+  .asset-picker-card:hover img { object-fit: contain; }
+  .assets-filter-item {
+    display: flex;
+    align-items: center;
+    border: 0;
+    border-radius: var(--radius-control);
+    padding: 0 10px;
+    background: transparent;
+    color: var(--sub);
+    text-align: left;
+    cursor: pointer;
+  }
+  .assets-filter-item.is-active { background: var(--pale); }
+  .assets-cover-badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    padding: 1px 6px;
+    border-radius: var(--radius-control);
+    background: var(--surface-raised);
+    color: var(--ink);
+    font-size: 12px;
+  }
+  .ant-pagination { margin-top: 16px; }
+}

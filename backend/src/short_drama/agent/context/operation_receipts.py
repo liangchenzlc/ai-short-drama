@@ -1,5 +1,6 @@
 from sqlalchemy import select
 
+from short_drama.agent.context.attachments import scoped_text_attachment_keys
 from short_drama.agent.context.delegation import (
     delegated_inputs_locked,
     receipt_is_handed_off,
@@ -88,6 +89,7 @@ def _read_result_locked(session, conversation, task, operation, receipt, values,
     scope_keys = eligible_scope_keys(
         session, conversation.owner_user_id, scope_snapshot_locked(session, task), restricted
     )
+    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, restricted))
     run = session.get(AgentRun, operation.run_id)
     if (
         receipt.tool_name in SKILL_BODY_TOOLS
@@ -98,8 +100,10 @@ def _read_result_locked(session, conversation, task, operation, receipt, values,
         )
     ):
         raise NotFound("原始结果已不在当前可读取范围；方法正文与资料请使用对应方法工具")
+    sources = [key for key in context["subject_keys"] if key.startswith("attachment:")]
     return {
         **{key: context[key] for key in ("source_message_ids", "skill_activation_ids")},
+        **({"attachment_source_keys": sources} if sources else {}),
         "result_page": result_page(
             public_tool_content(call.result["message"]["data"]["content"], receipt.tool_name),
             values.character_offset,

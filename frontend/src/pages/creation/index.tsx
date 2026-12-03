@@ -23,6 +23,7 @@ import { TopStepNav } from '@host/features/creation/workspace/navigation/TopStep
 import { EpisodePicker } from '@host/features/creation/workspace/navigation/episodePicker';
 import { useWritingWorkspace } from '@host/features/creation/writing/workbench/useWritingWorkspace';
 import { WritingSyncReview } from '@host/features/creation/writing/workbench/writingWorkbench';
+import { writingAssistantContext } from '@host/features/creation/writing/workbench/assistantContext';
 import { installWritingNavigationGuard } from '@host/features/creation/writing/sessions/writing-navigation';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { accountStorage, workflowStorage } from '@host/features/identity/storage/account-storage';
@@ -30,7 +31,7 @@ import { ProjectNameEditor } from '@host/features/projects/management/ProjectNam
 import { preloadable } from '@host/shared/async/preloadable';
 import { projectPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
-import type { AssistantMessageContext, AssistantReference } from '@host/types/assistant/api';
+import type { AssistantMentionReference, AssistantMessageContext, AssistantReference } from '@host/types/assistant/api';
 import type { AgentSubject } from '@host/types/assistant/references/agent-scope';
 import type { CreationPreferences, CreationStage as StageId } from '@host/types/creation/workspace/model';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
@@ -255,12 +256,15 @@ function CreationPageBody({
     setDirectorPick({ scope: directorScope, eligible: ids, ids: [] });
     return true;
   }, [directorScope, navigate, session.projectId, getStoryboardBarrier]);
-  const assistantContext = useRef({ step, subject, writing, readOnly });
-  assistantContext.current = { step, subject, writing, readOnly };
+  const [selectedText, setSelectedText] = useState<AssistantMentionReference>();
+  const [outlineFocus, setOutlineFocus] = useState<string>();
+  const writingPage = parameters.get('setup') === 'open' ? 'setup' : parameters.get('writing') ?? 'synopsis';
+  const creative = writingAssistantContext(writing, step === 'source' ? writingPage : step, currentEpisode,
+    outlineFocus, step === 'source' ? selectedText : undefined, parameters.get('subject'));
   const prepareAssistantContext = useCallback(async (_include: boolean, references: readonly AssistantReference[] = []): Promise<AssistantMessageContext | null> => {
     if (!writingRef.current.loaded) throw new ApiError('当前工作台尚未载入，请稍后再发送。', 'assistant_context_loading');
     const workspaceId = writingRef.current.workspaceId;
-    if (!(await writingRef.current.flush()) || !(await getStoryboardBarrier().flush()) ||
+    if (!(await (sourceBarrier.current?.flush() ?? writingRef.current.flush())) || !(await getStoryboardBarrier().flush()) ||
       !(await flushStandardProjectSessions(session.projectId, workspaceId)))
       throw new ApiError('当前作品尚未保存成功，请处理同步提示后再发送。', 'assistant_context_blocked');
     const selected = references.length ? await assistantApi.inspectSubjects(references.map((reference) => ({
@@ -363,6 +367,7 @@ function CreationPageBody({
                     episode_id: currentEpisode?.id,
                   }}
                   layout="standard"
+                  creative={creative}
                   open={assistantOpen}
                   key={`${auth.user?.id ?? 'anonymous'}:${session.projectId}`}
                   projectId={session.projectId}
@@ -384,7 +389,7 @@ function CreationPageBody({
                   workspaceSelection={pickingShots?.ids}
                   onDirectorPick={pickDirectorShots}
                   onLocateDirectorShot={async (target, id, take) => {
-                    if (target.mode !== 'standard' || target.workspace_id !== writing.workspaceId || !target.episode_id || target.episode_id !== currentEpisode?.id)
+                    if (target.mode !== 'standard' || target.workspace_id !== writing.workspaceId || !target.episode_id)
                       throw new Error('该分镜不在当前工作台。');
                     if (!(await writing.flush()) || !(await getStoryboardBarrier().flush())) throw new Error('请先保存当前分镜。');
                     setDirectorPick(undefined);
@@ -392,7 +397,7 @@ function CreationPageBody({
                     next.set('episode', target.episode_id);
                     next.set('shot', id);
                     if (take?.kind === 'image') next.set('source_media', 'image'); else next.delete('source_media');
-                    setDirectorVideo(take?.kind === 'video' && take.mediaId ? { scope: directorScope, shotId: id, mediaId: take.mediaId } : undefined);
+                    setDirectorVideo(take?.kind === 'video' && take.mediaId ? { scope: `${target.workspace_id}:${target.episode_id}`, shotId: id, mediaId: take.mediaId } : undefined);
                     navigate(withCreationView(projectPath(session.projectId, 'storyboard'), next.toString()));
                   }}
                   onDirectorChange={(target, ids) => {
@@ -404,11 +409,11 @@ function CreationPageBody({
                     });
                   }}
                   contextPreview={{
-                    key: `${session.projectId}:${writing.workspaceId}:${currentEpisode?.id ?? ''}:${step}:${subject?.id ?? ''}`,
+                    key: `${session.projectId}:${writing.workspaceId}:${currentEpisode?.id ?? ''}:${step}:${step === 'source' ? writingPage : ''}:${subject?.id ?? ''}`,
                     label: `${project.name}${subject ? ` · ${subject.label}` : ''}`,
                   }}
                   mentionReferences={
-                    subject
+                    [...(creative.active ? [creative.active] : []), ...(subject
                       ? [
                           {
                             kind: subject.type,
@@ -419,7 +424,7 @@ function CreationPageBody({
                             episode_id: subject.type === 'shot' ? currentEpisode?.id : undefined,
                           },
                         ]
-                      : []
+                      : [])]
                   }
                   prepareContext={prepareAssistantContext}
                 />
@@ -445,6 +450,8 @@ function CreationPageBody({
               >
                 <SourceStage
                   workspace={writing}
+                  onSelectedText={setSelectedText}
+                  onOutlineFocus={setOutlineFocus}
                   onRestoreWorkspace={restoreWorkspace}
                   registerBarrier={(barrier) => {
                     sourceBarrier.current = barrier;

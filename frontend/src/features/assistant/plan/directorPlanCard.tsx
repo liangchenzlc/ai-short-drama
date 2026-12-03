@@ -18,9 +18,12 @@ type DirectorPlanCardProps = {
   visible: boolean;
   readOnly: boolean;
   inCurrentTarget: boolean;
+  episodeLabel?: string;
+  selectionScope?: string;
   workspaceSelection?: readonly string[];
   onPick?: (ids: readonly string[] | null) => Promise<boolean>;
   onEdit: (selection: DirectorEditSelection, numbers: string[]) => void;
+  onSelection?: (value?: { taskId: string; selection: DirectorEditSelection; numbers: string[] }) => void;
   onLocate?: (target: TaskExecutionTarget, id: string, take?: { kind: DirectorKind; mediaId: string | null }) => Promise<void> | void;
   onChange?: (target: TaskExecutionTarget, ids: string[]) => void;
 };
@@ -37,11 +40,13 @@ function valuesFor(shot: DirectorShot): DirectorShotValues {
   return { title, shot_size, action, camera, duration_seconds, image_prompt, video_prompt, reference_ids, reason, inherit_scene_references, first_frame_id };
 }
 
-export function DirectorPlanCard({ accountId, task, active, visible, readOnly, inCurrentTarget, workspaceSelection = [], onPick, onEdit, onLocate, onChange }: DirectorPlanCardProps) {
+const noShots: readonly string[] = [];
+export function DirectorPlanCard({ accountId, task, active, visible, readOnly, inCurrentTarget, episodeLabel, selectionScope, workspaceSelection = noShots, onPick, onEdit, onSelection, onLocate, onChange }: DirectorPlanCardProps) {
   const [plan, setPlan] = useState<DirectorPlan | null>(null);
   const [kind, setKind] = useState<DirectorKind>('video');
   const [modelId, setModelId] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectionPage, setSelectionPage] = useState(selectionScope);
   const [drafts, setDrafts] = useState<Set<string>>(new Set());
   const [sceneDraft, setSceneDraft] = useState<DirectorScene>();
   const [picking, setPicking] = useState(false);
@@ -50,6 +55,16 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
   const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  useEffect(() => {
+    if (!onSelection || !plan || plan.proposal || collapsed) return;
+    const items = plan.shots.filter(shot => (selectionPage === selectionScope && selected.has(shot.id)) ||
+      (!!shot.target_id && workspaceSelection.includes(shot.target_id)));
+    if (items.length && items.length <= 16 && !items.some(shot => drafts.has(shot.id))) {
+      onSelection({ taskId: task.id, selection: { shots: items.map(shotVersion), prompts_only: false },
+        numbers: items.map(shot => String(plan.shots.indexOf(shot) + 1)) });
+      return () => onSelection();
+    }
+  }, [plan, selected, workspaceSelection, drafts, collapsed, selectionPage, selectionScope, task.id, onSelection]);
   const approvalSlot = `director-approval:${task.id}`;
   const [recovery] = useState(() => {
     try {
@@ -193,7 +208,7 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
   return <section className="assistantPlanCard directorPlan" aria-label="拍摄计划" data-testid="director-plan">
     <header className="planTop">
       <button ref={heading} className="planHeader" type="button" aria-expanded={!collapsed} aria-controls={listId} onClick={() => setCollapsed(!collapsed)}>
-        <Clapperboard size={15} aria-hidden /><span className="planTitle">拍摄计划 <span className="planCount">· {plan.shots.length} 镜</span></span>
+        <Clapperboard size={15} aria-hidden /><span className="planTitle">{episodeLabel ? `${episodeLabel} · ` : ''}拍摄计划 <span className="planCount">· {plan.shots.length} 镜</span></span>
         <ChevronDown size={14} className="planChevron" aria-hidden />
       </button>
       {plan.pending ? <Button size="small" type="text" disabled={disabled} loading={busy === 'stop-pending'}
@@ -221,7 +236,7 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
       <div className="directorBar directorSelectionBar">
         <Checkbox aria-label="选择全部镜头" indeterminate={shots.length > 0 && shots.length < plan.shots.length}
           checked={shots.length === plan.shots.length} disabled={disabled}
-          onChange={event => setSelected(new Set(event.target.checked ? plan.shots.map(shot => shot.id) : []))}>全选</Checkbox>
+          onChange={event => { setSelectionPage(selectionScope); setSelected(new Set(event.target.checked ? plan.shots.map(shot => shot.id) : [])); }}>全选</Checkbox>
         {!proposal && !!workspaceShots.length && <Button size="small" type="text" disabled={disabled || !canEdit(workspaceShots)}
           onClick={() => edit(workspaceShots)}>修改工作区已选 {workspaceShots.length} 镜</Button>}
         {proposal && <strong className="directorReviewLabel">待审修改 · {proposal.edits.length} 镜</strong>}
@@ -233,9 +248,12 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
             setClosing(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? null : expanded);
             setExpanded(expanded === shot.id ? null : shot.id);
           }} onClosed={() => setClosing(value => value === shot.id ? null : value)}
-          checked={selected.has(shot.id)} onCheck={checked => setSelected(value => {
-            const next = new Set(value); if (checked) next.add(shot.id); else next.delete(shot.id); return next;
-          })} disabled={disabled} onLocate={onLocate && inCurrentTarget ? (id, result) => void locate(id, result) : undefined}
+          checked={selected.has(shot.id)} onCheck={checked => {
+            setSelectionPage(selectionScope);
+            setSelected(value => {
+              const next = new Set(value); if (checked) next.add(shot.id); else next.delete(shot.id); return next;
+            });
+          }} disabled={disabled} onLocate={onLocate && inCurrentTarget ? (id, result) => void locate(id, result) : undefined}
           onDraft={dirty => setDrafts(value => {
             const next = new Set(value); if (dirty) next.add(shot.id); else next.delete(shot.id); return next;
           })}

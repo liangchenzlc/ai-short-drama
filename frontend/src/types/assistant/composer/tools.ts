@@ -14,6 +14,7 @@ export interface AssistantComposerToolsProps {
   contextBlockReason: string;
   inputContext: RefObject<AgentContextController | null>;
   onAddCanvasSelection?: () => void;
+  onAddCurrentContent?: () => void;
   selectedSkills: AssistantSkillChoice[];
   changeSkills: (skills: AssistantSkillChoice[]) => void;
 }

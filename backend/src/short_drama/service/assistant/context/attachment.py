@@ -9,6 +9,7 @@ from pathlib import PurePath
 
 from sqlalchemy import func, select
 
+from short_drama.agent.context.attachments import attachment_snapshot
 from short_drama.agent.context.media import MAX_INPUT_BYTES, inspect_attachment
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.db.scope.resource_scope import require_project
@@ -75,17 +76,7 @@ def freeze_attachments(session, conversation, identifiers, snapshot, video_audio
         if row.media_id and media is None:
             raise NotFound("Attachment media is no longer accessible")
         name = row.input_metadata.get("reference_token", row.name)
-        frozen.append(
-            {
-                "id": str(row.id),
-                "kind": row.kind,
-                "name": name,
-                "text_content": row.text_content,
-                "storage_locator": media.storage_locator if media else None,
-                "checksum_sha256": row.checksum_sha256,
-                "metadata": row.input_metadata,
-            }
-        )
+        frozen.append(attachment_snapshot(row, media.storage_locator if media else None))
         references.append(
             {
                 "type": "attachment",

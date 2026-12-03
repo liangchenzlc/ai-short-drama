@@ -8,6 +8,7 @@ from short_drama.agent.tools.ask_user.ask_user import SPEC as RUNTIME__ASK_USER
 from short_drama.agent.tools.canvas.apply_canvas_patch import SPEC as WORKBENCH__APPLY_CANVAS_PATCH
 from short_drama.agent.tools.context.enable_tools import SPEC as RUNTIME__ENABLE_TOOLS
 from short_drama.agent.tools.context.propose_director_plan import SPEC as DIRECTOR_PROPOSAL
+from short_drama.agent.tools.context.propose_subjects import SPEC as SUBJECT_PROPOSAL
 from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
@@ -129,6 +130,7 @@ TOOL_SPECS = (
     RUNTIME__RECORD_TASK_OBSERVATION,
     RUNTIME__UPDATE_PLAN,
     DIRECTOR_PROPOSAL,
+    SUBJECT_PROPOSAL,
     RUNTIME__ENABLE_TOOLS,
     EXECUTE,
     LS,

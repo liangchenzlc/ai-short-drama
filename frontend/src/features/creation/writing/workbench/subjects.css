@@ -43,14 +43,12 @@
 .studio-detail .studio-projects .writingSubjectDialog .writingSubjectForm :is(input, textarea, select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--writing-control-height); padding: 8px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); outline: none; box-shadow: none; background: var(--writing-field); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.7; }
 .studio-detail .studio-projects .writingSubjectDialog .writingSubjectForm :is(input, textarea, select):hover { border-color: var(--writing-border-hover); }
 .studio-detail .studio-projects .writingSubjectDialog .writingSubjectForm :is(input, textarea, select):focus { border-color: var(--writing-focus); outline: none; box-shadow: none; }
-.writingSubjectDialog .writingSubjectForm label:focus-within > span, .writingSubjectDialog .writingSubjectDescriptionField:focus-within .writingSubjectDescriptionHead label { color: var(--ink); }
+.writingSubjectDialog .writingSubjectForm label:focus-within > span, .writingSubjectDialog .writingSubjectDescriptionField:focus-within label { color: var(--ink); }
 .studio-detail .studio-projects .writingSubjectDialog .writingSubjectForm .writingSubjectNameField input { min-height: 44px; font-size: 16px; font-weight: 500; }
 .writingSubjectDialog .writingSubjectMetaFields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .writingSubjectDialog .writingSubjectForm textarea { resize: vertical; }
 .writingSubjectDialog .writingSubjectSummaryField textarea { min-height: 68px; }
 .writingSubjectDialog .writingSubjectDescriptionField { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 320px; }
-.writingSubjectDialog .writingSubjectDescriptionHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.writingSubjectDialog .writingSubjectDescriptionHead .ant-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding-inline: 8px; color: var(--sub); font-size: 12px; }
 .writingSubjectDialog .writingSubjectDescriptionField textarea { flex: 1; min-height: 280px; line-height: 1.85; }
 .writingSubjectDialog .writingFieldError { margin-top: -12px; font-size: 12px; }
 .writingSubjectDialog .writingFieldError button { margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

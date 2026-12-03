@@ -74,7 +74,32 @@ class GlobalConversationDelete(InputModel):
     row_version: Identifier
 
 
+class ScriptSelection(InputModel):
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    text: str = Field(min_length=1, max_length=30000)
+
+    @model_validator(mode="after")
+    def valid_span(self):
+        if self.end - self.start != len(self.text):
+            raise ValueError("剧本选区与原文长度不一致")
+        return self
+
+
 class TaskSubjectReference(InputModel):
+    field: (
+        Literal[
+            "source_text",
+            "logline",
+            "synopsis",
+            "global_outline",
+            "outline",
+            "script",
+            "description",
+        ]
+        | None
+    ) = None
+    selection: ScriptSelection | None = None
     project_id: Identifier
     workspace_id: Identifier | None = None
     episode_id: Identifier | None = None
@@ -133,6 +158,15 @@ class TaskSubjectReference(InputModel):
             parse_identifier(self.id)
         if self.kind != "node" and self.content_revision is not None:
             raise ValueError("Only canvas nodes have a separate content revision")
+        if self.field and self.field not in {
+            "workspace": {"source_text"},
+            "story": {"logline", "synopsis", "global_outline"},
+            "episode": {"outline", "script"},
+            "subject": {"description"},
+        }.get(self.kind, ()):
+            raise ValueError("该对象没有此字段")
+        if self.selection and self.field != "script":
+            raise ValueError("只有正文可选中片段")
         return self
 
 
@@ -152,7 +186,17 @@ class TaskSubjectSelection(InputModel):
         if len(set(self.retain_keys)) != len(self.retain_keys):
             raise ValueError("Retained subjects must be unique")
         keys = [
-            (s.project_id, s.source_kind, s.source_id, s.workspace_id, s.kind, s.id, s.purpose)
+            (
+                s.project_id,
+                s.source_kind,
+                s.source_id,
+                s.workspace_id,
+                s.kind,
+                s.id,
+                s.purpose,
+                s.field,
+                (s.selection.start, s.selection.end) if s.selection else None,
+            )
             for s in self.subjects
         ]
         if len(set(keys)) != len(keys):
@@ -214,6 +258,15 @@ class TaskSubjectOption(TaskSubjectReference):
     source_name: str
 
 
+class SubjectAdoption(InputModel):
+    selected: list[int] = Field(min_length=1, max_length=30)
+
+
+class SubjectAdoptionRead(ReadModel):
+    selected: list[int]
+    workbench_change: WorkbenchChange
+
+
 class TaskSubjectInspect(InputModel):
     subjects: Annotated[list[TaskSubjectReference], Field(min_length=1, max_length=16)]
 
@@ -264,6 +317,8 @@ class TaskAttachmentMetadata(ReadModel):
 
 
 class AssistantTaskMessage(AssistantMessageCreate):
+    creative: bool = False
+    active_subject: TaskSubjectReference | None = None
     director: bool = False
     director_edit: DirectorEditSelection | None = None
     confirm_unknown: bool = False

@@ -210,6 +210,17 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
     await expect(undo).not.toBeVisible();
     expect(plan.shots[2].video_prompt).toBe(longPrompt);
     expect(plan.shots.filter(shot => shot.revision !== '1').map(shot => shot.id)).toEqual(['23']);
+    if (layout === 'standard' && width === 1280) {
+      const box = card.getByRole('checkbox', { name: '选择第 2 镜' });
+      await box.check();
+      const refine = page.getByRole('button', { name: '只优化所选镜头的提示词' });
+      await expect(refine).toBeVisible();
+      await page.getByRole('button', { name: '剧本创作', exact: true }).click();
+      await expect(refine).toBeHidden();
+      await page.getByRole('button', { name: '分镜制作', exact: true }).click();
+      await expect(card).toBeVisible();
+      if (await box.isChecked()) await box.uncheck();
+    }
     for (const index of [2, 4]) {
       const box = card.getByRole('checkbox', { name: `选择第 ${index} 镜` });
       await box.focus(); await box.press('Space'); await expect(box).toBeChecked();
@@ -368,25 +379,11 @@ for (const existing of [false, true]) test(`空设置或设置草稿不阻止助
   expect(writes).toEqual([]);
 });
 
-for (const mode of ['standard', 'infinite_canvas'] as const) test(`director entry sends no empty request and starts without a Skill in ${mode}`, async ({ page }, info) => {
+test('canvas director entry sends no empty request and starts without a Skill', async ({ page }, info) => {
   const state = await assistantFixture(page);
   state.conversations.splice(0);
-  let episodeReads = 0;
-  if (mode === 'standard') {
-    await page.route('**/workspaces/20/episodes?**', route => {
-      episodeReads += 1;
-      const items = state.tasks.some(item => item.director) ? [directorEpisode('40', 1)] : [];
-      return route.fulfill({ json: { items, total: items.length, offset: 0, limit: 100, episodes_version: '1' } });
-    });
-    await page.route('**/workspaces/20/settings', route => route.fulfill({ json: {
-      workspace_id: '20', row_version: '1', origin: null, format: 'single', source_text: '',
-      planned_episode_count: null, target_episode_duration_seconds: null, aspect_ratio: null, genre: '',
-      visual_style: '写实电影', audience_gender: 'all', audience_age: 'young',
-    } }));
-  }
   await page.route('**/api/v1/assistant/tasks/501/director', route => route.fulfill({ json: null }));
-  await page.setViewportSize({ width: mode === 'standard' ? 1280 : 1600, height: 900 });
-  await page.goto(mode === 'standard' ? `${root}/source?assistant=open` : assistantSurface);
+  await page.goto(assistantSurface);
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
   const start = panel.getByRole('button', { name: '导演执导' });
   const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
@@ -399,22 +396,15 @@ for (const mode of ['standard', 'infinite_canvas'] as const) test(`director entr
   await panel.screenshot({ path: info.outputPath('director-entry.png'), animations: 'disabled' });
   await input.fill('女主在站台发现钥匙，拆成六镜。');
   await panel.getByRole('button', { name: '发送', exact: true }).click();
-  await expect.poll(() => sends().at(-1)?.body)
-    .toMatchObject({ director: true, new_task: true,
-      execution_target: mode === 'standard' ? { mode, project_id: '10', workspace_id: '20' }
-        : { mode, project_id: '10', canvas_id: 'canvas-key' } });
+  await expect.poll(() => sends().at(-1)?.body).toMatchObject({ director: true, new_task: true,
+    execution_target: { mode: 'infinite_canvas', project_id: '10', canvas_id: 'canvas-key' } });
   expect(sends()[0].body).not.toHaveProperty('skills');
-  expect(sends()[0].body.execution_target).not.toHaveProperty('episode_id');
-  if (mode === 'standard') {
-    await expect(page).toHaveURL(/episode=40/);
-    expect(episodeReads).toBeGreaterThan(1);
-  }
   expect(state.errors).toEqual([]);
 });
 
 const directorEpisode = (id: string, position: number, has_script = false) => ({
   id, workspace_id: '20', position, title: `车站 ${position}`, outline_excerpt: '',
-  has_outline: false, has_script, row_version: '1', shots_version: '1',
+  has_outline: false, has_script, has_storyboard: false, row_version: '1', shots_version: '1',
 });
 
 test('计划改为单集后仍在实际第 2 集，助手使用第 2 集作为新指令目标', async ({ page }, info) => {
@@ -423,7 +413,10 @@ test('计划改为单集后仍在实际第 2 集，助手使用第 2 集作为�
   Object.assign(state.workspaceSettings, { origin: 'idea', format: 'series', planned_episode_count: 3 });
   const items = [directorEpisode('40', 1), directorEpisode('41', 2), directorEpisode('42', 3)];
   await page.route('**/workspaces/20/episodes?**', r => r.fulfill({ json: { items, total: 3, offset: 0, limit: 100, episodes_version: '1' } }));
-  await page.goto(`${root}/source?episode=41&assistant=open`); await page.getByRole('button', { name: '作品设置', exact: true }).click();
+  await page.route('**/workspaces/20/episodes/41', route => route.fulfill({ json: { ...items[1], outline: '', script: '' } }));
+  await page.goto(`${root}/source?writing=script&episode=41&assistant=open`);
+  await expect(page.getByRole('textbox', { name: '剧本正文', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '作品设置', exact: true }).click();
   await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
   expect(await page.locator('.writingSetupContent').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -431,31 +424,116 @@ test('计划改为单集后仍在实际第 2 集，助手使用第 2 集作为�
   await page.getByRole('radio', { name: '单集', exact: true }).check(); await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('button', { name: '切换当前集' })).toContainText('第 02 集');
   await page.getByRole('textbox', { name: '给助手的消息' }).fill('整理本集梗概'); await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect.poll(() => state.calls.find(r => r.method === 'POST' && r.path.endsWith('/messages'))?.body.execution_target)
-    .toMatchObject({ workspace_id: '20', episode_id: '41' });
+  await expect.poll(() => state.calls.find(r => r.method === 'POST' && r.path.endsWith('/messages'))?.body.active_subject)
+    .toMatchObject({ workspace_id: '20', episode_id: '41', field: 'script' });
   expect(state.workspaceSettings.planned_episode_count).toBe(1);
 });
 
-test('director asks only for an unselected series episode and uses its saved script', async ({ page }) => {
+for (const width of [1280, 1440]) test(`context suggestions prepare without sending and keep the selected episode at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
   const state = await assistantFixture(page);
+  Object.assign(state.workspaceSettings, { origin: 'idea', format: 'series', planned_episode_count: 2 });
+  const episodes = [directorEpisode('40', 1, true), directorEpisode('41', 2, true)];
   await page.route('**/workspaces/20/episodes?**', route => route.fulfill({ json: {
-    items: [directorEpisode('40', 1), directorEpisode('41', 2, true)], total: 2, offset: 0, limit: 100, episodes_version: '2',
+    items: episodes, total: 2, offset: 0, limit: 100, episodes_version: '2',
   } }));
-  await page.route('**/api/v1/assistant/tasks/501/director', route => route.fulfill({ json: null }));
-  await page.goto(`${root}/source?assistant=open`);
-  await page.getByRole('button', { name: '导演执导' }).click();
-  const episode = page.getByRole('combobox', { name: '选择执导分集' });
-  await episode.click();
-  await page.getByRole('option', { name: '第 2 集 · 车站 2' }).click();
-  await expect.poll(() => state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))?.body)
-    .toMatchObject({ director: true, execution_target: { episode_id: '41' }, subject_selection: {
-      subjects: [{ kind: 'episode', episode_id: '41', id: '41' }],
-    } });
-  const inspected = state.calls.find(call => call.path.endsWith('/subjects/metadata'));
-  expect(inspected?.body.subjects).toEqual([{ project_id: '10', workspace_id: '20', episode_id: '41',
-    source_kind: 'project', source_id: '10', kind: 'episode', id: '41', revision: '1' }]);
-  await expect(page).toHaveURL(/episode=41/);
-  await expect(episode).not.toBeVisible();
+  for (const episode of episodes) await page.route(`**/workspaces/20/episodes/${episode.id}`, route => route.fulfill({ json: {
+    ...episode, outline: '', script: `01-01 夜 内 药房\n林夏说：第 ${episode.position} 集。`,
+  } }));
+  await page.goto(`${root}/source?writing=script&episode=40&assistant=open&conversation=301`);
+  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+  const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
+  const suggestions = panel.getByRole('group', { name: '建议下一步' });
+  const send = panel.getByRole('button', { name: '发送', exact: true });
+  const posts = () => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
+  await expect(page.getByRole('button', { name: /^(生成.*正文|重新生成)$/ })).toHaveCount(0);
+  const screenplay = page.getByRole('textbox', { name: '剧本正文', exact: true });
+  await expect(screenplay).toContainText('林夏说');
+  await screenplay.press('Control+Home');
+  await screenplay.press('Shift+End');
+  await expect(suggestions.getByRole('button', { name: '精简选中对白' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: '把第 1 集拆成分镜' })).toHaveCount(0);
+  await expect(page.getByRole('toolbar', { name: '选区操作' }).getByRole('button', { name: '精简' })).toBeVisible();
+  await screenplay.press('ArrowRight');
+  await suggestions.getByRole('button', { name: '把第 1 集拆成分镜' }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('把这一集拆成分镜。');
+  expect(posts()).toHaveLength(0);
+  const chip = panel.getByRole('button', { name: '移除素材第 1 集 · 正文' });
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveCSS('opacity', '1');
+  await page.getByRole('button', { name: '切换当前集' }).click();
+  await page.getByRole('menuitem', { name: '第 02 集 · 车站 2' }).click();
+  await expect(suggestions.getByRole('button', { name: '把第 2 集拆成分镜' })).toBeVisible();
+  await expect(chip).toBeVisible();
+  await input.fill('只点评这集的节奏。');
+  await page.screenshot({ path: info.outputPath('pinned-episode.png'), animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await send.click();
+  await expect.poll(() => posts()[0]?.body).toMatchObject({
+    creative: true, content: '只点评这集的节奏。', active_subject: { episode_id: '41' },
+    subject_selection: { subjects: [{ id: '40', episode_id: '40', field: 'script' }] },
+  });
+  expect(posts()[0].body).not.toHaveProperty('director');
+  await expect(input).toHaveValue('');
+  await expect(screenplay).toContainText('第 2 集');
+  await screenplay.press('Control+Home');
+  await screenplay.press('Shift+End');
+  await suggestions.getByRole('button', { name: '精简选中对白' }).click();
+  await panel.getByRole('button', { name: '移除素材第 2 集 · 选中正文' }).click();
+  await input.fill('只点评当前页。');
+  await send.click();
+  await expect.poll(() => posts()[1]?.body).toMatchObject({ creative: true,
+    subject_selection: { subjects: [], retain_keys: [] }, active_subject: { episode_id: '41' },
+  });
+  expect(posts()[1].body.active_subject).not.toHaveProperty('selection');
+});
+
+test('standard attachment menu pins current writing without changing the draft', async ({ page }) => {
+  const state = await assistantFixture(page);
+  await page.goto(`${root}/source?writing=script&episode=40&assistant=open&conversation=301`);
+  const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
+  await input.fill('只点评这集的节奏。');
+  await page.getByRole('button', { name: '添加附件', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: /引用画布选中节点/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '引用当前内容', exact: true }).click();
+  await expect(page.getByRole('button', { name: '移除素材第 1 集 · 正文', exact: true })).toBeVisible();
+  await expect(input).toHaveValue('只点评这集的节奏。');
+  await expect(input).toBeFocused();
+  expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(0);
+  expect(state.calls.find(call => call.path === '/subjects/metadata')?.body.subjects).toMatchObject([
+    { kind: 'episode', id: '40', field: 'script' },
+  ]);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+test('whole-script rewrite opens the exact archive and does not require adoption or a diff', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  state.beginReply();
+  state.startOperation();
+  Object.assign(state.operations[0], {
+    tool_name: 'workbench__apply_standard_patch',
+    result_refs: [{ kind: 'episode', id: '40', project_id: '10', workspace_id: '20', row_version: '2',
+      creative_change: { episode: 1, fields: ['script'], archive_id: '210' } }],
+  });
+  state.finishOperation();
+  state.finishReply('重写完成。');
+  const original = '原稿：药剂师收到明天的处方。';
+  await page.route('**/projects/10/workspaces/20/episodes/40/script-revisions/210', route => route.fulfill({ json: {
+    id: '210', episode_id: '40', before_version: '1', after_version: '2', source: 'assistant',
+    before_content: original, after_content: '新稿：处方上是她的名字。', created_at: time,
+  } }));
+  await page.goto(`${root}/source?assistant=open&conversation=301`);
+  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+  await expect(panel.getByText('已重写第 1 集正文，原稿已归档')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '撤销', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^(查看改动|采用)$/ })).toHaveCount(0);
+  await panel.getByRole('button', { name: '查看原稿' }).click();
+  const archive = page.getByRole('dialog', { name: '第 1 集正文 · 原稿' });
+  await expect(archive.getByText(original)).toBeVisible();
+  await expect(archive.getByText('新稿：处方上是她的名字。')).toHaveCount(0);
+  await expect(archive).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: info.outputPath('script-archive.png'), animations: 'disabled' });
 });
 
 test('director uses a selected canvas script without asking for an episode', async ({ page }) => {
@@ -1909,8 +1987,8 @@ for (const width of [1440, 1280]) test(`composer menus offer scoped attachments 
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveCount(4);
   await expect(menu).toContainText('图片'); await expect(menu).toContainText('文本');
-  await expect(menu.getByRole('menuitem', { name: /引用画布选中节点/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(menu).toContainText('仅画布可用');
+  await expect(menu.getByRole('menuitem', { name: '引用当前内容', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /引用画布选中节点/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   const trigger = page.getByRole('button', { name: '选择 Skill', exact: true });
   await trigger.click();
@@ -2053,6 +2131,7 @@ test('shared canvas presentation uses the same anchored Skill list without stand
   await expect(panel.getByRole('button', { name: '选择 Skill', exact: true })).toBeFocused();
   await panel.getByRole('button', { name: '添加附件', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: '引用画布选中节点', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('menuitem', { name: '引用当前内容', exact: true })).toHaveCount(0);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -3425,6 +3504,49 @@ for (const width of [1440, 1280]) test(`canvas result cards preserve node locati
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
+test('assistant library picker keeps long image names horizontal and references only after confirmation', async ({ page }, info) => {
+  const state = await assistantFixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const name = '图片-383638354857562112-1';
+  const asset = { asset_id: '7001', media_id: '9901', name, media_type: 'image', row_version: '1',
+    url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#324560"/><circle cx="160" cy="120" r="60" fill="#9dbbd9"/></svg>') };
+  await page.route('**/api/v1/media-library/items?**', route => {
+    const query = new URL(route.request().url()).searchParams;
+    const items = query.get('media_type') === 'image' && name.includes(query.get('name') ?? '') ? [asset] : [];
+    return route.fulfill({ json: { items, total: items.length, offset: 0, limit: 20 } });
+  });
+  await page.route(`**/api/v1/media-library/items/${asset.asset_id}`, route => route.fulfill({ json: asset }));
+  await page.goto(`${root}/source?assistant=open&conversation=301`);
+  await page.getByRole('button', { name: '添加附件', exact: true }).click();
+  await page.getByRole('menuitem', { name: '从资产库选择', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const title = dialog.getByText(name, { exact: true });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())!.height).toBeLessThan(32);
+  const assetButton = dialog.getByRole('button', { name, exact: true });
+  const confirm = dialog.getByRole('button', { name: '引用素材', exact: true });
+  await expect(confirm).toBeDisabled();
+  const preview = dialog.getByRole('button', { name: `预览${name}`, exact: true });
+  await preview.click();
+  await expect(page.locator('.ant-image-preview-img')).toHaveAttribute('alt', name);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ant-image-preview-img')).toHaveCount(0);
+  await expect(preview).toBeFocused();
+  await dialog.getByRole('textbox', { name: '搜索素材', exact: true }).fill('没有匹配');
+  await expect(dialog.getByText('没有匹配的素材', { exact: true })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '搜索素材', exact: true }).fill('383638');
+  await assetButton.click();
+  await expect(assetButton).toHaveAttribute('aria-pressed', 'true');
+  const references = () => state.calls.filter(call => call.path.endsWith('/attachments/references'));
+  expect(references()).toHaveLength(0);
+  await dialog.screenshot({ path: info.outputPath('assistant-asset-picker.png'), animations: 'disabled' });
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '移除附件林晚', exact: true })).toBeVisible();
+  expect(references().map(call => call.body)).toEqual([{ source_type: 'media', source_id: '9901' }]);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
 for (const fresh of [false, true]) test(`an uncertain attachment keeps the draft and reuses the original reference request (fresh: ${fresh})`, async ({ page }) => {
   const state = await assistantFixture(page);
   if (fresh) state.conversations.splice(0);
@@ -3440,7 +3562,9 @@ for (const fresh of [false, true]) test(`an uncertain attachment keeps the draft
   await input.fill('保留附件草稿');
   await page.getByRole('button', { name: '添加附件', exact: true }).click();
   await page.getByRole('menuitem', { name: '从资产库选择', exact: true }).click();
-  await page.getByRole('dialog', { name: '添加资产上下文', exact: true }).getByRole('button', { name: '添加', exact: true }).first().click();
+  const picker = page.getByRole('dialog', { name: '资产库', exact: true });
+  await picker.getByRole('button', { name: '雨夜站台', exact: true }).click();
+  await picker.getByRole('button', { name: '引用素材', exact: true }).click();
   await expect(page.getByRole('group', { name: '需要处理' }).getByRole('status')).toContainText('无法连接服务');
   await expect(page.getByRole('button', { name: '使用原请求核对资产引用', exact: true })).toBeVisible();
   await expect(input).toHaveValue('保留附件草稿');

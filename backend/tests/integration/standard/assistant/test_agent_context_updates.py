@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
@@ -13,20 +14,30 @@ from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.runtime.agent import build_agent
 from short_drama.agent.runtime.middleware import ContextMiddleware, SkillSummarizationMiddleware
 from short_drama.core.time import utcnow
-from short_drama.domain import Project
+from short_drama.domain import Episode, Project
 from short_drama.domain.assistant.context.context import AgentAttachment
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall, AgentTurn
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
+from short_drama.service.assistant.context.attachment import AgentAttachmentService
+from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 from short_drama.utils.snowflake import next_id
 from tests.integration.standard.assistant.test_agent_context_compaction import runtime
 from tests.integration.standard.assistant.test_agent_runtime import runtime_for
+from tests.integration.standard.assistant.test_creative_assistant import (
+    execute as execute_creative,
+)
+from tests.integration.standard.assistant.test_creative_assistant import (
+    script_ref,
+    send,
+    setup_episodes,
+)
 from tests.integration.standard.assistant.test_global_assistant_tasks import new_task, task_service
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     task_workspace as task_workspace,
 )
 from tests.support.assistant_model import ScriptedModel
 from tests.support.assistant_primary import prepare_primary_subjects, primary_references
-from tests.support.assistant_runtime import RuntimeTransport, calls
+from tests.support.assistant_runtime import RuntimeTransport, calls, tool_result
 
 pytestmark = pytest.mark.integration
 
@@ -39,6 +50,186 @@ def task_directory(request):
     ]
     assert len(entries) == 1
     return entries[0]
+
+
+def test_creative_text_attachments_follow_the_chat_across_tasks_and_pages(
+    task_workspace, monkeypatch
+):
+    from short_drama.agent.context import graph
+    from short_drama.agent.context.attachments import TEXT_ATTACHMENT_INDEX
+
+    monkeypatch.setattr(graph, "TEXT_ATTACHMENT_PAGE", 1)
+    factory, settings, _ = task_workspace
+    project, first, second, conversation = setup_episodes(task_workspace)
+    original_answer = "林夏在药房工作。"
+    long_text = (
+        original_answer
+        + "\n"
+        + "客人只登记桌椅，不记录人物。\n" * 600
+        + "林夏第一次没有回家，是为了守住账本。\n"
+        + "客人只登记桌椅，不记录人物。\n" * 300
+        + "备用证据：LATE-Q5Z3。"
+    )
+    with factory() as session:
+        service = task_service(session, settings)
+        attachments = AgentAttachmentService(session, settings)
+        short = attachments.upload(
+            conversation.id, BytesIO(original_answer.encode()), "人物小传.txt", "short"
+        )
+        long = attachments.upload(
+            conversation.id, BytesIO(long_text.encode()), "情节记录.txt", "long"
+        )
+        pending = attachments.upload(
+            conversation.id, BytesIO(b"UNSENT-FILE"), "未发送.txt", "pending"
+        )
+        another_chat = service.create_global_conversation({"project_id": project.id}, "elsewhere")
+
+    first_turn = send(
+        task_workspace,
+        project,
+        conversation,
+        "start",
+        "林夏在哪工作？",
+        active=script_ref(project, first),
+        attachment_ids=[short.id, long.id],
+    )
+    initial = execute_creative(
+        task_workspace, first_turn, {"action": "read"}, {"text": original_answer}
+    ).main_requests[1]
+    assert "守住账本" not in json.dumps(initial, ensure_ascii=False)
+
+    followup = send(
+        task_workspace,
+        project,
+        conversation,
+        "followup",
+        "她第一次为什么没有回家？",
+        active=script_ref(project, second),
+        attachment_selection={"expected_input_revision": "0", "retain_ids": []},
+    )
+    assert followup.task.id != first_turn.task.id
+    read = "runtime__read_resource"
+    transport = execute_creative(
+        task_workspace,
+        followup,
+        {"action": "read"},
+        calls(("enable", "runtime__enable_tools", {"names": [read]})),
+        calls(
+            (
+                "directory",
+                read,
+                {"ref_id": TEXT_ATTACHMENT_INDEX, "purpose": "找前文资料", "offset": 1},
+            )
+        ),
+        calls(
+            (
+                "read",
+                read,
+                {"ref_id": str(long.id), "purpose": "核对原因", "offset": len(long_text) - 50},
+            )
+        ),
+        {"text": "她是为了守住账本。"},
+    )
+    request = transport.main_requests[1]  # First answer-model call, after intent routing.
+    directory = task_directory(request)
+    assert [item["ref_id"] for item in directory["resources"]] == [str(long.id)]
+    assert directory["attachment_evidence"]["more_files"] == {
+        "ref_id": TEXT_ATTACHMENT_INDEX,
+        "offset": 1,
+    }
+    listed = tool_result(transport.main_requests[-2], "directory")
+    assert [item["ref_id"] for item in listed["text_files"]] == [str(short.id)]
+    assert listed["next_offset"] is None
+    assert str(pending.id) not in json.dumps(request, ensure_ascii=False)
+    assert original_answer in [message["content"] for message in request["messages"]]
+    assert "为了守住账本" in json.dumps(request, ensure_ascii=False)
+    assert "LATE-Q5Z3" not in json.dumps(request, ensure_ascii=False)
+    assert "LATE-Q5Z3" in tool_result(transport.main_requests[-1], "read")["content"]
+    assert "workbench__apply_standard_patch" not in {
+        tool["function"]["name"] for tool in transport.main_requests[-1]["tools"]
+    }
+
+    with factory() as session:
+        task_service(session, settings)
+        AgentAttachmentService(session, settings).delete(conversation.id, long.id)
+        receipt = session.scalar(
+            select(AgentToolCall)
+            .join(AgentTurn, AgentTurn.id == AgentToolCall.turn_id)
+            .where(AgentTurn.run_id == followup.run.id, AgentToolCall.provider_call_id == "read")
+        )
+        assert f"attachment:{long.id}" in receipt.result["source_context"]["subject_keys"]
+        assert session.get(Episode, first.id).script == first.script
+        assert session.get(Episode, second.id).script == second.script
+
+    for chat, key, expected in (
+        (another_chat, "other", set()),
+        (conversation, "removed", {str(short.id)}),
+    ):
+        turn = send(
+            task_workspace,
+            project,
+            chat,
+            key,
+            "再说一下那件事。",
+            active=script_ref(project, second),
+        )
+        routing, answer = execute_creative(
+            task_workspace,
+            turn,
+            {"action": "read"},
+            {"text": "没有可确认的新线索。"},
+        ).main_requests
+        assert {item["ref_id"] for item in task_directory(answer)["resources"]} == expected
+        assert "守住账本" not in json.dumps(routing, ensure_ascii=False)
+        assert "守住账本" not in json.dumps(answer, ensure_ascii=False)
+
+
+def test_deleted_text_is_rechecked_at_model_entry(task_workspace, monkeypatch):
+    factory, settings, _ = task_workspace
+    project, first, second, conversation = setup_episodes(task_workspace)
+    marker = "PRE-CALL-WITHDRAWAL-Z9"
+    with factory() as session:
+        task_service(session, settings)
+        attachment = AgentAttachmentService(session, settings).upload(
+            conversation.id, BytesIO(marker.encode()), "临时线索.txt", "withdrawn"
+        )
+    initial = send(
+        task_workspace,
+        project,
+        conversation,
+        "seed",
+        "请读资料。",
+        active=script_ref(project, first),
+        attachment_ids=[attachment.id],
+    )
+    execute_creative(task_workspace, initial, {"action": "read"}, {"text": marker})
+    followup = send(
+        task_workspace,
+        project,
+        conversation,
+        "next",
+        "请再确认一次。",
+        active=script_ref(project, second),
+    )
+    original = AgentToolExecutionService.model_input
+    entry_attempts = []
+
+    def delete_between_context_and_model(service, state, execution_identity):
+        entry_attempts.append(state)
+        if len(entry_attempts) == 1:
+            assert any(message.content == marker for message in state["messages"])
+            with factory() as session:
+                task_service(session, settings)
+                AgentAttachmentService(session, settings).delete(conversation.id, attachment.id)
+        return original(service, state, execution_identity)
+
+    monkeypatch.setattr(AgentToolExecutionService, "model_input", delete_between_context_and_model)
+    request = execute_creative(
+        task_workspace, followup, {"action": "read"}, {"text": "没有可核对的资料。"}
+    ).main_requests[1]
+    assert len(entry_attempts) == 2
+    assert task_directory(request)["resources"] == []
+    assert marker not in json.dumps(request, ensure_ascii=False)
 
 
 def test_supplemental_attachment_directory_updates_on_add_and_remove(task_workspace):

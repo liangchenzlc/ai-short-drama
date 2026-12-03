@@ -20,6 +20,7 @@ from short_drama.agent.core.state import (
     public_run_error,
     wait_locked,
 )
+from short_drama.agent.memory.sources import reply_source_references
 from short_drama.agent.runtime.events import (
     finish_trace_locked,
     run_state_locked,
@@ -184,9 +185,10 @@ class AgentRunService(AgentConversationService):
                 if run.status in TERMINAL or run.cancel_requested:
                     return None
             root = root_scope_locked(self.session, run)
+            pending_task = pending_task_locked(self.session, task, run)
             names = (run.checkpoint or {}).get("permitted_tool_names")
             if names is None:
-                specs = available_specs(pending_task_locked(self.session, task), media_enabled=True)
+                specs = available_specs(pending_task, media_enabled=True)
                 names = [spec.name for spec in specs]
                 run.config_snapshot = {
                     **run.config_snapshot,
@@ -252,6 +254,10 @@ class AgentRunService(AgentConversationService):
                 title_input=title_input,
                 title_attempted=title_attempted,
                 discussion_revision=bool(run.checkpoint.get("discussion_revision")),
+                creative=bool(
+                    pending_task.effective_state.get("creative_turn")
+                    and not pending_task.effective_state.get("creative_route")
+                ),
                 pending_input=(
                     not run.checkpoint.get("discussion_revision")
                     and task.input_revision > task.applied_input_revision
@@ -399,6 +405,9 @@ class AgentRunService(AgentConversationService):
                     for turn_id in (*fragment_turn_ids, turn.id if turn else None)
                     for part in text_parts_for_turn(self.session, conversation, run, turn_id)
                 ]
+                response = (task.effective_state.get("creative_route") or {}).get("response")
+                if response and not claim.discussion_revision:
+                    content, text_parts = response, []
                 content = display_safe(content)
 
                 if run.checkpoint.get("discussion_revision"):
@@ -417,7 +426,11 @@ class AgentRunService(AgentConversationService):
                         role="assistant",
                         kind=KIND_REPLY,
                         content=content,
-                        references=[],
+                        references=reply_source_references(
+                            task, ((turn.response or {}).get("graph_message") or {}).get("data", {})
+                        )
+                        if turn is not None
+                        else [],
                         artifacts=[],
                         created_at=utcnow(),
                     )

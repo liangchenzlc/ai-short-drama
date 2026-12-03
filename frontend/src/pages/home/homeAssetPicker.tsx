@@ -67,7 +67,7 @@ export function HomeAssetPicker({ kinds, existingIds, remaining, accept, onUploa
   }
 
   return (
-    <Modal open centered width={920} footer={null} className="asset-library-picker-modal homeAssetLibrary"
+    <Modal open centered width={920} footer={null} className="asset-library-picker-modal hostAssetLibrary homeAssetLibrary"
       title={<span className="sr-only">素材库</span>} onCancel={onClose} focusTriggerAfterClose={false}
       afterOpenChange={(open) => { if (open) search.current?.focus(); }}>
       <AssetPickerView heading={<span>素材库</span>} searchRef={search} keyword={query.keyword} onSearch={(keyword) => update({ keyword })}

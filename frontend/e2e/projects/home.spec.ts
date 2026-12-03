@@ -586,3 +586,26 @@ test('directory errors retry and configuration refreshes without clearing the dr
   await expect(button(page, '音频模型')).toHaveText('朗读');
   await expect(input(page)).toHaveValue(draft);
 });
+
+
+test('short-drama idea suggestion is only a draft, with source separate from the final request', async ({ page }) => {
+  await homeFixture(page);
+  let body: Record<string, unknown> | undefined;
+  await page.route(PROMPT_ROUTE, route => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: assistantReceipt });
+  });
+  await page.goto('/');
+  await mode(page, '短剧');
+  await input(page).fill('药剂师收到明天的处方。');
+  await button(page, '把这个想法写成故事梗概').click();
+  await expect(input(page)).toBeFocused();
+  await expect(input(page)).toHaveValue('把这个想法写成故事梗概。');
+  expect(body).toBeUndefined();
+  await input(page).fill('把这个想法写成故事梗概，再拆成 5 集。');
+  await send(page).click();
+  await expect.poll(() => body).toMatchObject({ workspace_mode: 'standard',
+    prompt: '把这个想法写成故事梗概，再拆成 5 集。', source_text: '药剂师收到明天的处方。',
+    format_explicit: false, count_explicit: false,
+  });
+});

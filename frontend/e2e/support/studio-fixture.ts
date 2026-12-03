@@ -108,7 +108,7 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === `${workspaceRoot}/story`) return reply({ workspace_id: '20', row_version: '1', logline: '', synopsis: '', world_background: '', global_outline: '' });
     if (path === `${workspaceRoot}/subjects`) return reply(paged(subjects.filter(item => !query.get('kind') || item.kind === query.get('kind'))));
     const episode = { id: '40', workspace_id: '20', position: 1, title: '雨夜来信', outline: '', script: writing.editing_script.content,
-      row_version: '1', shots_version: storyboardVersion, has_script: true, has_outline: false, outline_excerpt: '' };
+      row_version: '1', shots_version: storyboardVersion, has_script: true, has_outline: false, has_storyboard: false, outline_excerpt: '' };
     if (path === `${workspaceRoot}/episodes`) {
       if (controls.delayWriting) await new Promise(resolve => setTimeout(resolve, controls.delayWriting));
       return reply({ ...paged([episode]), episodes_version: '1' });

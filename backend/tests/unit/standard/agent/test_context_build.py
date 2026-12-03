@@ -1,9 +1,13 @@
 from types import SimpleNamespace
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 
 
-def test_context_build_revokes_whole_tool_group_without_losing_plan_or_compaction():
+@pytest.mark.parametrize("withdraw_attachment", [False, True])
+def test_context_build_revokes_whole_tool_group_without_losing_plan_or_compaction(
+    withdraw_attachment,
+):
     from short_drama.agent.context.graph import ContextBuild, _eligible_sources
 
     state = {
@@ -13,13 +17,18 @@ def test_context_build_revokes_whole_tool_group_without_losing_plan_or_compactio
                 content="plan", id="task-plan:10", additional_kwargs={"task_context_pinned": True}
             ),
             AIMessage(
-                content="", id="read", tool_calls=[{"id": "call", "name": "read_image", "args": {}}]
+                content="",
+                id="read",
+                additional_kwargs={"subject_keys": ["attachment:10"]}
+                if withdraw_attachment
+                else {},
+                tool_calls=[{"id": "call", "name": "read_image", "args": {}}],
             ),
             ToolMessage(
                 content="private image",
                 id="image",
                 tool_call_id="call",
-                additional_kwargs={"source_message_ids": ["31"]},
+                additional_kwargs={} if withdraw_attachment else {"source_message_ids": ["31"]},
             ),
         ]
     }

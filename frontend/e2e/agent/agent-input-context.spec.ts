@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { assistantSendReceipt } from '../../src/features/assistant/runtime/assistant-receipt';
 import type { AgentAttachment, AgentModel, AgentSkillDetail } from '../../src/types/assistant/engine';
 import { fixture, image, root } from '../support/studio-fixture';
 import { captureRefinement, refinementViewports } from '../support/refinement-visual';
@@ -52,6 +53,7 @@ async function contextFixture(page: Page, stage: 'source' | 'assets' = 'source')
     const isJson = request.headers()['content-type']?.includes('application/json');
     const body = isJson && ['POST', 'PATCH', 'DELETE'].includes(method) ? request.postDataJSON() : null;
     const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (path === '/workbench-sources') return route.fallback();
     if (path === '/status') return reply({ enabled: true, schema_ready: true });
     if (path === '/models') return reply({ items: models, preferred_id: '71' });
     if (path === '/models/71/inputs' && method === 'PATCH') {
@@ -114,6 +116,7 @@ async function contextFixture(page: Page, stage: 'source' | 'assets' = 'source')
         state.skillDeletes.push(body); skills.splice(skills.indexOf(skill), 1); return route.fulfill({ status: 204 });
       }
     }
+    if (path.endsWith('/messages/receipt')) return reply(receipts.get(request.headers()['idempotency-key'])?.result.message ?? null);
     if (path.endsWith('/messages')) {
       if (method === 'POST') {
         const key = request.headers()['idempotency-key'];
@@ -132,7 +135,8 @@ async function contextFixture(page: Page, stage: 'source' | 'assets' = 'source')
           skills: body.skills ?? [], task_attachments: state.attachments.filter(item => body.attachment_ids?.includes(item.id)).map(item => ({ id: item.id, kind: item.kind, name: item.name, checksum_sha256: item.checksum_sha256, available: true })),
           media_usage: {}, active_operation: null, error: null, created_at: time, updated_at: time };
         state.tasks.push(task);
-        const message = { id: String(2001 + state.messages.length), task_id: task.id, seq: state.messages.length + 1, role: 'user', content: body.content, references, artifacts: [], created_at: time };
+        const message = { id: String(2001 + state.messages.length), task_id: task.id, seq: state.messages.length + 1, role: 'user', content: body.content,
+          references, artifacts: [], created_at: time, send_receipt: await assistantSendReceipt(conversation.id, key) };
         state.messages.push(message);
         const run = { id: String(901 + state.runs.length), task_id: task.id, conversation_id: '301', status: 'succeeded', phase: 'finished', row_version: '1', mode: 'discuss', model_config_id: body.model_config_id, model_name: '测试协作模型', error: null, usage: {}, budget: {}, awaiting_artifact_ids: [], queue_position: 0, waiting_reason: null, created_at: time, updated_at: time, finished_at: time };
         state.runs.push(run);
@@ -179,16 +183,22 @@ test('input tools compose attachments, project assets and a versioned skill with
   await chooseModel(page, '视觉协作模型');
   await page.getByRole('button', { name: '添加附件', exact: true }).click();
   await page.getByRole('menuitem', { name: '从资产库选择', exact: true }).click();
-  const assets = page.getByRole('dialog', { name: '添加资产上下文', exact: true });
-  await assets.getByRole('button', { name: '添加', exact: true }).first().click();
+  const assets = page.getByRole('dialog', { name: '资产库', exact: true });
+  await assets.getByRole('button', { name: '雨夜站台', exact: true }).click();
+  await assets.getByRole('button', { name: '引用素材', exact: true }).click();
   await expect(assets).toHaveCount(0);
   await expect(page.locator('.agent-attached-items')).toContainText('林晚（项目素材）');
   await page.getByRole('textbox', { name: '给助手的消息', exact: true }).fill('根据附件和人物规范整理素材候选。');
   await chooseSkill(page);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(() => data.state.sends.length).toBe(1);
-  expect(data.state.sends[0].body).toEqual({ content: '根据附件和人物规范整理素材候选。 /人物连续性', new_task: true, model_config_id: '72', attachment_ids: ['7001', '7002', '7003'], skills: [{ id: 'script.v1', content_version: '1' }], video_audio: 'include', script_reference: null, execution_target: { mode: 'standard', project_id: '10' } });
-  expect(data.state.references).toEqual([{ source_type: 'asset', source_id: '501' }]);
+  expect(data.state.sends[0].body).toEqual({
+    content: '根据附件和人物规范整理素材候选。 /人物连续性', new_task: true, creative: true, model_config_id: '72',
+    attachment_ids: ['7001', '7002', '7003'], skills: [{ id: 'script.v1', content_version: '1' }], video_audio: 'include',
+    script_reference: null, execution_target: { mode: 'standard', project_id: '10', workspace_id: '20' },
+    subject_selection: { expected_input_revision: '0', retain_keys: [], subjects: [] },
+  });
+  expect(data.state.references).toEqual([{ source_type: 'media', source_id: '9901' }]);
   expect(data.state.uploads.every(item => !!item.key)).toBe(true);
   await expect(page.locator('.agent-attached-items')).toHaveCount(0);
   await expect(page.locator('.ai-assistant-references')).toContainText('Skill：人物连续性');

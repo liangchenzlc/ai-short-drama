@@ -27,6 +27,7 @@ class ExecutionClaim:
     title_input: str | None = None
     title_attempted: bool = False
     discussion_revision: bool = False
+    creative: bool = False
     pending_input: bool = False
 
     @property

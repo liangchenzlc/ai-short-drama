@@ -1,4 +1,4 @@
-import type { AssistantSubjectKind, AssistantSubjectOption } from '@host/types/assistant/api';
+import type { AssistantSubjectKind, AssistantSubjectOption, AssistantWritingField } from '@host/types/assistant/api';
 
 /**
  * 消息素材：本地上传、资产库、素材卡片、分镜卡片在用户看来是同一件事。
@@ -12,4 +12,5 @@ export interface MessageMaterialDraft {
   id: string;
   name: string;
   revision?: string;
+  field?: AssistantWritingField | null;
 }

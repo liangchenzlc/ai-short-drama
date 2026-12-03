@@ -135,6 +135,8 @@ class OutputRecoveryMiddleware(AgentMiddleware):
 
     @hook_config(can_jump_to=["model"])
     async def aafter_model(self, state, runtime):
+        if state.get("jump_to") == "model":
+            return {"jump_to": "model", "output_recovery": {}}
         update = recovery_update(state, self.snapshot)
         ledger = RunModelLedger(runtime.context)
         if update.get("jump_to"):

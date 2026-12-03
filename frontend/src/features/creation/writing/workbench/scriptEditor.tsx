@@ -1,12 +1,13 @@
 import CodeMirror, { Decoration, EditorView, ViewPlugin, keymap, type ViewUpdate } from '@uiw/react-codemirror';
 import type { SubjectRead } from '@host/types/creation/subjects/subjects';
+import type { AssistantMentionReference } from '@host/types/assistant/api';
 import type { WritingWorkspace } from './useWritingWorkspace';
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
 import { useWritingGeneration } from '@host/features/creation/writing/rewrite/useWritingGeneration';
-import { writingRewriteRequest } from '@host/features/creation/writing/rewrite/writing-requests';
+import { codePointSelection, writingRewriteRequest } from '@host/features/creation/writing/rewrite/writing-requests';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
 import { Button } from 'antd';
-import { ArrowLeft, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './script.css';
@@ -14,8 +15,9 @@ import './script.css';
 type RewriteAction = '改写' | '扩写' | '精简' | '加冲突';
 type ScriptSelection = { from: number; to: number; left: number; top: number };
 
-export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: {
+export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier, onSelectedText }: {
   workspace: WritingWorkspace; episodeId: string; onBack: () => void; registerBarrier?: (barrier: NavigationBarrier | null) => void;
+  onSelectedText?: (reference?: AssistantMentionReference) => void;
 }) {
   const session = workspace.episodeSession(episodeId), state = session.getSnapshot();
   const generation = useWritingGeneration({ projectId: workspace.projectId, workspaceId: workspace.workspaceId, episodeId, accountId: workspace.accountId }, session, registerBarrier);
@@ -29,7 +31,6 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
   const positions = useRef<Record<string, number>>({});
   const episode = state.value;
   const series = workspace.multipleEpisodes;
-  const generationTarget = series ? '本集正文' : '正文';
   const number = workspace.episodes.find((item) => item.id === episodeId)?.position ?? 1;
   const content = episode?.script ?? '';
   const words = Array.from(content.replace(/\s/g, '')).length;
@@ -38,6 +39,7 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
   const duration = workspace.settings?.target_episode_duration_seconds;
   const warning = words > 0 && !!duration && Math.abs(seconds - duration) > duration * 0.3;
   useEffect(() => { void session.load(); }, [session]);
+  useEffect(() => () => onSelectedText?.(), [onSelectedText, episodeId]);
 
   const extensions = useMemo(() => [EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': '剧本正文' }), keymap.of([{
     key: 'Tab', run: (view) => {
@@ -67,6 +69,17 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
 
   function updateSelection(update: ViewUpdate) {
     const range = update.state.selection.main;
+    if (onSelectedText && (update.selectionSet || update.docChanged)) {
+      const text = update.state.doc.sliceString(range.from, range.to);
+      if (range.empty || update.view.composing || !episode || !text.trim()) onSelectedText();
+      else {
+        const source = update.state.doc.toString();
+        const span = codePointSelection({ source, start: range.from, end: range.to, text, top: 0, left: 0 });
+        onSelectedText({ kind: 'episode', id: episodeId, episode_id: episodeId, workspace_id: workspace.workspaceId,
+          revision: episode.row_version, field: 'script', name: `第 ${number} 集 · 选中正文`,
+          selection: { start: span.start, end: span.end, text } });
+      }
+    }
     if (range.empty || update.view.composing || busy) { setSelection(null); return; }
     const start = update.view.coordsAtPos(range.from);
     const end = update.view.coordsAtPos(range.to);
@@ -93,11 +106,11 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier }: 
         {series && <span>第 {String(number).padStart(2, '0')} 集</span>}
         <input aria-label={series ? '本集标题' : '剧本标题'} value={episode.title} placeholder="剧本正文" onChange={(event) => edit({ title: event.target.value })} />
       </div>
-      {generation.busy ? <Button onClick={() => void generation.stop()}>停止</Button> : <Button type="primary" disabled title="正文 AI 生成暂未接通" icon={<Sparkles size={14} />}>{content.trim() ? '重新生成' : `生成${generationTarget}`}</Button>}
+      {generation.busy && <Button onClick={() => void generation.stop()}>停止</Button>}
     </header>
     <div className="writingScriptArea">
       <CodeMirror key={episode.id} className="writingCodeEditor" value={content} theme="dark" extensions={extensions} editable={!busy && !state.recoveryBlocked}
-        aria-label="剧本正文" placeholder={series ? '在这里写，或让 AI 按本集纲要起草' : '在这里写，或让 AI 按故事大纲起草'}
+        aria-label="剧本正文" placeholder="写下剧本正文"
         basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false }}
         indentWithTab={false} onCreateEditor={(view) => { viewRef.current = view; const scrollTop = positions.current[episode.id] ?? 0;
           view.requestMeasure({ read: () => scrollTop, write: (position) => { view.scrollDOM.scrollTop = position; } }); }}

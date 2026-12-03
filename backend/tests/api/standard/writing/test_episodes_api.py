@@ -53,6 +53,7 @@ def test_empty_list_is_read_only_and_create_returns_stable_decimal_identity(docu
             "outline_excerpt": "  先写大纲\n",
             "has_outline": True,
             "has_script": False,
+            "has_storyboard": False,
             "row_version": "1",
             "shots_version": "1",
         }

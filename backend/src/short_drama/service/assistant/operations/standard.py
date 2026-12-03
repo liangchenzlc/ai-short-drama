@@ -217,11 +217,13 @@ class StandardPatchExecutor:
         )
         before = self.state(row, fields)
         version = self.version("episode", row.id, action.patch.row_version, row.row_version)
+        rewrites = self.identity.scope.script_rewrites
+        source = "import" if action.patch.change_source == "import" else "assistant"
         saved = self.episodes.patch_locked(
             row,
             fields,
             row_version=version,
-            change_source="import" if action.patch.change_source == "import" else "assistant",
+            change_source=source if rewrites is None or row.id in rewrites else None,
         )
         self.record("episode", row.id, before, self.state(saved, fields))
 

@@ -176,11 +176,9 @@ def test_creates_target_and_one_message_and_replays(prompt_client, db_session, c
             ]
             assert project.active_workspace_id == workspace
             episodes = db_session.scalars(select(Episode).order_by(Episode.position)).all()
-            assert [item.position for item in episodes] == list(range(1, count + 1))
+            assert [item.position for item in episodes] == [1]
             assert {item.workspace_id for item in episodes} == {workspace}
-            assert task.execution_target.get("episode_id") == (
-                str(episodes[0].id) if count == 1 else None
-            )
+            assert task.execution_target.get("episode_id") is None
 
     if count is None:
         document = prompt_client.get(canvas_document_url(prompt_client, receipt) + "/my-document")
@@ -958,3 +956,260 @@ def test_native_generation_admission_uses_versioned_skill_not_editable_prompt(
         )
     [saved] = prompt_client.get(path + "/my-document").json()["source_document"]["nodes"]
     assert saved["metadata"]["prompt"] == text
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
+    prompt_identity, prompt_client, db_session, explicit
+):
+    import json
+
+    from short_drama.domain import AIGenerationRecord, ShotScript, StoryDocument
+    from tests.integration.standard.assistant.test_agent_runtime import runtime_for
+    from tests.support.assistant_runtime import RuntimeTransport, calls, tool_result
+
+    _, factory, settings = prompt_identity
+    model = create_model(db_session)
+    idea = "药剂师收到明天的处方。"
+    prompt = idea + "整理梗概、拆成 5 集，再写第一集。"
+    admitted = submit(
+        prompt_client,
+        {
+            "prompt": prompt,
+            "workspace_mode": "standard",
+            "model_config_id": str(model.id),
+            "settings": drama_settings(origin=None, count=12 if explicit else 1),
+            "format_explicit": explicit,
+            "count_explicit": explicit,
+        },
+    )
+    assert admitted.status_code == 201, admitted.text
+    admission = admitted.json()
+    pid, wid = admission["project_id"], admission["workspace_id"]
+    target = {"project_id": pid, "workspace_id": wid}
+    reader, writer = "workbench__read_standard_workspace", "workbench__apply_standard_patch"
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(Episode)) == 1
+        first_id = str(session.scalar(select(Episode.id)))
+        first = session.scalar(select(AgentRun))
+        assert first.trigger_message_id == int(admission["message_id"])
+        assert session.get(WorkspaceSettings, int(wid)).source_text == ""
+
+    route = {
+        "text": json.dumps(
+            {
+                "action": "write",
+                "idea": idea,
+                "split": True,
+                "episode_count": 5,
+                "writes": [{"field": "synopsis"}, {"field": "script", "episode": 1}],
+            }
+        )
+    }
+
+    def finish(run, *replies):
+        controlled = RuntimeTransport(replies, title_reply={"text": "明天的处方"})
+        runtime_for(factory, settings, controlled).execute(run.id, run.message_version)
+        with factory() as session:
+            current = session.get(AgentRun, run.id)
+            assert current.status == "succeeded", current.error
+        return controlled
+
+    def followup(text, key):
+        endpoint = f"/api/v1/assistant/global/conversations/{admission['conversation_id']}/messages"
+        response = prompt_client.post(
+            endpoint,
+            headers={"Idempotency-Key": key},
+            json={
+                "content": text,
+                "creative": True,
+                "model_config_id": str(model.id),
+                "new_task": True,
+                "execution_target": {"mode": "standard", **target},
+                "subject_selection": {"expected_input_revision": 0, "subjects": []},
+            },
+        )
+        assert response.status_code == 201 or response.status_code == 200, response.text
+        with factory() as session:
+            return session.get(AgentRun, int(response.json()["run"]["id"]))
+
+    if explicit:
+        finish(first, route, {"text": "请确认分集规格。"})
+        with factory() as session:
+            result = session.scalar(
+                select(AgentMessage.content)
+                .where(AgentMessage.role == "assistant")
+                .order_by(AgentMessage.seq.desc())
+            )
+            assert "12 集" in result and "5 集" in result and "确认调整" in result
+        declined = followup("保留现状", "keep-count")
+        finish(declined, {"text": "已保留。"})
+        with factory() as session:
+            assert session.get(WorkspaceSettings, int(wid)).planned_episode_count == 12
+            assert not session.get(StoryDocument, int(wid)).synopsis
+            assert session.scalar(select(func.count()).select_from(Episode)) == 1
+        repeated = followup(prompt, "ask-again")
+        finish(repeated, route, {"text": "请确认调整。"})
+        first = followup("确认调整", "accept-count")
+
+    def save_story_and_outlines(body):
+        observed = tool_result(body, "context")
+        assert observed["settings"]["source_text"] == idea
+        return calls(
+            (
+                "drafts",
+                writer,
+                {
+                    **target,
+                    "episodes_version": observed["collection_versions"]["episodes_version"],
+                    "actions": [
+                        {
+                            "action": "save_workspace_settings",
+                            "values": {
+                                "row_version": observed["settings"]["row_version"],
+                                "format": "series",
+                                "planned_episode_count": 5,
+                            },
+                        },
+                        {
+                            "action": "update_story_document",
+                            "patch": {
+                                "row_version": observed["story"]["row_version"],
+                                "synopsis": "药剂师发现处方能预告死亡。",
+                            },
+                        },
+                        {
+                            "action": "update_episode",
+                            "episode_id": first_id,
+                            "patch": {"row_version": "1", "outline": "发现第一张处方。"},
+                        },
+                        *[
+                            {
+                                "action": "create_episode",
+                                "key": f"ep{index}",
+                                "values": {"outline": f"第 {index} 集事件。"},
+                            }
+                            for index in range(2, 6)
+                        ],
+                    ],
+                },
+            )
+        )
+
+    def save_first_script(body):
+        episode = tool_result(body, "outline")["episode"]
+        assert episode["outline"] == "发现第一张处方。" and not episode["script"]
+        return calls(
+            (
+                "script",
+                writer,
+                {
+                    **target,
+                    "actions": [
+                        {
+                            "action": "update_episode",
+                            "episode_id": first_id,
+                            "patch": {
+                                "row_version": episode["row_version"],
+                                "script": "01-01 夜 内 药房\n她打开处方。",
+                            },
+                        }
+                    ],
+                },
+            )
+        )
+
+    finish(
+        first,
+        *([] if explicit else [route]),
+        calls(("enable", "runtime__enable_tools", {"names": [reader, writer]})),
+        calls(("context", reader, {**target, "query": {"kind": "workspace_context"}})),
+        save_story_and_outlines,
+        calls(
+            ("outline", reader, {**target, "query": {"kind": "episode", "episode_id": first_id}})
+        ),
+        save_first_script,
+        {"text": "已保存梗概、五集大纲和第一集正文。"},
+    )
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(Project)) == 1
+        assert session.scalar(select(func.count()).select_from(AgentConversation)) == 1
+        assert session.scalar(
+            select(func.count()).select_from(AgentMessage).where(AgentMessage.role == "user")
+        ) == (4 if explicit else 1)
+        saved = session.get(WorkspaceSettings, int(wid))
+        assert (
+            saved.source_text == idea
+            and saved.planned_episode_count == 5
+            and saved.format == "series"
+        )
+        episodes = session.scalars(select(Episode).order_by(Episode.position)).all()
+        assert [episode.position for episode in episodes] == [1, 2, 3, 4, 5]
+        assert str(episodes[0].id) == first_id
+        assert all(episode.outline for episode in episodes)
+        assert [episode.position for episode in episodes if episode.script] == [1]
+        assert session.get(StoryDocument, int(wid)).synopsis == "药剂师发现处方能预告死亡。"
+
+    if explicit:
+        return
+    director = followup("把第 1 集正文拆成分镜，开场用长镜头，不要旁白。", "direct-first")
+
+    def propose(body):
+        assert (
+            tool_result(body, "read-script")["episode"]["script"]
+            == "01-01 夜 内 药房\n她打开处方。"
+        )
+        return calls(
+            (
+                "plan",
+                "runtime__propose_director_plan",
+                {
+                    "shots": [
+                        {
+                            "title": "深夜药房",
+                            "action": "药剂师打开处方",
+                            "duration_seconds": 12,
+                            "camera": "长镜头",
+                            "image_prompt": "药房的长桌和一张处方",
+                            "video_prompt": "一路跟拍，无旁白",
+                        }
+                    ]
+                },
+            )
+        )
+
+    finish(
+        director,
+        {"text": json.dumps({"action": "director", "episode": 1})},
+        calls(("enable", "runtime__enable_tools", {"names": [reader]})),
+        calls(
+            (
+                "read-script",
+                reader,
+                {**target, "query": {"kind": "episode", "episode_id": first_id}},
+            )
+        ),
+        propose,
+        {"text": "第 1 集镜头方案已准备。"},
+    )
+    endpoint = f"/api/v1/assistant/tasks/{director.task_id}/director"
+    planned = prompt_client.get(endpoint)
+    assert planned.status_code == 200, planned.text
+    shot = planned.json()["shots"][0]
+    assert not shot["built"]
+    built = prompt_client.post(
+        f"{endpoint}/build",
+        json={
+            "shots": [
+                {
+                    "shot_id": shot["id"],
+                    "revision": shot["revision"],
+                }
+            ]
+        },
+    )
+    assert built.status_code == 200 and built.json()["shots"][0]["built"], built.text
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(AgentConversation)) == 1
+        assert session.scalar(select(func.count()).select_from(AIGenerationRecord)) == 0
+        assert session.scalar(select(func.count()).select_from(ShotScript)) == 1

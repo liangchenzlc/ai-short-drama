@@ -11,6 +11,7 @@ export interface PrepareAssistantSendInput {
   director?: boolean;
   directorSource?: AssistantMentionReference;
   directorEdit?: import('@host/types/assistant/director').DirectorEditSelection;
+  activeSubject?: AssistantMentionReference;
   layout?: 'standard';
   modelId?: string;
   confirmUnknown?: boolean;

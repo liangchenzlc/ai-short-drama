@@ -1,13 +1,11 @@
 import type { WritingWorkspace } from './useWritingWorkspace';
-import { Button } from 'antd';
-import { Sparkles } from 'lucide-react';
 
 export function SynopsisPage({ workspace }: { workspace: WritingWorkspace }) {
   const story = workspace.story.getSnapshot().value;
   const settings = workspace.settings;
   if (!story || !settings) return null;
   return <div className="writingDocument">
-    <header className="writingPageHeader"><h1>故事梗概</h1><Button type="primary" disabled title="梗概 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>{story.synopsis.trim() ? '重新生成' : '生成梗概'}</Button></header>
+    <header className="writingPageHeader"><h1>故事梗概</h1></header>
     <div className="writingDocumentScroll"><div className="writingPaper writingSynopsis">
       {settings.origin && settings.origin !== 'idea' && settings.source_text && <details className="writingSourceReference"><summary>原文</summary><p>{settings.source_text}</p></details>}
       <label className="writingTextField isLead"><span>一句话故事</span><textarea aria-label="一句话故事" value={story.logline} rows={2} maxLength={2000} placeholder="用一句话说清这个故事" onChange={(event) => workspace.editStory({ logline: event.target.value })} /></label>

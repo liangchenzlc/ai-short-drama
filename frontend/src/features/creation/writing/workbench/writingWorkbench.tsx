@@ -1,4 +1,5 @@
 import type { NavigationBarrier } from '@host/types/creation/writing/sessions/writing-navigation';
+import type { AssistantMentionReference } from '@host/types/assistant/api';
 import type { EpisodeSummary } from '@host/types/creation/writing/episodes';
 import type { ArchiveActions } from '@host/types/creation/workspaces/archiveView';
 import type { WritingWorkspace } from './useWritingWorkspace';
@@ -20,7 +21,10 @@ import './writingDemo.css';
 type WritingPage = 'synopsis' | 'outline' | 'subjects' | 'script';
 const pages: WritingPage[] = ['synopsis', 'outline', 'subjects', 'script'];
 
-export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspace }: ArchiveActions & { workspace: WritingWorkspace; registerBarrier?: (barrier: NavigationBarrier | null) => void }) {
+export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspace, onSelectedText, onOutlineFocus }: ArchiveActions & {
+  workspace: WritingWorkspace; registerBarrier?: (barrier: NavigationBarrier | null) => void;
+  onSelectedText?: (reference?: AssistantMentionReference) => void; onOutlineFocus?: (location?: string) => void;
+}) {
   const [parameters, setParameters] = useSearchParams();
   const [drawer, setDrawer] = useState(false), [collapsed, setCollapsed] = useState(false);
   const [setupDirty, setSetupDirty] = useState(false);
@@ -99,11 +103,11 @@ export function WritingWorkbench({ workspace, registerBarrier, onRestoreWorkspac
         {items.map(({ id, label, icon: PageIcon }) => <button key={id} type="button" title={label} className={`writingNavItem${page === id ? ' isCurrent' : ''}`} aria-current={page === id ? 'page' : undefined} onClick={() => void navigate(id)}><PageIcon size={16} aria-hidden="true" /><span>{label}</span></button>)}</nav>
       <div className="writingWorkbenchMain">
         {page === 'synopsis' && <SynopsisPage workspace={workspace} />}
-        {page === 'outline' && <OutlinePage workspace={workspace} onAdd={() => void addEpisode()} onManage={() => setDrawer(true)} />}
+        {page === 'outline' && <OutlinePage workspace={workspace} onAdd={() => void addEpisode()} onManage={() => setDrawer(true)} onFocus={onOutlineFocus} />}
         {page === 'subjects' && <SubjectsPage workspace={workspace} />}
         {showingScriptList && <ScriptList episodes={workspace.episodes} onOpen={(id) => void navigate('script', id)} onAdd={() => void addEpisode(true)} busy={workspace.busy} />}
         {page === 'script' && !series && !episodeId && <div className="writingDocument"><header className="writingPageHeader"><h1>剧本正文</h1></header><div className="writingEmpty writingEmptyDocument"><Button type="primary" onClick={() => void addEpisode(true)} disabled={workspace.busy}>开始编写</Button></div></div>}
-        {page === 'script' && !showingScriptList && episodeId && <ScriptEditor key={episodeId} workspace={workspace} episodeId={episodeId} onBack={() => void selectEpisode()} registerBarrier={(barrier) => { generationBarrier.current = barrier; }} />}
+        {page === 'script' && !showingScriptList && episodeId && <ScriptEditor key={episodeId} workspace={workspace} episodeId={episodeId} onBack={() => void selectEpisode()} onSelectedText={onSelectedText} registerBarrier={(barrier) => { generationBarrier.current = barrier; }} />}
       </div>
     </div>}
     {archiveOpen && <ArchiveDialog projectId={workspace.projectId} onRestoreWorkspace={onRestoreWorkspace} onClose={() => setArchiveOpen(false)} />}

@@ -1,168 +1,77 @@
 import { errorMessage } from '@host/api/http';
 import { mediaLibrary } from '@host/api/media/library';
-import { Dialog } from '@host/shared/ui/Dialog';
-import { PreviewImage } from '@host/shared/ui/ImagePreview';
+import { AssetPreview } from '@host/features/media/library/AssetPreview';
+import { AssetPickerFilters, AssetPickerView, assetPickerKindLabels } from '@host/features/media/selection/assetPickerView';
 import type { Kind } from '@host/types/assistant/references/AgentAssetPicker';
-import type { MediaAsset } from '@host/types/generations/api';
-import { Alert, Button, Input, Segmented, Skeleton } from 'antd';
-import { useEffect, useState } from 'react';
+import type { MediaAsset, Page } from '@host/types/generations/api';
+import { Button, Modal, Pagination } from 'antd';
+import { Eye } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import './assetPicker.css';
-export function AgentAssetPicker({
-  disabled,
-  onSelect,
-  onClose,
-  dialogClassName,
-  layout,
-}: {
+
+type AssetQuery = { kind: Kind; keyword: string; page: number };
+type AssetResult = { query: AssetQuery; retry: number; page?: Page<MediaAsset>; error?: string };
+
+const pageSize = 20;
+const kindOptions = (['image', 'video', 'audio'] as const).map((value) => ({ value, label: assetPickerKindLabels[value] }));
+const title = '资产库';
+
+export function AgentAssetPicker({ disabled, actionError, onSelect, onClose, layout }: {
   disabled: boolean;
-  dialogClassName?: string;
+  actionError?: string;
   layout?: 'standard';
-  onSelect: (item: MediaAsset) => void | Promise<void>;
+  onSelect: (mediaId: string) => void;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<Kind>('image');
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
-  const [items, setItems] = useState<MediaAsset[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState<AssetQuery>({ kind: 'image', keyword: '', page: 1 });
+  const [result, setResult] = useState<AssetResult>();
+  const [retry, setRetry] = useState(0);
+  const [selected, setSelected] = useState<MediaAsset>();
+  const [preview, setPreview] = useState<string>();
+  const search = useRef<HTMLInputElement>(null);
+  const current = result?.query === query && result.retry === retry ? result : undefined;
+  const assets = current?.page?.items ?? [];
+  const total = current?.page?.total ?? 0;
+
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    mediaLibrary.list({ media_type: kind, name: search || undefined, offset, limit: 20 }, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) {
-          setItems(page.items);
-          setTotal(page.total);
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(errorMessage(cause));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [kind, search, offset, revision]);
+    const timer = window.setTimeout(() => void mediaLibrary.list({
+      media_type: query.kind, name: query.keyword.trim() || undefined, offset: (query.page - 1) * pageSize, limit: pageSize,
+    }, controller.signal).then(
+      (page) => { if (!controller.signal.aborted) setResult({ query, retry, page }); },
+      (cause) => { if (!controller.signal.aborted) setResult({ query, retry, error: errorMessage(cause) }); },
+    ), query.keyword ? 180 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [query, retry]);
+
   return (
-    <Dialog
-      title="添加资产上下文"
-      className={['agent-context-dialog', dialogClassName].filter(Boolean).join(' ')}
-      canClose={!disabled}
-      onClose={onClose}
-    >
-      <div className="agent-context-dialog-body">
-        <Segmented
-          aria-label="资产类型"
-          value={kind}
-          disabled={disabled}
-          options={[
-            { value: 'image', label: '图片' },
-            { value: 'video', label: '视频' },
-            { value: 'audio', label: '音频' },
-          ]}
-          onChange={(value) => {
-            setKind(value as Kind);
-            setOffset(0);
-            setItems([]);
-          }}
-        />
-        <form
-          className="agent-context-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSearch(query.trim());
-            setOffset(0);
-          }}
-        >
-          <label className="sr-only" htmlFor="agent-asset-search">
-            搜索资产名称
-          </label>
-          <Input
-            id="agent-asset-search"
-            value={query}
-            disabled={disabled}
-            placeholder="搜索名称"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <Button htmlType="submit" disabled={disabled}>
-            搜索
-          </Button>
-        </form>
-        <p className="agent-context-help">添加为本次对话资料，素材与媒体的原有归属保持不变。</p>
-        {error ? (
-          <Alert
-            type="error"
-            message={error}
-            action={
-              <Button size="small" onClick={() => setRevision((value) => value + 1)}>
-                重试
-              </Button>
-            }
-          />
-        ) : loading ? (
-          <Skeleton active paragraph={{ rows: 4 }} />
-        ) : items.length ? (
-          <div className="agent-asset-options">
-            {items.map((item) => {
-              const url = item.url;
-              return (
-                <article key={item.asset_id}>
-                  {url && item.media_type === 'image' ? (
-                    <PreviewImage
-                      src={url}
-                      alt={item.name}
-                      presentation={layout === 'standard' ? 'standard-creation' : undefined}
-                    />
-                  ) : url && item.media_type === 'video' ? (
-                    <video src={url} controls preload="metadata" aria-label={`${item.name}预览`} />
-                  ) : url && item.media_type === 'audio' ? (
-                    <audio src={url} controls preload="metadata" aria-label={`${item.name}试听`} />
-                  ) : null}
-                  <div>
-                    <strong>{item.name}</strong>
-                  </div>
-                  <Button
-                    disabled={disabled}
-                    onClick={() => void onSelect(item)}
-                  >
-                    添加
-                  </Button>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="agent-context-empty">
-            {layout === 'standard' && search
-              ? '没有匹配的资产，请调整名称后搜索。'
-              : '没有可添加的资产，先创建素材或生成媒体。'}
-          </p>
-        )}
-        {total > 20 && (
-          <div className="agent-context-pagination">
-            <Button
-              disabled={disabled || loading || offset === 0}
-              onClick={() => setOffset((value) => Math.max(0, value - 20))}
-            >
-              上一页
-            </Button>
-            <span>
-              {offset + 1}-{Math.min(offset + 20, total)} / {total}
-            </span>
-            <Button
-              disabled={disabled || loading || offset + 20 >= total}
-              onClick={() => setOffset((value) => value + 20)}
-            >
-              下一页
-            </Button>
-          </div>
-        )}
-      </div>
-    </Dialog>
+    <>
+      <Modal open centered width={920} footer={null} title={<span className="sr-only">{title}</span>}
+        className={`asset-library-picker-modal assistantAssetLibrary${layout === 'standard' ? ' hostAssetLibrary' : ''}`}
+        closable={!disabled} keyboard={!disabled && !preview} onCancel={disabled ? undefined : onClose}
+        afterOpenChange={(open) => { if (open) search.current?.focus(); }}>
+        <AssetPickerView heading={<span>{title}</span>} searchRef={search} keyword={query.keyword}
+          onSearch={(keyword) => setQuery({ ...query, keyword, page: 1 })}
+          filters={<AssetPickerFilters label="媒体类型" active={query.kind} options={kindOptions}
+            onChange={(kind) => setQuery({ ...query, kind: kind as Kind, page: 1 })} />}
+          tiles={assets.map((asset) => ({
+            id: asset.asset_id, title: asset.name, kindLabel: assetPickerKindLabels[asset.media_type === 'document' ? 'text' : asset.media_type],
+            cover: asset.url && asset.media_type === 'image' ? <img src={asset.url} alt="" loading="lazy" />
+              : asset.url && asset.media_type === 'video' ? <video src={asset.url} muted playsInline preload="metadata" /> : undefined,
+            hoverVideo: asset.media_type === 'video',
+            action: <Button size="small" className="assistantAssetPreview" aria-label={`预览${asset.name}`} title="预览"
+              disabled={disabled} icon={<Eye size={14} />} onClick={() => setPreview(asset.asset_id)} />,
+          }))}
+          selected={new Set(selected ? [selected.asset_id] : [])}
+          onToggle={(id) => { if (!disabled) setSelected(selected?.asset_id === id ? undefined : assets.find((asset) => asset.asset_id === id)); }}
+          loading={!current} error={current?.error} onRetry={() => setRetry((value) => value + 1)}
+          emptyTitle={query.keyword ? '没有匹配的素材' : '这个分类还没有素材'}
+          pagination={total > pageSize && <Pagination size="small" current={query.page} total={total} pageSize={pageSize}
+            showSizeChanger={false} onChange={(page) => setQuery({ ...query, page })} />}
+          working={disabled} actionError={actionError} confirmLabel="引用素材" onCancel={onClose}
+          onConfirm={() => { if (selected) onSelect(selected.media_id); }} />
+      </Modal>
+      {preview && <AssetPreview id={preview} onClose={() => setPreview(undefined)} />}
+    </>
   );
 }

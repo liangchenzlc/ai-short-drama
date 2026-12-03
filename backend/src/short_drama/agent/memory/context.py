@@ -374,10 +374,20 @@ def settle_maintenance_locked(session, conversation, job, payload, usage):
 
 
 def history_projection_locked(
-    session, conversation, task, from_seq, to_seq, *, limit=20, allowed_subject_keys=None
+    session,
+    conversation,
+    task,
+    from_seq,
+    to_seq,
+    *,
+    limit=20,
+    allowed_subject_keys=None,
+    message_ids=None,
 ):
     keys = selected_keys(task) if allowed_subject_keys is None else allowed_subject_keys
-    page = message_sources(session, conversation.id, from_seq, to_seq, limit=limit + 1)
+    page = message_sources(
+        session, conversation.id, from_seq, to_seq, limit=limit + 1, message_ids=message_ids
+    )
     rows = page[:limit]
     items = []
     for row in rows:
@@ -401,6 +411,7 @@ def history_projection_locked(
                 else "历史回复引用了未选入主体；本次未自动读取正文。",
                 "source_restricted": not permitted,
                 "operation_ids": row["completed_operation_ids"],
+                "subject_keys": row["subject_keys"] if permitted else [],
             }
         )
     return {"items": items, "next_seq": rows[-1]["seq"] + 1 if rows and len(page) > limit else None}

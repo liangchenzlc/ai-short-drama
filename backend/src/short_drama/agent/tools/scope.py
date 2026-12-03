@@ -35,7 +35,7 @@ def task_tool_scope(session, conversation, task, operation):
         or call.tool_name != operation.tool_name
     ):
         raise WorkflowError("assistant_tool_scope", "工具不属于当前可信任务", 403)
-    if task.effective_state.get("director"):
+    if task.effective_state.get("creative_turn") or task.effective_state.get("director"):
         from short_drama.agent.task.director import task_allows_tool
 
         if not task_allows_tool(task, operation.tool_name):

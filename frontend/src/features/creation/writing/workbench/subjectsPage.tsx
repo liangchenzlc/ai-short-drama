@@ -4,7 +4,7 @@ import type { SubjectKind, SubjectRead, SubjectValues } from '@host/types/creati
 import { subjectsApi } from '@host/api/creation/subjects/subjects';
 import type { WritingWorkspace } from './useWritingWorkspace';
 import { Button, Empty } from 'antd';
-import { ChevronRight, MapPin, Package, Plus, Sparkles } from 'lucide-react';
+import { ChevronRight, MapPin, Package, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { SubjectDetails } from './subjectDetails';
 import { SubjectDialog } from './subjectDialog';
@@ -30,9 +30,14 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
     if (found) { setKind(found.kind); setShowArchived(found.archived); setSelected(found.id); }
     else if (workspace.loaded) setNotice('来源主体当前不可用。');
   }, [requestedSubject, workspace.subjects, workspace.loaded]);
-  function selectSubject(id: string | null) {
+  function selectSubject(id: string | null, assistant = false) {
     setSelected(id);
-    setParameters(previous => { const next = new URLSearchParams(previous); if (id) next.set('subject', id); else next.delete('subject'); return next; }, { replace: true });
+    setParameters(previous => {
+      const next = new URLSearchParams(previous);
+      if (id) next.set('subject', id); else next.delete('subject');
+      if (assistant) next.set('assistant', 'open');
+      return next;
+    }, { replace: true });
   }
   const [mentioned, setMentioned] = useState(0);
   useEffect(() => { let active = true; setMentioned(0); if (subject) void subjectsApi.usage(workspace.projectId, workspace.workspaceId, subject.id).then((usage) => { if (active) setMentioned(usage.script_match_episode_count); }).catch((cause) => { if (active) setNotice(cause.message); }); return () => { active = false; }; }, [subject?.id, subject?.row_version, workspace.projectId, workspace.workspaceId]);
@@ -42,12 +47,12 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
     selectSubject(null);
   }
 
-  async function save(next: SubjectValues, key: string) {
+  async function save(next: SubjectValues, key: string, assistant: boolean) {
     const original = editor?.subject;
     const created = original ? null : await workspace.createSubject({ kind, name: next.name, summary: next.summary, description: next.description, profile: next.profile }, key);
     const accepted = original ? await workspace.saveSubject(original, next) : !!created;
     if (!accepted) return false;
-    setEditor(null); selectSubject(original?.id ?? created!.id); return true;
+    setEditor(null); selectSubject(original?.id ?? created!.id, assistant); return true;
   }
   async function openDuplicate(existing: SubjectRead) {
     if (existing.archived && !(await workspace.saveSubject(existing, { name: existing.name, summary: existing.summary, description: existing.description, profile: existing.profile, archived: false }))) return;
@@ -62,7 +67,6 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
   return <div className="writingDocument writingSubjects">
     <header className="writingPageHeader"><h1>主体设定</h1>
       <Button icon={<Plus size={15} aria-hidden="true" />} disabled={busy} onClick={() => setEditor({ subject: null })}>新建主体</Button>
-      <Button type="primary" disabled title="主体 AI 生成暂未接通" icon={<Sparkles size={14} aria-hidden="true" />}>AI 生成</Button>
     </header>
     {notice && <div className="writingConfirm" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>关闭</button></div>}
     <div className="writingSubjectToolbar"><Button type="text" onClick={() => { setShowArchived(!showArchived); selectSubject(null); }}>{showArchived ? '返回主体' : '已归档'}</Button><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
@@ -98,6 +102,9 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
         onEdit={() => setEditor({ subject })} onRemove={() => void archive()} />}
     </div>
     {editor && <SubjectDialog kind={kind} subject={editor.subject} subjects={workspace.subjects} mentions={editor.subject ? mentioned : 0}
-      onSave={save} onClose={() => setEditor(null)} onDuplicate={(item) => void openDuplicate(item)} />}
+      onSave={save} onClose={() => setEditor(null)} onDuplicate={(item) => void openDuplicate(item)}
+      onAssistant={editor.subject && !editor.subject.archived ? () => {
+        setEditor(null); selectSubject(editor.subject!.id, true);
+      } : undefined} />}
   </div>;
 }

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
 
+from short_drama.agent.context.attachments import scoped_text_attachment_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.operation_receipts import scoped_operation_locked
 from short_drama.agent.context.tool_results import eligible_scope_keys as eligible_scope_keys
@@ -124,6 +125,7 @@ def record_locked(session, conversation, task, operation, values: RecordObservat
     scope_keys = eligible_scope_keys(
         session, conversation.owner_user_id, scope_snapshot_locked(session, task), restricted
     )
+    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, restricted))
     if not _eligible(source, run, restricted, scope_keys):
         raise WorkflowError("invalid_tool_arguments", "工作笔记来源不是当前可用的成功操作", 422)
     visual = pixels_delivered(session, scoped_source)

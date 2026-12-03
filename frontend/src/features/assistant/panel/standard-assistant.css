@@ -39,6 +39,36 @@
   padding: 10px 12px;
   gap: 6px;
 }
+.ai-assistant-panel.ai-assistant-standard .agent-attached-items
+  .ai-assistant-attachment:is([data-kind="story"], [data-kind="workspace"], [data-kind="episode"], [data-kind="subject"])
+  .ai-assistant-attachment-remove.ant-btn {
+  opacity: 1;
+}
+.assistantNextSteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--assistant-secondary);
+  font-size: 11px;
+}
+.assistantNextSteps > .ant-btn {
+  min-height: 24px;
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  font-size: 12px;
+}
+.creativeResult { border: 1px solid var(--assistant-border); border-radius: 9px; padding: 5px 7px; }
+.creativeResultRow { display: flex; flex-wrap: wrap; align-items: center; padding: 2px 3px; }
+.creativeResultRow > span { font-size: 12px; margin-inline-end: 5px; }
+.creativeResultRow .ant-btn { padding-inline: 5px; }
+.creativeResultText { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; font: inherit; line-height: 1.65; }
+.creativeResultDiff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-block: 12px; }
+.creativeResultCandidates { display: grid; gap: 12px; max-height: 57vh; overflow: auto; }
+.creativeResultCandidates p { margin: 3px 0; }
+.creativeResultCandidates small { color: var(--sub); }
 .ai-assistant-standard .ai-assistant-sender {
   transition: border-color 140ms ease;
 }
@@ -142,8 +172,7 @@
 .standard-assistant-dialog .ai-assistant-meta {
   margin: 0 0 10px;
 }
-.standard-assistant-dialog .ai-assistant-history-search,
-.standard-assistant-dialog .agent-context-search {
+.standard-assistant-dialog .ai-assistant-history-search {
   margin-block: 10px;
   gap: 8px;
 }
@@ -194,24 +223,9 @@
   font-size: 12px;
   color: var(--sub);
 }
-.standard-assistant-dialog .agent-context-help {
-  margin-block: 8px;
-  line-height: 1.7;
-}
 .standard-assistant-dialog .agent-context-empty,
 .standard-assistant-dialog .ai-assistant-history-empty {
   padding-block: 16px;
-}
-.standard-assistant-dialog .agent-asset-options {
-  gap: 8px;
-}
-.standard-assistant-dialog .agent-asset-options article {
-  padding: 10px;
-  gap: 10px;
-  border-radius: 8px;
-}
-.standard-assistant-dialog .agent-asset-options article > .ant-btn {
-  flex-shrink: 0;
 }
 .standard-assistant-dialog .agent-skill-heading {
   gap: 8px;
@@ -238,7 +252,6 @@
   padding-top: 12px;
   margin-top: 12px;
 }
-.standard-assistant-dialog .agent-context-pagination,
 .standard-assistant-dialog .ai-assistant-history-pagination {
   margin-top: 12px;
   gap: 8px;

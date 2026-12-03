@@ -70,6 +70,17 @@ def _invoke_business_tool(spec, values, context, tool_call_id, state):
         operation.result_refs = result.get("result_refs", [])
         if operation.business_invocation_id:
             receipt = session.get(BusinessToolInvocation, operation.business_invocation_id)
+            if (
+                first_execution
+                and spec.name == STANDARD_TOOL
+                and task.effective_state.get("creative_turn")
+            ):
+                from short_drama.service.assistant.operations.creative import write_receipt
+
+                refs = write_receipt(session, task, receipt.changes, operation.result_refs)
+                result = {**result, "result_refs": refs}
+                receipt.result = deepcopy(result)
+                receipt.result_refs = operation.result_refs = refs
             if proofs:
                 result = {**result, "skill_deliveries": list(proofs.values())}
                 receipt.result = deepcopy(result)

@@ -61,6 +61,8 @@ class PromptProjectCreate(InputModel):
     source_text: WritingText = ""
     model_config_id: Identifier
     settings: PromptDramaSettings | None = None
+    format_explicit: bool = False
+    count_explicit: bool = False
     skill: SkillSelection | None = None
     media_attachment_ids: PromptIds = Field(default_factory=list)
     upload_ids: PromptIds = Field(default_factory=list)
@@ -109,8 +111,10 @@ class PromptProjectCreate(InputModel):
                 raise ValueError("请上传或粘贴创作原文")
             if len(self.prompt) > 31900:
                 raise ValueError("创作要求不能超过 31,900 字")
-        elif self.source_upload_ids or self.source_text:
+        elif self.source_upload_ids or (self.source_text and not drama):
             raise ValueError("当前创作方式不接收原文")
+        if not drama and (self.format_explicit or self.count_explicit):
+            raise ValueError("只有短剧可设置剧集规格")
         reference_ids = [item.material_id for item in self.media_references]
         tokens = {item.token for item in self.media_references}
         uploads = [*self.upload_ids, *self.source_upload_ids]

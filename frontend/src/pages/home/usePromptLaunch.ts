@@ -16,6 +16,9 @@ export type HomeDraft = {
   settings: DramaSettingsDraft;
   text: string;
   sourceText: string;
+  idea?: string;
+  formatExplicit?: boolean;
+  countExplicit?: boolean;
   materials: HomeMaterial[];
   references: HomeReference[];
   skill: AssistantSkillChoice | null;

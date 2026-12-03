@@ -1,5 +1,6 @@
 import { Bubble } from '@ant-design/x';
 import { AssistantMessage, AssistantReply } from '@host/features/assistant/messages/AssistantMessage';
+import { CreativeResult } from '@host/features/assistant/messages/creativeResult';
 import { AssistantTraceBlock, WorkbenchReadSummary } from '@host/features/assistant/messages/AssistantTraceBlock';
 import { buildTimeline } from '@host/features/assistant/messages/agent-timeline';
 import { activityStatus, isProductOutcome, isResultTool, isSavedWorkspaceRead } from '@host/features/assistant/messages/trace-presentation';
@@ -31,6 +32,9 @@ function renderPart(
       />
     );
   }
+  if (props.layout === 'standard' && part.operation?.outcome === 'succeeded' &&
+    (part.operation.tool_name === 'runtime__propose_subjects' || part.operation.result_refs?.some(ref => ref.creative_change)))
+    return <CreativeResult operation={part.operation} readOnly={props.readOnly} />;
   return (
     <AssistantTraceBlock
       key={part.key}

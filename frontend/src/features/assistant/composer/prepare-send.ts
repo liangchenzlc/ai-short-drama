@@ -23,17 +23,24 @@ export async function prepareAssistantSend({
   director,
   directorSource,
   directorEdit,
+  activeSubject,
   skills,
   attemptScope,
   matches,
 }: PrepareAssistantSendInput) {
   if (!inputContext) throw new ApiError('输入资料尚未就绪，请稍后重试。', 'assistant_context_loading');
   const input = inputContext.snapshot();
-  const references: AssistantReference[] = captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose }) => ({
-    kind, id, revision, workspace_id, episode_id, purpose,
+  const creative = layout === 'standard' && !director;
+  const references: AssistantReference[] = captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose, field, selection }) => ({
+    kind, id, revision, workspace_id, episode_id, purpose, field, selection,
   }));
   const source = directorSource && !references.some(item => item.kind === directorSource.kind && item.id === directorSource.id)
     ? directorSource : undefined;
+  const activeSpan = creative && !references.length && activeSubject?.selection ? activeSubject : undefined;
+  if (activeSpan) {
+    const { name: _name, ...reference } = activeSpan;
+    references.push(reference);
+  }
   if (source) {
     const { kind, id, revision, workspace_id, episode_id } = source;
     references.push({ kind, id, revision, workspace_id, episode_id });
@@ -67,12 +74,13 @@ export async function prepareAssistantSend({
       ...context, selected: context.selected?.filter(item => item.kind === source.kind && item.id === source.id),
     }, [source]));
   }
-  const selection = await subjectSelectionFor(task?.id ?? null, materials);
+  const selection = await subjectSelectionFor(task?.id ?? null, materials, creative);
   if (!matches()) throw new ApiError('当前作品或素材已变化，消息草稿已保留，请再次发送。', 'assistant_context_changed');
   const body: AssistantTaskSendInput = {
     content: submitted.trim() || '按引用的剧本拆分镜头。',
     ...input,
     ...(layout === 'standard' ? { script_reference: null } : {}),
+    ...(creative ? { creative: true } : {}),
     ...(task
       ? { task_id: task.id, ...(task.can_change_model ? { model_config_id: modelId } : {}) }
       : { new_task: true, model_config_id: modelId }),
@@ -80,10 +88,18 @@ export async function prepareAssistantSend({
     ...(selection ? { subject_selection: selection } : {}),
     ...(!task
       ? {
-          execution_target: executionTarget,
+          execution_target: creative && executionTarget?.mode === 'standard'
+            ? { ...executionTarget, episode_id: undefined } : executionTarget,
         }
       : {}),
   };
+  if (creative && activeSubject && executionTarget?.mode === 'standard') {
+    const { name: _name, revision, ...reference } = activeSubject;
+    const inspected = activeSpan ? context?.selected?.[0] : undefined;
+    body.active_subject = { ...reference, ...inspected, revision: inspected?.revision ?? revision ?? '1', workspace_id: executionTarget.workspace_id,
+      project_id: executionTarget.project_id, source_kind: 'project', source_id: executionTarget.project_id };
+    if (materials.length && body.active_subject.selection) delete body.active_subject.selection;
+  }
   if (director || task?.director) {
     if (director) body.director = true;
     if (directorEdit) body.director_edit = directorEdit;

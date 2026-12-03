@@ -50,7 +50,8 @@ class TaskMessageOperations(TaskServiceBase):
 
     def send_task_message(self, identifier, payload, idempotency_key):
         inputs = AssistantTaskMessage.model_validate(self._payload(AssistantTaskMessage, payload))
-        with self._transaction():
+        # 会话行锁已保护同一会话的写入；不要为未命中的任务锁住其他会话的插入。
+        with self._transaction(isolation_level="READ COMMITTED"):
             return self.send_task_message_locked(
                 self._writable(identifier), inputs, idempotency_key
             )
@@ -68,7 +69,9 @@ class TaskMessageOperations(TaskServiceBase):
             ) from None
         return model.id, snapshot
 
-    def send_task_message_locked(self, conversation, inputs, idempotency_key, *, decision=None):
+    def send_task_message_locked(
+        self, conversation, inputs, idempotency_key, *, decision=None, creative_launch=None
+    ):
         key, request_hash = attachment_key(idempotency_key), digest(inputs.model_dump(mode="json"))
         dao = AgentTaskDAO(self.session)
         existing = self.session.scalar(
@@ -96,9 +99,18 @@ class TaskMessageOperations(TaskServiceBase):
         inputs = self._project_inputs(conversation, task, inputs)
         from short_drama.service.assistant.tasks.director import validate_director_message
 
-        inputs, director_targets = validate_director_message(
-            self.session, conversation, task, inputs
-        )
+        director_targets = None
+        if not inputs.creative:
+            inputs, director_targets = validate_director_message(
+                self.session, conversation, task, inputs
+            )
+        elif task is not None and task.status not in {
+            "succeeded",
+            "stopped",
+            "paused_error",
+            "paused_budget",
+        }:
+            raise Conflict("请在当前创作回复结束后发送")
         previous = dao.latest_run(task.id) if task else None
         continuing = (
             previous is not None
@@ -187,7 +199,14 @@ class TaskMessageOperations(TaskServiceBase):
             if inputs.model_config_id is not None:
                 model_id, snapshot = self.select_task_model(inputs.model_config_id)
         message = self._input_locked(
-            conversation, task, inputs, key, request_hash, snapshot, director_targets
+            conversation,
+            task,
+            inputs,
+            key,
+            request_hash,
+            snapshot,
+            director_targets,
+            creative_launch,
         )
         if continuing:
             close_unstarted_calls(self.session, previous)

@@ -6,6 +6,8 @@ from short_drama.api.dependencies.assistant import Key, Tasks
 from short_drama.schemas.assistant.tasks.task import (
     OperationDetailRead,
     OperationPage,
+    SubjectAdoption,
+    SubjectAdoptionRead,
     TaskAttachmentMetadata,
     TaskControlAccepted,
     TaskControlRequest,
@@ -71,3 +73,10 @@ def inspect_subjects(payload: TaskSubjectInspect, service: Tasks):
 @router.get("/operations/{operation_id}", response_model=OperationDetailRead)
 def operation_detail(operation_id: Identifier, service: Tasks):
     return service.operation_detail(operation_id)
+
+
+@router.post("/operations/{operation_id}/adopt-subjects", response_model=SubjectAdoptionRead)
+def adopt_subjects(operation_id: Identifier, payload: SubjectAdoption, service: Tasks):
+    from short_drama.service.assistant.tasks.subject_adoption import adopt
+
+    return adopt(service, operation_id, payload.selected)

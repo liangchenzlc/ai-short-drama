@@ -5,13 +5,26 @@ from short_drama.utils.json_digest import digest
 
 
 def subject_key(
-    project_id, source_kind, source_id, kind, identifier, *, workspace_id=None, purpose=None
+    project_id,
+    source_kind,
+    source_id,
+    kind,
+    identifier,
+    *,
+    workspace_id=None,
+    purpose=None,
+    field=None,
+    selection=None,
 ):
     identity = [str(project_id), source_kind, str(source_id), kind, str(identifier)]
     if workspace_id is not None:
         identity.append(str(workspace_id))
     if purpose is not None:
         identity.append(purpose)
+    if field is not None:
+        identity.append(field)
+    if selection is not None:
+        identity.extend((selection.start, selection.end))
     return "subject:" + digest(identity)
 
 

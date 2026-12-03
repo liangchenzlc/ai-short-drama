@@ -365,6 +365,10 @@ class AgentRuntime:
                 )
 
         async def deliver():
+            if claim.creative and not claim.discussion_revision:
+                from short_drama.agent.runtime.creative import route_turn
+
+                await route_turn(context, claim, callbacks, self.transport)
             title_task = asyncio.create_task(generate_title()) if claim.title_input else None
             try:
                 snapshot = await graph.aget_state(config, subgraphs=True)

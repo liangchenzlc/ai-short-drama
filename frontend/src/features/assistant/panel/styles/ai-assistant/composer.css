@@ -375,15 +375,6 @@
   max-height: 75dvh;
   overflow-y: auto;
 }
-.ai-assistant-context-dialog .agent-context-search {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-}
-.ai-assistant-context-dialog .agent-context-search .ant-input {
-  min-width: 0;
-}
-.ai-assistant-context-dialog .agent-context-help,
 .ai-assistant-context-dialog .agent-context-empty {
   color: var(--assistant-secondary);
   font-size: 12px;
@@ -392,54 +383,12 @@
 .ai-assistant-context-dialog .agent-context-empty {
   padding: 24px 0;
 }
-.ai-assistant-context-dialog .agent-context-pagination,
 .ai-assistant-context-dialog .agent-context-dialog-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   margin-top: 18px;
-}
-.ai-assistant-context-dialog .agent-context-pagination span {
-  color: var(--assistant-secondary);
-  font-size: 12px;
-}
-.ai-assistant-context-dialog .agent-asset-options {
-  display: grid;
-  gap: 10px;
-}
-.ai-assistant-context-dialog .agent-asset-options article {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border: 1px solid var(--assistant-border);
-  border-radius: var(--assistant-large-radius);
-  padding: 12px;
-}
-.ai-assistant-context-dialog .agent-asset-options article > div {
-  flex: 1;
-  min-width: 0;
-}
-.ai-assistant-context-dialog .agent-asset-options strong {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.ai-assistant-context-dialog .agent-asset-options p {
-  margin: 4px 0 0;
-  color: var(--assistant-secondary);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.ai-assistant-context-dialog .agent-asset-options img,
-.ai-assistant-context-dialog .agent-asset-options video {
-  width: 80px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: var(--assistant-medium-radius);
-}
-.ai-assistant-context-dialog .agent-asset-options audio {
-  width: 180px;
-  max-width: 40%;
 }
 .ai-assistant-context-dialog .agent-skill-heading {
   display: flex;

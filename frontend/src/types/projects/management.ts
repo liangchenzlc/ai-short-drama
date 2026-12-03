@@ -71,6 +71,8 @@ export interface PromptProjectFields {
   canvas_kind?: PromptCanvasKind;
   prompt: string;
   source_text?: string;
+  format_explicit?: boolean;
+  count_explicit?: boolean;
   model_config_id: string;
   settings?: PromptDramaSettings;
   skill?: { id: string; content_version: string };

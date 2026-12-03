@@ -8,6 +8,7 @@ import type {
 import type { EpisodeSummary } from '@host/types/creation/writing/episodes';
 
 export interface AssistantContextProps {
+  creative?: import('@host/types/assistant/api').AssistantCreativeContext;
   directorEpisodes?: readonly EpisodeSummary[];
   directorScript?: AssistantMentionReference;
   onDirectorStarted?: (target: TaskExecutionTarget) => Promise<void>;

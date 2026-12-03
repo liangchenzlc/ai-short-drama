@@ -29,6 +29,22 @@ def selected_keys(task):
     return subject_memory_keys(task.context_snapshot)
 
 
+def reply_source_references(task, message_data):
+    keys = message_data.get("additional_kwargs", {}).get("subject_keys", [])
+    if not keys:
+        return []
+    return [
+        {
+            "type": "subject_scope",
+            "keys": sorted(
+                set(keys)
+                | selected_keys(task)
+                | set(task.effective_state.get("legacy_subject_keys", []))
+            ),
+        }
+    ]
+
+
 def message_subject_keys(message, tasks, legacy_attachments=None):
     scopes = [ref for ref in message.references if ref.get("type") == "subject_scope"]
     if scopes:

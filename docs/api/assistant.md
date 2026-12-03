@@ -327,9 +327,19 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 普通助手通过 `submit_generation_batch` 的 `shot_video` 受理，每镜一条。须核对当前工作台、分集、显式选择的分镜及参考、分镜和模型版本；标准端不通过此工具提交音色或台词任务。导演工作流使用下述用户确认入口，结果只进入候选历史，不自动选择。
 
+## 标准工作台：创作词块与受限写回
+
+标准写作侧栏用现有的 `POST /assistant/global/conversations/{id}/messages`，带 `creative:true`、最终 `content` 和原发送幂等键。`subject_selection` 是本条固定词块的完整集合；没有词块时传空 `subjects` 和 `retain_keys`。`active_subject` 是页面焦点，只在没有更明确的引用时消解“本集／这里”，不继承到下一条消息。词块以项目、工作台、对象和可选 `field`（`source_text`、`logline`、`synopsis`、`global_outline`、`outline`、`script`、`description`）识别；正文选区另带 `selection:{start,end,text}`，位置为按 Unicode 码点计的半开区间。工作台先保存，再解析最新版本；选区不匹配时不猜测替换位置。
+
+Worker 根据最终委托决定讨论、写作、主体候选或导演交接；点建议无请求。决策保存在当前 Run 的 `creative_binding`，不改原始任务输入快照。写入仍走 `workbench__apply_standard_patch`，服务端逐项核对字段、对象、版本及选区；混入越界动作整批回滚，读取参考不增加写权限。 无显式选区时，点名修改正文片段也须先定位并绑定实际原文，定位不准则询问。收到写入回执才算保存。明确要求整体重写已有分集正文时，旧稿归档和新稿保存同事务完成，不另设“采用”。只点评、选区修改和首次起草不生成整集重写归档。
+
+`GET /assistant/operations/{operation_id}` 对普通文字变更提供 `result.text_changes`（实际 `kind/id/field/before/after`）；整集重写用 `result_refs[].creative_change.archive_id`，再通过 `GET /projects/{project_id}/workspaces/{workspace_id}/episodes/{episode_id}/script-revisions/{revision_id}` 查看原稿。撤销沿用操作预览和选择接口；正文随后被手改时不得覆盖。分集摘要 `has_storyboard` 包括已保存但尚未建镜的拍摄计划，以及原生未删除的分镜。
+
+主体提取只产生带原文出处的候选。`POST /assistant/operations/{operation_id}/adopt-subjects` 接收 `{selected:[候选索引]}`，只创建所选主体，返回 `selected` 与 `workbench_change`；同一选择重试返回原回执，不创建资产或媒体。首页短剧提交的 `source_text` 是独立想法原文，`prompt` 是正式委托；`format_explicit` / `count_explicit` 区分手选规格与默认值。遇到冲突先列出实际影响再等待用户选择，不主动删除或重排已有集。
+
 ## 导演工作流
 
-输入框中的「导演执导」显式发送 `director:true`、`new_task:true` 和当前 `execution_target`。省略 `skills` 使用内置默认拍法；显式指定时至多一项 `{id,content_version}`。标准目标没带分集时，受理事务内复用唯一分集或创建首集；多集须先指定。响应的 `task.execution_target` 是最终绑定。画布只绑定当前画布。剧本引用走既有 `subject_selection`，不启用旧 `script_reference`。
+标准助手的拆镜请求随创作消息进入同一个导演流程，不需要再点一次「导演执导」；普通提问不建或改计划。画布保留「导演执导」并显式发送 `director:true`、`new_task:true` 和当前 `execution_target`。省略 `skills` 使用内置默认拍法；显式指定时至多一项 `{id,content_version}`。标准目标没带分集时，受理事务内复用唯一分集或创建首集；多集须先指定。响应的 `task.execution_target` 是最终绑定。画布只绑定当前画布。剧本引用走既有 `subject_selection`，不启用旧 `script_reference`。
 
 导演任务可用 `task_id` 续写；同时传 `director_edit:{shots:[{shot_id,revision}],prompts_only}` 才限制为显式选镜。普通任务不暴露导演提案工具；导演任务不向模型暴露工作台写入与媒体提交工具。
 

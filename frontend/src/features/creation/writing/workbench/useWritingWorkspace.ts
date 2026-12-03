@@ -154,7 +154,7 @@ export function useWritingWorkspace(projectId: string, workspaceId: string, acco
   }, [resources, subscribed, sync]);
   useEffect(() => {
     const unregisterSettings = sync.register('writing:settings', change => change.resources.some(item => item.kind === 'workspace_settings' && item.id === workspaceId), () => refreshSettings().catch(cause => setMessage(errorMessage(cause))));
-    const unregisterEpisodes = sync.register('writing:episodes', change => change.collections.some(item => item.kind === 'episodes') || change.resources.some(item => item.kind === 'episode'), refreshEpisodes);
+    const unregisterEpisodes = sync.register('writing:episodes', change => change.collections.some(item => item.kind === 'episodes' || item.kind === 'shots') || change.resources.some(item => item.kind === 'episode'), refreshEpisodes);
     const unregisterSubjects = sync.register('writing:subjects', change => change.collections.some(item => item.kind === 'subjects') || change.resources.some(item => item.kind === 'subject'), refreshSubjects);
     return () => { unregisterSettings(); unregisterEpisodes(); unregisterSubjects(); };
   }, [sync, resources]);

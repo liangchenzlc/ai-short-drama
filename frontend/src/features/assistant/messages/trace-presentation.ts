@@ -7,6 +7,7 @@ export const generationWaitTool = 'runtime__wait_generation';
 export const imagePrimaryTool = 'workbench__set_image_group_primary';
 const resultTools = new Set([
   'workbench__apply_standard_patch',
+  'runtime__propose_subjects',
   'workbench__apply_canvas_patch',
   generationSubmitTool,
   imagePrimaryTool,

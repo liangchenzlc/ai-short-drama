@@ -29,6 +29,12 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
     if not target.get("project_id"):
         raise WorkflowError("assistant_business_scope", "当前任务没有业务作品范围", 403)
     project_id = str(target["project_id"])
+    creative_read = (
+        task.effective_state.get("creative_turn")
+        and operation.tool_name == "workbench__read_standard_workspace"
+    )
+    if creative_read:
+        target.pop("episode_id", None)
     delegated = delegated_inputs_locked(session, run.id, operation.scope_id)
     prior = visible_business_outputs_locked(session, run, operation.scope_id)
     restricted, _ = restricted_messages(session, conversation.id)
@@ -91,7 +97,7 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
             standard_workspace_scope=bool(
                 target.get("mode") == "standard"
                 and delegated is None
-                and task.effective_state.get("standard_workspace_scope")
+                and (creative_read or task.effective_state.get("standard_workspace_scope"))
             ),
         ),
     )

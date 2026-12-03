@@ -20,6 +20,7 @@ from tests.integration.standard.assistant.test_global_assistant_tasks import (
 )
 from tests.integration.standard.assistant.test_global_assistant_tasks import (
     new_task,
+    task_service,
 )
 from tests.support.assistant_http import provider as provider
 
@@ -87,6 +88,52 @@ def test_concurrent_model_admissions_use_current_receipts_after_the_run_lock(
         usage = session.get(AgentRun, context.run_id).usage
         assert usage["decision_calls"] == len(expected_numbers)
         assert usage["reserved_output_tokens"] == 20 * len(expected_numbers)
+
+
+def test_send_in_another_conversation_while_a_model_call_is_admitted(harness_workspace):
+    from short_drama.agent.runtime.model_ledger import RunModelLedger
+
+    factory, settings, model = harness_workspace
+    _, accepted = new_task(harness_workspace)
+    _, context = runtime(harness_workspace, accepted)
+    with factory() as session:
+        conversation = task_service(session, settings).create_global_conversation({}, "parallel")
+    model_selected, user_checked = Event(), Event()
+    worker = local()
+
+    def overlap_transactions(_conn, _cursor, statement, *_args):
+        if worker.role == "send" and "FROM ai_model_configs" in statement:
+            model_selected.set()
+            assert user_checked.wait(10)
+        elif worker.role == "admit" and "FROM users" in statement:
+            user_checked.set()
+
+    def send():
+        worker.role = "send"
+        with factory() as session:
+            return task_service(session, settings).send_task_message(
+                conversation.id,
+                {"content": "新对话", "model_config_id": model, "new_task": True},
+                "new-message",
+            )
+
+    def admit():
+        worker.role = "admit"
+        RunModelLedger(context).before_send(
+            {"model_call_id": "in-flight", "source": "assistant", "body": {"max_tokens": 20}}
+        )
+
+    engine = factory.kw["bind"]
+    event.listen(engine, "after_cursor_execute", overlap_transactions)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sending = pool.submit(send)
+            assert model_selected.wait(10)
+            admission = pool.submit(admit)
+            admission.result(timeout=15)
+            assert sending.result(timeout=15).run.status == "queued"
+    finally:
+        event.remove(engine, "after_cursor_execute", overlap_transactions)
 
 
 def test_stopping_after_concurrent_admission_keeps_the_confirmation_requirement(harness_workspace):

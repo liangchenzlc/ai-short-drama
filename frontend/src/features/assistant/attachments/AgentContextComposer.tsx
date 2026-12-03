@@ -163,6 +163,11 @@ export const AgentContextComposer = forwardRef<
     onBusy(busy || loading || skillsLoading);
     return () => onBusy(false);
   }, [busy, loading, skillsLoading, onBusy]);
+  function openAssets() {
+    if (!canAdd) return;
+    setError('');
+    setShowAssets(true);
+  }
   useImperativeHandle(
     ref,
     () => ({
@@ -173,9 +178,7 @@ export const AgentContextComposer = forwardRef<
         upload.current.accept = attachmentAccept[kind];
         upload.current.click();
       },
-      openAssets: () => {
-        if (canAdd) setShowAssets(true);
-      },
+      openAssets,
       snapshot: () => {
         if (loading) {
           setLoadError('附件尚未载入，请重新载入后再发送。');
@@ -498,7 +501,7 @@ export const AgentContextComposer = forwardRef<
             aria-label="添加资产库"
             disabled={addingDisabled}
             icon={<Icon name="folder" size={18} />}
-            onClick={() => setShowAssets(true)}
+            onClick={openAssets}
           />
         </Tooltip>
         {modelControl}
@@ -517,12 +520,10 @@ export const AgentContextComposer = forwardRef<
       {showAssets && (
         <AgentAssetPicker
           layout={layout}
-          dialogClassName={dialogClassName}
           disabled={contextDisabled}
+          actionError={error}
           onClose={() => setShowAssets(false)}
-          onSelect={async (item) => {
-            await reference('media', item.media_id);
-          }}
+          onSelect={(mediaId) => void reference('media', mediaId)}
         />
       )}
       {showSkills &&

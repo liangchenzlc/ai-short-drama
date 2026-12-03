@@ -9,6 +9,11 @@ export const episodesApi = {
   async get(projectId: string, workspaceId: string, episodeId: string) {
     return (await http.get<EpisodeRead>(`${root(projectId, workspaceId)}/${encodeURIComponent(episodeId)}`)).data;
   },
+  async scriptRevision(projectId: string, workspaceId: string, episodeId: string, revisionId: string) {
+    return (await http.get<{ before_content: string; after_content: string }>(
+      `${root(projectId, workspaceId)}/${encodeURIComponent(episodeId)}/script-revisions/${encodeURIComponent(revisionId)}`,
+    )).data;
+  },
   async create(projectId: string, workspaceId: string, body: EpisodeCreate, key: string) {
     return (await http.post<EpisodeMutationRead>(root(projectId, workspaceId), body, { headers: { 'Idempotency-Key': key } })).data;
   },

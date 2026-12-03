@@ -1,8 +1,10 @@
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import load_only
 
 from short_drama.dao.base import BaseDAO
-from short_drama.domain import Episode, Project, ProjectWorkspace
+from short_drama.domain import AgentDirectorPlan, Episode, Project, ProjectWorkspace, ShotScript
+from short_drama.domain.assistant.conversations.models import AgentConversation
+from short_drama.domain.assistant.tasks.task import AgentTask
 
 
 class EpisodeDAO(BaseDAO):
@@ -28,6 +30,26 @@ class EpisodeDAO(BaseDAO):
         return self.session.scalar(statement)
 
     def summaries(self, workspace_id, offset, limit, *, identifiers=None):
+        saved_plan = (
+            select(AgentDirectorPlan.task_id)
+            .join(AgentTask, AgentTask.id == AgentDirectorPlan.task_id)
+            .join(AgentConversation, AgentConversation.id == AgentTask.conversation_id)
+            .join(ProjectWorkspace, ProjectWorkspace.project_id == AgentConversation.project_id)
+            .where(
+                ProjectWorkspace.id == workspace_id,
+                AgentConversation.status == "active",
+                AgentTask.execution_target["episode_id"].as_string() == cast(Episode.id, String),
+            )
+            .exists()
+        )
+        native_shots = (
+            select(ShotScript.id)
+            .where(
+                ShotScript.episode_id == Episode.id,
+                ShotScript.deleted_at.is_(None),
+            )
+            .exists()
+        )
         return (
             self.session.execute(
                 select(
@@ -37,6 +59,7 @@ class EpisodeDAO(BaseDAO):
                     func.substr(Episode.outline, 1, 120).label("outline_excerpt"),
                     (func.char_length(Episode.outline) > 0).label("has_outline"),
                     (func.char_length(Episode.script) > 0).label("has_script"),
+                    or_(saved_plan, native_shots).label("has_storyboard"),
                     Episode.row_version,
                     Episode.shots_version,
                 )

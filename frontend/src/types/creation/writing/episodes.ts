@@ -5,6 +5,7 @@ export interface EpisodeSummary {
   outline_excerpt: string;
   has_outline: boolean;
   has_script: boolean;
+  has_storyboard?: boolean;
   row_version: string;
   shots_version: string;
 }

@@ -15,6 +15,8 @@ export async function inspectMaterials(
       workspace_id: item.workspace_id ?? context.workspace_id,
       episode_id: item.episode_id,
       purpose: item.purpose,
+      field: item.field,
+      selection: item.selection,
       source_kind: context.kind,
       source_id: context.id,
       kind: item.kind,
@@ -24,7 +26,8 @@ export async function inspectMaterials(
   );
   return inspected.map((item) => ({
     ...item,
-    name: references.find((reference) => reference.kind === item.kind && reference.id === item.id)?.name ?? item.id,
+    name: references.find((reference) => reference.kind === item.kind && reference.id === item.id &&
+      (reference.field ?? null) === (item.field ?? null))?.name ?? item.id,
     project_name: '当前作品',
     source_name: context.id,
   }));
@@ -37,12 +40,13 @@ export async function inspectMaterials(
 export async function subjectSelectionFor(
   taskId: string | null,
   materials: readonly MessageMaterial[],
+  complete = false,
 ): Promise<AssistantSubjectSelection | null> {
-  if (!materials.length) return null;
+  if (!complete && !materials.length) return null;
   const metadata = taskId ? await assistantApi.subjects(taskId) : null;
   return {
     expected_input_revision: metadata?.input_revision ?? '0',
-    retain_keys: retainedSubjectKeys(metadata?.items ?? [], materials),
+    retain_keys: complete ? [] : retainedSubjectKeys(metadata?.items ?? [], materials),
     subjects: materials.map(materialReference),
   };
 }
