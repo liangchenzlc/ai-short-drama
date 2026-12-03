@@ -741,7 +741,7 @@ async function installApi(page, options = {}) {
                 if (path === "/assistant/global/conversations") body = { items: [conversation], total: 1, offset: 0, limit: 20 };
                 else if (path === "/assistant/global/conversations/301") body = conversation;
                 else if (path === "/assistant/global/history") body = { items: [legacyConversation], total: 1, offset: 0, limit: 20 };
-                else if (path.endsWith("/state")) body = { conversation_id: "301", snapshot_cursor: 0, resume_cursor: 0, messages: { items: assistantMessages, total: assistantMessages.length, offset: 0, limit: 50 }, tasks: assistantTasks, runs: assistantRuns, operations: [], inputs: [], trace_blocks: [], has_more_trace: false, trace_before_seq: null, pending_questions: [], has_more_tasks: false, has_more_operations: false };
+                else if (path.endsWith("/state")) body = { conversation_id: "301", title: '新对话', conversation_version: '1', snapshot_cursor: 0, resume_cursor: 0, messages: { items: assistantMessages, total: assistantMessages.length, offset: 0, limit: 50 }, tasks: assistantTasks, runs: assistantRuns, operations: [], inputs: [], trace_blocks: [], has_more_trace: false, trace_before_seq: null, pending_questions: [], has_more_tasks: false, has_more_operations: false };
                 else if (path.endsWith("/events")) {
                     await route.fulfill({ contentType: "text/event-stream", body: ": heartbeat\n\n" });
                     return;

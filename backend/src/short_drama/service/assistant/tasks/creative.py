@@ -18,7 +18,7 @@ from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.task.director import plan_row
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.state import effective_task_input, pending_task_locked
-from short_drama.core.exceptions import BusinessError
+from short_drama.core.exceptions import BusinessError, Conflict
 from short_drama.dao.assistant.context.context import AssistantContextDAO
 from short_drama.domain import Episode, StoryDocument, Subject, WorkspaceSettings
 from short_drama.domain.assistant.conversations.models import AgentMessage
@@ -137,9 +137,6 @@ def routing_request(factory, claim):
             .limit(6)
         ).all()
         basis = row.payload["creative"]
-        previous_user = next((item for item in history if item.role == "user"), None)
-        if previous_user and _confirm_count(session, run, row, message, previous_user):
-            return None
         eligible = _routing_history_ids(session, conversation, task, run, history, restricted)
         plan = plan_row(session, task) if task.effective_state.get("director") else None
         return {
@@ -203,32 +200,34 @@ def _persist_binding(run, row, updates):
     }
 
 
-def _confirm_count(session, run, row, message, previous_message):
-    decision = message.content.strip().rstrip("。！!")
-    if previous_message.role != "user" or decision not in {"确认调整", "保留现状"}:
-        return False
+def bind_count_decision(session, conversation, now, decision):
+    latest = session.scalar(
+        select(AgentMessage)
+        .where(AgentMessage.conversation_id == conversation.id)
+        .order_by(AgentMessage.seq.desc())
+        .limit(1)
+    )
+    reference = {"type": "count_confirmation", "request_id": str(decision.request_id)}
+    restricted, _ = restricted_messages(session, conversation.id)
+    if (
+        latest is None
+        or reference not in latest.references
+        or int(decision.request_id) in restricted
+        or latest.id in restricted
+    ):
+        raise Conflict("分集确认已失效，请重新发送完整要求。")
     previous = session.scalar(
-        select(AgentTaskInput).where(AgentTaskInput.message_id == previous_message.id)
+        select(AgentTaskInput).where(AgentTaskInput.message_id == decision.request_id)
     )
-    previous_run = (
-        session.scalar(
-            select(AgentRun)
-            .where(
-                AgentRun.trigger_message_id == previous_message.id,
-                AgentRun.status == "succeeded",
-            )
-            .order_by(AgentRun.id.desc())
-            .limit(1)
-        )
-        if previous
-        else None
+    previous_run = session.scalar(
+        select(AgentRun)
+        .where(AgentRun.trigger_message_id == decision.request_id, AgentRun.status == "succeeded")
+        .order_by(AgentRun.id.desc())
+        .limit(1)
     )
-    before = effective_task_input(previous, previous_run) if previous_run else {}
-    pending = (before.get("creative_route") or {}).get("count_confirmation")
-    if not pending:
-        return False
-    now = row.payload
-    if decision == "保留现状":
+    before = effective_task_input(previous, previous_run)
+    pending = before["creative_route"]["count_confirmation"]
+    if decision.choice == "keep":
         response = "已保留现有分集规格和稿件。"
         route = {**_clarify(response), "response": response}
     elif before["execution_target"]["workspace_id"] != now["execution_target"][
@@ -242,14 +241,13 @@ def _confirm_count(session, run, row, message, previous_message):
     else:
         route = bind_creative_route(
             session,
-            now["creative"],
+            before["creative"],
             subject_catalog(before.get("context_snapshot")),
             CreativeIntent.model_validate(pending),
             confirmed_count=True,
         )
-        route["confirmed_request"] = previous_message.content
-    _persist_binding(run, row, {"creative_route": route})
-    return True
+        route["confirmed_request"] = session.get(AgentMessage, previous.message_id).content
+    return route
 
 
 def _focus(basis, references):
@@ -335,7 +333,7 @@ def bind_creative_route(session, basis, references, intent, *, confirmed_count=F
         if conflict and not confirmed_count:
             response = (
                 f"当前规格为 {current_count} 集，这次请求为 {count} 集。已有剧集不会删除或覆盖。"
-                "回复「确认调整」继续原请求，或回复「保留现状」取消。"
+                "是否按本次请求调整？"
             )
             return {
                 **_clarify(response),
@@ -425,7 +423,7 @@ def finish_routing(factory, claim, intent):
         conversation, task, run, row = _bound_input(session, claim)
         payload = dict(effective_task_input(row, run))
         if "creative_route" in payload:
-            return
+            return payload["creative_route"].get("response")
         message = session.get(AgentMessage, row.message_id)
         basis = payload["creative"]
         refs = subject_catalog(payload.get("context_snapshot"))
@@ -491,6 +489,7 @@ def finish_routing(factory, claim, intent):
             row,
             {key: value for key, value in payload.items() if value != row.payload.get(key)},
         )
+        return route.get("response")
 
 
 def _bind_director(session, conversation, task, payload, route, intent):

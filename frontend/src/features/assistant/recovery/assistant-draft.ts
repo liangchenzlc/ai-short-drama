@@ -199,6 +199,7 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
       'task_id',
       'new_task',
       'confirm_unknown',
+      'count_decision',
       'execution_target',
       'subject_selection',
       'attachment_selection',
@@ -223,6 +224,12 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
   if (value.director !== undefined && typeof value.director !== 'boolean') return false;
   if (value.creative !== undefined && typeof value.creative !== 'boolean') return false;
   if (value.active_subject !== undefined && !validSubjectReference(value.active_subject)) return false;
+  if (value.count_decision !== undefined) {
+    const decision = value.count_decision;
+    if (value.creative !== true || value.new_task !== true || value.director || !record(decision) ||
+      !only(decision, ['request_id', 'choice']) || !identifier(decision.request_id) ||
+      (decision.choice !== 'apply' && decision.choice !== 'keep')) return false;
+  }
   if (value.director_edit !== undefined) {
     const edit = value.director_edit;
     if (!record(edit) || !only(edit, ['shots', 'prompts_only']) || !Array.isArray(edit.shots) ||

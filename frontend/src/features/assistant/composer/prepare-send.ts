@@ -15,6 +15,7 @@ export async function prepareAssistantSend({
   context: captured,
   task,
   submitted,
+  countDecision,
   layout,
   modelId,
   confirmUnknown,
@@ -29,14 +30,15 @@ export async function prepareAssistantSend({
   matches,
 }: PrepareAssistantSendInput) {
   if (!inputContext) throw new ApiError('输入资料尚未就绪，请稍后重试。', 'assistant_context_loading');
-  const input = inputContext.snapshot();
+  const input = countDecision ? {} : inputContext.snapshot();
+  const selectedMaterials = countDecision ? [] : captured.materials;
   const creative = layout === 'standard' && !director;
-  const references: AssistantReference[] = captured.materials.map(({ kind, id, revision, workspace_id, episode_id, purpose, field, selection }) => ({
+  const references: AssistantReference[] = selectedMaterials.map(({ kind, id, revision, workspace_id, episode_id, purpose, field, selection }) => ({
     kind, id, revision, workspace_id, episode_id, purpose, field, selection,
   }));
   const source = directorSource && !references.some(item => item.kind === directorSource.kind && item.id === directorSource.id)
     ? directorSource : undefined;
-  const activeSpan = creative && !references.length && activeSubject?.selection ? activeSubject : undefined;
+  const activeSpan = !countDecision && creative && !references.length && activeSubject?.selection ? activeSubject : undefined;
   if (activeSpan) {
     const { name: _name, ...reference } = activeSpan;
     references.push(reference);
@@ -49,7 +51,6 @@ export async function prepareAssistantSend({
   try {
     context = await captured.prepareContext(false, references,
       director ? 'director-start' : task?.director ? 'director-edit' : undefined);
-
   } catch (cause) {
     if (
       cause instanceof Error &&
@@ -63,7 +64,7 @@ export async function prepareAssistantSend({
     throw new ApiError('一条消息最多引用 16 个对象，请减少选择后再发送。', 'assistant_context_limit');
   if (references.length && context?.selected?.length !== references.length)
     throw new ApiError('当前引用尚未就绪或已变化，请重新选择。', 'assistant_context_changed');
-  const materials = captured.materials.map((material) => ({
+  const materials = selectedMaterials.map((material) => ({
     ...material,
     ...context?.selected?.find(
       (item) => materialIdentity({ ...material, ...item }) === materialIdentity(material),
@@ -81,6 +82,7 @@ export async function prepareAssistantSend({
     ...input,
     ...(layout === 'standard' ? { script_reference: null } : {}),
     ...(creative ? { creative: true } : {}),
+    ...(countDecision ? { count_decision: countDecision } : {}),
     ...(task
       ? { task_id: task.id, ...(task.can_change_model ? { model_config_id: modelId } : {}) }
       : { new_task: true, model_config_id: modelId }),
@@ -93,7 +95,7 @@ export async function prepareAssistantSend({
         }
       : {}),
   };
-  if (creative && activeSubject && executionTarget?.mode === 'standard') {
+  if (!countDecision && creative && activeSubject && executionTarget?.mode === 'standard') {
     const { name: _name, revision, ...reference } = activeSubject;
     const inspected = activeSpan ? context?.selected?.[0] : undefined;
     body.active_subject = { ...reference, ...inspected, revision: inspected?.revision ?? revision ?? '1', workspace_id: executionTarget.workspace_id,
@@ -104,7 +106,7 @@ export async function prepareAssistantSend({
     if (director) body.director = true;
     if (directorEdit) body.director_edit = directorEdit;
     delete body.skills;
-  } else if (skillsDirty)
+  } else if (!countDecision && skillsDirty)
     body.skills = skills.map(({ id, content_version }) => ({ id, content_version }));
   else delete body.skills;
   const key = await requestAttempt(attemptScope, body, attemptStorage());

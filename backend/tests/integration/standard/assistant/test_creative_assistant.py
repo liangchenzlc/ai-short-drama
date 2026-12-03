@@ -174,10 +174,10 @@ def test_reference_beats_page_for_read_then_hands_off_to_existing_director(
         task_workspace,
         analysis,
         {"action": "read"},
-        calls(("enable", "runtime__enable_tools", {"names": [read]})),
         calls(("read", read, {})),
         {"text": "第一集的开场可以再快一点。"},
     )
+    assert len(transport.main_requests) == 3  # classify, read, answer
     observed = json.dumps(tool_result(transport.main_requests[-1], "read"), ensure_ascii=False)
     assert "最新稿：药剂师藏起处方。" in observed
     assert str(first.id) in observed and str(second.id) not in observed
@@ -203,7 +203,6 @@ def test_reference_beats_page_for_read_then_hands_off_to_existing_director(
         task_workspace,
         director,
         {"action": "director"},
-        calls(("enable", "runtime__enable_tools", {"names": [READ_WORKSPACE]})),
         calls(
             (
                 "script",
@@ -368,7 +367,6 @@ def test_whole_episode_rewrite_keeps_its_original_and_only_undoes_its_own_versio
         task_workspace,
         accepted,
         {"action": "write", "writes": [{"field": "script", "mode": "rewrite"}]},
-        calls(("enable", "runtime__enable_tools", {"names": [PATCH]})),
         calls(("patch", PATCH, patch)),
         {"text": "已重写。"},
         status="failed" if scenario == "archive_failure" else "succeeded",
@@ -476,7 +474,6 @@ def test_selection_changes_only_the_pinned_occurrence_and_rejects_an_overbroad_b
         task_workspace,
         accepted,
         {"action": "write", "writes": [write]},
-        calls(("enable", "runtime__enable_tools", {"names": [PATCH]})),
         calls(
             (
                 "too-wide",
@@ -521,7 +518,6 @@ def test_adopting_subject_candidates_only_inserts_the_checked_items_once(task_wo
         task_workspace,
         accepted,
         {"action": "subjects"},
-        calls(("enable", "runtime__enable_tools", {"names": [READ_WORKSPACE]})),
         calls(
             (
                 "read",
@@ -569,3 +565,25 @@ def test_adopting_subject_candidates_only_inserts_the_checked_items_once(task_wo
             adopt(service, operation_id, [0])
         assert session.scalars(select(Subject.name)).all() == ["处方"]
         assert session.scalar(select(func.count()).select_from(AIGenerationRecord)) == 0
+
+
+@pytest.mark.parametrize("submitted", [False, True], ids=["missing-receipt", "no-new-candidates"])
+def test_subjects_must_deliver_even_when_empty(task_workspace, submitted):
+    factory, _, _ = task_workspace
+    project, _, _, conversation = setup_episodes(task_workspace)
+    accepted = send(task_workspace, project, conversation, "empty-candidates", "提取主体")
+    execute(
+        task_workspace,
+        accepted,
+        {"action": "subjects"},
+        *([calls(("candidates", SUBJECTS, {"candidates": []}))] if submitted else []),
+        {"text": "没有新候选。"},
+        status="succeeded" if submitted else "failed",
+    )
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(Subject)) == 0
+        if not submitted:
+            assert (
+                session.get(AgentRun, accepted.run.id).error["code"]
+                == "standard_delivery_incomplete"
+            )

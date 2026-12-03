@@ -301,22 +301,16 @@ class AgentRuntime:
             )
             if delegation is not None:
                 middleware.append(delegation)
-        graph = build_agent(
-            model=model,
-            tools=tools,
-            middleware=middleware,
-            checkpointer=saver,
-            system_prompt=system_prompt,
-        )
         # 图步数不再把累计模型计量变成任务截断条件；停止和无进展由各自边界处理。
         config = {**saver._config(), "recursion_limit": sys.maxsize}
 
-        async def generate_title():
+        async def generate_title(*, fallback_only=False):
             fallback = title_fallback(claim.title_input)
             title = fallback
             window = context_profile(claim.snapshot)["context_window_tokens"]
             if (
-                not claim.title_attempted
+                not fallback_only
+                and not claim.title_attempted
                 and request_output_tokens(claim.snapshot, "assistant")
                 >= MIN_ASSISTANT_OUTPUT_TOKENS
                 and estimate_input_tokens({"content": claim.title_input})
@@ -364,80 +358,96 @@ class AgentRuntime:
                     extra={"run_id": claim.run_id},
                 )
 
+        title_task = None
+
         async def deliver():
+            nonlocal title_task
+            response = claim.creative_response if not claim.discussion_revision else None
             if claim.creative and not claim.discussion_revision:
                 from short_drama.agent.runtime.creative import route_turn
 
-                await route_turn(context, claim, callbacks, self.transport)
-            title_task = asyncio.create_task(generate_title()) if claim.title_input else None
-            try:
-                snapshot = await graph.aget_state(config, subgraphs=True)
-                if not snapshot.values:
-                    snapshot = None
-                saved = (
-                    snapshot
-                    if snapshot is not None and not snapshot.next and not claim.pending_input
-                    else await stream_run(
-                        graph,
-                        claim=claim,
-                        context=context,
-                        config=config,
-                        snapshot=snapshot,
-                        initial_messages=initial_messages,
-                        waits=context.waits,
-                        events=events,
-                    )
+                response = await route_turn(context, claim, callbacks, self.transport)
+            if response:
+                await asyncio.to_thread(
+                    self._service,
+                    "finish",
+                    claim,
+                    status="succeeded",
+                    content=response,
+                    direct_reply_revision=claim.input_revision,
                 )
-                if title_task:
-                    await title_task
-                from short_drama.service.assistant.execution.tools import AgentToolExecutionService
+                if claim.title_input:
+                    title_task = asyncio.create_task(generate_title(fallback_only=True))
+                return
+            title_task = asyncio.create_task(generate_title()) if claim.title_input else None
+            graph = build_agent(
+                model=model,
+                tools=tools,
+                middleware=middleware,
+                checkpointer=saver,
+                system_prompt=system_prompt,
+            )
+            snapshot = await graph.aget_state(config, subgraphs=True)
+            if not snapshot.values:
+                snapshot = None
+            saved = (
+                snapshot
+                if snapshot is not None and not snapshot.next and not claim.pending_input
+                else await stream_run(
+                    graph,
+                    claim=claim,
+                    context=context,
+                    config=config,
+                    snapshot=snapshot,
+                    initial_messages=initial_messages,
+                    waits=context.waits,
+                    events=events,
+                )
+            )
+            from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
-                while True:
-                    if saved.interrupts:
-                        await asyncio.to_thread(
-                            context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
-                        )
-                        await asyncio.to_thread(self._service, "wait", claim)
-                        return
-                    message = saved.values["messages"][-1]
-                    if (
-                        not isinstance(message, AIMessage)
-                        or message.tool_calls
-                        or not message.text.strip()
-                    ):
-                        raise AgentGatewayError("empty_agent_response")
-                    content, fragment_turn_ids = await asyncio.to_thread(
-                        AgentToolExecutionService(context).model_output, saved.values, message
+            while True:
+                if saved.interrupts:
+                    await asyncio.to_thread(
+                        context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
                     )
-                    decision = await asyncio.to_thread(
-                        self._service,
-                        "finish",
-                        claim,
-                        status="succeeded",
-                        content=content,
-                        fragment_turn_ids=fragment_turn_ids,
-                        model_call_id=message.response_metadata.get("protected_usage", {}).get(
-                            "model_call_id"
-                        ),
-                        skill_activations=saved.values.get("skill_activations", []),
-                    )
-                    if not isinstance(decision, list):
-                        return
-                    saved = await stream_run(
-                        graph,
-                        claim=claim,
-                        context=context,
-                        config=config,
-                        snapshot=saved,
-                        initial_messages=initial_messages,
-                        waits=context.waits,
-                        events=events,
-                        delivery_issues=decision,
-                    )
-            finally:
-                if title_task and not title_task.done():
-                    title_task.cancel()
-                    await asyncio.gather(title_task, return_exceptions=True)
+                    await asyncio.to_thread(self._service, "wait", claim)
+                    return
+                message = saved.values["messages"][-1]
+                if (
+                    not isinstance(message, AIMessage)
+                    or message.tool_calls
+                    or not message.text.strip()
+                ):
+                    raise AgentGatewayError("empty_agent_response")
+                content, fragment_turn_ids = await asyncio.to_thread(
+                    AgentToolExecutionService(context).model_output, saved.values, message
+                )
+                decision = await asyncio.to_thread(
+                    self._service,
+                    "finish",
+                    claim,
+                    status="succeeded",
+                    content=content,
+                    fragment_turn_ids=fragment_turn_ids,
+                    model_call_id=message.response_metadata.get("protected_usage", {}).get(
+                        "model_call_id"
+                    ),
+                    skill_activations=saved.values.get("skill_activations", []),
+                )
+                if not isinstance(decision, list):
+                    return
+                saved = await stream_run(
+                    graph,
+                    claim=claim,
+                    context=context,
+                    config=config,
+                    snapshot=saved,
+                    initial_messages=initial_messages,
+                    waits=context.waits,
+                    events=events,
+                    delivery_issues=decision,
+                )
 
         try:
 
@@ -455,6 +465,11 @@ class AgentRuntime:
                 control=control,
                 sandbox=context.sandbox,
             )
+            if title_task:
+                await title_task
         finally:
+            if title_task and not title_task.done():
+                title_task.cancel()
+                await asyncio.gather(title_task, return_exceptions=True)
             context.sandbox.close()
             resources.close()

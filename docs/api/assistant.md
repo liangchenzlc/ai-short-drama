@@ -331,6 +331,10 @@ V3 注册三个只读方法工具，与既有工具合计二十三项；它们�
 
 标准写作侧栏用现有的 `POST /assistant/global/conversations/{id}/messages`，带 `creative:true`、最终 `content` 和原发送幂等键。`subject_selection` 是本条固定词块的完整集合；没有词块时传空 `subjects` 和 `retain_keys`。`active_subject` 是页面焦点，只在没有更明确的引用时消解“本集／这里”，不继承到下一条消息。词块以项目、工作台、对象和可选 `field`（`source_text`、`logline`、`synopsis`、`global_outline`、`outline`、`script`、`description`）识别；正文选区另带 `selection:{start,end,text}`，位置为按 Unicode 码点计的半开区间。工作台先保存，再解析最新版本；选区不匹配时不猜测替换位置。
 
+分集数与已有规格冲突时，回复包含 `references:[{type:"count_confirmation",request_id}]`。确认按钮通过原消息接口提交新创作任务，携带 `count_decision:{request_id,choice:"apply"|"keep"}`；`content` 只作显示，不解析确认口令。仅当前会话最新的确认有效，调整前重新核对工作台版本。服务端已确定的回复直接落库，不调用主模型。主体提取必须提交候选回执；没有新主体时提交空列表，不写主体库。
+
+对话 `/state` 快照同时返回 `title` 和 `conversation_version`，首屏及断线重建不必再请求会话详情。
+
 Worker 根据最终委托决定讨论、写作、主体候选或导演交接；点建议无请求。决策保存在当前 Run 的 `creative_binding`，不改原始任务输入快照。写入仍走 `workbench__apply_standard_patch`，服务端逐项核对字段、对象、版本及选区；混入越界动作整批回滚，读取参考不增加写权限。 无显式选区时，点名修改正文片段也须先定位并绑定实际原文，定位不准则询问。收到写入回执才算保存。明确要求整体重写已有分集正文时，旧稿归档和新稿保存同事务完成，不另设“采用”。只点评、选区修改和首次起草不生成整集重写归档。
 
 `GET /assistant/operations/{operation_id}` 对普通文字变更提供 `result.text_changes`（实际 `kind/id/field/before/after`）；整集重写用 `result_refs[].creative_change.archive_id`，再通过 `GET /projects/{project_id}/workspaces/{workspace_id}/episodes/{episode_id}/script-revisions/{revision_id}` 查看原稿。撤销沿用操作预览和选择接口；正文随后被手改时不得覆盖。分集摘要 `has_storyboard` 包括已保存但尚未建镜的拍摄计划，以及原生未删除的分镜。

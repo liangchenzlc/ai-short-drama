@@ -89,7 +89,7 @@ export function CreativeResult({ operation, readOnly }: { operation: AssistantOp
     {error && !view && <span className="ai-assistant-error" role="alert">{error}</span>}
     <Modal title={view?.title} open={!!view} width={640} rootClassName="standard-creation-dialog standard-assistant-dialog"
       onCancel={() => setView(undefined)} destroyOnHidden
-      footer={view?.candidates && !adopted && !readOnly ? [
+      footer={view?.candidates?.length && !adopted && !readOnly ? [
         <Button key="cancel" onClick={() => setView(undefined)}>取消</Button>,
         <Button key="adopt" type="primary" disabled={!selection.length} loading={busy === 'adopt'} onClick={() =>
           void perform('adopt', async () => {
@@ -107,7 +107,8 @@ export function CreativeResult({ operation, readOnly }: { operation: AssistantOp
           <div><span>修改后</span><pre className="creativeResultText">{change.after}</pre></div>
         </div>
       </section>)}
-      {view?.candidates && <Checkbox.Group value={selection} disabled={adopted || readOnly || !!busy}
+      {view?.candidates?.length === 0 && <p>没有新的主体候选。</p>}
+      {!!view?.candidates?.length && <Checkbox.Group value={selection} disabled={adopted || readOnly || !!busy}
         onChange={setSelection} className="creativeResultCandidates">
         {view.candidates.map(({ values, source }, index) => <Checkbox value={index} key={index}>
           <strong>{{ character: '角色', scene: '场景', prop: '道具' }[values.kind]} · {values.name}</strong>

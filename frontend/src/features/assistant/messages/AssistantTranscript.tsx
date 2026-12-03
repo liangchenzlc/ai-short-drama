@@ -1,7 +1,6 @@
-import { Bubble } from '@ant-design/x';
-import { timelineBubbles } from '@host/features/assistant/messages/AgentTimeline';
+import { AgentTimeline } from '@host/features/assistant/messages/AgentTimeline';
 import { AssistantLoading } from '@host/features/assistant/messages/AssistantLoading';
-import { AssistantLocalMessage } from '@host/features/assistant/messages/AssistantMessage';
+import { AssistantLocalMessage, hasDiscussionHistory } from '@host/features/assistant/messages/AssistantMessage';
 import { AssistantWelcome } from '@host/features/assistant/messages/AssistantWelcome';
 import { activityStatus, generationSubmitTool, isProductOutcome } from '@host/features/assistant/messages/trace-presentation';
 import type { AssistantTranscriptProps } from '@host/types/assistant/messages/transcript';
@@ -39,6 +38,7 @@ export function AssistantTranscript({
   onCancelQueued,
   localMessage,
   onRetryMessage,
+  onCountDecision,
   onDismissMessage,
 }: AssistantTranscriptProps) {
   const [expandedItems, setExpandedItems] = useState<ReadonlySet<string>>(() => new Set());
@@ -77,10 +77,11 @@ export function AssistantTranscript({
   const replyStatus = awaitingReply ? <AssistantLoading label={imageWaitLabel} />
     : imageWaitLabel && <p className="ai-assistant-meta" role="status">{imageWaitLabel}</p>;
   const lastMessage = runtime.messages.at(-1);
+  const countRequest = lastMessage?.role === 'assistant' && lastMessage.references.find(ref => ref.type === 'count_confirmation')?.request_id;
   const lastStream = runtime.streamingParts.at(-1);
   const questionsKey = runtime.pendingQuestions.map(item => `${item.operation_id}:${item.status}`).join(',');
   const transcript = useRef<HTMLDivElement>(null);
-  const showBubbles = !!localMessage || (!runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0));
+  const showBubbles = !runtime.loading && (runtime.messages.length > 0 || active || runtime.traceBlocks.length > 0);
   useEffect(() => {
     const node = transcript.current;
     if (!node) return;
@@ -115,6 +116,7 @@ export function AssistantTranscript({
       if (message.role === 'user' && message.task_id && ids.delete(message.task_id)) directorMessages.set(message.id, message.task_id);
     }
   }
+  const history = setHistoryRequest && runtime.messages.some(hasDiscussionHistory) ? setHistoryRequest : undefined;
   const liveTrace = active ? runtime.traceBlocks : undefined;
   const prepend = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -165,46 +167,26 @@ export function AssistantTranscript({
           <AssistantWelcome accessEnded={runtime.accessEnded} readOnly={readOnly} />
         ) : null}
         {showBubbles ? (
-          <Bubble.List
-            className="ai-assistant-bubbles"
-            autoScroll={false}
-            items={[
-              ...timelineBubbles({
-                messages: runtime.messages,
-                expandedItems,
-                onExpandedChange,
-                operations: runtime.operations,
-                traceBlocks: runtime.traceBlocks,
-                runs: runtime.runs,
-                streamingParts: runtime.streamingParts,
-                currentRun: runtime.run ?? undefined,
-                replyStatus,
-                conversationId,
-                layout,
-                readOnly,
-                historyDisabled: contextDisabled || runtime.loading || runtime.accessEnded,
-                userAction: (message) => queuedActions.get(message.id),
-                taskAction: (message) => {
-                  const id = directorMessages.get(message.id);
-                  return id && directorHistory ? <Button type="text" size="small"
-                    aria-pressed={directorHistory.reviewedDirectorId === id} disabled={directorHistory.disabled}
-                    onClick={() => directorHistory.onToggle(id)}>查看拍摄计划</Button> : undefined;
-                },
-                onHistory:
-                  setHistoryRequest
-                    ? (message, mode) => {
-                        if (message.task_id) setHistoryRequest({ message, mode });
-                      }
-                    : undefined,
-              }),
-              ...(localMessage ? [{
-                key: 'local-send', role: 'user', placement: 'end' as const, variant: 'borderless' as const,
-                className: 'ai-assistant-bubble-user',
-                content: <AssistantLocalMessage message={localMessage} retry={onRetryMessage} dismiss={onDismissMessage} />,
-              }] : []),
-            ]}
+          <AgentTimeline
+            messages={runtime.messages} operations={runtime.operations} traceBlocks={runtime.traceBlocks}
+            runs={runtime.runs} streamingParts={runtime.streamingParts} currentRun={runtime.run ?? undefined}
+            expandedItems={expandedItems} onExpandedChange={onExpandedChange} replyStatus={replyStatus}
+            conversationId={conversationId} layout={layout} readOnly={readOnly}
+            historyDisabled={!!history && (contextDisabled || runtime.loading || runtime.accessEnded)}
+            onHistory={history ? (message, mode) => { if (message.task_id) history({ message, mode }); } : undefined}
+            userAction={queuedActions.size ? message => queuedActions.get(message.id) : undefined}
+            taskAction={directorMessages.size && directorHistory ? message => {
+              const id = directorMessages.get(message.id);
+              return id && <Button type="text" size="small" aria-pressed={directorHistory.reviewedDirectorId === id}
+                disabled={directorHistory.disabled} onClick={() => directorHistory.onToggle(id)}>查看拍摄计划</Button>;
+            } : undefined}
           />
         ) : null}
+        {localMessage && <AssistantLocalMessage message={localMessage} retry={onRetryMessage} dismiss={onDismissMessage} />}
+        {typeof countRequest === 'string' && !readOnly && !active && <div className="creativeResultRow" aria-label="分集规格确认">
+          <Button size="small" type="primary" disabled={!onCountDecision} onClick={() => onCountDecision?.({ request_id: countRequest, choice: 'apply' })}>确认调整</Button>
+          <Button size="small" disabled={!onCountDecision} onClick={() => onCountDecision?.({ request_id: countRequest, choice: 'keep' })}>保留现状</Button>
+        </div>}
         {!stopping && running && runtime.run?.connection_retries?.map((retry) => (
           <div className="ai-assistant-meta" role="status" key={retry.model_call_id}>
             连接超时，正在重试 {retry.retry_no}/{retry.max_retries}

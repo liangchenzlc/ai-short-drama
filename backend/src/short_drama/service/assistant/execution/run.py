@@ -254,6 +254,10 @@ class AgentRunService(AgentConversationService):
                 title_input=title_input,
                 title_attempted=title_attempted,
                 discussion_revision=bool(run.checkpoint.get("discussion_revision")),
+                creative_response=(pending_task.effective_state.get("creative_route") or {}).get(
+                    "response"
+                ),
+                input_revision=pending_task.applied_input_revision,
                 creative=bool(
                     pending_task.effective_state.get("creative_turn")
                     and not pending_task.effective_state.get("creative_route")
@@ -272,8 +276,15 @@ class AgentRunService(AgentConversationService):
             if rows is None:
                 return False
             _project, conversation, run = rows
+            # A title already requested by this delivery may arrive after its reply or question.
+            just_finished = run.message_version == claim.version + 1 and run.status in {
+                "succeeded",
+                "waiting_input",
+                "waiting_generation",
+            }
             if (
-                not owns_execution(run, claim.fence)
+                not (owns_execution(run, claim.fence) or just_finished)
+                or conversation.status != "active"
                 or conversation.title != "新对话"
                 or conversation.row_version != 1
             ):
@@ -325,6 +336,7 @@ class AgentRunService(AgentConversationService):
         fragment_turn_ids: tuple[int, ...] | list[int] = (),
         error=None,
         skill_activations=(),
+        direct_reply_revision: int | None = None,
     ):
         from short_drama.agent.core.events import append_event
         from short_drama.agent.core.items import KIND_REPLY, allocate_item_seq
@@ -352,6 +364,12 @@ class AgentRunService(AgentConversationService):
                     self.session, conversation, task, run, "skipped" if cancellation else "failed"
                 )
                 return self._finish_interrupted_locked(conversation, task, run, status, error)
+            if direct_reply_revision is not None:
+                from short_drama.agent.task.state import apply_inputs_locked
+
+                apply_inputs_locked(
+                    self.session, conversation, task, run, through_revision=direct_reply_revision
+                )
             if not claim.discussion_revision and task.input_revision > task.applied_input_revision:
                 # 与消息受理共用同一把锁；已完成图之外的新输入交给同 Run 下一投递。
                 return mark_scheduled(run, phase="model")
@@ -405,9 +423,19 @@ class AgentRunService(AgentConversationService):
                     for turn_id in (*fragment_turn_ids, turn.id if turn else None)
                     for part in text_parts_for_turn(self.session, conversation, run, turn_id)
                 ]
-                response = (task.effective_state.get("creative_route") or {}).get("response")
-                if response and not claim.discussion_revision:
-                    content, text_parts = response, []
+                references = (
+                    reply_source_references(
+                        task, ((turn.response or {}).get("graph_message") or {}).get("data", {})
+                    )
+                    if turn is not None
+                    else []
+                )
+                if direct_reply_revision is not None and task.effective_state["creative_route"].get(
+                    "count_confirmation"
+                ):
+                    references.append(
+                        {"type": "count_confirmation", "request_id": str(run.trigger_message_id)}
+                    )
                 content = display_safe(content)
 
                 if run.checkpoint.get("discussion_revision"):
@@ -426,11 +454,7 @@ class AgentRunService(AgentConversationService):
                         role="assistant",
                         kind=KIND_REPLY,
                         content=content,
-                        references=reply_source_references(
-                            task, ((turn.response or {}).get("graph_message") or {}).get("data", {})
-                        )
-                        if turn is not None
-                        else [],
+                        references=references,
                         artifacts=[],
                         created_at=utcnow(),
                     )
@@ -448,6 +472,11 @@ class AgentRunService(AgentConversationService):
                             "kind": message.kind,
                             "role": "assistant",
                             "content": content,
+                            **(
+                                {"references": references}
+                                if direct_reply_revision is not None and references
+                                else {}
+                            ),
                             "artifacts": [],
                             "text_parts": text_parts,
                         },

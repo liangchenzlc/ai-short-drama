@@ -76,7 +76,21 @@ def _settle_media(session, owner, task, intent, settings):
         .with_for_update()
     )
     if native is None or record is None:
-        raise RuntimeError("Assistant media intent lost its native task or record")
+        if (
+            intent.status != "unknown"
+            or (intent.error or {}).get("code") != "assistant_media_record_missing"
+        ):
+            logger.error(
+                "Assistant media record missing: intent=%s generation=%s",
+                intent.id,
+                intent.generation_task_id,
+            )
+        intent.status = "unknown"
+        intent.error = {
+            "code": "assistant_media_record_missing",
+            "message": "生成记录缺失，已保留原请求与预占，等待核对",
+        }
+        return
     if native.status not in {"succeeded", "failed", "cancelled"}:
         return
     if record.status in {"sent", "unknown"}:

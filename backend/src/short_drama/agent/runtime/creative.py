@@ -76,4 +76,4 @@ async def route_turn(context, claim, callbacks, transport):
         decision = CreativeIntent.model_validate_json(content)
     except (ValidationError, ValueError):
         decision = CreativeIntent(action="clarify")
-    await asyncio.to_thread(finish_routing, context.factory, claim, decision)
+    return await asyncio.to_thread(finish_routing, context.factory, claim, decision)

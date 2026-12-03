@@ -216,20 +216,27 @@ def _key(field, kind, identifier, occupied, *, position=None):
 
 def incomplete_creative_delivery(session, task):
     route = task.effective_state["creative_route"]
-    if route["action"] == "director":
+    if route["action"] in {"director", "subjects"}:
         from short_drama.agent.task.director import DIRECTOR_PROPOSAL_TOOL
+        from short_drama.agent.tools.context.propose_subjects import NAME as SUBJECT_PROPOSAL_TOOL
+
+        tool, missing = (
+            (DIRECTOR_PROPOSAL_TOOL, "拍摄计划未保存")
+            if route["action"] == "director"
+            else (SUBJECT_PROPOSAL_TOOL, "主体候选未提交")
+        )
 
         saved = session.scalar(
             select(AgentOperation.id)
             .where(
                 AgentOperation.task_id == task.id,
                 AgentOperation.input_revision == task.applied_input_revision,
-                AgentOperation.tool_name == DIRECTOR_PROPOSAL_TOOL,
+                AgentOperation.tool_name == tool,
                 AgentOperation.status == "succeeded",
             )
             .limit(1)
         )
-        return [] if saved else ["拍摄计划未保存"]
+        return [] if saved else [missing]
     if route["action"] != "write":
         return []
     workspace = int(task.execution_target["workspace_id"])

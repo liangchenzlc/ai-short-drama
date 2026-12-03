@@ -78,6 +78,7 @@
 .ai-assistant-stalled {
   color: var(--assistant-danger);
 }
+.ai-assistant-log > [data-assistant-local-message] { max-width: calc(100% - 24px); font-size: var(--assistant-body-size); }
 .ai-assistant-local-text { white-space: pre-wrap; }
 .ai-assistant-local-indicator { display: inline-flex; vertical-align: middle; margin-inline-start: 6px; color: var(--assistant-secondary); }
 .ai-assistant-local-error, .ai-assistant-interrupted[data-reason='failed'] { color: var(--assistant-danger); }

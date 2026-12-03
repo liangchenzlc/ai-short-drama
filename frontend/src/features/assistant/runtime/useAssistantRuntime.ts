@@ -105,6 +105,7 @@ export function useAssistantRuntime(conversationId: string) {
   const runEvents = useRef<Record<string, AgentEvent>>({});
   const initialized = useRef(false);
   const refreshRequest = useRef(0);
+  const refreshAfterRead = useRef(false);
   const readController = useRef<AbortController | null>(null);
   const streamController = useRef<AbortController | null>(null);
   const count = useRef(0);
@@ -187,6 +188,7 @@ export function useAssistantRuntime(conversationId: string) {
     readController.current?.abort();
     const controller = new AbortController();
     readController.current = controller;
+    refreshAfterRead.current = false;
     try {
       const initial = !initialized.current;
       const snapshot = await assistantApi.taskState(conversationId, controller.signal);
@@ -199,12 +201,7 @@ export function useAssistantRuntime(conversationId: string) {
       )
         throw new Error('对话状态不完整，请重新读取。');
       if (snapshot.snapshot_cursor < snapshotCursor.current) return;
-      if (initial) {
-        const conversation = await assistantApi.globalConversation(conversationId, controller.signal);
-        if (!alive.current || accessEndedRef.current || controller.signal.aborted || request !== refreshRequest.current)
-          return;
-        setConversationTitle({ title: conversation.title, row_version: conversation.row_version });
-      }
+      if (initial) setConversationTitle({ title: snapshot.title, row_version: snapshot.conversation_version });
       snapshotCursor.current = snapshot.snapshot_cursor;
       retirePersistedDeltas(snapshot.messages.items);
       if (initial) {
@@ -260,18 +257,27 @@ export function useAssistantRuntime(conversationId: string) {
         if (!initialized.current) setConnection('error');
       }
     } finally {
-      if (alive.current && !controller.signal.aborted) setLoading(false);
+      if (readController.current === controller) {
+        readController.current = null;
+        if (alive.current && !controller.signal.aborted) {
+          setLoading(false);
+          if (refreshAfterRead.current) void reload();
+        }
+      }
     }
   }, [conversationId, endAccess, rememberTraceHistory]);
   useEffect(() => {
     setProjection(emptyTaskProjection(conversationId));
     void reload();
   }, [conversationId, reload]);
+  const refresh = useCallback(() => {
+    if (readController.current && !readController.current.signal.aborted) refreshAfterRead.current = true;
+    else void reload();
+  }, [reload]);
   useEffect(() => {
-    const refresh = () => void reload();
     window.addEventListener('agent-run-updated', refresh);
     return () => window.removeEventListener('agent-run-updated', refresh);
-  }, [reload]);
+  }, [refresh]);
   async function older() {
     if (olderLoading || accessEndedRef.current || count.current >= total) return;
     setOlderLoading(true);
@@ -294,7 +300,7 @@ export function useAssistantRuntime(conversationId: string) {
   function acceptMessage(message: AgentMessage) {
     if (!alive.current || accessEndedRef.current) return;
     setMessages((old) => mergeMessages(old, [message]));
-    void reload();
+    refresh();
   }
   function accept(result: AssistantTaskAccepted) {
     registerWorkbenchTask(accountId, result);
@@ -320,7 +326,7 @@ export function useAssistantRuntime(conversationId: string) {
       setRun(old => accepted.status === 'queued' && old && ['running', 'waiting_generation', 'waiting_input'].includes(old.status)
         ? old : mergeAssistantRun(old, result.run, result.cursor, runEvents.current[result.run.id]));
     }
-    void reload();
+    refresh();
   }
   function acceptControl(result: AssistantControlAccepted) {
     registerWorkbenchTask(accountId, result);
@@ -339,7 +345,7 @@ export function useAssistantRuntime(conversationId: string) {
         ? mergeAssistantRun(old, result.run, result.cursor, runEvents.current[result.run.id]) : old);
       if (result.run.status !== 'queued') setQueuedRuns(old => old.filter(item => item.id !== result.run.id));
     }
-    void reload();
+    refresh();
   }
 
   useEffect(() => {
@@ -361,7 +367,7 @@ export function useAssistantRuntime(conversationId: string) {
       if (refreshTimer) return;
       refreshTimer = setTimeout(() => {
         refreshTimer = undefined;
-        if (!controller.signal.aborted) void reload();
+        if (!controller.signal.aborted) refresh();
       }, 100);
     };
     function resync() {
@@ -470,7 +476,7 @@ export function useAssistantRuntime(conversationId: string) {
     const subscription = subscribeConversationEvents(accountId, conversationId, cursor.current, {
       event: receive,
       state: (state, message) => { if (!controller.signal.aborted) { setConnection(state); setTransportError(message); } },
-      reconcile: () => { if (!controller.signal.aborted) void reload(); },
+      reconcile: () => { if (!controller.signal.aborted) refresh(); },
       resync,
       accessEnded: () => endAccess('对话访问已结束，请核对登录与项目权限。'),
     });
@@ -479,7 +485,7 @@ export function useAssistantRuntime(conversationId: string) {
       controller.abort();
       clearTimeout(refreshTimer);
     };
-  }, [accountId, conversationId, reload, streamRevision, streamReady, endAccess]);
+  }, [accountId, conversationId, refresh, reload, streamRevision, streamReady, endAccess]);
   async function olderTasks() {
     const beforeTaskId = taskBeforeId.current;
     if (!hasMoreTasks || !beforeTaskId || olderLoading || accessEndedRef.current) return;

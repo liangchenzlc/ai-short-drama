@@ -82,6 +82,8 @@ class TaskQueryOperations(TaskServiceBase):
                 else []
             )
             return TaskRuntimeState(
+                title=conversation.title,
+                conversation_version=conversation.row_version,
                 trace_blocks=trace.items,
                 has_more_trace=trace.has_more,
                 trace_before_seq=trace.next_before_seq,

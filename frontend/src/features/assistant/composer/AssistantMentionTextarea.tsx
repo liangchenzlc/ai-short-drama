@@ -61,13 +61,14 @@ export function AssistantMentionTextarea({
   const current = useRef({ value, mention });
   current.current = { value, mention };
   const query = mention?.query.toLowerCase() ?? '';
-  const subjects: MentionReference[] = [
-    ...references.filter((item) => item.name.toLowerCase().includes(query)),
-  ].filter(
-    (item, index, all) =>
-      all.findIndex((candidate) => candidate.kind === item.kind && candidate.id === item.id) === index,
-  );
-  const items = mention?.kind === 'skill'
+  const seen = new Set<string>();
+  const subjects: MentionReference[] = mention?.kind !== 'subject' ? [] : references.filter(item => {
+    const key = `${item.kind}:${item.id}`;
+    if (seen.has(key) || !item.name.toLowerCase().includes(query)) return false;
+    seen.add(key);
+    return true;
+  });
+  const items = !mention ? [] : mention.kind === 'skill'
       ? skillSuggestions(availableSkills)
       : [
           ...attachments

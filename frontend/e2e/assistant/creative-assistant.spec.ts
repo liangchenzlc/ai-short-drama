@@ -35,9 +35,15 @@ test('assistant model menu sends only the selected ID when names collide', async
   await expect.poll(() => state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))?.body?.model_config_id).toBe('72');
 });
 
-for (const layout of ['standard', 'canvas'] as const) for (const width of [1280, 1440]) {
-  test(`slow-send shows one immediate message and no process copy in ${layout} at ${width}px`, async ({ page }, info) => {
+for (const [layout, width, historySize] of [
+  ['standard', 1280, 0], ['standard', 1440, 0], ['canvas', 1280, 0], ['canvas', 1440, 0], ['standard', 1440, 24],
+] as const) {
+  test(`slow-send shows one immediate message and no process copy in ${layout} at ${width}px${historySize ? ' with conversation history' : ''}`, async ({ page }, info) => {
     const state = await assistantFixture(page);
+    state.messages['301'].push(...Array.from({ length: historySize }, (_, i) => ({ id: String(5000 + i), seq: i + 1,
+      role: i % 2 ? 'assistant' : 'user', content: i % 2 ? `## 第 ${i} 段\n\n先推近。再切到**人物反应**。\n\n- 全景\n- 近景` : `讨论第 ${i} 段`,
+      references: [], artifacts: [], created_at: time,
+    })));
     state.delayNextSend(2_000);
     await page.setViewportSize({ width, height: 900 });
     await page.goto(layout === 'standard' ? `${assistantSurface}?layout=standard` : assistantSurface);
@@ -46,8 +52,12 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
     const log = panel.getByLabel('助手消息');
     const text = '第 3 集第 12 镜：把动作描述改得更克制。';
     await input.fill(text);
+    await expect(panel.locator('.ai-assistant-field-mirror')).toHaveCount(0);
     const button = panel.getByRole('button', { name: '发送', exact: true });
     await expect(button).toBeEnabled();
+    const inputNode = await input.elementHandle();
+    const attachmentReads = () => state.calls.filter(call => call.path.endsWith('/301/attachments')).length;
+    const readsBeforeSend = attachmentReads();
     const posted = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/messages'));
     const elapsed = await button.evaluate(button => new Promise<number>(resolve => {
       const start = performance.now();
@@ -59,13 +69,14 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
       observer.observe(document.querySelector('.ai-assistant-log')!, { childList: true, subtree: true });
       button.click(); button.click();
     }));
+    info.annotations.push({ type: 'pending-dom-ms', description: elapsed.toFixed(1) });
     expect(elapsed).toBeLessThanOrEqual(100);
     await expect(log.getByText(text, { exact: true })).toHaveCount(1);
     await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('pending.png') });
     // The durable snapshot can arrive before the POST acknowledgement.
     await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
-    await expect(log.locator('[data-message-id="1001"]')).toBeVisible();
+    await expect(log.locator(`[data-message-id="${1001 + historySize}"]`)).toBeVisible();
     await expect(log.getByText(text, { exact: true })).toHaveCount(1);
     await posted;
     await expect(log.locator('[data-assistant-local-message]')).toHaveCount(0);
@@ -73,6 +84,8 @@ for (const layout of ['standard', 'canvas'] as const) for (const width of [1280,
     await expect(log).not.toContainText(/正在(?:保存|核对|继续生成|整理上下文|处理 \d+ 项|收尾|恢复连接)|已等待 \d+ 秒/);
     await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('settled.png') });
+    expect(await input.evaluate((node, before) => node === before, inputNode)).toBe(true);
+    expect(attachmentReads()).toBe(readsBeforeSend);
     const sent = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'));
     expect(sent).toHaveLength(1);
     expect(sent[0].body).not.toHaveProperty('director');
@@ -939,7 +952,7 @@ test('wait counters and stopping chatter stay silent while queue cancel remains 
   const state = await assistantFixture(page);
   const run = state.beginReply('正在处理');
   Object.assign(run, { status: 'waiting_input', wait_summary: { pending_questions: 2, media_batches: 1, generation_tasks: 3, since: time, elapsed_seconds: 83, message: '等待 2 组回答及 1 批媒体（3 项生成任务）' }, stopping: true });
-  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', snapshot_cursor: 1, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run, { ...run, id: '902', task_id: '502', status: 'queued', queue_position: 0, wait_summary: null, stopping: false, waiting_reason: '等待前序任务“保存分镜”完成' }], operations: [], inputs: [], trace_blocks: [], pending_questions: [], has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: false } }));
+  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: 1, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run, { ...run, id: '902', task_id: '502', status: 'queued', queue_position: 0, wait_summary: null, stopping: false, waiting_reason: '等待前序任务“保存分镜”完成' }], operations: [], inputs: [], trace_blocks: [], pending_questions: [], has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: false } }));
   await page.goto(`${assistantSurface}?layout=standard`);
   const log = page.getByLabel('助手消息', { exact: true });
   await expect(log.getByRole('button', { name: /^取消排队/ })).toHaveCount(1);
@@ -988,7 +1001,7 @@ test('Task5 operation history fills gaps once, applies live tail updates and dis
   let watermark = 1;
   const operations = Array.from({ length: 230 }, (_, i) => ({ id: String(i + 1), task_id: i < 200 ? '501' : '502', run_id: '901', call_id: String(i + 1), tool_name: 'read_task_results', state_version: '1', plan_revision: '1', tool_version: '1', phase: 'tool_running', outcome: 'running', trace_visibility: i === 219 ? 'visible' : 'hidden', label: `尾页步骤${i + 1}`, result_refs: [], undo_receipts: [], error: null, created_at: time, finished_at: null }));
   const pages: string[] = [];
-  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', snapshot_cursor: watermark, resume_cursor: watermark, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run], operations: operations.slice(0, 200), inputs: [], trace_blocks: [], pending_questions: [], has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: true } }));
+  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: watermark, resume_cursor: watermark, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run], operations: operations.slice(0, 200), inputs: [], trace_blocks: [], pending_questions: [], has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: true } }));
   await page.route('**/api/v1/assistant/tasks/*/operations?**', route => {
     const url = new URL(route.request().url()); const taskId = url.pathname.split('/').at(-2)!; pages.push(taskId);
     const after = BigInt(url.searchParams.get('after_id') ?? '0');
@@ -1358,7 +1371,7 @@ test('Task11 fix1 trace history keeps per-run cursors and discovers runs beyond 
   await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => {
     const before = new URL(route.request().url()).searchParams.get('before_task_id'); taskRequests.push(before);
     const tasks = state.tasks.filter(item => !before || BigInt(item.id) < BigInt(before)).slice(-20);
-    return route.fulfill({ json: { conversation_id: '301', snapshot_cursor: 1, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks, runs: runs.filter(run => tasks.some(task => task.id === run.task_id)), operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: true, trace_before_seq: 256, has_more_tasks: tasks[0]?.id !== '501', has_more_operations: false } });
+    return route.fulfill({ json: { conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: 1, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks, runs: runs.filter(run => tasks.some(task => task.id === run.task_id)), operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: true, trace_before_seq: 256, has_more_tasks: tasks[0]?.id !== '501', has_more_operations: false } });
   });
   await page.route('**/api/v1/assistant/conversations/301/runs/*/trace?**', route => {
     const url = new URL(route.request().url()); const run = url.pathname.split('/').at(-2)!; const before = url.searchParams.has('before_seq') ? Number(url.searchParams.get('before_seq')) : null;
@@ -1394,7 +1407,7 @@ test('Task11 fix1 resync recovers a known run gap larger than the snapshot page'
   test.setTimeout(45000);
   const state = await assistantFixture(page); const run = state.beginReply('');
   const blocks = Array.from({ length: 50 }, (_, index) => runtimeTraceBlock(String(index + 1), { title: `断流轨迹 ${index + 1}` })); const cursors: number[] = [];
-  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', snapshot_cursor: blocks.length, resume_cursor: blocks.length, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run], operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: blocks.length > 50, trace_before_seq: blocks.length > 50 ? blocks.at(-50)!.started_seq : null, has_more_tasks: false, has_more_operations: false } }));
+  await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => route.fulfill({ json: { conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: blocks.length, resume_cursor: blocks.length, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: state.tasks, runs: [run], operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: blocks.length > 50, trace_before_seq: blocks.length > 50 ? blocks.at(-50)!.started_seq : null, has_more_tasks: false, has_more_operations: false } }));
   await page.route('**/api/v1/assistant/conversations/301/runs/901/trace?**', route => {
     const before = Number(new URL(route.request().url()).searchParams.get('before_seq')); cursors.push(before);
     const remaining = blocks.filter(block => block.started_seq < before).reverse(); const items = remaining.slice(0, 50); const has_more = remaining.length > 50;
@@ -1426,7 +1439,7 @@ test('Task11 fix1 resync discovers a new run in an already loaded older task', a
   await page.route('**/api/v1/assistant/global/conversations/301/state?**', route => {
     const before = new URL(route.request().url()).searchParams.get('before_task_id'); taskRequests.push(before);
     const eligible = state.tasks.filter(task => !before || BigInt(task.id) < BigInt(before)); const tasks = eligible.slice(-20);
-    return route.fulfill({ json: { conversation_id: '301', snapshot_cursor: blocks.length, resume_cursor: blocks.length, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks, runs: runs.filter(run => tasks.some(task => task.id === run.task_id)), operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: blocks.length > 50, trace_before_seq: blocks.length > 50 ? blocks.at(-50)!.started_seq : null, has_more_tasks: eligible.length > 20, has_more_operations: false } });
+    return route.fulfill({ json: { conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: blocks.length, resume_cursor: blocks.length, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks, runs: runs.filter(run => tasks.some(task => task.id === run.task_id)), operations: [], inputs: [], trace_blocks: blocks.slice(-50), pending_questions: [], has_more_trace: blocks.length > 50, trace_before_seq: blocks.length > 50 ? blocks.at(-50)!.started_seq : null, has_more_tasks: eligible.length > 20, has_more_operations: false } });
   });
   await page.route('**/api/v1/assistant/conversations/301/runs/*/trace?**', route => {
     const url = new URL(route.request().url()); const run = url.pathname.split('/').at(-2)!; const before = Number(url.searchParams.get('before_seq')); if (run === '898') oldRunCursors.push(before);
@@ -1671,7 +1684,7 @@ async function assistantFixture(page: Page) {
     }
     if (path.endsWith('/state')) {
       const all = messages[id] ?? []; const runs = [...new Map([...pastRuns, activeRun, ...queuedRuns, latestRun].filter(Boolean).map(value => [value.id, value])).values()];
-      const body = JSON.stringify({ conversation_id: id, snapshot_cursor: events.length, resume_cursor: 0, messages: { items: all.slice(-50), total: all.length, offset: 0, limit: 50 }, tasks: tasks.filter(item => item.conversation_id === id).map(item => ({ ...item, active_operation: item.active_operation ? operationView(item.active_operation) : null })), runs, operations: operations.map(operationView), inputs, trace_blocks: traceBlocks, pending_questions: pendingQuestions, has_more_trace: tracePaging.more, trace_before_seq: tracePaging.before, has_more_tasks: false, has_more_operations: false });
+      const body = JSON.stringify({ conversation_id: id, title: conversations.find(item => item.id === id)!.title, conversation_version: conversations.find(item => item.id === id)!.row_version, snapshot_cursor: events.length, resume_cursor: 0, messages: { items: all.slice(-50), total: all.length, offset: 0, limit: 50 }, tasks: tasks.filter(item => item.conversation_id === id).map(item => ({ ...item, active_operation: item.active_operation ? operationView(item.active_operation) : null })), runs, operations: operations.map(operationView), inputs, trace_blocks: traceBlocks, pending_questions: pendingQuestions, has_more_trace: tracePaging.more, trace_before_seq: tracePaging.before, has_more_tasks: false, has_more_operations: false });
       if (snapshotGate) { const gate = snapshotGate; snapshotGate = null; gate.started(); await gate.wait; }
       return route.fulfill({ contentType: 'application/json', body });
     }
@@ -2753,6 +2766,46 @@ test('an older title event does not overwrite a newer manual rename', async ({ p
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
+test('count confirmation sends an anchored choice without discarding a draft', async ({ page }) => {
+  const state = await assistantFixture(page);
+  state.messages['301'] = [{ id: '1010', role: 'assistant', seq: 1, content: '是否调整为 5 集？',
+    references: [{ type: 'count_confirmation', request_id: '1009' }], artifacts: [], created_at: new Date().toISOString() }];
+  await page.goto('/e2e/assistant/fixtures/assistant-presentation-fixture.html?layout=standard&conversation=301');
+  const draft = page.getByRole('textbox', { name: '给助手的消息', exact: true });
+  await draft.fill('尚未发送的新想法');
+  await page.getByRole('button', { name: '保留现状', exact: true }).click();
+  await expect.poll(() => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).map(call => call.body.count_decision))
+    .toEqual([{ request_id: '1009', choice: 'keep' }]);
+  await expect(draft).toHaveValue('尚未发送的新想法');
+  const decision = state.calls.find(call => call.body?.count_decision)!.body;
+  expect(decision.subject_selection.subjects).toEqual([]);
+  for (const field of ['attachment_ids', 'active_subject', 'skills', 'director_edit']) expect(decision).not.toHaveProperty(field);
+  expect(state.errors).toEqual([]);
+});
+
+test('a burst of refreshes waits for the current snapshot and requests one newer snapshot', async ({ page }) => {
+  const state = await assistantFixture(page);
+  await page.goto(`${assistantSurface}?layout=standard`);
+  await expect(page.getByRole('textbox', { name: '给助手的消息' })).toBeEnabled();
+  const delayed = state.delaySnapshot();
+  await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
+  await delayed.requested;
+  const count = () => state.calls.filter(call => call.path.endsWith('/state')).length;
+  const before = count();
+  try {
+    const aborted = await page.evaluate(() => {
+      const abort = AbortController.prototype.abort;
+      let aborted = 0;
+      AbortController.prototype.abort = function (reason) { aborted++; abort.call(this, reason); };
+      try { for (let i = 0; i < 5; i++) window.dispatchEvent(new Event('agent-run-updated')); }
+      finally { AbortController.prototype.abort = abort; }
+      return aborted;
+    });
+    expect(aborted).toBe(0);
+  } finally { delayed.release(); }
+  await expect.poll(count).toBe(before + 1);
+});
+
 test('conversation title created before the runtime snapshot is visible in the heading', async ({ page }) => {
   const state = await assistantFixture(page);
   state.conversations[0].title = '新对话';
@@ -2764,7 +2817,7 @@ test('conversation title created before the runtime snapshot is visible in the h
       state.emit('conversation.title.updated', { title: '快照前生成的标题', row_version: '2' });
     }
     return route.fulfill({ json: {
-      conversation_id: '301', snapshot_cursor: 1, resume_cursor: 1,
+      conversation_id: '301', title: state.conversations[0].title, conversation_version: state.conversations[0].row_version, snapshot_cursor: 1, resume_cursor: 1,
       messages: { items: [], total: 0, offset: 0, limit: 50 },
       tasks: [], runs: [], operations: [], inputs: [], trace_blocks: [], pending_questions: [],
       has_more_trace: false, trace_before_seq: null, has_more_tasks: false, has_more_operations: false,
@@ -3169,7 +3222,7 @@ test('sending after stopping keeps task context and starts fresh after completio
   const independent = state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))[1];
   expect(independent.body.new_task).toBe(true); expect(independent.body).not.toHaveProperty('task_id');
   expect(independent.body).not.toHaveProperty('context'); expect(independent.body).not.toHaveProperty('skills');
-  expect(independent.body.execution_target).toEqual({ mode: 'standard', project_id: '10' }); expect(independent.body).not.toHaveProperty('memory_project_ids');
+  expect(independent.body.execution_target).toEqual({ mode: 'standard', project_id: '10', workspace_id: '20' }); expect(independent.body).not.toHaveProperty('memory_project_ids');
   expect(state.tasks).toHaveLength(2);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });

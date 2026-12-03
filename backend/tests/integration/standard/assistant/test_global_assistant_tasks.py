@@ -91,6 +91,33 @@ def new_task(workspace):
     return conversation, accepted
 
 
+def test_outbox_dispatch_does_not_wait_for_maintenance(task_workspace):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from short_drama.agent.coordinator.publisher import AgentPublisher
+
+    factory, settings, _ = task_workspace
+    sent, stop = Event(), Event()
+    publications = []
+
+    def capture(publication):
+        publications.append(publication)
+        sent.set()
+
+    publisher = AgentPublisher(factory, settings, send=capture)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        loop = pool.submit(publisher.run, stop)
+        try:
+            _, accepted = new_task(task_workspace)
+            assert sent.wait(5)
+        finally:
+            stop.set()
+            loop.result(timeout=5)
+    assert [(p["run_id"], p["version"]) for p in publications] == [(int(accepted.run.id), 1)]
+    assert not publisher.tick()
+
+
 def test_two_new_conversations_can_accept_messages_in_parallel(task_workspace):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -550,21 +577,31 @@ def test_manual_conversation_rename_skips_automatic_title(task_workspace):
         assert titled.title == "用户指定标题"
 
 
-def test_conversation_title_is_requested_while_the_first_reply_is_running(task_workspace):
+def test_conversation_title_and_first_reply_finish_independently(task_workspace, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from itertools import repeat
     from threading import Event
 
     from short_drama.agent.runtime.executor import AgentRuntime
+    from short_drama.service.assistant.execution.run import AgentRunService
     from tests.support.assistant_runtime import RuntimeTransport
 
     conversation, accepted = new_task(task_workspace)
     factory, settings, _model = task_workspace
-    main_started, allow_main, title_started = Event(), Event(), Event()
+    main_started, allow_main, title_started, allow_title, finished = (Event() for _ in range(5))
+    original = AgentRunService.finish
+
+    def finish(self, *args, **kwargs):
+        result = original(self, *args, **kwargs)
+        finished.set()
+        return result
+
+    monkeypatch.setattr(AgentRunService, "finish", finish)
 
     def reply(body):
         if not body.get("tools"):
             title_started.set()
+            assert allow_title.wait(20)
             return {"text": "镜头节奏"}
         main_started.set()
         assert allow_main.wait(20)
@@ -578,7 +615,13 @@ def test_conversation_title_is_requested_while_the_first_reply_is_running(task_w
         try:
             assert main_started.wait(20)
             assert title_started.wait(4), "标题请求不应等待首轮助手任务完成"
+            allow_main.set()
+            assert finished.wait(5), "主回复不应等待标题"
+            with factory() as session:
+                assert session.get(AgentRun, accepted.run.id).status == "succeeded"
+                assert session.get(AgentConversation, conversation.id).title == "新对话"
         finally:
+            allow_title.set()
             allow_main.set()
             future.result(timeout=30)
     with factory() as session:

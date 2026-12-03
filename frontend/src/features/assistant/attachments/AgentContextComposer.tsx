@@ -203,7 +203,13 @@ export const AgentContextComposer = forwardRef<
             : {}),
         };
       },
-      sent: (ids) => setAttachments((previous) => previous.filter((item) => !ids.includes(item.id))),
+      sent: (ids) => {
+        if (ids.length) {
+          setAttachments(previous => previous.filter(item => !ids.includes(item.id)));
+          setVideoAudio('include');
+        }
+        setError('');
+      },
       reference,
     }),
     [attachments, skills, videoAudio, blockReason, busy, loading, skillsLoading, loadError, disabled, attachmentApi, canAdd, ensureConversation],

@@ -8,7 +8,7 @@ import { isAgentRunActive } from '@host/features/assistant/runtime/agent-navigat
 import type { BubbleItems, TimelineProps } from '@host/types/assistant/messages/AgentTimeline';
 import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/messages/agent-timeline';
 import { ChevronRight } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 
 function visibleOutcome(part: AssistantTurnPart) {
   if (part.kind === 'text') return part.message?.interrupted || part.message?.kind === 'notice';
@@ -119,7 +119,11 @@ function AssistantAgentTurn({ entry, props, replyStatus }: {
   );
 }
 
-export function timelineBubbles(props: TimelineProps): BubbleItems {
+export const AgentTimeline = memo(function AgentTimeline(props: TimelineProps) {
+  return <Bubble.List className="ai-assistant-bubbles" autoScroll={false} items={timelineBubbles(props)} />;
+});
+
+function timelineBubbles(props: TimelineProps): BubbleItems {
   const blocks = props.traceBlocks ?? [];
   return buildTimeline(
     props.messages,

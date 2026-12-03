@@ -167,7 +167,10 @@ class TaskInputOperations(TaskServiceBase):
                 or active.workspace_id != inputs.execution_target.workspace_id
             ):
                 raise WorkflowError("scope_mismatch", "页面不属于此工作台", 422)
-            from short_drama.service.assistant.tasks.creative import creative_basis
+            from short_drama.service.assistant.tasks.creative import (
+                bind_count_decision,
+                creative_basis,
+            )
 
             payload["creative"] = creative_basis(
                 self.session,
@@ -176,6 +179,16 @@ class TaskInputOperations(TaskServiceBase):
                 active,
                 creative_launch,
             )
+            if inputs.count_decision:
+                payload["creative_route"] = bind_count_decision(
+                    self.session,
+                    conversation,
+                    {
+                        **payload,
+                        "execution_target": inputs.execution_target.model_dump(mode="json"),
+                    },
+                    inputs.count_decision,
+                )
             if "context_snapshot" not in payload:
                 payload["context_snapshot"] = None
         source = payload.get("context_snapshot", self._pending_selection(task))

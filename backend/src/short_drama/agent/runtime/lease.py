@@ -27,6 +27,8 @@ class ExecutionClaim:
     title_input: str | None = None
     title_attempted: bool = False
     discussion_revision: bool = False
+    input_revision: int = 0
+    creative_response: str | None = None
     creative: bool = False
     pending_input: bool = False
 

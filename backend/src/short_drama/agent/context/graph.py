@@ -476,11 +476,7 @@ def _creative_instructions(route):
                 "只分析或讨论，不写入、不建方案。优先读取当前明确引用；无引用才用所示 focus。"
             )
         case "clarify":
-            instruction = (
-                "原样回复：" + route["response"]
-                if route.get("response")
-                else route["instruction"] + "保留已有内容；如需决定，用问题卡询问。"
-            )
+            instruction = route["instruction"] + "保留已有内容；如需决定，用问题卡询问。"
         case "write":
             scope["grants"] = {key: grant["mode"] for key, grant in route["grants"].items()}
             passages = {
@@ -547,6 +543,17 @@ def _restore_task_context(build):
     creative = build.task_view.effective_state.get("creative_route")
     if creative:
         metadata["creative"] = _creative_instructions(creative)
+        action = creative["action"]
+        tools = []
+        if action == "read" and subjects and subjects["subjects"]:
+            tools.append("runtime__read_selected_subjects")
+        if action in {"subjects", "director", "write"}:
+            tools.append("workbench__read_standard_workspace")
+        if action == "write":
+            tools.append("workbench__apply_standard_patch")
+        build.update["enabled_tool_names"] = [
+            name for name in tools if name in build.update["permitted_tool_names"]
+        ]
     if build.task_view.effective_state.get("director"):
         from short_drama.agent.task.director import model_context
 

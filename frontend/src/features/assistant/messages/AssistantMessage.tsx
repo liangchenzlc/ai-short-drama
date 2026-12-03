@@ -30,7 +30,7 @@ export function AssistantLocalMessage({ message, retry, dismiss }: {
   </article>;
 }
 /** 沿用画布助手的安全 Markdown 默认值，不开启原始 HTML。 */
-export function AssistantReply({ text }: { text: string }) {
+export const AssistantReply = memo(function AssistantReply({ text }: { text: string }) {
   return (
     <div className="ai-assistant-reply">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
@@ -40,6 +40,10 @@ export function AssistantReply({ text }: { text: string }) {
       }}>{assistantReplyText(text)}</ReactMarkdown>
     </div>
   );
+});
+
+export function hasDiscussionHistory(message: AgentMessage) {
+  return message.role === 'assistant' && /^\d+$/.test(message.row_version ?? '1') && BigInt(message.row_version ?? '1') > 1n;
 }
 
 export const AssistantMessage = memo(function AssistantMessage({
@@ -56,8 +60,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   userAction?: React.ReactNode;
 }) {
   const user = message.role === 'user';
-  const revised = !!onHistory && /^\d+$/.test(message.row_version ?? '1') && BigInt(message.row_version ?? '1') > 1n;
-  const references = message.references?.filter((reference) => !['subject_scope', 'question_answer', 'interrupted_response'].includes(String(reference.type))) ?? [];
+  const references = message.references?.filter((reference) => !['subject_scope', 'question_answer', 'interrupted_response', 'count_confirmation'].includes(String(reference.type))) ?? [];
   const attachments = references.filter((reference) => reference.type === 'attachment');
   const materials = references.filter((reference) => reference.type === 'subject');
   const others = references.filter((reference) => reference.type !== 'attachment' && reference.type !== 'subject');
@@ -158,7 +161,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           })}
         </div>
       ) : null}
-      {!user && revised ? (
+      {onHistory && hasDiscussionHistory(message) ? (
         <div className="ai-assistant-reply-actions">
           <Button
             type="text"

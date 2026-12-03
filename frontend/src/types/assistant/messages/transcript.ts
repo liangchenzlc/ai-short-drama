@@ -38,6 +38,7 @@ export interface AssistantTranscriptProps {
   readOnly: boolean;
   controlsBlocked: boolean;
   localMessage: { text: string; error?: string } | null;
+  onCountDecision?: (decision: import('@host/types/assistant/api').EpisodeCountDecision) => void;
   onRetryMessage?: () => void;
   onDismissMessage: () => void;
   isStarting: boolean;

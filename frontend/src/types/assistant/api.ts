@@ -265,7 +265,9 @@ export interface AssistantTask {
   created_at: string;
   updated_at: string;
 }
+export type EpisodeCountDecision = { request_id: string; choice: 'apply' | 'keep' };
 export interface AssistantTaskSendInput extends AssistantSendInput {
+  count_decision?: EpisodeCountDecision;
   creative?: boolean;
   active_subject?: AssistantSubjectReference;
   director?: boolean;
@@ -308,6 +310,8 @@ export interface AssistantTaskInputState {
   applied_plan_revision: string | null;
 }
 export interface AssistantTaskSnapshot {
+  title: string;
+  conversation_version: string;
   trace_blocks: AssistantTraceBlock[];
   has_more_trace: boolean;
   trace_before_seq: number | null;

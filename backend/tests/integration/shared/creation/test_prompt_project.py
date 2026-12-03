@@ -960,7 +960,7 @@ def test_native_generation_admission_uses_versioned_skill_not_editable_prompt(
 
 @pytest.mark.parametrize("explicit", [False, True])
 def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
-    prompt_identity, prompt_client, db_session, explicit
+    prompt_identity, prompt_client, db_session, explicit, monkeypatch
 ):
     import json
 
@@ -1015,13 +1015,14 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
             assert current.status == "succeeded", current.error
         return controlled
 
-    def followup(text, key):
+    def followup(text, key, decision=None, *, stale=False):
         endpoint = f"/api/v1/assistant/global/conversations/{admission['conversation_id']}/messages"
         response = prompt_client.post(
             endpoint,
             headers={"Idempotency-Key": key},
             json={
                 "content": text,
+                **({"count_decision": decision} if decision else {}),
                 "creative": True,
                 "model_config_id": str(model.id),
                 "new_task": True,
@@ -1029,28 +1030,43 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
                 "subject_selection": {"expected_input_revision": 0, "subjects": []},
             },
         )
-        assert response.status_code == 201 or response.status_code == 200, response.text
+        if stale:
+            assert response.status_code == 409, response.text
+            return
+        assert response.status_code in {200, 201}, response.text
         with factory() as session:
             return session.get(AgentRun, int(response.json()["run"]["id"]))
 
     if explicit:
-        finish(first, route, {"text": "请确认分集规格。"})
+        assert len(finish(first, route).main_requests) == 1
         with factory() as session:
             result = session.scalar(
                 select(AgentMessage.content)
                 .where(AgentMessage.role == "assistant")
                 .order_by(AgentMessage.seq.desc())
             )
-            assert "12 集" in result and "5 集" in result and "确认调整" in result
-        declined = followup("保留现状", "keep-count")
-        finish(declined, {"text": "已保留。"})
+            assert "12 集" in result and "5 集" in result
+        decision = {"choice": "keep", "request_id": str(first.trigger_message_id)}
+        declined = followup("维持原规格", "keep-count", decision)
+        assert followup("维持原规格", "keep-count", decision).id == declined.id
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "short_drama.agent.runtime.executor.build_agent",
+                lambda **_: pytest.fail("固定回复无需建图"),
+            )
+            assert not finish(declined).requests
+        followup("维持原规格", "stale-count", decision, stale=True)
         with factory() as session:
             assert session.get(WorkspaceSettings, int(wid)).planned_episode_count == 12
             assert not session.get(StoryDocument, int(wid)).synopsis
             assert session.scalar(select(func.count()).select_from(Episode)) == 1
         repeated = followup(prompt, "ask-again")
-        finish(repeated, route, {"text": "请确认调整。"})
-        first = followup("确认调整", "accept-count")
+        assert len(finish(repeated, route).main_requests) == 1
+        first = followup(
+            "按新规格继续",
+            "accept-count",
+            {"choice": "apply", "request_id": str(repeated.trigger_message_id)},
+        )
 
     def save_story_and_outlines(body):
         observed = tool_result(body, "context")
@@ -1122,7 +1138,6 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
     finish(
         first,
         *([] if explicit else [route]),
-        calls(("enable", "runtime__enable_tools", {"names": [reader, writer]})),
         calls(("context", reader, {**target, "query": {"kind": "workspace_context"}})),
         save_story_and_outlines,
         calls(

@@ -17,7 +17,7 @@ class SubjectCandidate(InputModel):
 
 
 class SubjectCandidates(InputModel):
-    candidates: list[SubjectCandidate] = Field(min_length=1, max_length=30)
+    candidates: list[SubjectCandidate] = Field(max_length=30)
 
 
 def invoke_locked(
@@ -49,7 +49,7 @@ SPEC = runtime_spec(
         purpose="保存用户可勾选的角色、场景、道具候选。",
         when_to_use="用户明确要求从剧本提取主体。",
         avoid="不要直接新增主体或生成素材。",
-        prerequisites="先读相关剧本和已有主体；同名同类已存在则跳过。",
+        prerequisites="先读相关剧本和已有主体；同名同类已存在则跳过；无新候选也提交空列表。",
         effect="仅保存待选候选，不写工作台。",
         returns="候选与其来源；等待用户勾选。",
         recovery="本轮已有候选时不要重复提交。",

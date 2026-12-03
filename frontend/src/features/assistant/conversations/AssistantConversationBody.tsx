@@ -44,7 +44,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setHistoryRequest,
     setHistoryBusy,
     setHistoryPending,
-    restored,
     draft,
     visibleDraft,
     setDraft,
@@ -83,7 +82,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setDirectorEdit,
     acceptHistory,
     selectedSkills,
-    composerVersion,
     pendingControl,
     busy,
     actionError,
@@ -93,6 +91,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     checkSend,
     localMessage,
     creatingForSend,
+    canDecideCount,
     dismissLocalMessage,
     inputContext,
     active,
@@ -300,6 +299,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           onToggle: id => setReviewedDirectorId(current => current === id ? undefined : id) }}
         setHistoryRequest={discussionHistory ? setHistoryRequest : undefined}
         onCancelQueued={(run) => { if (run.task_id) void control(run.task_id, { kind: 'stop', queued_run_id: run.id }); }}
+        onCountDecision={canDecideCount ? decision => void send(undefined, undefined, decision) : undefined}
         localMessage={localMessage}
         onRetryMessage={localMessage?.text === draft.trim() && !blocked ? () => void send() : undefined}
         onDismissMessage={dismissLocalMessage}
@@ -342,7 +342,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           <Button type="text" size="small" aria-label="移除选中镜头" disabled={!!busy} onClick={() => setDirectorEdit(undefined)}>{layout === 'standard' ? '×' : '取消'}</Button>
         </div>}
         <AgentContextComposer
-          key={composerVersion}
           ref={inputContext}
           conversationId={conversationId}
           ensureConversation={ensureConversation}
@@ -356,7 +355,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
             thumbnail: null,
             onRemove: () => removeMaterial(item),
           }))}
-          initialSkills={composerVersion ? [] : restored.skills}
+          initialSkills={skills}
           onSkills={setSkills}
           onSkillsEdited={() => setSkillsDirty(true)}
           presentation="assistant"

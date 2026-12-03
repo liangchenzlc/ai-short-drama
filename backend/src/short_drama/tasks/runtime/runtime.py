@@ -2,6 +2,7 @@
 
 import logging
 import time
+from threading import Event, Thread
 
 from sqlalchemy import inspect
 
@@ -68,6 +69,12 @@ def main():
     next_cleanup = 0
     next_agent_poll = 0
     next_canvas_cleanup = 0
+    stop = Event()
+    dispatcher = (
+        Thread(target=agents.run, args=(stop,), name="agent-outbox") if agent_ready else None
+    )
+    if dispatcher:
+        dispatcher.start()
     try:
         while True:
             if canvas_cleanup_available and time.monotonic() >= next_canvas_cleanup:
@@ -196,9 +203,6 @@ def main():
                             break
                 if agent_ready:
                     dispatch_director_one(factory, settings)
-                    for _ in range(50):
-                        if not agents.tick():
-                            break
                     for _ in range(10):
                         if not memories.tick():
                             break
@@ -210,6 +214,9 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if dispatcher:
+            stop.set()
+            dispatcher.join()
         storage.close()
         engine.dispose()
 

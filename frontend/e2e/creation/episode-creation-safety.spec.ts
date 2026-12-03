@@ -58,7 +58,7 @@ async function safetyFixture(page: Page) {
     if (path === '/assistant/conversations/resolve') return reply(conversation);
     if (path === '/assistant/conversations/301') return reply(conversation);
     if (path === '/assistant/subjects/metadata') return reply(body.subjects.map((item: Record<string, unknown>) => ({ ...item, checksum: 'a'.repeat(64) })));
-    if (path === '/assistant/conversations/301/state') return reply({ conversation_id: '301', snapshot_cursor: 0, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: [], runs: [], operations: [], inputs: [], has_more_tasks: false, has_more_operations: false });
+    if (path === '/assistant/conversations/301/state') return reply({ conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: 0, resume_cursor: 0, messages: { items: [], total: 0, offset: 0, limit: 50 }, tasks: [], runs: [], operations: [], inputs: [], has_more_tasks: false, has_more_operations: false });
     if (path === '/assistant/conversations/301/events') return route.fulfill({
       status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n',
     });

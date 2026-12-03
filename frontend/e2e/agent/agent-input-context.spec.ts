@@ -64,7 +64,7 @@ async function contextFixture(page: Page, stage: 'source' | 'assets' = 'source')
     if (path === '/conversations') return reply({ items: [conversation], total: 1, offset: 0, limit: 20 });
     if (path === '/conversations/301' || path === '/conversations/resolve') return reply(conversation);
     if (path.endsWith('/events')) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': heartbeat\n\n' });
-    if (path.endsWith('/state')) return reply({ conversation_id: '301', snapshot_cursor: 0, resume_cursor: 0,
+    if (path.endsWith('/state')) return reply({ conversation_id: '301', title: '新对话', conversation_version: '1', snapshot_cursor: 0, resume_cursor: 0,
       messages: { items: state.messages, total: state.messages.length, offset: 0, limit: 50 },
       tasks: state.tasks, runs: state.runs, operations: [], inputs: [], has_more_tasks: false, has_more_operations: false,
       trace_blocks: [], has_more_trace: false, trace_before_seq: null });

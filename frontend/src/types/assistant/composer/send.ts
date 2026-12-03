@@ -8,6 +8,7 @@ export interface PrepareAssistantSendInput {
   context: { materials: MessageMaterial[]; prepareContext: AssistantContextProps['prepareContext'] };
   task: AssistantTask | null;
   submitted: string;
+  countDecision?: import('@host/types/assistant/api').EpisodeCountDecision;
   director?: boolean;
   directorSource?: AssistantMentionReference;
   directorEdit?: import('@host/types/assistant/director').DirectorEditSelection;

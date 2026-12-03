@@ -56,6 +56,7 @@ export function AssistantPromptInput({ value, onScroll, onKeyDown, className, ..
   const mirror = useRef<HTMLDivElement>(null);
   const text = typeof value === 'string' ? value : '';
   const parts = useMemo(() => splitHighlightedText(text, tokens), [text, tokens]);
+  const highlighted = parts.some(part => part.token);
   const sync = useCallback(() => {
     const source = shell.current?.querySelector('textarea');
     const target = mirror.current;
@@ -69,14 +70,14 @@ export function AssistantPromptInput({ value, onScroll, onKeyDown, className, ..
     target.style.paddingRight = `${Number.parseFloat(style.paddingRight || '0') + scrollbar}px`;
     target.scrollTop = source.scrollTop;
   }, []);
-  useLayoutEffect(sync);
+  useLayoutEffect(() => { if (highlighted) sync(); });
   useEffect(() => {
     const source = shell.current?.querySelector('textarea');
-    if (!source) return;
+    if (!highlighted || !source) return;
     const observer = new ResizeObserver(sync);
     observer.observe(source);
     return () => observer.disconnect();
-  }, [sync]);
+  }, [highlighted, sync]);
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
     const deleting = event.key === 'Backspace' || event.key === 'Delete';
@@ -99,7 +100,7 @@ export function AssistantPromptInput({ value, onScroll, onKeyDown, className, ..
   }
   return (
     <div ref={shell} className="ai-assistant-field">
-      <div ref={mirror} className="ai-assistant-field-mirror" aria-hidden="true">
+      {highlighted && <div ref={mirror} className="ai-assistant-field-mirror" aria-hidden="true">
         {parts.map((part, index) =>
           part.token ? (
             <mark key={index} className="ai-assistant-field-token">
@@ -109,7 +110,7 @@ export function AssistantPromptInput({ value, onScroll, onKeyDown, className, ..
             <span key={index}>{part.text}</span>
           ),
         )}
-      </div>
+      </div>}
       <Input.TextArea
         {...props}
         value={value}
