@@ -1,21 +1,25 @@
 from short_drama.agent.tools.contracts import ToolDescription
 
 DESCRIPTION = ToolDescription(
-    purpose="按获准项目或画布一次性受理一个或多个图片、视频或音频生成请求。",
-    when_to_use="用户明确要求生成媒体，且已核对本人实时生成策略、目标版本、模型配置和必要来源时调用。",
-    avoid="不要把受理当作生成完成；不要因响应未知而换请求身份再次提交；不要把普通文本创作交给此工具。",
-    prerequisites=(
-        "project_id 必须是获准项目；每个 request 的 target_kind "
-        "决定其专属字段。标准 asset/shot 先用 save_generation_settings 保存完整设置，"
-        "传回 target_id/expected_settings_version 生成图片；标准分镜视频使用 shot_video，"
-        "核对分集、分镜与模型版本。导演任务只提出计划。"
-        "画布 node 仍使用节点与模型版本、prompt 和真实参考媒体 ID。"
+    purpose="批量受理获准项目或画布的图片、视频或音频生成请求（可能产生费用）。",
+    usage=(
+        "仅在用户明确要求生成媒体且核对实时策略、模型与版本后调用。"
+        "严格区分 target_kind：短剧素材图用 asset、分镜图用 shot（仅生成图片，先经 "
+        "save_generation_settings 保存）；分镜视频必须用 target_kind='shot_video'"
+        "（绝不可误用 shot），先经 save_generation_settings(purpose='storyboard_video') "
+        "保存提示词与模型后，直接传 expected_settings_version 复用已保存设置，无需重写提示词。"
+        "视频支持两条互斥通道：首帧/首尾帧像素锁定（first_frame_media_id / "
+        "last_frame_media_id，画布对应 image_to_video）或 @图片N 多参考"
+        "（reference_media_ids，画布对应 reference_to_video）。"
+        "成功仅代表已受理，不代表已完成。停止后继续须先核对原回执复用成功成果，只重试失败项。"
     ),
-    effect="可能产生费用。成功只表示批次已受理并获得真实异步任务身份，不表示媒体已完成或已归档。",
-    returns=(
-        "返回每个请求的 generation_id、受理状态和原生任务引用；后续用 get_generation_status 查询，"
-        "用 wait_generation 等待。"
+    recovery=(
+        "返回 generation_id、target_kind、media_kind 与受理状态；后续用 wait_generation 等待或 "
+        "get_generation_status 查询。受理状态未知时按原回执核对，绝不换身份盲目重发。"
     ),
-    recovery="受理未知时按原请求/幂等身份查询回执，不生成新身份重发；失败项按返回的安全错误处理。",
-    example='{"project_id":"375104027219726336","requests":[{"target_kind":"asset","target_id":"375104027219726400","expected_settings_version":"1"}]}',
+    example=(
+        '{"project_id":"375104027219726336","requests":[{"target_kind":"shot_video",'
+        '"target_id":"375104027219726401","row_version":"1","expected_settings_version":"1",'
+        '"reference_media_ids":["375104027219726500"]}]}'
+    ),
 ).render()

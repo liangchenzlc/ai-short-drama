@@ -48,6 +48,6 @@ def test_assistant_identity_is_branded_without_formatting_json(monkeypatch):
     instructions = '保留这个 JSON：{"name": "用户作品", "items": []}'
     prompt = assistant_prompt(instructions)
 
-    assert prompt.startswith("你是 Miniart 的通用创作助手。")
+    assert prompt.startswith("# 角色定位\n\n你是 Miniart 的通用创作助手，")
     assert prompt.endswith(instructions)
     assert '{"schema_version": 1}' in prompt

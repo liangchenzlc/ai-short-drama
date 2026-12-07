@@ -79,7 +79,7 @@ class RunModelLedger:
         )
 
     def connection_state(self, payload):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session, admission=True)
             if payload["status"] != "retrying":
                 return
@@ -100,7 +100,7 @@ class RunModelLedger:
             )
 
     def recovery_state(self, kind, model_call_id=None, *, expected_call_id=None):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session, admission=True)
             checkpoint = deepcopy(run.checkpoint)
             states = checkpoint.setdefault("recovery_states", {})
@@ -171,7 +171,7 @@ class RunModelLedger:
         return conversation, run
 
     def before_send(self, request):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session, admission=True)
             self.clear_connection(run, request["model_call_id"])
             dao = AgentModelLedgerDAO(session, run.id)
@@ -243,7 +243,7 @@ class RunModelLedger:
             )
 
     def save_raw(self, payload):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             _conversation, run = self._bound(session)
             self.clear_connection(run, payload["model_call_id"])
             turn = AgentModelLedgerDAO(session, run.id).call(payload["model_call_id"])
@@ -256,7 +256,7 @@ class RunModelLedger:
             turn.response, turn.updated_at = response, utcnow()
 
     def settle_usage(self, payload):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             _conversation, run = self._bound(session)
             turn = AgentModelLedgerDAO(session, run.id).call(payload["model_call_id"])
             if turn is None or not (turn.response or {}).get("raw"):
@@ -287,14 +287,14 @@ class RunModelLedger:
     def complete_response(self, payload):
         from short_drama.agent.resources.audit import record_deliveries_locked
 
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             _conversation, run = self._bound(session)
             turn = AgentModelLedgerDAO(session, run.id).call(payload["model_call_id"])
             if turn is not None and turn.status == "succeeded" and turn.error is None:
                 record_deliveries_locked(session, turn)
 
     def save_error(self, payload):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             _conversation, run = self._bound(session)
             self.clear_connection(run, payload["model_call_id"])
             turn = AgentModelLedgerDAO(session, run.id).call(payload["model_call_id"])

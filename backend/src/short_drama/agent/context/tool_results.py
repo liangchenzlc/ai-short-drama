@@ -4,12 +4,13 @@ import hashlib
 import json
 from dataclasses import replace
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
 from short_drama.agent.context.budget import estimate_input_tokens, input_limit
 from short_drama.agent.context.capabilities import context_profile
 from short_drama.agent.context.subjects import eligible_snapshot, subject_memory_keys
+from short_drama.agent.tools.contracts import WAIT_GENERATION_TOOL
 from short_drama.service.assistant.context.subject import selection_metadata
 from short_drama.utils.json_digest import digest
 
@@ -17,7 +18,7 @@ SKILL_BODY_TOOLS = frozenset({"runtime__load_skill", "runtime__read_skill_resour
 INLINE_TOOLS = SKILL_BODY_TOOLS | {
     "runtime__read_operation_receipt",
     "runtime__ask_user",
-    "workbench__wait_generation",
+    WAIT_GENERATION_TOOL,
 }
 
 
@@ -168,7 +169,7 @@ def _project_message(message, operation_id, threshold):
                         "tool": "runtime__read_operation_receipt",
                         "arguments": {
                             "operation_id": str(operation_id),
-                            "include_result": True,
+                            "view": "result_page",
                             "character_offset": 0,
                             "character_limit": 4000,
                         },
@@ -178,3 +179,52 @@ def _project_message(message, operation_id, threshold):
             ),
         }
     )
+
+
+def _aged_tool_replacement(message: ToolMessage, min_chars: int) -> ToolMessage | None:
+    if message.status == "error" or message.name in INLINE_TOOLS:
+        return None
+    text = result_text(message.content)
+    if len(text) <= min_chars:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and (
+        parsed.get("tool_result_offloaded")
+        or parsed.get("tool_result_compacted")
+        or parsed.get("hydration_intents")
+    ):
+        return None
+    receipt_id = parsed.get("receipt_operation_id") if isinstance(parsed, dict) else None
+    if not receipt_id and (message.id or "").startswith("operation-result:"):
+        receipt_id = message.id.partition(":")[2]
+    payload = {
+        "tool_result_compacted": True,
+        "tool": message.name,
+        "preview": text[:240],
+        "total_characters": len(text),
+    }
+    if receipt_id:
+        payload["receipt_operation_id"] = str(receipt_id)
+    return message.model_copy(update={"content": json.dumps(payload, ensure_ascii=False)})
+
+
+def compact_aged_tool_results(
+    messages: list, *, keep_recent_ai_turns: int = 4, min_chars: int = 1200
+) -> tuple[list, bool]:
+    ai_indices = [index for index, item in enumerate(messages) if isinstance(item, AIMessage)]
+    if len(ai_indices) <= keep_recent_ai_turns:
+        return list(messages), False
+    cutoff = ai_indices[-keep_recent_ai_turns]
+    compacted, changed = [], False
+    for index, message in enumerate(messages):
+        if index < cutoff and isinstance(message, ToolMessage):
+            replaced = _aged_tool_replacement(message, min_chars)
+            if replaced is not None:
+                compacted.append(replaced)
+                changed = True
+                continue
+        compacted.append(message)
+    return compacted, changed

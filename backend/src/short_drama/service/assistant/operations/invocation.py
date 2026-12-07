@@ -37,10 +37,9 @@ class InvocationScope:
     subject_snapshots: Mapping[str, dict] = field(default_factory=dict)
     script_reference: Mapping[str, Any] | None = None
     generation_ids: frozenset[int] = frozenset()
+    extracted_media_ids: frozenset[int] = frozenset()
     execution_target: Mapping[str, Any] | None = None
     standard_workspace_scope: bool = False
-    prompt_replacements: frozenset[str] = frozenset()
-    script_rewrites: frozenset[int] | None = None
 
 
 @dataclass(frozen=True)

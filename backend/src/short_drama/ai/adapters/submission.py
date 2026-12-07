@@ -42,7 +42,11 @@ from short_drama.ai.adapters.tools.submission import (
     build_canvas_tool_submission,
     is_canvas_tool_request,
 )
-from short_drama.ai.adapters.video.ark_video import ark_video_item, build_ark_video
+from short_drama.ai.adapters.video.ark_video import (
+    ark_video_capability,
+    ark_video_item,
+    build_ark_video,
+)
 from short_drama.ai.adapters.video.config import ARK_VIDEO, uses_canvas_video
 from short_drama.ai.adapters.video.input_capabilities import video_input_capabilities
 from short_drama.ai.adapters.video.kling_video import KLING_VIDEO, build_kling_submission
@@ -333,7 +337,10 @@ def build_submission(snapshot, request, adapter):
             raise GenerationError("native_audio_unsupported")
         for ref in audio_refs:
             validated_url(ref, query=True)
-        if not isinstance(refs, list) or len(refs) > 9:
+        max_refs = (
+            ark_video_capability(model)["references"]["maxImages"] if adapter == ARK_VIDEO else 9
+        )
+        if not isinstance(refs, list) or len(refs) > max_refs:
             _unsupported()
         if value.get("reference_media_ids") and not refs:
             raise GenerationError("unresolved_media_reference")

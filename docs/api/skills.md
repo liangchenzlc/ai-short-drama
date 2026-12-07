@@ -12,16 +12,14 @@
 | --- | --- | --- |
 | GET | `/agent/skills` | 摘要分页，不返回正文或 manifest；支持 `query/source/enabled/mode/compatible_only/order_by_usage`，搜索仅匹配名称和用途 |
 | POST | `/agent/skills` | 保存已检查的完整导入包；必带 `Idempotency-Key`，返回 201；兼容直接请求同样执行写入校验 |
-| GET | `/agent/skills/requests/{key}` | 按当前账号和原创建键只读核对受理结果；未找到 404，原记录已删除 409；不重放旧请求 |
 | POST | `/agent/skills/imports/preview` | multipart `file`，解析 Markdown／ZIP；仅检查和预览，不创建 Skill |
 | POST | `/agent/skills/imports/directories/preview` | multipart 重复 `files`，每个 filename 携带完整相对路径；仅检查和预览文件夹，不创建 Skill |
-| POST | `/agent/skills/uploads` | 兼容单个 UTF-8 `.md` 导入，最多 64 KiB，要求完整 frontmatter；无网页补字段流程 |
+| POST | `/agent/skills/batch-delete` | JSON body `{ids}`（1–100 个），单事务软删除并停用本人 Skill，幂等返回 `{deleted_ids}` |
 | GET | `/agent/skills/{skill_id}` | 按需读取主指令及资源目录；不一次返回全部文件正文 |
 | PATCH | `/agent/skills/{skill_id}` | 必带内容行 `row_version`；前端更新上传完整包，资源数组整体替换；适用范围可独立修改 |
-| PATCH | `/agent/skills/{skill_id}/settings` | 本人的 `enabled` 设置，必带独立设置 `row_version` |
-| POST | `/agent/skills/{skill_id}/copy` | 兼容固定 `content_version` 复制；必带 `Idempotency-Key`，同样校验脚本路径与类型；当前 UI 不提供入口 |
+| PATCH | `/agent/skills/{skill_id}/settings` | 本人的 `enabled` 幂等开关设置（`{enabled}`） |
 | GET | `/agent/skills/{skill_id}/export` | 带 `content_version` 导出 ZIP；来源已更新返回 409 |
-| GET | `/agent/skills/{skill_id}/versions/{version}/resources` | 按 manifest 的 `path` 只读获取文件；文本 `offset/limit` 按 Unicode 字符分段，limit 最多 6000；图片完整返回 Base64 |
+| GET | `/agent/skills/{skill_id}/versions/{version}/resources` | 按 manifest 的 `path` 只读获取文件；文本 `offset/limit` 按 Unicode 字符分段，limit 最多 262144（默认 6000）；图片完整返回 Base64 |
 | DELETE | `/agent/skills/{skill_id}` | JSON body 必带 `row_version`；软删除并停用，返回 204 |
 
 `order_by_usage=true` 与 `mode` 同传时，在分页前按本人该模式的受理消息中显式选用次数降序；同频沿用目录顺序，重放、继承和自动加载不计次。

@@ -18,7 +18,6 @@ from short_drama.utils.json_digest import digest
 
 SOFT_HISTORY_BYTES = 16000
 MAX_SOURCE_BYTES = 48000
-HARD_CONTEXT_BYTES = 84000
 
 
 def token_estimate(value):
@@ -66,9 +65,9 @@ def restricted_messages(session, conversation_id):
     conversation = session.get(AgentConversation, conversation_id)
     if conversation is None:
         return set(), set()
-    fingerprints = set(
+    message_ids = set(
         session.scalars(
-            select(AgentMemorySource.source_hash)
+            select(AgentMemorySource.source_message_id)
             .join(AgentMemoryItem, AgentMemoryItem.id == AgentMemorySource.memory_id)
             .join(
                 AgentMemoryRevision,
@@ -77,6 +76,7 @@ def restricted_messages(session, conversation_id):
             )
             .where(
                 AgentMemoryItem.owner_user_id == conversation.owner_user_id,
+                AgentMemorySource.source_message_id.is_not(None),
                 (AgentMemoryItem.state != "active")
                 | (
                     (AgentMemoryItem.origin == "explicit")
@@ -95,18 +95,16 @@ def restricted_messages(session, conversation_id):
             AgentMemoryForgetRule.active == 1,
         )
     ).all()
-    fingerprints.update(value for rule in rules for value in rule.source_fingerprints)
-    if not fingerprints:
+    message_ids.update(int(value) for rule in rules for value in rule.source_message_ids)
+    if not message_ids:
         return set(), set()
-    messages = session.scalars(
-        select(AgentMessage).where(AgentMessage.conversation_id == conversation_id)
+    rows = session.execute(
+        select(AgentMessage.id, AgentMessage.task_id).where(
+            AgentMessage.conversation_id == conversation_id,
+            AgentMessage.id.in_(message_ids),
+        )
     ).all()
-    restricted = [
-        row
-        for row in messages
-        if digest({"role": row.role, "content": row.content}) in fingerprints
-    ]
-    return {row.id for row in restricted}, {row.task_id for row in restricted if row.task_id}
+    return {row.id for row in rows}, {row.task_id for row in rows if row.task_id}
 
 
 def extraction_sources(messages: list[dict], generation: int | None) -> list[dict]:
@@ -169,13 +167,7 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
     explicit_memory_messages = {
         str(message_id)
         for operation in operations
-        if operation.tool_name
-        in {
-            "runtime__remember_memory",
-            "runtime__update_memory",
-            "runtime__forget_memory",
-            "runtime__restore_memory",
-        }
+        if operation.tool_name == "runtime__manage_memory"
         for message_id in operation.source_message_ids
     }
     inputs = (
@@ -191,25 +183,6 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
     )
     suppressed_ids, suppressed_tasks = restricted_messages(session, conversation_id)
     legacy_attachments = historical_attachment_keys(session, task_ids)
-    owner = (
-        select(AgentConversation.owner_user_id)
-        .where(AgentConversation.id == conversation_id)
-        .scalar_subquery()
-    )
-    rules = session.scalars(
-        select(AgentMemoryForgetRule)
-        .where(AgentMemoryForgetRule.owner_user_id == owner, AgentMemoryForgetRule.active == 1)
-        .with_for_update()
-    ).all()
-    fingerprints = {value for rule in rules for value in rule.source_fingerprints}
-    suppressed_ids.update(
-        row.id
-        for row in messages
-        if digest({"role": row.role, "content": row.content}) in fingerprints
-    )
-    suppressed_tasks.update(
-        row.task_id for row in messages if row.id in suppressed_ids and row.task_id
-    )
     return [
         {
             "id": str(row.id),

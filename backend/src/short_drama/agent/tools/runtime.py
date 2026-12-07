@@ -170,7 +170,7 @@ def execution_locked(session, context, tool_call_id):
 def execute_tool(handler, execution: ToolExecution) -> dict:
     context, tool_call_id, values = execution.context, execution.tool_call_id, execution.values
     state, resource_prepared = execution.state, execution.resource_prepared
-    with context.factory.begin() as session:
+    with context.locked_session() as session:
         conversation, task, _run, operation = execution_locked(session, context, tool_call_id)
         if resource_prepared is not None and resource_prepared["fence"] != context.fence:
             raise LeaseLost()

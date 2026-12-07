@@ -75,7 +75,7 @@ def test_prepare_result_turns_invalid_saved_crop_into_a_tool_error(monkeypatch):
         lambda *_: SimpleNamespace(storage_locator="minio://test/image.png"),
     )
     resources = GraphResources(
-        SimpleNamespace(factory=SimpleNamespace(begin=begin)),
+        SimpleNamespace(factory=SimpleNamespace(begin=begin), locked_session=begin),
         configured("http://127.0.0.1:9", "chat"),
         lambda: pytest.fail("Invalid crops must not fetch pixels"),
     )

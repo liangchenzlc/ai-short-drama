@@ -85,37 +85,74 @@ class ProjectDAO(BaseDAO):
         """批量读取每个作品第一张有效分镜当前采用的图片。"""
         if not project_ids:
             return {}
-        ranked = (
-            select(
-                ShotScript.project_id,
-                ShotImage.media_id,
-                func.row_number()
-                .over(
-                    partition_by=ShotScript.project_id,
-                    order_by=(Episode.position, ShotScript.position, ShotScript.id),
-                )
-                .label("rank"),
+        # 单表分步查询避免 with_loader_criteria 多表联查触发嵌套 IN 子查询组合爆炸。
+        workspaces = {
+            pid: wid
+            for pid, wid in self.session.execute(
+                select(Project.id, Project.active_workspace_id).where(Project.id.in_(project_ids))
             )
-            .join(Project, Project.id == ShotScript.project_id)
-            .join(Episode, Episode.id == ShotScript.episode_id)
-            .join(ShotImage, ShotImage.shot_id == ShotScript.id)
-            .join(MediaFile, MediaFile.id == ShotImage.media_id)
-            .where(
-                ShotScript.project_id.in_(project_ids),
-                ShotScript.workspace_id == Project.active_workspace_id,
-                ShotScript.deleted_at.is_(None),
+            if wid is not None
+        }
+        if not workspaces:
+            return {}
+        episodes = self.session.execute(
+            select(Episode.id, Episode.position).where(
+                Episode.workspace_id.in_(list(workspaces.values())),
                 Episode.deleted_at.is_(None),
-                ShotImage.project_id == ShotScript.project_id,
-                MediaFile.project_id == ShotScript.project_id,
             )
-            .subquery()
-        )
-        rows = self.session.execute(
-            select(ranked.c.project_id, MediaFile)
-            .join(MediaFile, MediaFile.id == ranked.c.media_id)
-            .where(ranked.c.rank == 1)
-        )
-        return {project_id: media for project_id, media in rows}
+        ).all()
+        if not episodes:
+            return {}
+        ep_pos = {eid: pos for eid, pos in episodes}
+        shots = [
+            row
+            for row in self.session.execute(
+                select(
+                    ShotScript.id,
+                    ShotScript.project_id,
+                    ShotScript.workspace_id,
+                    ShotScript.episode_id,
+                    ShotScript.position,
+                ).where(
+                    ShotScript.project_id.in_(list(workspaces)),
+                    ShotScript.episode_id.in_(list(ep_pos)),
+                    ShotScript.deleted_at.is_(None),
+                )
+            )
+            if workspaces.get(row.project_id) == row.workspace_id
+        ]
+        if not shots:
+            return {}
+        img_by_shot = {
+            (shot_id, pid): media_id
+            for shot_id, pid, media_id in self.session.execute(
+                select(ShotImage.shot_id, ShotImage.project_id, ShotImage.media_id).where(
+                    ShotImage.shot_id.in_([s.id for s in shots])
+                )
+            )
+        }
+        best: dict[int, tuple[tuple[int, int, int], int]] = {}
+        for shot_id, pid, _wid, eid, spos in shots:
+            media_id = img_by_shot.get((shot_id, pid))
+            if media_id is None:
+                continue
+            rank_key = (ep_pos[eid], spos, shot_id)
+            if pid not in best or rank_key < best[pid][0]:
+                best[pid] = (rank_key, media_id)
+        if not best:
+            return {}
+        by_id = {
+            media.id: media
+            for media in self.session.scalars(
+                select(MediaFile).where(MediaFile.id.in_([mid for _, mid in best.values()]))
+            )
+        }
+        result: dict[int, MediaFile] = {}
+        for pid, (_key, mid) in best.items():
+            media = by_id.get(mid)
+            if media is not None and media.project_id == pid:
+                result[pid] = media
+        return result
 
     def list_recent(self, offset, limit, query):
         self.validate_pagination(offset, limit)

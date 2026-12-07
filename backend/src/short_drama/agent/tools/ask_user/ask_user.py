@@ -53,5 +53,5 @@ SPEC = ToolSpec(
     handler=runtime__ask_user,
     effect="ask_user",
     source="runtime",
-    fixed=True,
+    default_modes="always",
 )

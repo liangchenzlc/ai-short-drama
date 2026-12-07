@@ -316,18 +316,10 @@ class TaskAttachmentMetadata(ReadModel):
     items: list[TaskAttachmentRead]
 
 
-class EpisodeCountDecision(InputModel):
-    request_id: Identifier
-    choice: Literal["apply", "keep"]
-
-
 class AssistantTaskMessage(AssistantMessageCreate):
-    count_decision: EpisodeCountDecision | None = None
-    creative: bool = False
     active_subject: TaskSubjectReference | None = None
     director: bool = False
     director_edit: DirectorEditSelection | None = None
-    confirm_unknown: bool = False
     task_id: Identifier | None = None
     new_task: bool = False
     script_reference: ScriptReference | None = None
@@ -337,8 +329,6 @@ class AssistantTaskMessage(AssistantMessageCreate):
 
     @model_validator(mode="after")
     def independent_task(self):
-        if self.count_decision and not (self.creative and self.new_task and not self.director):
-            raise ValueError("分集确认需作为独立创作回复发送")
         if self.director and (not self.new_task or len(self.skills or []) > 1):
             raise ValueError("导演任务须独立启动，最多指定一种导演方法")
         if self.director_edit and (self.task_id is None or len(self.director_edit.shots) > 16):

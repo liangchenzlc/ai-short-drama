@@ -1,36 +1,29 @@
 import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
-import { workflowStorage } from '@host/features/identity/storage/account-storage';
 import { SkillDetailDialog } from '@host/features/skills/details/SkillDetailDialog';
 import { SkillImportDialog } from '@host/features/skills/imports/SkillImportDialog';
-import {
-  downloadSkillText,
-  rawSkillAction,
-} from '@host/features/skills/imports/skill-draft';
-import { clearSkillImportSession, rawSkillImportSession, readSkillImportSession, saveSkillImportSession } from '@host/features/skills/imports/importSession';
-import { modeLabel } from '@host/features/skills/library/skill-model';
-import { useSkillActions } from '@host/features/skills/library/useSkillActions';
-import { SkillFileBrowser } from '@host/features/skills/resources/SkillFileBrowser';
-import { Dialog } from '@host/shared/ui/Dialog';
-import { StudioFeedback, StudioMessageProvider, useStudioMessage } from '@host/shared/ui/StudioFeedback';
+import { SkillCard } from '@host/features/skills/library/skillCard';
+import { downloadBlob, modeLabel } from '@host/features/skills/library/skill-model';
+import { BatchActionBar } from '@host/shared/ui/batchActionBar';
+import { useStudioMessage } from '@host/shared/ui/StudioFeedback';
 import { confirmAction } from '@host/shared/ui/confirm';
 import type { AgentSkill, AgentSkillDetail, AgentSkillFilters } from '@host/types/assistant/engine';
-import type { SkillImportSession } from '@host/types/skills/imports/skill-draft';
-import { Button, Input, Select, Skeleton, Switch, Tabs } from 'antd';
-import { Search, Upload } from 'lucide-react';
+import { Button, Input, Select, Skeleton, Tabs } from 'antd';
+import { Search, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './skills.css';
+
+type ImportDialogState =
+  | { mode: 'import'; target: null }
+  | { mode: 'update'; target: AgentSkillDetail };
+
+const pageSize = 50;
+
 export function SkillLibrary({ accountId }: { accountId: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  return (
-    <div ref={host} className="studio-feedback-host">
-      <StudioMessageProvider local getContainer={() => host.current ?? document.body}>
-        <SkillLibraryBody key={accountId} accountId={accountId} />
-      </StudioMessageProvider>
-    </div>
-  );
+  return <SkillLibraryBody key={accountId} accountId={accountId} />;
 }
+
 function SkillLibraryBody({ accountId }: { accountId: string }) {
   const [params, setParams] = useSearchParams();
   const source = params.get('tab') === 'builtin' ? 'builtin' : 'personal';
@@ -38,8 +31,10 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
   const status = ['enabled', 'disabled'].includes(params.get('status') ?? '') ? params.get('status')! : 'all';
   const mode = ['standard', 'infinite_canvas'].includes(params.get('mode') ?? '') ? params.get('mode')! : 'all';
   const pageNumber = Math.max(1, Math.min(100000, Number(params.get('page')) || 1));
-  const offset = (Math.floor(pageNumber) - 1) * 50;
+  const offset = (Math.floor(pageNumber) - 1) * pageSize;
+
   const [query, setQuery] = useState(search);
+  const [composing, setComposing] = useState(false);
   const [list, setList] = useState<{
     items: AgentSkill[];
     total: number;
@@ -47,68 +42,79 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
     issue: string;
   }>({ items: [], total: 0, loading: true, issue: '' });
   const [counts, setCounts] = useState<{ personal?: number; builtin?: number }>({});
-  const [revision, setRevision] = useState(0);
+  const [listRevision, setListRevision] = useState(0);
+  const [countRevision, setCountRevision] = useState(0);
   const [selected, setSelected] = useState<AgentSkill | null>(null);
-  const [storage] = useState(workflowStorage);
-  const [draft, setDraft] = useState<SkillImportSession | null>(null);
-  const [storageIssue, setStorageIssue] = useState('');
-  const [recovering, setRecovering] = useState(true);
-  const writes = useRef<Promise<boolean>>(Promise.resolve(true));
-  const [importing, setImporting] = useState(false);
-  const [target, setTarget] = useState<AgentSkillDetail | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [issue, setIssue] = useState('');
+  const [importDialog, setImportDialog] = useState<ImportDialogState | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
+
+  const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
+  const [updatingModeId, setUpdatingModeId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
+
   const live = useRef(true);
-  const exportLock = useRef(false);
   const message = useStudioMessage();
-  const actions = useSkillActions(accountId, (action, detail) => {
-    setRevision((value) => value + 1);
-    if (detail) setSelected((current) => (current?.id === detail.id ? detail : current));
-    else if (action.kind === 'delete') setSelected(null);
-    message.success(action.kind === 'delete' ? '已删除 Skill' : action.kind === 'copy' ? '已复制 Skill' : '设置已保存');
-  });
-  const blocked = busy || recovering || actions.busy || !!actions.pending || !!actions.storageError;
-  const importBlocked = draft || storageIssue ? busy : blocked;
+
   const filtersActive = !!search || status !== 'all' || mode !== 'all';
+  const canBatchDelete = source === 'personal' && list.items.length > 0 && !list.loading;
+  const allCurrentSelected = list.items.length > 0 && list.items.every((item) => selectedIds.has(item.id));
+  const someCurrentSelected = selectedIds.size > 0 && !allCurrentSelected;
+
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
-  useEffect(() => {
-    let active = true;
-    void readSkillImportSession(accountId, storage).then((result) => {
-      if (!active) return;
-      setDraft(result.draft);
-      setStorageIssue(result.error);
-      setRecovering(false);
-    });
-    return () => { active = false; };
-  }, [accountId, storage]);
+
   useEffect(() => {
     setQuery(search);
   }, [search]);
-  function updateParams(change: Record<string, string | null>) {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete('tags');
-        for (const [key, value] of Object.entries(change)) {
-          if (value) next.set(key, value);
-          else next.delete(key);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  }
+
+  const updateParams = useCallback(
+    (change: Record<string, string | null>) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete('tags');
+          for (const [key, value] of Object.entries(change)) {
+            if (value) next.set(key, value);
+            else next.delete(key);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+
   useEffect(() => {
-    if (query.trim() === search) return;
+    if (composing || query.trim() === search) return;
     const timer = window.setTimeout(() => updateParams({ q: query.trim() || null, page: null }), query ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [query, search]);
+  }, [query, search, composing, updateParams]);
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, [source, search, status, mode, offset]);
+
+  useEffect(() => {
+    if (!selectionMode) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectionMode]);
+
   useEffect(() => {
     const controller = new AbortController();
     setList((current) => ({ ...current, loading: true, issue: '' }));
@@ -124,7 +130,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
         if (controller.signal.aborted) return;
         if (!result.items.length && offset > 0) {
           updateParams({
-            page: String(Math.max(1, Math.ceil(result.total / 50))),
+            page: String(Math.max(1, Math.ceil(result.total / pageSize))),
           });
           return;
         }
@@ -134,141 +140,298 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           loading: false,
           issue: '',
         });
+        if (!filtersActive) {
+          setCounts((current) => ({ ...current, [source]: result.total }));
+        }
       })
       .catch((cause) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           setList((current) => ({
             ...current,
             loading: false,
             issue: errorMessage(cause),
           }));
+        }
       });
     return () => controller.abort();
-  }, [source, search, status, mode, offset, revision]);
+  }, [source, search, status, mode, offset, listRevision, filtersActive, updateParams]);
+
   useEffect(() => {
     const controller = new AbortController();
+    const otherSource: 'personal' | 'builtin' = source === 'personal' ? 'builtin' : 'personal';
+    const targets: ('personal' | 'builtin')[] = filtersActive ? ['personal', 'builtin'] : [otherSource];
     void Promise.allSettled(
-      ['personal', 'builtin'].map(async (value) => {
-        const key = value as 'personal' | 'builtin';
+      targets.map(async (key) => {
         const total = await skillsApi.skillCount(key, controller.signal);
-        if (!controller.signal.aborted) setCounts((current) => ({ ...current, [key]: total }));
+        if (!controller.signal.aborted) {
+          setCounts((current) => ({ ...current, [key]: total }));
+        }
       }),
     );
     return () => controller.abort();
-  }, [revision]);
+  }, [countRevision, source, filtersActive]);
+
   useEffect(() => {
     if (!highlight || list.loading) return;
-    document.getElementById(`skill-${highlight}`)?.scrollIntoView({ block: 'nearest' });
-    const timer = setTimeout(() => setHighlight(null), 2500);
+    document.getElementById(`skill-${highlight}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const timer = window.setTimeout(() => setHighlight(null), 2400);
     return () => clearTimeout(timer);
   }, [highlight, list.loading]);
-  useEffect(() => {
-    const unload = (event: BeforeUnloadEvent) => {
-      if (busy || actions.busy) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', unload);
-    return () => window.removeEventListener('beforeunload', unload);
-  }, [busy, actions.busy]);
-  const loaded = useCallback((detail: AgentSkillDetail) => setSelected(detail), []);
-  function beginImport(detail: AgentSkillDetail | null = null) {
-    if (detail ? blocked : importBlocked) return;
-    if (detail && (draft || storageIssue)) {
-      setIssue('请先通过「导入 Skill」处理已有导入记录');
-      return;
-    }
-    setTarget(detail ?? draft?.units.find((unit) => unit.draft?.base)?.draft?.base ?? null);
-    setSelected(null);
-    setImporting(true);
-    setIssue('');
-  }
-  function persist(value: SkillImportSession, settled = false) {
-    setDraft(value);
-    const saved = writes.current.then(() => saveSkillImportSession(accountId, value, settled));
-    writes.current = saved;
-    void saved.then((ok) => {
-      if (live.current) setStorageIssue(ok ? '' : '导入记录未能保存，请下载记录或恢复浏览器存储');
-    });
-    return saved;
-  }
-  function saved(detail: AgentSkillDetail) {
-    setRevision((value) => value + 1);
-    setQuery('');
-    updateParams({ tab: null, q: null, status: null, mode: null, page: null });
-    setHighlight(detail.id);
-  }
-  async function discardDraft() {
-    if (
-      busy ||
-      !(await confirmAction('请先下载需要保留的记录。清除后不会删除服务端 Skill，也不会撤销已受理请求。', {
-        title: '清除导入记录',
-        confirmText: '明确清除',
-      }))
-    )
-      return;
-    await writes.current;
-    if (await clearSkillImportSession(accountId)) {
-      setDraft(null);
-      setStorageIssue('');
-      setImporting(false);
-    } else setStorageIssue('记录未能清除，请恢复浏览器存储后重试');
-  }
-  async function downloadRecovery() {
+
+  const handleLoaded = useCallback((detail: AgentSkillDetail) => {
+    setSelected((current) => (current?.id === detail.id ? detail : current));
+  }, []);
+
+  async function handleToggleEnabled(item: AgentSkill, nextEnabled: boolean) {
+    if (togglingIds.has(item.id)) return;
+    const prevEnabled = item.enabled;
+    setTogglingIds((current) => new Set(current).add(item.id));
+    setList((current) => ({
+      ...current,
+      items: current.items.map((entry) => (entry.id === item.id ? { ...entry, enabled: nextEnabled } : entry)),
+    }));
+    setSelected((current) => (current?.id === item.id ? { ...current, enabled: nextEnabled } : current));
+
     try {
-      downloadSkillText('skill-recovery.json', await rawSkillImportSession(accountId, storage));
+      const updated = await skillsApi.updateSkillSettings(item.id, { enabled: nextEnabled });
+      if (!live.current) return;
+      const matchesStatus = status === 'all' || (status === 'enabled' ? updated.enabled : !updated.enabled);
+      setList((current) => {
+        if (!matchesStatus) {
+          return {
+            ...current,
+            items: current.items.filter((entry) => entry.id !== item.id),
+            total: Math.max(0, current.total - 1),
+          };
+        }
+        return {
+          ...current,
+          items: current.items.map((entry) =>
+            entry.id === item.id
+              ? { ...entry, enabled: updated.enabled, settings_version: updated.settings_version }
+              : entry,
+          ),
+        };
+      });
+      setSelected((current) =>
+        current?.id === item.id
+          ? { ...current, enabled: updated.enabled, settings_version: updated.settings_version }
+          : current,
+      );
+      message.success(updated.enabled ? `已启用「${item.name}」` : `已停用「${item.name}」`, `skill-toggle:${item.id}`);
     } catch (cause) {
-      setStorageIssue(errorMessage(cause));
+      if (!live.current) return;
+      setList((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === item.id ? { ...entry, enabled: prevEnabled } : entry)),
+      }));
+      setSelected((current) => (current?.id === item.id ? { ...current, enabled: prevEnabled } : current));
+      message.error(errorMessage(cause));
+    } finally {
+      if (live.current) {
+        setTogglingIds((current) => {
+          const next = new Set(current);
+          next.delete(item.id);
+          return next;
+        });
+      }
     }
   }
-  async function exportItem(item: AgentSkill) {
-    if (exportLock.current || blocked) return;
-    exportLock.current = true;
-    setBusy(true);
-    setIssue('');
+
+  async function handleChangeMode(item: AgentSkill, modes: AgentSkill['modes']) {
+    if (updatingModeId || !item.row_version) return;
+    setUpdatingModeId(item.id);
+    try {
+      const updated = await skillsApi.updateSkill(item.id, { row_version: item.row_version, modes });
+      if (!live.current) return;
+      const matchesMode = mode === 'all' || updated.modes.includes(mode as 'standard' | 'infinite_canvas');
+      setList((current) => {
+        if (!matchesMode) {
+          return {
+            ...current,
+            items: current.items.filter((entry) => entry.id !== item.id),
+            total: Math.max(0, current.total - 1),
+          };
+        }
+        return {
+          ...current,
+          items: current.items.map((entry) => (entry.id === item.id ? { ...entry, ...updated } : entry)),
+        };
+      });
+      setSelected((current) => (current?.id === item.id ? updated : current));
+      message.success('适用范围已更新');
+    } catch (cause) {
+      if (live.current) message.error(errorMessage(cause));
+    } finally {
+      if (live.current) setUpdatingModeId(null);
+    }
+  }
+
+  async function handleExport(item: AgentSkill) {
+    if (exporting) return;
+    setExporting(true);
     try {
       const file = await skillsApi.exportSkill(item.id, item.content_version);
-      if (live.current) downloadSkillText(`${item.slug}.zip`, file);
+      if (live.current) downloadBlob(`${item.slug}.zip`, file);
     } catch (cause) {
-      if (live.current) setIssue(errorMessage(cause));
+      if (live.current) message.error(errorMessage(cause));
     } finally {
-      exportLock.current = false;
-      if (live.current) setBusy(false);
+      if (live.current) setExporting(false);
     }
   }
-  async function deleteItem(item: AgentSkill) {
-    if (
-      blocked ||
-      !(await confirmAction(`删除「${item.name}」？已加载的任务继续使用原版本。`, {
-        title: '删除 Skill',
-        confirmText: '删除',
-      }))
-    )
-      return;
-    actions.start({ kind: 'delete', item });
+
+  async function handleDeleteOne(item: AgentSkill) {
+    if (!item.row_version) return;
+    const confirmed = await confirmAction(`删除「${item.name}」？已加载的历史任务继续使用原版本。`, {
+      title: '删除 Skill',
+      confirmText: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await skillsApi.deleteSkill(item.id, item.row_version);
+      if (!live.current) return;
+      setSelected(null);
+      setList((current) => ({
+        ...current,
+        items: current.items.filter((entry) => entry.id !== item.id),
+        total: Math.max(0, current.total - 1),
+      }));
+      setCounts((current) => ({
+        ...current,
+        personal: current.personal !== undefined ? Math.max(0, current.personal - 1) : undefined,
+      }));
+      message.success(`已删除「${item.name}」`);
+    } catch (cause) {
+      if (live.current) message.error(errorMessage(cause));
+    }
   }
+
+  function handleToggleSelect(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function handleToggleSelectAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(list.items.map((item) => item.id)) : new Set());
+  }
+
+  function exitSelectionMode() {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }
+
+  async function handleConfirmBatchDelete() {
+    const ids = Array.from(selectedIds);
+    if (!ids.length || batchDeleting) return;
+    const names = list.items.filter((item) => selectedIds.has(item.id)).map((item) => item.name);
+    const preview = names.length <= 3 ? `「${names.join('」「')}」` : `已选的 ${ids.length} 个 Skill`;
+    const confirmed = await confirmAction(`确定删除${preview}？已加载的历史任务将继续使用原版本。`, {
+      title: '批量删除 Skill',
+      confirmText: `删除 (${ids.length})`,
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    setBatchDeleting(true);
+    try {
+      const result = await skillsApi.batchDeleteSkills(ids);
+      if (!live.current) return;
+      const deletedSet = new Set(result.deleted_ids);
+      const removedCount = deletedSet.size;
+      const remainingItems = list.items.filter((item) => !deletedSet.has(item.id));
+      exitSelectionMode();
+      if (remainingItems.length === 0 && offset > 0) {
+        updateParams({ page: String(Math.max(1, Math.ceil(Math.max(0, list.total - removedCount) / pageSize))) });
+      } else {
+        setList((current) => ({
+          ...current,
+          items: current.items.filter((item) => !deletedSet.has(item.id)),
+          total: Math.max(0, current.total - removedCount),
+        }));
+      }
+      setCounts((current) => ({
+        ...current,
+        personal: current.personal !== undefined ? Math.max(0, current.personal - removedCount) : undefined,
+      }));
+      message.success(removedCount > 0 ? `已删除 ${removedCount} 个 Skill` : '所选 Skill 已被删除');
+    } catch (cause) {
+      if (live.current) message.error(errorMessage(cause));
+    } finally {
+      if (live.current) setBatchDeleting(false);
+    }
+  }
+
+  function openImport() {
+    exitSelectionMode();
+    setSelected(null);
+    setImportDialog({ mode: 'import', target: null });
+  }
+
+  function openUpdate(detail: AgentSkillDetail) {
+    exitSelectionMode();
+    setSelected(null);
+    setImportDialog({ mode: 'update', target: detail });
+  }
+
+  function handleImportCompleted(savedItems: AgentSkillDetail[], isUpdate: boolean) {
+    setImportDialog(null);
+    if (!savedItems.length) return;
+    const first = savedItems[0];
+    if (isUpdate) {
+      setList((current) => ({
+        ...current,
+        items: current.items.map((entry) => (entry.id === first.id ? { ...entry, ...first } : entry)),
+      }));
+      setHighlight(first.id);
+      message.success(`已更新「${first.name}」`);
+      return;
+    }
+    setQuery('');
+    updateParams({ tab: null, q: null, status: null, mode: null, page: null });
+    setListRevision((value) => value + 1);
+    setCountRevision((value) => value + 1);
+    setHighlight(first.id);
+    message.success(
+      savedItems.length === 1 ? `已导入「${first.name}」` : `已导入 ${savedItems.length} 个 Skill`,
+    );
+  }
+
   function clearFilters() {
     setQuery('');
     updateParams({ q: null, status: null, mode: null, page: null });
   }
+
   return (
-    <section className="skills-page" aria-labelledby="skills-title">
-      <h2 id="skills-title" className="sr-only">Skill 配置</h2>
-      {(actions.pending || actions.storageError) && (
-        <div className="skill-recovery-entry">
-          <Button size="small" disabled={actions.busy} onClick={() => actions.setOpen(true)}>
-            核对待处理操作
-          </Button>
-        </div>
-      )}
-      {issue && <StudioFeedback type="error" message={issue} noticeKey="skill-library" />}
+    <section className="skillsPage" aria-labelledby="skills-title">
+      <h2 id="skills-title" className="sr-only">
+        Skill 配置
+      </h2>
       <Tabs
         activeKey={source}
         tabBarExtraContent={
-          <Button type="primary" icon={<Upload size={16} />} disabled={importBlocked} onClick={() => beginImport()}>
-            导入 Skill
-          </Button>
+          <div className="skillHeaderActions">
+            {selectionMode ? (
+              <Button onClick={exitSelectionMode} disabled={batchDeleting}>
+                退出删除
+              </Button>
+            ) : (
+              <>
+                {canBatchDelete && (
+                  <Button icon={<Trash2 size={15} />} onClick={() => setSelectionMode(true)}>
+                    批量删除
+                  </Button>
+                )}
+                <Button type="primary" icon={<Upload size={15} />} onClick={openImport}>
+                  导入 Skill
+                </Button>
+              </>
+            )}
+          </div>
         }
         onChange={(value) =>
           updateParams({
@@ -281,53 +444,77 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           label: (
             <>
               {value === 'personal' ? '我的 Skill' : '内置 Skill'}
-              {counts[value] !== undefined && <span className="skill-tab-count">{counts[value]}</span>}
+              {counts[value] !== undefined && <span className="skillTabCount">{counts[value]}</span>}
             </>
           ),
         }))}
       />
-      <div className="skill-toolbar">
-        <Input
-          aria-label="搜索 Skill"
-          prefix={<Search size={15} />}
-          placeholder="搜索名称或用途"
-          value={query}
-          maxLength={120}
-          allowClear
-          onChange={(event) => setQuery(event.target.value)}
+
+      {selectionMode ? (
+        <BatchActionBar
+          totalCount={list.items.length}
+          selectedCount={selectedIds.size}
+          allSelected={allCurrentSelected}
+          indeterminate={someCurrentSelected}
+          busy={batchDeleting}
+          onToggleAll={handleToggleSelectAll}
+          onCancel={exitSelectionMode}
+          onConfirm={() => void handleConfirmBatchDelete()}
         />
-        <Select
-          aria-label="Skill 启用状态"
-          value={status}
-          onChange={(value) => updateParams({ status: value === 'all' ? null : value, page: null })}
-          options={[
-            { value: 'all', label: '全部状态' },
-            { value: 'enabled', label: '已启用' },
-            { value: 'disabled', label: '已停用' },
-          ]}
-        />
-        <Select
-          aria-label="Skill 适用范围筛选"
-          value={mode}
-          onChange={(value) => updateParams({ mode: value === 'all' ? null : value, page: null })}
-          options={[
-            { value: 'all', label: '不限范围' },
-            { value: 'standard', label: modeLabel(['standard']) },
-            { value: 'infinite_canvas', label: '画布可用' },
-          ]}
-        />
-      </div>
-      {filtersActive && !list.loading && <p className="skill-result-count">找到 {list.total} 个 Skill</p>}
+      ) : (
+        <div className="skillToolbar">
+          <Input
+            aria-label="搜索 Skill"
+            prefix={<Search size={15} />}
+            placeholder="搜索名称或用途"
+            value={query}
+            maxLength={120}
+            allowClear
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={(event) => {
+              setComposing(false);
+              setQuery(event.currentTarget.value);
+            }}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <Select
+            aria-label="Skill 启用状态"
+            value={status}
+            onChange={(value) => updateParams({ status: value === 'all' ? null : value, page: null })}
+            options={[
+              { value: 'all', label: '全部状态' },
+              { value: 'enabled', label: '已启用' },
+              { value: 'disabled', label: '已停用' },
+            ]}
+          />
+          <Select
+            aria-label="Skill 适用范围筛选"
+            value={mode}
+            onChange={(value) => updateParams({ mode: value === 'all' ? null : value, page: null })}
+            options={[
+              { value: 'all', label: '不限范围' },
+              { value: 'standard', label: modeLabel(['standard']) },
+              { value: 'infinite_canvas', label: '画布可用' },
+            ]}
+          />
+          {!list.loading && (
+            <span className="skillResultCount">
+              {filtersActive ? `找到 ${list.total} 项` : `共 ${list.total} 项`}
+            </span>
+          )}
+        </div>
+      )}
+
       {list.loading ? (
-        <div className="skill-card-grid" role="status" aria-label="正在读取 Skill">
+        <div className="skillCardGrid" role="status" aria-label="正在读取 Skill">
           {[0, 1, 2].map((value) => (
-            <Skeleton key={value} active className="skill-card-skeleton" />
+            <Skeleton key={value} active className="skillCardSkeleton" />
           ))}
         </div>
       ) : list.issue ? (
         <div className="studio-empty" role="alert">
           <p>{list.issue}</p>
-          <Button onClick={() => setRevision((value) => value + 1)}>重试</Button>
+          <Button onClick={() => setListRevision((value) => value + 1)}>重试</Button>
         </div>
       ) : !list.items.length ? (
         <div className="studio-empty">
@@ -337,7 +524,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           ) : (
             source === 'personal' && (
               <>
-                <Button type="primary" disabled={importBlocked} onClick={() => beginImport()}>
+                <Button type="primary" onClick={openImport}>
                   导入 Skill
                 </Button>
                 <Button type="text" onClick={() => updateParams({ tab: 'builtin', page: null })}>
@@ -348,143 +535,69 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
           )}
         </div>
       ) : (
-        <div className="skill-card-grid">
+        <div className="skillCardGrid">
           {list.items.map((item) => (
-            <article
+            <SkillCard
               key={item.id}
-              id={`skill-${item.id}`}
-              className={`skill-card${highlight === item.id ? ' highlighted' : ''}`}
-            >
-              <button className="skill-card-open" aria-label={`查看 ${item.name}`} onClick={() => setSelected(item)}>
-                <h3 title={item.name}>{item.name}</h3>
-                <p>{item.compatible ? item.description : item.issues[0] || '此 Skill 暂不可用'}</p>
-                <span className="skill-card-mode">{modeLabel(item.modes)}</span>
-              </button>
-              <Switch
-                className="skill-card-switch"
-                aria-label={`启用 ${item.name}`}
-                checked={item.enabled}
-                loading={actions.busy && actions.pending?.kind === 'settings' && actions.pending.item.id === item.id}
-                disabled={blocked || !!draft?.units.some((unit) => unit.draft?.pending) || (!item.enabled && !item.compatible)}
-                onChange={(value) => actions.start({ kind: 'settings', item, enabled: value })}
-              />
-            </article>
+              item={item}
+              highlighted={highlight === item.id}
+              selectionMode={selectionMode}
+              selected={selectedIds.has(item.id)}
+              toggling={togglingIds.has(item.id)}
+              onOpen={setSelected}
+              onToggleSelect={handleToggleSelect}
+              onToggleEnabled={(entry, value) => void handleToggleEnabled(entry, value)}
+            />
           ))}
         </div>
       )}
-      {list.total > 50 && (
-        <nav className="skill-pagination" aria-label="Skill 分页">
+
+      {list.total > pageSize && (
+        <nav className="skillPagination" aria-label="Skill 分页">
           <span>
-            第 {Math.floor(offset / 50) + 1} / {Math.ceil(list.total / 50)} 页
+            第 {Math.floor(offset / pageSize) + 1} / {Math.ceil(list.total / pageSize)} 页
           </span>
           <Button
             disabled={!offset || list.loading}
-            onClick={() => updateParams({ page: String(Math.max(1, offset / 50)) })}
+            onClick={() => updateParams({ page: String(Math.max(1, offset / pageSize)) })}
           >
             上一页
           </Button>
           <Button
-            disabled={offset + 50 >= list.total || list.loading}
-            onClick={() => updateParams({ page: String(offset / 50 + 2) })}
+            disabled={offset + pageSize >= list.total || list.loading}
+            onClick={() => updateParams({ page: String(offset / pageSize + 2) })}
           >
             下一页
           </Button>
         </nav>
       )}
+
       {selected && (
         <SkillDetailDialog
           key={selected.id}
           accountId={accountId}
           item={selected}
-          disabled={blocked || !!draft?.units.some((unit) => unit.draft?.pending)}
+          toggling={togglingIds.has(selected.id)}
+          updatingMode={updatingModeId === selected.id}
+          exporting={exporting}
           onClose={() => setSelected(null)}
-          onLoaded={loaded}
-          onUpdate={beginImport}
-          onExport={(item) => void exportItem(item)}
-          onDelete={(item) => void deleteItem(item)}
-          onEnabled={(item, value) => actions.start({ kind: 'settings', item, enabled: value })}
-          onMode={(item, modes) => actions.start({ kind: 'mode', item, modes })}
+          onLoaded={handleLoaded}
+          onUpdate={openUpdate}
+          onExport={(item) => void handleExport(item)}
+          onDelete={(item) => void handleDeleteOne(item)}
+          onEnabled={(item, value) => void handleToggleEnabled(item, value)}
+          onMode={(item, modes) => void handleChangeMode(item, modes)}
         />
       )}
-      {importing && (!storageIssue || !!draft) && (
+
+      {importDialog && (
         <SkillImportDialog
+          key={importDialog.mode === 'update' ? `update:${importDialog.target.id}` : 'import'}
           accountId={accountId}
-          target={target}
-          restored={draft}
-          sameNames={list.items.map((item) => item.name)}
-          storageIssue={storageIssue}
-          onPersist={persist}
-          onSaved={saved}
-          onBusy={setBusy}
-          onClose={() => setImporting(false)}
-          onDiscard={() => void discardDraft()}
+          target={importDialog.target}
+          onCompleted={(saved) => handleImportCompleted(saved, importDialog.mode === 'update')}
+          onClose={() => setImportDialog(null)}
         />
-      )}
-      {importing && storageIssue && !draft && (
-        <Dialog title="恢复 Skill 记录" onClose={() => setImporting(false)}>
-          <p>{storageIssue}</p>
-          <footer className="skill-dialog-footer">
-            <Button onClick={() => void downloadRecovery()}>
-              下载原记录
-            </Button>
-            <Button danger onClick={() => void discardDraft()}>
-              明确清除
-            </Button>
-          </footer>
-        </Dialog>
-      )}
-      {actions.open && (
-        <Dialog
-          title="核对 Skill 操作"
-          className="skill-preview-dialog"
-          onClose={() => actions.setOpen(false)}
-          canClose={!actions.busy}
-        >
-          <div className="skill-preview-summary">
-            <p role="status">{actions.issue}</p>
-            {actions.pending && <p>{actions.pending.item.name}</p>}
-            {actions.latest && (
-              <p>
-                当前适用范围：{modeLabel(actions.latest.modes)}，{actions.latest.enabled ? '已启用' : '已停用'}
-              </p>
-            )}
-          </div>
-          {actions.latest && actions.pending?.kind === 'delete' && (
-            <SkillFileBrowser
-              identity={`${accountId}:${actions.latest.id}:${actions.latest.content_version}:recovery`}
-              skillId={actions.latest.id}
-              instructions={actions.latest.instructions}
-              sourceMarkdown={actions.latest.source_markdown}
-              resources={actions.latest.resources.map((item) => ({
-                ...item,
-                content: null,
-                origin_version: actions.latest!.content_version,
-              }))}
-            />
-          )}
-          <footer className="skill-dialog-footer">
-            <Button
-              disabled={actions.busy}
-              onClick={() => downloadSkillText('skill-operation.json', rawSkillAction(accountId, storage))}
-            >
-              下载记录
-            </Button>
-            <Button danger disabled={actions.busy} onClick={() => void actions.discard()}>
-              明确清除
-            </Button>
-            <span className="skill-footer-spacer" />
-            {actions.pending && (
-              <Button loading={actions.busy} onClick={() => void actions.reconcile()}>
-                核对原操作
-              </Button>
-            )}
-            {actions.latest && (
-              <Button disabled={actions.busy} onClick={() => void actions.reapply()}>
-                按此版本继续
-              </Button>
-            )}
-          </footer>
-        </Dialog>
       )}
     </section>
   );

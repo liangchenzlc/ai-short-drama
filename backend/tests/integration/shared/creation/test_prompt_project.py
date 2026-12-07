@@ -152,7 +152,12 @@ def test_creates_target_and_one_message_and_replays(prompt_client, db_session, c
         for table in (Project, AgentConversation, AgentMessage, AgentTask, AgentRun):
             assert db_session.scalar(select(func.count()).select_from(table)) == 1
         project = db_session.get(Project, int(receipt["project_id"]))
-        assert project.name == "🌕 一二三四五六七八九十甲乙丙丁"
+        conversation = db_session.get(AgentConversation, int(receipt["conversation_id"]))
+        if count is None:
+            assert project.name == conversation.title == "🌕 一二三四五六七八九十甲乙丙丁"
+        else:
+            assert project.name == "未命名项目"
+            assert conversation.title == "新对话"
         message = db_session.get(AgentMessage, int(receipt["message_id"]))
         assert message.seq == 1 and message.role == "user" and message.content == text
         task = db_session.get(AgentTask, message.task_id)
@@ -958,6 +963,44 @@ def test_native_generation_admission_uses_versioned_skill_not_editable_prompt(
     assert saved["metadata"]["prompt"] == text
 
 
+def test_idea_discussion_keeps_project_unnamed_when_conversation_title_fails(
+    prompt_identity, prompt_client, db_session
+):
+    from short_drama.agent.gateway.contracts import AgentGatewayError
+    from tests.integration.standard.assistant.test_agent_runtime import runtime_for
+    from tests.support.assistant_runtime import RuntimeTransport
+
+    _, factory, settings = prompt_identity
+    idea = "药剂师收到明天的处方，只聊这个点子。"
+    model = create_model(db_session)
+    response = submit(
+        prompt_client,
+        {
+            "prompt": idea,
+            "workspace_mode": "standard",
+            "settings": drama_settings(),
+            "model_config_id": str(model.id),
+        },
+    )
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    with factory() as session:
+        run = session.scalar(select(AgentRun))
+
+    def unavailable(_body):
+        raise AgentGatewayError("agent_provider_unknown", requests=1, accepted_unknown=True)
+
+    transport = RuntimeTransport(
+        [{"text": '{"action":"read"}'}, {"text": "可以让处方成为倒计时。"}], title_reply=unavailable
+    )
+    runtime_for(factory, settings, transport).execute(run.id, run.message_version)
+    with factory() as session:
+        assert session.get(AgentRun, run.id).status == "succeeded"
+        assert session.get(Project, int(receipt["project_id"])).name == "未命名项目"
+        assert session.get(AgentConversation, int(receipt["conversation_id"])).title == "新对话"
+        assert len(transport.requests) == len(transport.main_requests) + 1
+
+
 @pytest.mark.parametrize("explicit", [False, True])
 def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
     prompt_identity, prompt_client, db_session, explicit, monkeypatch
@@ -1040,6 +1083,16 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
     if explicit:
         assert len(finish(first, route).main_requests) == 1
         with factory() as session:
+            assert (
+                session.get(AgentConversation, int(admission["conversation_id"])).title
+                == "明天的处方"
+            )
+            assert session.get(Project, int(pid)).name == "未命名项目"
+        renamed = prompt_client.patch(
+            f"/api/v1/projects/{pid}", json={"name": "我定的片名", "row_version": "1"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        with factory() as session:
             result = session.scalar(
                 select(AgentMessage.content)
                 .where(AgentMessage.role == "assistant")
@@ -1089,6 +1142,7 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
                         },
                         {
                             "action": "update_story_document",
+                            "suggested_project_name": "逆时药房",
                             "patch": {
                                 "row_version": observed["story"]["row_version"],
                                 "synopsis": "药剂师发现处方能预告死亡。",
@@ -1164,9 +1218,42 @@ def test_short_drama_launch_saves_idea_and_completes_the_same_conversation(
         assert all(episode.outline for episode in episodes)
         assert [episode.position for episode in episodes if episode.script] == [1]
         assert session.get(StoryDocument, int(wid)).synopsis == "药剂师发现处方能预告死亡。"
+        assert (
+            session.get(AgentConversation, int(admission["conversation_id"])).title == "明天的处方"
+        )
+        assert session.get(Project, int(pid)).name == ("我定的片名" if explicit else "逆时药房")
+        story_op = next(
+            op
+            for op in session.scalars(select(AgentOperation))
+            if any(c["kind"] == "story" for c in op.changes)
+        )
+        assert any(
+            r["kind"] == "project_name" for r in story_op.result["workbench_change"]["resources"]
+        ) == (not explicit)
 
     if explicit:
         return
+    undo = f"/api/v1/assistant/operations/{story_op.id}/undo"
+    preview = prompt_client.get(f"{undo}-preview").json()
+    name_key = next(
+        item["key"]
+        for item in preview["items"]
+        if item["kind"] == "project_name" and item["allowed"]
+    )
+    restored = prompt_client.post(
+        undo,
+        headers={"Idempotency-Key": "undo-project-name"},
+        json={
+            "preview_hash": preview["preview_hash"],
+            "selected_keys": [name_key],
+        },
+    )
+    assert restored.status_code == 201, restored.text
+    assert [r["kind"] for r in restored.json()["workbench_change"]["resources"]] == ["project_name"]
+    with factory() as session:
+        assert session.get(Project, int(pid)).name == "未命名项目"
+        assert session.get(StoryDocument, int(wid)).synopsis == "药剂师发现处方能预告死亡。"
+
     director = followup("把第 1 集正文拆成分镜，开场用长镜头，不要旁白。", "direct-first")
 
     def propose(body):

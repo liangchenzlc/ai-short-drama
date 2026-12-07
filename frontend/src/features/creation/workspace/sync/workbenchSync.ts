@@ -60,7 +60,7 @@ function fromWorkbenchWire(value: unknown): WorkbenchChange | null {
   if (!optionalId(value.episode_id) || !record(value.source) || !['operation', 'request', 'generation'].includes(String(value.source.kind)) || typeof value.source.id !== 'string' || !value.source.id || !optionalId(value.source.version)) return null;
   if (!Array.isArray(value.resources) || !Array.isArray(value.collections) || value.generations != null && !Array.isArray(value.generations)) return null;
   for (const item of value.resources) {
-    if (!record(item) || !['workspace_settings', 'story', 'episode', 'subject', 'asset', 'shot', 'generation_settings'].includes(String(item.kind)) || !identifier(item.id) || !['created', 'updated', 'deleted', 'reordered'].includes(String(item.action)) || !optionalId(item.row_version) || !optionalId(item.settings_version) || !optionalId(item.episode_id)) return null;
+    if (!record(item) || !['project_name', 'workspace_settings', 'story', 'episode', 'subject', 'asset', 'shot', 'generation_settings'].includes(String(item.kind)) || !identifier(item.id) || !['created', 'updated', 'deleted', 'reordered'].includes(String(item.action)) || !optionalId(item.row_version) || !optionalId(item.settings_version) || !optionalId(item.episode_id)) return null;
     if (item.kind === 'shot' && !identifier(item.episode_id ?? value.episode_id)) return null;
     if (item.kind === 'generation_settings') {
       if (!record(item.target) || !identifier(item.target.id) || !(item.target.kind === 'asset' && item.target.purpose === 'asset_image' || item.target.kind === 'shot' && (item.target.purpose === 'storyboard_image' || item.target.purpose === 'storyboard_video'))) return null;

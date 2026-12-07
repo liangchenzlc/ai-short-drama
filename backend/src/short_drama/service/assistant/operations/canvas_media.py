@@ -126,6 +126,49 @@ def canvas_target_matches(session, owner, target, media_kind, generation_id):
     )
 
 
+def _canvas_media_channel(
+    values: AssistantCanvasMediaRequest,
+) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
+    metadata: dict[str, Any] = {"node_id": values.target_id, "source_node_id": values.target_id}
+    if values.media_kind != "video":
+        refs = [
+            {"id": str(identifier), "storage_key": f"resource:{identifier}", "type": "image"}
+            for identifier in values.reference_media_ids
+        ]
+        return values.media_kind, refs, metadata
+    if values.first_frame_media_id is not None:
+        refs = [
+            {
+                "id": "frame:first",
+                "storage_key": f"resource:{values.first_frame_media_id}",
+                "type": "image",
+            }
+        ]
+        metadata["videoStartFrameNodeId"] = "frame:first"
+        if values.last_frame_media_id is not None:
+            refs.append(
+                {
+                    "id": "frame:last",
+                    "storage_key": f"resource:{values.last_frame_media_id}",
+                    "type": "image",
+                }
+            )
+            metadata["videoEndFrameNodeId"] = "frame:last"
+        return "image_to_video", refs, metadata
+    if values.reference_media_ids:
+        operation = values.video_operation or "reference_to_video"
+        refs = [
+            {"id": str(identifier), "storage_key": f"resource:{identifier}", "type": "image"}
+            for identifier in values.reference_media_ids
+        ]
+        if operation == "image_to_video":
+            metadata["videoStartFrameNodeId"] = refs[0]["id"]
+            if len(refs) == 2:
+                metadata["videoEndFrameNodeId"] = refs[1]["id"]
+        return operation, refs, metadata
+    return "text_to_video", [], metadata
+
+
 def prepare_canvas_media_locked(
     session: Session,
     owner: int,
@@ -194,12 +237,11 @@ def prepare_canvas_media_locked(
             config["count"] = values.count
         if values.media_kind == "video" and metadata.get("seconds") is not None:
             config["videoSeconds"] = str(metadata["seconds"])
+        operation, reference_images, input_metadata = _canvas_media_channel(values)
         payload = {
             "project_id": canvas.source_key,
             "type": f"canvas_{values.media_kind}",
-            "operation": ("image_to_video" if values.reference_media_ids else "text_to_video")
-            if values.media_kind == "video"
-            else values.media_kind,
+            "operation": operation,
             "prompt": values.prompt,
             "model": f"host-{model.id}::{model.model_key}",
             "logical_model_id": str(model.id),
@@ -207,15 +249,8 @@ def prepare_canvas_media_locked(
                 "mode": values.media_kind,
                 "prompt": values.prompt,
                 "config": config,
-                "reference_images": [
-                    {
-                        "id": str(identifier),
-                        "storage_key": f"resource:{identifier}",
-                        "type": "image",
-                    }
-                    for identifier in values.reference_media_ids
-                ],
-                "metadata": {"node_id": values.target_id, "source_node_id": values.target_id},
+                "reference_images": reference_images,
+                "metadata": input_metadata,
             },
         }
         return payload, {

@@ -53,18 +53,75 @@ REQUEST_CODEC = "agent.langchain-request"
 logger = logging.getLogger(__name__)
 
 
-def _invalid_stream_tools(chunks, protocol):
-    for chunk in chunks:
+def _json_structure_hint(raw_args: object) -> str:
+    if not isinstance(raw_args, str) or not raw_args.strip():
+        return "参数为空或非 JSON 对象"
+    try:
+        parsed = json.loads(raw_args)
+    except json.JSONDecodeError as error:
+        stack: list[str] = []
+        in_string = False
+        escaped = False
+        for ch in raw_args[: error.pos]:
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_string = False
+                continue
+            if ch == '"':
+                in_string = True
+            elif ch in "{[":
+                stack.append(ch)
+            elif ch == "}" and stack and stack[-1] == "{":
+                stack.pop()
+            elif ch == "]" and stack and stack[-1] == "[":
+                stack.pop()
+        if in_string:
+            return "字符串未闭合或含未转义引号/换行"
+        if stack and stack[-1] == "[" and error.msg.startswith("Expecting ',' delimiter"):
+            return (
+                "未闭合的 '[' 数组内出现了对象键值对"
+                "（可能缺少 ']' 闭合数组，或提前用 '}' 闭合了元素）"
+            )
+        if "Extra data" in error.msg:
+            return "根对象提前闭合，末尾存在多余字段或括号"
+        if stack:
+            return f"JSON 语法错误（{error.msg}），仍有未闭合的 {''.join(stack[-3:])}"
+        return f"JSON 语法错误（{error.msg}）"
+    if not isinstance(parsed, dict):
+        return "顶层参数必须是 JSON 对象"
+    return "参数不符合 JSON 对象格式"
+
+
+def _invalid_tool_details(invalid_tool_calls, streamed_tools, protocol):
+    names = []
+    hints = []
+    seen = set()
+    for item in invalid_tool_calls:
+        name = item.get("name")
+        seen.add((name, item.get("id")))
+        names.append(name)
+        hints.append(f"{name or 'unknown_tool'}：{_json_structure_hint(item.get('args'))}")
+    for chunk in streamed_tools:
         args = chunk.get("args")
         if args == "" and protocol == "claude_messages.v1":
-            # Claude's empty input object starts without any JSON argument delta.
             continue
         try:
             if isinstance(json.loads(args), dict):
                 continue
         except (TypeError, ValueError):
             pass
-        yield chunk.get("name")
+        name = chunk.get("name")
+        key = (name, chunk.get("id"))
+        if key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+        hints.append(f"{name or 'unknown_tool'}：{_json_structure_hint(args)}")
+    return tuple(names), tuple(hints)
 
 
 def _endpoints(snapshot, protocol):
@@ -453,11 +510,15 @@ class ProtectedChatModel(BaseChatModel):
                 raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
             if not truncated:
                 # SDK chunk aggregation tolerates partial JSON; a finished tool call may not.
-                invalid_tools = tuple(
-                    item.get("name") for item in result.invalid_tool_calls
-                ) + tuple(_invalid_stream_tools(streamed_tools, protocol))
+                invalid_tools, invalid_tool_hints = _invalid_tool_details(
+                    result.invalid_tool_calls, streamed_tools, protocol
+                )
                 if invalid_tools:
-                    raise AgentGatewayError("invalid_agent_tool_calls", invalid_tools=invalid_tools)
+                    raise AgentGatewayError(
+                        "invalid_agent_tool_calls",
+                        invalid_tools=invalid_tools,
+                        invalid_tool_hints=invalid_tool_hints,
+                    )
             # Only the transient provider request contains hydrated media or credentials.
             values = result.model_dump()
 

@@ -181,6 +181,7 @@ class ShotVideoRead(ReadModel):
 
 class ShotRead(ReadModel):
     generation_settings: GenerationSettingsSummary | None = None
+    video_generation_settings: GenerationSettingsSummary | None = None
     id: Identifier
     project_id: Identifier
     workspace_id: Identifier

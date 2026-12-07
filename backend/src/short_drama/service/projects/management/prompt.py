@@ -1,5 +1,4 @@
 import unicodedata
-from pathlib import PurePath
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
@@ -31,7 +30,7 @@ from short_drama.service.base import utcnow
 from short_drama.service.canvas.generation.direct_media import direct_media_adapter
 from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.media.files.upload_cleanup import cleanup_unreferenced_uploads
-from short_drama.service.projects.management.project import ProjectService
+from short_drama.service.projects.management.project import UNTITLED_PROJECT, ProjectService
 from short_drama.service.projects.management.prompt_canvas import (
     initialize_media_node,
     validate_canvas_inputs,
@@ -163,8 +162,8 @@ class PromptProjectService(ProjectService):
             self._validate_agent_media(
                 library, [uploads[item].facts for item in material_upload_ids], decision[1]
             )
-        title = project_title(payload, uploads)
         settings = payload.settings
+        title = UNTITLED_PROJECT if settings else canvas_prompt_title(payload)
         project, destination = self.initialize_locked(
             {"name": title, "workspace_mode": payload.workspace_mode, "prompt_request_key": key},
             workspace_init={"settings": {**settings.model_dump(), "source_text": source_text}}
@@ -343,8 +342,11 @@ class PromptProjectService(ProjectService):
                 else {"canvas_id": destination.source_key}
             ),
         )
+        conversation_fields = {"project_id": project.id}
+        if not settings:
+            conversation_fields["title"] = project.name
         conversation = self.tasks.initialize_conversation_locked(
-            {"project_id": project.id, "title": project.name}, key=None, request_hash=None
+            conversation_fields, key=None, request_hash=None
         )
         tokens = {item.material_id: item.token for item in payload.media_references}
         files = {
@@ -394,7 +396,6 @@ class PromptProjectService(ProjectService):
             attachment_ids=attachments,
             skills=[payload.skill] if payload.skill else [],
             execution_target=target,
-            creative=bool(settings),
             new_task=True,
         ).model_copy(update={"content": content})
         accepted = self.tasks.send_task_message_locked(
@@ -402,12 +403,6 @@ class PromptProjectService(ProjectService):
             inputs,
             key,
             decision=decision,
-            creative_launch={
-                "format_explicit": payload.format_explicit,
-                "count_explicit": payload.count_explicit,
-            }
-            if settings
-            else None,
         )
         values = dict(
             project_id=project.id, conversation_id=conversation.id, message_id=accepted.message.id
@@ -454,11 +449,7 @@ class PromptProjectService(ProjectService):
         return [row.id for row in rows]
 
 
-def project_title(payload, uploads):
-    text = payload.source_text or (
-        "" if payload.has_document_source else payload.prompt_without_references()
-    )
+def canvas_prompt_title(payload):
+    text = payload.prompt_without_references()
     name = "".join(c for c in text if not unicodedata.category(c).startswith("P"))
-    if not name.strip() and payload.source_upload_ids:
-        name = PurePath(uploads[payload.source_upload_ids[0]].facts["name"]).stem
-    return " ".join(name.split())[:16] or ("未命名短剧" if payload.settings else "未命名画布")
+    return " ".join(name.split())[:16] or "未命名画布"

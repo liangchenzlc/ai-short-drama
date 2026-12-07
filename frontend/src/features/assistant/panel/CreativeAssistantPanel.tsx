@@ -5,7 +5,7 @@ import { AssistantConversationBody } from '@host/features/assistant/conversation
 import { AssistantHistory } from '@host/features/assistant/history/AssistantHistory';
 import { accountStorage } from '@host/features/identity/storage/account-storage';
 import { attemptStorage, clearAttempt, requestAttempt } from '@host/features/shared/async/request-receipt';
-import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
+import { StudioFeedback, StudioFeedbackIndicator, StudioMessageProvider } from '@host/shared/ui/StudioFeedback';
 import type { ProjectAssistantConversation } from '@host/types/assistant/api';
 import type { CreativeAssistantPanelProps } from '@host/types/assistant/panel/CreativeAssistantPanel';
 import { Button, Skeleton, Tooltip } from 'antd';
@@ -24,6 +24,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState(false);
   const [composerKey, setComposerKey] = useState('draft');
+  const panel = useRef<HTMLElement>(null);
   const alive = useRef(true);
   const request = useRef(0);
   const controller = useRef<AbortController | null>(null);
@@ -150,16 +151,19 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
   return (
     <XProvider theme={{ token: { fontSize: 13 } }}>
       <section
-        className={`ai-assistant-panel${layout === 'standard' ? ' ai-assistant-standard' : ''}`}
+        ref={panel}
+        className={`ai-assistant-panel studio-feedback-host${layout === 'standard' ? ' ai-assistant-standard' : ''}`}
         aria-label="AI 创作助手"
         style={open ? undefined : { display: 'none' }}
       >
-        <header className="ai-assistant-header">
-          <div className="ai-assistant-heading">
-            <h2>AI 创作助手</h2>
-            {layout !== 'standard' && <span>{conversation?.title ?? '项目对话'}</span>}
-          </div>
-          <Tooltip title="新对话">
+        <StudioMessageProvider local getContainer={() => panel.current ?? document.body}>
+          <header className="ai-assistant-header">
+            <div className="ai-assistant-heading">
+              <h2>AI 创作助手</h2>
+              {layout !== 'standard' && <span>{conversation?.title ?? '项目对话'}</span>}
+            </div>
+            <StudioFeedbackIndicator />
+            <Tooltip title="新对话">
             <Button
               type="text"
               size="small"
@@ -192,28 +196,19 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             />
           </Tooltip>
         </header>
-        {error &&
-          (layout === 'standard' ? (
-            <StudioFeedback
-              scope="chat"
-              type="error"
-              title="AI 创作助手"
-              message={error}
-              noticeKey={`assistant-panel:${accountId}`}
-              actions={
-                <Button size="small" onClick={() => setRevision((value) => value + 1)}>
-                  重新读取
-                </Button>
-              }
-            />
-          ) : (
-            <div className="ai-assistant-notice" role="alert">
-              <span>{error}</span>
+        {error && (
+          <StudioFeedback
+            type="error"
+            title="AI 创作助手"
+            message={error}
+            noticeKey={`assistant-panel:${accountId}`}
+            actions={
               <Button size="small" onClick={() => setRevision((value) => value + 1)}>
                 重新读取
               </Button>
-            </div>
-          ))}
+            }
+          />
+        )}
         {!accountId ? (
           <p className="ai-assistant-meta">登录后可以使用 AI 创作助手。</p>
         ) : loading ? (
@@ -289,6 +284,7 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             }}
           />
         )}
+        </StudioMessageProvider>
       </section>
     </XProvider>
   );

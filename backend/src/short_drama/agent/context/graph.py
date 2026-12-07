@@ -29,6 +29,7 @@ from short_drama.agent.context.attachments import (
     text_attachments,
 )
 from short_drama.agent.context.delegation import delegated_inputs_locked
+from short_drama.agent.context.handoff import build_task_handoff_locked
 from short_drama.agent.context.subjects import (
     eligible_snapshot,
     subject_catalog,
@@ -46,6 +47,7 @@ from short_drama.agent.memory.context import (
 )
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.catalog import catalog_locked as resource_catalog
+from short_drama.agent.sandbox.workspace import sandbox_configured
 from short_drama.agent.skill.contracts import MAX_ACTIVATIONS
 from short_drama.agent.skill.progressive import catalog_locked, eligible_skill_group_sources
 from short_drama.agent.task.queries import task_for_run
@@ -60,8 +62,8 @@ from short_drama.domain.assistant.execution.models import AgentTurn
 from short_drama.domain.assistant.tasks.task import AgentTaskInput
 from short_drama.service.assistant.memory.memory_store import (
     checked_scope,
+    core_memory_projection_locked,
     memory_capture_generation,
-    memory_catalog_locked,
 )
 from short_drama.service.assistant.tasks.policy import generation_policy_locked
 
@@ -169,6 +171,8 @@ def scope_context(context, state, namespace):
         policy = generation_policy_locked(
             session, context.owner_id, execution_target=task.execution_target
         )
+        mode = (task_view.execution_target or {}).get("mode")
+        update["execution_mode"] = mode
         update["permitted_tool_names"] = sorted(
             item["name"]
             for item in tool_catalog(
@@ -176,9 +180,19 @@ def scope_context(context, state, namespace):
                 media_enabled=policy.media_generation_enabled,
                 workbench_enabled=policy.workbench_enabled,
                 memory_enabled=policy.long_term_memory_enabled,
+                sandbox_enabled=sandbox_configured(context.settings),
             )
             if item["name"] in context.permitted_tool_names
         )
+        auto_enable = []
+        if task_view.effective_state.get("director"):
+            auto_enable.append("runtime__propose_director_plan")
+        if task_view.selected_skills:
+            auto_enable.extend(("runtime__load_skill", "runtime__read_skill_resource"))
+        if auto_enable:
+            update["enabled_tool_names"] = [
+                name for name in auto_enable if name in update["permitted_tool_names"]
+            ]
         _eligible_skill_tools(task_view, state, update)
         if not root:
             _restore_skill_bodies(build)
@@ -196,7 +210,25 @@ def scope_context(context, state, namespace):
                         {
                             "task_delegation_sources": sources,
                             "task_user_sources": answers,
+                            "skill_catalog": catalog_locked(
+                                build.session,
+                                build.conversation.owner_user_id,
+                                build.task_view,
+                                state={**build.state, **build.update},
+                                run=build.run,
+                            ),
+                            "selected_skills": [
+                                {
+                                    key: item[key]
+                                    for key in ("id", "name", "content_version")
+                                    if key in item
+                                }
+                                for item in build.task_view.selected_skills
+                            ],
                             "current_skill_activations": _current_skill_activations(build),
+                            "deferred_tools": _deferred_tools_index(
+                                context, mode, update["permitted_tool_names"]
+                            ),
                         },
                         ensure_ascii=False,
                     ),
@@ -262,20 +294,13 @@ def scope_context(context, state, namespace):
         _restore_skill_bodies(build)
         _restore_working_notes(build)
         if task.plan["steps"]:
-            from short_drama.service.assistant.execution.delivery import (
-                current_delivery,
-                model_plan_steps,
-            )
-
-            delivery = current_delivery(task_view)
             update["messages"].append(
                 HumanMessage(
                     content=json.dumps(
                         {
                             "task_plan": {
                                 "revision": str(task.plan_revision),
-                                "steps": model_plan_steps(task.plan["steps"]),
-                                **({"delivery": delivery["values"]} if delivery else {}),
+                                "steps": task.plan["steps"],
                             }
                         },
                         ensure_ascii=False,
@@ -448,7 +473,7 @@ def _initial_messages(build, inputs):
                 ),
                 id=f"conversation-summary:{summary.id}",
                 additional_kwargs={
-                    "task_context_pinned": True,
+                    "context_prefix_pinned": True,
                     "source_summary_ids": [str(summary.id)],
                     "source_message_ids": sorted(
                         {value for fact in facts for value in fact["source_message_ids"]}
@@ -459,6 +484,18 @@ def _initial_messages(build, inputs):
                 },
             ),
         )
+    handoff = (
+        build_task_handoff_locked(build.session, build.task_view, build.run, build.scope.id)
+        if build.scope.parent_scope_id is None
+        else None
+    )
+    if handoff is not None:
+        history.append(
+            HumanMessage(
+                content=json.dumps({"task_handoff": handoff}, ensure_ascii=False),
+                id=f"task-handoff:{build.run.id}",
+            )
+        )
     represented = {message.id for message in history}
     build.update["messages"] = [
         *history,
@@ -466,45 +503,14 @@ def _initial_messages(build, inputs):
     ]
 
 
-def _creative_instructions(route):
-    scope = {
-        k: v for k, v in route.items() if k not in {"grants", "count_confirmation", "response"}
-    }
-    match route["action"]:
-        case "read":
-            instruction = (
-                "只分析或讨论，不写入、不建方案。优先读取当前明确引用；无引用才用所示 focus。"
-            )
-        case "clarify":
-            instruction = route["instruction"] + "保留已有内容；如需决定，用问题卡询问。"
-        case "write":
-            scope["grants"] = {key: grant["mode"] for key, grant in route["grants"].items()}
-            passages = {
-                key: grant["span"]["text"]
-                for key, grant in route["grants"].items()
-                if "span" in grant
-            }
-            if passages:
-                scope["script_passages"] = passages
-            instruction = (
-                "此处 grants 是唯一写入范围，保存用 workbench__apply_standard_patch。"
-                "字段后面的数字（除 description）是集序，先读工作台取真实 ID 与版本。"
-                "先保存故事梗概，再补分集大纲，最后读回已保存的大纲后写正文。"
-                "split 给定最终集数：先按需保存设置，再新增缺集或给现有空集填大纲，不删改其他集。"
-                "有 script_passages 时只传替换片段；其他正文传完整新稿，未点名字段留空。"
-                "重写已有整集正文时单独提交一个只写 script 的批次。"
-                "update_plan 可跟踪进度，不传 delivery。只有收到原生保存成功回执才能回复已保存。"
-            )
-        case "director":
-            instruction = (
-                "拆镜先用 workbench__read_standard_workspace 读取绑定分集的正文，"
-                "然后用拍摄计划工具保存方案。修改镜头遵守 edit_scope。不得创建分镜或生成媒体。"
-            )
-        case "subjects":
-            instruction = (
-                "先读工作台剧本和已有主体，提交角色、场景、道具候选，等待用户勾选；不要自行入库。"
-            )
-    return {**scope, "instruction": instruction}
+def _deferred_tools_index(context, mode, permitted):
+    entries = {}
+    for name in sorted(permitted):
+        spec = context.tool_lookup(name)
+        if spec is None or spec.is_default_for(mode):
+            continue
+        entries[name] = spec.description.splitlines()[0].removeprefix("用途：")
+    return entries
 
 
 def _restore_task_context(build):
@@ -522,6 +528,30 @@ def _restore_task_context(build):
         if snapshot
         else None
     )
+    deferred = _deferred_tools_index(
+        build.context,
+        build.update.get("execution_mode"),
+        build.update.get("permitted_tool_names", []),
+    )
+    memory_enabled = (
+        memory_capture_generation(build.session, build.conversation.owner_user_id) is not None
+    )
+    core_memory = core_memory_projection_locked(build.session, scope) if memory_enabled else None
+    core_id = f"core-memory:{build.conversation.owner_user_id}"
+    if core_memory is not None:
+        build.update["messages"].append(
+            HumanMessage(
+                content=json.dumps({"core_memory": core_memory}, ensure_ascii=False),
+                id=core_id,
+                additional_kwargs={"context_prefix_pinned": True},
+            )
+        )
+    else:
+        build.update["messages"].extend(
+            RemoveMessage(id=message.id)
+            for message in build.state["messages"]
+            if message.id == core_id
+        )
     metadata = {
         "task_id": str(build.task_view.id),
         "execution_target": build.task_view.execution_target,
@@ -529,9 +559,6 @@ def _restore_task_context(build):
         "resources": resource_catalog(
             build.session, build.conversation, build.task_view, files=build.files
         ),
-        "memory_catalog": memory_catalog_locked(build.session, scope)
-        if memory_capture_generation(build.session, build.conversation.owner_user_id) is not None
-        else None,
         "skill_catalog": catalog_locked(
             build.session,
             build.conversation.owner_user_id,
@@ -539,21 +566,22 @@ def _restore_task_context(build):
             state={**build.state, **build.update},
             run=build.run,
         ),
+        **(
+            {
+                "deferred_tools": {
+                    "note": (
+                        "按需通过 runtime__enable_tools 启用完整参数定义（可一次启用多个）；"
+                        "内部操作无需向用户确认。"
+                    ),
+                    "tools": deferred,
+                }
+            }
+            if deferred
+            else {}
+        ),
     }
-    creative = build.task_view.effective_state.get("creative_route")
-    if creative:
-        metadata["creative"] = _creative_instructions(creative)
-        action = creative["action"]
-        tools = []
-        if action == "read" and subjects and subjects["subjects"]:
-            tools.append("runtime__read_selected_subjects")
-        if action in {"subjects", "director", "write"}:
-            tools.append("workbench__read_standard_workspace")
-        if action == "write":
-            tools.append("workbench__apply_standard_patch")
-        build.update["enabled_tool_names"] = [
-            name for name in tools if name in build.update["permitted_tool_names"]
-        ]
+    if focus := build.task_view.effective_state.get("active_subject"):
+        metadata["current_focus"] = focus
     if build.task_view.effective_state.get("director"):
         from short_drama.agent.task.director import model_context
 

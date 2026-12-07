@@ -1,7 +1,10 @@
 """Atomic native edits; the invocation owns authority, transaction and replay."""
 
+from sqlalchemy import select
+
 from short_drama.ai.prompts.registry import append_asset_prompt_preset
 from short_drama.core.exceptions import BusinessError, WorkflowError
+from short_drama.domain import Episode, EpisodeScriptRevision, Project
 from short_drama.schemas.creation.assets.management.assets import AssetPatch
 from short_drama.schemas.creation.assets.management.library import AssetLibraryCreate
 from short_drama.schemas.creation.workspaces.changes import (
@@ -26,6 +29,7 @@ from short_drama.service.creation.writing.settings.settings import WorkspaceSett
 from short_drama.service.creation.writing.story.document import StoryDocumentService
 from short_drama.service.media.image_groups.groups import ImageGroupService
 from short_drama.service.media.image_tools.adoption import image_adoption_state
+from short_drama.service.projects.management.project import UNTITLED_PROJECT, ProjectService
 
 
 def apply_standard_patch_locked(session, identity, values, receipt_id, settings):
@@ -44,9 +48,10 @@ class StandardPatchExecutor:
             or str(values.workspace_id) != str(target.get("workspace_id"))
         ):
             raise WorkflowError("business_workspace_scope", "工作台不属于本任务冻结目标", 403)
-        if values.episode_id is not None and target.get("episode_id") not in (
+        episode_id = getattr(values, "episode_id", None)
+        if episode_id is not None and target.get("episode_id") not in (
             None,
-            str(values.episode_id),
+            str(episode_id),
         ):
             raise WorkflowError("business_subject_scope", "分集超出任务冻结范围", 403)
         self.session, self.identity, self.values, self.receipt_id = (
@@ -55,6 +60,8 @@ class StandardPatchExecutor:
             values,
             receipt_id,
         )
+        self.episode_id = episode_id
+        self.operation = session.info.get("assistant_operation")
         self.target = target
         self.workspace = require_workspace(
             session, values.project_id, values.workspace_id, writable=True
@@ -64,7 +71,7 @@ class StandardPatchExecutor:
         self.shots = ProjectStoryboardService(session)
         self.shot_episode = None
         self.versions, self.changes, self.refs, self.resources = {}, [], {}, {}
-        self.temporary_ids, self.collections = {}, {}
+        self.temporary_ids, self.collections, self.partial_edits = {}, {}, set()
 
     def apply(self):
         for action in self.values.actions:
@@ -77,6 +84,8 @@ class StandardPatchExecutor:
                     self.create_episode(action)
                 case "update_episode":
                     self.update_episode(action)
+                case "edit_episode_text":
+                    self.edit_episode_text(action)
                 case "delete_episode":
                     self.delete_episode(action)
                 case "reorder_episodes":
@@ -105,11 +114,12 @@ class StandardPatchExecutor:
                     self.save_generation_settings(action)
                 case "clear_current_image":
                     self.clear_current_image(action)
+        self._annotate_text_changes()
         summary = WorkbenchChange(
             account_id=self.identity.actor.user_id,
             project_id=self.values.project_id,
             workspace_id=self.values.workspace_id,
-            episode_id=self.values.episode_id,
+            episode_id=self.episode_id,
             source={"kind": "operation", "id": str(self.receipt_id)},
             resources=list(self.resources.values()),
             collections=list(self.collections.values()),
@@ -130,6 +140,65 @@ class StandardPatchExecutor:
             "changes": self.changes,
             "workbench_change": summary,
         }
+
+    @staticmethod
+    def _guard_non_empty_clear(before, fields, allow_clear, text_fields):
+        if allow_clear:
+            return
+        for field in text_fields:
+            if (
+                field in fields
+                and isinstance(before.get(field), str)
+                and before[field].strip()
+                and isinstance(fields[field], str)
+                and not fields[field].strip()
+            ):
+                raise WorkflowError(
+                    "text_clear_confirmation_required",
+                    (
+                        f"字段 {field} 已有内容，不能直接清空；"
+                        "若用户明确要求清空请传 allow_clear=true。"
+                    ),
+                    409,
+                )
+
+    def _annotate_text_changes(self):
+        text_fields = {"synopsis", "global_outline", "outline", "script", "description"}
+        items = {}
+        for change in self.changes:
+            before, after = change["before"], change["after"]
+            if not before:
+                continue
+            fields = [field for field in after if field in text_fields]
+            if not fields:
+                continue
+            kind, identifier = change["kind"], change["id"]
+            episode = self.session.get(Episode, int(identifier)) if kind == "episode" else None
+            partial = (kind, identifier) in self.partial_edits
+            archived = (
+                episode is not None
+                and "script" in fields
+                and bool((before.get("script") or "").strip())
+                and not partial
+            )
+            item = {
+                "fields": fields,
+                "mode": "partial" if partial else "replace",
+                **({"episode": episode.position} if episode else {}),
+            }
+            if archived:
+                saved = self.session.scalar(
+                    select(EpisodeScriptRevision.id).where(
+                        EpisodeScriptRevision.episode_id == episode.id,
+                        EpisodeScriptRevision.after_version == int(after["row_version"]),
+                    )
+                )
+                if saved is not None:
+                    item["archive_id"] = str(saved)
+            items[kind, identifier] = item
+        for ref in self.refs.values():
+            if (ref["kind"], ref["id"]) in items:
+                ref["text_change"] = items[ref["kind"], ref["id"]]
 
     def require(self, kind, identifier):
         scope = self.identity.scope
@@ -182,11 +251,32 @@ class StandardPatchExecutor:
         row = service._document(self.values.project_id, self.workspace.id, writable=True)
         fields = action.patch.model_dump(exclude_unset=True, exclude={"row_version"})
         before = self.state(row, fields)
+        self._guard_non_empty_clear(
+            before, fields, getattr(action, "allow_clear", False), ("synopsis", "global_outline")
+        )
         version = self.version(
             "story", self.workspace.id, action.patch.row_version, row.row_version
         )
         saved = service.patch_locked(row, fields, row_version=version)
         self.record("story", self.workspace.id, before, self.state(saved, fields))
+        if action.suggested_project_name and any(
+            fields[key].strip() and not before[key].strip()
+            for key in fields.keys() & {"synopsis", "global_outline"}
+        ):
+            self.name_untitled_project(action.suggested_project_name)
+
+    def name_untitled_project(self, name):
+        project = self.session.get(Project, self.workspace.project_id, with_for_update=True)
+        if (
+            project.name != UNTITLED_PROJECT
+            or project.row_version != 1
+            or not project.prompt_request_key
+            or project.owner_user_id != self.identity.actor.user_id
+        ):
+            return
+        before = self.state(project, ["name"])
+        ProjectService(self.session).rename_locked(project, name)
+        self.record("project_name", project.id, before, self.state(project, ["name"]))
 
     def create_episode(self, action):
         version = self.require_collection()
@@ -206,7 +296,7 @@ class StandardPatchExecutor:
 
     def episode(self, identifier):
         self.require("episode", identifier)
-        if self.values.episode_id is not None and identifier != self.values.episode_id:
+        if self.episode_id is not None and identifier != self.episode_id:
             raise WorkflowError("business_subject_scope", "分集超出本批目标", 403)
         return self.episodes._episode(self.workspace.id, identifier, for_update=True)
 
@@ -216,16 +306,69 @@ class StandardPatchExecutor:
             exclude_unset=True, exclude={"row_version", "change_source"}
         )
         before = self.state(row, fields)
+        self._guard_non_empty_clear(
+            before, fields, getattr(action, "allow_clear", False), ("outline", "script")
+        )
         version = self.version("episode", row.id, action.patch.row_version, row.row_version)
-        rewrites = self.identity.scope.script_rewrites
         source = "import" if action.patch.change_source == "import" else "assistant"
         saved = self.episodes.patch_locked(
             row,
             fields,
             row_version=version,
-            change_source=source if rewrites is None or row.id in rewrites else None,
+            change_source=source,
         )
         self.record("episode", row.id, before, self.state(saved, fields))
+
+    def edit_episode_text(self, action):
+        row = self.episode(action.episode_id)
+        field = action.field
+        current = getattr(row, field) or ""
+        version = self.version("episode", row.id, action.row_version, row.row_version)
+        if action.span is not None:
+            start, end = action.span.start, action.span.end
+            if end > len(current) or current[start:end] != action.old_text:
+                raise WorkflowError(
+                    "text_span_mismatch",
+                    "选区原文与当前版本不一致，请先重新读取该集最新正文。",
+                    409,
+                )
+            updated = current[:start] + action.new_text + current[end:]
+        else:
+            count = current.count(action.old_text)
+            if count == 0:
+                raise WorkflowError(
+                    "text_not_found",
+                    "当前正文中未找到 old_text，请先读取该集最新内容并核对原文。",
+                    409,
+                )
+            if count > 1:
+                raise WorkflowError(
+                    "text_ambiguous",
+                    (
+                        f"old_text 在正文中出现了 {count} 次，"
+                        "请补充更多前后文使其唯一匹配，或提供 span。"
+                    ),
+                    409,
+                )
+            updated = current.replace(action.old_text, action.new_text, 1)
+        if current.strip() and not updated.strip():
+            raise WorkflowError(
+                "text_clear_confirmation_required",
+                (
+                    f"局部编辑不能将整段 {field} 清空；"
+                    "确需清空请用 update_episode 并传 allow_clear=true。"
+                ),
+                409,
+            )
+        before = self.state(row, (field,))
+        saved = self.episodes.patch_locked(
+            row,
+            {field: updated},
+            row_version=version,
+            change_source="assistant",
+        )
+        self.partial_edits.add(("episode", str(row.id)))
+        self.record("episode", row.id, before, self.state(saved, (field,)))
 
     def delete_episode(self, action):
         collection_version = self.require_collection(structural=False)
@@ -338,6 +481,9 @@ class StandardPatchExecutor:
         row = self.subjects._subject(self.workspace.id, identifier, for_update=True)
         fields = action.patch.model_dump(exclude_unset=True, exclude={"row_version"})
         before = self.state(self.subjects._read(row), fields)
+        self._guard_non_empty_clear(
+            before, fields, getattr(action, "allow_clear", False), ("description",)
+        )
         version = self.version("subject", row.id, action.patch.row_version, row.row_version)
         saved = self.subjects.patch_locked(row, fields.copy(), row_version=version)
         self.record("subject", row.id, before, self.state(saved, fields))
@@ -419,13 +565,25 @@ class StandardPatchExecutor:
 
     def shot_scope(self, *, container=False):
         creation, episode = self.shots._scope(
-            self.values.project_id, self.workspace.id, self.values.episode_id, for_update=True
+            self.values.project_id, self.workspace.id, self.episode_id, for_update=True
         )
         self.shots._writable(creation, episode)
         if container:
             self.require("episode", episode.id)
         self.shot_episode = episode
         return creation, episode
+
+    def _guard_shot_source_read(self, episode, source_excerpt):
+        if not (source_excerpt and source_excerpt.strip()) or self.operation is None:
+            return
+        from short_drama.service.assistant.operations.workspace import read_current_episode
+
+        if not read_current_episode(self.session, self.operation, episode, "script"):
+            raise WorkflowError(
+                "standard_source_required",
+                "拆镜引用原文前，请先读取当前版本的本集剧本正文。",
+                409,
+            )
 
     def shot(self, reference, *, settings_selected=False):
         creation, episode = self.shot_scope()
@@ -462,6 +620,7 @@ class StandardPatchExecutor:
 
     def create_shot(self, action):
         creation, episode = self.shot_scope(container=True)
+        self._guard_shot_source_read(episode, action.values.source_excerpt)
         version = self.shot_collection_version(episode)
         before_version = episode.shots_version
         fields = action.values.model_dump()
@@ -485,6 +644,8 @@ class StandardPatchExecutor:
     def update_shot(self, action):
         row = self.shot(action.shot)
         fields = action.patch.model_dump(exclude_unset=True, exclude={"row_version"})
+        if "source_excerpt" in fields:
+            self._guard_shot_source_read(self.shot_episode, fields["source_excerpt"])
         before = self.state(row, fields)
         version = self.version("shot", row.id, action.patch.row_version, row.row_version)
         self.shots.apply_patch_locked(row, fields, row_version=version)
@@ -587,15 +748,21 @@ class StandardPatchExecutor:
         values = action.values
         if action.purpose != "storyboard_video":
             values = self.image_settings_values(action, row, before)
+        overwrite = getattr(action, "overwrite_prompt", False)
         if (
             "input_text" in values.model_fields_set
             and before["input_text"].strip()
             and values.input_text != before["input_text"]
-            and workbench_key("generation_settings", row.id, action.purpose)
-            not in self.identity.scope.prompt_replacements
+            and not overwrite
         ):
             raise WorkflowError(
-                "generation_prompt_preserved", "已有非空提示词，默认保留；请读取并只补缺项", 409
+                "generation_prompt_preserved",
+                (
+                    "目标已有非空提示词，默认保留。"
+                    "若用户明确要求改写，请核对当前提示词后传 overwrite_prompt=true。"
+                ),
+                409,
+                details={"current_prompt": before["input_text"][:500]},
             )
         current = int(before["row_version"]) if before["row_version"] else None
         version = self.version(

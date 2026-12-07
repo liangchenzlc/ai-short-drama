@@ -42,7 +42,7 @@ def test_large_result_is_recoverable_without_mutating_saved_message_or_command()
     assert result["checksum_sha256"] == hashlib.sha256(message.content.encode()).hexdigest()
     assert result["read_with"]["arguments"] == {
         "operation_id": "10",
-        "include_result": True,
+        "view": "result_page",
         "character_offset": 0,
         "character_limit": 4000,
     }
@@ -55,7 +55,7 @@ def test_large_result_is_recoverable_without_mutating_saved_message_or_command()
         ("runtime__read_skill_resource", {"content": "资料正文" * 20000}, None),
         ("workbench__read_image_content", {"hydration_intents": [{"data": "x" * 40000}]}, None),
         ("runtime__ask_user", {"answer": "用户回答" * 20000}, {"kind": "user_input"}),
-        ("workbench__wait_generation", {"content": "生成状态" * 20000}, {"kind": "generation"}),
+        ("runtime__wait_generation", {"content": "生成状态" * 20000}, {"kind": "generation"}),
         ("execute", {"error": {"message": "错误详情" * 20000}}, None),
     ],
 )
@@ -103,7 +103,7 @@ def test_offload_threshold_tracks_declared_remaining_input_capacity():
 
 
 def test_receipt_page_input_bounds():
-    values = ReadReceipt(operation_id="10", include_result=True)
+    values = ReadReceipt(operation_id="10", view="result_page")
     assert values.character_offset == 0
     assert values.character_limit == 4000
     with pytest.raises(ValidationError):
@@ -131,3 +131,49 @@ def test_result_source_eligibility_rejects_revoked_context(change):
     assert not tool_results.source_context_eligible(
         {**context, **change}, 2, {99}, {"subject"}, state
     )
+
+
+def test_compact_aged_tool_results_folds_only_old_large_non_inline_results():
+    from langchain_core.messages import AIMessage
+
+    old_large = ToolMessage(
+        content=json.dumps(
+            {"receipt_operation_id": "77", "text": "旧正文" * 600}, ensure_ascii=False
+        ),
+        name="read_file",
+        id="operation-result:77",
+        tool_call_id="c1",
+    )
+    old_skill = ToolMessage(
+        content=json.dumps({"instructions": "方法正文" * 600}, ensure_ascii=False),
+        name="runtime__load_skill",
+        id="operation-result:78",
+        tool_call_id="c2",
+    )
+    recent_large = ToolMessage(
+        content=json.dumps({"text": "新正文" * 600}, ensure_ascii=False),
+        name="read_file",
+        id="operation-result:99",
+        tool_call_id="c5",
+    )
+    messages = [
+        AIMessage(content="", id="a1"),
+        old_large,
+        old_skill,
+        AIMessage(content="", id="a2"),
+        AIMessage(content="", id="a3"),
+        AIMessage(content="", id="a4"),
+        AIMessage(content="", id="a5"),
+        recent_large,
+    ]
+    compacted, changed = tool_results.compact_aged_tool_results(messages, keep_recent_ai_turns=4)
+    assert changed is True
+    folded = json.loads(compacted[1].content)
+    assert folded["tool_result_compacted"] is True
+    assert folded["receipt_operation_id"] == "77"
+    assert len(compacted[1].content) < 500
+    assert compacted[2].content == old_skill.content
+    assert compacted[-1].content == recent_large.content
+    # 再次执行幂等
+    _, changed_again = tool_results.compact_aged_tool_results(compacted, keep_recent_ai_turns=4)
+    assert changed_again is False

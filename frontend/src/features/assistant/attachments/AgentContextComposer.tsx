@@ -435,37 +435,40 @@ export const AgentContextComposer = forwardRef<
           if (file) void uploadFile(file);
         }}
       />
-      {feedback(error || loadError || issue,
-      <>
-        {loadError && (
-          <Button
-            type="link"
-            size="small"
-            disabled={contextDisabled}
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            重新载入附件
-          </Button>
-        )}
-        {pendingUpload && (
-          <Button
-            size="small"
-            disabled={contextDisabled}
-            onClick={() => void uploadFile(pendingUpload.file, pendingUpload)}
-          >
-            使用原请求核对上传
-          </Button>
-        )}
-        {pendingReference && (
-          <Button
-            size="small"
-            disabled={contextDisabled}
-            onClick={() => void reference(pendingReference.type, pendingReference.id, pendingReference)}
-          >
-            使用原请求核对资产引用
-          </Button>
-        )}
-      </>
+      {feedback(
+        error || loadError || issue,
+        loadError || pendingUpload || pendingReference ? (
+          <>
+            {loadError && (
+              <Button
+                type="link"
+                size="small"
+                disabled={contextDisabled}
+                onClick={() => setRevision((value) => value + 1)}
+              >
+                重新载入附件
+              </Button>
+            )}
+            {pendingUpload && (
+              <Button
+                size="small"
+                disabled={contextDisabled}
+                onClick={() => void uploadFile(pendingUpload.file, pendingUpload)}
+              >
+                使用原请求核对上传
+              </Button>
+            )}
+            {pendingReference && (
+              <Button
+                size="small"
+                disabled={contextDisabled}
+                onClick={() => void reference(pendingReference.type, pendingReference.id, pendingReference)}
+              >
+                使用原请求核对资产引用
+              </Button>
+            )}
+          </>
+        ) : null,
       )}
       <ComposerAttachmentsContext.Provider value={attachments}>{input}</ComposerAttachmentsContext.Provider>
       <div className="agent-input-tools" hidden={presentation === 'assistant' && !toolsOpen}>

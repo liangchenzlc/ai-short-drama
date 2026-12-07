@@ -265,14 +265,10 @@ export interface AssistantTask {
   created_at: string;
   updated_at: string;
 }
-export type EpisodeCountDecision = { request_id: string; choice: 'apply' | 'keep' };
 export interface AssistantTaskSendInput extends AssistantSendInput {
-  count_decision?: EpisodeCountDecision;
-  creative?: boolean;
   active_subject?: AssistantSubjectReference;
   director?: boolean;
   director_edit?: import('./director').DirectorEditSelection;
-  confirm_unknown?: boolean;
   task_id?: string;
   new_task?: boolean;
   script_reference?: AssistantScriptReference | null;

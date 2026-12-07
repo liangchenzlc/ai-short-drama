@@ -4,7 +4,7 @@
 
 ## 会话标题
 
-新建会话默认标题为“新对话”。首条用户消息进入 Worker 后，助手与首轮任务并行使用该消息选定的文本模型生成标题，模型调用计入当前 Run 的实际预算；标题只保存一次，后续消息继续使用已保存标题。自动标题最多 12 个字符；生成失败时，以首条消息内容截短至最多 12 个字符作为兜底。已发送但受理不明的标题请求保留账本记录，不重复外发且不阻塞主任务恢复。标题更新通过 `conversation.title.updated` 会话事件推送；用户手动改名最多 120 个字符，改名递增会话版本，自动标题不会覆盖。
+新建会话默认标题为“新对话”。首条用户消息进入 Worker 后，助手与首轮任务并行使用该消息选定的文本模型生成标题，模型调用计入当前 Run 的实际预算；标题只保存一次，后续消息继续使用已保存标题。自动标题最多 12 个字符；生成失败时，短剧创作助手保留“新对话”，其他会话以截短的首条消息兜底。已发送但受理不明的标题请求保留账本记录，不重复外发且不阻塞主任务恢复。标题更新通过 `conversation.title.updated` 会话事件推送；用户手动改名最多 120 个字符，改名递增会话版本，自动标题不会覆盖。
 
 ## 单助手设置
 
@@ -29,7 +29,7 @@ PATCH 可提交 `custom_instructions`（最多 16000 字符，空白或 `null` �
 
 `RunRead.connection_retries` 为数组，成员含 `model_call_id`、`retry_no`、`max_retries`、`timeout_seconds`；只投影运行中调用的重试状态。`model.connection` 事件通知读取快照，刷新通过 `/state` 恢复；发送前准入、完成或错误结算清除状态。界面只展示“连接超时，正在重试 1/5”，不展示本次连接等待秒数；最终失败只展示后端持久会话消息。
 
-`TaskRead.can_change_model` 在 `paused_error`、`paused_budget` 或 `stopped` 且控制／操作已结算后为true。普通发送携带原 `task_id` 和可选 `model_config_id`，在同Task创建新Run并冻结所选模型当前配置，旧Run和已保存成果保留；执行中仍拒绝更换模型。若前次 `run.error.accepted_unknown=true`，需核对原调用并显式携带 `confirm_unknown:true` 才能继续，否则409 `assistant_acceptance_check_required`；此确认随原请求体和幂等键一起恢复，不构成自动重发旧Run。新Run不会回放旧模型图。
+`TaskRead.can_change_model` 在 `paused_error`、`paused_budget` 或 `stopped` 且控制／操作已结算后为true。普通发送携带原 `task_id` 和可选 `model_config_id`，在同Task创建新Run并冻结所选模型当前配置，旧Run和已保存成果保留；执行中仍拒绝更换模型。前次 `run.error.accepted_unknown=true` 时仍不自动重发旧Run，由用户主动发送新消息继续。新Run不会回放旧模型图。
 
 
 `MessageRead.interrupted` 与 `message.created.interrupted` 表示在完成前中断的正文，原 `text_parts` 继续提供轮次和事件身份。失败／取消结算持租约围栏合并已保存 delta，不截尾4000字、不重复已落库轮次；内部引用为 `{type:"interrupted_response",turn_id:"..."}`。该消息用于展示，普通历史投影不注入其正文，记忆整理仅取得固定不完整占位。
@@ -339,7 +339,7 @@ Worker 根据最终委托决定讨论、写作、主体候选或导演交接；�
 
 `GET /assistant/operations/{operation_id}` 对普通文字变更提供 `result.text_changes`（实际 `kind/id/field/before/after`）；整集重写用 `result_refs[].creative_change.archive_id`，再通过 `GET /projects/{project_id}/workspaces/{workspace_id}/episodes/{episode_id}/script-revisions/{revision_id}` 查看原稿。撤销沿用操作预览和选择接口；正文随后被手改时不得覆盖。分集摘要 `has_storyboard` 包括已保存但尚未建镜的拍摄计划，以及原生未删除的分镜。
 
-主体提取只产生带原文出处的候选。`POST /assistant/operations/{operation_id}/adopt-subjects` 接收 `{selected:[候选索引]}`，只创建所选主体，返回 `selected` 与 `workbench_change`；同一选择重试返回原回执，不创建资产或媒体。首页短剧提交的 `source_text` 是独立想法原文，`prompt` 是正式委托；`format_explicit` / `count_explicit` 区分手选规格与默认值。遇到冲突先列出实际影响再等待用户选择，不主动删除或重排已有集。
+主体提取只产生带原文出处的候选。`POST /assistant/operations/{operation_id}/adopt-subjects` 接收 `{selected:[候选索引]}`，只创建所选主体，返回 `selected` 与 `workbench_change`；同一选择重试返回原回执，不创建资产或媒体。首页短剧「想法」按输入原样发送 `prompt`，小说／剧本原文与委托分开；`format_explicit` / `count_explicit` 区分手选规格与默认值。遇到冲突先列出实际影响再等待用户选择，不主动删除或重排已有集。
 
 ## 导演工作流
 

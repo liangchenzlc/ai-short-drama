@@ -11,7 +11,7 @@ def test_bad_read_tool_arguments_are_field_level_not_echoed():
     from short_drama.agent.tools.registry import get_spec
     from short_drama.core.exceptions import WorkflowError
 
-    spec = get_spec("workbench__read_standard_workspace", standard=True)
+    spec = get_spec("workbench__read_standard_workspace")
     with pytest.raises(WorkflowError) as caught:
         asyncio.run(
             invoke_business_tool(
@@ -70,11 +70,14 @@ def test_workspace_read_is_a_closed_query():
 
 
 def test_standard_tools_accept_shot_source_and_independent_video_settings():
-    from short_drama.schemas.assistant.operations.standard import ApplyStandardPatch
+    from short_drama.schemas.assistant.operations.standard_generation import (
+        SaveStandardGenerationSettings,
+    )
+    from short_drama.schemas.assistant.operations.standard_storyboard import EditStandardStoryboard
     from short_drama.schemas.assistant.operations.workspace import ReadStandardWorkspace
 
     scope = {"project_id": "1", "workspace_id": "2"}
-    patch = ApplyStandardPatch.model_validate(
+    shots = EditStandardStoryboard.model_validate(
         {
             **scope,
             "episode_id": "3",
@@ -84,24 +87,32 @@ def test_standard_tools_accept_shot_source_and_independent_video_settings():
                     "action": "create_shot",
                     "key": "arrival",
                     "values": {"script": "镜头正文", "source_excerpt": "分集原文"},
-                },
-                {
-                    "action": "save_generation_settings",
-                    "purpose": "storyboard_video",
-                    "object": "$arrival",
-                    "values": {"input_text": "缓慢推近"},
-                },
+                }
             ],
         }
     )
-    assert patch.actions[0].values.source_excerpt == "分集原文"
+    assert shots.actions[0].values.source_excerpt == "分集原文"
+    video = SaveStandardGenerationSettings.model_validate(
+        {
+            **scope,
+            "episode_id": "3",
+            "items": [
+                {
+                    "purpose": "storyboard_video",
+                    "object_id": "4",
+                    "values": {"input_text": "缓慢推近"},
+                }
+            ],
+        }
+    )
+    assert video.items[0].purpose == "storyboard_video"
     query = {"kind": "generation_settings", "purpose": "storyboard_video", "object_ids": ["4"]}
     assert ReadStandardWorkspace.model_validate({**scope, "query": query}).query.purpose == (
         "storyboard_video"
     )
     with pytest.raises(ValidationError):
-        ApplyStandardPatch.model_validate(
-            {**scope, "actions": [patch.actions[1].model_copy(update={"object": "4"})]}
+        SaveStandardGenerationSettings.model_validate(
+            {**scope, "items": [video.items[0].model_dump(mode="json")]}
         )
 
 
@@ -109,7 +120,8 @@ def test_workspace_read_is_progressive_standard_assistant_only():
     from short_drama.agent.tools.registry import available_specs, get_spec
 
     spec = get_spec("workbench__read_standard_workspace")
-    assert not spec.fixed and spec.child_allowed and not spec.expose_mcp
+    assert spec.is_default_for("standard") and not spec.is_default_for("infinite_canvas")
+    assert spec.child_allowed and not spec.expose_mcp
     for mode, present in (("standard", True), ("infinite_canvas", False), (None, False)):
         task = SimpleNamespace(execution_target={"mode": mode} if mode else None)
         assert (spec in available_specs(task, media_enabled=True)) == present
@@ -139,26 +151,43 @@ def test_mcp_assets_require_explicit_workspace_and_native_filters():
     assert values.workspace_id == 201 and values.kind == "character" and values.q == "雨"
 
 
-def test_standard_patch_registers_eighteen_closed_native_actions():
+def test_standard_write_tools_split_domain_closed_native_actions():
     from short_drama.agent.tools.registry import available_specs, get_spec
 
-    spec = get_spec("workbench__apply_standard_patch")
-    assert spec.effect == "write" and spec.required_capability == "workbench_write"
-    assert not spec.fixed and spec.child_allowed and not spec.expose_mcp
-    schema = spec.args_schema.model_json_schema()
-    assert len(schema["properties"]["actions"]["items"]["discriminator"]["mapping"]) == 18
-    assert spec not in available_specs(
+    expected_action_counts = {
+        "workbench__edit_standard_writing": 7,
+        "workbench__edit_standard_assets": 6,
+        "workbench__edit_standard_storyboard": 6,
+    }
+    canvas_specs = available_specs(
         SimpleNamespace(execution_target={"mode": "infinite_canvas"}), media_enabled=True
     )
+    for name in (
+        *expected_action_counts,
+        "workbench__save_generation_settings",
+    ):
+        spec = get_spec(name)
+        assert spec.effect == "write" and spec.required_capability == "workbench_write"
+        assert spec.child_allowed and not spec.expose_mcp
+        assert spec not in canvas_specs
+        schema = spec.args_schema.model_json_schema()
+        if name in expected_action_counts:
+            mapping = schema["properties"]["actions"]["items"]["discriminator"]["mapping"]
+            assert len(mapping) == expected_action_counts[name], name
+        else:
+            assert "items" in schema["properties"]
+        example = next(
+            line.removeprefix("调用示例：")
+            for line in spec.description.splitlines()
+            if line.startswith("调用示例：")
+        )
+        spec.args_schema.model_validate(json.loads(example))
+
+    storyboard_schema = get_spec("workbench__edit_standard_storyboard").args_schema
+    gen_schema = get_spec("workbench__save_generation_settings").args_schema
     base = {"project_id": "1", "workspace_id": "2", "episode_id": "3", "shots_version": "1"}
     for action in (
         {"action": "create_shot", "key": "shot", "values": {"shot_size": "invalid"}},
-        {
-            "action": "save_generation_settings",
-            "purpose": "storyboard_image",
-            "object": "4",
-            "values": {"image_settings": {"count": 3}},
-        },
         {"action": "create_shot", "key": "shot", "values": {"duration_ms": 3}},
         {
             "action": "clear_current_image",
@@ -168,9 +197,24 @@ def test_standard_patch_registers_eighteen_closed_native_actions():
         },
     ):
         with pytest.raises(ValidationError):
-            spec.args_schema.model_validate(base | {"actions": [action]})
+            storyboard_schema.model_validate(base | {"actions": [action]})
     with pytest.raises(ValidationError):
-        spec.args_schema.model_validate(
+        gen_schema.model_validate(
+            {
+                "project_id": "1",
+                "workspace_id": "2",
+                "episode_id": "3",
+                "items": [
+                    {
+                        "purpose": "storyboard_image",
+                        "object_id": "4",
+                        "values": {"image_settings": {"count": 3}},
+                    }
+                ],
+            }
+        )
+    with pytest.raises(ValidationError):
+        storyboard_schema.model_validate(
             {
                 "project_id": "1",
                 "workspace_id": "2",
@@ -183,12 +227,6 @@ def test_standard_patch_registers_eighteen_closed_native_actions():
                 ],
             }
         )
-    example = next(
-        line.removeprefix("调用示例：")
-        for line in spec.description.splitlines()
-        if line.startswith("调用示例：")
-    )
-    spec.args_schema.model_validate(json.loads(example))
 
 
 def test_model_projection_hides_authority_snapshots_but_keeps_native_data():
@@ -215,93 +253,94 @@ def test_model_projection_hides_authority_snapshots_but_keeps_native_data():
 
 
 @pytest.mark.parametrize(
-    "payload,quote",
+    "tool_name",
     [
-        (
-            {"query_kind": "episode", "episode": {"script": "主角在第一场已拿到录音。"}},
-            "已拿到录音",
-        ),
-        (
-            {
-                "query_kind": "workspace_context",
-                "settings": {"source_text": "雨夜的来信"},
-                "story": {"synopsis": "她在旧站寻找来信人"},
-            },
-            "寻找来信人",
-        ),
-        (
-            {"query_kind": "subject", "subject": {"profile": {"identity": "独自调查的记者"}}},
-            "独自调查",
-        ),
-        ({"query_kind": "shots", "items": [{"title": "主角走入旧站"}]}, "走入旧站"),
-        (
-            {
-                "query_kind": "generation_settings",
-                "generation_settings": {"input_text": "透明雨衣"},
-            },
-            "透明雨衣",
-        ),
+        "workbench__read_standard_workspace",
+        "workbench__read_project",
+        "workbench__read_assets",
+        "read_file",
+        "execute",
+        "grep",
     ],
 )
-def test_native_reads_are_eligible_working_note_sources_without_internal_snapshots(payload, quote):
-    from short_drama.agent.context.working_set import _contents, _eligible
+def test_native_and_sandbox_reads_are_eligible_working_note_sources(tool_name):
+    from short_drama.agent.context.working_set import RecordObservation, _eligible
 
     source = SimpleNamespace(
         status="succeeded",
-        tool_name="workbench__read_standard_workspace",
+        tool_name=tool_name,
         tool_result={
             "source_context": {
                 "memory_epoch": 0,
                 "subject_keys": [],
-                "source_message_ids": [],
-                "skill_activation_ids": [],
+                "source_message_ids": ["10"],
+                "skill_activation_ids": ["act-1"],
             }
         },
     )
     run = SimpleNamespace(checkpoint={"memory_epoch": 0})
     assert _eligible(source, run, set(), set())
-    evidence = list(
-        _contents(
-            payload | {"scope_subjects": [{"fields": {"script": "仅供内部授权的未公开全文"}}]}
-        )
+    # 跨 run 续跑不因旧 run 的 epoch / skill_activation_ids 丢失笔记，但仍拦截遗忘消息
+    assert _eligible(
+        source, SimpleNamespace(checkpoint={"memory_epoch": 2}), set(), set(), cross_run=True
     )
-    assert any(quote in text for text in evidence)
-    assert not any("仅供内部授权" in text for text in evidence)
+    assert not _eligible(source, run, {10}, set(), cross_run=True)
+    parsed = RecordObservation.model_validate({"operation_id": "123", "note": "已核对剧本大纲"})
+    assert parsed.source_quote == ""
 
 
-def test_plan_delivery_is_standard_only_and_frozen_for_the_input_revision():
-    from short_drama.agent.tools.registry import get_spec
-    from short_drama.core.exceptions import WorkflowError
-    from short_drama.service.assistant.execution.delivery import current_delivery, freeze_delivery
+def test_task_handoff_builds_summary_only_on_resumed_runs():
+    from short_drama.agent.context import handoff as handoff_mod
 
-    normal = get_spec("runtime__update_plan")
-    standard = get_spec("runtime__update_plan", standard=True)
-    assert "delivery" not in normal.args_schema.model_fields
-    payload = {
-        "steps": [{"title": "Save script", "status": "in_progress"}],
-        "delivery": {"episode_script": "written"},
-    }
-    values = standard.args_schema.model_validate(payload)
     task = SimpleNamespace(
-        plan={},
-        applied_input_revision=1,
-        execution_target={"mode": "standard", "episode_id": "10"},
-        effective_state={},
+        id=100, plan={"steps": [{"title": "保存第1集", "status": "in_progress"}]}
     )
-    operation = SimpleNamespace(id=11)
-    record = freeze_delivery(task, operation, values.delivery)
-    task.plan = {"standard_delivery": record}
-    changed = values.delivery.model_copy(update={"episode_script": "present"})
-    assert freeze_delivery(task, operation, None) == record
-    with pytest.raises(WorkflowError) as caught:
-        freeze_delivery(task, operation, changed)
-    assert caught.value.code == "standard_delivery_frozen"
-    task.applied_input_revision = 2
-    assert current_delivery(task) is None
-    assert freeze_delivery(task, operation, changed)["input_revision"] == 2
-    task.applied_input_revision = 1
-    task.execution_target = {"mode": "standard", "episode_id": "12"}
-    assert current_delivery(task) is None
+    fresh_run = SimpleNamespace(id=1, checkpoint={})
+    assert handoff_mod.build_task_handoff_locked(None, task, fresh_run, 10) is None
+
+    resumed_run = SimpleNamespace(id=2, checkpoint={"resume_history": True})
+    prev_run = SimpleNamespace(id=1, status="failed", error={"code": "agent_response_timeout"})
+    committed_op = SimpleNamespace(
+        id=55,
+        tool_name="workbench__edit_standard_writing",
+        result_refs=[{"kind": "episode", "id": "ep-1"}],
+    )
+    fake_session = SimpleNamespace(scalar=lambda _stmt: prev_run)
+    original = handoff_mod.inherited_business_outputs_locked
+    handoff_mod.inherited_business_outputs_locked = lambda _s, _r, _sid: [committed_op]
+    try:
+        payload = handoff_mod.build_task_handoff_locked(fake_session, task, resumed_run, 10)
+    finally:
+        handoff_mod.inherited_business_outputs_locked = original
+    assert payload is not None
+    assert payload["previous_run"] == {
+        "run_id": "1",
+        "status": "failed",
+        "error_code": "agent_response_timeout",
+    }
+    assert payload["committed_outputs"] == [
+        {
+            "operation_id": "55",
+            "tool_name": "workbench__edit_standard_writing",
+            "result_refs": [{"kind": "episode", "id": "ep-1"}],
+        }
+    ]
+    assert payload["plan_steps"] == task.plan["steps"]
+    assert "临时沙盒文件已清理" in payload["sandbox_note"]
+
+
+def test_update_plan_has_no_standard_delivery_gate():
+    from short_drama.agent.tools.registry import get_spec
+
+    spec = get_spec("runtime__update_plan")
+    assert "delivery" not in spec.args_schema.model_fields
+    with pytest.raises(ValidationError):
+        spec.args_schema.model_validate(
+            {
+                "steps": [{"title": "Save script", "status": "in_progress"}],
+                "delivery": {"episode_script": "written"},
+            }
+        )
 
 
 def test_skill_search_accepts_exact_name_slug_or_id_and_composite_short_terms():
@@ -386,13 +425,12 @@ def test_skill_delivery_requires_the_actual_frozen_body_in_the_same_scope(wire):
     assert skill_delivery(outgoing, run, 6, wanted, [activation])["42"]["body_checksum"] == checksum
 
 
-@pytest.mark.parametrize("attempted_write", [False, True], ids=["discussion", "write_rejected"])
-def test_standard_reply_uses_write_evidence_not_workspace_mode(monkeypatch, attempted_write):
+def test_standard_reply_finishes_cleanly_without_delivery_gate(monkeypatch):
     from contextlib import nullcontext
 
     from short_drama.agent.core import events
     from short_drama.agent.task import queries
-    from short_drama.service.assistant.execution import delivery, run
+    from short_drama.service.assistant.execution import run
 
     written = []
     emitted = []
@@ -413,11 +451,6 @@ def test_standard_reply_uses_write_evidence_not_workspace_mode(monkeypatch, atte
     monkeypatch.setattr(run, "lock_run", lambda *_: (object(), conversation, execution))
     monkeypatch.setattr(run, "owns_execution", lambda *_: True)
     monkeypatch.setattr(queries, "task_for_run", lambda *_: task)
-    monkeypatch.setattr(
-        delivery.AgentTaskDAO,
-        "latest_operation_error",
-        lambda *_: {"message": "本集正文未写入"} if attempted_write else None,
-    )
     monkeypatch.setattr(events, "append_event", lambda *args, **_: emitted.append(args[-1]))
     monkeypatch.setattr(run, "text_parts_for_turn", lambda *_: [])
     monkeypatch.setattr(run, "finish_locked", lambda *_: True)
@@ -426,11 +459,5 @@ def test_standard_reply_uses_write_evidence_not_workspace_mode(monkeypatch, atte
     claim = SimpleNamespace(run_id=12, fence=1, discussion_revision=None)
 
     assert service.finish(claim, status="succeeded", content="收到。")
-    if attempted_write:
-        assert not written and not emitted
-        assert interrupted == [
-            {"code": "standard_delivery_incomplete", "delivery_issues": ["本集正文未写入"]}
-        ]
-    else:
-        assert not interrupted
-        assert written[0].content == emitted[0]["content"] == "收到。"
+    assert not interrupted
+    assert written[0].content == emitted[0]["content"] == "收到。"

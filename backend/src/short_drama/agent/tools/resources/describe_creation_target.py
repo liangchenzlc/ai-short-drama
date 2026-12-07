@@ -16,4 +16,5 @@ SPEC = runtime_spec(
     DescribeTarget,
     invoke_locked,
     effect="read",
+    default_modes=frozenset({"infinite_canvas"}),
 )

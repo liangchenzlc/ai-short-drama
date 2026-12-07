@@ -23,6 +23,28 @@ from short_drama.tasks.runtime.state import archive_due
 from short_drama.utils.snowflake import next_id
 
 
+def _safe_error_message(error) -> str:
+    if error.code == "reference_alpha_required":
+        return "透明背景需要一张带 Alpha 通道的参考图。"
+    detail = " / ".join(
+        part
+        for part in (
+            f"HTTP {error.http_status}" if error.http_status is not None else "",
+            error.provider_code or "",
+        )
+        if part
+    )
+    suffix = f"（{detail}）" if detail else ""
+    messages = {
+        "provider_endpoint": f"模型接口不可达或模型 ID 无效{suffix}，请核对 model_key 与接口地址",
+        "provider_auth": f"模型认证失败{suffix}，请核对 API Key 与模型权限",
+        "provider_rate_limit": f"模型接口触发限流{suffix}，请稍后重试",
+        "provider_rejected": f"模型接口拒绝请求{suffix}，请核对模型参数、参考图或提示词",
+        "upstream_unavailable": f"模型服务暂时不可用{suffix}，请稍后重试",
+    }
+    return messages.get(error.code, f"模型请求失败{suffix}，请核对模型配置或稍后查看结果")
+
+
 class ExecutionSettlement(ExecutionServiceBase):
     def _call_error(self, task, record, version, token, error):
         with self.factory.begin() as session:
@@ -32,14 +54,12 @@ class ExecutionSettlement(ExecutionServiceBase):
             now = utcnow()
             safe_error = {
                 "code": error.code,
-                "message": (
-                    "透明背景需要一张带 Alpha 通道的参考图。"
-                    if error.code == "reference_alpha_required"
-                    else "模型请求失败，请核对模型配置或稍后查看结果"
-                ),
+                "message": _safe_error_message(error),
             }
             if error.http_status is not None:
                 safe_error["http_status"] = error.http_status
+            if getattr(error, "provider_code", None):
+                safe_error["provider_code"] = error.provider_code
             call.updated_at = now
             call.error = safe_error
             if isinstance(error, AgnesReferenceEcho) and error.provider_task_id:

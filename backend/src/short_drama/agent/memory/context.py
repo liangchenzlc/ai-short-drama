@@ -1,14 +1,14 @@
 """L1/L2 projections, L4 compare-and-swap activation and reliable maintenance intents."""
 
 import json
+import re
 from copy import deepcopy
+from typing import Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 
-from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.memory.recovery import extraction_waterline as extraction_waterline
 from short_drama.agent.memory.recovery import recover_failed_locked
-from short_drama.agent.memory.sources import HARD_CONTEXT_BYTES as HARD_CONTEXT_BYTES
 from short_drama.agent.memory.sources import MAX_SOURCE_BYTES as MAX_SOURCE_BYTES
 from short_drama.agent.memory.sources import SOFT_HISTORY_BYTES as SOFT_HISTORY_BYTES
 from short_drama.agent.memory.sources import extraction_sources
@@ -22,22 +22,74 @@ from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.memory.memory import (
     AgentConversationSummary,
+    AgentMemoryItem,
     AgentMemoryJob,
 )
 from short_drama.schemas.assistant.memory.memory import MemoryCreate, MemoryMaintenanceResult
 from short_drama.service.assistant.memory.memory_store import (
-    checked_scope,
     create_memory_locked,
     extraction_generation_matches,
     memory_capture_generation,
-    memory_catalog_locked,
 )
 from short_drama.service.base import utcnow
 from short_drama.utils.json_digest import digest
 from short_drama.utils.snowflake import next_id
 
+SUMMARY_MAX_TOKENS = 3000
+SUMMARY_RETAIN_RECENT = 6
+SUMMARY_MIN_CANDIDATE_COUNT = 12
+EXTRACT_BATCH_MIN_MESSAGES = 4
+EXTRACT_BATCH_MIN_CHARS = 400
+TRIVIAL_ACK_RE = re.compile(
+    r"^(继续|好的|好|嗯|可以|行|收到|知道了|谢谢|谢了|确认|确定|保存|开始|下一集|下一个|ok|yes|go|continue)[。！!~～，,\s]*$",
+    re.IGNORECASE,
+)
+PREFERENCE_SIGNAL_RE = re.compile(
+    r"(记住|记下来|以后|今后|往后|默认|偏好|习惯|不要再|别再|千万别|总是|一律|固定|统一用|都用|喜欢用|讨厌|避免使用)"
+)
 
-def enqueue_job_locked(session, conversation, run, kind, messages):
+
+def extraction_decision(
+    rows: list[dict], generation: int | None
+) -> Literal["skip", "noop", "extract"]:
+    eligible = extraction_sources(rows, generation)
+    if not eligible:
+        return "noop"
+    substantive = [row for row in eligible if not TRIVIAL_ACK_RE.match(row["content"].strip())]
+    if not substantive:
+        return "noop" if len(eligible) >= EXTRACT_BATCH_MIN_MESSAGES else "skip"
+    if any(
+        len(row["content"].strip()) >= 8 and PREFERENCE_SIGNAL_RE.search(row["content"])
+        for row in substantive
+    ):
+        return "extract"
+    if (
+        len(substantive) >= EXTRACT_BATCH_MIN_MESSAGES
+        or sum(len(row["content"].strip()) for row in substantive) >= EXTRACT_BATCH_MIN_CHARS
+    ):
+        return "extract"
+    return "skip"
+
+
+def _existing_memory_hints(session, owner_user_id: int, limit: int = 40) -> list[dict]:
+    rows = session.scalars(
+        select(AgentMemoryItem)
+        .where(AgentMemoryItem.owner_user_id == owner_user_id, AgentMemoryItem.state == "active")
+        .order_by(AgentMemoryItem.pinned.desc(), AgentMemoryItem.updated_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "memory_key": row.memory_key,
+            "kind": row.kind,
+            "title": row.title,
+            "content": row.content[:120],
+        }
+        for row in rows
+    ]
+
+
+def enqueue_job_locked(session, conversation, run, kind, messages, *, skip_llm: bool = False):
     if not messages:
         return None
     fingerprint = source_hash(messages)
@@ -71,6 +123,9 @@ def enqueue_job_locked(session, conversation, run, kind, messages):
         else None
     )
     now = utcnow()
+    needs_extract_llm = (
+        kind == "extract" and not skip_llm and bool(extraction_sources(messages, generation))
+    )
     job = AgentMemoryJob(
         id=next_id(),
         owner_user_id=conversation.owner_user_id,
@@ -88,6 +143,11 @@ def enqueue_job_locked(session, conversation, run, kind, messages):
             "prior_facts": deepcopy(prior.content.get("facts", [])) if prior else [],
             "model": deepcopy(run.config_snapshot),
             "memory_generation": generation if kind == "extract" else None,
+            **(
+                {"existing_memories": _existing_memory_hints(session, conversation.owner_user_id)}
+                if needs_extract_llm
+                else {}
+            ),
         },
         status="pending",
         provider_state="not_started",
@@ -99,7 +159,7 @@ def enqueue_job_locked(session, conversation, run, kind, messages):
         created_at=now,
     )
     session.add(job)
-    if kind == "extract" and not extraction_sources(messages, generation):
+    if kind == "extract" and not needs_extract_llm:
         job.status, job.message_status, job.finished_at = "succeeded", "idle", now
     return job
 
@@ -116,11 +176,11 @@ def bounded_prefix(messages):
     return result
 
 
-def enqueue_bounded_locked(session, conversation, run, kind, messages):
+def enqueue_bounded_locked(session, conversation, run, kind, messages, *, skip_llm: bool = False):
     if not messages:
         return None
     prefix = bounded_prefix(messages)
-    return enqueue_job_locked(session, conversation, run, kind, prefix)
+    return enqueue_job_locked(session, conversation, run, kind, prefix, skip_llm=skip_llm)
 
 
 def schedule_maintenance_locked(session, conversation, run):
@@ -170,22 +230,18 @@ def schedule_maintenance_locked(session, conversation, run):
     )
     if latest > processed and blocking is None:
         rows = message_sources(session, conversation.id, processed + 1, latest)
-        enqueue_bounded_locked(session, conversation, run, "extract", rows)
+        decision = extraction_decision(rows, generation)
+        if decision == "noop":
+            enqueue_bounded_locked(session, conversation, run, "extract", rows, skip_llm=True)
+        elif decision == "extract":
+            enqueue_bounded_locked(session, conversation, run, "extract", rows)
     pending_summary = session.scalar(
         select(AgentMemoryJob.id)
         .where(
             AgentMemoryJob.conversation_id == conversation.id,
             AgentMemoryJob.kind == "summary",
-            or_(
-                and_(
-                    AgentMemoryJob.status.in_(("pending", "running")),
-                    AgentMemoryJob.base_generation == conversation.summary_generation,
-                ),
-                and_(
-                    AgentMemoryJob.status == "failed",
-                    AgentMemoryJob.provider_state.in_(("sending", "unknown")),
-                ),
-            ),
+            AgentMemoryJob.status.in_(("pending", "running")),
+            AgentMemoryJob.base_generation == conversation.summary_generation,
         )
         .limit(1)
     )
@@ -194,9 +250,12 @@ def schedule_maintenance_locked(session, conversation, run):
     rows = message_sources(
         session, conversation.id, conversation.summary_covers_until_seq + 1, latest
     )
-    # Retain recent messages and every still-open execution in L2.
-    candidates = rows[:-8]
-    if len(json.dumps(rows, ensure_ascii=False).encode("utf-8")) >= SOFT_HISTORY_BYTES:
+    # 保留最近若干条完整对话在 L2；仅当待归档候选自身达到数量或字节阈值时才生成滚动摘要。
+    candidates = rows[:-SUMMARY_RETAIN_RECENT]
+    if candidates and (
+        len(candidates) >= SUMMARY_MIN_CANDIDATE_COUNT
+        or len(json.dumps(candidates, ensure_ascii=False).encode("utf-8")) >= SOFT_HISTORY_BYTES
+    ):
         enqueue_bounded_locked(session, conversation, run, "summary", candidates)
 
 
@@ -205,8 +264,6 @@ def validated_facts(job, values):
     prior = job.source_snapshot.get("prior_facts", [])
     prior_sources = {identifier for fact in prior for identifier in fact["source_message_ids"]}
     facts = []
-    covered = set()
-    covered_prior = set()
     for fact in values.facts:
         if any(
             str(identifier) not in messages and str(identifier) not in prior_sources
@@ -259,19 +316,7 @@ def validated_facts(job, values):
                 "subject_keys": keys,
             }
         )
-        covered.update(str(identifier) for identifier in fact.source_message_ids)
-        covered_prior.update(indexes)
-    if any(
-        row["role"] == "user"
-        and row["input_applied"]
-        and not row.get("memory_restricted")
-        and row["id"] not in covered
-        for row in messages.values()
-    ):
-        raise ValueError("Summary omitted a user message from its source coverage")
-    if len(covered_prior) != len(prior):
-        raise ValueError("Summary omitted a previous summary fact")
-    if token_estimate(facts) > 5000:
+    if token_estimate(facts) > SUMMARY_MAX_TOKENS:
         raise ValueError("Summary exceeds its bounded phase budget")
     return facts
 
@@ -373,6 +418,16 @@ def settle_maintenance_locked(session, conversation, job, payload, usage):
     return True
 
 
+def _subject_keys_permitted(
+    subject_keys: list[str], allowed_keys: set[str], project_id: int | None
+) -> bool:
+    prefix = f"{project_id}:" if project_id is not None else None
+    return all(
+        key in allowed_keys or (prefix is not None and key.startswith(prefix))
+        for key in subject_keys
+    )
+
+
 def history_projection_locked(
     session,
     conversation,
@@ -398,8 +453,8 @@ def history_projection_locked(
             and row["task_status"] in {"queued", "running", "waiting_media", "waiting_input"}
         ):
             continue
-        permitted = not row["memory_restricted"] and (
-            not row["subject_keys"] or set(row["subject_keys"]).issubset(keys)
+        permitted = not row["memory_restricted"] and _subject_keys_permitted(
+            row["subject_keys"], keys, conversation.project_id
         )
         items.append(
             {
@@ -415,44 +470,6 @@ def history_projection_locked(
             }
         )
     return {"items": items, "next_seq": rows[-1]["seq"] + 1 if rows and len(page) > limit else None}
-
-
-def assemble_memory_locked(
-    session, conversation, task, run, *, represented_message_ids=(), allowed_subject_keys=None
-):
-    scope = checked_scope(session, conversation.owner_user_id)
-    schedule_maintenance_locked(session, conversation, run)
-    summary, facts = summary_projection_locked(session, conversation, task, allowed_subject_keys)
-    history = history_projection_locked(
-        session,
-        conversation,
-        task,
-        summary.to_seq + 1 if summary else 1,
-        conversation.next_message_seq - 1,
-        limit=500,
-        allowed_subject_keys=allowed_subject_keys,
-    )
-    result = {
-        "catalog": memory_catalog_locked(session, scope)
-        if memory_capture_generation(session, conversation.owner_user_id) is not None
-        else None,
-        "summary": {
-            "id": str(summary.id),
-            "covers_until_seq": summary.to_seq,
-            "facts": facts,
-        }
-        if summary
-        else None,
-        "recent_messages": [
-            item for item in history["items"] if item["id"] not in represented_message_ids
-        ],
-    }
-    if (
-        len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > HARD_CONTEXT_BYTES
-        or history["next_seq"] is not None
-    ):
-        raise AgentGatewayError(memory_capacity_error(session, conversation))
-    return result
 
 
 def summary_projection_locked(session, conversation, task, allowed_subject_keys=None):
@@ -474,24 +491,12 @@ def summary_projection_locked(session, conversation, task, allowed_subject_keys=
         for fact in (
             summary.content.get("facts", []) if summary and summary.status == "active" else []
         )
-        if set(fact.get("subject_keys", [])).issubset(keys)
+        if _subject_keys_permitted(fact.get("subject_keys", []), keys, conversation.project_id)
     ]
     return summary, facts
 
 
 def memory_capacity_error(session, conversation):
-    unknown = session.scalar(
-        select(AgentMemoryJob.id)
-        .where(
-            AgentMemoryJob.conversation_id == conversation.id,
-            AgentMemoryJob.kind == "summary",
-            AgentMemoryJob.status == "failed",
-            AgentMemoryJob.provider_state.in_(("sending", "unknown")),
-        )
-        .limit(1)
-    )
-    if unknown is not None:
-        return "agent_memory_acceptance_unknown"
     pending = session.scalar(
         select(AgentMemoryJob.id)
         .where(

@@ -5,12 +5,12 @@ from hashlib import sha256
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
+from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.core.identity import require_actor
 from short_drama.core.skill_catalog import BUILTIN_NAMES as BUILTIN_NAMES
 from short_drama.domain.assistant.context.context import AgentSkill
 from short_drama.domain.skills.catalog.skill import AgentSkillSetting
-from short_drama.schemas.base import UINT64_MAX, parse_identifier
+from short_drama.schemas.base import parse_identifier
 from short_drama.schemas.skills.catalog.skill import SkillResourceRead
 from short_drama.service.base import BaseService, utcnow
 from short_drama.service.skills.catalog.versions import (
@@ -21,7 +21,6 @@ from short_drama.service.skills.catalog.versions import (
     skill_setting,
 )
 from short_drama.service.skills.packages.skill_package import (
-    local_reference_issues,
     mode_tool_issues,
     package_markdown,
 )
@@ -96,10 +95,12 @@ class SkillServiceBase(BaseService):
         metadata["source_checksum_sha256"] = sha256(
             metadata["source_markdown"].encode()
         ).hexdigest()
+        ref_resources = content.resources if content.resources else manifest
         metadata["issues"] = list(
             dict.fromkeys(
-                skill_issues(metadata, content.instructions, manifest, tool_lookup=self.tool_lookup)
-                + local_reference_issues(content.instructions, content.resources)
+                skill_issues(
+                    metadata, content.instructions, ref_resources, tool_lookup=self.tool_lookup
+                )
                 + mode_tool_issues(content.required_tools, content.modes, self.tool_lookup)
             )
         )
@@ -131,8 +132,6 @@ class SkillServiceBase(BaseService):
             )
             self.session.add(setting)
         else:
-            if setting.row_version == UINT64_MAX:
-                raise Conflict("Skill 设置版本已达到上限")
             if enabled is not None:
                 setting.enabled = int(enabled)
             setting.row_version += 1

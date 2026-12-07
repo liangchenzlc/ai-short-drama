@@ -32,18 +32,30 @@ async def enable_tools(runtime: ToolRuntime, **kwargs: Any):
         runtime.context.permitted_tool_names
     )
     names = sorted(set(values.names))
-    if not set(names) <= permitted:
-        return _error(runtime.tool_call_id, "部分名称不在当前工具目录中，请按最新目录修正")
-    if set(names) <= set(runtime.state.get("enabled_tool_names", [])):
+    unknown = sorted(set(names) - permitted)
+    if unknown:
+        return _error(
+            runtime.tool_call_id,
+            f"工具名称不在当前目录中：{', '.join(unknown)}",
+            details={"unknown_names": unknown},
+        )
+    mode = runtime.state.get("execution_mode")
+    already_visible = set(runtime.state.get("enabled_tool_names", [])) | {
+        name
+        for name in permitted
+        if (spec := runtime.context.tool_lookup(name)) is not None and spec.is_default_for(mode)
+    }
+    if set(names) <= already_visible:
         return _error(
             runtime.tool_call_id, "这些工具的参数定义已提供，请直接调用工具推进任务，无需再次启用"
         )
+    newly_enabled = sorted(set(names) - already_visible)
     return Command(
         update={
-            "enabled_tool_names": names,
+            "enabled_tool_names": newly_enabled,
             "messages": [
                 ToolMessage(
-                    content=json.dumps({"enabled_tools": names}, ensure_ascii=False),
+                    content=json.dumps({"enabled_tools": newly_enabled}, ensure_ascii=False),
                     name="runtime__enable_tools",
                     tool_call_id=runtime.tool_call_id,
                 )
@@ -52,11 +64,12 @@ async def enable_tools(runtime: ToolRuntime, **kwargs: Any):
     )
 
 
-def _error(call_id, message):
+def _error(call_id, message, *, details=None):
+    payload = {"code": "agent_tools_unavailable", "message": message}
+    if details:
+        payload["details"] = details
     return ToolMessage(
-        content=json.dumps(
-            {"error": {"code": "agent_tools_unavailable", "message": message}}, ensure_ascii=False
-        ),
+        content=json.dumps({"error": payload}, ensure_ascii=False),
         name="runtime__enable_tools",
         tool_call_id=call_id,
         status="error",
@@ -76,6 +89,6 @@ SPEC = ToolSpec(
     handler=runtime__enable_tools,
     source="runtime",
     effect="context",
-    fixed=True,
+    default_modes="always",
     hidden=True,
 )

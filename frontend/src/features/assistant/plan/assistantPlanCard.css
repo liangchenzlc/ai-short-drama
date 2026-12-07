@@ -81,6 +81,10 @@
         color: var(--assistant-foreground);
         .planStepIcon { animation: assistantPlanSpin 1s linear infinite; }
       }
+      &[data-status='interrupted'] {
+        color: var(--assistant-foreground);
+        .planStepIcon { color: var(--assistant-secondary); }
+      }
       &[data-status='done'] .planStepIcon { color: var(--success); }
       &[data-status='failed'] .planStepIcon { color: var(--assistant-danger); }
       &[data-status='skipped'] .planStepIcon { opacity: 0.65; }

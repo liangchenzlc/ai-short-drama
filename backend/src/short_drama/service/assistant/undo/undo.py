@@ -141,7 +141,10 @@ def preview_locked(service, conversation, task, operation):
         {"project_id": (operation.result or {}).get("project_id")}
         if operation.tool_name
         in {
-            "workbench__apply_standard_patch",
+            "workbench__edit_standard_writing",
+            "workbench__edit_standard_assets",
+            "workbench__edit_standard_storyboard",
+            "workbench__save_generation_settings",
             "workbench__apply_canvas_patch",
             "workbench__set_image_group_primary",
             "workbench__submit_generation_batch",
@@ -179,7 +182,13 @@ def preview_locked(service, conversation, task, operation):
         if change["kind"] not in {"sound_document", "canvas_document", "storyboard_document"}
         and not (grouped_image and change["kind"] == "image_group")
     }
-    if operation.tool_name == "workbench__apply_standard_patch":
+    is_standard_write = operation.tool_name in {
+        "workbench__edit_standard_writing",
+        "workbench__edit_standard_assets",
+        "workbench__edit_standard_storyboard",
+        "workbench__save_generation_settings",
+    }
+    if is_standard_write:
         by_key = consolidated_changes(changes)
     canvas_context = (
         canvas_undo_context(session, project, operation, history)
@@ -201,7 +210,7 @@ def preview_locked(service, conversation, task, operation):
             reason = "请等待当前工具完整结束并停止任务后再撤销"
         elif project is None:
             reason = "写入目标已不可用"
-        elif operation.tool_name == "workbench__apply_standard_patch":
+        elif is_standard_write:
             reason, current, requires = preview_standard_change(
                 service, project, operation, change, by_key, history
             )
@@ -217,10 +226,9 @@ def preview_locked(service, conversation, task, operation):
                 reason = "本项未采用媒体，不能作为已采用成果回退"
             else:
                 reason, current, requires = preview_canvas_change(canvas_context, change, by_key)
-        elif kind == "sound_line" and operation.tool_name in {
-            "workbench__apply_standard_patch",
-            "workbench__submit_generation_batch",
-        }:
+        elif kind == "sound_line" and (
+            is_standard_write or operation.tool_name == "workbench__submit_generation_batch"
+        ):
             reason, current, requires = preview_sound_change(
                 service, project, change, history, changes, operation_id=operation.id
             )
@@ -323,7 +331,12 @@ def apply(service, identifier, payload, idempotency_key):
             inverse, refs = restore_canvas_locked(
                 service, project, rows["canvas_context"], changes, selected
             )
-        elif operation.tool_name == "workbench__apply_standard_patch":
+        elif operation.tool_name in {
+            "workbench__edit_standard_writing",
+            "workbench__edit_standard_assets",
+            "workbench__edit_standard_storyboard",
+            "workbench__save_generation_settings",
+        }:
             inverse, refs = restore_standard_locked(service, project, operation, changes, selected)
         elif operation.tool_name in {
             "workbench__submit_generation_batch",

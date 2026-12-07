@@ -47,8 +47,8 @@ class ReadSkillResource(InputModel):
         ),
     ] = 0
     limit: Annotated[
-        int, Field(ge=1, le=4000, description="本次最多读取的文本字符数；图片水合不按文本分页。")
-    ] = 4000
+        int, Field(ge=1, le=12000, description="本次最多读取的文本字符数；图片水合不按文本分页。")
+    ] = 12000
     purpose: Annotated[
         str, Field(min_length=1, max_length=300, description="说明此附件如何帮助完成当前任务。")
     ] = "读取完成当前任务所需的补充资料"

@@ -155,12 +155,18 @@ def new_attempt_locked(
     from short_drama.service.assistant.settings.preferences import freeze_run_settings_locked
 
     now = utcnow()
-    frozen = freeze_run_settings_locked(
-        session, conversation.owner_user_id, settings, tool_catalog_version=TOOL_VERSION
-    )
     selected = task.selected_skills
+    target = task.execution_target
     for item in AgentTaskDAO(session).inputs(task):
         selected = item.payload.get("selected_skills", selected)
+        target = item.payload.get("execution_target", target)
+    frozen = freeze_run_settings_locked(
+        session,
+        conversation.owner_user_id,
+        settings,
+        tool_catalog_version=TOOL_VERSION,
+        mode=(target or {}).get("mode"),
+    )
     snapshot = {
         **deepcopy(snapshot),
         "assistant_settings": frozen,
@@ -246,20 +252,13 @@ def close_unstarted_calls(session, run):
             call.result = {"skipped": "task_boundary_changed", "executed": False}
 
 
-def effective_task_input(item, run):
-    binding = run.checkpoint.get("creative_binding") or {}
-    if binding.get("input_revision") == item.input_revision:
-        return {**item.payload, **binding["updates"]}
-    return item.payload
-
-
 def pending_task_locked(session, task, run):
     """只预览已受理输入；检查点落盘之前不前移产品水位。"""
     projection = SimpleNamespace(
         **{key: deepcopy(value) for key, value in vars(task).items() if not key.startswith("_")}
     )
     for item in AgentTaskDAO(session).inputs(task):
-        payload = effective_task_input(item, run)
+        payload = item.payload
         for field in (
             "context_snapshot",
             "execution_target",
@@ -267,23 +266,13 @@ def pending_task_locked(session, task, run):
         ):
             if field in payload:
                 setattr(projection, field, deepcopy(payload[field]))
-        update_creative_state(projection, payload)
+        if "active_subject" in payload:
+            projection.effective_state = {
+                **projection.effective_state,
+                "active_subject": deepcopy(payload["active_subject"]),
+            }
         projection.applied_input_revision = item.input_revision
     return projection
-
-
-def update_creative_state(task, payload):
-    if "creative" not in payload and not task.effective_state.get("creative_turn"):
-        return
-    route = payload.get("creative_route")
-    task.effective_state = {
-        **task.effective_state,
-        "creative_turn": "creative" in payload,
-        "creative_route": route,
-        "director_edit": payload.get("director_edit"),
-    }
-    if (route or {}).get("action") == "director":
-        task.effective_state = {**task.effective_state, "director": True}
 
 
 def apply_inputs_locked(session, conversation, task, run, *, through_revision=None):
@@ -300,15 +289,13 @@ def apply_inputs_locked(session, conversation, task, run, *, through_revision=No
     if task.applied_input_revision:
         task.plan_revision += 1
         close_unstarted_calls(session, run)
-        if "standard_delivery" in task.plan:
-            from short_drama.service.assistant.execution.delivery import DELIVERY_STEP
-
-            steps = [step for step in task.plan["steps"] if step["title"] != DELIVERY_STEP]
-            task.plan = {"steps": steps}
-            task_event(session, conversation, task, "plan.updated", run=run, steps=steps)
     for item in inputs:
-        payload = effective_task_input(item, run)
-        update_creative_state(task, payload)
+        payload = item.payload
+        if "active_subject" in payload:
+            task.effective_state = {
+                **task.effective_state,
+                "active_subject": deepcopy(payload["active_subject"]),
+            }
         if "script_reference" in payload:
             task.effective_state = {
                 **task.effective_state,

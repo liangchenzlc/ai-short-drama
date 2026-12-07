@@ -17,7 +17,7 @@
 
 | 目录 | 纳入条件 | 本目录收录 |
 | --- | --- | --- |
-| `00-pipeline` 全流程编排 | ≥4 环节 + 总控与质检闭环 | drama-skills、manju-script-generator |
+| `00-pipeline` 全流程编排 | ≥4 环节 + 总控与质检闭环 | drama-skills、manju-script-generator、**short-drama-studio（本项目合成）** |
 | `01-script` 剧本与内容 | 原著改编、分集剧本、大纲、对白、爆款结构 | ai-short-drama-writer |
 | `02-storyboard` 分镜与镜头 | 分镜脚本、镜头语言、关键帧、首尾帧 | manga-script-master |
 | `03-asset` 角色与美术资产 | 角色三视图、身份锚点、服装连续性、资产库 | seedance-2.0 |
@@ -249,3 +249,15 @@ docs/skills/
 - 后处理参数为经验值，换模型或换分辨率需重新标定，标定记录写回该目录 `UPSTREAM.md`；
 - 上游方法论升级时回原地址核对，不静默沿用旧结论；
 - 禁止把付费服务写成流程必需项。
+
+### `00-pipeline/short-drama-studio` 短剧全流程导演（一体化双工作台全流程）
+
+| 项 | 内容 |
+| --- | --- |
+| 性质 | 本项目合成（first-party），自测打磨阶段（待验收后替换内置 14 技能） |
+| 合成时间 | 2026-12-05 |
+| 应用场景 | **一句话想法 / 小说加要求 / 剧本加要求 / 画布灵感 / 中途接管 → 短剧与漫剧全流程制作**（同时覆盖 `standard` 短剧工作台与 `infinite_canvas` 无限画布 LibTV 6 列横向泳道 DAG 树） |
+| 模型架构 | **产品级多模型通用三层编译架构**（开工实时探测用户配置模型）：生图覆盖 Seedream / Nano Banana / Gemini / GPT-Image / Midjourney / Flux / 通义万相 / Kling Image；生视频覆盖 Seedance 2.5&2.0 / MiniMax H3 / Kling 4.0&3.0 / Wan 3.0&2.6 / Veo 3.1 / Sora 2 / Vidu 及显式有损降级 |
+| 核心铁律 | ① 故事层 4 字段单源绑定（`logline/synopsis/world_background/global_outline` → 人物戏剧圣经 → 10 项写前契约 → 分集剧本）+ 审查/修复分离与 E37–E40 可拍性门禁；② 默认 16:9 资产多视图（人物四宫格方案 A / 道具四宫格 / 场景五宫格）+ Wave 1 → Wave 2 拓扑引用顺序与 `@图片N` 绑定；③ 通用规范长模板 + 动态多模型方言编译；④ 剧本拆解分镜 SOP + 7 大参数化导演风格 + 情感/打斗/追逐/悬疑/群戏专项打法；⑤ 四层严格分离 + 7 种镜头衔接与尾帧抽检重锚 + 诚实四态汇报 |
+| 交付物 | `SKILL.md` + 14 份 `references/` 深度工艺手册（每份 ≤12,000 字符一次读全）+ 8 份 `assets/` 结构化模板（含故事圣经/热冷账本、单集写前契约、生图/生视频长模板集）+ 2 个零依赖多模型 `scripts/` 沙箱校验脚本 + `UPSTREAM.md`（共 26 个文件） |
+| 来源与取舍 | 以 `drama-skills` v0.14.0 为主干，融合 `shuohao-skills`、`manju-laoli-skill`、`OnlyShot`、`Master-director`、`Dramake`、`seedance-2-5-video-director`、`human-writing`、`short-drama-factory`、`hongguo-shortdrama-screenwriting` 及本地 `seedance-2.0` / `awesome-seedance-2.5-prompts` / `portrait-texture-edit` 精华，详见该目录 `UPSTREAM.md` |

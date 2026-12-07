@@ -14,6 +14,16 @@ async function chooseAssistantModel(page: Page, label: string) {
   await page.getByRole('menuitemradio').filter({ hasText: label }).click();
 }
 
+async function openAssistantFeedback(page: Page) {
+  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
+  const trigger = panel.getByRole('button', { name: /^提示详情：/ });
+  await expect(trigger).toBeVisible();
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  const details = panel.locator('.studio-feedback-details');
+  await expect(details).toBeVisible();
+  return details;
+}
+
 test('assistant model menu sends only the selected ID when names collide', async ({ page }, info) => {
   const state = await assistantFixture(page);
   await page.route('**/api/v1/agent/models', route => route.fulfill({ json: { items: [
@@ -72,7 +82,7 @@ for (const [layout, width, historySize] of [
     info.annotations.push({ type: 'pending-dom-ms', description: elapsed.toFixed(1) });
     expect(elapsed).toBeLessThanOrEqual(100);
     await expect(log.getByText(text, { exact: true })).toHaveCount(1);
-    await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
+    await expect(panel.locator('.studio-feedback-indicator')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('pending.png') });
     // The durable snapshot can arrive before the POST acknowledgement.
     await page.evaluate(() => window.dispatchEvent(new Event('agent-run-updated')));
@@ -82,7 +92,7 @@ for (const [layout, width, historySize] of [
     await expect(log.locator('[data-assistant-local-message]')).toHaveCount(0);
     await expect(log.getByText(text, { exact: true })).toHaveCount(1);
     await expect(log).not.toContainText(/正在(?:保存|核对|继续生成|整理上下文|处理 \d+ 项|收尾|恢复连接)|已等待 \d+ 秒/);
-    await expect(panel.locator('[data-assistant-notice]')).toHaveCount(0);
+    await expect(panel.locator('.studio-feedback-indicator')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('settled.png') });
     expect(await input.evaluate((node, before) => node === before, inputNode)).toBe(true);
     expect(attachmentReads()).toBe(readsBeforeSend);
@@ -607,7 +617,7 @@ test('a lost send response recovers with one read and does not overwrite a newer
   const query = await checking;
   try {
     await expect(page.locator('[data-assistant-local-message="pending"]')).toBeVisible();
-    await expect(page.locator('[data-assistant-notice]')).toHaveCount(0);
+    await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
     await input.fill('稍后发送的另外一条');
   } finally { release(); }
   await expect(page.locator('[data-assistant-local-message]')).toHaveCount(0);
@@ -656,12 +666,12 @@ test('sending before attachments load shows one action and leaves the original d
   try {
     await input.fill('等引用可用再发送');
     await send.click();
-    await expect(page.locator('[data-assistant-notice]')).toHaveCount(1);
+    const details = await openAssistantFeedback(page);
     await expect(input).toHaveValue('等引用可用再发送');
     expect(writes()).toHaveLength(0);
     stalled = false;
-    await page.getByRole('button', { name: '重新载入附件', exact: true }).click();
-    await expect(page.locator('[data-assistant-notice]')).toHaveCount(0);
+    await details.getByRole('button', { name: '重新载入附件', exact: true }).click();
+    await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '添加附件', exact: true })).toBeEnabled();
     await send.click();
     await expect(page.getByLabel('助手消息')).toContainText('等引用可用再发送');
@@ -691,15 +701,16 @@ for (const sendFirst of [true, false]) test(`missing receipt and pending history
   expect(writes()).toHaveLength(0);
   if (sendFirst) {
     await dialog.getByRole('button', { name: '关闭并保留', exact: true }).click();
-    await expect(page.locator('[data-assistant-notice]')).toHaveCount(1);
-    await continueSend.click();
+    const details = await openAssistantFeedback(page);
+    await details.getByRole('button', { name: '继续提交原消息', exact: true }).click();
     await expect(continueSend).toHaveCount(0);
     await page.getByRole('button', { name: '核对历史修订', exact: true }).click();
     await verifyHistory.click();
   } else {
     await verifyHistory.click();
     await expect(dialog).not.toBeVisible();
-    await continueSend.click();
+    const details = await openAssistantFeedback(page);
+    await details.getByRole('button', { name: '继续提交原消息', exact: true }).click();
   }
   await expect(dialog).not.toBeVisible();
   await expect(continueSend).toHaveCount(0);
@@ -868,10 +879,11 @@ test('Task5 corrupt recovery records can be reread and cleared while the copyabl
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({ path: info.outputPath(`recovery-${width}.png`) });
   }
-  await page.getByRole('button', { name: '重新读取', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '重新读取', exact: true })).toHaveCount(0);
+  const details = await openAssistantFeedback(page);
+  await details.getByRole('button', { name: '重新读取', exact: true }).click();
+  await expect(details.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
   await expect(input).toHaveValue('可复制的草稿');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 });
@@ -888,12 +900,13 @@ test('Task5 accepted sends report local cleanup failure and recover without crea
   await page.goto(`${assistantSurface}?layout=standard`);
   await page.getByRole('textbox', { name: '给助手的消息' }).fill('确认一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('请求已受理，请清理本机记录。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByText('请求已受理，请清理本机记录。', { exact: true })).toBeVisible();
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(details.getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-cleanup', '1'));
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toHaveCount(0);
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
   expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(1);
 });
 
@@ -917,13 +930,13 @@ test('Task5 accepted controls clean a failed local removal without repeating the
   });
   await page.goto(`${root}/source?assistant=open`);
   await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
-  await expect(panel.getByText('操作已受理，本机记录清理失败；清理完成后才能继续。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(panel.getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByText('操作已受理，本机记录清理失败；清理完成后才能继续。', { exact: true })).toBeVisible();
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(details.getByText('本机记录清理失败，请允许浏览器存储后重试。', { exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-control-cleanup', '1'));
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toHaveCount(0);
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
   expect(state.calls.filter(call => call.path.endsWith('/control'))).toHaveLength(1);
 });
 
@@ -971,12 +984,13 @@ test('Task5 rereading a storage failure protects a valid unknown original reques
     };
   });
   await page.goto(`${assistantSurface}?layout=standard`);
-  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByRole('button', { name: '清理本机记录', exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('allow-read', '1'));
-  await page.getByRole('button', { name: '清理本机记录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '继续提交原消息', exact: true })).toBeVisible();
+  await details.getByRole('button', { name: '清理本机记录', exact: true }).click();
+  await expect(details.getByRole('button', { name: '继续提交原消息', exact: true })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('short-drama:user:9007199254740993:assistant-pending-send:v1:301')!).key)).toBe('original-unknown');
-  await page.getByRole('button', { name: '继续提交原消息', exact: true }).click();
+  await details.getByRole('button', { name: '继续提交原消息', exact: true }).click();
   await expect.poll(() => state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).length).toBe(1);
   expect(state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!.key).toBe('original-unknown');
 });
@@ -1025,7 +1039,8 @@ test('Task5 operation history fills gaps once, applies live tail updates and dis
   expect(pages).toHaveLength(4);
   operations.push({ ...operations[219], id: '232', call_id: '232', label: '手动恢复时补齐的新步骤', trace_visibility: 'visible' });
   watermark++;
-  await page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByRole('button', { name: '重新连接', exact: true }).click();
+  const details = await openAssistantFeedback(page);
+  await details.getByRole('button', { name: '重新连接', exact: true }).click();
   await expect(page.locator('.assistant-trace-row').filter({ hasText: '手动恢复时补齐的新步骤' })).toContainText('已完成');
   expect(pages).toHaveLength(6);
 });
@@ -1910,19 +1925,12 @@ test.describe('assistant UX', () => {
     const input = panel.getByRole('textbox', { name: '给助手的消息', exact: true });
     await input.fill('保留已有成果继续');
     const send = panel.getByRole('button', { name: '发送', exact: true });
-    if (acceptedUnknown) {
-      await expect(send).toBeDisabled();
-      expect(state.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages'))).toHaveLength(0);
-      const confirm = panel.getByRole('checkbox', { name: '已核对，允许再次计费' });
-      await confirm.check();
-      await confirm.uncheck();
-      await expect(send).toBeDisabled();
-      await confirm.check();
-    }
+    await expect(panel.getByRole('checkbox', { name: '已核对，允许再次计费' })).toHaveCount(0);
+    await expect(send).toBeEnabled();
     await send.click(); await expect(input).toHaveValue('');
     const sent = state.calls.find(call => call.method === 'POST' && call.path.endsWith('/messages'))!;
     expect(sent.body.task_id).toBe('501'); expect(sent.body.model_config_id).toBe('72');
-    expect(sent.body.confirm_unknown).toBe(acceptedUnknown ? true : undefined);
+    expect(sent.body).not.toHaveProperty('confirm_unknown');
     expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
   });
 
@@ -2065,13 +2073,14 @@ for (const width of [1440, 1280]) test(`attachment recovery restores clickable s
   const input = page.getByRole('textbox', { name: '给助手的消息', exact: true });
   const send = page.getByRole('button', { name: '发送', exact: true });
   await input.fill('为当前项目梳理人物关系');
-  await expect(page.getByRole('region', { name: 'AI 创作助手', exact: true }).getByText('旧对话仅供查看，请新建项目助手对话继续聊天。', { exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByText('旧对话仅供查看，请新建项目助手对话继续聊天。', { exact: true })).toBeVisible();
   await expect(send).toBeDisabled();
   restoreFails = false;
-  await page.getByRole('group', { name: '需要处理' }).getByRole('button', { name: '重新载入附件', exact: true }).click();
+  await details.getByRole('button', { name: '重新载入附件', exact: true }).click();
   await expect(send).toBeEnabled();
   await expect(input).toHaveValue('为当前项目梳理人物关系');
-  await expect(page.getByText('旧对话仅供查看，请新建项目助手对话继续聊天。', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: '消息所属任务' })).toHaveCount(0);
   await send.click();
   await expect(input).toHaveValue('');
@@ -2666,7 +2675,8 @@ test('a saved receipt clears the original send after refreshing a failed lookup'
   await input.fill('普通问答');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const panel = page.getByRole('region', { name: 'AI 创作助手', exact: true });
-  await expect(panel.getByRole('button', { name: '核对发送结果', exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByRole('button', { name: '核对发送结果', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
   await page.reload();
   await expect(page.locator('[data-message-id="1001"]')).toHaveText('普通问答');
@@ -3618,11 +3628,12 @@ for (const fresh of [false, true]) test(`an uncertain attachment keeps the draft
   const picker = page.getByRole('dialog', { name: '资产库', exact: true });
   await picker.getByRole('button', { name: '雨夜站台', exact: true }).click();
   await picker.getByRole('button', { name: '引用素材', exact: true }).click();
-  await expect(page.getByRole('group', { name: '需要处理' }).getByRole('status')).toContainText('无法连接服务');
-  await expect(page.getByRole('button', { name: '使用原请求核对资产引用', exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details).toContainText('无法连接服务');
+  await expect(details.getByRole('button', { name: '使用原请求核对资产引用', exact: true })).toBeVisible();
   await expect(input).toHaveValue('保留附件草稿');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: '使用原请求核对资产引用', exact: true }).click();
+  await details.getByRole('button', { name: '使用原请求核对资产引用', exact: true }).click();
   await expect(page.getByLabel('本次消息素材').getByRole('article', { name: '林晚', exact: true })).toBeVisible();
   const referenceRequests = state.calls.filter(call => call.path.endsWith('/attachments/references'));
   expect(referenceRequests).toHaveLength(1);
@@ -3637,10 +3648,12 @@ test('uncertain task controls survive refresh and reuse the frozen control reque
   await page.goto(root + '/source?assistant=open');
   await expect(page).toHaveURL(/conversation=301/);
   await page.locator('.ai-assistant-sender').getByRole('button', { name: '停止当前回复', exact: true }).click();
-  await expect(page.getByRole('button', { name: '按原请求核对', exact: true })).toBeVisible();
+  const details = await openAssistantFeedback(page);
+  await expect(details.getByRole('button', { name: '按原请求核对', exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: '按原请求核对', exact: true }).click();
-  await expect(page.getByRole('button', { name: '按原请求核对', exact: true })).toHaveCount(0);
+  const reloadedDetails = await openAssistantFeedback(page);
+  await reloadedDetails.getByRole('button', { name: '按原请求核对', exact: true }).click();
+  await expect(page.locator('.studio-feedback-indicator')).toHaveCount(0);
   const calls = state.calls.filter(call => call.path === '/tasks/501/control');
   expect(calls).toHaveLength(2); expect(calls[1].body).toEqual(calls[0].body); expect(calls[1].key).toBe(calls[0].key);
   expect(state.tasks[0].control_seq).toBe('1'); expect(state.tasks[0].status).toBe('stopped');

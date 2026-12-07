@@ -6,12 +6,14 @@ from pydantic import StringConstraints
 
 from short_drama.schemas.base import Identifier, InputModel
 
+ProjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
 
 class ProjectCreateRequest(InputModel):
     workspace_mode: Literal["standard", "infinite_canvas"] = "standard"
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    name: ProjectName
 
 
 class ProjectPatchRequest(InputModel):
     row_version: Identifier
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    name: ProjectName

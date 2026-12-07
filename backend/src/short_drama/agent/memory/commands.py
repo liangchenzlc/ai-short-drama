@@ -56,7 +56,7 @@ def execute_memory_locked(session, conversation, task, operation, values, settin
     if previous:
         operation.result_refs = previous.result_refs
         return {**previous.result, "already_applied": True, "operation_id": str(previous.id)}
-    action = operation.tool_name.removeprefix("runtime__").removesuffix("_memory")
+    action = values.action
     before = None
     if action == "remember":
         create = MemoryCreate(

@@ -9,4 +9,5 @@ SPEC = ToolSpec(
     args_schema=ReadStandardWorkspace,
     handler=read_standard_workspace_locked,
     modes=frozenset({"standard"}),
+    default_modes=frozenset({"standard"}),
 )

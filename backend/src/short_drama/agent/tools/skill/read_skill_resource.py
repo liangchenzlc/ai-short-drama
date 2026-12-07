@@ -40,5 +40,5 @@ SPEC = runtime_spec(
     prepare=prepare_skill_resource,
     skill_state=True,
     effect="read",
-    fixed=True,
+    default_modes="always",
 )

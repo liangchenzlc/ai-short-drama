@@ -40,7 +40,7 @@ from short_drama.agent.runtime.checkpointer import MySQLCheckpointSaver
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.middleware import SkillSummarizationMiddleware
 from short_drama.agent.tools.langchain import create_langchain_tool
-from short_drama.agent.tools.registry import fixed_tool_names, get_spec
+from short_drama.agent.tools.registry import default_tool_names, get_spec
 from short_drama.ai.prompts.registry import assistant_prompt
 from short_drama.service.assistant.settings.preferences import DEFAULT_INSTRUCTIONS
 from tests.integration.standard.assistant.test_agent_runtime_live import long_materials
@@ -146,7 +146,6 @@ def summary_fixture():
         "runtime__release_skill",
         "runtime__search_skills",
         "runtime__describe_creation_target",
-        "runtime__read_task_results",
         "runtime__materialize_skill_resource",
         "runtime__read_resource",
         "runtime__read_operation_receipt",
@@ -847,13 +846,13 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
     extra = {
         "runtime__read_conversation_history",
         "runtime__read_resource",
-        "runtime__read_task_results",
-        "runtime__search_memory",
+        "runtime__read_operation_receipt",
+        "runtime__read_memory",
         "runtime__record_task_observation",
     }
     tools = [
         create_langchain_tool(get_spec(name))
-        for name in sorted((fixed_tool_names() - {"task"}) | extra)
+        for name in sorted((default_tool_names() - {"task"}) | extra)
     ] + list(delegation.tools)
     request = ModelRequest(
         model=model,

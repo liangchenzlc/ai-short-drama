@@ -198,15 +198,12 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
       'video_audio',
       'task_id',
       'new_task',
-      'confirm_unknown',
-      'count_decision',
       'execution_target',
       'subject_selection',
       'attachment_selection',
       'script_reference',
       'director',
       'director_edit',
-      'creative',
       'active_subject',
     ]) ||
     typeof value.content !== 'string' ||
@@ -216,20 +213,12 @@ function pendingBody(value: unknown): value is AssistantTaskSendInput {
     (value.model_config_id !== undefined && !identifier(value.model_config_id)) ||
     (value.task_id !== undefined && !identifier(value.task_id)) ||
     (value.new_task !== undefined && typeof value.new_task !== 'boolean') ||
-    (value.confirm_unknown !== undefined && typeof value.confirm_unknown !== 'boolean') ||
     (value.new_task === true && value.task_id !== undefined) ||
     (value.execution_target !== undefined && value.execution_target !== null && !validTarget(value.execution_target))
   )
     return false;
   if (value.director !== undefined && typeof value.director !== 'boolean') return false;
-  if (value.creative !== undefined && typeof value.creative !== 'boolean') return false;
   if (value.active_subject !== undefined && !validSubjectReference(value.active_subject)) return false;
-  if (value.count_decision !== undefined) {
-    const decision = value.count_decision;
-    if (value.creative !== true || value.new_task !== true || value.director || !record(decision) ||
-      !only(decision, ['request_id', 'choice']) || !identifier(decision.request_id) ||
-      (decision.choice !== 'apply' && decision.choice !== 'keep')) return false;
-  }
   if (value.director_edit !== undefined) {
     const edit = value.director_edit;
     if (!record(edit) || !only(edit, ['shots', 'prompts_only']) || !Array.isArray(edit.shots) ||

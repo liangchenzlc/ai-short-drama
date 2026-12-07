@@ -17,7 +17,8 @@
 .memory-manager-drawer::backdrop { background: rgb(0 0 0 / 60%); }
 .memory-manager-drawer > header { flex: none; min-height: 73px; padding: 20px 24px; }
 .memory-manager-drawer h2 { font-size: 17px; font-weight: 600; }
-.memory-manager-search { flex: none; padding: 22px 24px 6px; }
+.memory-manager-search { flex: none; display: flex; align-items: center; gap: 10px; padding: 22px 24px 6px; }
+.memory-manager-search > .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .memory-manager-list { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 24px; }
 .memory-manager-item { padding: 17px 0; border-bottom: 1px solid var(--hair); }
 .memory-manager-item > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
@@ -26,13 +27,16 @@
 .memory-manager-item time { display: block; margin-top: 8px; color: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; }
 .memory-manager-actions { display: flex; flex: none; gap: 4px; }
 .memory-manager-actions .ant-btn { width: 32px; height: 32px; }
+.memory-manager-pin-active.ant-btn { color: var(--ink); background: var(--surface-muted); }
+.memory-manager-pin-active.ant-btn svg { fill: currentColor; }
+.memory-manager-create-actions { display: flex; align-items: center; gap: 12px; }
 .memory-manager-footer { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 15px 24px; border-top: 1px solid var(--hair); color: var(--sub); font-size: 12px; }
 .memory-manager-empty { padding: 56px 0; text-align: center; color: var(--sub); }
 .memory-manager-editor { flex: 1; min-height: 0; overflow: auto; padding: 22px 24px 28px; }
 .memory-manager-back.ant-btn { margin: 0 0 21px -8px; font-size: 12px; }
 .memory-manager-editor > label { display: grid; gap: 9px; margin-bottom: 20px; font-size: 13px; font-weight: 600; }
 .memory-manager-editor textarea { min-height: 280px; resize: vertical; line-height: 1.8; }
-.memory-manager-editor-meta { display: flex; justify-content: space-between; gap: 12px; color: var(--sub); font-size: 12px; }
+.memory-manager-editor-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--sub); font-size: 12px; }
 .memory-manager-editor-meta [role="alert"] { color: var(--danger); }
 .memory-manager-conflict { margin-top: 24px; font-size: 12px; }
 .memory-manager-conflict > div { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }

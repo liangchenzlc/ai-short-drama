@@ -211,6 +211,7 @@ class ProjectStoryboardService(BaseService):
         video_row=_UNSET,
         native_speech=_UNSET,
         generation_settings=_UNSET,
+        video_generation_settings=_UNSET,
     ):
         from short_drama.ai.prompts.registry import shot_video_system_prompt
         from short_drama.service.creation.sound.voices.context import native_context
@@ -277,6 +278,11 @@ class ProjectStoryboardService(BaseService):
             .get(shot.id)
             if generation_settings is _UNSET
             else generation_settings,
+            video_generation_settings=UserCreationDraftService(self.session)
+            .summaries_locked(shot.workspace_id, "storyboard_video", [shot.id])
+            .get(shot.id)
+            if video_generation_settings is _UNSET
+            else video_generation_settings,
             id=shot.id,
             project_id=shot.project_id,
             workspace_id=shot.workspace_id,
@@ -316,8 +322,13 @@ class ProjectStoryboardService(BaseService):
         from short_drama.service.creation.sound.voices.context import native_contexts
 
         speech = native_contexts(self.session, creation, rows, settings=self.settings)
-        summaries = UserCreationDraftService(self.session).summaries_locked(
-            episode.workspace_id, "storyboard_image", [row.id for row in rows]
+        draft_service = UserCreationDraftService(self.session)
+        shot_ids = [row.id for row in rows]
+        summaries = draft_service.summaries_locked(
+            episode.workspace_id, "storyboard_image", shot_ids
+        )
+        video_summaries = draft_service.summaries_locked(
+            episode.workspace_id, "storyboard_video", shot_ids
         )
         return ShotPage(
             project_id=creation.id,
@@ -333,6 +344,7 @@ class ProjectStoryboardService(BaseService):
                     video_row=videos_by_shot.get(row.id),
                     native_speech=speech[row.id],
                     generation_settings=summaries.get(row.id),
+                    video_generation_settings=video_summaries.get(row.id),
                 )
                 for row in rows
             ],

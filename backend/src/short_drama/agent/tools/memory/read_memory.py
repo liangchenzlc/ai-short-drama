@@ -17,6 +17,7 @@ SPEC = runtime_spec(
     invoke_locked,
     effect="read",
     required_capability="memory_read",
+    default_modes="always",
     child_allowed=False,
     hidden=True,
 )

@@ -13,8 +13,12 @@ from short_drama.agent.tools.context.record_task_observation import (
     SPEC as RUNTIME__RECORD_TASK_OBSERVATION,
 )
 from short_drama.agent.tools.context.update_plan import SPEC as RUNTIME__UPDATE_PLAN
-from short_drama.agent.tools.context.update_plan import STANDARD_SPEC as STANDARD_UPDATE_PLAN
-from short_drama.agent.tools.contracts import ToolSpec, require_tool_description
+from short_drama.agent.tools.contracts import (
+    SANDBOX_TOOL_NAMES,
+    SCRIPT_RUNNER_TOOLS,
+    ToolSpec,
+    require_tool_description,
+)
 from short_drama.agent.tools.delegation.task import SPEC as TASK
 from short_drama.agent.tools.media_generation.get_generation_policy import (
     SPEC as RUNTIME__GET_GENERATION_POLICY,
@@ -28,21 +32,19 @@ from short_drama.agent.tools.media_generation.submit_generation_batch import (
 from short_drama.agent.tools.media_generation.wait_generation import (
     SPEC as RUNTIME__WAIT_GENERATION,
 )
-from short_drama.agent.tools.memory.forget_memory import SPEC as RUNTIME__FORGET_MEMORY
-from short_drama.agent.tools.memory.memory_catalog import SPEC as RUNTIME__MEMORY_CATALOG
+from short_drama.agent.tools.memory.manage_memory import SPEC as RUNTIME__MANAGE_MEMORY
 from short_drama.agent.tools.memory.read_conversation_history import (
     SPEC as RUNTIME__READ_CONVERSATION_HISTORY,
 )
 from short_drama.agent.tools.memory.read_memory import SPEC as RUNTIME__READ_MEMORY
-from short_drama.agent.tools.memory.remember_memory import SPEC as RUNTIME__REMEMBER_MEMORY
-from short_drama.agent.tools.memory.restore_memory import SPEC as RUNTIME__RESTORE_MEMORY
-from short_drama.agent.tools.memory.search_memory import SPEC as RUNTIME__SEARCH_MEMORY
-from short_drama.agent.tools.memory.update_memory import SPEC as RUNTIME__UPDATE_MEMORY
 from short_drama.agent.tools.presentation import tool_trace_kind
 from short_drama.agent.tools.projects.list_projects import SPEC as WORKBENCH__LIST_PROJECTS
 from short_drama.agent.tools.projects.read_project import SPEC as WORKBENCH__READ_PROJECT
 from short_drama.agent.tools.resources.describe_creation_target import (
     SPEC as RUNTIME__DESCRIBE_CREATION_TARGET,
+)
+from short_drama.agent.tools.resources.extract_video_frame import (
+    SPEC as WORKBENCH__EXTRACT_VIDEO_FRAME,
 )
 from short_drama.agent.tools.resources.read_image_content import (
     SPEC as WORKBENCH__READ_IMAGE_CONTENT,
@@ -55,7 +57,6 @@ from short_drama.agent.tools.resources.read_resource import SPEC as RUNTIME__REA
 from short_drama.agent.tools.resources.read_selected_subjects import (
     SPEC as RUNTIME__READ_SELECTED_SUBJECTS,
 )
-from short_drama.agent.tools.resources.read_task_results import SPEC as RUNTIME__READ_TASK_RESULTS
 from short_drama.agent.tools.resources.set_image_group_primary import (
     SPEC as WORKBENCH__SET_IMAGE_GROUP_PRIMARY,
 )
@@ -75,12 +76,17 @@ from short_drama.agent.tools.skill.load_skill import SPEC as RUNTIME__LOAD_SKILL
 from short_drama.agent.tools.skill.read_skill_resource import SPEC as RUNTIME__READ_SKILL_RESOURCE
 from short_drama.agent.tools.skill.release_skill import SPEC as RUNTIME__RELEASE_SKILL
 from short_drama.agent.tools.skill.search_skills import SPEC as RUNTIME__SEARCH_SKILLS
-from short_drama.agent.tools.standard.apply_standard_patch import (
-    SPEC as WORKBENCH__APPLY_STANDARD_PATCH,
+from short_drama.agent.tools.standard.edit_assets import SPEC as WORKBENCH__EDIT_STANDARD_ASSETS
+from short_drama.agent.tools.standard.edit_storyboard import (
+    SPEC as WORKBENCH__EDIT_STANDARD_STORYBOARD,
 )
+from short_drama.agent.tools.standard.edit_writing import SPEC as WORKBENCH__EDIT_STANDARD_WRITING
 from short_drama.agent.tools.standard.read_assets import SPEC as WORKBENCH__READ_ASSETS
 from short_drama.agent.tools.standard.read_workspace import (
     SPEC as WORKBENCH__READ_STANDARD_WORKSPACE,
+)
+from short_drama.agent.tools.standard.save_generation_settings import (
+    SPEC as WORKBENCH__SAVE_GENERATION_SETTINGS,
 )
 
 
@@ -99,7 +105,10 @@ TOOL_SPECS = (
     WORKBENCH__READ_PROJECT,
     WORKBENCH__READ_ASSETS,
     WORKBENCH__READ_STANDARD_WORKSPACE,
-    WORKBENCH__APPLY_STANDARD_PATCH,
+    WORKBENCH__EDIT_STANDARD_WRITING,
+    WORKBENCH__EDIT_STANDARD_ASSETS,
+    WORKBENCH__EDIT_STANDARD_STORYBOARD,
+    WORKBENCH__SAVE_GENERATION_SETTINGS,
     TASK,
     RUNTIME__ASK_USER,
     RUNTIME__WAIT_GENERATION,
@@ -109,23 +118,18 @@ TOOL_SPECS = (
     WORKBENCH__READ_IMAGE_GROUP,
     WORKBENCH__READ_IMAGE_CONTENT,
     WORKBENCH__SET_IMAGE_GROUP_PRIMARY,
+    WORKBENCH__EXTRACT_VIDEO_FRAME,
     RUNTIME__GET_GENERATION_POLICY,
     RUNTIME__DESCRIBE_CREATION_TARGET,
     RUNTIME__READ_SELECTED_SUBJECTS,
-    RUNTIME__READ_TASK_RESULTS,
     RUNTIME__READ_OPERATION_RECEIPT,
     RUNTIME__READ_RESOURCE,
     RUNTIME__SEARCH_SKILLS,
     RUNTIME__LOAD_SKILL,
     RUNTIME__READ_SKILL_RESOURCE,
     RUNTIME__RELEASE_SKILL,
-    RUNTIME__MEMORY_CATALOG,
-    RUNTIME__SEARCH_MEMORY,
     RUNTIME__READ_MEMORY,
-    RUNTIME__REMEMBER_MEMORY,
-    RUNTIME__UPDATE_MEMORY,
-    RUNTIME__FORGET_MEMORY,
-    RUNTIME__RESTORE_MEMORY,
+    RUNTIME__MANAGE_MEMORY,
     RUNTIME__READ_CONVERSATION_HISTORY,
     RUNTIME__RECORD_TASK_OBSERVATION,
     RUNTIME__UPDATE_PLAN,
@@ -145,23 +149,32 @@ TOOL_SPECS = (
 )
 TOOL_SPECS = tuple(replace(spec, trace_kind=tool_trace_kind(spec.name)) for spec in TOOL_SPECS)
 _CATALOG = build_catalog(TOOL_SPECS)
+__all__ = [
+    "SANDBOX_TOOL_NAMES",
+    "SCRIPT_RUNNER_TOOLS",
+    "TOOL_SPECS",
+    "available_specs",
+    "default_tool_names",
+    "get_spec",
+    "tool_catalog",
+]
 
 
-def get_spec(name: str, *, standard: bool = False) -> ToolSpec:
-    spec = _CATALOG[name]
-    return (
-        replace(STANDARD_UPDATE_PLAN, trace_kind=spec.trace_kind)
-        if standard and name == STANDARD_UPDATE_PLAN.name
-        else spec
-    )
+def get_spec(name: str) -> ToolSpec:
+    return _CATALOG[name]
 
 
-def fixed_tool_names() -> frozenset[str]:
-    return frozenset(spec.name for spec in TOOL_SPECS if spec.fixed)
+def default_tool_names(mode: str | None = None) -> frozenset[str]:
+    return frozenset(spec.name for spec in TOOL_SPECS if spec.is_default_for(mode))
 
 
 def available_specs(
-    task, *, media_enabled: bool, workbench_enabled: bool = True, memory_enabled: bool = True
+    task,
+    *,
+    media_enabled: bool,
+    workbench_enabled: bool = True,
+    memory_enabled: bool = True,
+    sandbox_enabled: bool = True,
 ) -> tuple[ToolSpec, ...]:
     mode = (task.execution_target or {}).get("mode")
     capabilities = {
@@ -172,18 +185,24 @@ def available_specs(
         "memory_write": memory_enabled,
     }
     return tuple(
-        get_spec(spec.name, standard=mode == "standard")
+        spec
         for spec in TOOL_SPECS
         if spec.expose_assistant
         and task_allows_tool(task, spec.name)
         and (spec.source != "business" or bool(mode))
         and (not spec.modes or mode in spec.modes)
+        and (sandbox_enabled or spec.name not in SANDBOX_TOOL_NAMES)
         and capabilities[spec.required_capability]
     )
 
 
 def tool_catalog(
-    task, *, media_enabled: bool, workbench_enabled: bool = True, memory_enabled: bool = True
+    task,
+    *,
+    media_enabled: bool,
+    workbench_enabled: bool = True,
+    memory_enabled: bool = True,
+    sandbox_enabled: bool = True,
 ) -> list[dict]:
     return [
         {"name": spec.name, "description": spec.description, "effect": spec.effect}
@@ -192,5 +211,6 @@ def tool_catalog(
             media_enabled=media_enabled,
             workbench_enabled=workbench_enabled,
             memory_enabled=memory_enabled,
+            sandbox_enabled=sandbox_enabled,
         )
     ]

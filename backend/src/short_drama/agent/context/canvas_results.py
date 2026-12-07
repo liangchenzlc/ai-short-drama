@@ -12,11 +12,11 @@ from short_drama.domain import Project, ProjectCanvas
 from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.tasks.task import AgentTask
 from short_drama.domain.canvas.document.canvas import CanvasNode, CanvasNodeUserState
-from short_drama.schemas.assistant.operations.tool_inputs import ReadTaskResults
+from short_drama.schemas.assistant.operations.tool_inputs import ReadReceipt
 
 
 def read_canvas_results_locked(
-    session: Session, conversation: AgentConversation, task: AgentTask, values: ReadTaskResults
+    session: Session, conversation: AgentConversation, task: AgentTask, values: ReadReceipt
 ) -> dict[str, Any]:
     prior = _successful_operations(session, task)
     operation = next((item for item in prior if item.id == values.operation_id), None)

@@ -766,7 +766,13 @@ def test_phase_summary_preserves_a_long_source_chain_without_growing_model_input
         prior = facts
 
 
-def test_phase_summary_rejects_missing_or_fabricated_previous_fact_references():
+def test_phase_summary_rejects_fabricated_previous_fact_references_and_allows_pruning():
+    from short_drama.agent.memory.runtime import parse_maintenance_json
+
+    assert parse_maintenance_json('```json\n{"facts": [], "memories": []}\n```') == {
+        "facts": [],
+        "memories": [],
+    }
     job = SimpleNamespace(
         base_summary_id=100,
         source_snapshot={
@@ -793,16 +799,17 @@ def test_phase_summary_rejects_missing_or_fabricated_previous_fact_references():
             {"facts": [{"kind": "user_fact", "text": "合并", "prior_fact_indexes": indexes}]}
         )
 
-    for indexes in ([0], [0, 2]):
-        with pytest.raises(ValueError):
-            validated_facts(job, payload(indexes))
+    with pytest.raises(ValueError):
+        validated_facts(job, payload([0, 2]))
+    pruned = validated_facts(job, payload([0]))
+    assert pruned[0]["kind"] == "user_fact"
     result = validated_facts(job, payload([0, 1]))
     assert result[0]["kind"] == "proposal"
     assert result[0]["subject_keys"] == ["private"]
     assert result[0]["source_message_ids"] == []
 
 
-def test_phase_summary_requires_a_real_unique_source_and_preserves_explicit_input_coverage():
+def test_phase_summary_requires_a_real_unique_source_and_downgrades_unbacked_completed():
     for fact in (
         {"kind": "pending", "text": "空来源"},
         {"kind": "pending", "text": "重复", "prior_fact_indexes": [0, 0]},
@@ -833,9 +840,6 @@ def test_phase_summary_requires_a_real_unique_source_and_preserves_explicit_inpu
     values = MemoryMaintenanceResult.model_validate(
         {"facts": [{"kind": "completed", "text": "未执行的提议", "source_message_ids": ["1"]}]}
     )
-    with pytest.raises(ValueError, match="user message"):
-        validated_facts(job, values)
-    values.facts[0].source_message_ids.append(2)
     assert validated_facts(job, values)[0]["kind"] == "proposal"
 
 

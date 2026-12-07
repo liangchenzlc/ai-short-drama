@@ -46,6 +46,14 @@ class DirectorShotEdit(DirectorShotVersion):
 
 
 class DirectorProposal(InputModel):
+    episode_id: Identifier | None = Field(
+        default=None,
+        description="短剧工作台首次建拍摄计划时的目标分集 ID；若任务已绑定分集或仅有一集可省略。",
+    )
+    review_edits: bool = Field(
+        default=False,
+        description="用户要求先预览/审阅再应用镜头修改时设 true；默认 false。",
+    )
     shots: list[DirectorShotValues] | None = Field(default=None, min_length=1, max_length=100)
     edits: list[DirectorShotEdit] | None = Field(default=None, min_length=1, max_length=16)
 

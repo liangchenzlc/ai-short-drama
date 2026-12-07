@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from short_drama.agent.context.subjects import snapshot_subjects
-from short_drama.agent.tools.contracts import STANDARD_TOOL as STANDARD_TOOL
+from short_drama.agent.tools.contracts import STANDARD_WRITE_TOOLS
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
@@ -47,7 +47,7 @@ def standard_result_keys(session: Session, owner: int, task: AgentTask) -> set[s
     from short_drama.service.creation.workspaces.access import require_workspace
 
     result = set()
-    for operation in AgentTaskDAO(session).successful_operations(task.id, STANDARD_TOOL):
+    for operation in AgentTaskDAO(session).successful_operations(task.id, STANDARD_WRITE_TOOLS):
         stored = operation.result or {}
         project_id, workspace_id = stored.get("project_id"), stored.get("workspace_id")
         if not project_id or not workspace_id:

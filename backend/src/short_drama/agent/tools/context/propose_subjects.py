@@ -46,17 +46,19 @@ def invoke_locked(
 SPEC = runtime_spec(
     NAME,
     ToolDescription(
-        purpose="保存用户可勾选的角色、场景、道具候选。",
-        when_to_use="用户明确要求从剧本提取主体。",
-        avoid="不要直接新增主体或生成素材。",
-        prerequisites="先读相关剧本和已有主体；同名同类已存在则跳过；无新候选也提交空列表。",
-        effect="仅保存待选候选，不写工作台。",
-        returns="候选与其来源；等待用户勾选。",
-        recovery="本轮已有候选时不要重复提交。",
+        purpose="从剧本提取角色、场景、道具候选，供用户勾选入库。",
+        usage=(
+            "先读取相关剧本和已有主体；同名同类已存在则跳过，无新候选也提交空列表。"
+            "仅生成候选，不直接写入主体库或生成素材。"
+        ),
+        recovery="返回候选及原文来源供用户勾选；本轮已提交过候选时不重复调用。",
+        example=(
+            '{"candidates":[{"values":{"kind":"character","name":"林夏","summary":"冷静侦探"},'
+            '"source":"第1集：林夏推开旧站铁门"}]}'
+        ),
     ).render(),
     SubjectCandidates,
     invoke_locked,
     effect="context",
-    fixed=True,
     child_allowed=False,
 )

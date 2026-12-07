@@ -26,6 +26,5 @@ SPEC = runtime_spec(
     invoke_locked,
     skill_state=True,
     effect="read",
-    fixed=True,
     hidden=True,
 )

@@ -232,7 +232,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
     )
 
     runtime = [spec for spec in TOOL_SPECS if spec.source == "runtime"]
-    assert len(runtime) == 34
+    assert len(runtime) == 30
     from short_drama.agent.sandbox.native import FILESYSTEM
 
     native = {tool.name: tool for tool in FILESYSTEM.tools}
@@ -339,13 +339,17 @@ def test_actual_tool_node_uses_one_strict_input_model_with_defaults_and_aliases(
     with pytest.raises(WorkflowError) as error:
         asyncio.run(invoke({"target": "9", "owner_id": 99}, "untrusted-owner"))
     assert error.value.code == "invalid_tool_arguments"
-    assert error.value.details["fields"] == [{"path": "owner_id", "reason": "extra_forbidden"}]
+    assert len(error.value.details["fields"]) == 1
+    assert error.value.details["fields"][0]["path"] == "owner_id"
+    assert error.value.details["fields"][0]["reason"] == "extra_forbidden"
+    assert error.value.details["fields"][0]["message"]
     assert len(observed) == 1
 
 
 def test_readonly_workbench_keeps_analysis_and_account_memory():
     from types import SimpleNamespace
 
+    from short_drama.agent.tools.contracts import STANDARD_WRITE_TOOLS
     from short_drama.agent.tools.registry import available_specs
 
     task = SimpleNamespace(execution_target={"mode": "standard"})
@@ -359,8 +363,8 @@ def test_readonly_workbench_keeps_analysis_and_account_memory():
     assert "runtime__read_conversation_history" in names
     assert "runtime__read_selected_subjects" in names
     assert "workbench__read_current_script" not in names
-    assert "runtime__remember_memory" in names
-    assert "workbench__apply_standard_patch" not in names
+    assert "runtime__manage_memory" in names
+    assert not STANDARD_WRITE_TOOLS.intersection(names)
     assert "runtime__propose_script_patch" not in names
     assert "workbench__submit_generation_batch" not in names
 
@@ -374,7 +378,7 @@ def test_disabled_memory_does_not_remove_conversation_history():
     names = {spec.name for spec in available_specs(task, media_enabled=True, memory_enabled=False)}
     assert "runtime__read_conversation_history" in names
     assert "runtime__read_memory" not in names
-    assert "runtime__remember_memory" not in names
+    assert "runtime__manage_memory" not in names
 
 
 def test_projectless_policy_uses_runtime_transaction_without_business_invocation(monkeypatch):
@@ -389,6 +393,7 @@ def test_projectless_policy_uses_runtime_transaction_without_business_invocation
     assert callable(spec.handler)
     context = SimpleNamespace(
         factory=SimpleNamespace(begin=lambda: nullcontext(object())),
+        locked_session=lambda: nullcontext(object()),
         settings=None,
         fence=(1, "lease"),
     )
@@ -440,6 +445,7 @@ def test_runtime_prepare_fence_skill_merge_receipt_and_command_share_one_path(mo
     )
     context = SimpleNamespace(
         factory=SimpleNamespace(begin=lambda: nullcontext(session)),
+        locked_session=lambda: nullcontext(session),
         settings=None,
         scope_id=2,
         run_id=1,
@@ -525,12 +531,12 @@ def test_child_scope_filters_by_spec_policy_instead_of_tool_name():
         execution_scope.reset(token)
 
 
-def test_visibility_keeps_fixed_runtime_controls_when_catalog_is_large():
+def test_visibility_keeps_mode_defaults_and_preserves_system_message():
     import asyncio
     from types import SimpleNamespace
 
     from langchain.agents.middleware.types import ModelRequest, ModelResponse
-    from langchain_core.messages import AIMessage
+    from langchain_core.messages import AIMessage, SystemMessage
 
     from short_drama.agent.runtime.agent import assistant_middleware
     from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
@@ -539,44 +545,80 @@ def test_visibility_keeps_fixed_runtime_controls_when_catalog_is_large():
     from tests.support.assistant_model import ScriptedModel
 
     tools = [create_langchain_tool(spec) for spec in TOOL_SPECS]
-    middleware = assistant_middleware(
-        model=ScriptedModel(replies=[]),
-        tools=tools,
-        snapshot={},
-    )
-    visibility = next(item for item in middleware if isinstance(item, ToolVisibilityMiddleware))
-    visible = set()
+    system = SystemMessage(content="BASE_SYSTEM")
 
-    async def capture(request):
-        visible.update(tool.name for tool in request.tools)
-        return ModelResponse(result=[AIMessage(content="ready")])
-
-    asyncio.run(
-        visibility.awrap_model_call(
-            ModelRequest(
-                model=SimpleNamespace(),
-                tools=tools,
-                messages=[],
-                state={"permitted_tool_names": [tool.name for tool in tools]},
-            ),
-            capture,
+    for mode, expected in (
+        (
+            None,
+            {
+                "runtime__ask_user",
+                "runtime__update_plan",
+                "runtime__enable_tools",
+                "runtime__load_skill",
+                "runtime__read_skill_resource",
+                "task",
+            },
+        ),
+        (
+            "standard",
+            {
+                "runtime__ask_user",
+                "runtime__update_plan",
+                "runtime__enable_tools",
+                "runtime__load_skill",
+                "runtime__read_skill_resource",
+                "task",
+                "runtime__read_selected_subjects",
+                "workbench__read_standard_workspace",
+                "workbench__edit_standard_writing",
+            },
+        ),
+        (
+            "infinite_canvas",
+            {
+                "runtime__ask_user",
+                "runtime__update_plan",
+                "runtime__enable_tools",
+                "runtime__load_skill",
+                "runtime__read_skill_resource",
+                "task",
+                "runtime__describe_creation_target",
+                "runtime__read_selected_subjects",
+                "workbench__apply_canvas_patch",
+            },
+        ),
+    ):
+        middleware = assistant_middleware(
+            model=ScriptedModel(replies=[]),
+            tools=tools,
+            snapshot={"execution_target": {"mode": mode}} if mode else {},
         )
-    )
-    assert visible == {
-        "runtime__ask_user",
-        "runtime__wait_generation",
-        "task",
-        "execute",
-        "runtime__load_skill",
-        "runtime__search_skills",
-        "runtime__release_skill",
-        "runtime__read_skill_resource",
-        "runtime__materialize_skill_resource",
-        "runtime__import_resources",
-        "runtime__export_artifacts",
-        "runtime__update_plan",
-        "runtime__enable_tools",
-    }
+        visibility = next(item for item in middleware if isinstance(item, ToolVisibilityMiddleware))
+        visible = set()
+        seen_system = []
+
+        async def capture(request, seen_tools=visible, seen_sys=seen_system):
+            seen_tools.update(tool.name for tool in request.tools)
+            seen_sys.append(request.system_message)
+            return ModelResponse(result=[AIMessage(content="ready")])
+
+        asyncio.run(
+            visibility.awrap_model_call(
+                ModelRequest(
+                    model=SimpleNamespace(),
+                    tools=tools,
+                    messages=[],
+                    system_message=system,
+                    state={
+                        "execution_mode": mode,
+                        "permitted_tool_names": [tool.name for tool in tools],
+                    },
+                ),
+                capture,
+            )
+        )
+        assert visible == expected
+        assert seen_system == [system]
 
 
 def test_generation_wait_uses_the_submit_receipt_generation_ids():

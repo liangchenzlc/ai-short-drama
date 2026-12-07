@@ -65,7 +65,8 @@ def test_independent_brand_reaches_application_and_assistant_consumers(brand_pac
     app = create_app(Settings(_env_file=None, auth_enabled=False, agent_enabled=False))
 
     assert app.openapi()["info"]["title"] == "Paper Stage"
-    assert assistant_prompt("写一个场景").startswith("你是 Paper Stage 的通用创作助手。")
+    prompt = assistant_prompt("写一个场景")
+    assert prompt.startswith("# 角色定位\n\n你是 Paper Stage 的通用创作助手，")
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,10 @@ export const generationSubmitTool = 'workbench__submit_generation_batch';
 export const generationWaitTool = 'runtime__wait_generation';
 export const imagePrimaryTool = 'workbench__set_image_group_primary';
 const resultTools = new Set([
-  'workbench__apply_standard_patch',
+  'workbench__edit_standard_writing',
+  'workbench__edit_standard_assets',
+  'workbench__edit_standard_storyboard',
+  'workbench__save_generation_settings',
   'runtime__propose_subjects',
   'workbench__apply_canvas_patch',
   generationSubmitTool,

@@ -29,7 +29,7 @@ CANVAS_NODE_SPECS = {
 _SETTINGS = {
     "text": set(),
     "image": {"size", "quality"},
-    "video": {"size", "seconds", "vquality"},
+    "video": {"size", "seconds", "vquality", "videoGenerateAudio"},
     "audio": {"audioVoice", "audioFormat", "audioSpeed", "audioInstructions"},
 }
 

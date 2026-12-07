@@ -177,7 +177,12 @@ def record_restorations(operation, changes, selected, receipts, inverse):
         key = workbench_resource_key(item)
         if key in selected:
             item["restored_from"] = deepcopy(changes[key]["before"])
-            if operation.tool_name == "workbench__apply_standard_patch":
+            if operation.tool_name in {
+                "workbench__edit_standard_writing",
+                "workbench__edit_standard_assets",
+                "workbench__edit_standard_storyboard",
+                "workbench__save_generation_settings",
+            }:
                 item["applied_state"] = deepcopy(changes[key]["after"])
         elif item["kind"] == "canvas_document":
             keys = {key for key in changes if key.startswith(("canvas_node:", "canvas_edge:"))}

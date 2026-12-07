@@ -15,10 +15,8 @@ export async function prepareAssistantSend({
   context: captured,
   task,
   submitted,
-  countDecision,
   layout,
   modelId,
-  confirmUnknown,
   executionTarget,
   skillsDirty,
   director,
@@ -30,15 +28,15 @@ export async function prepareAssistantSend({
   matches,
 }: PrepareAssistantSendInput) {
   if (!inputContext) throw new ApiError('输入资料尚未就绪，请稍后重试。', 'assistant_context_loading');
-  const input = countDecision ? {} : inputContext.snapshot();
-  const selectedMaterials = countDecision ? [] : captured.materials;
-  const creative = layout === 'standard' && !director;
+  const input = inputContext.snapshot();
+  const selectedMaterials = captured.materials;
+  const standardMode = layout === 'standard' && !director;
   const references: AssistantReference[] = selectedMaterials.map(({ kind, id, revision, workspace_id, episode_id, purpose, field, selection }) => ({
     kind, id, revision, workspace_id, episode_id, purpose, field, selection,
   }));
   const source = directorSource && !references.some(item => item.kind === directorSource.kind && item.id === directorSource.id)
     ? directorSource : undefined;
-  const activeSpan = !countDecision && creative && !references.length && activeSubject?.selection ? activeSubject : undefined;
+  const activeSpan = standardMode && !references.length && activeSubject?.selection ? activeSubject : undefined;
   if (activeSpan) {
     const { name: _name, ...reference } = activeSpan;
     references.push(reference);
@@ -75,27 +73,24 @@ export async function prepareAssistantSend({
       ...context, selected: context.selected?.filter(item => item.kind === source.kind && item.id === source.id),
     }, [source]));
   }
-  const selection = await subjectSelectionFor(task?.id ?? null, materials, creative);
+  const selection = await subjectSelectionFor(task?.id ?? null, materials);
   if (!matches()) throw new ApiError('当前作品或素材已变化，消息草稿已保留，请再次发送。', 'assistant_context_changed');
   const body: AssistantTaskSendInput = {
     content: submitted.trim() || '按引用的剧本拆分镜头。',
     ...input,
     ...(layout === 'standard' ? { script_reference: null } : {}),
-    ...(creative ? { creative: true } : {}),
-    ...(countDecision ? { count_decision: countDecision } : {}),
     ...(task
       ? { task_id: task.id, ...(task.can_change_model ? { model_config_id: modelId } : {}) }
       : { new_task: true, model_config_id: modelId }),
-    ...(confirmUnknown ? { confirm_unknown: true } : {}),
     ...(selection ? { subject_selection: selection } : {}),
     ...(!task
       ? {
-          execution_target: creative && executionTarget?.mode === 'standard'
+          execution_target: standardMode && executionTarget?.mode === 'standard'
             ? { ...executionTarget, episode_id: undefined } : executionTarget,
         }
       : {}),
   };
-  if (!countDecision && creative && activeSubject && executionTarget?.mode === 'standard') {
+  if (standardMode && activeSubject && executionTarget?.mode === 'standard') {
     const { name: _name, revision, ...reference } = activeSubject;
     const inspected = activeSpan ? context?.selected?.[0] : undefined;
     body.active_subject = { ...reference, ...inspected, revision: inspected?.revision ?? revision ?? '1', workspace_id: executionTarget.workspace_id,
@@ -106,7 +101,7 @@ export async function prepareAssistantSend({
     if (director) body.director = true;
     if (directorEdit) body.director_edit = directorEdit;
     delete body.skills;
-  } else if (!countDecision && skillsDirty)
+  } else if (skillsDirty)
     body.skills = skills.map(({ id, content_version }) => ({ id, content_version }));
   else delete body.skills;
   const key = await requestAttempt(attemptScope, body, attemptStorage());

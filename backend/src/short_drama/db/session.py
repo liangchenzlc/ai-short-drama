@@ -87,12 +87,12 @@ def build_engine(settings: Settings) -> Engine:
             pool_recycle=1800,
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
-            pool_timeout=10,
+            pool_timeout=15,
             hide_parameters=True,
             connect_args={
                 "connect_timeout": settings.db_connect_timeout,
-                "read_timeout": 10,
-                "write_timeout": 10,
+                "read_timeout": 30,
+                "write_timeout": 30,
             },
         )
     )

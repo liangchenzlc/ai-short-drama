@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from short_drama.agent.runtime.context import RuntimeContext, execution_scope
-from short_drama.agent.tools.registry import fixed_tool_names, get_spec
+from short_drama.agent.tools.registry import default_tool_names, get_spec
 
 
 @pytest.mark.parametrize(
@@ -45,11 +45,13 @@ def test_plan_trims_titles_and_accepts_all_terminal_states():
     assert len(schema(steps=[{"title": "x" * 160, "status": "pending"}] * 20).steps) == 20
 
 
-def test_plan_is_fixed_hidden_and_unavailable_to_child_scopes():
+def test_plan_is_default_hidden_and_unavailable_to_child_scopes():
     spec = get_spec("runtime__update_plan")
-    assert spec.fixed and spec.hidden and not spec.child_allowed
+    assert spec.is_default_for(None) and spec.is_default_for("standard")
+    assert spec.hidden and not spec.child_allowed
     assert not spec.expose_mcp and spec.effect == "context"
-    assert spec.name in fixed_tool_names()
+    assert spec.name in default_tool_names(None)
+    assert spec.name in default_tool_names("standard")
     context = RuntimeContext(
         owner_id=1,
         task_id=2,

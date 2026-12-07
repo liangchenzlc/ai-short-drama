@@ -40,3 +40,26 @@ test('memory deletion sends a versioned body and returns the forgotten item', as
     assert.deepEqual(calls, [[`/assistant/memory/${item.id}`, { data: { content_version: item.content_version } }]]);
   } finally { delete globalThis.__memoryHttp; }
 });
+
+test('memory creation sends Idempotency-Key header and pin toggle patches pinned field', async () => {
+  const calls = [];
+  globalThis.__memoryHttpCreate = {
+    async post(path, body, config) { calls.push(['post', path, body, config]); return { data: { ...item, ...body } }; },
+    async patch(path, body) { calls.push(['patch', path, body]); return { data: { ...item, ...body } }; },
+  };
+  try {
+    const httpUrl = `data:text/javascript;base64,${Buffer.from('export const http = globalThis.__memoryHttpCreate;').toString('base64')}`;
+    const { memoryApi } = await load('../../src/api/assistant/settings/memory.ts', value => value.replace('@host/api/http', httpUrl));
+    const created = await memoryApi.create(
+      { kind: 'preference', memory_key: '画风偏好', title: '画风偏好', content: '国漫赛博', pinned: true },
+      'mem-123',
+    );
+    assert.equal(created.pinned, true);
+    const patched = await memoryApi.patch(item.id, { content_version: item.content_version, pinned: true });
+    assert.equal(patched.pinned, true);
+    assert.deepEqual(calls, [
+      ['post', '/assistant/memory', { kind: 'preference', memory_key: '画风偏好', title: '画风偏好', content: '国漫赛博', pinned: true }, { headers: { 'Idempotency-Key': 'mem-123' } }],
+      ['patch', `/assistant/memory/${item.id}`, { content_version: item.content_version, pinned: true }],
+    ]);
+  } finally { delete globalThis.__memoryHttpCreate; }
+});

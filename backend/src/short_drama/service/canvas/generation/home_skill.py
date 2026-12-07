@@ -41,6 +41,13 @@ def apply_home_skill(session, actor_id, payload, source):
         and skill.id in BUILTIN_NAMES
     ):
         raise WorkflowError("prompt_skill_unavailable", "节点技能版本已不可用", 422)
+    if version.package_metadata.get("required_tools"):
+        name = version.package_metadata.get("name") or skill.id
+        raise WorkflowError(
+            "prompt_skill_requires_agent",
+            f"技能「{name}」需要助手工具，请切换 Agent 模式或移除技能",
+            422,
+        )
     prompt, config = home_skill_instruction(
         payload.input.mode, version.instructions, payload.prompt, payload.input.config
     )

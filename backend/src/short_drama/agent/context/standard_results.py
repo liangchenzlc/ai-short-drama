@@ -3,9 +3,10 @@
 import json
 
 from short_drama.agent.context.subjects import snapshot_subjects
-from short_drama.agent.tools.contracts import STANDARD_TOOL
+from short_drama.agent.tools.contracts import STANDARD_WRITE_TOOLS
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
+from short_drama.domain import Project
 from short_drama.schemas.creation.workspaces.changes import workbench_key, workbench_resource_key
 from short_drama.service.creation.assets.management.library import AssetLibraryService
 from short_drama.service.creation.drafts.drafts import UserCreationDraftService
@@ -20,6 +21,13 @@ from short_drama.service.creation.writing.story.document import StoryDocumentSer
 def native_result_locked(session, project_id, workspace_id, reference):
     kind, identifier = reference["kind"], reference["id"]
     match kind:
+        case "project_name":
+            project = session.get(Project, int(project_id))
+            return {
+                "id": str(project.id),
+                "name": project.name,
+                "row_version": str(project.row_version),
+            }
         case "workspace_settings":
             result = WorkspaceSettingsService(session).get_locked(project_id, workspace_id)
         case "story":
@@ -44,7 +52,7 @@ def native_result_locked(session, project_id, workspace_id, reference):
 
 
 def read_standard_results_locked(session, conversation, task, values, *, identity=None):
-    prior = AgentTaskDAO(session).successful_operations(task.id, STANDARD_TOOL)
+    prior = AgentTaskDAO(session).successful_operations(task.id, STANDARD_WRITE_TOOLS)
     operation = next((item for item in prior if item.id == values.operation_id), None)
     if operation is None:
         raise NotFound("本任务没有此成功的标准操作回执")

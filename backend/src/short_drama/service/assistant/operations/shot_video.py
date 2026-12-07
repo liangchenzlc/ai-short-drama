@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import BusinessError, Conflict, NotFound, WorkflowError
+from short_drama.dao.creation.drafts.drafts import UserCreationDraftDAO
 from short_drama.domain import (
     AIModelConfig,
     Asset,
@@ -88,6 +89,30 @@ def _native_source(
     return current
 
 
+def _resolve_draft_video_references(session: Session, project_id: int, draft) -> list[int]:
+    resolved: list[int] = []
+    for item in draft.video_references or []:
+        if item.get("type") == "asset":
+            asset = session.scalar(
+                select(Asset)
+                .where(
+                    Asset.id == int(item["asset_id"]),
+                    Asset.project_id == project_id,
+                    Asset.deleted_at.is_(None),
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if asset is None or asset.media_id is None:
+                raise WorkflowError("video_reference_missing", "视频参考素材尚无图片", 422)
+            media_id = int(asset.media_id)
+        else:
+            media_id = int(item["media_id"])
+        if media_id not in resolved:
+            resolved.append(media_id)
+    return resolved
+
+
 def prepare_shot_video_locked(
     session: Session,
     owner: int,
@@ -103,27 +128,65 @@ def prepare_shot_video_locked(
     )
     if values.row_version != trusted_version or shot.row_version != trusted_version:
         raise Conflict("分镜在选入后已变化，请核对并主动刷新引用")
+    draft = None
+    if values.expected_settings_version is not None:
+        draft = UserCreationDraftDAO(session).scoped(
+            owner, shot.workspace_id, shot.id, "storyboard_video", for_update=True
+        )
+        if draft is None:
+            raise WorkflowError("generation_settings_required", "请先保存分镜视频生成设置", 422)
+        if draft.draft_version != values.expected_settings_version:
+            raise WorkflowError(
+                "generation_settings_conflict", "分镜视频生成设置已变化，请重新读取并核对", 409
+            )
+    prompt = (
+        values.prompt if values.prompt is not None else (draft.input_text if draft else "")
+    ).strip()
+    if not prompt:
+        raise WorkflowError("video_content_required", "请填写分镜视频提示词", 422)
+    if values.first_frame_media_id is not None or values.reference_media_ids:
+        reference_media_ids = list(values.reference_media_ids)
+    elif draft is not None and draft.video_references:
+        reference_media_ids = _resolve_draft_video_references(session, project.id, draft)
+    else:
+        reference_media_ids = []
     from short_drama.service.creation.assets.images.image_context import validate_image_mentions
 
-    validate_image_mentions(values.prompt, len(values.reference_media_ids))
-    selected_image = image if image and image.media_id in values.reference_media_ids else None
+    validate_image_mentions(prompt, len(reference_media_ids))
+    used_images = {
+        *reference_media_ids,
+        *([values.first_frame_media_id] if values.first_frame_media_id is not None else []),
+    }
+    selected_image = image if image and image.media_id in used_images else None
     if trusted_native is not None:
         native = _native_source(session, shot, values, trusted_native, settings or Settings())
     elif native is not None or values.native_dialogue_version is not None:
         raise WorkflowError(
             "assistant_native_video_scope", "原生有声视频需先明确核对对白与音色来源", 409
         )
+    model_config_id = (
+        values.model_config_id
+        if values.model_config_id is not None
+        else (draft.model_config_id if draft is not None else None)
+    )
+    if model_config_id is None:
+        raise WorkflowError(
+            "assistant_model_unavailable", "请先在分镜视频设置中指定可用的视频模型", 422
+        )
     model = session.scalar(
         select(AIModelConfig)
-        .where(AIModelConfig.id == values.model_config_id, AIModelConfig.owner_user_id == owner)
+        .where(AIModelConfig.id == model_config_id, AIModelConfig.owner_user_id == owner)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
     if model is None or model.service_type != "video" or not model.enabled or model.is_deleted:
         raise WorkflowError("assistant_model_unavailable", "本人视频模型已停用或不可用", 409)
-    if model.row_version != values.model_version:
+    if values.model_version is not None and model.row_version != values.model_version:
         raise Conflict("视频模型配置已变化，请重新核对")
-    saved = DEFAULT_VIDEO_SETTINGS
+    saved = {
+        **DEFAULT_VIDEO_SETTINGS,
+        **((draft.video_settings or {}) if draft is not None else {}),
+    }
     before = _video_state(session, shot)
     return {
         "project_id": str(project.id),
@@ -139,8 +202,9 @@ def prepare_shot_video_locked(
             "reference_media_id": str(selected_image.media_id) if selected_image else None,
         },
         "parameters": {
-            "duration_ms": saved.get("duration_ms") or shot.duration_ms,
-            "resolution": saved["resolution"],
+            "duration_ms": values.duration_ms or saved.get("duration_ms") or shot.duration_ms,
+            "resolution": values.resolution or saved["resolution"],
+            **({"aspect": saved["aspect"]} if saved.get("aspect") else {}),
         },
     }, {
         "project_id": str(project.id),
@@ -159,8 +223,18 @@ def prepare_shot_video_locked(
             else {}
         ),
         "provider_input": {
-            "prompt": values.prompt + (native_prompt(native) if trusted_native is not None else ""),
-            "reference_media_ids": list(values.reference_media_ids),
+            "prompt": prompt + (native_prompt(native) if trusted_native is not None else ""),
+            "reference_media_ids": reference_media_ids,
+            **(
+                {"first_frame_media_id": str(values.first_frame_media_id)}
+                if values.first_frame_media_id is not None
+                else {}
+            ),
+            **(
+                {"last_frame_media_id": str(values.last_frame_media_id)}
+                if values.last_frame_media_id is not None
+                else {}
+            ),
             **(
                 {"audio_reference_media_ids": [voice["media_id"] for voice in native["voices"]]}
                 if trusted_native is not None

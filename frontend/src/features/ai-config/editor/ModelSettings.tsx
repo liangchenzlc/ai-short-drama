@@ -8,16 +8,13 @@ import { useModelSettings } from '@host/features/ai-config/editor/useModelSettin
 import { ModelConfigTest } from '@host/features/ai-config/testing/ModelConfigTest';
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { ServiceType } from '@host/types/ai-config/editor/config-model';
-import { Alert, Button, ConfigProvider, Skeleton, type ThemeConfig } from 'antd';
+import { Alert, Button, Skeleton } from 'antd';
 import { Download, Plus, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import './modelSettings.css';
 
 const labels = { text: '文本', image: '图片', video: '视频', audio: '音频' };
-
-const selection = { colorPrimary: '#15803d', colorPrimaryHover: '#167d47', colorPrimaryBorder: '#4ade80' };
-const modelControlTheme: ThemeConfig = { components: { Checkbox: selection, Radio: selection } };
 
 export function ModelSettings({ serviceType, returnTo }: { serviceType: ServiceType; returnTo: string | null }) {
   const [counts, setCounts] = useState<Partial<Record<ServiceType, number>>>({});
@@ -28,10 +25,8 @@ export function ModelSettings({ serviceType, returnTo }: { serviceType: ServiceT
     return () => controller.abort();
   }, [revision]);
   return <div className="modelSettings">
-    <ConfigProvider theme={modelControlTheme}>
-      <ActiveModels key={serviceType} kind={serviceType} counts={counts} returnTo={returnTo}
-        onChanged={() => setRevision(value => value + 1)} />
-    </ConfigProvider>
+    <ActiveModels key={serviceType} kind={serviceType} counts={counts} returnTo={returnTo}
+      onChanged={() => setRevision(value => value + 1)} />
   </div>;
 }
 

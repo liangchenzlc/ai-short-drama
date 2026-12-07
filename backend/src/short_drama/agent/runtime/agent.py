@@ -4,7 +4,6 @@ from deepagents.middleware.subagents import SubAgentMiddleware
 from langchain.agents import create_agent
 
 from short_drama.agent.runtime.context import AssistantState, RuntimeContext
-from short_drama.agent.runtime.delivery_order import StandardDeliveryOrderMiddleware
 from short_drama.agent.runtime.middleware import (
     ContextMiddleware,
     SkillSummarizationMiddleware,
@@ -13,13 +12,9 @@ from short_drama.agent.runtime.middleware import (
 from short_drama.agent.runtime.model_retry import ModelRecoveryMiddleware
 from short_drama.agent.runtime.output_recovery import OutputRecoveryMiddleware
 from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
-from short_drama.agent.tools.contracts import STANDARD_TOOL
 
 
 def build_agent(*, model, tools, middleware, checkpointer, system_prompt):
-    tools_by_name = {tool.name: tool for tool in tools}
-    if STANDARD_TOOL in tools_by_name and (plan := tools_by_name.get("runtime__update_plan")):
-        middleware = [StandardDeliveryOrderMiddleware(plan), *middleware]
     return create_agent(
         model=model,
         tools=tools,

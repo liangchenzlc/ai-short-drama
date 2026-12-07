@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
+from sqlalchemy import select
 
 from short_drama.agent.context.attachments import scoped_text_attachment_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
@@ -15,7 +16,7 @@ from short_drama.agent.resources.audit import pixels_delivered
 from short_drama.agent.task.sources import READ_TOOLS
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.execution.transcript import AgentTranscriptDAO
-from short_drama.schemas.assistant.operations.workspace import WORKSPACE_QUERY_KINDS
+from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.schemas.base import Identifier, InputModel, nonblank
 from short_drama.utils.json_digest import digest
 
@@ -33,8 +34,7 @@ class RecordObservation(InputModel):
         str,
         Field(
             max_length=1000,
-            description="从来源 content 复制一段连续原文短句，保留字符和换行；不能拼接或改写。"
-            "已交付像素的观察可留空。",
+            description="可选，来源简短摘录，便于回溯核对。",
         ),
     ] = ""
     note: Annotated[
@@ -42,43 +42,27 @@ class RecordObservation(InputModel):
         Field(
             min_length=1,
             max_length=1000,
-            description="跨压缩需保留的简短结论；不可超出 source_quote 支持范围。",
+            description="跨压缩与跨轮续跑需保留的关键结论。",
         ),
         AfterValidator(nonblank),
     ]
 
 
-def _contents(value):
-    if isinstance(value, dict):
-        if value.get("query_kind") in WORKSPACE_QUERY_KINDS:
-            for key in (
-                "settings",
-                "story",
-                "episode",
-                "subject",
-                "asset",
-                "shot",
-                "generation_settings",
-                "items",
-            ):
-                yield from _native_texts(value.get(key))
-            return
-        if isinstance(value.get("content"), str):
-            yield value["content"]
-        for key in ("items", "results", "subjects"):
-            for item in value.get(key, []):
-                yield from _contents(item)
-
-
-def _native_texts(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _native_texts(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _native_texts(item)
+def _root_scope_ids(session, scope_id, operations):
+    scope = session.get(AgentExecutionScope, scope_id)
+    if scope is not None and scope.parent_scope_id is not None:
+        return None
+    recorder_scope_ids = {row.scope_id for row in operations.values() if row.scope_id is not None}
+    if not recorder_scope_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(AgentExecutionScope.id).where(
+                AgentExecutionScope.id.in_(recorder_scope_ids),
+                AgentExecutionScope.parent_scope_id.is_(None),
+            )
+        ).all()
+    )
 
 
 def projection(session, task, run, scope_id, state, restricted, scope_keys) -> dict:
@@ -88,27 +72,48 @@ def projection(session, task, run, scope_id, state, restricted, scope_keys) -> d
         for item in saved.get("items", [])
         for key in ("operation_id", "record_operation_id")
     }
-    operations = {row.id: row for row in AgentTranscriptDAO(session).evidence(task.id, identifiers)}
+    operations = (
+        {row.id: row for row in AgentTranscriptDAO(session).evidence(task.id, identifiers)}
+        if identifiers
+        else {}
+    )
+    root_scopes = _root_scope_ids(session, scope_id, operations)
     items = []
     for item in saved.get("items", []):
         source = operations.get(int(item["operation_id"]))
         recorder = operations.get(int(item["record_operation_id"]))
+        if recorder is None or recorder.status != "succeeded":
+            continue
+        same_scope = recorder.run_id == run.id and recorder.scope_id == scope_id
+        cross_run_root = root_scopes is not None and recorder.scope_id in root_scopes
         if (
-            recorder is not None
-            and recorder.run_id == run.id
-            and recorder.scope_id == scope_id
-            and recorder.status == "succeeded"
-            and _eligible(source, run, restricted, scope_keys, state)
+            (same_scope or cross_run_root)
+            and _eligible(
+                source,
+                run,
+                restricted,
+                scope_keys,
+                state,
+                cross_run=recorder.run_id != run.id,
+            )
             and digest(source.result) == item["source_checksum"]
         ):
             items.append(item)
     return {"items": items, "omitted": saved.get("omitted", 0), "quota_tokens": NOTE_TOKENS}
 
 
-def _eligible(source, run, restricted, scope_keys, state=None):
+def _eligible(source, run, restricted, scope_keys, state=None, *, cross_run=False):
     if source is None or source.status != "succeeded" or source.tool_name not in READ_TOOLS:
         return False
     context = (source.tool_result or {}).get("source_context")
+    if cross_run:
+        return bool(
+            context is not None
+            and set(context.get("subject_keys", [])).issubset(scope_keys)
+            and not {str(value) for value in restricted}.intersection(
+                context.get("source_message_ids", [])
+            )
+        )
     return source_context_eligible(
         context, run.checkpoint.get("memory_epoch", 0), restricted, scope_keys, state
     )
@@ -129,19 +134,6 @@ def record_locked(session, conversation, task, operation, values: RecordObservat
     if not _eligible(source, run, restricted, scope_keys):
         raise WorkflowError("invalid_tool_arguments", "工作笔记来源不是当前可用的成功操作", 422)
     visual = pixels_delivered(session, scoped_source)
-    if not visual and (
-        not values.source_quote.strip()
-        or not any(values.source_quote in text for text in _contents(source.result))
-    ):
-        raise WorkflowError(
-            "invalid_tool_arguments",
-            "source_quote 必须是连续原文，不能拼接或改写；从 source_excerpt 复制短句后重试",
-            422,
-            details={
-                "source_operation_id": str(source.id),
-                "source_excerpt": next(_contents(source.result), "")[:500],
-            },
-        )
     note = {
         "operation_id": str(source.id),
         "record_operation_id": str(operation.id),

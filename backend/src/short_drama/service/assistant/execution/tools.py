@@ -84,7 +84,7 @@ class AgentToolExecutionService:
                 "messages": [message_to_dict(item) for item in state["messages"]],
             }
         )
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = self._bound(session)
             # ContextMiddleware 的更新已写检查点，产品水位现在才可前移。
             apply_inputs_locked(
@@ -126,14 +126,12 @@ class AgentToolExecutionService:
     def pending_input(self, state):
         if self.context.scope_id != self.context.root_scope_id:
             return False
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             _conversation, task, _run = self._bound(session)
             return task.input_revision > state.get("applied_input_revision", 0)
 
     def model_result(self, signature, message):
-        from short_drama.service.assistant.execution.delivery import current_delivery
-
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = self._bound(session)
             call_id = message.response_metadata.get("protected_usage", {}).get("model_call_id")
             turn = AgentModelLedgerDAO(session, run.id).call(call_id)
@@ -158,7 +156,6 @@ class AgentToolExecutionService:
                 self.context.scope_id == self.context.root_scope_id
                 and message.text.strip()
                 and message.tool_calls
-                and (run.checkpoint.get("discussion_revision") or not current_delivery(task))
             ):
                 from short_drama.domain.assistant.conversations.models import AgentMessage
 
@@ -236,7 +233,7 @@ class AgentToolExecutionService:
         fragments = (state.get("output_recovery") or {}).get("fragments", [])
         if not fragments:
             return message.text, []
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             self._bound(session)
             turns = AgentModelLedgerDAO(session, self.context.run_id).graph_fragments(
                 self.context.scope_id, fragments
@@ -258,7 +255,7 @@ class AgentToolExecutionService:
     def start_tool(self, call, state):
         from short_drama.agent.tools.registry import get_spec
 
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = self._bound(session)
             stored = AgentRunDAO(session).tool_call(run.id, self.context.scope_id, call["id"])
             if (
@@ -406,7 +403,7 @@ class AgentToolExecutionService:
                 }
             }
             message.content = json.dumps(result, ensure_ascii=False)
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = self._bound(session, admission=False)
             operation = session.get(AgentOperation, operation_id)
             stored = session.get(AgentToolCall, operation.tool_call_id)

@@ -33,7 +33,7 @@ function renderPart(
     );
   }
   if (props.layout === 'standard' && part.operation?.outcome === 'succeeded' &&
-    (part.operation.tool_name === 'runtime__propose_subjects' || part.operation.result_refs?.some(ref => ref.creative_change)))
+    (part.operation.tool_name === 'runtime__propose_subjects' || part.operation.result_refs?.some(ref => ref.text_change)))
     return <CreativeResult operation={part.operation} readOnly={props.readOnly} />;
   return (
     <AssistantTraceBlock

@@ -14,10 +14,11 @@ import { AssistantQuestionDock } from '@host/features/assistant/questions/Assist
 import { materialIdentity } from '@host/features/assistant/references/assistant-materials';
 import { skillToken } from '@host/features/assistant/skills/assistant-skill-token';
 import { confirmAction } from '@host/shared/ui/confirm';
+import { StudioFeedback, type StudioFeedbackType } from '@host/shared/ui/StudioFeedback';
 import type { AssistantSuggestion } from '@host/types/assistant/api';
 import type { AssistantComposerToolsController } from '@host/types/assistant/composer/tools';
 import type { AssistantConversationProps } from '@host/types/assistant/conversations/AssistantConversationBody';
-import { Button, Checkbox, Select, Tooltip } from 'antd';
+import { Button, Select, Tooltip } from 'antd';
 import { Clapperboard, LockKeyhole } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 export function AssistantConversationBody(props: AssistantConversationProps) {
@@ -51,7 +52,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     setSkills,
     setSkillsDirty,
     draftError,
-    setDraftError,
     models,
     modelId,
     setModelId,
@@ -91,7 +91,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     checkSend,
     localMessage,
     creatingForSend,
-    canDecideCount,
     dismissLocalMessage,
     inputContext,
     active,
@@ -110,9 +109,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
     blocked,
     taskModelName,
     canChangeModel,
-    needsUnknownConfirmation,
-    confirmUnknown,
-    setConfirmUnknown,
   } = useAssistantComposer(props);
   useEffect(() => {
     if (runtime.conversationTitle) {
@@ -224,27 +220,37 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       }}>导演执导</Button>}
     </>
   );
-  // A single action slot: clearing the highest-priority blocker reveals the next one.
-  const notice = (message: string, actions: ReactNode) => (
-    <div className="ai-assistant-notice" data-assistant-notice role="group" aria-label="需要处理">
-      <span role="status">{message}</span>{actions}
-    </div>
+  // 非占位反馈：提示通过局部 Toast 与头部告警入口呈现，不撑开输入区或改变盒子间距。
+  const notice = (
+    key: string,
+    message: string,
+    actions: ReactNode,
+    type: StudioFeedbackType = 'warning',
+    persistent = true,
+  ) => (
+    <StudioFeedback
+      type={type}
+      message={message}
+      noticeKey={`assistant:${conversationId || 'draft'}:${key}`}
+      persistent={persistent}
+      actions={actions}
+    />
   );
   const recoveryNotice = runtime.accessEnded
-    ? notice(runtime.error || '无法访问此对话。', null)
+    ? notice('access-ended', runtime.error || '无法访问此对话。', null, 'error')
     : recoveryError || acceptedSend || acceptedControl
-      ? notice(actionError || (recoveryError ? '本机记录无法读取，原输入已保留。' : '请求已受理，请清理本机记录。'),
+      ? notice('recovery', actionError || (recoveryError ? '本机记录无法读取，原输入已保留。' : '请求已受理，请清理本机记录。'),
         <>
           {recoveryError && <Button size="small" disabled={!!busy} onClick={rereadRecovery}>重新读取</Button>}
           <Button size="small" disabled={!!busy} onClick={cleanupRecovery}>清理本机记录</Button>
         </>)
       : uncertain && (sendLookup === 'missing' || sendLookup === 'error')
-        ? notice('还不能确认上一条消息是否送达。', sendLookup === 'missing' && !readOnly
+        ? notice('uncertain-send', '还不能确认上一条消息是否送达。', sendLookup === 'missing' && !readOnly
           ? <Button size="small" disabled={!!busy} onClick={() => void send(uncertain)}
               title="沿原请求提交，不会为同一条消息新建任务">继续提交原消息</Button>
           : <Button size="small" disabled={!!busy} onClick={() => void checkSend(uncertain)}>核对发送结果</Button>)
         : pendingControl && !busy
-          ? notice('还不能确认上次操作是否生效。',
+          ? notice('pending-control', '还不能确认上次操作是否生效。',
             <Button size="small" disabled={readOnly} onClick={() => void control(pendingControl.targetId, pendingControl.body, pendingControl)}>
               按原请求核对
             </Button>)
@@ -254,8 +260,8 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         questions={runtime.pendingQuestions} runs={runtime.runs} tasks={runtime.tasks}
         disabled={readOnly || runtime.accessEnded || stopping} refresh={runtime.refreshQuestion} />
     : null;
-  const nextAction = question ?? (materialsError
-    ? notice(materialsError, <>
+  const nextNotice = materialsError
+    ? notice('materials', materialsError, <>
         {!!restoreMaterials.length && <Button size="small" onClick={() => setMaterialsRevision((value) => value + 1)}>
           重试恢复引用
         </Button>}
@@ -265,21 +271,15 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           setMaterialsError('');
         }}>移除旧引用</Button>
       </>)
-    : needsUnknownConfirmation && !readOnly
-      ? notice('再次调用模型可能产生额外费用。',
-        <Checkbox checked={confirmUnknown} disabled={!!busy}
-          onChange={(event) => setConfirmUnknown(event.target.checked)}>已核对，允许再次计费</Checkbox>)
-      : runtime.error
-        ? notice(runtime.error, <Button size="small" onClick={runtime.reconnect}>重新连接</Button>)
-        : actionError || draftError
-          ? notice(actionError || draftError, actionError
-            ? <Button size="small" onClick={() => setActionError('')}>知道了</Button>
-            : <Button size="small" onClick={() => setDraftError('')}>知道了</Button>)
-          : !readOnly && (!task || canChangeModel) && (modelsError || (!modelsLoading && !models.length))
-            ? notice(modelsError || '请先添加并启用文本模型。', modelsError
-              ? <Button size="small" onClick={() => setModelRevision((value) => value + 1)}>重新读取</Button>
-              : <Button size="small" onClick={onOpenModelSettings}>模型配置</Button>)
-            : null);
+    : runtime.error
+      ? notice('runtime', runtime.error, <Button size="small" onClick={runtime.reconnect}>重新连接</Button>, 'error')
+      : actionError || draftError
+        ? notice(actionError ? 'action' : 'draft', actionError || draftError, null, 'error', false)
+        : !readOnly && (!task || canChangeModel) && (modelsError || (!modelsLoading && !models.length))
+          ? notice('models', modelsError || '请先添加并启用文本模型。', modelsError
+            ? <Button size="small" onClick={() => setModelRevision((value) => value + 1)}>重新读取</Button>
+            : <Button size="small" onClick={onOpenModelSettings}>模型配置</Button>, modelsError ? 'error' : 'warning')
+          : null;
 
   return (
     <div className={`ai-assistant-runtime${isStarting ? ' isStarting' : ''}`}>
@@ -299,7 +299,6 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           onToggle: id => setReviewedDirectorId(current => current === id ? undefined : id) }}
         setHistoryRequest={discussionHistory ? setHistoryRequest : undefined}
         onCancelQueued={(run) => { if (run.task_id) void control(run.task_id, { kind: 'stop', queued_run_id: run.id }); }}
-        onCountDecision={canDecideCount ? decision => void send(undefined, undefined, decision) : undefined}
         localMessage={localMessage}
         onRetryMessage={localMessage?.text === draft.trim() && !blocked ? () => void send() : undefined}
         onDismissMessage={dismissLocalMessage}
@@ -336,7 +335,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           aria-label="选择执导分集" placeholder="选择执导分集" disabled={toolsDisabled}
           options={props.directorEpisodes?.map(item => ({ value: item.id, label: `第 ${item.position} 集${item.title ? ` · ${item.title}` : ''}` }))}
           onChange={(episodeId: string) => { startDirector({ episodeId }); focusInput(); }} />}
-        {directorEdit && <div className="ai-assistant-notice" role="group" aria-label="定点修改">
+        {directorEdit && <div className="directorEditBar" role="group" aria-label="定点修改">
           <span>{layout === 'standard' ? `${planEpisode ? `第 ${planEpisode.position} 集 · ` : ''}镜头` : directorEdit.selection.prompts_only ? '优化提示词' : '修改镜头'}</span>
           <span className="directorEditNumbers">{directorEdit.numbers.map(number => <span key={number}>{number}</span>)}</span>
           <Button type="text" size="small" aria-label="移除选中镜头" disabled={!!busy} onClick={() => setDirectorEdit(undefined)}>{layout === 'standard' ? '×' : '取消'}</Button>
@@ -363,7 +362,12 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
           disabled={readOnly || runtime.accessEnded || !!busy || !!uncertain}
           onBusy={setContextBusy}
           onBlockReason={setContextBlockReason}
-          feedback={(message, actions) => recoveryNotice ?? (message ? notice(message, actions) : nextAction)}
+          feedback={(message, actions) => (
+            <>
+              {recoveryNotice ?? (message ? notice('context', message, actions, 'error', Boolean(actions)) : nextNotice)}
+              {!recoveryNotice && !message && question}
+            </>
+          )}
           input={
             <div className="ai-assistant-input">
               <AssistantMentionTextarea

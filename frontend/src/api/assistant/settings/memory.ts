@@ -1,10 +1,13 @@
 import { http } from '@host/api/http';
-import type { MemoryItem, MemoryListParams, MemoryPage, MemoryPatch } from '@host/types/assistant/settings/memory';
+import type { MemoryCreate, MemoryItem, MemoryListParams, MemoryPage, MemoryPatch } from '@host/types/assistant/settings/memory';
 
 const path = '/assistant/memory';
 export const memoryApi = {
   async list(params: MemoryListParams) {
     return (await http.get<MemoryPage>(path, { params })).data;
+  },
+  async create(body: MemoryCreate, idempotencyKey: string) {
+    return (await http.post<MemoryItem>(path, body, { headers: { 'Idempotency-Key': idempotencyKey } })).data;
   },
   async get(id: string) {
     return (await http.get<MemoryItem>(`${path}/${id}`)).data;

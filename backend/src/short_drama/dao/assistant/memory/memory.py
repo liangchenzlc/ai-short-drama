@@ -47,8 +47,25 @@ class AgentMemoryDAO:
     def catalog_rows(self, scope, *, offset=0, limit=50, active=True):
         return self.session.scalars(
             self.rows(scope, active=active)
-            .order_by(AgentMemoryItem.updated_at.desc(), AgentMemoryItem.id.desc())
+            .order_by(
+                AgentMemoryItem.pinned.desc(),
+                AgentMemoryItem.updated_at.desc(),
+                AgentMemoryItem.id.desc(),
+            )
             .offset(offset)
+            .limit(limit)
+            .with_for_update(read=True)
+        ).all()
+
+    def core_rows(self, scope, *, limit=40):
+        return self.session.scalars(
+            self.rows(scope, active=True)
+            .order_by(
+                AgentMemoryItem.pinned.desc(),
+                AgentMemoryItem.last_used_at.desc(),
+                AgentMemoryItem.updated_at.desc(),
+                AgentMemoryItem.id.desc(),
+            )
             .limit(limit)
             .with_for_update(read=True)
         ).all()

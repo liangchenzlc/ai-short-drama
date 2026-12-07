@@ -120,3 +120,68 @@ def test_declared_output_capacity_leaves_room_for_input_in_a_small_window():
         >= 1024
     )
     assert request_output_tokens(snapshot, "assistant", requested=16384) == output
+
+
+def test_compaction_thresholds_cap_large_windows_and_preserve_small_window_ratios():
+    from short_drama.agent.context.capabilities import (
+        compaction_keep_tokens,
+        compaction_trigger_tokens,
+    )
+
+    # 1M DeepSeek 窗口软上限触发在 64k、保留 20k，而非等到 420k
+    assert compaction_trigger_tokens(fixed=6_000, limit=600_000) == 64_000
+    assert compaction_keep_tokens(fixed=6_000, limit=600_000) == 20_000
+    # 65k 小窗口保持 70% / 25% 比例
+    assert compaction_trigger_tokens(fixed=6_000, limit=50_000) == 6_000 + int(44_000 * 0.7)
+    assert compaction_keep_tokens(fixed=6_000, limit=50_000) == 6_000 + int(44_000 * 0.25)
+    # fixed 较大时仍留出 24k 活动空间
+    assert compaction_trigger_tokens(fixed=50_000, limit=600_000) == 74_000
+
+
+def test_prefix_and_tail_pinned_context_ordering():
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from short_drama.agent.runtime.middleware import _pinned_context, _prefix_pinned_context
+
+    messages = [
+        HumanMessage(
+            content="summary",
+            id="conversation-summary:1",
+            additional_kwargs={"context_prefix_pinned": True},
+        ),
+        HumanMessage(
+            content="sources",
+            id="task-sources:1:1",
+            additional_kwargs={"task_context_pinned": True},
+        ),
+        HumanMessage(content="turn", id="u1"),
+        AIMessage(content="reply", id="a1"),
+        HumanMessage(
+            content="core",
+            id="core-memory:9",
+            additional_kwargs={"context_prefix_pinned": True},
+        ),
+        HumanMessage(
+            content="plan",
+            id="task-plan:1",
+            additional_kwargs={"task_context_pinned": True},
+        ),
+    ]
+    ordered = [
+        *_prefix_pinned_context(messages),
+        *[
+            m
+            for m in messages
+            if not m.additional_kwargs.get("context_prefix_pinned")
+            and not m.additional_kwargs.get("task_context_pinned")
+        ],
+        *_pinned_context(messages),
+    ]
+    assert [m.id for m in ordered] == [
+        "core-memory:9",
+        "conversation-summary:1",
+        "u1",
+        "a1",
+        "task-plan:1",
+        "task-sources:1:1",
+    ]

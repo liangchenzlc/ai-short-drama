@@ -79,6 +79,26 @@ export const studioTheme: ThemeConfig = {
       optionActiveBg: '#242424',
     },
     Switch: { colorPrimary: '#22c55e', colorPrimaryHover: '#4ade80' },
+    Checkbox: {
+      colorPrimary: '#15803d',
+      colorPrimaryHover: '#16a34a',
+      colorPrimaryBorder: '#4ade80',
+      colorBgContainer: '#141414',
+      colorBorder: '#4a4a4a',
+      colorWhite: '#f5f5f5',
+    },
+    Radio: {
+      colorPrimary: '#15803d',
+      colorPrimaryHover: '#16a34a',
+      colorPrimaryBorder: '#4ade80',
+      buttonCheckedBg: '#2b2b2b',
+    },
+    Tree: {
+      directoryNodeSelectedBg: '#2b2b2b',
+      directoryNodeSelectedColor: '#f3f3f5',
+      nodeSelectedBg: '#2b2b2b',
+      nodeHoverBg: '#242424',
+    },
     Table: {
       headerBg: '#202020',
       headerColor: '#b4b4bc',

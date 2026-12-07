@@ -1956,9 +1956,7 @@ def test_new_run_reads_settled_creation_after_stop_without_recreating_it(task_wo
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert len(stopped_turns) == 1
-        confirm_unknown = assert_stopped_model_result(
-            session, run, stopped_turns[0], first, "停止前已采用"
-        )
+        assert_stopped_model_result(session, run, stopped_turns[0], first, "停止前已采用")
         original = session.scalar(
             select(AgentOperation).where(AgentOperation.run_id == accepted.run.id)
         )
@@ -1970,7 +1968,6 @@ def test_new_run_reads_settled_creation_after_stop_without_recreating_it(task_wo
             {
                 "task_id": accepted.task.id,
                 "content": "继续核对原乘客采用结果，不要重做",
-                "confirm_unknown": confirm_unknown,
             },
             uuid4().hex,
         )
@@ -3150,7 +3147,7 @@ def test_stopped_run_saved_business_objects_are_trusted_by_new_run(task_workspac
     with factory() as session:
         run = session.get(AgentRun, accepted.run.id)
         assert len(stopped_turns) == 1
-        confirm_unknown = assert_stopped_model_result(session, run, stopped_turns[0], first, "停止")
+        assert_stopped_model_result(session, run, stopped_turns[0], first, "停止")
         saved = session.scalar(
             select(AgentOperation).where(AgentOperation.run_id == accepted.run.id)
         )
@@ -3166,7 +3163,6 @@ def test_stopped_run_saved_business_objects_are_trusted_by_new_run(task_workspac
             {
                 "task_id": accepted.task.id,
                 "content": "将刚保存的乘客图片换成第二张，不要新建",
-                "confirm_unknown": confirm_unknown,
             },
             uuid4().hex,
         )

@@ -22,51 +22,24 @@ DEFAULT_DIRECTION = (
 )
 
 
-def _creative_tool_allowed(route, name):
-    from short_drama.agent.tools.contracts import STANDARD_TOOL
-
-    action = (route or {}).get("action")
-    if (route or {}).get("response"):
-        return False
-    if name == STANDARD_TOOL:
-        return action in {None, "write"}
-    if name == "runtime__propose_director_plan":
-        return action in {None, "director"}
-    if name == "runtime__propose_subjects":
-        return action in {None, "subjects"}
-    return name in {
-        "runtime__load_skill",
-        "runtime__read_skill_resource",
-        "runtime__enable_tools",
-        "runtime__read_selected_subjects",
-        "runtime__read_resource",
-        "runtime__describe_creation_target",
-        "runtime__update_plan",
-        "runtime__ask_user",
-        "runtime__read_task_results",
-        "workbench__read_standard_workspace",
-        "workbench__read_image_content",
-    }
-
-
 def task_allows_tool(task, tool_name: str) -> bool:
     state = getattr(task, "effective_state", None) or {}
-    if state.get("creative_turn"):
-        return _creative_tool_allowed(state.get("creative_route"), tool_name)
-    director = state.get("director")
-    if not director:
-        return tool_name not in {DIRECTOR_PROPOSAL_TOOL, "runtime__propose_subjects"}
-    return tool_name in {
-        DIRECTOR_PROPOSAL_TOOL,
-        "runtime__load_skill",
-        "runtime__read_skill_resource",
-        "runtime__enable_tools",
-        "runtime__read_selected_subjects",
-        "runtime__read_resource",
-        "runtime__describe_creation_target",
-        "workbench__read_standard_workspace",
-        "workbench__read_image_content",
-    }
+    mode = (getattr(task, "execution_target", None) or {}).get("mode")
+    if state.get("director") and state.get("director_exclusive"):
+        return tool_name in {
+            DIRECTOR_PROPOSAL_TOOL,
+            "runtime__load_skill",
+            "runtime__read_skill_resource",
+            "runtime__enable_tools",
+            "runtime__read_selected_subjects",
+            "runtime__read_resource",
+            "runtime__describe_creation_target",
+            "workbench__read_standard_workspace",
+            "workbench__read_image_content",
+        }
+    if tool_name in {DIRECTOR_PROPOSAL_TOOL, "runtime__propose_subjects"}:
+        return mode == "standard" or bool(state.get("director"))
+    return True
 
 
 def plan_row(session, task, *, lock=False):
@@ -103,8 +76,6 @@ def references_for(task, document=None):
 
 
 def edit_input(session, task, revision):
-    if task.effective_state.get("creative_turn") and revision == task.applied_input_revision:
-        return {"director_edit": task.effective_state.get("director_edit")}
     return (
         session.scalar(
             select(AgentTaskInput.payload).where(
@@ -119,7 +90,7 @@ def model_context(session, task):
     row = plan_row(session, task)
     access = edit_input(session, task, task.applied_input_revision).get("director_edit")
     allowed = {item["shot_id"] for item in access["shots"]} if access else set()
-    read_only = (task.effective_state.get("creative_route") or {}).get("action") == "read"
+    read_only = not access
     skill = task.selected_skills[0] if task.selected_skills else DEFAULT_DIRECTOR
     direction = (
         "先调用 runtime__load_skill 读取选定的方法版本。"
@@ -150,24 +121,62 @@ def model_context(session, task):
     }
 
 
-def propose_locked(session, conversation, task, operation, proposal, state):
-    if not task.effective_state.get("director"):
-        raise NotFound("拍摄计划不存在")
-    route = task.effective_state.get("creative_route") or {}
-    if route.get("action") == "director":
-        from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
-        from short_drama.service.assistant.operations.workspace import read_current_episode
+def _standard_target_versions(session, target, shots):
+    from short_drama.service.creation.storyboard.videos.video import ShotVideoService
 
-        target = task.execution_target
-        episode = EpisodeDAO(session).for_workspace(
-            int(target["workspace_id"]), int(route["episode_id"]), for_update=True
-        )
-        if episode is None or str(episode.row_version) != route["script_version"]:
-            raise Conflict("分集正文已变化，请核对后重新发送")
-        if proposal.shots is not None and not read_current_episode(
-            session, operation, episode, "script"
-        ):
-            raise Conflict("请先读取当前版本的本集正文，再保存拍摄计划")
+    versions = dict.fromkeys(shot["id"] for shot in shots)
+    service = ShotVideoService(session)
+    for shot in shots:
+        if not shot.get("target_id"):
+            continue
+        row = service.scoped_target(
+            target["project_id"],
+            target["workspace_id"],
+            target["episode_id"],
+            shot["target_id"],
+            writable=True,
+        )[1]
+        versions[shot["id"]] = {"id": str(row.id), "row_version": str(row.row_version)}
+    return versions
+
+
+def _bind_standard_episode_locked(session, task, operation, proposal):
+    from short_drama.dao.creation.writing.episodes.episode import EpisodeDAO
+    from short_drama.service.assistant.operations.workspace import read_current_episode
+
+    target = task.execution_target or {}
+    workspace_id = int(target["workspace_id"])
+    dao = EpisodeDAO(session)
+    episode_id = proposal.episode_id or (
+        int(target["episode_id"]) if target.get("episode_id") else None
+    )
+    if episode_id is None:
+        rows = dao.ordered_for_update(workspace_id)
+        if len(rows) != 1:
+            raise Conflict("请明确要拆镜的分集 episode_id，并先读取该集剧本正文")
+        episode = rows[0]
+    else:
+        if target.get("episode_id") not in (None, str(episode_id)):
+            raise Conflict("当前拍摄计划已绑定另一分集，请先确认目标分集")
+        episode = dao.for_workspace(workspace_id, int(episode_id), for_update=True)
+    if episode is None or not (episode.script or "").strip():
+        raise Conflict("目标分集不存在或尚无已保存的正文，请先保存剧本")
+    if proposal.shots is not None and not read_current_episode(
+        session, operation, episode, "script"
+    ):
+        raise Conflict("请先读取当前版本的本集正文，再保存拍摄计划")
+    if target.get("episode_id") != str(episode.id):
+        task.execution_target = {**target, "episode_id": str(episode.id)}
+    if not task.effective_state.get("director"):
+        task.effective_state = {**task.effective_state, "director": True}
+
+
+def propose_locked(session, conversation, task, operation, proposal, state):
+    target = task.execution_target or {}
+    if target.get("mode") == "standard":
+        _bind_standard_episode_locked(session, task, operation, proposal)
+    elif not task.effective_state.get("director"):
+        raise NotFound("拍摄计划不存在")
     skill = task.selected_skills[0] if task.selected_skills else DEFAULT_DIRECTOR
     if task.selected_skills and not any(
         item.get("active") and item["skill"].get("version_id") == skill["version_id"]
@@ -179,7 +188,7 @@ def propose_locked(session, conversation, task, operation, proposal, state):
     requires_review = False
     if proposal.shots is not None:
         if row is not None:
-            raise Conflict("初版已保存；请只修改用户选中的镜头")
+            raise Conflict("初版已保存；请只修改指定镜头")
         shots = []
         for values in proposal.shots:
             identity = str(next_id())
@@ -203,43 +212,59 @@ def propose_locked(session, conversation, task, operation, proposal, state):
         session.add(row)
     else:
         raw = edit_input(session, task, operation.input_revision).get("director_edit")
-        if row is None or not raw:
+        if row is None:
+            raise Conflict("拍摄计划尚未创建，请先提交初版 shots")
+        if not raw and target.get("mode") != "standard":
             raise Conflict("用户还没有指定要修改的镜头")
         pending = row.document.get("proposal")
         if pending and not pending.get("decision"):
             raise Conflict("请先应用或取消上一份待审修改")
-        authorized = {(item["shot_id"], item["revision"]) for item in raw["shots"]}
         edits = proposal.edits
-        if len({edit.shot_id for edit in edits}) != len(edits) or any(
-            (str(edit.shot_id), str(edit.revision)) not in authorized for edit in edits
-        ):
-            raise Conflict("只能修改用户选中的镜头和版本")
+        if len({edit.shot_id for edit in edits}) != len(edits):
+            raise Conflict("单次提交中镜头不能重复")
+        if raw:
+            authorized = {(item["shot_id"], item["revision"]) for item in raw["shots"]}
+            if any((str(edit.shot_id), str(edit.revision)) not in authorized for edit in edits):
+                raise Conflict("只能修改用户选中的镜头和版本")
         document = deepcopy(row.document)
         shots = selected_shots(document, edits)
         updates = []
         for shot, edit in zip(shots, edits, strict=True):
             values = shot_values(edit.values, references)
-            if raw.get("fields") and any(
-                shot["values"][key] != value
-                for key, value in values.items()
-                if key not in raw["fields"]
+            if (
+                raw
+                and raw.get("fields")
+                and any(
+                    shot["values"][key] != value
+                    for key, value in values.items()
+                    if key not in raw["fields"]
+                )
             ):
                 raise Conflict("只能修改本次点名的镜头字段")
-            if raw.get("prompts_only") and any(
-                shot["values"][key] != value
-                for key, value in values.items()
-                if key not in {"image_prompt", "video_prompt"}
+            if (
+                raw
+                and raw.get("prompts_only")
+                and any(
+                    shot["values"][key] != value
+                    for key, value in values.items()
+                    if key not in {"image_prompt", "video_prompt"}
+                )
             ):
                 raise Conflict("这次只允许修改图片和视频提示词")
             if values != shot["values"]:
                 updates.append((shot, values))
         if not updates:
             raise Conflict("没有镜头发生变化")
-        if any(shot.get("target_id") and not raw["targets"][shot["id"]] for shot, _ in updates):
+        targets = (raw or {}).get("targets")
+        if targets is None:
+            targets = _standard_target_versions(session, target, [shot for shot, _ in updates])
+        if any(shot.get("target_id") and not targets.get(shot["id"]) for shot, _ in updates):
             raise Conflict("所修改的镜头已从工作台删除，请先核对")
         document["references"] = references
-        requires_review = raw.get("review_edits") or any(
-            shot.get("target_id") for shot, _ in updates
+        requires_review = (
+            proposal.review_edits
+            or (raw or {}).get("review_edits", False)
+            or any(shot.get("target_id") for shot, _ in updates)
         )
         if requires_review:
             document["proposal"] = {
@@ -249,7 +274,7 @@ def propose_locked(session, conversation, task, operation, proposal, state):
                     for shot, values in updates
                 ],
                 "before": {shot["id"]: shot["values"] for shot, _ in updates},
-                "targets": raw["targets"],
+                "targets": targets,
             }
         else:
             edit_drafts(document, updates, operation.id)

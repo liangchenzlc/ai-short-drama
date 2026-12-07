@@ -42,6 +42,14 @@ npm run dev                     # http://127.0.0.1:9090，画布 8082 经 /canva
 
 Windows 日常重启：双击根目录 `restart.cmd`，或在根目录执行 `.\restart.cmd`，后端监听 `8888`，前端入口为 `http://127.0.0.1:9090`；脚本同步设置后端 `PUBLIC_ORIGIN`，确保写入请求通过来源校验。停止项目使用 `stop.cmd`。两者操作 API、调度器、全部 Worker 和两套前端，Docker 依赖服务保持运行；会中断执行中的任务，请等任务结束后使用。首次启动前需先运行 Docker 依赖。追加 `-DryRun` 可只预览。日志在 `.runtime/frontend-dev.*.log` 和 `backend/.runtime/<role>.*.log`。
 
+### Agent 调试台（开发机）
+
+双击 `scripts/start-agent-inspector.cmd`，或进入 `backend` 执行 `.\.venv\Scripts\python.exe -m scripts.agent_inspector`，打开 `http://127.0.0.1:8766`。关闭启动窗口或按 Ctrl+C 即停止；它不随平台启动，不需要启动 API、Worker 或前端。
+
+调试台沿用后端的 `.env` 和环境变量，只读访问当前 MySQL，不调用模型。选会话和运行后，点时间线查看模型输入、输出、工具定义、实际执行回执、Skill 和路由快照；会话消息单独查看。媒体及部分工具正文在模型输入中按库内引用展示，不下载资源。点「刷新」重读数据库。
+
+仅限可信开发机：它可跨账号查看未删除会话，常见凭据和内部定位会被过滤，但业务正文仍可能敏感。不要连接生产库、转发端口或对外代理。
+
 ## 验证
 
 ```powershell

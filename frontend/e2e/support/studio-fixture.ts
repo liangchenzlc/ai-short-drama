@@ -327,5 +327,5 @@ export async function fixture(page: Page, ui = false, origin = 'http://127.0.0.1
     if (path === '/media-library/items') return reply(paged([]));
     unexpected.push(`${method} ${path}`); return reply({ error: { code: 'UNEXPECTED_FIXTURE', message: path } }, 501);
   });
-  return { requests, unexpected, errors, workspaceSettings, writing, shots, asset, assets, subjects, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
+  return { requests, unexpected, errors, project, workspaceSettings, writing, shots, asset, assets, subjects, referenceState, creationDrafts, controls, imageGroups, mediaTasks, shotVideos };
 }

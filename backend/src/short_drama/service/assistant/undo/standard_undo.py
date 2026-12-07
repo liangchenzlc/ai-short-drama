@@ -19,6 +19,7 @@ from short_drama.service.creation.writing.episodes.episode import EpisodeService
 from short_drama.service.creation.writing.settings.settings import WorkspaceSettingsService
 from short_drama.service.creation.writing.story.document import StoryDocumentService
 from short_drama.service.media.image_tools.adoption import image_adoption_state
+from short_drama.service.projects.management.project import ProjectService
 
 
 def consolidated_changes(values):
@@ -58,7 +59,9 @@ def native_state(session, project, workspace_id, change, expected):
             project.id, workspace_id, purpose, int(identifier)
         )
         return {key: state.get(key) for key in expected}
-    if kind == "workspace_settings":
+    if kind == "project_name":
+        row = project
+    elif kind == "workspace_settings":
         row = WorkspaceSettingsService(session)._settings(project.id, workspace_id, writable=True)
     elif kind == "story":
         row = StoryDocumentService(session)._document(project.id, workspace_id, writable=True)
@@ -261,6 +264,9 @@ def _restore_one(session, project, workspace, change):
                     ),
                 },
             )
+        return
+    if kind == "project_name":
+        ProjectService(session).rename_locked(project, before["name"])
         return
     if kind == "workspace_settings":
         service = WorkspaceSettingsService(session)

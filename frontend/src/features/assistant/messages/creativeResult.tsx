@@ -9,7 +9,7 @@ import type { AssistantOperation } from '@host/types/assistant/api';
 
 type TextChange = { kind: string; id: string; field: string; before: string; after: string };
 type ChangeRef = { kind: string; id: string; project_id: string; workspace_id: string;
-  creative_change: { fields: string[]; episode?: number; archive_id?: string } };
+  text_change: { fields: string[]; episode?: number; archive_id?: string; mode?: 'partial' | 'replace' } };
 type Candidate = { values: { name: string; kind: 'character' | 'scene' | 'prop'; summary: string }; source: string };
 const labels: Record<string, string> = {
   synopsis: '故事梗概', global_outline: '全局大纲', outline: '大纲', script: '正文', description: '主体描述',
@@ -25,7 +25,7 @@ export function CreativeResult({ operation, readOnly }: { operation: AssistantOp
   const [adopted, setAdopted] = useState(false);
   const [selection, setSelection] = useState<number[]>([]);
   const refs = (operation.result_refs ?? []).filter((item): item is Record<string, unknown> & ChangeRef =>
-    !!item.creative_change && typeof item.id === 'string');
+    !!item.text_change && typeof item.id === 'string');
   const proposing = operation.tool_name === 'runtime__propose_subjects';
 
   async function perform(action: string, work: () => Promise<void>) {
@@ -35,7 +35,7 @@ export function CreativeResult({ operation, readOnly }: { operation: AssistantOp
     finally { setBusy(''); }
   }
   function inspect(ref: ChangeRef, label: string) {
-    const archiveId = ref.creative_change.archive_id;
+    const archiveId = ref.text_change.archive_id;
     setView({ title: archiveId ? `${label} · 原稿` : `${label} · 改动` });
     void perform('inspect', async () => {
       if (archiveId) {
@@ -77,11 +77,12 @@ export function CreativeResult({ operation, readOnly }: { operation: AssistantOp
       <Button type="link" size="small" disabled={!!busy} onClick={inspectCandidates}>查看候选</Button></div>}
     {refs.map(ref => {
       const key = `${ref.kind}:${ref.id}`;
-      const { archive_id: archiveId, fields, episode } = ref.creative_change;
+      const { archive_id: archiveId, fields, episode, mode } = ref.text_change;
       const name = `${episode ? `第 ${episode} 集` : ''}${fields.map(field => labels[field] ?? field).join('、')}`;
       const wasUndone = undone.includes(key) || operation.undo_receipts?.some(receipt => receipt.selected_keys.includes(key));
+      const summary = wasUndone ? `已撤销${name}` : archiveId ? `已重写${name}，原稿已归档` : mode === 'partial' ? `已局部修改${name}` : `已保存${name}`;
       return <div className="creativeResultRow" key={key}>
-        <span>{wasUndone ? `已撤销${name}` : archiveId ? `已重写${name}，原稿已归档` : `已保存${name}`}</span>
+        <span>{summary}</span>
         <Button type="link" size="small" disabled={!!busy} onClick={() => inspect(ref, name)}>{archiveId ? '查看原稿' : '查看改动'}</Button>
         {!wasUndone && !readOnly && <Button type="link" size="small" disabled={!!busy} onClick={() => undo(ref)}>撤销</Button>}
       </div>;

@@ -93,7 +93,7 @@ export function useAssistantRuntime(conversationId: string) {
     }
   }
   const [transportError, setTransportError] = useState('');
-  const currentRunId = run?.error?.code === 'standard_delivery_incomplete' ? undefined : run?.id;
+  const currentRunId = run?.id;
   const currentDeltas = useMemo(() => currentRunId ? streamingParts(deltas[currentRunId] ?? []) : [], [currentRunId, deltas]);
   const [streamRevision, setStreamRevision] = useState(0);
   const [streamReady, setStreamReady] = useState(false);

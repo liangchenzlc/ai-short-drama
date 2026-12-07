@@ -399,7 +399,7 @@ class AgentEventAdapter:
 
     def save_delta(self, event: dict, text: str, offset: int) -> str:
         call_id, name = event["model_call_id"], event["channel"]
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session)
             turn = AgentModelLedgerDAO(session, run.id).call(call_id)
             if turn is None or turn.usage["source"] != event["source"]:
@@ -416,14 +416,6 @@ class AgentEventAdapter:
                 and event["source"] == "assistant"
                 and turn.scope_id == self.context.root_scope_id
             ):
-                if offset == 0 and not run.checkpoint.get("discussion_revision"):
-                    from short_drama.agent.task.queries import task_for_run
-                    from short_drama.service.assistant.execution.delivery import current_delivery
-
-                    task = task_for_run(session, run)
-                    # Only publish a planned delivery's answer after the native readback.
-                    if task is not None and current_delivery(task):
-                        return "withheld"
                 for start in range(0, len(text), 2048):
                     piece = text[start : start + 2048]
                     append_event(
@@ -506,7 +498,7 @@ class AgentEventAdapter:
 
     def _finish_model(self, call_id: str, status: str) -> None:
         self.completed_calls.add(call_id)
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session)
             turn = AgentModelLedgerDAO(session, run.id).call(call_id)
             prior = (
@@ -537,7 +529,7 @@ class AgentEventAdapter:
             )
 
     def operation_content(self, operation_id: int, *, result=None) -> None:
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session)
             operation = session.get(AgentOperation, operation_id)
             values = {"input": operation.arguments} if result is None else {"output": result}
@@ -570,7 +562,7 @@ class AgentEventAdapter:
                 "checksum": hashlib.sha256(data).hexdigest(),
                 "available": False,
             }
-            with self.context.factory.begin() as session:
+            with self.context.locked_session() as session:
                 conversation, run = self._bound(session)
                 prior = AssistantTraceDAO(session).latest(
                     conversation.id, run.id, block_id, conversation.next_event_seq - 1
@@ -591,7 +583,7 @@ class AgentEventAdapter:
                 )
                 return
             # 丢租约时保留 pending 引用交 purge；同哈希对象可能已被恢复 Worker 复用。
-            with self.context.factory.begin() as session:
+            with self.context.locked_session() as session:
                 conversation, run = self._bound(session)
                 prior = AssistantTraceDAO(session).latest(
                     conversation.id, run.id, block_id, conversation.next_event_seq - 1
@@ -607,7 +599,7 @@ class AgentEventAdapter:
 
     def recover(self) -> None:
         """A replacement Worker never appends regenerated reasoning to an old call."""
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, run = self._bound(session)
             cursor, before = conversation.next_event_seq - 1, None
             while True:

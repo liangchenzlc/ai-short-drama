@@ -23,8 +23,24 @@ export interface MemoryPage {
 
 export interface MemoryListParams { query?: string; offset: number; limit: number }
 export type MemoryFields = Pick<MemoryItem, 'title' | 'content'>;
-export interface MemoryPatch extends MemoryFields { content_version: string }
-export interface MemorySubmission { patch: MemoryPatch; revision: number }
+export interface MemoryCreate extends MemoryFields {
+  kind: MemoryItem['kind'];
+  memory_key: string;
+  pinned?: boolean;
+}
+export interface MemoryPatch {
+  content_version: string;
+  title?: string;
+  content?: string;
+  pinned?: boolean;
+}
+export interface MemorySubmission { patch: MemoryPatch & MemoryFields; revision: number }
+export interface MemoryCreateDraft {
+  value: MemoryFields;
+  pinned: boolean;
+  idempotencyKey: string;
+  issue: string;
+}
 
 export interface MemoryEdit {
   saved: MemoryItem;
@@ -46,13 +62,20 @@ export interface MemoryManagerController {
   query: string;
   offset: number;
   selected: MemoryEdit | null;
+  creating: MemoryCreateDraft | null;
   saving: boolean;
+  pinningId: string | null;
   deleting: MemoryDelete | null;
   deletingBusy: boolean;
   read: () => Promise<void>;
   setQuery: (value: string) => void;
   setOffset: (value: number) => void;
   select: (item: MemoryItem) => void;
+  startCreate: () => void;
+  editCreate: (field: keyof MemoryFields, value: string) => void;
+  toggleCreatePin: () => void;
+  submitCreate: () => Promise<void>;
+  togglePin: (item: MemoryItem) => Promise<void>;
   back: () => void;
   edit: (field: keyof MemoryFields, value: string) => void;
   retry: () => Promise<void>;

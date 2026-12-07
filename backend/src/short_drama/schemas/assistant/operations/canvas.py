@@ -37,6 +37,9 @@ class AssistantNodeSettings(InputModel):
     vquality: str | None = Field(
         default=None, max_length=64, description="视频质量预设；须符合所选模型能力。"
     )
+    videoGenerateAudio: bool | None = Field(
+        default=None, description="是否在支持原生有声的视频模型中同时生成声音。"
+    )
     audioVoice: str | None = Field(
         default=None, max_length=255, description="音频合成音色名称或模型支持的 voice 值。"
     )

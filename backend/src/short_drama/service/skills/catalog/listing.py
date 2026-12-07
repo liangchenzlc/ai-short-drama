@@ -82,6 +82,14 @@ class SkillListing(SkillServiceBase):
             builtin.append(
                 SkillSummary.model_validate(item.model_dump(exclude={"instructions", "resources"}))
             )
+        rank = order_by_usage and mode is not None
+        if source == "builtin" and not rank:
+            return Page(
+                items=builtin[offset : offset + limit],
+                total=len(builtin),
+                offset=offset,
+                limit=limit,
+            )
         version, setting = AgentSkillVersion, AgentSkillSetting
         joined = (
             select(
@@ -130,7 +138,6 @@ class SkillListing(SkillServiceBase):
                 )
             )
         joined = joined.where(*conditions)
-        rank = order_by_usage and mode is not None
         items = builtin if rank else builtin[offset : offset + limit]
         remaining = limit - len(items)
         if rank or remaining:

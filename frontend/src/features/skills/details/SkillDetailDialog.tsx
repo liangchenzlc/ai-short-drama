@@ -5,24 +5,16 @@ import { SkillFileBrowser } from '@host/features/skills/resources/SkillFileBrows
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { AgentSkill, AgentSkillDetail } from '@host/types/assistant/engine';
 import type { SkillModeChoice } from '@host/types/skills/library/skill-model';
-import { Button, Dropdown, Segmented, Skeleton, Switch, Typography } from 'antd';
-import { Ellipsis } from 'lucide-react';
+import { Button, Dropdown, Segmented, Skeleton, Switch, Tooltip, Typography } from 'antd';
+import { AlertTriangle, Ellipsis } from 'lucide-react';
 import { useEffect, useState } from 'react';
-export function SkillDetailDialog({
-  accountId,
-  item,
-  disabled,
-  onClose,
-  onLoaded,
-  onUpdate,
-  onExport,
-  onDelete,
-  onEnabled,
-  onMode,
-}: {
+
+type SkillDetailDialogProps = {
   accountId: string;
   item: AgentSkill;
-  disabled: boolean;
+  toggling: boolean;
+  updatingMode: boolean;
+  exporting: boolean;
   onClose: () => void;
   onLoaded: (detail: AgentSkillDetail) => void;
   onUpdate: (detail: AgentSkillDetail) => void;
@@ -30,14 +22,29 @@ export function SkillDetailDialog({
   onDelete: (item: AgentSkill) => void;
   onEnabled: (item: AgentSkill, enabled: boolean) => void;
   onMode: (item: AgentSkill, modes: AgentSkill['modes']) => void;
-}) {
+};
+
+export function SkillDetailDialog({
+  accountId,
+  item,
+  toggling,
+  updatingMode,
+  exporting,
+  onClose,
+  onLoaded,
+  onUpdate,
+  onExport,
+  onDelete,
+  onEnabled,
+  onMode,
+}: SkillDetailDialogProps) {
   const [detail, setDetail] = useState<AgentSkillDetail | null>(null);
   const [issue, setIssue] = useState('');
   const [revision, setRevision] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
     setIssue('');
-    setDetail(null);
     skillsApi
       .skill(item.id, controller.signal)
       .then((value) => {
@@ -50,63 +57,80 @@ export function SkillDetailDialog({
       });
     return () => controller.abort();
   }, [item.id, item.content_version, revision, onLoaded]);
-  const current = detail
+
+  const current: AgentSkill = detail
     ? {
         ...detail,
         enabled: item.enabled,
         settings_version: item.settings_version,
+        row_version: item.row_version,
+        modes: item.modes,
       }
     : item;
+
+  const ready = !!detail;
+
   return (
-    <Dialog title={current.name} className="skill-preview-dialog skill-detail-dialog" onClose={onClose}>
-      <div className="skill-preview-summary">
+    <Dialog title={current.name} className="skillPreviewDialog skillDetailDialog" onClose={onClose}>
+      <div className="skillPreviewSummary">
         <Typography.Paragraph
-          className="skill-preview-purpose"
+          className="skillPreviewPurpose"
           ellipsis={{
             rows: 2,
             expandable: 'collapsible',
-            symbol: (expanded) => (expanded ? '收起用途' : '展开用途'),
+            symbol: (expanded) => (expanded ? '收起' : '展开'),
           }}
         >
           {current.description}
         </Typography.Paragraph>
-        <div className="skill-detail-toolbar">
-          <div className="skill-mode-control">
+        <div className="skillDetailToolbar">
+          <div className="skillModeControl">
             <span>适用范围</span>
             {item.builtin ? (
-              <span>{modeLabel(current.modes)}</span>
+              <span className="skillModeReadonly">{modeLabel(current.modes)}</span>
             ) : (
               <Segmented
                 aria-label="适用范围"
                 value={modeChoice(current.modes)}
                 options={modeOptions}
-                disabled={disabled || !detail}
+                disabled={!ready || updatingMode}
                 onChange={(value) => onMode(current, modeValues(value as SkillModeChoice))}
               />
             )}
+            {!current.compatible && (
+              <Tooltip title={current.issues.join('；') || '此 Skill 暂不可用'}>
+                <span className="skillStatusPill isWarning">
+                  <AlertTriangle size={13} />
+                  暂不可用
+                </span>
+              </Tooltip>
+            )}
           </div>
-          <div className="skill-detail-actions">
+          <div className="skillDetailActions">
             <Switch
               aria-label={`启用 ${current.name}`}
               checked={current.enabled}
-              disabled={disabled || !detail || (!current.enabled && !current.compatible)}
+              loading={toggling}
+              disabled={!ready || toggling || (!current.enabled && !current.compatible)}
               onChange={(value) => onEnabled(current, value)}
             />
             {item.builtin ? (
-              <Button disabled={disabled || !detail} onClick={() => onExport(current)}>
+              <Button disabled={!ready} loading={exporting} onClick={() => onExport(current)}>
                 导出 ZIP
               </Button>
             ) : (
               <>
                 <Button
                   type="primary"
-                  disabled={disabled || !detail}
+                  disabled={!ready || updatingMode}
                   onClick={() =>
                     detail &&
                     onUpdate({
                       ...detail,
                       enabled: current.enabled,
                       settings_version: current.settings_version,
+                      row_version: current.row_version,
+                      modes: current.modes,
                     })
                   }
                 >
@@ -116,32 +140,28 @@ export function SkillDetailDialog({
                   trigger={['click']}
                   menu={{
                     items: [
-                      { key: 'export', label: '导出 ZIP' },
+                      { key: 'export', label: '导出 ZIP', disabled: exporting },
                       { key: 'delete', label: '删除', danger: true },
                     ],
                     onClick: ({ key }) => (key === 'export' ? onExport(current) : onDelete(current)),
                   }}
                 >
-                  <Button aria-label="更多 Skill 操作" icon={<Ellipsis size={16} />} disabled={disabled || !detail} />
+                  <Button aria-label="更多 Skill 操作" icon={<Ellipsis size={16} />} disabled={!ready} />
                 </Dropdown>
               </>
             )}
           </div>
         </div>
-        {!current.compatible && (
-          <p role="status" className="skill-inline-issue">
-            {current.issues[0]}
-          </p>
-        )}
       </div>
+
       {issue ? (
-        <div className="skill-file-state" role="alert">
+        <div className="skillFileState" role="alert">
           <p>读取失败：{issue}</p>
           <Button onClick={() => setRevision((value) => value + 1)}>重试</Button>
         </div>
       ) : !detail ? (
-        <div className="skill-file-state" role="status" aria-label="正在读取 Skill">
-          <Skeleton active />
+        <div className="skillFileState" role="status" aria-label="正在读取 Skill">
+          <Skeleton active paragraph={{ rows: 6 }} />
         </div>
       ) : (
         <SkillFileBrowser
@@ -149,6 +169,7 @@ export function SkillDetailDialog({
           skillId={detail.id}
           instructions={detail.instructions}
           sourceMarkdown={detail.source_markdown}
+          defaultView="preview"
           resources={detail.resources.map((resource) => ({
             ...resource,
             content: null,

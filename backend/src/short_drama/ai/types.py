@@ -1,8 +1,11 @@
 """Small, provider-independent generation boundary; never retain raw responses."""
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Literal
+
+_SAFE_PROVIDER_CODE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 class GenerationError(Exception):
@@ -16,6 +19,7 @@ class GenerationError(Exception):
         protocol_mismatch=False,
         http_status=None,
         retry_after=None,
+        provider_code=None,
     ):
         self.code = code
         self.accepted_unknown = accepted_unknown
@@ -27,6 +31,11 @@ class GenerationError(Exception):
         self.retry_after = (
             retry_after
             if type(retry_after) in {int, float} and math.isfinite(retry_after) and retry_after > 0
+            else None
+        )
+        self.provider_code = (
+            provider_code
+            if isinstance(provider_code, str) and _SAFE_PROVIDER_CODE.fullmatch(provider_code)
             else None
         )
         # Caller-controlled URLs, credentials, upstream messages and bodies are never included.

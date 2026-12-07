@@ -2,6 +2,7 @@
 
 import json
 import logging
+from contextlib import contextmanager, nullcontext
 
 from short_drama.agent.core.access import LeaseLost, lock_run
 from short_drama.agent.core.fence import owns_execution
@@ -24,10 +25,18 @@ class AgentGraphService:
         run_id: int,
         version: str,
         fence: tuple[int, str],
+        run_db_lock=None,
     ):
         self.factory = factory
         self.owner_id, self.task_id, self.run_id = owner_id, task_id, run_id
         self.version, self.fence = version, fence
+        self.run_db_lock = run_db_lock
+
+    @contextmanager
+    def _locked_session(self):
+        with self.run_db_lock if self.run_db_lock is not None else nullcontext():
+            with self.factory.begin() as session:
+                yield session
 
     def _dao(self, session, namespace):
         return AgentGraphDAO(session, self.owner_id, self.task_id, self.run_id, namespace)
@@ -59,7 +68,7 @@ class AgentGraphService:
         limit=None,
         metadata_filter=None,
     ):
-        with self.factory.begin() as session:
+        with self._locked_session() as session:
             self._bound(session)
             result = []
             for row in self._dao(session, namespace).checkpoints(
@@ -92,7 +101,7 @@ class AgentGraphService:
 
     def put(self, *, namespace, namespace_hash, checkpoint_id, parent_id, codec, payload, metadata):
         metadata = json.loads(reference_json(metadata))
-        with self.factory.begin() as session:
+        with self._locked_session() as session:
             self._bound(session)
             dao = self._dao(session, namespace)
             existing = dao.checkpoints(checkpoint_id, limit=1, lock=True)
@@ -135,7 +144,7 @@ class AgentGraphService:
         interrupts=(),
         completed_operations=(),
     ):
-        with self.factory.begin() as session:
+        with self._locked_session() as session:
             self._bound(session)
             dao = self._dao(session, namespace)
             for index, channel, codec, payload in writes:
@@ -183,6 +192,6 @@ class AgentGraphService:
                 )
 
     def delete_thread(self, *, namespace: str | None):
-        with self.factory.begin() as session:
+        with self._locked_session() as session:
             self._bound(session)
             self._dao(session, namespace).delete_thread()

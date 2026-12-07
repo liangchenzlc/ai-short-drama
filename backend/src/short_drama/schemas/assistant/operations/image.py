@@ -48,13 +48,18 @@ class ReadImageGroup(ImageTarget):
 
 class ReadImageContent(InputModel):
     project_id: Identifier = Field(description="获准作品 ID；来自当前任务目标。")
-    target_kind: Literal["asset", "shot", "canvas_node"] = Field(
-        description="来源类型；canvas_node 使用画布节点字段，asset/shot 使用图组图位字段。"
+    target_kind: Literal["asset", "shot", "canvas_node", "project_media"] = Field(
+        description=(
+            "来源类型；canvas_node 使用画布节点字段，asset/shot 使用图组图位字段，"
+            "project_media 用于查看提取的视频帧等项目级图片媒体。"
+        )
     )
     target_id: Annotated[
         str,
         Field(
-            min_length=1, max_length=128, description="获准素材/镜头 ID，或当前画布中的节点 key。"
+            min_length=1,
+            max_length=128,
+            description="获准素材/镜头 ID、当前画布节点 key，或 project_media 对应的媒体 ID。",
         ),
     ]
     canvas_id: str | None = Field(
@@ -85,6 +90,11 @@ class ReadImageContent(InputModel):
         if self.target_kind == "canvas_node":
             if self.canvas_id is None or self.group_id is not None or self.item_id is not None:
                 raise ValueError("canvas images require canvas_id and do not use image groups")
+        elif self.target_kind == "project_media":
+            if parse_identifier(self.target_id) != self.media_id:
+                raise ValueError("project_media target_id must match media_id")
+            if self.canvas_id is not None or self.group_id is not None or self.item_id is not None:
+                raise ValueError("project_media does not accept canvas_id, group_id or item_id")
         else:
             parse_identifier(self.target_id)
             if self.canvas_id is not None or self.group_id is None or self.item_id is None:

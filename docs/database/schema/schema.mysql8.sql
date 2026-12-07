@@ -384,12 +384,12 @@ CREATE TABLE `agent_memory_forget_rules` (
   `kind` VARCHAR(16) NOT NULL,
   `memory_key` VARCHAR(160) COLLATE utf8mb4_0900_bin NOT NULL,
   `forget_version` BIGINT UNSIGNED NOT NULL,
-  `source_fingerprints` JSON NOT NULL DEFAULT (JSON_ARRAY()),
+  `source_message_ids` JSON NOT NULL DEFAULT (JSON_ARRAY()),
   `active` TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `restored_at` DATETIME(6) NULL,
   PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_memory_forget CHECK (forget_version > 0 AND active IN (0,1) AND JSON_TYPE(source_fingerprints) = 'ARRAY'),
+  CONSTRAINT ck_agent_memory_forget CHECK (forget_version > 0 AND active IN (0,1) AND JSON_TYPE(source_message_ids) = 'ARRAY'),
   CONSTRAINT fk_agent_memory_forget_item FOREIGN KEY (memory_id, owner_user_id) REFERENCES agent_memory_items (id, owner_user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   UNIQUE KEY `uk_agent_memory_forget_item` (memory_id),
   KEY `idx_agent_memory_forget_identity` (`owner_user_id`, `kind`, `memory_key`, `active`)
@@ -413,12 +413,14 @@ CREATE TABLE `agent_memory_sources` (
   `id` BIGINT UNSIGNED NOT NULL,
   `memory_id` BIGINT UNSIGNED NOT NULL,
   `content_version` BIGINT UNSIGNED NOT NULL,
+  `source_message_id` BIGINT UNSIGNED NULL,
   `source_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
   CONSTRAINT ck_agent_memory_source CHECK (content_version > 0),
   CONSTRAINT fk_agent_memory_sources_item FOREIGN KEY (memory_id) REFERENCES agent_memory_items (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_memory_source` (memory_id, content_version, source_hash)
+  UNIQUE KEY `uk_agent_memory_source` (memory_id, content_version, source_hash),
+  KEY `idx_agent_memory_sources_message` (`source_message_id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_skill_settings` (

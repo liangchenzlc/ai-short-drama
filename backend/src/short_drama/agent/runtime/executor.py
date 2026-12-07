@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import sys
+import threading
 from dataclasses import replace
 
 from langchain.agents.middleware import ModelCallLimitMiddleware
@@ -42,7 +43,6 @@ from short_drama.agent.runtime.model_ledger import RunModelLedger
 from short_drama.agent.runtime.waiting import RuntimeQuestions
 from short_drama.agent.sandbox.backend import ScopedBackend
 from short_drama.agent.sandbox.workspace import SandboxWorkspaceService, cleanup_run
-from short_drama.agent.tools.contracts import STANDARD_TOOL
 from short_drama.agent.tools.langchain import create_langchain_tool
 from short_drama.agent.tools.registry import get_spec
 from short_drama.ai.prompts.loader import load_prompt
@@ -106,26 +106,12 @@ async def stream_run(
     initial_messages,
     waits=None,
     events=None,
-    delivery_issues=None,
 ):
     resume_values = waits.resume_values(claim, snapshot) if waits is not None else {}
     if snapshot is not None and snapshot.interrupts and not resume_values:
         return snapshot
     graph_input = (
-        {
-            "messages": [
-                HumanMessage(
-                    content=(
-                        "服务端读回发现以下交付缺项。只补本轮获准的缺项，保留现有脚本/提示词和已经提交的内容；"
-                        "只补已有对象的空字段或增加缺少的素材关联；同镜的原文与关联在一批保存。"
-                        "不要新建对象、提交媒体任务或改清单。补完后如实回复。\n- "
-                        + "\n- ".join(delivery_issues)
-                    )
-                )
-            ],
-        }
-        if delivery_issues
-        else {"messages": initial_messages}
+        {"messages": initial_messages}
         if snapshot is None or not snapshot.next and claim.pending_input
         else Command(resume=resume_values)
         if resume_values
@@ -208,6 +194,7 @@ class AgentRuntime:
             return prepare_revision(session, conversation, run)
 
     async def _execute(self, claim):
+        run_db_lock = threading.Lock()
         graph_service = AgentGraphService(
             self.factory,
             owner_id=claim.owner_id,
@@ -215,6 +202,7 @@ class AgentRuntime:
             run_id=claim.run_id,
             version=ENGINE_VERSION,
             fence=claim.fence,
+            run_db_lock=run_db_lock,
         )
         saver = MySQLCheckpointSaver(graph_service)
         context = RuntimeContext(
@@ -231,6 +219,7 @@ class AgentRuntime:
             subtask_slots=asyncio.Semaphore(
                 claim.snapshot["assistant_settings"]["subagent_max_concurrency"]
             ),
+            run_db_lock=run_db_lock,
         )
         context = replace(
             context, waits=GenerationWaitService(context), questions=RuntimeQuestions(context)
@@ -254,7 +243,7 @@ class AgentRuntime:
         descriptions = claim.snapshot["assistant_settings"]["tool_descriptions"]
         tools = [
             create_langchain_tool(
-                get_spec(name, standard=STANDARD_TOOL in claim.tool_names),
+                get_spec(name),
                 description=descriptions[name],
             )
             for name in claim.tool_names
@@ -304,13 +293,12 @@ class AgentRuntime:
         # 图步数不再把累计模型计量变成任务截断条件；停止和无进展由各自边界处理。
         config = {**saver._config(), "recursion_limit": sys.maxsize}
 
-        async def generate_title(*, fallback_only=False):
+        async def generate_title():
             fallback = title_fallback(claim.title_input)
             title = fallback
             window = context_profile(claim.snapshot)["context_window_tokens"]
             if (
-                not fallback_only
-                and not claim.title_attempted
+                not claim.title_attempted
                 and request_output_tokens(claim.snapshot, "assistant")
                 >= MIN_ASSISTANT_OUTPUT_TOKENS
                 and estimate_input_tokens({"content": claim.title_input})
@@ -350,6 +338,8 @@ class AgentRuntime:
                         "agent_conversation_title_generation_failed",
                         extra={"run_id": claim.run_id},
                     )
+            if title == "新对话":
+                return
             try:
                 await asyncio.to_thread(self._service, "save_generated_title", claim, title)
             except Exception:
@@ -362,23 +352,6 @@ class AgentRuntime:
 
         async def deliver():
             nonlocal title_task
-            response = claim.creative_response if not claim.discussion_revision else None
-            if claim.creative and not claim.discussion_revision:
-                from short_drama.agent.runtime.creative import route_turn
-
-                response = await route_turn(context, claim, callbacks, self.transport)
-            if response:
-                await asyncio.to_thread(
-                    self._service,
-                    "finish",
-                    claim,
-                    status="succeeded",
-                    content=response,
-                    direct_reply_revision=claim.input_revision,
-                )
-                if claim.title_input:
-                    title_task = asyncio.create_task(generate_title(fallback_only=True))
-                return
             title_task = asyncio.create_task(generate_title()) if claim.title_input else None
             graph = build_agent(
                 model=model,
@@ -406,53 +379,38 @@ class AgentRuntime:
             )
             from short_drama.service.assistant.execution.tools import AgentToolExecutionService
 
-            while True:
-                if saved.interrupts:
-                    await asyncio.to_thread(
-                        context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
-                    )
-                    await asyncio.to_thread(self._service, "wait", claim)
-                    return
-                message = saved.values["messages"][-1]
-                if (
-                    not isinstance(message, AIMessage)
-                    or message.tool_calls
-                    or not message.text.strip()
-                ):
-                    raise AgentGatewayError("empty_agent_response")
-                content, fragment_turn_ids = await asyncio.to_thread(
-                    AgentToolExecutionService(context).model_output, saved.values, message
+            if saved.interrupts:
+                await asyncio.to_thread(
+                    context.sandbox.release_for_wait, claim.run_id, fence=claim.fence
                 )
-                decision = await asyncio.to_thread(
-                    self._service,
-                    "finish",
-                    claim,
-                    status="succeeded",
-                    content=content,
-                    fragment_turn_ids=fragment_turn_ids,
-                    model_call_id=message.response_metadata.get("protected_usage", {}).get(
-                        "model_call_id"
-                    ),
-                    skill_activations=saved.values.get("skill_activations", []),
-                )
-                if not isinstance(decision, list):
-                    return
-                saved = await stream_run(
-                    graph,
-                    claim=claim,
-                    context=context,
-                    config=config,
-                    snapshot=saved,
-                    initial_messages=initial_messages,
-                    waits=context.waits,
-                    events=events,
-                    delivery_issues=decision,
-                )
+                await asyncio.to_thread(self._service, "wait", claim)
+                return
+            message = saved.values["messages"][-1]
+            if not isinstance(message, AIMessage) or message.tool_calls or not message.text.strip():
+                raise AgentGatewayError("empty_agent_response")
+            content, fragment_turn_ids = await asyncio.to_thread(
+                AgentToolExecutionService(context).model_output, saved.values, message
+            )
+            await asyncio.to_thread(
+                self._service,
+                "finish",
+                claim,
+                status="succeeded",
+                content=content,
+                fragment_turn_ids=fragment_turn_ids,
+                model_call_id=message.response_metadata.get("protected_usage", {}).get(
+                    "model_call_id"
+                ),
+            )
 
         try:
 
+            def renew_locked():
+                with run_db_lock:
+                    return self._service("renew", claim)
+
             async def renew():
-                return await asyncio.to_thread(self._service, "renew", claim)
+                return await asyncio.to_thread(renew_locked)
 
             async def control():
                 return await asyncio.to_thread(self._service, "execution_active", claim)

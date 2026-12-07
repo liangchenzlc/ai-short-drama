@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Agent 调试台 · Miniart</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/inspector.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <img src="/mark.svg" alt="" width="31" height="31" /><strong>Agent 调试台</strong><i></i
+        ><span>Miniart</span>
+      </div>
+      <div class="topActions">
+        <span class="local">本机只读</span
+        ><button id="refresh" title="重新从数据库读取" class="refresh">
+          <span aria-hidden="true">↻</span> 刷新
+        </button>
+      </div>
+    </header>
+    <div class="layout">
+      <aside id="sidebar">
+        <div class="sideHead">
+          <h2>会话</h2>
+          <span class="indexWord">SESSIONS</span>
+        </div>
+        <label class="search"
+          ><svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <circle cx="10" cy="10" r="6.5" />
+            <path d="m15 15 5 5" /></svg
+          ><input
+            id="search"
+            type="search"
+            aria-label="按会话标题或 ID 搜索"
+            placeholder="搜索标题或 ID"
+            maxlength="120"
+        /></label>
+        <div id="sessions" class="sessionList"></div>
+      </aside>
+      <main>
+        <div class="context">
+          <button id="mobileSessions" class="mobileSessions">切换会话</button>
+          <div class="eyebrow"><b></b> SESSION INSPECTOR</div>
+          <h1 id="title">正在读取会话…</h1>
+          <div id="contextMeta" class="meta"></div>
+        </div>
+        <div class="navigation">
+          <div class="views">
+            <button id="traceTab" aria-pressed="true">执行轨迹</button
+            ><button id="chatTab" aria-pressed="false">会话消息</button>
+          </div>
+          <select id="runs" aria-label="选择运行" hidden></select>
+        </div>
+        <div class="panes">
+          <section class="sequence" aria-label="运行时间线">
+            <div class="paneHead">
+              <div>
+                <span class="sectionNo">01</span>
+                <h2 id="listTitle">时间线</h2>
+              </div>
+              <span class="count" id="count"></span>
+            </div>
+            <div class="filters" id="filters"></div>
+            <div class="steps" id="steps"></div>
+          </section>
+          <section class="inspect" aria-label="记录详情">
+            <div class="paneHead">
+              <div>
+                <span class="sectionNo">02</span>
+                <h2>记录详情</h2>
+              </div>
+              <span id="detailKind" class="indexWord"></span>
+            </div>
+            <div id="detail"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <div id="notice" role="status" class="srOnly"></div>
+  </body>
+</html>

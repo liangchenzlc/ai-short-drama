@@ -289,7 +289,7 @@ def package_markdown(metadata: dict, instructions: str, resources: list[dict]) -
 
 
 def validate_package_size(metadata: dict, instructions: str, resources: list[dict]) -> None:
-    main = package_markdown(metadata, instructions, resources)
+    main = metadata.get("source_markdown") or package_markdown(metadata, instructions, resources)
     size = len(main.encode("utf-8"))
     if (
         size > MAX_SKILL_BYTES

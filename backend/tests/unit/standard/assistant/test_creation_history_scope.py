@@ -206,7 +206,11 @@ def test_standard_tool_pool_keeps_history_memory_and_media_without_legacy_comman
     assert {
         "runtime__read_conversation_history",
         "runtime__read_memory",
-        "runtime__remember_memory",
+        "runtime__manage_memory",
+        "workbench__edit_standard_writing",
+        "workbench__edit_standard_assets",
+        "workbench__edit_standard_storyboard",
+        "workbench__save_generation_settings",
         "workbench__submit_generation_batch",
     } <= names
 
@@ -247,7 +251,8 @@ def test_describe_target_keeps_media_context_without_old_project_body_tokens(ses
         "workspace_id": str(project.active_workspace_id),
         "mode": "standard",
     }
-    assert result["image_models"][0:1] == []
+    assert result["models"] == []
+    assert result["next_model_offset"] is None
     assert not {"content_version", "storyboard_version"}.intersection(result)
 
 
@@ -361,7 +366,7 @@ def test_retired_standard_receipt_is_readable_but_cannot_be_undone(session):
     tasks = AssistantTaskService(session, SimpleNamespace(agent_enabled=True))
     preview = tasks.undo_preview(history.operation.id)
     assert len(preview.items) == 1 and not preview.items[0].allowed
-    assert "延期" in preview.items[0].reason
+    assert "尚未接入" in preview.items[0].reason
     with pytest.raises(WorkflowError) as caught:
         tasks.undo_batch(
             history.operation.id,
@@ -370,8 +375,6 @@ def test_retired_standard_receipt_is_readable_but_cannot_be_undone(session):
         )
     assert caught.value.code == "assistant_undo_conflict"
     with session.begin():
-        assert standard_result_keys(session, 1, session.get(AgentTask, history.task.id)) == {
-            f"{project.id}:{project.id}:{project.active_workspace_id}:asset:{asset.id}"
-        }
+        assert standard_result_keys(session, 1, session.get(AgentTask, history.task.id)) == set()
         assert session.get(Asset, asset.id).deleted_at is None
         assert session.get(AgentOperation, history.operation.id).changes[0]["after"] == after

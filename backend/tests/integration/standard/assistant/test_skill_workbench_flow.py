@@ -1047,7 +1047,6 @@ def test_native_result_keeps_episode_location_in_a_new_run(workbench_flow, kind,
             {
                 "task_id": flow.accepted.task.id,
                 "content": "继续修改刚保存的内容，不要新建",
-                "confirm_unknown": True,
             },
             uuid4().hex,
         )

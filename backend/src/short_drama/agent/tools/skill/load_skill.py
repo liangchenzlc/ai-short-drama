@@ -35,5 +35,5 @@ SPEC = runtime_spec(
     invoke_locked,
     skill_state=True,
     effect="context",
-    fixed=True,
+    default_modes="always",
 )

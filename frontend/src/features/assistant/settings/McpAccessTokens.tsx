@@ -11,9 +11,11 @@ const dateLabel = (value: string | null) => value
   ? new Date(value).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
   : '长期有效';
 
+const mcpWorkbenchTools = ['workbench__apply_canvas_patch', 'workbench__set_image_group_primary'];
+
 function permissionLabel(token: McpAccessToken) {
   if (token.tool_names.includes('workbench__submit_generation_batch')) return '工作台操作、媒体生成';
-  return token.tool_names.includes('workbench__apply_standard_patch') ? '工作台操作' : '只读访问';
+  return mcpWorkbenchTools.some(name => token.tool_names.includes(name)) ? '工作台操作' : '只读访问';
 }
 
 function McpConnection({ value }: { value: string }) {

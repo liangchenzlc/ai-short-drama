@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
+
+from sqlalchemy import select
 
 from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.core.skill_catalog import BUILTIN_NAMES as BUILTIN_NAMES
 from short_drama.db.access.identity import scoped_key
+from short_drama.domain.assistant.context.context import AgentSkill
 from short_drama.schemas.assistant.context.context import SkillDelete, SkillPatch
-from short_drama.schemas.base import UINT64_MAX
 from short_drama.schemas.skills.catalog.skill import (
     MAX_PACKAGE_BYTES,
-    SkillCopy,
+    SkillBatchDelete,
+    SkillBatchDeleteResult,
     SkillCreate,
     SkillMetadata,
     SkillSettingsPatch,
@@ -24,11 +26,9 @@ from short_drama.service.skills.catalog.versions import (
     publish_version_locked,
     read_skill,
     skill_digest,
-    skill_issues,
     skill_setting,
 )
 from short_drama.service.skills.packages.skill_package import (
-    mode_tool_issues,
     package_digest,
     validate_package_size,
 )
@@ -38,12 +38,12 @@ from short_drama.service.skills.resources.skill_resource import (
 
 
 class SkillEditing(SkillServiceBase):
-    def create(self, payload, idempotency_key=None, *, filename=None, _source=None, _identity=None):
+    def create(self, payload, idempotency_key=None, *, filename=None):
         owner = self._actor().user_id
         content = SkillCreate.model_validate(self._payload(SkillCreate, payload))
         request_hash = skill_digest(
             json.dumps(
-                _identity or {"content": content.model_dump(mode="json"), "filename": filename},
+                {"content": content.model_dump(mode="json"), "filename": filename},
                 ensure_ascii=False,
                 sort_keys=True,
                 separators=(",", ":"),
@@ -70,14 +70,6 @@ class SkillEditing(SkillServiceBase):
             replay = self._replay(owner, key, request_hash)
             if replay is not None:
                 return replay
-            if _source is not None:
-                source = (
-                    self._builtin(_source[0], owner)
-                    if _source[0] in BUILTIN_NAMES
-                    else self._detail(self._skill(_source[0], lock=True))
-                )
-                if source.content_version != _source[1]:
-                    raise Conflict("复制来源已更新，请核对新版本后重试")
             validate_staged_resources_locked(self.session, manifest)
             now = utcnow()
             row = self.dao.create(
@@ -154,15 +146,6 @@ class SkillEditing(SkillServiceBase):
                 "agent_skill_package_too_large", "Skill 文本与资料合计不能超过 1 MiB", 422
             )
         metadata = self._metadata(content, resources=manifest)
-        if "resources" not in values:
-            metadata["issues"] = list(
-                dict.fromkeys(
-                    skill_issues(
-                        metadata, content.instructions, manifest, tool_lookup=self.tool_lookup
-                    )
-                    + mode_tool_issues(content.required_tools, content.modes, self.tool_lookup)
-                )
-            )
         self._validate_write(metadata, manifest)
         validate_package_size(metadata, content.instructions, manifest)
         if "resources" in values:
@@ -172,8 +155,6 @@ class SkillEditing(SkillServiceBase):
             row = self._skill(identifier, lock=True)
             if row.row_version != values["row_version"]:
                 raise Conflict("技能已被修改，请先核对最新内容")
-            if row.row_version == UINT64_MAX or row.content_version == UINT64_MAX:
-                raise Conflict("Skill 保存版本已达到上限")
             version = current_version(self.session, str(row.id), row.content_version)
             if version is None:
                 raise WorkflowError(
@@ -209,9 +190,6 @@ class SkillEditing(SkillServiceBase):
         with self._transaction():
             lock_skill_owner(self.session, owner)
             row = None if key in BUILTIN_NAMES else self._skill(key, lock=True)
-            setting = skill_setting(self.session, owner, key, lock=True)
-            if (setting.row_version if setting else 0) != values.row_version:
-                raise Conflict("Skill 启停设置已更新，请核对最新设置")
             if values.enabled:
                 current = self._builtin(key, owner) if row is None else self._detail(row)
                 if not current.compatible:
@@ -221,67 +199,6 @@ class SkillEditing(SkillServiceBase):
             self._write_settings(owner, key, row=row, enabled=values.enabled)
             self.session.flush()
             return self._builtin(key, owner) if row is None else self._detail(row)
-
-    def copy(self, identifier, payload, idempotency_key):
-        values = SkillCopy.model_validate(self._payload(SkillCopy, payload))
-        owner = self._actor().user_id
-        identity = {"copy_from": str(identifier), **values.model_dump(mode="json")}
-        request_hash = skill_digest(
-            json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        )
-        key = scoped_key(self.session, idempotency_key)
-        with self._transaction(read_only=True):
-            replay = self._replay(owner, key, request_hash)
-            if replay is not None:
-                return replay
-        original = self.detail(identifier)
-        if original.content_version != values.content_version:
-            raise Conflict("复制来源已更新，请核对新版本后重试")
-        resources = []
-        for item in original.resources:
-            if item.kind == "image":
-                with self._transaction(read_only=True):
-                    version = current_version(self.session, str(identifier), values.content_version)
-                    manifest = next(row for row in version.resources if row["path"] == item.path)
-                resources.append(
-                    dict(
-                        path=item.path,
-                        kind=item.kind,
-                        encoding="base64",
-                        content=base64.b64encode(self._resource_data(manifest)).decode(),
-                    )
-                )
-                continue
-            chunks, offset = [], 0
-            while True:
-                part = self.resource_content(
-                    identifier, values.content_version, item.path, offset=offset
-                )
-                chunks.append(part.content)
-                if part.next_offset is None:
-                    break
-                offset = part.next_offset
-            resources.append(dict(path=item.path, kind=item.kind, content="".join(chunks)))
-        content = {
-            key: value
-            for key, value in original.model_dump().items()
-            if key in SkillMetadata.model_fields
-        }
-        content.update(
-            name=values.name or f"{original.name}（副本）"[:120],
-            instructions=original.instructions,
-            resources=resources,
-            source=f"复制自 {original.id} 版本 {original.content_version}。{original.source}"[
-                :4000
-            ],
-            source_markdown=original.source_markdown,
-        )
-        return self.create(
-            content,
-            idempotency_key,
-            _source=(str(identifier), values.content_version),
-            _identity=identity,
-        )
 
     def delete(self, identifier, payload):
         if str(identifier) in BUILTIN_NAMES:
@@ -295,9 +212,34 @@ class SkillEditing(SkillServiceBase):
             row = self._skill(identifier, lock=True)
             if row.row_version != expected:
                 raise Conflict("技能已被修改，请先核对最新内容")
-            if row.row_version == UINT64_MAX:
-                raise Conflict("Skill 保存版本已达到上限")
             row.deleted_at = row.updated_at = utcnow()
             row.enabled = 0
             row.row_version += 1
             self._write_settings(owner, str(row.id), row=row, enabled=False)
+
+    def batch_delete(self, payload):
+        ids = self._payload(SkillBatchDelete, payload)["ids"]
+        owner = self._actor().user_id
+        with self._transaction():
+            lock_skill_owner(self.session, owner)
+            rows = list(
+                self.session.scalars(
+                    select(AgentSkill)
+                    .where(
+                        AgentSkill.id.in_(ids),
+                        AgentSkill.owner_user_id == owner,
+                        AgentSkill.deleted_at.is_(None),
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            now = utcnow()
+            deleted_ids: list[str] = []
+            for row in rows:
+                row.deleted_at = row.updated_at = now
+                row.enabled = 0
+                row.row_version += 1
+                self._write_settings(owner, str(row.id), row=row, enabled=False)
+                deleted_ids.append(str(row.id))
+            return SkillBatchDeleteResult(deleted_ids=deleted_ids)

@@ -321,7 +321,7 @@ def test_paused_task_can_change_model_in_a_new_attempt(task_workspace, status):
         assert new_run.config_snapshot["model_key"] == "replacement"
 
 
-def test_unknown_attempt_requires_explicit_confirmation_before_continuing(task_workspace):
+def test_unknown_attempt_can_continue_directly_with_new_message(task_workspace):
     factory, settings, _ = task_workspace
     conversation, accepted = new_task(task_workspace)
     with factory() as session:
@@ -335,17 +335,10 @@ def test_unknown_attempt_requires_explicit_confirmation_before_continuing(task_w
         task.status, task.phase = "paused_error", "terminal"
         session.commit()
         service = task_service(session, settings)
-        body = {"task_id": str(task.id), "content": "继续创作"}
-        with pytest.raises(WorkflowError) as caught:
-            service.send_task_message(conversation.id, body, "unknown-continue")
-        assert caught.value.code == "assistant_acceptance_check_required"
         resumed = service.send_task_message(
             conversation.id,
-            {
-                **body,
-                "confirm_unknown": True,
-            },
-            "confirmed-continue",
+            {"task_id": str(task.id), "content": "继续创作"},
+            "unknown-continue",
         )
         assert resumed.run.id != run.id
 

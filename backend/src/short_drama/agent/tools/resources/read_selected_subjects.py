@@ -16,4 +16,5 @@ SPEC = runtime_spec(
     ReadSelectedSubjects,
     invoke_locked,
     effect="read",
+    default_modes=frozenset({"standard", "infinite_canvas"}),
 )

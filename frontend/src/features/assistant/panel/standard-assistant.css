@@ -22,6 +22,9 @@
   padding: 0;
   color: var(--assistant-secondary);
 }
+.ai-assistant-standard .ai-assistant-header .studio-feedback-indicator.has-issues {
+  color: var(--warning, #fbbf24);
+}
 .ai-assistant-standard .ai-assistant-header .ant-btn:hover:not(:disabled) {
   color: var(--assistant-foreground);
   background: var(--surface-hover);
@@ -112,12 +115,6 @@
   min-width: 32px;
   width: 32px;
   height: 32px;
-}
-.ai-assistant-standard .ai-assistant-notice {
-  padding: 10px 12px;
-  gap: 6px 8px;
-  font-size: 12px;
-  line-height: 1.7;
 }
 .ai-assistant-standard .ai-assistant-queued > div {
   padding-block: 4px;

@@ -18,14 +18,28 @@ async function editsFromAgent(page: Page) {
     if (cursor >= frames.length) await new Promise<void>(resolve => { wake = resolve; });
     await route.fulfill({ contentType: 'text/event-stream', body: frames.slice(cursor).join('') });
   });
-  function notify() {
+  function notify(resources = [{ kind: 'workspace_settings', id: '20', action: 'updated', row_version: state.workspaceSettings.row_version }]) {
     const seq = frames.length + 1;
     const change = { account_id: '1', project_id: '10', workspace_id: '20', source: { kind: 'operation', id: String(200 + seq) },
-      resources: [{ kind: 'workspace_settings', id: '20', action: 'updated', row_version: state.workspaceSettings.row_version }], collections: [] };
+      resources, collections: [] };
     frames.push(`data: ${JSON.stringify({ seq, event_type: 'operation.completed', payload: { workbench_change: change } })}\n\n`); wake?.();
   }
   return { state, notify, writes: () => state.requests.filter(r => r.path === `${workspaceRoot}/settings` && r.method === 'PATCH').map(r => r.body) };
 }
+
+test('保存故事后自动片名出现在顶栏，无需刷新，仍可手动改名', async ({ page }) => {
+  const { state, notify } = await editsFromAgent(page);
+  state.project.name = '未命名项目';
+  await page.goto(`${root}/source`);
+  await expect(button(page, '未命名项目')).toBeVisible();
+  Object.assign(state.project, { name: '逆时药房', row_version: '2' });
+  notify([{ kind: 'project_name', id: '10', action: 'updated', row_version: '2' }]);
+  await button(page, '逆时药房').click();
+  const name = page.getByRole('textbox', { name: '作品名称' });
+  await name.fill('末班药房'); await name.press('Enter');
+  await expect.poll(() => state.project.name).toBe('末班药房');
+  await expect(button(page, '末班药房')).toBeVisible();
+});
 
 test('手动新建只导航到作品设置；默认不是修改，单选不可取消，保存后回工作台', async ({ page }, info) => {
   const state = await fixture(page, true); Object.assign(state.workspaceSettings, blank);

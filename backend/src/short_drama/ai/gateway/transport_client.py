@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import time
 from io import BytesIO
 from urllib.parse import urljoin, urlsplit
@@ -41,6 +42,38 @@ from short_drama.ai.gateway.support import (
 )
 from short_drama.ai.gateway.transport import MultipartBody, response_retry_after, validated_url
 from short_drama.ai.types import GenerationError
+
+_SAFE_PROVIDER_CODE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _extract_safe_provider_code(data: bytes, secrets=None) -> str | None:
+    if not data:
+        return None
+    try:
+        parsed = json.loads(data)
+    except (ValueError, UnicodeError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    secret_values = (
+        [secrets]
+        if isinstance(secrets, str) and secrets
+        else [item for item in (secrets or ()) if isinstance(item, str) and item]
+    )
+    candidates = []
+    if isinstance(parsed.get("error"), dict):
+        candidates.append(parsed["error"].get("code"))
+        candidates.append(parsed["error"].get("type"))
+    candidates.append(parsed.get("code"))
+    for value in candidates:
+        if not isinstance(value, str):
+            continue
+        cleaned = value.strip()
+        if _SAFE_PROVIDER_CODE.fullmatch(cleaned) and not any(
+            token in cleaned for token in secret_values
+        ):
+            return cleaned
+    return None
 
 
 class GatewayTransport(GatewayBase):
@@ -308,26 +341,40 @@ class GatewayTransport(GatewayBase):
                 retryable=retryable,
                 accepted_unknown=submitting and status >= 500,
                 retry_after=retry_after,
+                provider_code=_extract_safe_provider_code(data, secrets),
             )
+        provider_code = (
+            _extract_safe_provider_code(data, secrets) if status < 200 or status >= 300 else None
+        )
         if status in (404, 405):
             # A generic 404 can be a model/business error, not proof of a wrong protocol.
             # Do not authorize a second paid POST from status alone.
-            raise GenerationError("provider_endpoint")
+            raise GenerationError(
+                "provider_endpoint", http_status=status, provider_code=provider_code
+            )
         if status in (401, 403):
-            raise GenerationError("provider_auth")
+            raise GenerationError("provider_auth", http_status=status, provider_code=provider_code)
         if status == 429:
-            raise GenerationError("provider_rate_limit", retryable=True)
+            raise GenerationError(
+                "provider_rate_limit",
+                retryable=True,
+                http_status=status,
+                provider_code=provider_code,
+            )
         if 300 <= status < 400:
-            raise GenerationError("provider_redirect")
+            raise GenerationError("provider_redirect", http_status=status)
         if status >= 500:
             raise GenerationError(
                 "upstream_unavailable",
                 accepted_unknown=submitting,
                 retryable=not submitting,
                 http_status=status,
+                provider_code=provider_code,
             )
         if status < 200 or status >= 300:
-            raise GenerationError("provider_rejected", http_status=status)
+            raise GenerationError(
+                "provider_rejected", http_status=status, provider_code=provider_code
+            )
         content_type = next(
             (value for key, value in response_headers.items() if key.lower() == "content-type"), ""
         )

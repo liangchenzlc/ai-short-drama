@@ -10,6 +10,7 @@ from short_drama.agent.context.delegation_results import visible_business_output
 from short_drama.agent.context.operation_receipts import scoped_operation_locked
 from short_drama.agent.context.standard_results import read_standard_results_locked
 from short_drama.agent.context.subjects import visible_result_reference
+from short_drama.agent.tools.contracts import CANVAS_TOOL, STANDARD_WRITE_TOOLS
 from short_drama.core.config import Settings
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
@@ -17,7 +18,7 @@ from short_drama.domain.assistant.conversations.models import AgentConversation
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
-from short_drama.schemas.assistant.operations.tool_inputs import ReadTaskResults
+from short_drama.schemas.assistant.operations.tool_inputs import ReadReceipt
 
 
 def result_sources_locked(
@@ -86,11 +87,11 @@ def read_results_locked(
     conversation: AgentConversation,
     task: AgentTask,
     operation: AgentOperation,
-    values: ReadTaskResults,
+    values: ReadReceipt,
     settings: Settings | None,
 ) -> dict[str, Any]:
     source = scoped_operation_locked(session, task, operation, values.operation_id)
-    if source.tool_name not in {"workbench__apply_standard_patch", "workbench__apply_canvas_patch"}:
+    if source.tool_name not in STANDARD_WRITE_TOOLS | {CANVAS_TOOL}:
         raise WorkflowError(
             "invalid_tool_arguments",
             "operation_id 必须是原始保存操作，不能使用读取操作或回执查询自身的 ID。"
@@ -100,10 +101,10 @@ def read_results_locked(
         )
     reader = (
         read_canvas_results_locked
-        if source.tool_name == "workbench__apply_canvas_patch"
+        if source.tool_name == CANVAS_TOOL
         else read_standard_results_locked
     )
-    if source.tool_name == "workbench__apply_standard_patch":
+    if source.tool_name in STANDARD_WRITE_TOOLS:
         from short_drama.agent.context.business_scope import assistant_invocation_locked
 
         identity = assistant_invocation_locked(

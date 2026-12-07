@@ -1,7 +1,9 @@
 """Checkpoint state and process-local dependencies for one trusted execution scope."""
 
 import asyncio
+import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -38,6 +40,7 @@ def merge_tool_names(current: list[str], updates: list[str]) -> list[str]:
 
 class AssistantState(AgentState, total=False):
     scope_id: str
+    execution_mode: str | None
     applied_input_revision: int
     context_initialized: bool
     skill_activations: Annotated[list[dict], merge_activations]
@@ -70,6 +73,15 @@ class RuntimeContext:
     # 子图工具池由可信组合边界提供，不能从根 Task 推导。
     root_tool_names: tuple[str, ...] = field(default_factory=tuple)
     subtask_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(3))
+    tool_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
+    run_db_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @contextmanager
+    def locked_session(self):
+        # 同 Run 事务在数据库侧已被 Project 行锁串行化；先在进程内排队避免占满连接池与读超时。
+        with self.run_db_lock:
+            with self.factory.begin() as session:
+                yield session
 
     @property
     def scope_id(self) -> int:

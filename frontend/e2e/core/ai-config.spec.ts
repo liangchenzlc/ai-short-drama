@@ -344,3 +344,52 @@ test('账号记忆自动保存，关闭重开保留失败草稿，删除使用�
   await expect(manager.getByText('还没有长期记忆', { exact: true })).toBeVisible();
   await expect(manager.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
 });
+
+test('管理记忆支持手动新建与置顶排序', async ({ page }) => {
+  await settingsFixture(page);
+  const items: MemoryItem[] = [
+    {
+      id: '901', kind: 'preference', memory_key: 'voice-style', title: '配音风格', content: '旁白保持克制低沉',
+      aliases: [], tags: [], pinned: false, state: 'active', origin: 'explicit', content_version: '1',
+      created_at: '2026-12-06T00:00:00Z', updated_at: '2026-12-06T00:00:00Z',
+    },
+  ];
+  let createdHeader = '';
+  await page.route('**/api/v1/assistant/memory**', route => {
+    const request = route.request();
+    const body = request.postDataJSON() ?? {};
+    const url = new URL(request.url());
+    if (request.method() === 'POST') {
+      createdHeader = request.headers()['idempotency-key'] ?? '';
+      const created: MemoryItem = {
+        id: '902', kind: body.kind, memory_key: body.memory_key, title: body.title, content: body.content,
+        aliases: [], tags: [], pinned: !!body.pinned, state: 'active', origin: 'explicit', content_version: '1',
+        created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z',
+      };
+      items.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (request.method() === 'PATCH') {
+      const id = url.pathname.split('/').pop();
+      const target = items.find(row => row.id === id)!;
+      Object.assign(target, body, { content_version: String(Number(target.content_version) + 1) });
+      return route.fulfill({ json: target });
+    }
+    const sorted = [...items].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    return route.fulfill({ json: { items: sorted, total: sorted.length, offset: 0, limit: 20 } });
+  });
+  await page.goto('/settings/assistant/memory');
+  await page.getByRole('button', { name: '管理记忆', exact: true }).click();
+  const manager = page.getByRole('dialog', { name: '管理记忆', exact: true });
+  await manager.getByRole('button', { name: '新建', exact: true }).click();
+  const creator = page.getByRole('dialog', { name: '新建记忆', exact: true });
+  await creator.getByRole('textbox', { name: '记忆标题' }).fill('画风与画幅');
+  await creator.getByRole('textbox', { name: '记忆内容' }).fill('国漫赛博写实风格，默认 16:9 横屏');
+  await creator.getByRole('button', { name: '置顶', exact: true }).click();
+  await creator.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(manager.getByRole('heading', { name: '画风与画幅', exact: true })).toBeVisible();
+  expect(createdHeader).toMatch(/^mem-/);
+  await expect(manager.getByRole('button', { name: '取消置顶：画风与画幅', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await manager.getByRole('button', { name: '取消置顶：画风与画幅', exact: true }).click();
+  await expect(manager.getByRole('button', { name: '置顶记忆：画风与画幅', exact: true })).toHaveAttribute('aria-pressed', 'false');
+});

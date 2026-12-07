@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -42,19 +43,23 @@ class GraphResources:
         self.model_state = ContextVar("resource_model_state", default=None)
         self.model_group = ContextVar("resource_model_group", default=None)
         self._resolver, self._storage = None, None
+        self._resolver_lock = threading.Lock()
 
     def resolver(self):
         if self._resolver is None:
-            if self.resolver_factory is not None:
-                self._resolver = self.resolver_factory()
-            else:
-                from short_drama.service.media.files.storage import StorageService
-                from short_drama.storage.minio import MinioStorage
+            with self._resolver_lock:
+                if self._resolver is None:
+                    if self.resolver_factory is not None:
+                        self._resolver = self.resolver_factory()
+                    else:
+                        from short_drama.service.media.files.storage import StorageService
+                        from short_drama.storage.minio import MinioStorage
 
-                self._storage = MinioStorage(self.context.settings)
-                self._resolver = ResourceResolver(
-                    StorageService(self._storage, self.context.settings), self.context.settings
-                )
+                        self._storage = MinioStorage(self.context.settings)
+                        self._resolver = ResourceResolver(
+                            StorageService(self._storage, self.context.settings),
+                            self.context.settings,
+                        )
         return self._resolver
 
     def close(self):
@@ -73,7 +78,7 @@ class GraphResources:
         if not intent and not result.get("image_ref"):
             return output
         try:
-            with self.context.factory.begin() as session:
+            with self.context.locked_session() as session:
                 operation = session.get(AgentOperation, operation_id)
                 call = session.get(AgentToolCall, operation.tool_call_id)
                 conversation, task, run, operation = execution_locked(
@@ -250,7 +255,7 @@ class GraphResources:
         return [*delivered, *media], resources, {}
 
     def _authorize(self, message, result):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run, operation = execution_locked(
                 session, self.context, message.tool_call_id
             )

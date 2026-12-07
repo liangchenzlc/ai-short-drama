@@ -8,7 +8,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 
 from short_drama.agent.context.business_scope import assistant_invocation_locked
-from short_drama.agent.tools.contracts import STANDARD_TOOL, ToolSpec, validate_tool_arguments
+from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
 from short_drama.agent.tools.runtime import create_runtime_tool, execution_locked
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.service.assistant.operations.invocation import BusinessInvocationService
@@ -36,59 +36,66 @@ def create_langchain_tool(spec: ToolSpec, *, description: str | None = None) -> 
 
 async def invoke_business_tool(spec, arguments, context, tool_call_id, state=None):
     values = validate_tool_arguments(spec.args_schema, arguments)
-    return await asyncio.to_thread(
-        _invoke_business_tool, spec, values, context, tool_call_id, state or {}
-    )
+    prepared = None
+    if spec.prepare is not None:
+        prepared = await asyncio.to_thread(spec.prepare, values, context, tool_call_id)
+    committed = False
+    try:
+        if prepared is None:
+            result = await asyncio.to_thread(
+                _invoke_business_tool, spec, values, context, tool_call_id, state or {}
+            )
+        else:
+            result = await asyncio.to_thread(
+                _invoke_business_tool,
+                spec,
+                values,
+                context,
+                tool_call_id,
+                state or {},
+                prepared=prepared,
+            )
+        committed = True
+        return result
+    finally:
+        if isinstance(prepared, dict) and callable(prepared.get("cleanup")):
+            if not committed or not prepared.get("consumed"):
+                await asyncio.to_thread(prepared["cleanup"])
 
 
-def _invoke_business_tool(spec, values, context, tool_call_id, state):
-    with context.factory.begin() as session:
+def _invoke_business_tool(spec, values, context, tool_call_id, state, prepared=None):
+    with context.locked_session() as session:
         conversation, task, run, operation = execution_locked(session, context, tool_call_id)
         identity = assistant_invocation_locked(session, conversation, task, run, operation)
         mutating = spec.effect in {"write", "submit"}
         first_execution = operation.business_invocation_id is None
-        proofs, source_hash = {}, None
-        if mutating and first_execution and (task.execution_target or {}).get("mode") == "standard":
-            from short_drama.service.assistant.execution.delivery import guard_standard_write
+        proofs = {}
+        mode = (task.execution_target or {}).get("mode")
+        if mutating and first_execution and mode in {"standard", "infinite_canvas"}:
+            from short_drama.service.assistant.execution.delivery import guard_selected_skills
 
-            identity, proofs, source_hash = guard_standard_write(
-                session, task, run, operation, values, identity, state
+            proofs = guard_selected_skills(session, task, run, operation, state)
+        session.info["assistant_operation"] = operation
+        if prepared is not None:
+            session.info["tool_prepared"] = prepared
+        try:
+            result = BusinessInvocationService(session, context.settings).execute_locked(
+                identity,
+                spec.name,
+                values,
+                spec.handler,
+                mutating=mutating,
             )
-        result = BusinessInvocationService(session, context.settings).execute_locked(
-            identity,
-            spec.name,
-            values,
-            spec.handler,
-            mutating=mutating,
-        )
-        if source_hash is not None:
-            delivery = {**task.plan["standard_delivery"], "source_hash": source_hash}
-            task.plan = {**task.plan, "standard_delivery": delivery}
+        finally:
+            session.info.pop("tool_prepared", None)
         operation.business_invocation_id = (
             int(result["business_invocation_id"]) if result.get("business_invocation_id") else None
         )
         operation.result_refs = result.get("result_refs", [])
         if operation.business_invocation_id:
             receipt = session.get(BusinessToolInvocation, operation.business_invocation_id)
-            if (
-                first_execution
-                and spec.name == STANDARD_TOOL
-                and task.effective_state.get("creative_turn")
-            ):
-                from short_drama.service.assistant.operations.creative import write_receipt
-
-                refs = write_receipt(session, task, receipt.changes, operation.result_refs)
-                result = {**result, "result_refs": refs}
-                receipt.result = deepcopy(result)
-                receipt.result_refs = operation.result_refs = refs
             if proofs:
                 result = {**result, "skill_deliveries": list(proofs.values())}
                 receipt.result = deepcopy(result)
             operation.changes = deepcopy(receipt.changes)
-            if first_execution and spec.name == STANDARD_TOOL:
-                from short_drama.service.assistant.execution.delivery import (
-                    verify_replacement_locked,
-                )
-
-                verify_replacement_locked(session, conversation, task, run, values, receipt.changes)
         return result

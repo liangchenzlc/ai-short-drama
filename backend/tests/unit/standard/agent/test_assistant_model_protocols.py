@@ -379,6 +379,61 @@ def test_official_retry_preserves_nonrecoverable_error_boundaries(error, expecte
     assert attempts.calls == expected_calls
 
 
+def test_writing_invalid_json_retry_diagnoses_array_closure_without_leaking_text():
+    executed = []
+
+    @tool("workbench__edit_standard_writing")
+    def edit_writing(actions: list[dict]) -> str:
+        """Save writing actions."""
+        executed.append(actions)
+        return "saved"
+
+    secret_story = "PRIVATE_STORY_BODY_DO_NOT_ECHO"
+    bad_args = (
+        '{"actions":[{"action":"update_story_document",'
+        f'"patch":{{"row_version":"1","synopsis":"{secret_story}"}}}},'
+        '"allow_clear":false}]}'
+    )
+    invalid = sse_response("chat", calls=[("bad", "workbench__edit_standard_writing", {})]).replace(
+        json.dumps("{}").encode(), json.dumps(bad_args).encode()
+    )
+    transport = RetryWireTransport(
+        [
+            invalid,
+            sse_response(
+                "chat",
+                calls=[
+                    (
+                        "valid",
+                        "workbench__edit_standard_writing",
+                        {"actions": [{"action": "update_story_document"}]},
+                    )
+                ],
+            ),
+            sse_response("chat", text="Done"),
+        ]
+    )
+    config = {**configured("https://fixture.invalid/v1", "chat"), "provider": "deepseek"}
+    model = build_chat_model(
+        config,
+        "fixture-key",
+        callbacks=ModelCallbacks(settings=SETTINGS),
+        transport=transport,
+    )
+    graph = create_agent(
+        model, tools=[edit_writing], middleware=[assistant_retry(model, [edit_writing])]
+    )
+    result = asyncio.run(graph.ainvoke({"messages": [HumanMessage(content="Save story")]}))
+    assert result["messages"][-1].content == "Done"
+    assert executed == [[{"action": "update_story_document"}]]
+    correction = transport.calls[1]["messages"][0]["content"]
+    assert "工具参数不是有效 JSON" in correction
+    assert "workbench__edit_standard_writing" in correction
+    assert "未闭合的 '[' 数组" in correction
+    assert "禁止并行调用" in correction and "1~2 个字段" in correction
+    assert secret_story not in correction
+
+
 def configured(base, protocol):
     config = snapshot(base, protocol)
     if protocol == "claude":

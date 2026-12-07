@@ -13,6 +13,7 @@ from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.tasks.task import (
+    AgentOperation,
     AgentTask,
 )
 from short_drama.schemas.assistant.tasks.task import (
@@ -69,9 +70,7 @@ class TaskMessageOperations(TaskServiceBase):
             ) from None
         return model.id, snapshot
 
-    def send_task_message_locked(
-        self, conversation, inputs, idempotency_key, *, decision=None, creative_launch=None
-    ):
+    def send_task_message_locked(self, conversation, inputs, idempotency_key, *, decision=None):
         key, request_hash = attachment_key(idempotency_key), digest(inputs.model_dump(mode="json"))
         dao = AgentTaskDAO(self.session)
         existing = self.session.scalar(
@@ -99,18 +98,9 @@ class TaskMessageOperations(TaskServiceBase):
         inputs = self._project_inputs(conversation, task, inputs)
         from short_drama.service.assistant.tasks.director import validate_director_message
 
-        director_targets = None
-        if not inputs.creative:
-            inputs, director_targets = validate_director_message(
-                self.session, conversation, task, inputs
-            )
-        elif task is not None and task.status not in {
-            "succeeded",
-            "stopped",
-            "paused_error",
-            "paused_budget",
-        }:
-            raise Conflict("请在当前创作回复结束后发送")
+        inputs, director_targets = validate_director_message(
+            self.session, conversation, task, inputs
+        )
         previous = dao.latest_run(task.id) if task else None
         continuing = (
             previous is not None
@@ -123,6 +113,11 @@ class TaskMessageOperations(TaskServiceBase):
         )
         if task is None:
             model_id, snapshot = decision or self.select_task_model(inputs.model_config_id)
+            inherited_skills = (
+                self._inherit_conversation_skills_locked(conversation, inputs.execution_target)
+                if "skills" not in inputs.model_fields_set and not inputs.new_task
+                else []
+            )
             now = utcnow()
             task = AgentTask(
                 id=next_id(),
@@ -142,10 +137,10 @@ class TaskMessageOperations(TaskServiceBase):
                 if inputs.execution_target
                 else None,
                 context_snapshot=None,
-                selected_skills=[],
+                selected_skills=inherited_skills,
                 effective_state={
                     "engine": ENGINE_VERSION,
-                    **({"director": True} if inputs.director else {}),
+                    **({"director": True, "director_exclusive": True} if inputs.director else {}),
                     "agent_policy": {"stop": "boundary.v1"},
                     "standard_workspace_scope": bool(
                         inputs.execution_target
@@ -190,12 +185,6 @@ class TaskMessageOperations(TaskServiceBase):
                 )
             if dao.has_active_operations(task.id):
                 raise Conflict("当前操作尚未结算，请先核对原任务状态")
-            if (previous.error or {}).get("accepted_unknown") and not inputs.confirm_unknown:
-                raise WorkflowError(
-                    "assistant_acceptance_check_required",
-                    "原模型请求受理结果不明，请先核对原调用，再确认继续可能产生新的模型费用。",
-                    409,
-                )
             if inputs.model_config_id is not None:
                 model_id, snapshot = self.select_task_model(inputs.model_config_id)
         message = self._input_locked(
@@ -206,7 +195,6 @@ class TaskMessageOperations(TaskServiceBase):
             request_hash,
             snapshot,
             director_targets,
-            creative_launch,
         )
         if continuing:
             close_unstarted_calls(self.session, previous)
@@ -235,6 +223,75 @@ class TaskMessageOperations(TaskServiceBase):
             )
         self.session.flush()
         return self._accepted(conversation, task, run, message)
+
+    def _inherit_conversation_skills_locked(self, conversation, execution_target):
+        from short_drama.agent.skill.progressive import freeze_catalog_locked, skill_index
+
+        prior = self.session.scalar(
+            select(AgentTask)
+            .where(AgentTask.conversation_id == conversation.id)
+            .order_by(AgentTask.id.desc())
+            .limit(1)
+        )
+        if prior is None:
+            return []
+        ordered_ids: list[str] = [
+            str(item["id"]) for item in (prior.selected_skills or []) if item.get("id")
+        ]
+        operations = self.session.scalars(
+            select(AgentOperation)
+            .where(
+                AgentOperation.task_id == prior.id,
+                AgentOperation.tool_name.in_(("runtime__load_skill", "runtime__release_skill")),
+                AgentOperation.status == "succeeded",
+            )
+            .order_by(AgentOperation.id)
+        ).all()
+        active_by_activation: dict[str, str] = {}
+        released_ids: set[str] = set()
+        for op in operations:
+            result = op.result or {}
+            if op.tool_name == "runtime__load_skill":
+                record = result.get("activation_record") or {}
+                activation_id = str(record.get("id") or result.get("activation_id") or "")
+                skill_id = str(
+                    (record.get("skill") or {}).get("id") or result.get("skill_id") or ""
+                )
+                if activation_id and skill_id:
+                    active_by_activation[activation_id] = skill_id
+                    released_ids.discard(skill_id)
+            else:
+                activation_id = str(result.get("activation_id") or "")
+                removed = active_by_activation.pop(activation_id, None)
+                if removed and removed not in active_by_activation.values():
+                    released_ids.add(removed)
+        for skill_id in active_by_activation.values():
+            if skill_id not in ordered_ids:
+                ordered_ids.append(skill_id)
+        candidate_ids = [
+            skill_id for skill_id in dict.fromkeys(ordered_ids) if skill_id not in released_ids
+        ]
+        if not candidate_ids:
+            return []
+        catalog = {
+            item["id"]: item
+            for item in freeze_catalog_locked(
+                self.session,
+                conversation.owner_user_id,
+                self.settings,
+                tool_lookup=self.tool_lookup,
+            )
+        }
+        mode = execution_target.mode if execution_target is not None else None
+        inherited = []
+        for skill_id in candidate_ids:
+            item = catalog.get(skill_id)
+            if item is None or item.get("issues"):
+                continue
+            if mode is not None and mode not in item.get("modes", []):
+                continue
+            inherited.append(skill_index(item))
+        return inherited
 
     def _accepted(self, conversation, task, run, message):
         event_metadata = self._message_event_metadata([message]).get(str(message.id))

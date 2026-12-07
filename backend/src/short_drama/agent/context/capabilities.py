@@ -7,6 +7,23 @@ from short_drama.agent.gateway.inputs import select_protocol
 from short_drama.ai.types import GenerationError
 from short_drama.core.exceptions import WorkflowError
 
+COMPACTION_SOFT_TRIGGER_TOKENS = 64_000
+COMPACTION_MIN_HEADROOM_TOKENS = 24_000
+COMPACTION_SOFT_KEEP_TOKENS = 20_000
+COMPACTION_MIN_KEEP_HEADROOM_TOKENS = 10_000
+
+
+def compaction_trigger_tokens(*, fixed: int, limit: int) -> int:
+    ratio_target = fixed + int((limit - fixed) * 0.7)
+    soft_target = max(fixed + COMPACTION_MIN_HEADROOM_TOKENS, COMPACTION_SOFT_TRIGGER_TOKENS)
+    return min(limit, ratio_target, soft_target)
+
+
+def compaction_keep_tokens(*, fixed: int, limit: int) -> int:
+    ratio_target = fixed + int((limit - fixed) * 0.25)
+    soft_target = max(fixed + COMPACTION_MIN_KEEP_HEADROOM_TOKENS, COMPACTION_SOFT_KEEP_TOKENS)
+    return min(limit, ratio_target, soft_target)
+
 
 def context_profile(snapshot):
     declaration = (snapshot.get("capability_cache") or {}).get("agent_inputs") or {}

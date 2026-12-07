@@ -21,20 +21,42 @@ class BuiltinSkillPackage(BaseModel):
     content: SkillCreate
 
 
-def builtin_skill_packages(*, tool_lookup=get_spec) -> list[BuiltinSkillPackage]:
-    root = files("short_drama").joinpath("agent", "skill", "builtin_skill_data")
+def _package_files(node, prefix: str = "") -> list[tuple[str, bytes]]:
+    entries = []
+    for child in sorted(node.iterdir(), key=lambda entry: entry.name):
+        if child.name.startswith(".") or child.name == "__pycache__":
+            continue
+        relative = f"{prefix}/{child.name}" if prefix else child.name
+        if child.is_dir():
+            entries.extend(_package_files(child, relative))
+        elif child.is_file():
+            entries.append((relative, child.read_bytes()))
+    return entries
+
+
+def builtin_skill_packages(*, tool_lookup=get_spec, root=None) -> list[BuiltinSkillPackage]:
+    root = (
+        files("short_drama").joinpath("agent", "skill", "builtin_skill_data")
+        if root is None
+        else root
+    )
     catalog = json.loads(root.joinpath("catalog.json").read_text(encoding="utf-8"))
     result = []
     for item in catalog:
         package = root.joinpath(item["directory"])
+        entries = _package_files(package)
+        existing = {path for path, _ in entries}
         output = io.BytesIO()
         with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-            for name in ("SKILL.md", "references/method.md", "assets/output-template.md"):
-                archive.writestr(name, package.joinpath(name).read_text(encoding="utf-8"))
-            if item.get("upstream") == "drama-skills":
+            for path, data in entries:
+                archive.writestr(path, data)
+            if (
+                item.get("upstream") == "drama-skills"
+                and "references/upstream-license.txt" not in existing
+            ):
                 archive.writestr(
                     "references/upstream-license.txt",
-                    root.joinpath("LICENSE-drama-skills.txt").read_text(encoding="utf-8"),
+                    root.joinpath("LICENSE-drama-skills.txt").read_bytes(),
                 )
         preview = parse_skill_import(
             output.getvalue(), item["directory"] + ".zip", tool_lookup=tool_lookup

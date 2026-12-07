@@ -89,6 +89,7 @@
 - `workspace_mode` 与 `model_config_id` 必传。画布传 `canvas_kind=agent|image|video|audio`，不传 `settings`；短剧传 `settings:{origin,visual_style,aspect_ratio,format,planned_episode_count}`（单集 1，多集 2–100），不传 `canvas_kind`。首页未选择方式时显式传 `origin:null`，也可选 `idea|novel|script`，无风格传空字符串。模型必须是本人启用且可用于对应类型的模型，不改变账号默认值。
 - `media_attachment_ids` 是独立素材标签，`upload_ids` 是就绪的普通上传。`media_references` 绑定正文中的 `@名称`：已添加的库素材传 `{media_id,token}`，已就绪的上传传 `{upload_id,token}`；同一原件在标签与正文中同时出现算两项，只认领或读取一份。普通附件、引用及原文文件合计最多 12 项。可选 `skill:{id,content_version}`。
 - 想法、画布的 `prompt` 必须是非空正文。小说/剧本至少提供非空 `source_text` 或一份有效的 `source_upload_ids`（TXT / Markdown）；粘贴原文与文件正文按顺序写入工作台原文，可选 `prompt` 则进入首条助手消息，不写入原文。完整原文由助手按页读取。助手启动保留已有媒体的归属；媒体节点启动把参考复制或转入新画布的私有文档，仅创建可编辑节点，不排生成任务。
+- 首页短剧初始项目名为「未命名项目」，会话走独立的首轮标题生成。助手首次写入故事梗概或全局大纲时可随正文提交 `suggested_project_name`；仅尚未改名的首页短剧采用，作品名可手动修改。
 - 项目、短剧设置/分集或画布文档、上传认领和回执在同一事务保存；助手分支还同时排队首条任务，不等待模型响应。受理失败不认领暂存文件。
 
 启动和查询需 `Idempotency-Key`（1–64 位 ASCII 字母、数字、`_:-`）。回执含 `project_id`、`workspace_mode` 和 `destination`：`canvas_agent` 另含 `canvas_source_key`、`conversation_id`、`message_id`；`canvas_node` 另含 `canvas_source_key`、`node_id`；`short_drama` 另含 `workspace_id`、`conversation_id`、`message_id`。按账号隔离，同键同参返回原回执，异参为 409 `idempotency_conflict`。查询暂未找到为 404 `prompt_receipt_missing`，不代表在途请求失败；已受理但目标已不可用为 410 `prompt_destination_unavailable`，不会重建。

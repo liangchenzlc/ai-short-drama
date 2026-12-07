@@ -7,23 +7,32 @@ SOURCE_BYTES = 12000
 READ_TOOLS = frozenset(
     {
         "runtime__read_resource",
-        "workbench__read_current_script",
         "workbench__read_standard_workspace",
+        "workbench__read_project",
+        "workbench__read_assets",
+        "workbench__list_projects",
         "runtime__read_selected_subjects",
-        "runtime__read_task_results",
+        "runtime__read_operation_receipt",
         "runtime__read_skill_resource",
         "workbench__read_image_group",
         "workbench__read_image_content",
         "runtime__read_memory",
         "runtime__read_conversation_history",
         "runtime__describe_creation_target",
+        "read_file",
+        "execute",
+        "grep",
+        "glob",
+        "ls",
     }
 )
 
 WRITE_TOOLS = frozenset(
     {
-        "workbench__apply_standard_patch",
-        "runtime__propose_script_patch",
+        "workbench__edit_standard_writing",
+        "workbench__edit_standard_assets",
+        "workbench__edit_standard_storyboard",
+        "workbench__save_generation_settings",
         "workbench__apply_canvas_patch",
         "workbench__submit_generation_batch",
         "workbench__set_image_group_primary",

@@ -266,7 +266,6 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
     from short_drama.agent.runtime.model_ledger import RunModelLedger
     from short_drama.domain.assistant.execution.graph import AgentGraphCheckpoint
     from short_drama.domain.assistant.execution.models import AgentTurn
-    from short_drama.domain.assistant.tasks.task import AgentTask, AgentTaskInput
     from tests.support.assistant_http import response
 
     factory, settings, _ = task_workspace
@@ -406,27 +405,10 @@ def test_cancelled_formal_stream_restores_complete_interrupted_text(
     if control == "stop":
         with factory() as session:
             service = task_service(session, settings)
-            before = {
-                "inputs": set(session.scalars(select(AgentTaskInput.id))),
-                "messages": set(session.scalars(select(AgentMessage.id))),
-                "runs": set(session.scalars(select(AgentRun.id))),
-                "input_revision": session.get(AgentTask, accepted.task.id).input_revision,
-            }
-            session.rollback()
             body = {"task_id": accepted.task.id, "content": "仅回复当前状态"}
-            with pytest.raises(WorkflowError) as caught:
-                service.send_task_message(conversation.id, body, uuid4().hex)
-            assert caught.value.code == "assistant_acceptance_check_required"
-            assert {
-                "inputs": set(session.scalars(select(AgentTaskInput.id))),
-                "messages": set(session.scalars(select(AgentMessage.id))),
-                "runs": set(session.scalars(select(AgentRun.id))),
-                "input_revision": session.get(AgentTask, accepted.task.id).input_revision,
-            } == before
-            session.rollback()
             newer = service.send_task_message(
                 conversation.id,
-                {**body, "confirm_unknown": True},
+                body,
                 uuid4().hex,
             )
         freeze_responses(factory, newer.run.id)

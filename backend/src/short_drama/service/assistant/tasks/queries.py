@@ -156,9 +156,9 @@ class TaskQueryOperations(TaskServiceBase):
                 result["error"] = public_tool_error(result["error"])
             if result and row.status == "succeeded":
                 edits = {
-                    (ref["kind"], ref["id"]): ref["creative_change"]
+                    (ref["kind"], ref["id"]): ref["text_change"]
                     for ref in row.result_refs
-                    if ref.get("creative_change")
+                    if ref.get("text_change")
                 }
                 if edits:
                     result["text_changes"] = [

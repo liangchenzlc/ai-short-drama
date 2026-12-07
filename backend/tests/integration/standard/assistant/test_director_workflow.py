@@ -254,16 +254,12 @@ def open_director(task_workspace, mode, *, reveal=False, personal=False, storage
         assistant = service(flow, session)
         if personal:
             library = AgentSkillService(session, settings, storage, tool_lookup=get_spec)
-            copied = library.copy(
-                skill, {"name": "我的找线索导演", "content_version": "1"}, "personal-director"
-            )
-            edited = library.patch(
-                copied.id,
-                {
-                    "row_version": str(copied.row_version),
-                    "instructions": copied.instructions + "\n\n先让画外广播交代时间。",
-                },
-            )
+            data, filename = library.export(skill, "1")
+            preview = library.preview_import(BytesIO(data), filename)
+            draft = preview.units[0].draft.model_dump()
+            draft["name"] = "我的找线索导演"
+            draft["instructions"] = draft["instructions"] + "\n\n先让画外广播交代时间。"
+            edited = library.create(draft, "personal-director")
             skill, skill_version = edited.id, str(edited.content_version)
         model = AIModelConfigService(session).create(
             {

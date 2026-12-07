@@ -109,7 +109,6 @@ class TaskInputOperations(TaskServiceBase):
         request_hash,
         snapshot,
         director_targets,
-        creative_launch,
     ):
         self._validate_bindings(inputs)
         references, attachments, attachment_rows = freeze_attachments(
@@ -130,10 +129,6 @@ class TaskInputOperations(TaskServiceBase):
             retained = {key: value for key, value in retained.items() if key in identifiers}
         if "subject_selection" in inputs.model_fields_set:
             selection = inputs.subject_selection
-            if inputs.creative and selection.retain_keys:
-                raise WorkflowError(
-                    "assistant_selection_changed", "创作消息必须提交本轮的完整引用集合", 422
-                )
             if selection.expected_input_revision != task.input_revision:
                 raise WorkflowError(
                     "assistant_selection_changed", "任务引用或输入已变化，请核对后发送", 409
@@ -154,43 +149,31 @@ class TaskInputOperations(TaskServiceBase):
                 selection,
                 self._pending_selection(task),
                 include_current_images=bool(
-                    task.effective_state.get("director") or inputs.creative
+                    task.effective_state.get("director") or (target and target.mode == "standard")
                 ),
-                latest_field=inputs.creative,
+                latest_field=bool(target and target.mode == "standard"),
             )
-        if inputs.creative:
-            if not inputs.execution_target or inputs.execution_target.mode != "standard":
-                raise WorkflowError("scope_mismatch", "创作助手仅用于标准工作台", 422)
+        if inputs.active_subject is not None:
+            target = inputs.execution_target
             active = inputs.active_subject
-            if active and (
-                active.project_id != inputs.execution_target.project_id
-                or active.workspace_id != inputs.execution_target.workspace_id
+            if (
+                not target
+                or target.mode != "standard"
+                or active.project_id != target.project_id
+                or active.workspace_id != target.workspace_id
             ):
-                raise WorkflowError("scope_mismatch", "页面不属于此工作台", 422)
-            from short_drama.service.assistant.tasks.creative import (
-                bind_count_decision,
-                creative_basis,
-            )
+                raise WorkflowError("scope_mismatch", "当前页面焦点不属于此工作台", 422)
+            from short_drama.agent.context.subjects import subject_catalog
+            from short_drama.dao.assistant.context.context import AssistantContextDAO
+            from short_drama.service.assistant.context.subject import freeze_subject
 
-            payload["creative"] = creative_basis(
-                self.session,
+            frozen_focus = freeze_subject(
+                AssistantContextDAO(self.session),
                 conversation.owner_user_id,
-                inputs.execution_target,
                 active,
-                creative_launch,
+                latest_field=True,
             )
-            if inputs.count_decision:
-                payload["creative_route"] = bind_count_decision(
-                    self.session,
-                    conversation,
-                    {
-                        **payload,
-                        "execution_target": inputs.execution_target.model_dump(mode="json"),
-                    },
-                    inputs.count_decision,
-                )
-            if "context_snapshot" not in payload:
-                payload["context_snapshot"] = None
+            payload["active_subject"] = subject_catalog({"subjects": [frozen_focus]})[0]
         source = payload.get("context_snapshot", self._pending_selection(task))
         if "context_snapshot" in payload:
             references.extend(selection_references(source))

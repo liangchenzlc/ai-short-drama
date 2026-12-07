@@ -299,8 +299,3 @@
     audio { display: block; width: 146px; height: 32px; }
   }
 }
-.homeIdeaSuggestion {
-  align-self: flex-start;
-  width: fit-content;
-  margin: 0 0 4px;
-}

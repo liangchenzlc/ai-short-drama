@@ -12,4 +12,6 @@ SPEC = ToolSpec(
     required_capability="workbench_write",
     expose_mcp=True,
     modes=frozenset({"infinite_canvas"}),
+    default_modes=frozenset({"infinite_canvas"}),
+    write_domain="canvas",
 )

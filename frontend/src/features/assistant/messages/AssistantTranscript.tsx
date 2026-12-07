@@ -38,7 +38,6 @@ export function AssistantTranscript({
   onCancelQueued,
   localMessage,
   onRetryMessage,
-  onCountDecision,
   onDismissMessage,
 }: AssistantTranscriptProps) {
   const [expandedItems, setExpandedItems] = useState<ReadonlySet<string>>(() => new Set());
@@ -77,7 +76,6 @@ export function AssistantTranscript({
   const replyStatus = awaitingReply ? <AssistantLoading label={imageWaitLabel} />
     : imageWaitLabel && <p className="ai-assistant-meta" role="status">{imageWaitLabel}</p>;
   const lastMessage = runtime.messages.at(-1);
-  const countRequest = lastMessage?.role === 'assistant' && lastMessage.references.find(ref => ref.type === 'count_confirmation')?.request_id;
   const lastStream = runtime.streamingParts.at(-1);
   const questionsKey = runtime.pendingQuestions.map(item => `${item.operation_id}:${item.status}`).join(',');
   const transcript = useRef<HTMLDivElement>(null);
@@ -183,10 +181,6 @@ export function AssistantTranscript({
           />
         ) : null}
         {localMessage && <AssistantLocalMessage message={localMessage} retry={onRetryMessage} dismiss={onDismissMessage} />}
-        {typeof countRequest === 'string' && !readOnly && !active && <div className="creativeResultRow" aria-label="分集规格确认">
-          <Button size="small" type="primary" disabled={!onCountDecision} onClick={() => onCountDecision?.({ request_id: countRequest, choice: 'apply' })}>确认调整</Button>
-          <Button size="small" disabled={!onCountDecision} onClick={() => onCountDecision?.({ request_id: countRequest, choice: 'keep' })}>保留现状</Button>
-        </div>}
         {!stopping && running && runtime.run?.connection_retries?.map((retry) => (
           <div className="ai-assistant-meta" role="status" key={retry.model_call_id}>
             连接超时，正在重试 {retry.retry_no}/{retry.max_retries}

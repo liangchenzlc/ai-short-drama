@@ -135,7 +135,7 @@ class GenerationWaitService:
         self.context = context
 
     def inspect_and_register(self, run_id, scope_id, tool_call_id, generation_ids, *, fence):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = bound_run(session, run_id, fence)
             operation = AgentWaitingDAO(session).operation(run.id, scope_id, tool_call_id)
             if operation is None or operation.tool_name != "runtime__wait_generation":
@@ -177,7 +177,7 @@ class GenerationWaitService:
             )
 
     def read_result(self, operation_id, *, fence):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = bound_run(session, self.context.run_id, fence)
             operation = session.get(AgentOperation, operation_id)
             if (
@@ -194,7 +194,7 @@ class GenerationWaitService:
             return result
 
     def resume_values(self, claim, snapshot):
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = bound_run(session, claim.run_id, claim.fence)
             result = {}
             for operation in AgentWaitingDAO(session).for_run(run.id):
@@ -221,7 +221,7 @@ class GenerationWaitService:
                     collect(item.state)
 
         collect(snapshot)
-        with self.context.factory.begin() as session:
+        with self.context.locked_session() as session:
             conversation, task, run = bound_run(session, claim.run_id, claim.fence)
             for operation in AgentWaitingDAO(session).for_run(run.id):
                 state = operation.wait_state

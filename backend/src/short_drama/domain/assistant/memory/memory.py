@@ -111,6 +111,7 @@ class AgentMemorySource(Base):
     id: Mapped[int] = _id()
     memory_id: Mapped[int] = _number()
     content_version: Mapped[int] = _number()
+    source_message_id: Mapped[int | None] = _number(nullable=True)
     source_hash: Mapped[str] = _hash()
     created_at: Mapped[datetime] = _time()
 
@@ -122,6 +123,7 @@ class AgentMemorySource(Base):
             "source_hash",
             name="uk_agent_memory_source",
         ),
+        Index("idx_agent_memory_sources_message", "source_message_id"),
         CheckConstraint(
             "content_version > 0",
             name="ck_agent_memory_source",
@@ -139,7 +141,7 @@ class AgentMemoryForgetRule(Base):
     kind: Mapped[str] = mapped_column(VARCHAR(16))
     memory_key: Mapped[str] = mapped_column(VARCHAR(160, collation="utf8mb4_0900_bin"))
     forget_version: Mapped[int] = _number()
-    source_fingerprints: Mapped[list] = _json(array=True)
+    source_message_ids: Mapped[list] = _json(array=True)
     active: Mapped[int] = mapped_column(TINYINT(unsigned=True), server_default=text("1"))
     created_at: Mapped[datetime] = _time()
     restored_at: Mapped[datetime | None] = _time(nullable=True)
@@ -160,7 +162,7 @@ class AgentMemoryForgetRule(Base):
             "active",
         ),
         CheckConstraint(
-            "forget_version > 0 AND active IN (0,1) AND JSON_TYPE(source_fingerprints) = 'ARRAY'",
+            "forget_version > 0 AND active IN (0,1) AND JSON_TYPE(source_message_ids) = 'ARRAY'",
             name="ck_agent_memory_forget",
         ),
         OPTIONS,

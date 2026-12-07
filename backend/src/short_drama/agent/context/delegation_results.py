@@ -3,19 +3,24 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from short_drama.agent.tools.contracts import (
+    CANVAS_TOOL,
+    EXTRACT_VIDEO_FRAME_TOOL,
+    IMAGE_PRIMARY_TOOL,
+    MEDIA_TOOL,
+    STANDARD_WRITE_TOOLS,
+)
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.domain.assistant.tasks.task import AgentOperation
 
-BUSINESS_OUTPUT_TOOLS = frozenset(
-    {
-        "workbench__apply_standard_patch",
-        "workbench__apply_canvas_patch",
-        "workbench__set_image_group_primary",
-        "workbench__submit_generation_batch",
-    }
-)
+BUSINESS_OUTPUT_TOOLS = STANDARD_WRITE_TOOLS | {
+    CANVAS_TOOL,
+    EXTRACT_VIDEO_FRAME_TOOL,
+    IMAGE_PRIMARY_TOOL,
+    MEDIA_TOOL,
+}
 
 
 def _business_outputs():

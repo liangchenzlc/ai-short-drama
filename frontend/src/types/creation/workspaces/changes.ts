@@ -1,6 +1,6 @@
 import type { CreationPurpose } from '@host/types/creation/drafts/requests';
 
-export type WorkbenchResourceKind = 'workspace_settings' | 'story' | 'episode' | 'subject' | 'asset' | 'shot' | 'generation_settings';
+export type WorkbenchResourceKind = 'project_name' | 'workspace_settings' | 'story' | 'episode' | 'subject' | 'asset' | 'shot' | 'generation_settings';
 export type WorkbenchChangeWire = {
   account_id: string; project_id: string; workspace_id: string; episode_id?: string;
   source: { kind: 'operation' | 'request' | 'generation'; id: string; version?: string };

@@ -35,19 +35,19 @@ test('operation history only requests missing pages while snapshots refresh cach
 
 test('tail operations keep live terminal and undo updates beyond the snapshot prefix', () => {
   const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: '250' }, resources: [{ kind: 'asset', id: '11', action: 'updated' }], collections: [] };
-  let state = { ...projection.emptyTaskProjection('3'), operations: { '250': { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'workbench__apply_standard_patch', state_version: '1', outcome: 'running', undo_receipts: [], result_refs: [] } } };
+  let state = { ...projection.emptyTaskProjection('3'), operations: { '250': { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'workbench__edit_standard_assets', state_version: '1', outcome: 'running', undo_receipts: [], result_refs: [] } } };
   const snapshot = { conversation_id: '3', snapshot_cursor: 10, tasks: [{ id: '501', row_version: '2', active_operation: null }], operations: [{ id: '200', task_id: '501', state_version: '1', outcome: 'succeeded' }], has_more_operations: true, trace_blocks: [] };
   state = projection.mergeTaskSnapshot(state, snapshot);
   assert.equal(projection.operationPageStart(snapshot, '501', { afterId: '250', complete: true }), null);
-  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'step.finished', created_at: '', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '2', phase: 'terminal', outcome: 'succeeded', workbench_change: change } });
+  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'step.finished', created_at: '', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '2', phase: 'terminal', outcome: 'succeeded', workbench_change: change } });
   assert.equal(state.operations['250'].outcome, 'succeeded');
   const receipt = { id: '900', operation_id: '250', selected_keys: ['asset:11'], result_refs: [{ kind: 'asset', id: '11', status: 'deleted' }] };
   const undo = { seq: 10, run_id: '101', event_type: 'operation.undo.completed', payload: { operation_id: '250', receipt } };
   state = projection.applyTaskEvent(state, undo);
   state = projection.applyTaskEvent(state, undo);
   assert.deepEqual(state.operations['250'].undo_receipts, [receipt]);
-  state = projection.applyTaskEvent(state, { seq: 11, run_id: '101', event_type: 'step.finished', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '1', outcome: 'failed' } });
-  state = projection.applyTaskEvent(state, { seq: 12, run_id: '101', event_type: 'step.started', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__apply_standard_patch', trace_version: '3' } });
+  state = projection.applyTaskEvent(state, { seq: 11, run_id: '101', event_type: 'step.finished', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '1', outcome: 'failed' } });
+  state = projection.applyTaskEvent(state, { seq: 12, run_id: '101', event_type: 'step.started', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '3' } });
   assert.equal(state.operations['250'].state_version, '2');
   assert.equal(state.operations['250'].outcome, 'succeeded');
   assert.deepEqual(state.operations['250'].workbench_change, change);
@@ -129,7 +129,7 @@ test('snapshot-covered entities keep their replay fence even when an event claim
   const original = block();
   const state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), { conversation_id: '3', snapshot_cursor: 10, tasks: [], operations: [operation], trace_blocks: [original] });
   const events = [
-    { seq: 9, run_id: '101', event_type: 'step.finished', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'read_task_results', trace_version: '9', outcome: 'succeeded' } },
+    { seq: 9, run_id: '101', event_type: 'step.finished', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'runtime__read_operation_receipt', trace_version: '9', outcome: 'succeeded' } },
     { seq: 9, run_id: '101', event_type: 'trace.block', payload: block({ block_version: '9', status: 'succeeded' }) },
     { ...delta(0, '旧回放', 'stdout', { block_version: '9' }), seq: 9 },
   ];
@@ -137,11 +137,11 @@ test('snapshot-covered entities keep their replay fence even when an event claim
 });
 
 test('active operations and entity history pages retain their own highest replay fence', () => {
-  const operation = { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'read_task_results', state_version: '1', outcome: 'running', result_refs: [], undo_receipts: [] };
+  const operation = { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'runtime__read_operation_receipt', state_version: '1', outcome: 'running', result_refs: [], undo_receipts: [] };
   const original = block();
   let state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), { conversation_id: '3', snapshot_cursor: 20, tasks: [{ id: '501', row_version: '1', active_operation: operation }], operations: [], trace_blocks: [original] });
   state = projection.mergeTaskEntities(state, { snapshot_cursor: 18, operations: [operation, { ...operation, id: '251' }], trace_blocks: [original, block({ block_id: 'tool:202' })] });
-  const finished = (id, seq) => ({ seq, run_id: '101', event_type: 'step.finished', payload: { operation_id: id, task_id: '501', call_id: '601', tool_name: 'read_task_results', trace_version: '2', outcome: 'succeeded' } });
+  const finished = (id, seq) => ({ seq, run_id: '101', event_type: 'step.finished', payload: { operation_id: id, task_id: '501', call_id: '601', tool_name: 'runtime__read_operation_receipt', trace_version: '2', outcome: 'succeeded' } });
   assert.equal(projection.applyTaskEvent(state, finished('250', 19)), state);
   assert.equal(projection.applyTaskEvent(state, { seq: 19, run_id: '101', event_type: 'trace.block', payload: block({ block_version: '2', status: 'succeeded' }) }), state);
   assert.equal(projection.applyTaskEvent(state, finished('251', 18)), state);

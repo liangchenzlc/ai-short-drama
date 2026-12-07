@@ -588,7 +588,7 @@ test('directory errors retry and configuration refreshes without clearing the dr
 });
 
 
-test('short-drama idea suggestion is only a draft, with source separate from the final request', async ({ page }) => {
+test('short-drama idea stays plain text and is sent as typed', async ({ page }) => {
   await homeFixture(page);
   let body: Record<string, unknown> | undefined;
   await page.route(PROMPT_ROUTE, route => {
@@ -597,15 +597,15 @@ test('short-drama idea suggestion is only a draft, with source separate from the
   });
   await page.goto('/');
   await mode(page, '短剧');
-  await input(page).fill('药剂师收到明天的处方。');
-  await button(page, '把这个想法写成故事梗概').click();
+  await input(page).fill('我');
+  await expect(button(page, '把这个想法写成故事梗概')).toHaveCount(0);
+  const idea = '药剂师收到明天的处方。';
+  await input(page).fill(idea);
   await expect(input(page)).toBeFocused();
-  await expect(input(page)).toHaveValue('把这个想法写成故事梗概。');
-  expect(body).toBeUndefined();
-  await input(page).fill('把这个想法写成故事梗概，再拆成 5 集。');
+  await expect(page.getByText('故事想法', { exact: true })).toHaveCount(0);
   await send(page).click();
-  await expect.poll(() => body).toMatchObject({ workspace_mode: 'standard',
-    prompt: '把这个想法写成故事梗概，再拆成 5 集。', source_text: '药剂师收到明天的处方。',
+  await expect.poll(() => body).toMatchObject({ workspace_mode: 'standard', prompt: idea,
     format_explicit: false, count_explicit: false,
   });
+  expect(body).not.toHaveProperty('source_text');
 });

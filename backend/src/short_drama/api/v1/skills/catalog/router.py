@@ -12,7 +12,8 @@ from short_drama.schemas.base import Identifier
 from short_drama.schemas.common import PageResponse
 from short_drama.schemas.skills.catalog.skill import (
     MAX_RESOURCE_BYTES,
-    SkillCopy,
+    SkillBatchDelete,
+    SkillBatchDeleteResult,
     SkillCreate,
     SkillImportPreview,
     SkillResourceContent,
@@ -68,31 +69,14 @@ def preview_skill_directory(service: Skills, files: Annotated[list[UploadFile], 
     return service.preview_directory([(file.filename or "", file.file) for file in files])
 
 
-@router.post("/skills/uploads", response_model=SkillRead, status_code=201)
-def upload_skill(service: Skills, file: Annotated[UploadFile, File()]):
-    return service.upload(file.file, file.filename or "")
+@router.post("/skills/batch-delete", response_model=SkillBatchDeleteResult)
+def batch_delete_skills(payload: SkillBatchDelete, service: Skills):
+    return service.batch_delete(payload)
 
 
 @router.get("/skills/{skill_id}", response_model=SkillRead)
 def get_skill(skill_id: str, service: Skills):
     return service.detail(skill_id)
-
-
-@router.get("/skills/requests/{key}", response_model=SkillRead)
-def get_skill_request(key: str, service: Skills):
-    return service.request_receipt(key)
-
-
-@router.post("/skills/{skill_id}/copy", response_model=SkillRead, status_code=201)
-def copy_skill(
-    skill_id: str,
-    payload: SkillCopy,
-    service: Skills,
-    idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_:-]+$")
-    ],
-):
-    return service.copy(skill_id, payload, idempotency_key)
 
 
 @router.patch("/skills/{skill_id}/settings", response_model=SkillRead)
@@ -109,7 +93,7 @@ def read_skill_resource(
     service: Skills,
     path: Annotated[str, Query(min_length=1, max_length=255)],
     offset: Annotated[int, Query(ge=0, le=MAX_RESOURCE_BYTES)] = 0,
-    limit: Annotated[int, Query(ge=1, le=6000)] = 6000,
+    limit: Annotated[int, Query(ge=1, le=MAX_RESOURCE_BYTES)] = 6000,
 ):
     return service.resource_content(skill_id, content_version, path, offset=offset, limit=limit)
 

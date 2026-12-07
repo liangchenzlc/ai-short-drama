@@ -1,4 +1,6 @@
-> **当前增量：** [首页输入区二期](2026-12-01-home-composer/README.md)新增项目受理回执和待认领上传；完整结构为 **126 表**。未执行应用库。
+> **当前增量：** [长期记忆精确来源标识](2026-12-07-memory-source-identity/README.md)为 `agent_memory_sources` 新增 `source_message_id`，并将 `agent_memory_forget_rules.source_fingerprints` 替换为精确消息 ID 数组 `source_message_ids`；表数不变，完整结构为 **126 表**。已在本地开发库执行。
+
+> **2026-12-01：** [首页输入区二期](2026-12-01-home-composer/README.md)新增项目受理回执和待认领上传；完整结构为 **126 表**。未执行应用库。
 
 > **2026-11-29：** [供应商连接与模型配置包](2026-11-29-provider-connections/README.md)新增两张表并拆分模型鉴权；完整结构为 **125 表**。已在隔离 MySQL 演练迁移和恢复，未执行应用库。
 

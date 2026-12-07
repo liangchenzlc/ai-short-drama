@@ -3,6 +3,7 @@
 from short_drama.schemas.creation.workspaces.changes import WorkbenchChange
 
 RESOURCE_KINDS = {
+    "project_name",
     "workspace_settings",
     "story",
     "episode",

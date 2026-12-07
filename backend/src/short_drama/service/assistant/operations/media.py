@@ -134,8 +134,13 @@ def admit_media_locked(session, owner, intent, settings):
         if intent.media_kind == "video" and snapshot.get("context_hash"):
             references = list(map(str, request["input"].get("reference_media_ids", [])))
             request["source_snapshot"]["reference_media_ids"] = references
+            request["source_snapshot"]["video_prompt"] = request["input"].get("prompt") or ""
             request["source_snapshot"]["input_mode"] = (
-                "omni_reference" if references else "text_to_video"
+                "first_frame"
+                if request["input"].get("first_frame_media_id")
+                else "omni_reference"
+                if references
+                else "text_to_video"
             )
         request.pop("business_intent", None)
         return request
@@ -159,6 +164,15 @@ def admit_media_locked(session, owner, intent, settings):
                 session.info[key] = original[key]
             else:
                 session.info.pop(key, None)
+
+
+def _request_media_ids(item) -> list[int]:
+    ids = list(getattr(item, "reference_media_ids", []))
+    for field in ("first_frame_media_id", "last_frame_media_id"):
+        value = getattr(item, field, None)
+        if value is not None:
+            ids.append(value)
+    return ids
 
 
 def submit_generation_batch_locked(session, identity, values, receipt_id, settings):
@@ -189,9 +203,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
     references = set()
     if identity.scope.subject_policy == "project":
         requested = {
-            identifier
-            for item in values.requests
-            for identifier in getattr(item, "reference_media_ids", [])
+            identifier for item in values.requests for identifier in _request_media_ids(item)
         }
         references.update(
             BusinessInvocationDAO(session).project_images(values.project_id, requested)
@@ -210,6 +222,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             for media in source.get("media", [])
             if media.get("kind") == "image"
         )
+        references.update(identity.scope.extracted_media_ids)
     prepared = []
     for item in values.requests:
         kind = {
@@ -225,7 +238,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
         if not standard_image and identity.scope.subject_policy == "selected" and source is None:
             raise Conflict("生成目标缺少可信主体快照，请主动刷新引用")
         trusted_version = int(source["revision"]) if source else None
-        if not standard_image and not set(item.reference_media_ids).issubset(references):
+        if not standard_image and not set(_request_media_ids(item)).issubset(references):
             raise WorkflowError(
                 "business_media_reference_scope", "参考图片未包含在本次授权对象中", 403
             )
@@ -320,16 +333,32 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             )
         ):
             raise NotFound("视频生成目标超出本次工作台或分集")
+        resolved_media_ids = (
+            set(payload["input"]["reference_media_ids"])
+            if standard_image
+            else set(_request_media_ids(item))
+            | {
+                int(mid)
+                for mid in (target.get("provider_input") or {}).get("reference_media_ids", [])
+            }
+        )
+        if not standard_image and resolved_media_ids:
+            if identity.scope.subject_policy == "project":
+                references.update(
+                    BusinessInvocationDAO(session).project_images(
+                        values.project_id, resolved_media_ids
+                    )
+                )
+            if not resolved_media_ids.issubset(references):
+                raise WorkflowError(
+                    "business_media_reference_scope", "参考图片未包含在本次授权对象中", 403
+                )
         target["reference_results"] = list(
             business_image_references(
                 session,
                 owner,
                 values.project_id,
-                set(
-                    payload["input"]["reference_media_ids"]
-                    if standard_image
-                    else item.reference_media_ids
-                ),
+                resolved_media_ids,
                 lock=True,
                 check_available=False,
             ).values()
@@ -344,6 +373,7 @@ def submit_generation_batch_locked(session, identity, values, receipt_id, settin
             {
                 "generation_id": str(generation_id),
                 "target_kind": item.target_kind,
+                "media_kind": item.media_kind,
                 "target_id": str(item.target_id),
                 "count": payload["parameters"].get("count", 1)
                 if item.target_kind in {"asset", "shot"}
@@ -413,6 +443,7 @@ def admit_prepared_media_locked(
             if target_kind == "shot_video":
                 references = list(map(str, request["input"].get("reference_media_ids", [])))
                 request["source_snapshot"]["reference_media_ids"] = references
+                request["source_snapshot"]["video_prompt"] = request["input"].get("prompt") or ""
                 request["source_snapshot"]["input_mode"] = (
                     "first_frame"
                     if request["input"].get("first_frame_media_id")
@@ -574,13 +605,21 @@ def _generation_status(session, task, record, group, outputs):
     kind = target.get("kind") or (
         "asset" if source.get("asset_id") else "shot" if source.get("shot_id") else "node"
     )
+    reported_kind = "shot_video" if source.get("scene") == "shot_video" else kind
+    media_kind = getattr(task, "service_type", None) or (
+        "video" if source.get("scene") == "shot_video" else "image" if standard_image else None
+    )
     identifier = (
         target.get("id")
         or source.get("asset_id")
         or source.get("shot_id")
         or source.get("canvas_node")
     )
-    location.update(target_kind=kind, target_id=str(identifier))
+    location.update(
+        target_kind=reported_kind,
+        **({"media_kind": media_kind} if media_kind else {}),
+        target_id=str(identifier),
+    )
     slots = (
         {
             (slot.output_index, str(slot.media_id)): slot
@@ -639,7 +678,15 @@ def _generation_status(session, task, record, group, outputs):
         "status": "needs_review" if generation_result_needs_review(task, record) else status,
         **location,
         "result_refs": refs,
-        "error": {"code": (task.error or {}).get("code")} if task.error else None,
+        "error": (
+            {
+                key: task.error[key]
+                for key in ("code", "http_status", "provider_code", "message")
+                if key in task.error
+            }
+            if task.error
+            else None
+        ),
     }
 
 

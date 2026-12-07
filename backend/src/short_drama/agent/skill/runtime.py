@@ -204,8 +204,10 @@ def prepare_resource_read(factory, settings, run_id, operation_id, fence, *, sta
                 "kind": manifest["kind"],
                 "checksum_sha256": manifest["checksum_sha256"],
                 "byte_size": manifest["byte_size"],
+                "total_characters": len(text),
                 "offset": values.offset,
                 "content": text[values.offset : end],
+                "truncated": end < len(text),
                 "next_offset": end if end < len(text) else None,
             },
         }

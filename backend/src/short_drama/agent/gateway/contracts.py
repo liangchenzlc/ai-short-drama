@@ -34,10 +34,12 @@ class AgentGatewayError(GenerationError):
         context_budget=None,
         retry_after=None,
         invalid_tools=(),
+        invalid_tool_hints=(),
     ):
         self.requests = requests
         self.context_budget = context_budget
         self.invalid_tools = invalid_tools
+        self.invalid_tool_hints = invalid_tool_hints
         super().__init__(
             code,
             accepted_unknown=accepted_unknown,

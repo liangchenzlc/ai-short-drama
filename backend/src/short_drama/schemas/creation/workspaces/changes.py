@@ -34,7 +34,14 @@ class WorkbenchResourceTarget(InputModel):
 
 class WorkbenchResourceChange(InputModel):
     kind: Literal[
-        "workspace_settings", "story", "episode", "subject", "asset", "shot", "generation_settings"
+        "project_name",
+        "workspace_settings",
+        "story",
+        "episode",
+        "subject",
+        "asset",
+        "shot",
+        "generation_settings",
     ]
     id: Identifier
     action: Literal["created", "updated", "deleted", "reordered"]

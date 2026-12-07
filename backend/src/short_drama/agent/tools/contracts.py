@@ -15,7 +15,9 @@ ToolEffect = Literal[
     "read", "write", "submit", "context", "wait", "ask_user", "execute", "delegate"
 ]
 ToolCapability = Literal["none", "workbench_write", "media_generate", "memory_read", "memory_write"]
-TOOL_VERSION = 7
+WriteDomain = Literal["standard", "canvas", "media"]
+DefaultModes = frozenset[str] | Literal["always"] | None
+TOOL_VERSION = 8
 
 
 def validate_tool_arguments(schema, arguments):
@@ -24,13 +26,14 @@ def validate_tool_arguments(schema, arguments):
     except ValidationError as error:
         raise WorkflowError(
             "invalid_tool_arguments",
-            "工具参数不符合契约，此次未执行。请只修正出错的字段。",
+            "工具参数不符合契约，此次未执行。请按 fields 中的错误原因修正。",
             422,
             details={
                 "fields": [
                     {
                         "path": ".".join(str(part)[:80] for part in item["loc"][:8]) or "$",
                         "reason": item["type"],
+                        "message": str(item.get("msg", "")).removeprefix("Value error, ")[:200],
                     }
                     for item in error.errors(
                         include_input=False, include_context=False, include_url=False
@@ -43,25 +46,16 @@ def validate_tool_arguments(schema, arguments):
 @dataclass(frozen=True)
 class ToolDescription:
     purpose: str
-    when_to_use: str
-    avoid: str
-    prerequisites: str
-    effect: str
-    returns: str
+    usage: str
     recovery: str
     example: str | None = None
 
     def render(self) -> str:
-        sections = (
-            ("用途", self.purpose),
-            ("调用时机", self.when_to_use),
-            ("避免", self.avoid),
-            ("前置条件", self.prerequisites),
-            ("执行效果", self.effect),
-            ("返回", self.returns),
-            ("失败与续接", self.recovery),
-        )
-        lines = [f"{label}：{value}" for label, value in sections]
+        lines = [
+            f"用途：{self.purpose}",
+            f"使用规则：{self.usage}",
+            f"返回与恢复：{self.recovery}",
+        ]
         if self.example:
             lines.append(f"调用示例：{self.example}")
         return "\n".join(lines)
@@ -69,12 +63,8 @@ class ToolDescription:
 
 DESCRIPTION_HEADINGS = (
     "用途：",
-    "调用时机：",
-    "避免：",
-    "前置条件：",
-    "执行效果：",
-    "返回：",
-    "失败与续接：",
+    "使用规则：",
+    "返回与恢复：",
 )
 
 
@@ -112,11 +102,17 @@ class ToolSpec:
     modes: frozenset[str] = frozenset()
     presentation: Callable[..., Any] = project_display
     trace_kind: Literal["tool", "skill", "sandbox", "subtask", "wait"] = "tool"
-    fixed: bool = False
+    default_modes: DefaultModes = None
+    write_domain: WriteDomain | None = None
     child_allowed: bool = True
     hidden: bool = False
     prepare: Callable[..., dict] | None = None
     skill_state: bool = False
+
+    def is_default_for(self, mode: str | None) -> bool:
+        if self.default_modes == "always":
+            return True
+        return bool(mode and self.default_modes and mode in self.default_modes)
 
     @property
     def trace_visibility(self) -> ToolTraceVisibility:
@@ -127,8 +123,35 @@ CANVAS_TOOL = "workbench__apply_canvas_patch"
 IMAGE_READ_TOOL = "workbench__read_image_group"
 IMAGE_CONTENT_TOOL = "workbench__read_image_content"
 IMAGE_PRIMARY_TOOL = "workbench__set_image_group_primary"
+EXTRACT_VIDEO_FRAME_TOOL = "workbench__extract_video_frame"
 MEDIA_TOOL = "workbench__submit_generation_batch"
 MEDIA_STATUS_TOOL = "workbench__get_generation_status"
-STANDARD_TOOL = "workbench__apply_standard_patch"
-STANDARD_READ_TOOL = "runtime__read_task_results"
+WAIT_GENERATION_TOOL = "runtime__wait_generation"
+STANDARD_WRITING_TOOL = "workbench__edit_standard_writing"
+STANDARD_ASSETS_TOOL = "workbench__edit_standard_assets"
+STANDARD_STORYBOARD_TOOL = "workbench__edit_standard_storyboard"
+STANDARD_GENERATION_TOOL = "workbench__save_generation_settings"
+STANDARD_WRITE_TOOLS = frozenset(
+    {
+        STANDARD_WRITING_TOOL,
+        STANDARD_ASSETS_TOOL,
+        STANDARD_STORYBOARD_TOOL,
+        STANDARD_GENERATION_TOOL,
+    }
+)
+SANDBOX_TOOL_NAMES = frozenset(
+    {
+        "execute",
+        "ls",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "glob",
+        "grep",
+        "runtime__import_resources",
+        "runtime__export_artifacts",
+        "runtime__materialize_skill_resource",
+    }
+)
+SCRIPT_RUNNER_TOOLS = ("runtime__materialize_skill_resource", "execute")
 MEMORY_READ_LIMIT = 20000

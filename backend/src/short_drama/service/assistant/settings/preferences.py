@@ -60,7 +60,9 @@ def settings_locked(session, owner: int, settings) -> AssistantSettingsRead:
     return AssistantSettingsRead.model_validate({**result.model_dump(), **values})
 
 
-def freeze_run_settings_locked(session, owner: int, settings, *, tool_catalog_version: int) -> dict:
+def freeze_run_settings_locked(
+    session, owner: int, settings, *, tool_catalog_version: int, mode: str | None = None
+) -> dict:
     current = settings_locked(session, owner, settings)
     instructions = (
         current.custom_instructions
@@ -70,7 +72,7 @@ def freeze_run_settings_locked(session, owner: int, settings, *, tool_catalog_ve
     return {
         "settings_version": str(current.settings_version),
         "instructions": instructions,
-        "system_prompt": assistant_prompt(instructions),
+        "system_prompt": assistant_prompt(instructions, mode=mode),
         "prompt_versions": deepcopy(PROMPT_VERSIONS),
         "tool_catalog_version": str(tool_catalog_version),
         **deployment_limits(settings).model_dump(),

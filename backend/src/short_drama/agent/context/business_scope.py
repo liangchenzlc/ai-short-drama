@@ -29,11 +29,11 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
     if not target.get("project_id"):
         raise WorkflowError("assistant_business_scope", "当前任务没有业务作品范围", 403)
     project_id = str(target["project_id"])
-    creative_read = (
-        task.effective_state.get("creative_turn")
+    standard_workspace_read = (
+        target.get("mode") == "standard"
         and operation.tool_name == "workbench__read_standard_workspace"
     )
-    if creative_read:
+    if standard_workspace_read:
         target.pop("episode_id", None)
     delegated = delegated_inputs_locked(session, run.id, operation.scope_id)
     prior = visible_business_outputs_locked(session, run, operation.scope_id)
@@ -65,6 +65,7 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
     generations = _generation_ids(prior, int(project_id)) | {
         int(identifier) for identifier in (delegated or {}).get("generation_ids", [])
     }
+    extracted_media_ids = _extracted_media_ids(prior, project_id, snapshots, target)
     include_generation_results_locked(
         session,
         conversation.owner_user_id,
@@ -93,11 +94,14 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
                 else task.effective_state.get("script_reference")
             ),
             generation_ids=frozenset(generations),
+            extracted_media_ids=frozenset(extracted_media_ids),
             execution_target=deepcopy(target),
             standard_workspace_scope=bool(
                 target.get("mode") == "standard"
                 and delegated is None
-                and (creative_read or task.effective_state.get("standard_workspace_scope"))
+                and (
+                    standard_workspace_read or task.effective_state.get("standard_workspace_scope")
+                )
             ),
         ),
     )
@@ -312,6 +316,30 @@ def include_generation_results_locked(
                 for item in outputs.get(generation_id, [])
                 if item["kind"] == "image"
             )
+
+
+def _extracted_media_ids(prior, project_id, snapshots, execution_target=None):
+    media_ids = set()
+    for operation in prior:
+        if (
+            operation.tool_name != "workbench__extract_video_frame"
+            or (operation.result or {}).get("project_id") != project_id
+        ):
+            continue
+        if (
+            execution_target
+            and execution_target.get("mode") == "standard"
+            and operation.result.get("workspace_id") != execution_target.get("workspace_id")
+        ):
+            continue
+        media_id = operation.result.get("media_id")
+        if not media_id:
+            continue
+        media_ids.add(int(media_id))
+        node_id = operation.result.get("node_id")
+        if node_id and (snapshot := snapshots.get(f"canvas_node:{node_id}")) is not None:
+            snapshot.setdefault("media", []).append({"kind": "image", "media_id": str(media_id)})
+    return media_ids
 
 
 def _generation_ids(prior, project_id):

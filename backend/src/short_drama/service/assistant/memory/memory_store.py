@@ -115,6 +115,7 @@ def source_rows(session, owner, conversation_id, identifiers):
         raise NotFound("记忆来源消息不存在")
     return [
         {
+            "message_id": row.id,
             "hash": digest({"role": row.role, "content": row.content}),
         }
         for row in rows
@@ -132,12 +133,16 @@ def append_revision(session, row, change, sources=()):
             created_at=utcnow(),
         )
     )
-    for fingerprint in dict.fromkeys(source["hash"] for source in sources):
+    deduped = {}
+    for source in sources:
+        deduped.setdefault(source["hash"], source.get("message_id"))
+    for fingerprint, message_id in deduped.items():
         session.add(
             AgentMemorySource(
                 id=next_id(),
                 memory_id=row.id,
                 content_version=row.content_version,
+                source_message_id=int(message_id) if message_id is not None else None,
                 source_hash=fingerprint,
                 created_at=utcnow(),
             )
@@ -147,6 +152,7 @@ def append_revision(session, row, change, sources=()):
 def source_values(sources):
     return [
         {
+            "message_id": source.source_message_id,
             "hash": source.source_hash,
         }
         for source in sources
@@ -177,10 +183,10 @@ def search_text(row):
 def memory_job_read(job):
     hint = None
     if job.status == "failed":
-        if job.provider_state in {"sending", "unknown"}:
-            hint = "供应商受理结果不明，请先核对原调用；不会自动重发，也不能直接重试。"
-        elif job.source_snapshot.get("retry_job_id"):
+        if job.source_snapshot.get("retry_job_id"):
             hint = "已安排后续整理，请查看关联的重试记录。"
+        elif job.provider_state in {"sending", "unknown"}:
+            hint = "上次调用超时或中断，可直接重试此记录，或在下次对话时自动恢复。"
         elif (job.error or {}).get("code") == "invalid_agent_memory_result":
             hint = (
                 "整理结果未通过内容或完整来源引用校验，原来源已保留。可重试此记录；"
@@ -223,7 +229,9 @@ def memory_summary_read(summary):
 
 
 def blocked_extraction(session, owner, kind, key, sources):
-    fingerprints = {source["hash"] for source in sources}
+    message_ids = {
+        str(source["message_id"]) for source in sources if source.get("message_id") is not None
+    }
     rules = session.scalars(
         select(AgentMemoryForgetRule).where(
             AgentMemoryForgetRule.owner_user_id == owner, AgentMemoryForgetRule.active == 1
@@ -231,7 +239,7 @@ def blocked_extraction(session, owner, kind, key, sources):
     ).all()
     return any(
         (rule.kind, rule.memory_key) == (kind, key)
-        or fingerprints.intersection(rule.source_fingerprints)
+        or message_ids.intersection(rule.source_message_ids)
         for rule in rules
     )
 
@@ -363,7 +371,7 @@ def forget_memory_locked(session, row, *, change="forget"):
             kind=row.kind,
             memory_key=row.memory_key,
             forget_version=row.content_version,
-            source_fingerprints=[],
+            source_message_ids=[],
             active=1,
             created_at=utcnow(),
         )
@@ -371,8 +379,13 @@ def forget_memory_locked(session, row, *, change="forget"):
     rule.forget_version = row.content_version
     rule.active = 1
     rule.restored_at = None
-    rule.source_fingerprints = sorted(
-        set(rule.source_fingerprints) | {source.source_hash for source in sources}
+    rule.source_message_ids = sorted(
+        set(rule.source_message_ids)
+        | {
+            str(source.source_message_id)
+            for source in sources
+            if source.source_message_id is not None
+        }
     )
     append_revision(session, row, change, source_values(sources))
     invalidate_memory_runs(session, row.owner_user_id)
@@ -475,6 +488,46 @@ def memory_catalog_locked(session, scope, *, offset=0, limit=30, token_budget=12
         "next_offset": offset + len(entries) if offset + len(entries) < len(identities) else None,
         "token_estimate": used,
         "total": len(identities),
+    }
+
+
+def core_memory_projection_locked(session, scope, *, token_budget=1500, item_char_limit=400):
+    dao = AgentMemoryDAO(session)
+    rows = dao.core_rows(scope, limit=40)
+    if not rows:
+        return None
+    total = session.scalar(select(func.count(AgentMemoryItem.id)).where(dao.permitted(scope))) or 0
+    items, catalog, used = [], [], 0
+    for row in rows:
+        body = row.content[:item_char_limit]
+        entry = {
+            "id": str(row.id),
+            "kind": row.kind,
+            "memory_key": row.memory_key,
+            "title": row.title,
+            "content": body,
+            "truncated": len(row.content) > item_char_limit,
+            "pinned": bool(row.pinned),
+            "content_version": str(row.content_version),
+        }
+        cost = len(json.dumps(entry, ensure_ascii=False).encode("utf-8")) // 3 + 1
+        if used + cost <= token_budget:
+            items.append(entry)
+            used += cost
+        elif len(catalog) < 20:
+            catalog.append(
+                {
+                    "id": str(row.id),
+                    "kind": row.kind,
+                    "title": row.title,
+                    "content_version": str(row.content_version),
+                }
+            )
+    return {
+        "items": items,
+        "more_catalog": catalog,
+        "total": total,
+        "token_estimate": used,
     }
 
 

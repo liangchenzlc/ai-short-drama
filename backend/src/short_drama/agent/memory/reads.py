@@ -6,8 +6,10 @@ from short_drama.core.exceptions import WorkflowError
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.service.assistant.memory.memory_store import (
     checked_scope,
+    memory_catalog_locked,
     read_memories_locked,
     require_memory_enabled,
+    search_memory_locked,
 )
 
 
@@ -43,6 +45,14 @@ def _read(session, conversation, task, operation, values, *, history):
 
 
 def read_memory_locked(session, conversation, task, operation, values):
+    if values.mode == "catalog":
+        require_memory_enabled(session, conversation.owner_user_id)
+        scope = checked_scope(session, conversation.owner_user_id)
+        return memory_catalog_locked(session, scope, offset=values.offset, limit=values.limit)
+    if values.mode == "search":
+        require_memory_enabled(session, conversation.owner_user_id)
+        scope = checked_scope(session, conversation.owner_user_id)
+        return search_memory_locked(session, scope, values.query, limit=min(values.limit, 20))
     return _read(session, conversation, task, operation, values, history=False)
 
 

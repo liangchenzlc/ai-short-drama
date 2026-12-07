@@ -8,7 +8,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.types import interrupt
 from pydantic import Field, model_validator
 
-from short_drama.agent.tools.contracts import ToolSpec
+from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
 from short_drama.agent.tools.media_generation.wait_generation_description import DESCRIPTION
 from short_drama.schemas.base import Identifier, InputModel
 
@@ -31,7 +31,7 @@ class WaitGenerationRequest(InputModel):
 
 
 async def wait_generation(runtime: ToolRuntime, **kwargs: Any):
-    values = WaitGenerationRequest.model_validate(kwargs)
+    values = validate_tool_arguments(WaitGenerationRequest, kwargs)
     context = runtime.context
     wait = await asyncio.to_thread(
         context.waits.inspect_and_register,
@@ -62,5 +62,4 @@ SPEC = ToolSpec(
     handler=runtime__wait_generation,
     effect="wait",
     source="runtime",
-    fixed=True,
 )

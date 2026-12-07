@@ -130,14 +130,13 @@ const pending = () => ({ version: 1, key: 'original-request', draft: '分析当�
   attachment_ids: ['301'], skills: [{ id: 'builtin:continuity', content_version: '1' }], video_audio: 'visual_only',
 } });
 
-test('unknown acceptance confirmation and the chosen model survive exact pending-send recovery', () => {
+test('the chosen model and task id survive exact pending-send recovery', () => {
   const local = storage();
   const original = pending();
-  original.body.task_id = '501'; original.body.confirm_unknown = true;
+  original.body.task_id = '501';
   assert.equal(drafts.saveAssistantPendingSend('1', '20', original, local), true);
   assert.deepEqual(drafts.readAssistantPendingSend('1', '20', local).pending, original);
-  assert.equal(drafts.saveAssistantPendingSend('1', '20', { ...original, body: { ...original.body, confirm_unknown: false } }, local), false);
-  assert.equal(drafts.saveAssistantPendingSend('1', '21', { ...original, body: { ...original.body, confirm_unknown: 'true' } }, local), false);
+  assert.equal(drafts.saveAssistantPendingSend('1', '20', { ...original, body: { ...original.body, task_id: '502' } }, local), false);
 });
 
 test('assistant drafts discard retired script reference settings and never persist mention references or credentials', () => {

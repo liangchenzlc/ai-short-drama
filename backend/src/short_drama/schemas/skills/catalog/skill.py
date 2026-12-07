@@ -233,8 +233,20 @@ class SkillPackagePatch(InputModel):
 
 
 class SkillSettingsPatch(InputModel):
-    row_version: NonnegativeVersion
     enabled: bool
+
+
+class SkillBatchDelete(InputModel):
+    ids: Annotated[list[Identifier], Field(min_length=1, max_length=100)]
+
+    @field_validator("ids")
+    @classmethod
+    def unique_ids(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
+
+
+class SkillBatchDeleteResult(ReadModel):
+    deleted_ids: list[str]
 
 
 class SkillResourceRead(ReadModel):
@@ -279,18 +291,6 @@ class SkillRead(SkillSummary):
     instructions: str
     source_markdown: str | None = None
     resources: list[SkillResourceRead] = Field(default_factory=list)
-
-
-class SkillCopy(InputModel):
-    content_version: Identifier
-    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
-
-    @field_validator("name")
-    @classmethod
-    def display_name(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
-            raise ValueError("Copy name must not be blank")
-        return value.strip() if value is not None else None
 
 
 class SkillImportDraft(InputModel):

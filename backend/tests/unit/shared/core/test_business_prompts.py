@@ -12,18 +12,45 @@ def test_single_assistant_prompt_has_no_forced_review_and_supports_user_instruct
     from short_drama.ai.prompts.registry import assistant_prompt
 
     prompt = assistant_prompt("先给对白，再给场面调度。")
+    assert prompt.startswith("# 角色定位")
+    assert "## 个性化指令" in prompt
     assert "先给对白，再给场面调度。" in prompt
     assert "提交不等于交付" in prompt
     assert "需要结果" in prompt
     assert "普通讨论" in prompt
+    assert "## 当前工作台创作要点" not in prompt
     for removed in (
         "confirm_requirements",
         "submit_completion_review",
         "completion_feedback",
         "enable_tool_group",
         "独立验收",
+        "runtime__update_plan",
+        "workbench__apply_standard_patch",
+        "workbench__edit_standard_writing",
+        "workbench__edit_standard_assets",
+        "workbench__edit_standard_storyboard",
+        "workbench__save_generation_settings",
+        "runtime__manage_memory",
+        "subject_key",
+        "duration_ms",
+        "workbench-inputs",
     ):
         assert removed not in prompt
+
+
+def test_assistant_prompt_injects_workbench_guidance_by_mode():
+    from short_drama.ai.prompts.registry import assistant_prompt
+
+    standard = assistant_prompt("保持节奏紧凑。", mode="standard")
+    canvas = assistant_prompt("保持节奏紧凑。", mode="infinite_canvas")
+
+    assert "## 当前工作台创作要点（短剧工作台）" in standard
+    assert "## 当前工作台创作要点（画布工作台）" not in standard
+    assert "## 当前工作台创作要点（画布工作台）" in canvas
+    assert "## 当前工作台创作要点（短剧工作台）" not in canvas
+    assert standard.endswith("保持节奏紧凑。")
+    assert canvas.endswith("保持节奏紧凑。")
 
 
 def test_storyboard_prompt_defines_beat_segmentation_and_duration_target():

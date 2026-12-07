@@ -25,12 +25,17 @@ _ASSET_PRESETS = {
 }
 
 PROMPT_VERSIONS = {
-    "assistant": "assistant-runtime-v28",
+    "assistant": "assistant-runtime-v30",
     "script_rewrite": "script-rewrite-v2",
     "script_shots": "script-shots-v3",
     "asset_image": "asset-image-v3",
     "shot_image": "shot-image-v3",
     "shot_video": "shot-video-v3",
+}
+
+_ASSISTANT_WORKBENCH_PROMPTS = {
+    "standard": "assistant/workbenches/standard.md",
+    "infinite_canvas": "assistant/workbenches/infinite_canvas.md",
 }
 
 _SHOT_LAYOUTS = {
@@ -46,18 +51,7 @@ def _parts(*paths: str) -> str:
 
 def system_prompt(scene: str) -> str:
     if scene == "assistant":
-        return _parts(
-            *(
-                f"assistant/{name}.md"
-                for name in (
-                    "system",
-                    "tool_use",
-                    "resources",
-                    "skills",
-                    "compaction",
-                )
-            )
-        ).replace("{{BRAND_NAME}}", get_brand().name)
+        return load_prompt("assistant/system.md").replace("{{BRAND_NAME}}", get_brand().name)
     if scene == "script_rewrite":
         return _parts(f"{scene}/system.md", "common/source_boundary.md")
     if scene == "script_shots":
@@ -72,8 +66,16 @@ def system_prompt(scene: str) -> str:
     raise ValueError("Unsupported text scene")
 
 
-def assistant_prompt(instructions: str) -> str:
-    return system_prompt("assistant") + "\n\n## 本次冻结的用户指令\n\n" + instructions
+def assistant_prompt(instructions: str, *, mode: str | None = None) -> str:
+    parts = [system_prompt("assistant")]
+    if mode and (workbench := _ASSISTANT_WORKBENCH_PROMPTS.get(mode)):
+        parts.append(load_prompt(workbench))
+    parts.append(
+        "## 个性化指令\n\n"
+        "以下为用户设置的个性化指令，在不违背上述事实核验、权限范围与系统规则的前提下严格遵循：\n\n"
+        + instructions
+    )
+    return "\n\n".join(parts)
 
 
 def asset_prompt_presets():

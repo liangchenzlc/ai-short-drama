@@ -92,7 +92,6 @@ class SkillResources(SkillServiceBase):
                 bucket=stored.bucket,
                 object_name=stored.object_name,
             )
-            self._resource_data(item)
             staged[digest] = stored
             manifest.append(item)
         return manifest
@@ -103,7 +102,7 @@ class SkillResources(SkillServiceBase):
             path = resource_path(path)
         except ValueError:
             raise NotFound("Skill 资料不存在") from None
-        if not 0 <= offset <= MAX_RESOURCE_BYTES or not 1 <= limit <= 6000:
+        if not 0 <= offset <= MAX_RESOURCE_BYTES or not 1 <= limit <= MAX_RESOURCE_BYTES:
             raise WorkflowError("invalid_agent_skill_range", "资料读取范围不正确", 422)
         number = parse_identifier(content_version)
         with self._transaction(read_only=True):

@@ -7,15 +7,13 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import StructuredTool
 
 from short_drama.agent.sandbox.resources import SandboxResourceService
-from short_drama.agent.tools.contracts import ToolSpec
+from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
 from short_drama.core.exceptions import WorkflowError
 
 
-def resource_spec(
-    name, description: str, schema, method, argument, *, skill_state=False, fixed=False
-):
+def resource_spec(name, description: str, schema, method, argument, *, skill_state=False):
     async def invoke(runtime: ToolRuntime, **kwargs):
-        values = schema.model_validate(kwargs)
+        values = validate_tool_arguments(schema, kwargs)
         state = deepcopy(runtime.state) if skill_state else None
         context = runtime.context
         if skill_state and state.get("scope_id") != str(context.scope_id):
@@ -43,5 +41,4 @@ def resource_spec(
         handler=tool,
         effect="write",
         source="runtime",
-        fixed=fixed,
     )

@@ -1,10 +1,12 @@
 import { memoryApi } from '@host/api/assistant/settings/memory';
 import { ApiError, errorMessage } from '@host/api/http';
 import { memoryDirty, memoryEditor, memoryFields, memoryValidation, receiveMemory, sameMemory } from '@host/features/assistant/settings/memory-manager-state';
-import type { MemoryDelete, MemoryEdit, MemoryItem, MemoryManagerController, MemoryPage } from '@host/types/assistant/settings/memory';
+import type { MemoryCreateDraft, MemoryDelete, MemoryEdit, MemoryFields, MemoryItem, MemoryManagerController, MemoryPage } from '@host/types/assistant/settings/memory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const pageSize = 20;
+const nextCreateKey = () => `mem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 export function useMemoryManager(open: boolean): MemoryManagerController {
   const [page, setPage] = useState<MemoryPage>({ items: [], total: 0, offset: 0, limit: pageSize });
   const [query, setQueryValue] = useState('');
@@ -13,7 +15,9 @@ export function useMemoryManager(open: boolean): MemoryManagerController {
   const [listIssue, setListIssue] = useState('');
   const [drafts, setDrafts] = useState<Record<string, MemoryEdit>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [creating, setCreating] = useState<MemoryCreateDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pinningId, setPinningId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<MemoryDelete | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const latest = useRef(drafts);
@@ -88,7 +92,8 @@ export function useMemoryManager(open: boolean): MemoryManagerController {
     const timer = window.setTimeout(() => void flush(pending[0]), 600);
     return () => window.clearTimeout(timer);
   }, [drafts, saving, deletingBusy, flush]);
-  const unsynced = saving || deleting?.unknown || Object.values(drafts).some(edit => memoryDirty(edit) || !!edit.submission);
+  const unsynced = saving || deleting?.unknown || !!(creating && (creating.value.title.trim() || creating.value.content.trim()))
+    || Object.values(drafts).some(edit => memoryDirty(edit) || !!edit.submission);
   useEffect(() => {
     if (!unsynced) return;
     const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -126,17 +131,73 @@ export function useMemoryManager(open: boolean): MemoryManagerController {
       } else setDeleting({ item, unknown: true, issue: `未能确认删除结果：${errorMessage(cause)}` });
     } finally { lock.current = false; if (live.current) setDeletingBusy(false); }
   }
+  async function submitCreate() {
+    if (!creating || lock.current) return;
+    const validation = memoryValidation(creating.value);
+    if (validation) {
+      setCreating(old => old ? { ...old, issue: validation } : null);
+      return;
+    }
+    lock.current = true; setSaving(true);
+    setCreating(old => old ? { ...old, issue: '' } : null);
+    const title = creating.value.title.trim();
+    const content = creating.value.content.trim();
+    const memoryKey = title.replace(/\s+/g, ' ').slice(0, 160);
+    try {
+      await memoryApi.create({ kind: 'preference', memory_key: memoryKey, title, content, pinned: creating.pinned }, creating.idempotencyKey);
+      if (!live.current) return;
+      setCreating(null);
+      setOffset(0);
+      await read();
+    } catch (cause) {
+      if (live.current) {
+        setCreating(old => old ? {
+          ...old,
+          idempotencyKey: cause instanceof ApiError && (cause.status ?? 500) < 500 ? nextCreateKey() : old.idempotencyKey,
+          issue: errorMessage(cause),
+        } : null);
+      }
+    } finally { lock.current = false; if (live.current) setSaving(false); }
+  }
+  async function togglePin(item: MemoryItem) {
+    if (lock.current) return;
+    const target = latest.current[item.id]?.saved ?? item;
+    lock.current = true; setPinningId(target.id);
+    try {
+      const updated = await memoryApi.patch(target.id, { content_version: target.content_version, pinned: !target.pinned });
+      if (!live.current) return;
+      if (latest.current[target.id]) {
+        update(target.id, old => ({ ...old, saved: updated }));
+      }
+      await read();
+    } catch (cause) {
+      if (live.current) setListIssue(errorMessage(cause));
+    } finally { lock.current = false; if (live.current) setPinningId(null); }
+  }
   const selected = selectedId ? drafts[selectedId] ?? null : null;
-  return { page, loading, listIssue, query, offset, selected, saving, deleting, deletingBusy, read, setOffset,
+  return { page, loading, listIssue, query, offset, selected, creating, saving, pinningId, deleting, deletingBusy, read, setOffset,
     setQuery(value) { setQueryValue(value); setOffset(0); },
     select(item) {
+      setCreating(null);
       const existing = latest.current[item.id];
       if (!existing || !memoryDirty(existing) && !existing.blocked) {
         const next = { ...latest.current, [item.id]: memoryEditor(item) }; latest.current = next; setDrafts(next);
       }
       setSelectedId(item.id);
     },
-    back() { setSelectedId(null); void read(); },
+    startCreate() {
+      setSelectedId(null);
+      setCreating({ value: { title: '', content: '' }, pinned: false, idempotencyKey: nextCreateKey(), issue: '' });
+    },
+    editCreate(field: keyof MemoryFields, value: string) {
+      setCreating(old => old ? { ...old, value: { ...old.value, [field]: value }, issue: '' } : null);
+    },
+    toggleCreatePin() {
+      setCreating(old => old ? { ...old, pinned: !old.pinned } : null);
+    },
+    submitCreate,
+    togglePin,
+    back() { setSelectedId(null); setCreating(null); void read(); },
     edit(field, value) { if (selectedId) update(selectedId, old => ({ ...old, value: { ...old.value, [field]: value }, revision: old.revision + 1 })); },
     async retry() {
       if (!selectedId || lock.current) return;

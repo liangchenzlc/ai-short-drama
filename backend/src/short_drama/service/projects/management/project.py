@@ -15,6 +15,7 @@ from short_drama.schemas.projects.management.project import ProjectRecycleEntry,
 from short_drama.service.base import BaseService, Page, utcnow
 from short_drama.utils.json_digest import digest
 
+UNTITLED_PROJECT = "未命名项目"
 _UNSET = object()
 
 
@@ -159,9 +160,12 @@ class ProjectService(BaseService):
                     "Project settings changed; reload and merge your edits",
                     409,
                 )
-            if any(getattr(entity, k) != v for k, v in values.items()):
-                values["row_version"] = entity.row_version + 1
-            return self._read(self._apply_update(entity, values))
+            return self._read(self.rename_locked(entity, values["name"]))
+
+    def rename_locked(self, project, name):
+        if name != project.name:
+            self._apply_update(project, {"name": name, "row_version": project.row_version + 1})
+        return project
 
     def open(self, identifier):
         with self._transaction():

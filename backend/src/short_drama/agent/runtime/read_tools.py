@@ -12,19 +12,23 @@ from short_drama.agent.context.subjects import (
 from short_drama.agent.core.fence import owns_execution as owns_execution
 from short_drama.agent.memory.context import history_projection_locked
 from short_drama.agent.memory.sources import restricted_messages
-from short_drama.agent.tools.contracts import MEMORY_READ_LIMIT as MEMORY_READ_LIMIT
+from short_drama.agent.tools.contracts import (
+    CANVAS_TOOL,
+    STANDARD_WRITE_TOOLS,
+)
+from short_drama.agent.tools.contracts import (
+    MEMORY_READ_LIMIT as MEMORY_READ_LIMIT,
+)
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.domain import AIModelConfig, Project, ProjectCanvas
 from short_drama.domain.assistant.execution.models import AgentToolCall
 from short_drama.schemas.assistant.operations.tool_inputs import DescribeTarget as DescribeTarget
-from short_drama.schemas.assistant.operations.tool_inputs import MemoryCatalog as MemoryCatalog
 from short_drama.schemas.assistant.operations.tool_inputs import ReadHistory as ReadHistory
 from short_drama.schemas.assistant.operations.tool_inputs import ReadMemory as ReadMemory
 from short_drama.schemas.assistant.operations.tool_inputs import ReadReceipt as ReadReceipt
 from short_drama.schemas.assistant.operations.tool_inputs import (
     ReadSelectedSubjects as ReadSelectedSubjects,
 )
-from short_drama.schemas.assistant.operations.tool_inputs import SearchMemory as SearchMemory
 from short_drama.service.assistant.context.subject import read_selected_snapshot, selection_metadata
 from short_drama.service.assistant.operations.canvas import CANVAS_NODE_SPECS
 
@@ -49,22 +53,24 @@ def _describe(session, conversation, task, operation, values):
         "name": project.name,
     }
     if target["mode"] == "standard":
+        service_types = {values.model_type} if values.model_type else {"image", "video", "audio"}
         models = session.scalars(
             select(AIModelConfig)
             .where(
                 AIModelConfig.owner_user_id == conversation.owner_user_id,
-                AIModelConfig.service_type == "image",
+                AIModelConfig.service_type.in_(service_types),
                 AIModelConfig.enabled == 1,
                 AIModelConfig.is_deleted == 0,
             )
-            .order_by(AIModelConfig.id)
+            .order_by(AIModelConfig.service_type, AIModelConfig.id)
             .offset(values.model_offset)
             .limit(values.model_limit + 1)
         ).all()
-        result["image_models"] = [
+        result["models"] = [
             {
                 "id": str(model.id),
                 "name": model.name,
+                "type": model.service_type,
                 "model_key": model.model_key,
                 "row_version": str(model.row_version),
             }
@@ -72,58 +78,6 @@ def _describe(session, conversation, task, operation, values):
         ]
         result["next_model_offset"] = (
             values.model_offset + values.model_limit if len(models) > values.model_limit else None
-        )
-        video_models = session.scalars(
-            select(AIModelConfig)
-            .where(
-                AIModelConfig.owner_user_id == conversation.owner_user_id,
-                AIModelConfig.service_type == "video",
-                AIModelConfig.enabled == 1,
-                AIModelConfig.is_deleted == 0,
-            )
-            .order_by(AIModelConfig.id)
-            .offset(values.model_offset)
-            .limit(values.model_limit + 1)
-        ).all()
-        result["video_models"] = [
-            {
-                "id": str(model.id),
-                "name": model.name,
-                "model_key": model.model_key,
-                "row_version": str(model.row_version),
-            }
-            for model in video_models[: values.model_limit]
-        ]
-        result["next_video_model_offset"] = (
-            values.model_offset + values.model_limit
-            if len(video_models) > values.model_limit
-            else None
-        )
-        audio_models = session.scalars(
-            select(AIModelConfig)
-            .where(
-                AIModelConfig.owner_user_id == conversation.owner_user_id,
-                AIModelConfig.service_type == "audio",
-                AIModelConfig.enabled == 1,
-                AIModelConfig.is_deleted == 0,
-            )
-            .order_by(AIModelConfig.id)
-            .offset(values.model_offset)
-            .limit(values.model_limit + 1)
-        ).all()
-        result["audio_models"] = [
-            {
-                "id": str(model.id),
-                "name": model.name,
-                "model_key": model.model_key,
-                "row_version": str(model.row_version),
-            }
-            for model in audio_models[: values.model_limit]
-        ]
-        result["next_audio_model_offset"] = (
-            values.model_offset + values.model_limit
-            if len(audio_models) > values.model_limit
-            else None
         )
     if target.get("canvas_id"):
         canvas = session.scalar(
@@ -210,15 +164,9 @@ def _describe(session, conversation, task, operation, values):
         operation=operation,
     )
     call = session.get(AgentToolCall, operation.tool_call_id)
-    result["available_tools"] = (
-        (call.result or {}).get("source_context", {}).get("permitted_tool_names", [])
-    )
-    writer = (
-        "workbench__apply_standard_patch"
-        if target["mode"] == "standard"
-        else "workbench__apply_canvas_patch"
-    )
-    result["write_authorized"] = writer in result["available_tools"]
+    permitted = set((call.result or {}).get("source_context", {}).get("permitted_tool_names", []))
+    writers = STANDARD_WRITE_TOOLS if target["mode"] == "standard" else {CANVAS_TOOL}
+    result["write_authorized"] = bool(writers & permitted)
     return result
 
 

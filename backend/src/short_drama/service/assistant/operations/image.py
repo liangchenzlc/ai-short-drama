@@ -349,6 +349,8 @@ def authorized_business_image_locked(session, identity, values):
 
     if values.target_kind == "canvas_node":
         return _authorized_canvas_image_locked(session, identity, values)
+    if values.target_kind == "project_media":
+        return _authorized_project_media_locked(session, identity, values)
     catalog = _business_catalog(session, identity, values)
     group = next((item for item in catalog["groups"] if item["id"] == str(values.group_id)), None)
     slot = next(
@@ -359,6 +361,25 @@ def authorized_business_image_locked(session, identity, values):
     media = BusinessInvocationDAO(session).media(values.media_id)
     if media is None:
         raise NotFound("图片不存在或不再可访问")
+    return media
+
+
+def _authorized_project_media_locked(session, identity, values):
+    from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
+
+    if (
+        identity.scope.subject_policy == "selected"
+        and values.media_id not in identity.scope.extracted_media_ids
+    ):
+        raise NotFound("图片媒体未包含在本次授权的抽帧结果中")
+    media = BusinessInvocationDAO(session).media(values.media_id)
+    if (
+        media is None
+        or media.project_id != values.project_id
+        or not media.format_code.startswith("image/")
+        or not media.storage_locator.startswith("minio://")
+    ):
+        raise NotFound("项目图片媒体不存在或不再可访问")
     return media
 
 

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
@@ -73,6 +74,46 @@ def schedule_job(job, *, delay=0):
     job.finished_at = None
 
 
+def parse_maintenance_json(text: str) -> dict:
+    cleaned = (text or "").strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence:
+        cleaned = fence.group(1).strip()
+    try:
+        parsed = json.loads(cleaned)
+    except ValueError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        parsed = json.loads(cleaned[start : end + 1])
+    if not isinstance(parsed, dict):
+        raise ValueError("Memory maintenance output must be a JSON object")
+    return parsed
+
+
+def _extract_prompt_messages(messages: list[dict], generation: int | None) -> list[dict]:
+    eligible_ids = {row["id"] for row in extraction_sources(messages, generation)}
+    prompt_messages = []
+    for row in messages:
+        if row["id"] in eligible_ids:
+            prompt_messages.append({**row, "extractable": True})
+        elif (
+            row["role"] == "assistant"
+            and not row.get("memory_restricted")
+            and not row.get("interrupted")
+        ):
+            prompt_messages.append(
+                {
+                    "id": row["id"],
+                    "seq": row["seq"],
+                    "role": "assistant",
+                    "content": row["content"][:300],
+                    "extractable": False,
+                }
+            )
+    return prompt_messages
+
+
 def maintenance_input(job):
     return {
         "instructions": (
@@ -81,13 +122,17 @@ def maintenance_input(job):
             "summary 任务合并 prior_facts 与本次闭合来源，保留重要目标、约束、决定、"
             "真实完成结果、待办与出处；新消息用 source_message_ids，"
             "旧事实用 prior_fact_indexes 引用 prior_facts 的 fact_index，不能展开旧来源链。"
-            "用户事实不能由助手提议代替。"
-            "未有 completed_operation_ids 的提议不能记为 completed。"
-            "保留每条已应用、未被限制的用户来源及每条旧摘要事实；"
-            "在 facts 总预算内合并兼容事实，不重复旧文本或枚举所有历史消息 ID。"
-            "extract 任务只抽取用户明确表达的跨作品长期偏好与纠正，"
-            "每个候选引用真实 user 消息；不从助手提议推断用户事实。"
-            "作品剧情、角色事实、临时任务和当前对话目标不属于长期记忆，不能写入。"
+            "用户事实不能由助手提议代替；未有 completed_operation_ids 的提议不能记为 completed。"
+            "可以合并同类事实并淘汰过时细节或无信息量的纯指令（如‘继续’‘好的’），"
+            "保持 facts 精炼且总预算在 3000 tokens 以内；不得恢复 memory_restricted 来源。"
+            "extract 任务只抽取用户明确表达的跨作品长期偏好、习惯、默认设置与纠正："
+            "正例：画风/美学偏好、默认画幅/分辨率/配音风格、常用生图/生视频模型、台词/分镜/节奏习惯、"
+            "对助手行为的明确纠正（如‘不要写旁白’‘分镜描述要精简’）；"
+            "反例：单部作品的具体剧情/角色设定/集数大纲、临时‘继续/保存/重跑’指令。"
+            "每个候选的 source_message_ids 必须仅引用 extractable=true 的真实 user 消息；"
+            "assistant 消息仅作语境参考（如理解‘就按第二种来’所指内容），"
+            "不能直接当作用户事实。"
+            "若 existing_memories 中已有同类条目，优先复用其 memory_key 保持更新一致。"
             "memory_restricted 或 input_applied=false 的内容不能产生任何事实。"
             "explicit_memory_processed=true 的消息已经通过显式工具处理，不再抽取重复记忆。"
             "不要复制长作品正文、凭据或临时执行参数。没有合适条目时返回空数组。"
@@ -96,11 +141,16 @@ def maintenance_input(job):
         "user_prompt": json.dumps(
             {
                 "kind": job.kind,
-                "messages": extraction_sources(
+                "messages": _extract_prompt_messages(
                     job.source_snapshot["messages"], job.source_snapshot["memory_generation"]
                 )
                 if job.kind == "extract"
                 else job.source_snapshot["messages"],
+                **(
+                    {"existing_memories": job.source_snapshot.get("existing_memories", [])}
+                    if job.kind == "extract"
+                    else {}
+                ),
                 "prior_facts": [
                     {"fact_index": index, "kind": fact["kind"], "text": fact["text"]}
                     for index, fact in enumerate(job.source_snapshot.get("prior_facts", []))
@@ -108,8 +158,9 @@ def maintenance_input(job):
                 **(
                     {
                         "validation_feedback": (
-                            "上次完整结果未通过结构或来源覆盖校验。必须完整引用每条合格用户来源及"
-                            "每条旧摘要事实；可以合并事实，但不能省略引用，不得恢复被限制来源。"
+                            "上次结果未通过结构、来源合法性或 3000 token 预算校验。"
+                            "请确保所有 source_message_ids 与 prior_fact_indexes 均来自给定输入，"
+                            "不恢复被限制来源，并压缩冗余事实控制在预算内。"
                         )
                     }
                     if (job.error or {}).get("code") in INVALID_RESULTS
@@ -477,7 +528,7 @@ class AgentMemoryRuntime:
     async def _execute(self, claim):
         credential = model_credentials(claim.snapshot, self.settings.encryption_key)
         output, usage = await self._model_result(claim, credential)
-        payload = MemoryMaintenanceResult.model_validate(json.loads(output))
+        payload = MemoryMaintenanceResult.model_validate(parse_maintenance_json(output))
         await asyncio.to_thread(self.store.settle, claim, payload.model_dump(mode="json"), usage)
 
     async def _model_result(self, claim, credential):

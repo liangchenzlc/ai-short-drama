@@ -36,6 +36,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def sandbox_configured(settings: Settings | None) -> bool:
+    if settings is None:
+        return False
+    key = getattr(settings, "agent_sandbox_api_key", None)
+    secret = key.get_secret_value() if hasattr(key, "get_secret_value") else key
+    return bool(getattr(settings, "agent_sandbox_domain", "") and secret)
+
+
 class SandboxWorkspaceService:
     def __init__(self, context: RuntimeContext | SimpleNamespace) -> None:
         self.context = context
@@ -48,7 +56,7 @@ class SandboxWorkspaceService:
 
     def connection(self) -> ConnectionConfigSync:
         settings = self.context.settings
-        if not getattr(settings, "agent_sandbox_domain", "") or not settings.agent_sandbox_api_key:
+        if not sandbox_configured(settings):
             raise WorkflowError("agent_sandbox_unconfigured", "代码环境尚未配置", 503)
         return ConnectionConfigSync(
             domain=settings.agent_sandbox_domain,

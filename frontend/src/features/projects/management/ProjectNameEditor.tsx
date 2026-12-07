@@ -8,6 +8,7 @@ import {
 } from '@host/features/creation/shared/recovery/creation-recovery';
 import { releaseStandardSession, retainStandardSession } from '@host/features/creation/shared/sessions/registry';
 import { ResourceEditingSession } from '@host/features/creation/shared/sessions/resource-editing-session';
+import { useWorkbenchRefresh } from '@host/features/creation/workspace/sync/workbenchSync';
 import { useAuth } from '@host/features/identity/session/AuthSession';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { ResourceRecovery } from '@host/types/creation/shared/sessions/resource-editing-session';
@@ -75,6 +76,7 @@ export function ProjectNameEditor({
       { projectId: project.projectId, label: '作品名称' },
     );
   }, [actor, resourceKey, project.projectId]);
+  useWorkbenchRefresh(resourceKey, change => change.resources.some(item => item.kind === 'project_name' && item.id === project.projectId), () => session.load(true));
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');

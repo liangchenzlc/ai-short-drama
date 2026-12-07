@@ -1,10 +1,25 @@
 param(
     [ValidateSet('Restart', 'Stop')]
     [string]$Action = 'Restart',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$KeepAlive
 )
 
 $ErrorActionPreference = 'Stop'
+# Collapse case-only duplicate env vars (e.g. Path/PATH) that PowerShell 5.1 Start-Process rejects.
+$processVariables = [System.Environment]::GetEnvironmentVariables('Process')
+$collapsedVariables = @{}
+foreach ($variableName in @($processVariables.Keys)) {
+    $collapsedVariables[$variableName.ToUpperInvariant()] = [string]$processVariables[$variableName]
+}
+if ($collapsedVariables.Count -ne $processVariables.Count) {
+    foreach ($variableName in @($processVariables.Keys)) {
+        [System.Environment]::SetEnvironmentVariable($variableName, $null, 'Process')
+    }
+    foreach ($variableName in @($collapsedVariables.Keys)) {
+        [System.Environment]::SetEnvironmentVariable($variableName, $collapsedVariables[$variableName], 'Process')
+    }
+}
 $projectDirectory = Split-Path $PSScriptRoot -Parent
 $backendDirectory = Join-Path $projectDirectory 'backend'
 $frontendDirectory = Join-Path $projectDirectory 'frontend'
@@ -72,6 +87,9 @@ function Invoke-ProjectAction {
     Wait-ProjectReady $startedProcesses
     Write-Host "Restart complete: $publicOrigin (canvas: /canvas-app/), API: http://127.0.0.1:8888" -ForegroundColor Green
     Write-Host "Logs: $runtimeDirectory\frontend-dev.*.log and $backendDirectory\.runtime\<role>.*.log"
+    if ($KeepAlive) {
+        Wait-Process -Id ($startedProcesses | ForEach-Object { $_.ProcessId })
+    }
 }
 
 function Start-BackendProcesses([switch]$DryRun) {
@@ -101,16 +119,30 @@ function Get-ProjectProcesses {
 }
 
 function Get-RecordedProcess($Name, $PidFile, $ExecutablePattern, $CommandPattern) {
-    if (-not (Test-Path -LiteralPath $PidFile)) { return }
-    $recordedId = 0
-    if (-not [int]::TryParse((Get-Content -LiteralPath $PidFile -Raw).Trim(), [ref]$recordedId) -or $recordedId -le 0) { return }
-    $info = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedId"
-    if ($null -eq $info) { return }
-    if ($info.ExecutablePath -notmatch $ExecutablePattern -or $info.CommandLine -notmatch $CommandPattern `
-        -or $info.CreationDate.ToUniversalTime() -gt (Get-Item -LiteralPath $PidFile).LastWriteTimeUtc) {
-        throw "$Name PID $recordedId does not match this project. Check $PidFile; no services have been stopped."
+    $matched = $null
+    if (Test-Path -LiteralPath $PidFile) {
+        $recordedId = 0
+        if ([int]::TryParse((Get-Content -LiteralPath $PidFile -Raw).Trim(), [ref]$recordedId) -and $recordedId -gt 0) {
+            $info = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedId"
+            if ($null -ne $info -and $info.ExecutablePath -match $ExecutablePattern `
+                -and $info.CommandLine -match $CommandPattern `
+                -and $info.CreationDate.ToUniversalTime() -le (Get-Item -LiteralPath $PidFile).LastWriteTimeUtc) {
+                $matched = [pscustomobject]@{ Name = $Name; ProcessId = $recordedId; PidFile = $PidFile }
+            }
+        }
+        if ($null -eq $matched -and -not $DryRun) {
+            Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
+        }
     }
-    [pscustomobject]@{ Name = $Name; ProcessId = $recordedId; PidFile = $PidFile }
+    if ($null -ne $matched) { return $matched }
+    # Fallback: stop unrecorded processes that belong strictly to this repository's binaries/paths.
+    $candidates = Get-CimInstance Win32_Process | Where-Object {
+        $_.ExecutablePath -match $ExecutablePattern -and $_.CommandLine -match $CommandPattern `
+            -and ($_.ExecutablePath -like "$projectDirectory*" -or $_.CommandLine -like "*$projectDirectory*")
+    }
+    foreach ($candidate in $candidates) {
+        [pscustomobject]@{ Name = $Name; ProcessId = [int]$candidate.ProcessId; PidFile = $PidFile }
+    }
 }
 
 function Stop-RecordedProcess($Running) {
@@ -118,7 +150,9 @@ function Stop-RecordedProcess($Running) {
     # The venv launcher owns a child Python process; stopping only the parent leaves it running.
     & taskkill.exe /PID $Running.ProcessId /T /F | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not stop $($Running.Name). Operation aborted." }
-    Remove-Item -LiteralPath $Running.PidFile -Force
+    if (Test-Path -LiteralPath $Running.PidFile) {
+        Remove-Item -LiteralPath $Running.PidFile -Force
+    }
 }
 
 function Wait-ProjectReady($StartedProcesses) {

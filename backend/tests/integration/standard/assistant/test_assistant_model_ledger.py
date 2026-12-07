@@ -160,7 +160,6 @@ def test_interrupted_sent_call_preserves_confirmation_requirement(harness_worksp
 
     from short_drama.agent.coordinator.recovery import recover
     from short_drama.agent.runtime.model_ledger import RunModelLedger
-    from short_drama.core.exceptions import WorkflowError
     from short_drama.core.time import utcnow
     from short_drama.service.assistant.execution.run import AgentRunService
     from tests.integration.standard.assistant.test_global_assistant_tasks import task_service
@@ -196,16 +195,15 @@ def test_interrupted_sent_call_preserves_confirmation_requirement(harness_worksp
         state = service.task_runtime_state(conversation.id)
         assert state.runs[-1].error["accepted_unknown"] is True
         session.commit()
-        with pytest.raises(WorkflowError) as caught:
-            service.send_task_message(
-                conversation.id,
-                {
-                    "task_id": str(accepted.task.id),
-                    "content": "继续核对已保存成果",
-                },
-                "unconfirmed-interrupted-call",
-            )
-        assert caught.value.code == "assistant_acceptance_check_required"
+        resumed = service.send_task_message(
+            conversation.id,
+            {
+                "task_id": str(accepted.task.id),
+                "content": "继续核对已保存成果",
+            },
+            "continue-after-interrupted-call",
+        )
+        assert resumed.run.id != accepted.run.id
 
 
 def test_connection_retry_is_durable_without_a_sent_turn_or_reserved_tokens(harness_workspace):

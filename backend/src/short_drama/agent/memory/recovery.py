@@ -20,6 +20,16 @@ INVALID_RESULTS = {
     "invalid_agent_tool_calls",
     "agent_response_truncated",
 }
+TRANSIENT_MEMORY_ERRORS = {
+    "agent_response_timeout",
+    "agent_acceptance_unknown",
+    "agent_provider_error",
+    "agent_provider_rate_limited",
+    "transport_error",
+    "connection_error",
+    "timeout",
+}
+MAX_AUTO_RECOVERY_DEPTH = 2
 
 
 def extraction_waterline(session, conversation_id):
@@ -113,8 +123,6 @@ def recover_failed_locked(session, conversation, run):
         if not extraction_generation_matches(session, job):
             job.status = "abandoned"
             continue
-        if job.provider_state in {"sending", "unknown"}:
-            continue
         if (
             job.provider_state == "received"
             and (job.error or {}).get("code") not in INVALID_RESULTS
@@ -135,14 +143,21 @@ def recover_failed_locked(session, conversation, run):
             continue
         if job.source_snapshot.get("retry_job_id"):
             continue
+        depth = int(job.source_snapshot.get("recovery_depth", 0))
         old_run = session.get(AgentRun, job.run_id) if job.run_id else None
-        if old_run is not None and model_unchanged(session, old_run):
+        same_model = old_run is not None and model_unchanged(session, old_run)
+        code = (job.error or {}).get("code")
+        transient = job.provider_state in {"sending", "unknown"} or code in TRANSIENT_MEMORY_ERRORS
+        if same_model and (not transient or depth >= MAX_AUTO_RECOVERY_DEPTH):
             continue
         retry_child_locked(
             session,
             job,
             run,
             digest({"retry_of": str(job.id), "run": str(run.id)}),
-            {"rebound_from_run_id": str(job.run_id) if job.run_id else None},
+            {
+                "rebound_from_run_id": str(job.run_id) if job.run_id else None,
+                "recovery_depth": 0 if not same_model else depth + 1,
+            },
         )
     session.flush()

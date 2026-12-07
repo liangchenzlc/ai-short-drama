@@ -13,7 +13,7 @@ FILESYSTEM = FilesystemMiddleware(
 )
 
 
-def native_spec(name, effect, description, *, fixed=False):
+def native_spec(name, effect, description):
     tool = next(tool for tool in FILESYSTEM.tools if tool.name == name)
     schema = tool.tool_call_schema
     return ToolSpec(
@@ -23,5 +23,4 @@ def native_spec(name, effect, description, *, fixed=False):
         handler=tool,
         effect=effect,
         source="runtime",
-        fixed=fixed,
     )

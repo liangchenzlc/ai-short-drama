@@ -521,7 +521,7 @@ def test_frozen_skill_reload_and_resources_use_durable_graph_scope(skill_workspa
             if change == "edit":
                 library.patch(skill.id, {"row_version": "1", "instructions": "新版不得倒灌"})
             elif change == "disable":
-                library.patch_settings(skill.id, {"row_version": "1", "enabled": False})
+                library.patch_settings(skill.id, {"enabled": False})
             else:
                 library.delete(skill.id, {"row_version": "1"})
         return calls(("repeat", "runtime__load_skill", load))

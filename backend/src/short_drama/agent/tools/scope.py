@@ -35,11 +35,10 @@ def task_tool_scope(session, conversation, task, operation):
         or call.tool_name != operation.tool_name
     ):
         raise WorkflowError("assistant_tool_scope", "工具不属于当前可信任务", 403)
-    if task.effective_state.get("creative_turn") or task.effective_state.get("director"):
-        from short_drama.agent.task.director import task_allows_tool
+    from short_drama.agent.task.director import task_allows_tool
 
-        if not task_allows_tool(task, operation.tool_name):
-            raise WorkflowError("director_review_required", "导演任务只能提出拍摄计划", 403)
+    if not task_allows_tool(task, operation.tool_name):
+        raise WorkflowError("assistant_tool_scope", "当前任务范围不允许调用此工具", 403)
     session.info["assistant_scope"] = (run.id, scope.id)
     source = session.execute(
         select(AgentMessage, AgentTaskInput)

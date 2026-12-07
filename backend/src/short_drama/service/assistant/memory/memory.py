@@ -196,8 +196,6 @@ class AgentMemoryService(BaseService):
                 return memory_job_read(prior)
             if job.message_version != values["message_version"] or job.status != "failed":
                 raise Conflict("整理记录已变化或尚未失败，请刷新详情")
-            if job.provider_state in {"sending", "unknown"}:
-                raise Conflict("供应商受理结果不明，不能重复发送，请先核对原调用")
             if job.source_snapshot.get("retry_job_id"):
                 raise Conflict("这条记录已安排重试，请刷新查看后续整理记录")
             conversation = self.session.get(AgentConversation, job.conversation_id)

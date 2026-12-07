@@ -75,7 +75,7 @@ def read_receipt_locked(session, conversation, task, operation, values, *, tool_
         committed = session.get(BusinessToolInvocation, receipt.business_invocation_id)
         if committed and committed.status == "succeeded":
             result["native_commit"] = {"committed": True, "result_refs": committed.result_refs}
-    if values.include_result:
+    if values.view == "result_page":
         result.update(
             _read_result_locked(session, conversation, task, operation, receipt, values, state)
         )

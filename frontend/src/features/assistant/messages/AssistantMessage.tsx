@@ -60,7 +60,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   userAction?: React.ReactNode;
 }) {
   const user = message.role === 'user';
-  const references = message.references?.filter((reference) => !['subject_scope', 'question_answer', 'interrupted_response', 'count_confirmation'].includes(String(reference.type))) ?? [];
+  const references = message.references?.filter((reference) => !['subject_scope', 'question_answer', 'interrupted_response'].includes(String(reference.type))) ?? [];
   const attachments = references.filter((reference) => reference.type === 'attachment');
   const materials = references.filter((reference) => reference.type === 'subject');
   const others = references.filter((reference) => reference.type !== 'attachment' && reference.type !== 'subject');

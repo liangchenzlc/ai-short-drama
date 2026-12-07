@@ -20,12 +20,19 @@ from short_drama.agent.context.budget import (
     input_limit,
     wire_tool_counts,
 )
-from short_drama.agent.context.capabilities import context_profile, request_output_tokens
+from short_drama.agent.context.capabilities import (
+    compaction_keep_tokens,
+    compaction_trigger_tokens,
+    context_profile,
+    request_output_tokens,
+)
 from short_drama.agent.context.graph import scope_context
+from short_drama.agent.context.tool_results import compact_aged_tool_results
 from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.gateway.requests import project_model_input
 from short_drama.agent.runtime.context import execution_scope, model_compaction
 from short_drama.agent.runtime.summarization import BoundedSummary
+from short_drama.agent.tools.contracts import SCRIPT_RUNNER_TOOLS
 from short_drama.core.exceptions import Conflict
 
 
@@ -76,6 +83,18 @@ class ExecutionMiddleware(AgentMiddleware):
             model_compaction.reset(compaction_token)
 
     async def awrap_tool_call(self, request, handler):
+        # task 子图拥有独立的 subtask_slots，内部工具再申请 tool_slots，避免父子共用同一信号量死锁。
+        slot = (
+            nullcontext()
+            if request.tool_call["name"] == "task"
+            else request.runtime.context.tool_slots
+        )
+        if isinstance(slot, asyncio.Semaphore):
+            async with slot:
+                return await self._execute_tool_call(request, handler)
+        return await self._execute_tool_call(request, handler)
+
+    async def _execute_tool_call(self, request, handler):
         from short_drama.agent.core.access import LeaseLost
         from short_drama.core.exceptions import BusinessError
         from short_drama.service.assistant.execution.tools import AgentToolExecutionService
@@ -154,6 +173,16 @@ class TaskScopeMiddleware(AgentMiddleware):
                 execution_scope.reset(token)
 
 
+def _prefix_pinned_context(messages):
+    prefix = [
+        message for message in messages if message.additional_kwargs.get("context_prefix_pinned")
+    ]
+    return sorted(
+        prefix,
+        key=lambda message: not (message.id or "").startswith("core-memory:"),
+    )
+
+
 def _pinned_context(messages):
     pinned = [
         message for message in messages if message.additional_kwargs.get("task_context_pinned")
@@ -171,14 +200,16 @@ class ContextMiddleware(AgentMiddleware):
         self.child = child
 
     async def awrap_model_call(self, request, handler):
-        # 同ID更新保留旧位置；规范目标上下文在摘要前移至末尾。
+        # 核心记忆与会话摘要保持在前部（稳定前缀缓存），任务态上下文保持在末尾。
         return await handler(
             request.override(
                 messages=[
+                    *_prefix_pinned_context(request.messages),
                     *[
                         message
                         for message in request.messages
-                        if not message.additional_kwargs.get("task_context_pinned")
+                        if not message.additional_kwargs.get("context_prefix_pinned")
+                        and not message.additional_kwargs.get("task_context_pinned")
                     ],
                     *_pinned_context(request.messages),
                 ]
@@ -266,8 +297,10 @@ class SkillSummarizationMiddleware(AgentMiddleware):
 
     async def _summarize(self, request, handler, *, input_ceiling=None):
         state, messages = request.state, request.messages
+        prefix_messages = _prefix_pinned_context(messages)
         context_messages = _pinned_context(messages)
         pinned = [
+            *prefix_messages,
             *_pinned_pairs(messages, state.get("skill_activations", [])),
             *context_messages,
         ]
@@ -300,17 +333,22 @@ class SkillSummarizationMiddleware(AgentMiddleware):
 
         def retained_messages(history):
             history = list(history)
-            kept = {message.id for message in history if not isinstance(message, RemoveMessage)}
+            by_id = {
+                message.id: message for message in history if not isinstance(message, RemoveMessage)
+            }
+            kept = set(by_id)
             return [
+                *prefix_messages,
                 *[
                     message
                     for message in history
                     if not isinstance(message, RemoveMessage) and message.id not in original_ids
                 ],
                 *[
-                    message
+                    by_id.get(message.id, message)
                     for message in messages
                     if message.id in kept | pinned_ids
+                    and not message.additional_kwargs.get("context_prefix_pinned")
                     and not message.additional_kwargs.get("task_context_pinned")
                 ],
                 *context_messages,
@@ -365,11 +403,33 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                     return await handler(request)
         if fixed >= limit:
             raise reject("fixed", fixed)
+        trigger = (
+            ("tokens", 1)
+            if input_ceiling is not None
+            else self.trigger or ("tokens", compaction_trigger_tokens(fixed=fixed, limit=limit))
+        )
         keep = (
             ("messages", 1)
             if input_ceiling is not None
-            else self.keep or ("tokens", fixed + int((limit - fixed) * 0.25))
+            else self.keep or ("tokens", compaction_keep_tokens(fixed=fixed, limit=limit))
         )
+        if trigger[0] == "tokens" and count(unpinned) >= trigger[1]:
+            micro_compacted, changed = compact_aged_tool_results(unpinned)
+            if changed:
+                unpinned = micro_compacted
+                if (
+                    input_ceiling is None
+                    and count(unpinned) < trigger[1]
+                    and count(unpinned) <= limit
+                ):
+                    compacted = [
+                        RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                        *retained_messages(unpinned),
+                    ]
+                    retained = [m for m in compacted if not isinstance(m, RemoveMessage)]
+                    return await self._finish_compaction(
+                        request, handler, state, compacted, retained
+                    )
         summary_input = unpinned
         last_group = next(
             (
@@ -401,9 +461,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         summarizer = SummarizationMiddleware(
             model=self.model,
             token_counter=count,
-            trigger=("tokens", 1)
-            if input_ceiling is not None
-            else self.trigger or ("tokens", fixed + int((limit - fixed) * 0.7)),
+            trigger=trigger,
             keep=keep,
             trim_tokens_to_summarize=self.trim_tokens_to_summarize,
             summarizer=helper.summarize,
@@ -482,6 +540,9 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 "post_summary",
                 count([message for message in retained if message.id not in pinned_ids]),
             )
+        return await self._finish_compaction(request, handler, state, compacted, retained)
+
+    async def _finish_compaction(self, request, handler, state, compacted, retained):
         response = await handler(
             request.override(messages=retained, state={**state, "messages": retained})
         )
@@ -506,6 +567,15 @@ def required_skill_tools(state):
     }
 
 
+def skill_script_tools(state):
+    if any(
+        item.get("active") and item.get("has_scripts")
+        for item in state.get("skill_activations", [])
+    ):
+        return set(SCRIPT_RUNNER_TOOLS)
+    return set()
+
+
 class SkillToolsMiddleware(AgentMiddleware):
     def __init__(self, tools):
         self.available_tools = {tool.name: tool for tool in tools}
@@ -521,4 +591,12 @@ class SkillToolsMiddleware(AgentMiddleware):
             if spec is None or name not in permitted or name not in self.available_tools:
                 raise Conflict("当前范围缺少方法所需工具：" + name)
             extra.append(self.available_tools[name])
+        already = chosen | required
+        for name in sorted(skill_script_tools(request.state) - already):
+            if (
+                name in permitted
+                and name in self.available_tools
+                and context.tool_lookup(name) is not None
+            ):
+                extra.append(self.available_tools[name])
         return await handler(request.override(tools=[*request.tools, *extra]))

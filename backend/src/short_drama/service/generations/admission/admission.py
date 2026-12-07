@@ -227,8 +227,11 @@ class GenerationAdmission(GenerationServiceBase):
         references = inputs.get("reference_media_ids", []) + [
             inputs[k] for k in ("first_frame_media_id", "last_frame_media_id") if inputs.get(k)
         ]
-        if len(set(references)) > 16:
-            raise WorkflowError("reference_limit_exceeded", "参考图片不能超过16张", 422)
+        max_references = 30 if kind == "video" else 16
+        if len(set(references)) > max_references:
+            raise WorkflowError(
+                "reference_limit_exceeded", f"参考图片不能超过{max_references}张", 422
+            )
         for identifier in references:
             media = self._validate_media(identifier, "image")
             if not media.storage_locator.startswith("minio://"):

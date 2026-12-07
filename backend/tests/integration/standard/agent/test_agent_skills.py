@@ -345,8 +345,6 @@ def test_skill_package_create_summary_idempotency_and_account_isolation(workspac
             other.detail(created.id)
         with pytest.raises(NotFound):
             other.resource_content(created.id, "1", "assets/shots.json")
-        with pytest.raises(NotFound):
-            other.copy(created.id, {"content_version": "1"}, "copy-other")
         own = other.create(_skill_package(), "create-package")
         assert own.id != created.id
 
@@ -601,7 +599,7 @@ def test_skill_package_versions_resources_and_old_task_snapshot_survive_edits(wo
             )
 
 
-def test_skill_package_personal_settings_builtin_readonly_and_copy(builtin_workspace):
+def test_skill_package_personal_settings_builtin_readonly_and_batch_delete(builtin_workspace):
     from short_drama.service.skills.catalog.builtin_skill import publish_builtin_skills
 
     factory, configured, storage = builtin_workspace
@@ -609,7 +607,7 @@ def test_skill_package_personal_settings_builtin_readonly_and_copy(builtin_works
     with factory() as session:
         session.info["actor"] = actor(1)
         library = AgentSkillService(session, configured, storage, tool_lookup=get_spec)
-        changed = library.patch_settings("script.v1", {"row_version": "0", "enabled": False})
+        changed = library.patch_settings("script.v1", {"enabled": False})
         assert (
             not changed.enabled and changed.settings_version == 1 and changed.content_version == 2
         )
@@ -622,15 +620,19 @@ def test_skill_package_personal_settings_builtin_readonly_and_copy(builtin_works
                 tool_lookup=get_spec,
             )
         assert caught.value.code == "agent_skill_disabled"
-        with pytest.raises(Conflict):
-            library.patch_settings("script.v1", {"row_version": "0", "enabled": True})
+        reenabled = library.patch_settings("script.v1", {"enabled": True})
+        assert reenabled.enabled and reenabled.settings_version == 2
         with pytest.raises(WorkflowError) as caught:
             library.patch("script.v1", {"row_version": "1", "instructions": "overwrite"})
         assert caught.value.code == "agent_skill_readonly"
-        copied = library.copy("script.v1", {"content_version": "2"}, "copy-builtin")
-        assert not copied.builtin and copied.enabled
-        assert copied.id != "script.v1" and "script.v1" in copied.source
-        assert library.copy("script.v1", {"content_version": "2"}, "copy-builtin").id == copied.id
+        first = library.create(_skill_package(name="批量一", resources=[]), "batch-1")
+        second = library.create(_skill_package(name="批量二", resources=[]), "batch-2")
+        result = library.batch_delete({"ids": [first.id, second.id, first.id]})
+        assert set(result.deleted_ids) == {first.id, second.id}
+        assert library.list(source="personal").total == 0
+        # 重复批量删除保持幂等，不报错
+        again = library.batch_delete({"ids": [first.id, second.id]})
+        assert again.deleted_ids == []
         session.info["actor"] = actor(2)
         assert library.detail("script.v1").enabled
 
@@ -653,8 +655,6 @@ def test_skill_package_storage_failure_and_corrupt_resource_never_publish(worksp
         with pytest.raises(WorkflowError) as caught:
             library.resource_content(created.id, "1", "assets/shots.json")
         assert caught.value.code == "agent_skill_resource_corrupt"
-        with pytest.raises(WorkflowError):
-            library.copy(created.id, {"content_version": "1"}, "copy-corrupt")
         with session.begin():
             assert session.scalar(select(func.count(AgentSkill.id))) == 1
 
@@ -709,10 +709,9 @@ def test_skill_package_export_import_and_copy_keep_all_resources(workspace):
         assert preview.units[0].draft.resources[1].kind == "template"
         imported = library.create(preview.units[0].draft.model_dump(), "import-package")
         assert imported.id != created.id and imported.resource_count == 2
-        copied = library.copy(created.id, {"content_version": "1"}, "copy-package")
-        assert copied.id != created.id and copied.resource_count == 2
         assert (
-            library.resource_content(copied.id, "1", "assets/shots.json").content == '{"shots":[]}'
+            library.resource_content(imported.id, "1", "assets/shots.json", limit=262144).content
+            == '{"shots":[]}'
         )
 
 
@@ -729,7 +728,7 @@ def test_skill_package_setting_changes_do_not_publish_content_and_unknown_tools_
         )
         updated = library.patch(created.id, {"row_version": "1", "instructions": "修订方法"})
         assert not updated.enabled
-        enabled = library.patch_settings(created.id, {"row_version": "1", "enabled": True})
+        enabled = library.patch_settings(created.id, {"enabled": True})
         assert enabled.content_version == updated.content_version == 2
         assert enabled.row_version == updated.row_version == 2
         with session.begin():
@@ -763,10 +762,10 @@ def test_incompatible_skill_can_be_disabled_but_not_enabled(workspace, monkeypat
             "short_drama.service.skills.catalog.versions.platform_tool_issues",
             lambda _tools, _lookup: ["所需能力已退役"],
         )
-        disabled = library.patch_settings(created.id, {"row_version": "1", "enabled": False})
+        disabled = library.patch_settings(created.id, {"enabled": False})
         assert not disabled.enabled and not disabled.compatible
         with pytest.raises(WorkflowError) as caught:
-            library.patch_settings(created.id, {"row_version": "2", "enabled": True})
+            library.patch_settings(created.id, {"enabled": True})
         assert caught.value.code == "agent_skill_incompatible"
         current = library.detail(created.id)
         assert not current.enabled and current.settings_version == 2
@@ -794,21 +793,18 @@ def test_skill_package_concurrent_create_and_settings_are_serialized(builtin_wor
     def setting():
         with factory() as session:
             session.info["actor"] = actor(1)
-            try:
-                return (
-                    AgentSkillService(session, configured, storage, tool_lookup=get_spec)
-                    .patch_settings(
-                        "script.v1",
-                        {"row_version": "0", "enabled": False},
-                    )
-                    .settings_version
+            return (
+                AgentSkillService(session, configured, storage, tool_lookup=get_spec)
+                .patch_settings(
+                    "script.v1",
+                    {"enabled": False},
                 )
-            except Conflict:
-                return "conflict"
+                .settings_version
+            )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: setting(), range(2)))
-    assert sorted(map(str, results)) == ["1", "conflict"]
+    assert sorted(results) == [1, 2]
 
 
 def test_skill_package_offline_backfill_preserves_legacy_identity_and_settings(workspace):
@@ -908,14 +904,6 @@ def test_skill_package_authenticated_http_contracts_never_expose_directory_bodie
     assert "instructions" not in page["items"][0] and "resources" not in page["items"][0]
     assert owner.patch(path, json={"row_version": "1", "tags": ["重复", "重复"]}).status_code == 422
     assert (
-        owner.post(
-            path + "/copy",
-            json={"content_version": "1", "name": " "},
-            headers={"Idempotency-Key": "blank-copy"},
-        ).status_code
-        == 422
-    )
-    assert (
         owner.patch(
             "/api/v1/agent/skills/script.v1", json={"row_version": "1", "instructions": "overwrite"}
         ).status_code
@@ -982,9 +970,11 @@ def test_skill_package_authenticated_http_contracts_never_expose_directory_bodie
     exported = owner.get(path + "/export", params={"content_version": "1"})
     assert exported.status_code == 200 and exported.headers["content-type"] == "application/zip"
     assert "invocation_mode" not in created
-    receipt = owner.get("/api/v1/agent/skills/requests/http-create")
-    assert receipt.status_code == 200 and receipt.json()["id"] == created["id"]
-    assert other.get("/api/v1/agent/skills/requests/http-create").status_code == 404
+    # 跨账号批量删除不会删除他人 Skill
+    other_del = other.post("/api/v1/agent/skills/batch-delete", json={"ids": [created["id"]]})
+    assert other_del.status_code == 200 and other_del.json() == {"deleted_ids": []}
+    own_del = owner.post("/api/v1/agent/skills/batch-delete", json={"ids": [created["id"]]})
+    assert own_del.status_code == 200 and own_del.json() == {"deleted_ids": [created["id"]]}
 
 
 def test_import_replacement_preserves_hidden_tags_unless_explicitly_cleared(workspace):
@@ -1007,10 +997,6 @@ def test_import_replacement_preserves_hidden_tags_unless_explicitly_cleared(work
         assert library.list(query="replacement", source="personal").total == 1
         cleared = library.patch(created.id, {"row_version": "2", "tags": []})
         assert cleared.tags == []
-        assert library.request_receipt("tags-original").id == created.id
-        session.info["actor"] = actor(2)
-        with pytest.raises(NotFound):
-            library.request_receipt("tags-original")
 
 
 def test_mode_incompatibility_and_missing_references_are_rejected_before_storage(workspace):

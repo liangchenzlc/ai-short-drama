@@ -2,7 +2,7 @@ import { isAgentRunActive } from '@host/features/assistant/runtime/agent-navigat
 import type { AssistantTask } from '@host/types/assistant/api';
 import type { AgentRun } from '@host/types/assistant/engine';
 import { Button } from 'antd';
-import { Check, ChevronDown, Circle, LoaderCircle, Minus, X } from 'lucide-react';
+import { Check, ChevronDown, Circle, LoaderCircle, Minus, Pause, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import './assistantPlanCard.css';
 
@@ -11,8 +11,22 @@ type AssistantPlanCardProps = {
   run: AgentRun | null;
 };
 
-const stepIcons = { pending: Circle, in_progress: LoaderCircle, done: Check, failed: X, skipped: Minus };
-const stepLabels = { pending: '待执行', in_progress: '执行中', done: '已完成', failed: '失败', skipped: '已跳过' };
+const stepIcons = {
+  pending: Circle,
+  in_progress: LoaderCircle,
+  interrupted: Pause,
+  done: Check,
+  failed: X,
+  skipped: Minus,
+};
+const stepLabels = {
+  pending: '待执行',
+  in_progress: '执行中',
+  interrupted: '已中断',
+  done: '已完成',
+  failed: '失败',
+  skipped: '已跳过',
+};
 
 export function AssistantPlanCard({ task, run }: AssistantPlanCardProps) {
   const [closed, setClosed] = useState(false);
@@ -43,11 +57,12 @@ export function AssistantPlanCard({ task, run }: AssistantPlanCardProps) {
       <div className="planClip">
         <ol className="planSteps" id={stepsId} tabIndex={expanded ? 0 : -1} aria-label="计划步骤">
           {steps.map((step, index) => {
-            const Icon = stepIcons[step.status];
-            return <li key={index} className="planStep" data-status={step.status}
-              aria-current={step.status === 'in_progress' ? 'step' : undefined}>
+            const displayStatus = terminal && step.status === 'in_progress' ? 'interrupted' : step.status;
+            const Icon = stepIcons[displayStatus];
+            return <li key={index} className="planStep" data-status={displayStatus}
+              aria-current={displayStatus === 'in_progress' ? 'step' : undefined}>
               <Icon className="planStepIcon" size={14} aria-hidden="true" />
-              <span className="sr-only">{stepLabels[step.status]}：</span>
+              <span className="sr-only">{stepLabels[displayStatus]}：</span>
               <span>{step.title}</span>
             </li>;
           })}

@@ -163,12 +163,13 @@ class AgentTaskDAO:
         return self.session.scalar(query)
 
     def successful_operations(self, task_id, tool_name):
+        names = (tool_name,) if isinstance(tool_name, str) else tuple(tool_name)
         return list(
             self.session.scalars(
                 select(AgentOperation)
                 .where(
                     AgentOperation.task_id == task_id,
-                    AgentOperation.tool_name == tool_name,
+                    AgentOperation.tool_name.in_(names),
                     AgentOperation.status == "succeeded",
                 )
                 .order_by(AgentOperation.id)
@@ -181,7 +182,13 @@ class AgentTaskDAO:
         query = select(AgentOperation.id).where(
             AgentOperation.task_id == task_id,
             AgentOperation.tool_name.in_(
-                ("workbench__apply_standard_patch", "workbench__apply_canvas_patch")
+                (
+                    "workbench__edit_standard_writing",
+                    "workbench__edit_standard_assets",
+                    "workbench__edit_standard_storyboard",
+                    "workbench__save_generation_settings",
+                    "workbench__apply_canvas_patch",
+                )
             ),
             AgentOperation.status == "succeeded",
         )

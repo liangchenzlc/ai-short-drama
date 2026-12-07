@@ -1266,7 +1266,7 @@ def test_skill_dependencies_are_added_after_selector_without_shared_scope_leaks(
         ),
         transport=transport,
     )
-    tool = create_langchain_tool(get_spec("runtime__memory_catalog"))
+    tool = create_langchain_tool(get_spec("runtime__read_memory"))
     selector = LLMToolSelectorMiddleware(model=model, max_tools=16, always_include=[])
     graph = build_agent(
         model=model,

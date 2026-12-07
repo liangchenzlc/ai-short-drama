@@ -13,7 +13,9 @@ from short_drama.agent.context.tool_results import eligible_scope_keys
 from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.contracts import HydrationIntent, ResourceRef
 from short_drama.agent.resources.resolver import ResourceResolver
+from short_drama.agent.sandbox.workspace import sandbox_configured
 from short_drama.agent.skill.contracts import activation_summary, activations
+from short_drama.agent.tools.contracts import SCRIPT_RUNNER_TOOLS
 from short_drama.core.exceptions import Conflict, NotFound, WorkflowError
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.execution.transcript import AgentTranscriptDAO
@@ -237,11 +239,16 @@ def load_locked(
         skill = existing["skill"]
         canonical_id = existing["body_operation_id"]
         in_context = canonical_id in state.get("skill_body_operations", [])
+        sandbox_available = sandbox_configured(settings) and set(SCRIPT_RUNNER_TOOLS) <= set(
+            state.get("permitted_tool_names", [])
+        )
         return {
             **activation_summary(existing),
             "skill_ref": existing["reference"],
             "already_loaded": in_context,
             "body_operation_id": canonical_id,
+            "has_scripts": bool(existing.get("has_scripts")),
+            "sandbox_available": sandbox_available,
             "note": "该版本正文已在当前上下文中" if in_context else "复用原加载回执恢复正文",
         }
     indexed = next(iter(matches.values()), None)
@@ -422,6 +429,11 @@ def load_locked(
         protocol="text",
         skill_body=skill["instructions"],
     )
+    resources = skill.get("resources", [])
+    has_scripts = any(entry.get("kind") == "script" for entry in resources)
+    sandbox_available = sandbox_configured(settings) and set(SCRIPT_RUNNER_TOOLS) <= set(
+        state.get("permitted_tool_names", [])
+    )
     item = {
         "id": str(next_id()),
         "task_id": str(task.id),
@@ -441,6 +453,7 @@ def load_locked(
         "body_operation_id": canonical_id,
         "purpose": values.purpose,
         "active": True,
+        "has_scripts": has_scripts,
         "body_tokens": cost,
         "plan_revision": str(task.plan_revision),
         "created_at": utcnow().isoformat() + "Z",
@@ -464,7 +477,9 @@ def load_locked(
             else {"note": "复用该版本原正文回执重新激活"}
         ),
         "activation_record": item,
-        "resources": skill.get("resources", []),
+        "resources": resources,
+        "has_scripts": has_scripts,
+        "sandbox_available": sandbox_available,
         "exclusions": skill.get("exclusions", ""),
         "allowed_tools": declarations.get("allowed-tools", []),
         "compatibility": declarations.get("compatibility", ""),
