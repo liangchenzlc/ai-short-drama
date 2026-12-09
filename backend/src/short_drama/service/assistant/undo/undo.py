@@ -394,6 +394,22 @@ def apply(service, identifier, payload, idempotency_key):
         )
         task.row_version += 1
         task.updated_at = utcnow()
+        receipt_data = undo_read(receipt)
+        from copy import deepcopy
+
+        from short_drama.dao.assistant.execution.trace import AssistantTraceDAO
+
+        trace_row = AssistantTraceDAO(service.session).get(
+            conversation.id, operation.run_id, operation.id
+        )
+        if trace_row is not None:
+            updated_payload = deepcopy(trace_row.payload or {})
+            receipts = list(updated_payload.get("undo_receipts", []))
+            receipts.append(receipt_data.model_dump(mode="json"))
+            updated_payload["undo_receipts"] = receipts
+            trace_row.payload = updated_payload
+            trace_row.block_version += 1
+            trace_row.updated_at = utcnow()
         task_event(
             service.session,
             conversation,
@@ -402,11 +418,11 @@ def apply(service, identifier, payload, idempotency_key):
             operation_id=str(operation.id),
             undo_id=str(receipt.id),
             result_refs=refs,
-            receipt=undo_read(receipt).model_dump(mode="json"),
-            workbench_change=undo_read(receipt).workbench_change.model_dump(
+            receipt=receipt_data.model_dump(mode="json"),
+            workbench_change=receipt_data.workbench_change.model_dump(
                 mode="json", exclude_none=True
             )
-            if undo_read(receipt).workbench_change
+            if receipt_data.workbench_change
             else None,
         )
-        return undo_read(receipt)
+        return receipt_data

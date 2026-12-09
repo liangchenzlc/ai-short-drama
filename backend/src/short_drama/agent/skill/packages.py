@@ -1,15 +1,13 @@
 """Deployment input only; accepted tasks always use database and object-store versions."""
 
-import io
 import json
 from importlib.resources import files
-from zipfile import ZIP_DEFLATED, ZipFile
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from short_drama.agent.tools.registry import get_spec
 from short_drama.schemas.skills.catalog.skill import SkillCreate
-from short_drama.service.skills.packages.skill_package import parse_skill_import
+from short_drama.service.skills.packages.skill_package import _parse_unit
 
 
 class BuiltinSkillPackage(BaseModel):
@@ -21,16 +19,16 @@ class BuiltinSkillPackage(BaseModel):
     content: SkillCreate
 
 
-def _package_files(node, prefix: str = "") -> list[tuple[str, bytes]]:
-    entries = []
+def _package_files(node, prefix: str = "") -> dict[str, bytes]:
+    entries: dict[str, bytes] = {}
     for child in sorted(node.iterdir(), key=lambda entry: entry.name):
         if child.name.startswith(".") or child.name == "__pycache__":
             continue
         relative = f"{prefix}/{child.name}" if prefix else child.name
         if child.is_dir():
-            entries.extend(_package_files(child, relative))
+            entries.update(_package_files(child, relative))
         elif child.is_file():
-            entries.append((relative, child.read_bytes()))
+            entries[relative] = child.read_bytes()
     return entries
 
 
@@ -45,25 +43,14 @@ def builtin_skill_packages(*, tool_lookup=get_spec, root=None) -> list[BuiltinSk
     for item in catalog:
         package = root.joinpath(item["directory"])
         entries = _package_files(package)
-        existing = {path for path, _ in entries}
-        output = io.BytesIO()
-        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-            for path, data in entries:
-                archive.writestr(path, data)
-            if (
-                item.get("upstream") == "drama-skills"
-                and "references/upstream-license.txt" not in existing
-            ):
-                archive.writestr(
-                    "references/upstream-license.txt",
-                    root.joinpath("LICENSE-drama-skills.txt").read_bytes(),
-                )
-        preview = parse_skill_import(
-            output.getvalue(), item["directory"] + ".zip", tool_lookup=tool_lookup
-        )
-        if len(preview.units) != 1:
-            raise ValueError(f"Builtin Skill {item['key']} must contain exactly one unit")
-        (unit,) = preview.units
+        if (
+            item.get("upstream") == "drama-skills"
+            and "references/upstream-license.txt" not in entries
+        ):
+            entries["references/upstream-license.txt"] = root.joinpath(
+                "LICENSE-drama-skills.txt"
+            ).read_bytes()
+        unit = _parse_unit(entries, item["directory"], tool_lookup=tool_lookup)
         if not unit.compatible:
             raise ValueError(f"Builtin Skill {item['key']} is incompatible: {unit.issues}")
         result.append(

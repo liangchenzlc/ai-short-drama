@@ -79,10 +79,11 @@ export function useWorkbenchSync(accountId: string, projectId: string, workspace
     async function reconcileConversation(id: string) {
       const snapshot = await assistantApi.taskState(id, controller.signal);
       if (controller.signal.aborted) return snapshot.snapshot_cursor;
-      const receive = (operation: typeof snapshot.operations[number]) => {
-        sync.receive(operation.workbench_change);
-        operation.undo_receipts?.forEach(receipt => sync.receive(receipt.workbench_change));
+      const receive = (item: { workbench_change?: unknown; undo_receipts?: { workbench_change?: unknown }[] }) => {
+        sync.receive(item.workbench_change);
+        item.undo_receipts?.forEach(receipt => sync.receive(receipt.workbench_change));
       };
+      snapshot.trace_blocks.forEach(receive);
       snapshot.operations.forEach(receive);
       const tasks = new Set([...snapshot.tasks.map(task => task.id), ...(sources.get(id)?.taskIds ?? [])]);
       await Promise.all([...tasks].filter(taskId => snapshot.has_more_operations || !snapshot.tasks.some(task => task.id === taskId)).map(async taskId => {

@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from short_drama.schemas.base import Identifier, InputModel, NonnegativeVersion, ReadModel
+from short_drama.schemas.base import Identifier, InputModel, ReadModel
 
 MemoryKind = Literal["preference", "correction", "setting", "decision", "reference"]
 MemoryText = Annotated[str, Field(min_length=1, max_length=12000)]
@@ -90,26 +90,6 @@ class MemoryRead(ReadModel):
     updated_at: datetime
 
 
-class SummaryFact(InputModel):
-    kind: Literal["user_fact", "proposal", "completed", "pending"]
-    text: Annotated[str, Field(min_length=1, max_length=1000)]
-    source_message_ids: Annotated[list[Identifier], Field(max_length=16)] = Field(
-        default_factory=list
-    )
-    prior_fact_indexes: Annotated[
-        list[Annotated[int, Field(strict=True, ge=0, le=23)]], Field(max_length=24)
-    ] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def real_unique_sources(self):
-        if not self.source_message_ids and not self.prior_fact_indexes:
-            raise ValueError("Summary fact requires a source")
-        for values in (self.source_message_ids, self.prior_fact_indexes):
-            if len(set(values)) != len(values):
-                raise ValueError("Summary sources cannot repeat")
-        return self
-
-
 class MemoryExtraction(InputModel):
     kind: MemoryKind
     memory_key: Annotated[str, Field(min_length=1, max_length=160)]
@@ -117,82 +97,7 @@ class MemoryExtraction(InputModel):
     content: Annotated[str, Field(min_length=1, max_length=2000)]
     aliases: Labels = Field(default_factory=list)
     tags: Labels = Field(default_factory=list)
-    source_message_ids: Annotated[list[Identifier], Field(min_length=1, max_length=16)]
 
 
-class MemoryMaintenanceResult(InputModel):
-    facts: Annotated[list[SummaryFact], Field(max_length=24)] = Field(default_factory=list)
-    memories: Annotated[list[MemoryExtraction], Field(max_length=12)] = Field(default_factory=list)
-
-
-class MemorySummaryFactRead(ReadModel):
-    kind: Literal["user_fact", "proposal", "completed", "pending"]
-    text: str
-    source_message_ids: list[Identifier]
-    subject_keys: list[str]
-    prior_fact_indexes: list[int] = Field(default_factory=list)
-    source_summary_id: Identifier | None = None
-
-
-class MemorySummaryRead(ReadModel):
-    id: Identifier
-    base_summary_id: Identifier | None = None
-    from_seq: int
-    to_seq: int
-    facts: list[MemorySummaryFactRead]
-    token_estimate: int
-    created_at: datetime
-
-
-class MemoryJobRead(ReadModel):
-    id: Identifier
-    kind: Literal["summary", "extract", "purge"]
-    status: Literal["pending", "running", "succeeded", "failed", "stale", "cancelled", "abandoned"]
-    provider_state: Literal["not_started", "sending", "received", "unknown"]
-    message_version: Identifier
-    from_seq: int
-    to_seq: int
-    attempts: int
-    error: dict | None
-    usage: dict
-    created_at: datetime
-    finished_at: datetime | None
-    retry_job_id: Identifier | None = None
-
-
-class MemoryJobRetry(InputModel):
-    message_version: Identifier
-
-
-class MemoryContextRead(ReadModel):
-    conversation_id: Identifier
-    covers_until_seq: int
-    summary_generation: NonnegativeVersion
-    summary: MemorySummaryRead | None
-    jobs: list[MemoryJobRead]
-
-
-class MemoryClarificationChoice(InputModel):
-    content_version: Identifier
-    choice: Literal["keep_current", "use_candidate"]
-
-
-class MemoryClarificationRead(ReadModel):
-    index: int
-    memory_id: Identifier
-    content_version: Identifier
-    candidate_base_version: Identifier
-    title: str
-    current_content: str | None
-    candidate_content: str | None
-    source_message_ids: list[Identifier]
-    status: Literal["pending", "resolved", "changed", "unavailable"]
-    choice: Literal["keep_current", "use_candidate"] | None
-
-
-class MemoryReviewJobRead(ReadModel):
-    id: Identifier
-    conversation_id: Identifier
-    from_seq: int
-    to_seq: int
-    clarifications: list[MemoryClarificationRead]
+class MemoryExtractionResult(InputModel):
+    memories: Annotated[list[MemoryExtraction], Field(max_length=6)] = Field(default_factory=list)

@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from short_drama.agent.gateway.contracts import AgentGatewayError, ModelCallbacks
 
 
-@pytest.mark.parametrize("failures", [1, 5, 6])
+@pytest.mark.parametrize("failures", [1, 2, 3])
 def test_native_connection_retries_only_before_admission(monkeypatch, failures):
     import httpx2
 
@@ -59,7 +59,8 @@ def test_native_connection_retries_only_before_admission(monkeypatch, failures):
             on_state=state,
         )
 
-    if failures == 6:
+    limit = len(http.CONNECT_TIMEOUTS)
+    if failures == limit:
         from short_drama.ai.types import GenerationError
 
         with pytest.raises(GenerationError) as caught:
@@ -69,7 +70,7 @@ def test_native_connection_retries_only_before_admission(monkeypatch, failures):
     else:
         assert asyncio.run(invoke())[2] == b"ok"
         assert admitted == [True]
-    assert attempts == list(http.CONNECT_TIMEOUTS[: min(failures + 1, 6)])
+    assert attempts == list(http.CONNECT_TIMEOUTS[: min(failures + 1, limit)])
     assert [item["retry_no"] for item in states] == list(range(len(attempts)))
 
 

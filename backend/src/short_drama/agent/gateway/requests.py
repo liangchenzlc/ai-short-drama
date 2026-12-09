@@ -9,7 +9,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 from pydantic import Field
 
-from short_drama.agent.context.capabilities import request_output_tokens
+from short_drama.agent.context.capabilities import context_profile, request_output_tokens
 from short_drama.agent.gateway.deepseek import DeepSeekChatModel
 from short_drama.agent.gateway.inputs import is_deepseek, select_protocol
 from short_drama.ai.adapters.text.chat_protocols import ark_supports_thinking, is_ark_chat
@@ -27,10 +27,15 @@ class ProtectedAnthropic(ChatAnthropic):
 def native_model(snapshot, *, output_tokens, provider=None, secret="not-configured", timeout=120):
     protocol = select_protocol(snapshot)
     if protocol == "claude_messages.v1":
+        max_tokens = (
+            output_tokens
+            if output_tokens is not None
+            else context_profile(snapshot)["max_output_tokens"]
+        )
         return ProtectedAnthropic(
             model=snapshot["model_key"],
             api_key=secret or "not-configured",
-            max_tokens=output_tokens,
+            max_tokens=max_tokens,
             max_retries=0,
             timeout=timeout,
             protected_client=provider if provider is not None else object(),
@@ -128,5 +133,5 @@ def project_model_input(
     return {
         "messages": convert_to_openai_messages(messages),
         "tools": [convert_to_openai_tool(tool) for tool in tools],
-        "max_tokens": output_tokens,
+        **({"max_tokens": output_tokens} if output_tokens is not None else {}),
     }

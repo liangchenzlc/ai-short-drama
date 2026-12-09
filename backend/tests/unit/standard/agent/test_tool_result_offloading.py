@@ -84,7 +84,7 @@ def test_result_pages_reassemble_original_body_with_one_checksum():
 
 
 def test_offload_threshold_tracks_declared_remaining_input_capacity():
-    message = ToolMessage(content="x" * 3000, tool_call_id="call", name="execute")
+    message = ToolMessage(content="x" * 7000, tool_call_id="call", name="execute")
     snapshot = {
         "capability_cache": {
             "agent_inputs": {"context_window_tokens": 16384, "max_output_tokens": 8192}
@@ -113,24 +113,18 @@ def test_receipt_page_input_bounds():
 @pytest.mark.parametrize(
     "change",
     [
-        {"memory_epoch": 1},
         {"subject_keys": ["other"]},
-        {"source_message_ids": ["99"]},
         {"skill_activation_ids": ["released"]},
     ],
 )
 def test_result_source_eligibility_rejects_revoked_context(change):
     context = {
-        "memory_epoch": 2,
         "subject_keys": ["subject"],
-        "source_message_ids": ["12"],
         "skill_activation_ids": ["active"],
     }
     state = {"skill_activations": [{"id": "active", "active": True}]}
-    assert tool_results.source_context_eligible(context, 2, {99}, {"subject"}, state)
-    assert not tool_results.source_context_eligible(
-        {**context, **change}, 2, {99}, {"subject"}, state
-    )
+    assert tool_results.source_context_eligible(context, {"subject"}, state)
+    assert not tool_results.source_context_eligible({**context, **change}, {"subject"}, state)
 
 
 def test_compact_aged_tool_results_folds_only_old_large_non_inline_results():
@@ -177,3 +171,54 @@ def test_compact_aged_tool_results_folds_only_old_large_non_inline_results():
     # 再次执行幂等
     _, changed_again = tool_results.compact_aged_tool_results(compacted, keep_recent_ai_turns=4)
     assert changed_again is False
+
+
+def test_compact_aged_tool_results_folds_old_skill_resource_and_respects_prune_guards():
+    from langchain_core.messages import AIMessage
+
+    old_doc = ToolMessage(
+        content=json.dumps(
+            {
+                "activation_id": "10",
+                "path": "references/01-locks.md",
+                "offset": 0,
+                "next_offset": None,
+                "content": "参考资料正文" * 1200,
+            },
+            ensure_ascii=False,
+        ),
+        name="runtime__read_skill_resource",
+        id="operation-result:201",
+        tool_call_id="r1",
+    )
+    recent_doc = ToolMessage(
+        content=json.dumps(
+            {"path": "references/02.md", "content": "新资料" * 500}, ensure_ascii=False
+        ),
+        name="runtime__read_skill_resource",
+        id="operation-result:202",
+        tool_call_id="r2",
+    )
+    messages = [
+        AIMessage(content="", id="a1"),
+        old_doc,
+        AIMessage(content="", id="a2"),
+        recent_doc,
+        AIMessage(content="", id="a3"),
+    ]
+    # min_reclaim_tokens guard skips tiny savings (protects prompt cache)
+    unchanged, changed = tool_results.compact_aged_tool_results(
+        messages, keep_recent_ai_turns=2, min_reclaim_tokens=50_000
+    )
+    assert changed is False and unchanged[1].content == old_doc.content
+
+    # When reclaim clears threshold, aged read_skill_resource folds while preserving path metadata
+    compacted, changed = tool_results.compact_aged_tool_results(
+        messages, keep_recent_ai_turns=2, min_reclaim_tokens=1_000
+    )
+    assert changed is True
+    folded = json.loads(compacted[1].content)
+    assert folded["tool_result_compacted"] is True
+    assert folded["path"] == "references/01-locks.md"
+    assert folded["activation_id"] == "10"
+    assert compacted[3].content == recent_doc.content

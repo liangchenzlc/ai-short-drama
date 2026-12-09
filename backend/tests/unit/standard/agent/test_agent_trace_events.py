@@ -156,75 +156,60 @@ def test_live_diagnostics_bound_and_redact_archived_selector_and_main_receipts(s
     assert selected["scope_id"] == main["scope_id"] == "13"
 
 
-@pytest.mark.parametrize("producer", ["sandbox", "trailing-delta"])
-def test_trace_preview_stops_at_first_incomplete_utf8_character(monkeypatch, producer):
-    from copy import deepcopy
-
+def test_trace_preview_stops_at_first_incomplete_utf8_character(monkeypatch):
     from short_drama.agent.runtime import events
     from short_drama.core.time import utcnow
-    from short_drama.dao.assistant.execution.trace import AssistantTraceDAO
+    from short_drama.domain.assistant.execution.trace import AgentTraceBlock
 
     now = utcnow()
-    payload = {
-        "block_id": "1",
-        "block_version": "1",
-        "run_id": "2",
-        "execution_scope_id": "3",
-        "tool_call_id": "4",
-        "kind": "sandbox",
-        "source": "execute",
-        "action": "execute",
-        "title": "执行日志",
-        "target": {"kind": "sandbox", "display_name": "测试"},
-        "started_at": now,
-        "updated_at": now,
-        "channels": {},
-    }
-    pieces = ["a" * 16383, "🙂", "b"]
-    if producer == "sandbox":
-        saved = [SimpleNamespace(payload=payload)]
-        monkeypatch.setattr(events.AssistantTraceDAO, "latest", lambda *_: saved[-1])
-        monkeypatch.setattr(events, "append_event", lambda *_args, **_kwargs: None)
-
-        def save(_session, _conversation, _run, block):
-            saved.append(SimpleNamespace(payload=deepcopy(block)))
-            return block
-
-        monkeypatch.setattr(events, "save_block_locked", save)
-        adapter = events.AgentEventAdapter(None)
-        for piece in pieces:
-            adapter.sandbox_locked(
-                None,
-                SimpleNamespace(id=1, next_event_seq=1),
-                SimpleNamespace(id=2),
-                SimpleNamespace(id=4),
-                "sandbox.log",
-                {"stream": "stdout", "content": piece},
-            )
-        channel = saved[-1].payload["channels"]["stdout"]
-    else:
-        offset, deltas = 0, []
-        for piece in pieces:
-            deltas.append(
-                SimpleNamespace(
-                    payload={
-                        "block_version": "2",
-                        "channel": "stdout",
-                        "offset": offset,
-                        "delta": piece,
-                    },
-                    created_at=now,
-                )
-            )
-            offset += len(piece.encode("utf-8"))
-        channel = (
-            AssistantTraceDAO(None)
-            .block(SimpleNamespace(payload=payload), deltas)
-            .channels["stdout"]
-            .model_dump()
+    row = AgentTraceBlock(
+        id=4,
+        conversation_id=1,
+        run_id=2,
+        scope_id=3,
+        tool_call_id=4,
+        operation_id=4,
+        kind="sandbox",
+        source="execute",
+        trace_visibility="visible",
+        status="running",
+        block_version=1,
+        started_seq=1,
+        updated_seq=1,
+        payload={
+            "action": "运行命令",
+            "title": "运行命令 test",
+            "target": {"kind": "command", "display_name": "test"},
+            "channels": {},
+        },
+        started_at=now,
+        updated_at=now,
+    )
+    emitted = []
+    monkeypatch.setattr(events.AssistantTraceDAO, "get", lambda *_args: row)
+    monkeypatch.setattr(
+        events,
+        "append_event",
+        lambda _s, _c, event_type, payload, **_kw: emitted.append((event_type, payload)),
+    )
+    session = SimpleNamespace(flush=lambda: None)
+    adapter = events.AgentEventAdapter(None)
+    for piece in ["a" * 16383, "🙂", "b"]:
+        adapter.sandbox_locked(
+            session,
+            SimpleNamespace(id=1, next_event_seq=2),
+            SimpleNamespace(id=2),
+            SimpleNamespace(id=4),
+            "sandbox.log",
+            {"stream": "stdout", "content": piece},
         )
+    channel = row.payload["channels"]["stdout"]
     assert channel["preview"] == "a" * 16383
     assert channel["total_bytes"] == 16388 and channel["truncated"] is True
+    # Only lightweight trace.delta events are emitted on log chunks, with monotonic versions.
+    assert all(event_type == "trace.delta" for event_type, _ in emitted)
+    versions = [int(payload["block_version"]) for _, payload in emitted]
+    assert versions == sorted(set(versions)) and versions[-1] == row.block_version
 
 
 def test_assistant_delta_offsets_are_utf8_bytes():
@@ -378,3 +363,44 @@ def test_command_archives_each_large_channel_at_trace_preview_limit(monkeypatch,
     assert "fatal-error" not in result.output
     if len(stderr) > 16384:
         assert archives[1] == ((stderr + "\n").encode(), 21001, ("stderr",))
+
+
+def test_all_agent_private_tables_resolve_scope_and_predicates():
+    from sqlalchemy.sql.elements import False_
+
+    from short_drama.db.access.predicates import _condition
+    from short_drama.db.scope.resource_scope import scope_of
+    from short_drama.domain import AGENT_PRIVATE_TABLES, AGENT_TABLES, Base
+    from short_drama.domain.assistant.conversations.models import AgentConversation
+    from short_drama.domain.assistant.execution.models import AgentRun
+    from short_drama.domain.assistant.tasks.task import AgentTask
+
+    conversation = AgentConversation(id=10, owner_user_id=7, scope_version=3)
+    task = AgentTask(id=20, conversation_id=10)
+    run = AgentRun(id=30, conversation_id=10, task_id=20)
+    fake_session = SimpleNamespace(new={conversation, task, run}, scalar=lambda _q: None)
+
+    mappers = {m.local_table.name: m.class_ for m in Base.registry.mappers}
+    for table_name in sorted(AGENT_TABLES):
+        predicate = _condition(Base.metadata.tables[table_name], 7)
+        assert not isinstance(predicate, False_), f"{table_name} missing read predicate"
+
+    for table_name in sorted(AGENT_PRIVATE_TABLES):
+        model_cls = mappers[table_name]
+        columns = set(Base.metadata.tables[table_name].c.keys())
+        kwargs = {}
+        if "owner_user_id" in columns:
+            kwargs["owner_user_id"] = 7
+        if "conversation_id" in columns:
+            kwargs["conversation_id"] = 10
+        if "task_id" in columns:
+            kwargs["task_id"] = 20
+        if "run_id" in columns:
+            kwargs["run_id"] = 30
+        if table_name == "agent_conversations":
+            entity = conversation
+        else:
+            entity = model_cls(**kwargs)
+        assert scope_of(fake_session, entity) == (7, None), (
+            f"{table_name} failed to resolve ownership scope"
+        )

@@ -219,14 +219,12 @@ class AgentTaskDAO:
     def projections(self, conversation_id, task_ids):
         excluded = {"context_snapshot", "selected_skills", "effective_state"}
         columns = [column for column in AgentTask.__table__.columns if column.name not in excluded]
-        modern = AgentTask.context_snapshot["schema_version"].as_integer() == 2
         rows = self.session.execute(
             select(
                 *columns,
                 _CatalogArray(
                     AgentTask.context_snapshot["subjects"], _fields(SUBJECT_FIELDS)
                 ).label("subjects"),
-                case((modern, None), else_=AgentTask.context_snapshot).label("legacy_snapshot"),
                 _CatalogArray(AgentTask.selected_skills, _fields(SKILL_FIELDS)).label("skills"),
                 AgentTask.effective_state["engine"].as_string().label("engine"),
                 AgentTask.effective_state["director"].as_boolean().label("director"),
@@ -251,7 +249,7 @@ class AgentTaskDAO:
                 {key: value for key, value in item.items() if value is not None}
                 for item in values.pop("subjects") or []
             ]
-            snapshot = values.pop("legacy_snapshot") or {"schema_version": 2, "subjects": subjects}
+            snapshot = {"schema_version": 2, "subjects": subjects}
             records = []
             for item in values.pop("activations") or []:
                 item["skill"] = {

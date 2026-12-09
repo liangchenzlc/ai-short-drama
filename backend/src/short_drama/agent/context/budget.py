@@ -5,7 +5,8 @@ from copy import deepcopy
 
 from short_drama.agent.gateway.contracts import AgentGatewayError
 
-CONTEXT_TOKENS = 65536
+CONTEXT_TOKENS = 200_000
+OUTPUT_BUDGET_RESERVE = 16_384
 TOOL_RESULT_TOKENS = 4096
 SAFETY_TOKENS = 2048
 MIN_ASSISTANT_OUTPUT_TOKENS = 1024
@@ -47,10 +48,35 @@ def _user_content(content):
     return result, reserved
 
 
+def _sanitize_for_estimate(body):
+    messages = body.get("messages")
+    key = "messages"
+    if messages is None:
+        messages = body.get("input")
+        key = "input"
+    if not isinstance(messages, list):
+        return body, 0
+    reserved = 0
+    copied_messages = None
+    for index, message in enumerate(messages):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, list):
+                sanitized, count = _user_content(content)
+                if count:
+                    if copied_messages is None:
+                        copied_messages = list(messages)
+                    copied_messages[index] = {**message, "content": sanitized}
+                    reserved += count
+    if copied_messages is None:
+        return body, 0
+    return {**body, key: copied_messages}, reserved
+
+
 def estimate_input_tokens(body, *, references=False):
     # Platform UTF-8 estimate, shared with native summarization; not a vendor tokenizer.
-    payload = deepcopy(body)
     reserved = 0
+    payload = body
     if references:
 
         def count_media(value):
@@ -69,14 +95,10 @@ def estimate_input_tokens(body, *, references=False):
             return 0
 
         reserved = count_media(payload)
-    # Only actual user media parts receive a binary allowance. Tool JSON, including
-    # arbitrary objects named data/kind/media_type, is always counted in full.
-    messages = payload.get("messages", payload.get("input", []))
-    if not references and isinstance(messages, list):
-        for message in messages:
-            if isinstance(message, dict) and message.get("role") == "user":
-                message["content"], count = _user_content(message.get("content"))
-                reserved += count
+    else:
+        # Only actual user media parts receive a binary allowance. Tool JSON, including
+        # arbitrary objects named data/kind/media_type, is always counted in full.
+        payload, reserved = _sanitize_for_estimate(body)
     size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     return (size + 2) // 3 + reserved
 

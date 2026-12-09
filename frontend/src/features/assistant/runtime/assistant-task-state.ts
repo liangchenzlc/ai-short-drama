@@ -1,13 +1,11 @@
 import type {
   AssistantOperation,
-  AssistantSkillActivation,
   AssistantTask,
   AssistantTaskSnapshot,
   AssistantTaskPlan,
   AssistantUndoReceipt,
 } from '@host/types/assistant/api';
 import type { AgentEvent, AgentMessage, AgentRun, AgentRunRecoveryState } from '@host/types/assistant/engine';
-import { ToolTraceVisibility } from '@host/types/assistant/trace';
 import type { OperationPagination, TaskProjection } from '@host/types/assistant/runtime/assistant-task-state';
 import { applyTraceEvents, mergeTraceBlocks } from '@host/features/assistant/runtime/assistant-trace';
 export const emptyTaskProjection = (conversationId: string): TaskProjection => ({
@@ -89,25 +87,6 @@ export function mergeAssistantMessages(old: AgentMessage[], items: AgentMessage[
   return [...byId.values()].sort((left, right) => left.seq - right.seq);
 }
 const terminal = (item: AssistantOperation) => ['succeeded', 'failed', 'conflict'].includes(item.outcome);
-const skillActivation = (item: unknown): item is AssistantSkillActivation => {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
-  const value = item as Record<string, unknown>;
-  return (
-    [
-      'activation_id',
-      'skill_id',
-      'name',
-      'content_version',
-      'package_checksum',
-      'purpose',
-      'plan_revision',
-      'created_at',
-    ].every((key) => typeof value[key] === 'string') &&
-    ['manual', 'auto'].includes(String(value.source)) &&
-    typeof value.active === 'boolean' &&
-    (value.issue == null || typeof value.issue === 'string')
-  );
-};
 
 export function mergeOperations(old: Record<string, AssistantOperation>, items: AssistantOperation[]) {
   const next = { ...old };
@@ -207,94 +186,42 @@ export function applyTaskEvent(state: TaskProjection, event: AgentEvent): TaskPr
   }
   if (event.event_type === 'operation.undo.completed') {
     const receipt = p.receipt as AssistantUndoReceipt | undefined;
-    const old = typeof p.operation_id === 'string' ? state.operations[p.operation_id] : undefined;
+    const operationId = typeof p.operation_id === 'string' ? p.operation_id : '';
     if (
-      !old ||
+      !operationId ||
       !receipt ||
       typeof receipt.id !== 'string' ||
-      receipt.operation_id !== old.id ||
+      receipt.operation_id !== operationId ||
       !Array.isArray(receipt.selected_keys) ||
       !receipt.selected_keys.every((key) => typeof key === 'string') ||
       !Array.isArray(receipt.result_refs)
     )
       return state;
+    const existingBlock = state.traceBlocks[operationId];
+    const nextTraceBlocks = existingBlock
+      ? {
+          ...state.traceBlocks,
+          [operationId]: {
+            ...existingBlock,
+            undo_receipts: [
+              ...(existingBlock.undo_receipts ?? []).filter((item) => item.id !== receipt.id),
+              receipt,
+            ],
+          },
+        }
+      : state.traceBlocks;
+    const oldOp = state.operations[operationId];
     return {
       ...state,
-      operations: mergeOperations(state.operations, [
-        { ...old, undo_receipts: [...(old.undo_receipts ?? []), receipt] },
-      ]),
+      traceBlocks: nextTraceBlocks,
+      operations: oldOp
+        ? mergeOperations(state.operations, [
+            { ...oldOp, undo_receipts: [...(oldOp.undo_receipts ?? []), receipt] },
+          ])
+        : state.operations,
     };
   }
-  if (
-    !['step.started', 'step.waiting_media', 'step.waiting_input', 'step.settling_result', 'step.finished', 'step.reconciling'].includes(
-      event.event_type,
-    )
-  )
-    return state;
-  if (
-    typeof p.operation_id !== 'string' ||
-    typeof p.task_id !== 'string' ||
-    typeof p.call_id !== 'string' ||
-    typeof p.tool_name !== 'string' ||
-    typeof p.trace_version !== 'string' ||
-    !event.run_id
-  )
-    return state;
-  const old = state.operations[p.operation_id];
-  const outcome =
-    event.event_type === 'step.finished'
-      ? p.outcome
-      : event.event_type === 'step.waiting_media'
-        ? 'waiting_media'
-        : event.event_type === 'step.waiting_input'
-          ? 'waiting_input'
-        : event.event_type === 'step.reconciling'
-          ? 'reconciling'
-          : 'running';
-  if (!['running', 'waiting_media', 'waiting_input', 'reconciling', 'succeeded', 'failed', 'conflict'].includes(String(outcome)))
-    return state;
-  const phase = ['tool_running', 'waiting_media', 'waiting_input', 'settling_result', 'reconciling', 'terminal'].includes(
-    String(p.phase),
-  )
-    ? p.phase
-    : 'tool_running';
-  const trace_visibility =
-    p.trace_visibility === ToolTraceVisibility.HIDDEN
-      ? ToolTraceVisibility.HIDDEN
-      : ToolTraceVisibility.VISIBLE;
-  const item: AssistantOperation = {
-    id: p.operation_id,
-    task_id: p.task_id,
-    run_id: event.run_id,
-    call_id: p.call_id,
-    turn_id: typeof p.turn_id === 'string' ? p.turn_id : (old?.turn_id ?? null),
-    tool_name: p.tool_name,
-    item_seq: typeof p.item_seq === 'number' ? p.item_seq : (old?.item_seq ?? null),
-    trace_visibility,
-    event_seq: old?.event_seq ?? event.seq,
-    label: typeof p.label === 'string' ? p.label : (old?.label ?? ''),
-    action: old?.action,
-    target: old?.target,
-    title: old?.title,
-    tool_version: old?.tool_version ?? '1',
-    plan_revision: typeof p.plan_revision === 'string' ? p.plan_revision : (old?.plan_revision ?? '1'),
-    state_version: p.trace_version,
-    phase: phase as AssistantOperation['phase'],
-    outcome: outcome as AssistantOperation['outcome'],
-    skill_activations: Array.isArray(p.skill_activations)
-      ? p.skill_activations.filter(skillActivation)
-      : (old?.skill_activations ?? []),
-    workbench_change: p.workbench_change && typeof p.workbench_change === 'object' ? p.workbench_change as AssistantOperation['workbench_change'] : old?.workbench_change,
-    undo_receipts: old?.undo_receipts ?? [],
-    result_refs: Array.isArray(p.result_refs) ? p.result_refs : old?.result_refs,
-    error:
-      p.error && typeof p.error === 'object' && 'code' in p.error && typeof p.error.code === 'string'
-        ? { code: p.error.code, message: 'message' in p.error && typeof p.error.message === 'string' ? p.error.message : undefined }
-        : null,
-    created_at: old?.created_at ?? event.created_at,
-    finished_at: event.event_type === 'step.finished' ? event.created_at : null,
-  };
-  return { ...state, operations: mergeOperations(state.operations, [item]) };
+  return state;
 }
 
 export function selectedTask(tasks: Record<string, AssistantTask>) {

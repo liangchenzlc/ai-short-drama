@@ -2,7 +2,6 @@
 
 from sqlalchemy import select
 
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.core.exceptions import WorkflowError
 from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
@@ -56,7 +55,6 @@ def task_tool_scope(session, conversation, task, operation):
         .order_by(AgentTaskInput.input_revision.desc())
         .limit(1)
     ).one_or_none()
-    restricted, _ = restricted_messages(session, conversation.id)
-    if source is None or source[0].id in restricted:
+    if source is None:
         raise WorkflowError("assistant_input_scope", "当前任务没有可用的已应用用户输入", 403)
     return {"message": source[0], "input": source[1], "snapshot": task.context_snapshot}

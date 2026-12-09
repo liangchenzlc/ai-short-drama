@@ -541,20 +541,21 @@ test('trace replay and out-of-order updates never duplicate or rewind a settled 
   assert.equal(projection.mergeTaskSnapshot(state, snapshot(8, [op('9', 'failed')])), state);
 });
 
-test('step events preserve frozen method participation and reject malformed method metadata', () => {
-  const method = { activation_id: '9007199254740993', skill_id: 'script.v1', name: '对白方法', content_version: '9007199254740995', package_checksum: 'a'.repeat(64), source: 'manual', purpose: '用户指定', active: true, plan_revision: '1', created_at: '2026-10-21', issue: null };
+test('trace.block and undo events preserve terminal versions and receipts without step.* dual-track', () => {
+  const receipt = { id: '900', operation_id: '201', selected_keys: ['asset:11'], result_refs: [] };
+  const started = {
+    block_id: '201', block_version: '1', run_id: '101', execution_scope_id: '301', parent_call_id: null,
+    operation_id: '201', tool_name: 'workbench__edit_standard_assets', kind: 'tool', source: 'business',
+    trace_visibility: 'visible', status: 'running', started_seq: 1, updated_seq: 1, result_seq: null,
+    started_at: '', updated_at: '', finished_at: null, action: '保存主体与素材', title: '保存主体与素材',
+    target: { kind: 'project', id: '1', display_name: '作品' }, channels: {}, resources: [], result_refs: [],
+  };
   let state = projection.emptyTaskProjection('3');
-  const started = step(1, 'step.started', '1', 'running');
-  started.payload.skill_activations = [method, null, { ...method, content_version: 2 }, { ...method, source: 'other' }];
-  state = projection.applyTaskEvent(state, started);
-  assert.deepEqual(state.operations[op().id].skill_activations, [method]);
-  state = projection.applyTaskEvent(state, step(2, 'step.waiting_media', '2', 'waiting_media'));
-  assert.deepEqual(state.operations[op().id].skill_activations, [method]);
-  state = projection.applyTaskEvent(state, step(3, 'step.finished', '3', 'succeeded'));
-  assert.deepEqual(state.operations[op().id].skill_activations, [method]);
-  const stale = step(4, 'step.started', '1', 'running'); stale.payload.skill_activations = [];
-  state = projection.applyTaskEvent(state, stale);
-  assert.deepEqual(state.operations[op().id].skill_activations, [method]);
+  state = projection.applyTaskEvent(state, { seq: 1, run_id: '101', event_type: 'trace.block', payload: started });
+  state = projection.applyTaskEvent(state, { seq: 2, run_id: '101', event_type: 'trace.block', payload: { ...started, block_version: '2', status: 'succeeded' } });
+  state = projection.applyTaskEvent(state, { seq: 3, run_id: '101', event_type: 'operation.undo.completed', payload: { operation_id: '201', receipt } });
+  assert.equal(state.traceBlocks['201'].status, 'succeeded');
+  assert.deepEqual(state.traceBlocks['201'].undo_receipts, [receipt]);
 });
 
 test('deletion tombstone rejects delayed snapshots and other conversations cannot merge', () => {

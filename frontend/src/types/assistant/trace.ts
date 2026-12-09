@@ -1,3 +1,14 @@
+import type { WorkbenchChangeWire } from '@host/types/creation/workspaces/changes';
+
+export interface AssistantUndoReceipt {
+  workbench_change?: WorkbenchChangeWire | null;
+  id: string;
+  operation_id: string;
+  selected_keys: string[];
+  result_refs: Record<string, unknown>[];
+  created_at: string;
+}
+
 export interface AssistantExecutionTarget {
   kind: string;
   id: string | null;
@@ -64,6 +75,8 @@ export interface AssistantTraceBlock extends AssistantExecutionDisplay {
   channels: Record<string, AssistantTraceChannel>;
   resources: AssistantTraceResource[];
   result_refs: Record<string, unknown>[];
+  undo_receipts?: AssistantUndoReceipt[];
+  workbench_change?: WorkbenchChangeWire | null;
 }
 
 export interface AssistantTraceDelta {

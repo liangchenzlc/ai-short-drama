@@ -23,7 +23,6 @@ from short_drama.agent.core.state import (
 from short_drama.agent.memory.sources import reply_source_references
 from short_drama.agent.runtime.events import (
     finish_trace_locked,
-    run_state_locked,
     text_parts_for_turn,
 )
 from short_drama.agent.runtime.lease import ExecutionClaim
@@ -242,7 +241,9 @@ class AgentRunService(AgentConversationService):
             run.lease_token = uuid4().hex
             run.lease_until = now + timedelta(seconds=self.settings.agent_lease_seconds)
             run.started_at, run.updated_at = run.started_at or now, now
-            run_state_locked(self.session, conversation, run)
+            from short_drama.service.assistant.execution.waiting import reset_parent_waits_locked
+
+            reset_parent_waits_locked(self.session, conversation, run)
             task.status, task.phase = "running", "deciding"
             task.updated_at, task.row_version = now, task.row_version + 1
             return ExecutionClaim(
@@ -274,14 +275,10 @@ class AgentRunService(AgentConversationService):
             if rows is None:
                 return False
             _project, conversation, run = rows
-            # A title already requested by this delivery may arrive after its reply or question.
-            just_finished = run.message_version == claim.version + 1 and run.status in {
-                "succeeded",
-                "waiting_input",
-                "waiting_generation",
-            }
+            # A title requested by this delivery may arrive after finish or immediate-ready wait.
+            same_owner = run.initiated_by == claim.owner_id and run.message_version >= claim.version
             if (
-                not (owns_execution(run, claim.fence) or just_finished)
+                not (owns_execution(run, claim.fence) or same_owner)
                 or conversation.status != "active"
                 or conversation.title != "新对话"
                 or conversation.row_version != 1
@@ -453,7 +450,6 @@ class AgentRunService(AgentConversationService):
                 run,
                 "waiting_input" if user_input else "waiting_generation",
             )
-            run_state_locked(self.session, conversation, run)
             schedule_ready_locked(self.session, conversation, task, run)
             return True
 

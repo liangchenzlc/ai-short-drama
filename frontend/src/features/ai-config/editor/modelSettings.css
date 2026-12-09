@@ -52,6 +52,15 @@
 .modelCandidateList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 176px; overflow-y: auto; padding-block: 3px; }
 .modelCandidateList label { overflow-wrap: anywhere; }
 .modelFormNotice { margin: 0; font-size: 12px; color: var(--sub); }
+.modelContextWindowRow { display: grid; gap: 6px; padding-top: 4px; }
+.modelContextWindowLabel { display: inline-flex !important; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); width: fit-content; }
+.modelContextWindowInfo { color: var(--sub); cursor: help; }
+.modelContextWindowControls { display: flex; align-items: center; gap: 8px; }
+.modelContextWindowControls input { max-width: 240px; font-variant-numeric: tabular-nums; }
+.modelContextWindowPresets { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.modelContextWindowPill { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--hair); background: var(--surface); color: var(--sub); font-size: 12px; cursor: pointer; transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease; }
+.modelContextWindowPill:hover { border-color: var(--border-control); color: var(--ink); }
+.modelContextWindowPill.isSelected { border-color: var(--ink); background: var(--ink); color: var(--surface); }
 @keyframes modelEnter { from { opacity: .82; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .modelCardGrid { animation: none; } .modelCard, .modelTabs a { transition: none; } .modelCard:hover { transform: none; } }
 

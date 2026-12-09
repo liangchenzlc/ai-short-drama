@@ -4,7 +4,7 @@ import { ToolTraceVisibility, type AssistantTraceBlock } from '@host/types/assis
 import type { StreamingTextPart } from '@host/types/assistant/runtime/agent-events';
 import type { AssistantTurnPart, TimelineEntry } from '@host/types/assistant/messages/agent-timeline';
 
-const FINISHED_RUNS = new Set(['succeeded', 'failed', 'cancelled']);
+const finishedRuns = new Set(['succeeded', 'failed', 'cancelled']);
 
 export function assistantReplyText(text: string) {
   return text.replace(
@@ -35,10 +35,10 @@ function addMessagePart(bucket: AssistantTurnPart[], message: AgentMessage) {
   });
 }
 
-/** Build one assistant turn from the same conversation event sequence used by SSE. */
+/** Build each assistant turn strictly from single-source traceBlocks, messages, and streamingParts. */
 export function buildTimeline(
   messages: readonly AgentMessage[],
-  operations: readonly AssistantOperation[],
+  _operations: readonly AssistantOperation[],
   traceBlocks: readonly AssistantTraceBlock[] = [],
   runs: readonly AgentRun[] = [],
   streamingParts: readonly StreamingTextPart[] = [],
@@ -46,10 +46,6 @@ export function buildTimeline(
 ): TimelineEntry[] {
   const buckets = new Map<string, AssistantTurnPart[]>();
   const runById = new Map(runs.map((run) => [run.id, run]));
-  const operationById = new Map(operations.map((operation) => [operation.id, operation]));
-  const tracedOperations = new Set(
-    traceBlocks.flatMap((block) => (block.operation_id ? [block.operation_id] : [])),
-  );
   const entries: TimelineEntry[] = [];
   const bucketFor = (runId: string) => {
     const existing = buckets.get(runId);
@@ -82,33 +78,26 @@ export function buildTimeline(
 
   for (const block of traceBlocks) {
     if (block.parent_call_id !== null) continue;
-    const operation = block.operation_id ? operationById.get(block.operation_id) : undefined;
-    if (block.kind === 'reasoning' || block.trace_visibility !== ToolTraceVisibility.HIDDEN) {
-      bucketFor(block.run_id).push({
-        kind: 'activity',
-        key: `activity:${block.operation_id ?? block.block_id}`,
-        seq: block.started_seq,
-        block,
-        operation,
-      });
-    }
-  }
-
-  for (const operation of operations) {
-    if (tracedOperations.has(operation.id) || operation.trace_visibility === ToolTraceVisibility.HIDDEN)
+    if (block.kind === 'reasoning') {
+      if (block.source === 'summary' || !block.channels.reasoning?.preview?.trim()) continue;
+    } else if (block.trace_visibility === ToolTraceVisibility.HIDDEN) {
       continue;
-    bucketFor(operation.run_id).push({
+    }
+    bucketFor(block.run_id).push({
       kind: 'activity',
-      key: `activity:${operation.id}`,
-      seq: operation.event_seq ?? null,
-      operation,
+      key: `activity:${block.block_id}`,
+      seq: block.started_seq,
+      block,
     });
   }
 
   if (streamingRunId && streamingParts.length) {
     const bucket = bucketFor(streamingRunId);
-    const persistedTurns = new Set(bucket.flatMap((part) =>
-      part.kind === 'text' ? (part.message?.text_parts ?? []).map((text) => text.turn_id) : []));
+    const persistedTurns = new Set(
+      bucket.flatMap((part) =>
+        part.kind === 'text' ? (part.message?.text_parts ?? []).map((text) => text.turn_id) : [],
+      ),
+    );
     for (const part of streamingParts) {
       if (!persistedTurns.has(part.turn)) {
         bucket.push({
@@ -122,17 +111,25 @@ export function buildTimeline(
   }
 
   for (const run of runs) {
-    if (!FINISHED_RUNS.has(run.status)) bucketFor(run.id);
+    if (!finishedRuns.has(run.status)) bucketFor(run.id);
   }
 
-  const userBoundaries = entries.flatMap((entry) => entry.kind === 'message' && entry.message.role === 'user' && entry.seq !== null
-    ? [{ seq: entry.seq, id: entry.message.id }] : []).sort((a, b) => a.seq - b.seq);
-  const segmentAt = (seq: number | null) => seq === null ? userBoundaries.length : userBoundaries.filter((boundary) => boundary.seq < seq).length;
+  const userBoundaries = entries
+    .flatMap((entry) =>
+      entry.kind === 'message' && entry.message.role === 'user' && entry.seq !== null
+        ? [{ seq: entry.seq, id: entry.message.id }]
+        : [],
+    )
+    .sort((a, b) => a.seq - b.seq);
+  const segmentAt = (seq: number | null) =>
+    seq === null
+      ? userBoundaries.length
+      : userBoundaries.filter((boundary) => boundary.seq < seq).length;
+
   for (const [runId, bucket] of buckets) {
     const parts = orderedParts(bucket);
     const status = runById.get(runId)?.status ?? null;
-    if (!parts.length && status && FINISHED_RUNS.has(status)) continue;
-    // 用户插话是同一 Run 的显示分界；trace 本身身份及子 scope 仍由原块维护。
+    if (!parts.length && status && finishedRuns.has(status)) continue;
     const segments = new Map<number, AssistantTurnPart[]>();
     for (const part of parts) {
       const index = segmentAt(part.seq);
@@ -141,14 +138,16 @@ export function buildTimeline(
     }
     if (!segments.size) segments.set(userBoundaries.length, []);
     const lastSegment = Math.max(...segments.keys());
-    for (const [segment, parts] of segments) entries.push({
-      kind: 'assistant_turn',
-      key: `turn:${runId}:${segment ? `user:${userBoundaries[segment - 1].id}` : 'start'}`,
-      seq: parts.find((part) => part.seq !== null)?.seq ?? null,
-      run_id: runId,
-      status: segment === lastSegment ? status : null,
-      parts,
-    });
+    for (const [segment, segmentParts] of segments) {
+      entries.push({
+        kind: 'assistant_turn',
+        key: `turn:${runId}:${segment ? `user:${userBoundaries[segment - 1].id}` : 'start'}`,
+        seq: segmentParts.find((part) => part.seq !== null)?.seq ?? null,
+        run_id: runId,
+        status: segment === lastSegment ? status : null,
+        parts: segmentParts,
+      });
+    }
   }
 
   return entries

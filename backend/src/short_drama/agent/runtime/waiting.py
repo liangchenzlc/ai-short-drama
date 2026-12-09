@@ -11,8 +11,11 @@ class RuntimeQuestions:
     def _call(self, method, *args, **kwargs):
         from short_drama.service.assistant.operations.questions import QuestionService
 
-        with self.context.factory() as session:
-            return getattr(QuestionService(session, self.context.settings), method)(*args, **kwargs)
+        with self.context.run_db_lock:
+            with self.context.factory() as session:
+                return getattr(QuestionService(session, self.context.settings), method)(
+                    *args, **kwargs
+                )
 
     def register(self, *args, **kwargs):
         return self._call("register", *args, **kwargs)

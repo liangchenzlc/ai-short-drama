@@ -571,7 +571,13 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
         }
     call = session.get(AgentToolCall, operation.tool_call_id)
     call.status = "succeeded" if operation.status == "succeeded" else "failed"
+    preserved = {
+        key: value
+        for key, value in (operation.result or {}).items()
+        if key.startswith("_display") or key == "_trace_bindings"
+    }
     operation.result = {
+        **preserved,
         **result,
         "receipt_operation_id": str(operation.id),
     }
@@ -586,21 +592,7 @@ def settle_batch_locked(session, conversation, task, run, operation, settings):
         **({"historical_runtime_audit": historical} if historical else {}),
     }
     call.error, call.updated_at = operation.error, utcnow()
-    task_event(
-        session,
-        conversation,
-        task,
-        "step.finished",
-        run=run,
-        call_id=str(call.id),
-        operation_id=str(operation.id),
-        tool_name=operation.tool_name,
-        item_seq=operation.item_seq,
-        phase="terminal",
-        outcome=operation.status,
-        trace_version=str(operation.row_version),
-        result_refs=operation.result_refs,
-        workbench_change=result.get("workbench_change"),
-        error=operation.error,
-    )
+    from short_drama.agent.runtime.events import operation_block_locked
+
+    operation_block_locked(session, conversation, run, operation)
     return True

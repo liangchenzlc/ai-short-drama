@@ -7,8 +7,7 @@ from sqlalchemy import select
 from short_drama.agent.context.delegation import delegated_inputs_locked
 from short_drama.agent.context.delegation_results import visible_business_outputs_locked
 from short_drama.agent.context.standard_scope import task_execution_target
-from short_drama.agent.context.subjects import eligible_snapshot, snapshot_subjects
-from short_drama.agent.memory.sources import restricted_messages
+from short_drama.agent.context.subjects import snapshot_subjects
 from short_drama.core.exceptions import WorkflowError
 from short_drama.dao.assistant.operations.invocation import BusinessInvocationDAO
 from short_drama.domain.assistant.execution.models import AgentToolCall
@@ -37,9 +36,8 @@ def assistant_invocation_locked(session, conversation, task, run, operation):
         target.pop("episode_id", None)
     delegated = delegated_inputs_locked(session, run.id, operation.scope_id)
     prior = visible_business_outputs_locked(session, run, operation.scope_id)
-    restricted, _ = restricted_messages(session, conversation.id)
     snapshot = delegated.get("context_snapshot") if delegated is not None else task.context_snapshot
-    subjects = snapshot_subjects(eligible_snapshot(snapshot, restricted))
+    subjects = snapshot_subjects(snapshot)
     if target.get("mode") == "standard":
         read_revision = (
             task.effective_state.get("subject_selection_revision", 0)

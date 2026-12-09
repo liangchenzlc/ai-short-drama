@@ -19,7 +19,52 @@ def test_internal_tools_are_hidden_and_unknown_tools_default_to_visible():
         get_spec("workbench__submit_generation_batch").trace_visibility
         is ToolTraceVisibility.VISIBLE
     )
-    assert label("runtime__read_skill_resource") == "读取创作方法"
+    assert label("runtime__read_skill_resource") == "读取技能资源"
+
+
+def test_every_registered_tool_has_explicit_label_and_sandbox_verbs():
+    from short_drama.agent.tools.presentation import _FALLBACK_LABEL, project_display
+    from short_drama.agent.tools.registry import TOOL_SPECS
+
+    for spec in TOOL_SPECS:
+        resolved = label(spec.name)
+        assert resolved != _FALLBACK_LABEL, f"{spec.name} 缺少明确中文标签"
+        assert resolved != "操作工作区"
+
+    for tool_name, expected_action, args, expected_target in [
+        ("read_file", "读取文件", {"file_path": "/workspace/ep1_script.md"}, "ep1_script.md"),
+        ("write_file", "写入文件", {"file_path": "/workspace/ep1_script.md"}, "ep1_script.md"),
+        ("edit_file", "编辑文件", {"file_path": "ep1_script.md"}, "ep1_script.md"),
+        ("ls", "查看目录", {"path": "/workspace"}, "/workspace"),
+        ("glob", "查找文件", {"pattern": "*.md"}, "*.md"),
+        ("grep", "搜索内容", {"pattern": "齐天大圣"}, "齐天大圣"),
+        ("execute", "运行命令", {"command": "python validate.py\necho ok"}, "python validate.py"),
+    ]:
+        display, _ = project_display(
+            spec=SimpleNamespace(name=tool_name),
+            session=None,
+            task=None,
+            run=None,
+            operation=SimpleNamespace(arguments=args, scope_id=1, tool_call_id=2),
+            state={},
+        )
+        assert display.action == expected_action
+        assert display.target.display_name == expected_target
+        assert display.title.count(expected_target) == 1
+
+
+def test_public_tool_error_preserves_sanitized_message():
+    from short_drama.agent.runtime.trace_content import public_tool_error
+
+    result = public_tool_error(
+        {
+            "code": "tool_execution_failed",
+            "message": "String not found in /workspace/ep1_script.md (token=secret123)",
+        }
+    )
+    assert result["code"] == "tool_execution_failed"
+    assert "String not found in /workspace/ep1_script.md" in result["message"]
+    assert "secret123" not in result["message"]
 
 
 def test_tool_spec_defaults_to_visible_trace():
@@ -48,12 +93,21 @@ def test_read_operation_uses_registered_visibility_for_new_tool_names(monkeypatc
         phase="tool_running",
         status="succeeded",
         result_refs=[],
-        result={},
+        result={
+            "_display": {
+                "action": "向你提问",
+                "target": {"kind": "project", "id": "1", "display_name": "未命名项目"},
+                "title": "向你提问 未命名项目",
+                "summary": "",
+            }
+        },
         error=None,
         created_at=utcnow(),
         finished_at=None,
     )
-    assert read_operation(row).trace_visibility == ("hidden" if hidden else "visible")
+    projected = read_operation(row)
+    assert projected.trace_visibility == ("hidden" if hidden else "visible")
+    assert projected.summary == ""
 
 
 def test_catalog_trace_kinds_cover_every_registered_tool():

@@ -26,12 +26,10 @@ from short_drama.agent.memory.sources import reply_source_references
 from short_drama.agent.runtime.context import model_compaction
 from short_drama.agent.runtime.events import operation_block_locked, text_parts_for_turn
 from short_drama.agent.runtime.trace_content import display_safe
-from short_drama.agent.task.events import task_event
 from short_drama.agent.task.queries import task_for_run
 from short_drama.agent.task.sources import READ_TOOLS, WRITE_TOOLS, result_source_ids
 from short_drama.agent.task.state import apply_inputs_locked
 from short_drama.agent.tools.contracts import TOOL_VERSION
-from short_drama.agent.tools.presentation import label
 from short_drama.core.exceptions import WorkflowError
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.execution.model_ledger import AgentModelLedgerDAO
@@ -98,9 +96,8 @@ class AgentToolExecutionService:
                 key.removeprefix("attachment:")
                 for key in message_attachment_keys(state["messages"])
             }
-            if file_ids and (
-                state.get("memory_epoch", 0) != run.checkpoint.get("memory_epoch", 0)
-                or not file_ids.issubset(available_attachment_ids(session, conversation, file_ids))
+            if file_ids and not file_ids.issubset(
+                available_attachment_ids(session, conversation, file_ids)
             ):
                 return None, None
             turn = AgentRunDAO(session).model_result(run.id, self.context.scope_id, signature)
@@ -253,8 +250,6 @@ class AgentToolExecutionService:
             )
 
     def start_tool(self, call, state):
-        from short_drama.agent.tools.registry import get_spec
-
         with self.context.locked_session() as session:
             conversation, task, run = self._bound(session)
             stored = AgentRunDAO(session).tool_call(run.id, self.context.scope_id, call["id"])
@@ -331,7 +326,6 @@ class AgentToolExecutionService:
             )
             stored.result = {
                 "source_context": {
-                    "memory_epoch": state.get("memory_epoch", 0),
                     "permitted_tool_names": sorted(
                         set(state.get("permitted_tool_names", []))
                         & set(self.context.permitted_tool_names)
@@ -362,28 +356,9 @@ class AgentToolExecutionService:
                 spec=self.context.tool_lookup(stored.tool_name),
                 state={"task": task, "state": state},
             )
-            task_event(
-                session,
-                conversation,
-                task,
-                "step.started",
-                run=run,
-                call_id=str(stored.id),
-                operation_id=str(operation.id),
-                tool_name=stored.tool_name,
-                turn_id=str(stored.turn_id),
-                scope_id=str(operation.scope_id),
-                item_seq=operation.item_seq,
-                trace_visibility=get_spec(stored.tool_name).trace_visibility,
-                label=label(stored.tool_name),
-                phase=operation.phase,
-                trace_version=str(operation.row_version),
-            )
             return operation.id, None
 
     def finish_tool(self, operation_id, output):
-        from short_drama.agent.tools.registry import get_spec
-
         message = (
             next(item for item in output.update["messages"] if isinstance(item, ToolMessage))
             if isinstance(output, Command)
@@ -396,10 +371,20 @@ class AgentToolExecutionService:
         if not isinstance(result, dict):
             result = {"value": result}
         if message.status == "error" and not result.get("error"):
+            from short_drama.agent.runtime.trace_content import display_safe, utf8_preview
+
+            raw_text = (
+                message.content.strip()
+                if isinstance(message.content, str)
+                else str(message.content or "").strip()
+            )
+            safe_message = (
+                utf8_preview(display_safe(raw_text), 1000) if raw_text else "工具执行失败"
+            )
             result = {
                 "error": {
                     "code": "tool_execution_failed",
-                    "message": "这一步未完成。核对工具契约与已保存结果后，只处理未完成的部分。",
+                    "message": safe_message,
                 }
             }
             message.content = json.dumps(result, ensure_ascii=False)
@@ -534,27 +519,6 @@ class AgentToolExecutionService:
                 run,
                 operation,
                 spec=self.context.tool_lookup(stored.tool_name),
-            )
-            task_event(
-                session,
-                conversation,
-                task,
-                "step.finished",
-                run=run,
-                call_id=str(stored.id),
-                operation_id=str(operation.id),
-                tool_name=stored.tool_name,
-                turn_id=str(stored.turn_id),
-                scope_id=str(operation.scope_id),
-                item_seq=operation.item_seq,
-                trace_visibility=get_spec(stored.tool_name).trace_visibility,
-                label=label(stored.tool_name),
-                phase="terminal",
-                outcome=operation.status,
-                trace_version=str(operation.row_version),
-                result_refs=operation.result_refs,
-                workbench_change=operation.result.get("workbench_change"),
-                error=operation.error,
             )
             snapshot, wait_state = run.config_snapshot, operation.wait_state
             tool_name = operation.tool_name

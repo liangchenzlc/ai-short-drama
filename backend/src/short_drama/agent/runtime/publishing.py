@@ -3,20 +3,17 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from short_drama.agent.core.access import LeaseLost as LeaseLost
-from short_drama.agent.core.access import lock_run as lock_run
-from short_drama.agent.core.access import may_decide as may_decide
-from short_drama.agent.core.access import model_unchanged as model_unchanged
-from short_drama.agent.core.events import (
-    TERMINAL,
-)
-from short_drama.agent.runtime.base import RuntimeStoreBase
+from short_drama.agent.core.access import lock_run
+from short_drama.agent.core.events import TERMINAL
 from short_drama.agent.runtime.claims import preceding_execution, preceding_execution_query
 from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.service.base import utcnow
 
 
-class RuntimePublishing(RuntimeStoreBase):
+class RuntimePublishing:
+    def __init__(self, factory, settings):
+        self.factory, self.settings = factory, settings
+
     def claim_publish(self):
         if not self.settings.agent_enabled:
             return None

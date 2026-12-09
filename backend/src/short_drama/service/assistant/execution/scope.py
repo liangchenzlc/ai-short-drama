@@ -15,7 +15,7 @@ from short_drama.agent.tools.delegation.task import TaskToolSchema
 from short_drama.core.exceptions import Conflict, NotFound
 from short_drama.dao.assistant.execution.run import AgentRunDAO
 from short_drama.dao.assistant.execution.scope import AgentExecutionScopeDAO
-from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
+from short_drama.domain.assistant.execution.models import AgentRun
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.utils.snowflake import next_id
@@ -57,7 +57,7 @@ class AgentExecutionScopeService:
         )
 
     def root(self):
-        with self.graph.factory.begin() as session:
+        with self.graph._locked_session() as session:
             self.graph._bound(session)
             scope = self._dao(session).get(scope_key="root")
             if scope is None:
@@ -65,50 +65,17 @@ class AgentExecutionScopeService:
             return scope
 
     def get(self, scope_id):
-        with self.graph.factory.begin() as session:
+        with self.graph._locked_session() as session:
             self.graph._bound(session)
             scope = self._dao(session).get(scope_id=scope_id)
             if scope is None:
                 raise NotFound("执行范围不存在")
             return scope
 
-    def child(self, parent_scope_id, parent_tool_call_id):
-        with self.graph.factory.begin() as session:
-            self.graph._bound(session)
-            dao = self._dao(session)
-            parent = dao.get(scope_id=parent_scope_id)
-            call = session.get(AgentToolCall, parent_tool_call_id)
-            if (
-                parent is None
-                or call is None
-                or call.run_id != self.graph.run_id
-                or call.scope_id != parent_scope_id
-                or call.tool_name != "task"
-            ):
-                raise NotFound("委派调用不属于此执行范围")
-            if parent.parent_scope_id is not None:
-                raise Conflict("子任务不允许再次委派")
-            key = f"tool:{parent_tool_call_id}"
-            scope = dao.get(scope_key=key)
-            if scope is None:
-                scope = AgentExecutionScope(
-                    id=next_id(),
-                    owner_user_id=self.graph.owner_id,
-                    run_id=self.graph.run_id,
-                    scope_key=key,
-                    parent_scope_id=parent_scope_id,
-                    parent_tool_call_id=parent_tool_call_id,
-                )
-                session.add(scope)
-                session.flush()
-            return scope
-
-    def for_delegation(
-        self, run_id, parent_scope_id, provider_call_id, *, fence, memory_epoch
-    ) -> int:
+    def for_delegation(self, run_id, parent_scope_id, provider_call_id, *, fence) -> int:
         if run_id != self.graph.run_id or fence != self.graph.fence:
             raise NotFound("委派调用不属于此执行租约")
-        with self.graph.factory.begin() as session:
+        with self.graph._locked_session() as session:
             self.graph._bound(session)
             parent = self._dao(session).get(scope_id=parent_scope_id)
             call = AgentRunDAO(session).tool_call(run_id, parent_scope_id, provider_call_id)
@@ -125,7 +92,6 @@ class AgentExecutionScopeService:
             if operation is None:
                 raise NotFound("委派调用尚未由工具边界登记")
             inputs = self._freeze_inputs(session, operation, call)
-            inputs["memory_epoch"] = memory_epoch
             operation.result = {**(operation.result or {}), "delegation_inputs": inputs}
             scope = AgentExecutionScope(
                 id=next_id(),

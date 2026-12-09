@@ -5,13 +5,11 @@ from short_drama.agent.context.canvas_scope import canvas_result_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.standard_scope import standard_result_keys, task_execution_target
 from short_drama.agent.context.subjects import (
-    eligible_snapshot,
     snapshot_subjects,
     subject_memory_keys,
 )
 from short_drama.agent.core.fence import owns_execution as owns_execution
 from short_drama.agent.memory.context import history_projection_locked
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.tools.contracts import (
     CANVAS_TOOL,
     STANDARD_WRITE_TOOLS,
@@ -171,8 +169,7 @@ def _describe(session, conversation, task, operation, values):
 
 
 def _read_selected(session, conversation, task, values):
-    restricted, _ = restricted_messages(session, conversation.id)
-    source = eligible_snapshot(scope_snapshot_locked(session, task), restricted)
+    source = scope_snapshot_locked(session, task)
     if source is None:
         raise WorkflowError("selection_required", "本任务尚未选入参考主体", 409)
     return read_selected_snapshot(session, conversation.owner_user_id, source, values)
@@ -194,11 +191,8 @@ def _read_history(session, conversation, task, values, budget):
             ],
         }
     )
-    restricted_ids, _ = restricted_messages(session, conversation.id)
     keys.update(
-        attachment_keys(
-            readable_attachments(session, conversation, task, restricted_ids=restricted_ids)
-        )
+        attachment_keys(readable_attachments(session, conversation, task, restricted_ids=set()))
     )
     keys.update(standard_result_keys(session, conversation.owner_user_id, task))
     keys.update(canvas_result_keys(session, conversation.owner_user_id, task))

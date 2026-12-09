@@ -77,6 +77,8 @@ class TraceBlock(ExecutionDisplay):
     channels: dict[str, TraceChannel] = Field(default_factory=dict)
     resources: list[TraceResource] = Field(default_factory=list)
     result_refs: list[dict] = Field(default_factory=list)
+    undo_receipts: list[dict] = Field(default_factory=list)
+    workbench_change: dict | None = None
 
 
 class TraceDelta(ReadModel):

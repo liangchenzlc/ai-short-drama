@@ -40,7 +40,15 @@ class LeaseRenewalUnavailable(Exception):
 
 
 async def run_with_lease(
-    coroutine, *, renew, interval, lease_until, control=None, control_interval=1.0, sandbox=None
+    coroutine,
+    *,
+    renew,
+    interval,
+    lease_until,
+    control=None,
+    control_interval=1.0,
+    sandbox=None,
+    cancel_event=None,
 ):
     deadline = monotonic() + max(0.0, (lease_until - utcnow()).total_seconds())
     if deadline <= monotonic():
@@ -94,6 +102,8 @@ async def run_with_lease(
         done, _ = await asyncio.wait([graph_task, *watchers], return_when=asyncio.FIRST_COMPLETED)
         stopped = next((watch for watch in watchers if watch in done), None)
         if stopped is not None:
+            if cancel_event is not None:
+                cancel_event.set()
             graph_task.cancel()
             if sandbox is not None:
                 try:
@@ -104,6 +114,8 @@ async def run_with_lease(
             return stopped.result()
         return graph_task.result()
     finally:
+        if cancel_event is not None:
+            cancel_event.set()
         for task in [graph_task, *watchers]:
             task.cancel()
         await asyncio.gather(graph_task, *watchers, return_exceptions=True)

@@ -8,7 +8,11 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 
 from short_drama.agent.context.business_scope import assistant_invocation_locked
-from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
+from short_drama.agent.tools.contracts import (
+    ToolSpec,
+    compact_json_schema,
+    validate_tool_arguments,
+)
 from short_drama.agent.tools.runtime import create_runtime_tool, execution_locked
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.service.assistant.operations.invocation import BusinessInvocationService
@@ -30,7 +34,7 @@ def create_langchain_tool(spec: ToolSpec, *, description: str | None = None) -> 
         coroutine=invoke,
         name=spec.name,
         description=description,
-        args_schema=spec.args_schema.model_json_schema(),
+        args_schema=compact_json_schema(spec.args_schema.model_json_schema()),
     )
 
 

@@ -57,12 +57,9 @@ def main():
     if agent_ready:
         from short_drama.agent.coordinator.publisher import AgentPublisher
         from short_drama.agent.coordinator.recovery import recover as recover_agent
-        from short_drama.agent.memory.runtime import AgentMemoryPublisher, AgentMemoryStore
         from short_drama.service.assistant.tasks.director_targets import dispatch_director_one
 
         agents = AgentPublisher(factory, settings)
-        memories = AgentMemoryPublisher(factory, settings)
-        memory_store = AgentMemoryStore(factory, settings)
     from short_drama.storage.minio import MinioStorage
 
     storage = MinioStorage(settings)
@@ -132,17 +129,16 @@ def main():
                 recover(factory, settings)
                 dispatch_batches(factory, settings)
                 if agent_schema_available:
-                    from short_drama.agent.session.purge import purge_one
+                    from short_drama.agent.session.purge import purge_pending_conversations
                     from short_drama.service.media.files.storage import StorageService
 
                     if not agent_ready:
                         from short_drama.agent.sandbox.workspace import cleanup_terminal_runs
 
                         cleanup_terminal_runs(factory, settings)
-                    purge_one(factory, StorageService(storage, settings))
+                    purge_pending_conversations(factory, StorageService(storage, settings))
                 if agent_ready:
                     recover_agent(factory, settings)
-                    memory_store.recover()
                 if agent_schema_available and time.monotonic() >= next_agent_poll:
                     from short_drama.agent.coordinator.media_runtime import collect_media_results
 
@@ -203,9 +199,6 @@ def main():
                             break
                 if agent_ready:
                     dispatch_director_one(factory, settings)
-                    for _ in range(10):
-                        if not memories.tick():
-                            break
             except Exception:
                 log.warning(
                     "Generation scheduler unavailable; retrying without exposing credentials"

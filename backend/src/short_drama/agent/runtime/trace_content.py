@@ -38,17 +38,22 @@ def public_tool_error(error):
         return None
     code = error.get("code", "tool_execution_failed")
     messages = {
-        "invalid_tool_arguments": "这一步的内容格式有误，没有保存。",
-        "standard_replacement_incomplete": "新内容还没备齐，本次替换未保存，原内容保留。",
-        "assistant_media_batch_failed": "这批没能全部完成，已生成的结果还在，不会自动补发。",
-        "conflict": "内容已有变更，这一步没有保存。请按最新内容继续。",
+        "invalid_tool_arguments": "参数格式有误，未保存。",
+        "standard_replacement_incomplete": "新内容不完整，本次替换未保存，原内容保留。",
+        "assistant_media_batch_failed": "本批媒体未能全部完成，已生成的结果已保留。",
+        "conflict": "内容已有变更，本次未保存，请基于最新内容继续。",
+        "agent_sandbox_timeout_limit": "命令执行超时。",
+        "agent_sandbox_path": "路径超出工作区范围或格式无效。",
+        "agent_sandbox_unconfigured": "当前环境未启用代码工作区。",
+        "agent_sandbox_error": "代码环境执行失败，请稍后重试。",
+        "assistant_skill_budget": "当前已加载技能数量或容量已达上限。",
     }
-    return {
-        "code": code,
-        "message": messages.get(
-            code, "这一步没能完成。已保存的内容仍可用，可以从未完成的部分继续。"
-        ),
-    }
+    if code in messages:
+        return {"code": code, "message": messages[code]}
+    raw_message = error.get("message")
+    if isinstance(raw_message, str) and raw_message.strip():
+        return {"code": code, "message": utf8_preview(display_safe(raw_message.strip()), 300)}
+    return {"code": code, "message": "执行未完成"}
 
 
 def utf8_preview(text: str, maximum: int = TRACE_PREVIEW_BYTES) -> str:

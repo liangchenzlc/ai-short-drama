@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from short_drama.agent.context.delegation_results import visible_business_outputs_locked
 from short_drama.agent.context.subjects import snapshot_subjects
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.core.exceptions import NotFound, WorkflowError
 from short_drama.dao.assistant.context.context import AssistantContextDAO
 from short_drama.dao.assistant.execution.scope import AgentExecutionScopeDAO
@@ -27,11 +26,8 @@ def carry_results_locked(session, conversation, task, previous, payload):
     ).get(scope_key="root")
     if root is None:
         return
-    restricted, _ = restricted_messages(session, conversation.id)
     subjects = {
-        item["subject_key"]: deepcopy(item)
-        for item in snapshot_subjects(task.context_snapshot)
-        if int(item.get("carried_source_message_id", "0")) not in restricted
+        item["subject_key"]: deepcopy(item) for item in snapshot_subjects(task.context_snapshot)
     }
     operations = visible_business_outputs_locked(session, previous, root.id)
     dao = AssistantContextDAO(session)
@@ -50,7 +46,7 @@ def carry_results_locked(session, conversation, task, previous, payload):
                 AgentTaskInput.applied_plan_revision.is_not(None),
             )
         )
-        if source is None or source in restricted:
+        if source is None:
             continue
         for change in operation.changes:
             if (

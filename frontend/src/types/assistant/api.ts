@@ -7,7 +7,13 @@ import type {
   AgentSendInput,
   AgentSendResult,
 } from '@host/types/assistant/engine';
-import type { AssistantExecutionDisplay, AssistantTraceBlock, ToolTraceVisibility } from '@host/types/assistant/trace';
+import type {
+  AssistantExecutionDisplay,
+  AssistantTraceBlock,
+  AssistantUndoReceipt,
+  ToolTraceVisibility,
+} from '@host/types/assistant/trace';
+export type { AssistantUndoReceipt };
 
 export interface AssistantConversation extends AgentConversation {
   scope_version: 2;
@@ -309,6 +315,7 @@ export interface AssistantTaskSnapshot {
   title: string;
   conversation_version: string;
   trace_blocks: AssistantTraceBlock[];
+  streaming_parts?: { run_id: string; turn: string; seq: number; text: string }[];
   has_more_trace: boolean;
   trace_before_seq: number | null;
   pending_questions: AssistantPendingQuestion[];
@@ -380,13 +387,5 @@ export interface DiscussionRevision {
   source_message_id: string;
   source_version: string;
   run_id: string;
-  created_at: string;
-}
-export interface AssistantUndoReceipt {
-  workbench_change?: WorkbenchChangeWire | null;
-  id: string;
-  operation_id: string;
-  selected_keys: string[];
-  result_refs: Record<string, unknown>[];
   created_at: string;
 }

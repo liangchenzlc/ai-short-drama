@@ -30,7 +30,6 @@ def task_allows_tool(task, tool_name: str) -> bool:
             DIRECTOR_PROPOSAL_TOOL,
             "runtime__load_skill",
             "runtime__read_skill_resource",
-            "runtime__enable_tools",
             "runtime__read_selected_subjects",
             "runtime__read_resource",
             "runtime__describe_creation_target",

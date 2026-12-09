@@ -17,44 +17,16 @@ from short_drama.domain import (
 
 
 def _guard_memory_write(session, entity, actor, new):
-    name = inspect(type(entity)).local_table.name
-    if hasattr(entity, "owner_user_id"):
-        if new:
-            entity.owner_user_id = actor.user_id
-        if entity.owner_user_id != actor.user_id:
-            raise NotFound("记忆不存在")
-    if hasattr(entity, "memory_id"):
-        item = _agent_parent(session, "agent_memory_items", entity.memory_id)
-        if item.owner_user_id != actor.user_id:
-            raise NotFound("记忆不存在")
-        if name == "agent_memory_forget_rules" and any(
-            getattr(entity, field) != getattr(item, field) for field in ("kind", "memory_key")
-        ):
-            raise NotFound("遗忘规则不属于此记忆")
-    if getattr(entity, "conversation_id", None) is not None:
-        conversation = _agent_parent(session, "agent_conversations", entity.conversation_id)
-        if conversation.owner_user_id != actor.user_id or conversation.scope_version != 3:
-            raise NotFound("记忆来源会话不存在")
-    if getattr(entity, "project_id", None) is not None:
-        require_project(session, entity.project_id)
-    if name == "agent_memory_jobs" and entity.run_id is not None:
-        run = _agent_parent(session, "agent_runs", entity.run_id)
-        if run.conversation_id != entity.conversation_id:
-            raise NotFound("记忆任务来源无效")
-    immutable = name in {"agent_memory_revisions", "agent_memory_sources"}
-    frozen = {
-        "owner_user_id",
-        "memory_id",
-        "conversation_id",
-        "project_id",
-        "memory_key",
-        "kind",
-    }
+    if new:
+        entity.owner_user_id = actor.user_id
+    if entity.owner_user_id != actor.user_id:
+        raise NotFound("记忆不存在")
+    frozen = {"owner_user_id", "memory_key", "kind"}
     if not new and any(
-        (immutable or field in frozen) and attr.history.has_changes()
+        field in frozen and attr.history.has_changes()
         for field, attr in inspect(entity).attrs.items()
     ):
-        raise WorkflowError("memory_source_immutable", "记忆身份及历史来源不能改写", 403)
+        raise WorkflowError("memory_source_immutable", "记忆身份不能改写", 403)
 
 
 def _guard_agent_write(session, entity, actor, new):
@@ -75,14 +47,7 @@ def _guard_agent_write(session, entity, actor, new):
         ):
             raise WorkflowError("business_invocation_immutable", "业务调用身份不能修改", 403)
         return
-    if name in {
-        "agent_memory_items",
-        "agent_memory_revisions",
-        "agent_memory_sources",
-        "agent_memory_forget_rules",
-        "agent_conversation_summaries",
-        "agent_memory_jobs",
-    }:
+    if name == "agent_memory_items":
         _guard_memory_write(session, entity, actor, new)
         return
     if name == "agent_preferences":

@@ -11,7 +11,7 @@ from short_drama.agent.core.events import TERMINAL as TERMINAL
 from short_drama.agent.core.events import append_event as append_event
 from short_drama.agent.core.events import budget_limits as budget_limits
 from short_drama.agent.core.events import initial_usage as initial_usage
-from short_drama.agent.core.items import KIND_NARRATION, KIND_NOTICE, allocate_item_seq
+from short_drama.agent.core.items import KIND_NOTICE, allocate_item_seq
 from short_drama.domain.assistant.artifacts.models import AgentArtifact
 from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.execution.models import AgentToolCall
@@ -238,6 +238,10 @@ def failure_message(code, *, accepted_unknown=False, context_budget=None):
             "任务输入、历史、方法或工具结果超过了本次上下文预算。"
             "原输入和完整回执已保留，请查看整理详情、缩小范围或拆分新任务后明确继续。"
         ),
+        "agent_provider_context_exceeded": (
+            "上游模型返回上下文超长，自动压缩后仍超出容量。"
+            "请在模型配置中核对上下文窗口大小，或缩小范围后继续。"
+        ),
         "agent_memory_waiting": ("会话历史正在后台整理，请稍后重新发送。原输入已保留。"),
         "agent_memory_maintenance_required": (
             "会话历史的后台整理尚未完成。请核对模型配置后再决定是否重试整理；"
@@ -323,6 +327,8 @@ def append_failure_message(session, conversation, run, error):
             "id": str(message.id),
             "run_id": str(run.id),
             "seq": message.seq,
+            "item_seq": message.item_seq,
+            "kind": KIND_NOTICE,
             "role": "assistant",
             "content": message.content,
             "artifacts": message.artifacts,
@@ -392,62 +398,14 @@ def append_late_artifact_message(session, conversation, run, artifact_ids=None):
             "id": str(message.id),
             "run_id": str(run.id),
             "seq": message.seq,
+            "item_seq": message.item_seq,
+            "kind": KIND_NOTICE,
             "role": "assistant",
             "content": message.content,
             "artifacts": references,
         },
         run_id=run.id,
     )
-
-
-def append_interrupted_message(session, conversation, run, text):
-    """Keep what the model already streamed when the user stops the run.
-
-    The partial text is display-only: it never enters the protocol history, so the
-    next run starts from the persisted checkpoint rather than a truncated segment.
-    """
-    content = (text or "").strip()[:4000]
-    if not content:
-        return None
-    message = AgentMessage(
-        id=next_id(),
-        conversation_id=conversation.id,
-        task_id=run.task_id,
-        seq=conversation.next_message_seq,
-        item_seq=allocate_item_seq(conversation),
-        role="assistant",
-        kind=KIND_NARRATION,
-        content=content,
-        references=[],
-        artifacts=[],
-        created_at=utcnow(),
-    )
-    conversation.next_message_seq += 1
-    session.add(message)
-    append_event(
-        session,
-        conversation,
-        "message.created",
-        {
-            "id": str(message.id),
-            "run_id": str(run.id),
-            "seq": message.seq,
-            "item_seq": message.item_seq,
-            "kind": KIND_NARRATION,
-            "role": "assistant",
-            "content": message.content,
-            "artifacts": [],
-        },
-        run_id=run.id,
-    )
-    append_event(
-        session,
-        conversation,
-        "run.interrupted",
-        {"run_id": str(run.id), "preserved_chars": len(content)},
-        run_id=run.id,
-    )
-    return message
 
 
 def finish_locked(session, conversation, run, status, error=None):
@@ -498,10 +456,14 @@ def finish_locked(session, conversation, run, status, error=None):
         append_failure_message(session, conversation, run, error)
     elif status == "cancelled":
         append_late_artifact_message(session, conversation, run)
-    if getattr(run, "task_id", None) is not None and conversation.status == "active":
-        from short_drama.agent.memory.context import schedule_maintenance_locked
+    if (
+        status == "succeeded"
+        and getattr(run, "task_id", None) is not None
+        and conversation.status == "active"
+    ):
+        from short_drama.agent.memory.extract import schedule_memory_extraction
 
-        schedule_maintenance_locked(session, conversation, run)
+        schedule_memory_extraction(conversation.id, run.id)
     return True
 
 

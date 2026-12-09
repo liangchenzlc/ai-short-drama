@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import logging
 import threading
 import time
 
@@ -16,6 +17,8 @@ from short_drama.agent.gateway.contracts import (
     provider_failure_code,
 )
 from short_drama.ai.types import GenerationError
+
+logger = logging.getLogger(__name__)
 
 
 def _json_value(value):
@@ -229,6 +232,7 @@ class _ProtectedHTTPTransport(httpx2.AsyncBaseTransport):
             )
             raise self.last_error from None
         except Exception:
+            logger.exception("agent_transport_checkpoint_failed", extra={"code": code})
             self.last_error = AgentGatewayError(
                 code, requests=self.requests, accepted_unknown=bool(self.requests)
             )
@@ -382,6 +386,7 @@ class _ProtectedHTTPTransport(httpx2.AsyncBaseTransport):
             except AgentGatewayError:
                 raise
             except Exception:
+                logger.exception("agent_transport_before_send_failed")
                 future.cancel()
                 self.last_error = AgentGatewayError("timeout", accepted_unknown=bool(self.requests))
                 raise self.last_error from None
@@ -396,6 +401,7 @@ class _ProtectedHTTPTransport(httpx2.AsyncBaseTransport):
                 try:
                     future.result(timeout=max(0.01, self.deadline - time.monotonic()))
                 except Exception:
+                    logger.exception("agent_transport_stream_emit_failed")
                     future.cancel()
                     raise GenerationError("timeout", accepted_unknown=True) from None
 

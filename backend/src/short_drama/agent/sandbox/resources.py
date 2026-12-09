@@ -55,18 +55,19 @@ def artifact_mime(path: str) -> str:
 
 
 def workspace_path(path: str) -> str:
-    parts = path.split("/")
+    cleaned = path.removeprefix("/workspace/") if path.startswith("/workspace/") else path
+    parts = cleaned.split("/")
     if (
-        not path
-        or len(path) > 1024
-        or "\\" in path
-        or ":" in path
-        or "\x00" in path
+        not cleaned
+        or len(cleaned) > 1024
+        or "\\" in cleaned
+        or ":" in cleaned
+        or "\x00" in cleaned
         or any(part in {"", ".", ".."} for part in parts)
-        or PurePosixPath(path).is_absolute()
+        or PurePosixPath(cleaned).is_absolute()
     ):
         raise WorkflowError("agent_sandbox_path", "只接受当前工作区内的相对文件路径", 422)
-    return "/workspace/" + path
+    return "/workspace/" + cleaned
 
 
 def skill_path(scope_id: str, activation_id: str, path: str, package_checksum: str) -> str:
@@ -129,38 +130,64 @@ class MaterializeSkillResource(BaseModel):
 
 def _checked_path(backend: OpenSandboxBackend, relative: str, *, existing: bool) -> str:
     absolute = workspace_path(relative)
-    script = (
-        "import pathlib; root=pathlib.Path('/workspace').resolve(); "
-        f"target=pathlib.Path({absolute!r}); resolved=target.resolve(); "
-        "assert resolved.is_relative_to(root) and resolved != root; "
-        + (
-            f"assert target.is_file() and target.stat().st_size <= {MAX_FILE_BYTES}; "
-            if existing
-            else ""
-        )
-        + "print(str(resolved))"
-    )
+    lines = [
+        "import pathlib",
+        "root = pathlib.Path('/workspace').resolve()",
+        f"target = pathlib.Path({absolute!r})",
+        "resolved = target.resolve()",
+        "assert resolved.is_relative_to(root) and resolved != root",
+    ]
+    if existing:
+        lines.append(f"assert target.is_file() and target.stat().st_size <= {MAX_FILE_BYTES}")
+    lines.append("print(str(resolved))")
+    script = "\n".join(lines)
     checked = backend.execute("python3 -c " + shlex.quote(script))
     if checked.exit_code != 0:
         raise WorkflowError("agent_sandbox_path", "文件不在当前工作区内或超过 4 MiB", 422)
-    return checked.output.strip()
+    return checked.output.strip().splitlines()[-1].strip()
 
 
 def _upload(backend: OpenSandboxBackend, relative: str, data: bytes, checksum: str) -> str:
-    path = _checked_path(backend, relative, existing=False)
-    probe = backend.execute("test -e " + shlex.quote(path))
-    if probe.exit_code == 0:
-        current = backend.download_files([path])[0]
-        if current.error or hashlib.sha256(current.content).hexdigest() != checksum:
-            raise Conflict("目标文件已被修改，请另存到新路径，不能覆盖")
+    absolute = workspace_path(relative)
+    script = "\n".join(
+        [
+            "import hashlib, pathlib, sys",
+            "root = pathlib.Path('/workspace').resolve()",
+            f"target = pathlib.Path({absolute!r})",
+            "resolved = target.resolve()",
+            "assert resolved.is_relative_to(root) and resolved != root",
+            "if resolved.exists():",
+            (
+                "    ok = resolved.is_file() and "
+                f"hashlib.sha256(resolved.read_bytes()).hexdigest() == {checksum!r}"
+            ),
+            "    print('SAME:' + str(resolved) if ok else 'CONFLICT:' + str(resolved))",
+            "    sys.exit(0)",
+            "resolved.parent.mkdir(parents=True, exist_ok=True)",
+            "print('READY:' + str(resolved))",
+        ]
+    )
+    checked = backend.execute("python3 -c " + shlex.quote(script))
+    if checked.exit_code != 0:
+        raise WorkflowError("agent_sandbox_path", "文件不在当前工作区内或无法准备目录", 422)
+    lines = [line.strip() for line in checked.output.splitlines() if line.strip()]
+    status, _, path = (lines[-1] if lines else "").partition(":")
+    if status == "CONFLICT":
+        raise Conflict("目标文件已被修改，请另存到新路径，不能覆盖")
+    if status == "SAME":
         return path
-    parent = str(PurePosixPath(path).parent)
-    if backend.execute("mkdir -p -- " + shlex.quote(parent)).exit_code != 0:
-        raise WorkflowError("agent_sandbox_import", "创建导入目录失败", 503)
+    if status != "READY" or not path:
+        raise WorkflowError("agent_sandbox_path", "文件不在当前工作区内或无法准备目录", 422)
     response = backend.upload_files([(path, data)])[0]
     if response.error:
         raise WorkflowError("agent_sandbox_import", "资源导入失败，请用原调用重试", 503)
     return path
+
+
+def _locked_session(context: RuntimeContext):
+    return (
+        context.locked_session() if hasattr(context, "locked_session") else context.factory.begin()
+    )
 
 
 class SandboxResourceService:
@@ -172,7 +199,7 @@ class SandboxResourceService:
     def import_resources(self, scope_id: int, refs: list[ImportEntry]) -> dict:
         if scope_id != self.context.scope_id:
             raise WorkflowError("agent_sandbox_scope", "资源不属于当前执行范围", 403)
-        with self.context.factory.begin() as session:
+        with _locked_session(self.context) as session:
             conversation, task, _, _ = execution_locked(session, self.context, self.tool_call_id)
             authorized = [
                 authorized_reference_locked(session, conversation, task, entry.resource)
@@ -197,7 +224,7 @@ class SandboxResourceService:
         return {"imports": imported}
 
     def _authorize_import(self, refs: list[ImportEntry]) -> None:
-        with self.context.factory.begin() as session:
+        with _locked_session(self.context) as session:
             conversation, task, _, _ = execution_locked(session, self.context, self.tool_call_id)
             for entry in refs:
                 authorized_reference_locked(session, conversation, task, entry.resource)
@@ -226,7 +253,7 @@ class SandboxResourceService:
         return {"resources": references, "result_refs": references}
 
     def materialize_skill_resource(self, values: MaterializeSkillResource) -> dict:
-        with self.context.factory.begin() as session:
+        with _locked_session(self.context) as session:
             conversation, task, _, operation = execution_locked(
                 session, self.context, self.tool_call_id
             )
@@ -251,7 +278,7 @@ class SandboxResourceService:
         )
         backend = self.context.sandbox.backend(self.context.scope_id, fence=self.context.fence)
         with self.context.sandbox.lock(self.context.scope_id):
-            with self.context.factory.begin() as session:
+            with _locked_session(self.context) as session:
                 conversation, task, _, operation = execution_locked(
                     session, self.context, self.tool_call_id
                 )
@@ -272,7 +299,7 @@ class SandboxResourceService:
 
 def publish_media(context: RuntimeContext, call_id: str, relative: str, data: bytes) -> dict:
     checksum = hashlib.sha256(data).hexdigest()
-    with context.factory.begin() as session:
+    with _locked_session(context) as session:
         conversation, task, _, operation = execution_locked(session, context, call_id)
         ref_id = "sandbox:" + digest([operation.id, relative, checksum])
         existing = next((item for item in operation.result_refs if item["ref_id"] == ref_id), None)
@@ -290,7 +317,7 @@ def publish_media(context: RuntimeContext, call_id: str, relative: str, data: by
     stored = None
     try:
         stored = storage.upload(io.BytesIO(data), length=len(data), content_type=mime)
-        with context.factory.begin() as session:
+        with _locked_session(context) as session:
             conversation, task, run, operation = execution_locked(session, context, call_id)
             existing = next(
                 (item for item in operation.result_refs if item["ref_id"] == ref_id), None
@@ -355,7 +382,7 @@ def publish_file(
     storage = MinioStorage(context.settings)
     service = StorageService(storage, context.settings)
     try:
-        with context.factory.begin() as session:
+        with _locked_session(context) as session:
             conversation, _, _, operation = execution_locked(session, context, call_id)
             invocation = f"operation:{operation.id}"
             location = service.agent_resource_location(
@@ -388,7 +415,7 @@ def publish_file(
             operation.result_refs = [*refs, reference.model_dump(mode="json")]
         service.freeze_agent_resource(data, invocation_id=invocation, content_type=mime)
         reference = reference.model_copy(update={"availability": "available"})
-        with context.factory.begin() as session:
+        with _locked_session(context) as session:
             conversation, _, run, operation = execution_locked(session, context, call_id)
             operation.result_refs = [
                 reference.model_dump(mode="json")

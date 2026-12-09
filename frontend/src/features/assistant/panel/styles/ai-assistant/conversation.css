@@ -115,10 +115,12 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
   padding: 18px 14px;
   overflow-anchor: none;
   overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .ai-assistant-turn {
   display: flex;
@@ -127,17 +129,88 @@
   min-width: 0;
   width: 100%;
 }
+.assistantUserWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
 .ai-assistant-user {
   align-self: flex-end;
-  max-width: 100%;
+  max-width: 88%;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 13px;
-  border-radius: var(--assistant-large-radius);
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
   background: var(--assistant-muted);
-  line-height: 1.75;
+  color: var(--assistant-foreground);
+  font-size: 13.5px;
+  line-height: 1.65;
   overflow-wrap: anywhere;
+}
+.assistantUserActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.assistantUserWrap:hover .assistantUserActions,
+.assistantUserWrap:focus-within .assistantUserActions {
+  opacity: 1;
+}
+.assistantCopyButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--assistant-small-radius);
+  background: transparent;
+  color: var(--assistant-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.assistantCopyButton:hover {
+  background: var(--assistant-muted);
+  color: var(--assistant-foreground);
+}
+.assistantCopyButton:focus-visible {
+  outline: 2px solid var(--assistant-ring);
+  outline-offset: 2px;
+}
+.assistantCopyButton.isCopied {
+  color: var(--success, #34d399);
+}
+.assistantReplyActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  opacity: 0.72;
+  transition: opacity 140ms ease;
+}
+.assistantReplyCard:hover .assistantReplyActions,
+.assistantReplyCard:focus-within .assistantReplyActions {
+  opacity: 1;
+}
+.assistantReplyActionBtn.ant-btn {
+  height: 24px;
+  padding: 0 6px;
+  color: var(--assistant-secondary);
+  font-size: 12px;
+}
+.assistantReplyActionBtn.ant-btn:hover {
+  color: var(--assistant-foreground);
+  background: var(--assistant-muted);
 }
 .assistantUserLine {
   display: flex;
@@ -156,37 +229,98 @@
   color: var(--assistant-secondary);
 }
 .assistantReplyWaiting {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 24px;
-  margin: 0;
+  margin: 2px 0 0;
+
+  .assistantReplyDots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3.5px;
+    padding-top: 1px;
+
+    > span {
+      width: 4px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--assistant-foreground);
+      opacity: 0.28;
+      animation: assistantDotWave 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+
+      &:nth-child(2) {
+        animation-delay: 160ms;
+      }
+
+      &:nth-child(3) {
+        animation-delay: 320ms;
+      }
+    }
+  }
+
+  .assistantReplyShimmer {
+    color: var(--assistant-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.5;
+    background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--assistant-secondary) 46%, transparent) 0%,
+      color-mix(in srgb, var(--assistant-secondary) 54%, transparent) 35%,
+      var(--assistant-foreground) 50%,
+      color-mix(in srgb, var(--assistant-secondary) 54%, transparent) 65%,
+      color-mix(in srgb, var(--assistant-secondary) 46%, transparent) 100%
+    );
+    background-size: 240% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: assistantTextShimmer 2.2s linear infinite;
+  }
 }
-.assistantReplyWaiting .assistantReplyMark {
-  flex: none;
-  width: 24px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--assistant-foreground);
-  opacity: 0.8;
-  animation: assistantReplyPulse 1s ease-in-out infinite alternate;
+@keyframes assistantDotWave {
+  0%, 80%, 100% {
+    opacity: 0.28;
+    transform: translateY(0) scale(0.88);
+  }
+  35% {
+    opacity: 0.95;
+    transform: translateY(-2.5px) scale(1.08);
+  }
 }
-@keyframes assistantReplyPulse {
-  from { opacity: 0.5; }
+@keyframes assistantTextShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assistantReplyWaiting .assistantReplyMark { animation: none; }
+  .assistantReplyWaiting {
+    .assistantReplyDots > span {
+      animation: none;
+      opacity: 0.6;
+    }
+    .assistantReplyShimmer {
+      animation: none;
+      background: none;
+      -webkit-text-fill-color: currentColor;
+    }
+  }
 }
 .ai-assistant-reply {
-  line-height: 1.8;
+  color: var(--assistant-foreground);
+  font-size: 13.5px;
+  line-height: 1.75;
+  letter-spacing: 0.01em;
   overflow-wrap: anywhere;
 }
 .ai-assistant-reply p,
 .ai-assistant-reply li {
   text-wrap: wrap;
-}
-.ai-assistant-reply p {
-  white-space: pre-line;
 }
 .ai-assistant-reply > :first-child {
   margin-top: 0;
@@ -197,8 +331,11 @@
 .ai-assistant-reply p,
 .ai-assistant-reply ul,
 .ai-assistant-reply ol,
-.ai-assistant-reply pre {
-  margin: 0 0 9px;
+.ai-assistant-reply pre,
+.ai-assistant-reply blockquote,
+.ai-assistant-reply table,
+.ai-assistant-reply .assistantCodeBlock {
+  margin: 0 0 11px;
 }
 .ai-assistant-reply ul,
 .ai-assistant-reply ol {
@@ -206,20 +343,69 @@
   list-style: revert;
 }
 .ai-assistant-reply li {
+  margin-bottom: 5px;
+}
+.ai-assistant-reply li > p {
   margin-bottom: 4px;
 }
-.ai-assistant-reply h1,
-.ai-assistant-reply h2,
-.ai-assistant-reply h3 {
-  margin: 12px 0 7px;
-  font-size: var(--assistant-body-size);
+.ai-assistant-reply strong {
   font-weight: 600;
+  color: var(--assistant-foreground);
+}
+.ai-assistant-reply h1 {
+  margin: 18px 0 8px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.ai-assistant-reply h2 {
+  margin: 16px 0 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.ai-assistant-reply h3 {
+  margin: 14px 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.ai-assistant-reply hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--assistant-border);
 }
 .ai-assistant-reply code {
   padding: 1px 5px;
   border-radius: var(--assistant-small-radius);
   background: var(--assistant-muted);
-  font-size: var(--assistant-caption-size);
+  font-size: 12px;
+}
+.assistantCodeBlock {
+  border: 1px solid var(--assistant-border);
+  border-radius: var(--assistant-medium-radius);
+  background: var(--assistant-muted);
+  overflow: hidden;
+}
+.assistantCodeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px 5px 12px;
+  border-bottom: 1px solid var(--assistant-border);
+  color: var(--assistant-secondary);
+  font-size: 11px;
+  text-transform: lowercase;
+}
+.ai-assistant-reply .assistantCodeBlock pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-x: auto;
 }
 .ai-assistant-reply pre {
   padding: 10px 12px;
@@ -230,27 +416,40 @@
 .ai-assistant-reply pre code {
   padding: 0;
   background: none;
+  font-size: inherit;
 }
 .ai-assistant-reply a {
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .ai-assistant-reply blockquote {
-  margin: 0 0 9px;
-  padding-left: 11px;
-  border-left: 1px solid var(--assistant-border);
+  padding: 6px 12px;
+  border-left: 2px solid var(--assistant-border);
+  border-radius: 0 var(--assistant-small-radius) var(--assistant-small-radius) 0;
+  background: color-mix(in srgb, var(--assistant-muted) 55%, transparent);
   color: var(--assistant-secondary);
+}
+.ai-assistant-reply blockquote > :last-child {
+  margin-bottom: 0;
 }
 .ai-assistant-reply table {
   display: block;
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
+  font-size: 12.5px;
+}
+.ai-assistant-reply thead {
+  background: var(--assistant-muted);
 }
 .ai-assistant-reply th,
 .ai-assistant-reply td {
   border: 1px solid var(--assistant-border);
-  padding: 5px 9px;
+  padding: 6px 10px;
   text-align: left;
+}
+.ai-assistant-reply th {
+  font-weight: 600;
 }
 
 .ai-assistant-meta {

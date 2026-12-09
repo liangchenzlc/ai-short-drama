@@ -18,7 +18,7 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel
 
-from short_drama.agent.resources.contracts import assert_reference_payload
+from short_drama.agent.resources.contracts import INLINE_MEDIA, _leak
 from short_drama.core.exceptions import Conflict, WorkflowError
 from short_drama.service.assistant.execution.graph import AgentGraphService
 
@@ -31,20 +31,37 @@ def namespace_key(namespace: str) -> bytes:
 
 
 def _validate_state(value):
-    if isinstance(value, BaseModel):
-        _validate_state(value.model_dump())
-    elif is_dataclass(value) and not isinstance(value, type):
-        for field in fields(value):
-            _validate_state(getattr(value, field.name))
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        _leak()
+    elif isinstance(value, str):
+        if INLINE_MEDIA.search(value):
+            _leak()
     elif isinstance(value, dict):
-        assert_reference_payload(value)
+        if value.get("kind") == "binary" or value.get("type") == "input_audio":
+            _leak()
+        source = value.get("source")
+        if isinstance(source, dict) and source.get("type") == "base64":
+            _leak()
+        block_type = value.get("type")
+        if (
+            isinstance(block_type, str)
+            and block_type in {"image", "image_url", "input_image"}
+            and any(key in value for key in ("data", "base64"))
+        ):
+            _leak()
         for child in value.values():
             _validate_state(child)
     elif isinstance(value, (list, tuple, set, frozenset)):
         for child in value:
             _validate_state(child)
-    else:
-        assert_reference_payload(value)
+    elif isinstance(value, BaseModel):
+        for field_name in type(value).model_fields:
+            _validate_state(getattr(value, field_name))
+        if value.model_extra:
+            _validate_state(value.model_extra)
+    elif is_dataclass(value) and not isinstance(value, type):
+        for field in fields(value):
+            _validate_state(getattr(value, field.name))
 
 
 class MySQLCheckpointSaver(BaseCheckpointSaver):
@@ -171,6 +188,10 @@ class MySQLCheckpointSaver(BaseCheckpointSaver):
                 # 错误仍留在框架错误通道，不伪装成成功工具结果，也不保存供应商原文。
                 if channel != "__error__":
                     raise Conflict("异常只能写入执行图错误通道")
+                logger.error(
+                    "agent_graph_node_error",
+                    exc_info=(type(value), value, value.__traceback__),
+                )
                 value = WorkflowError("agent_graph_node_failed", "agent_graph_node_failed", 500)
             codec, payload = self._encode(value)
             encoded.append((WRITES_IDX_MAP.get(channel, index), channel, codec, payload))

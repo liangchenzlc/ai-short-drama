@@ -33,25 +33,19 @@ test('operation history only requests missing pages while snapshots refresh cach
   assert.equal(state.operations['250'].undo_receipts[0].id, '1');
 });
 
-test('tail operations keep live terminal and undo updates beyond the snapshot prefix', () => {
+test('trace blocks keep live terminal and undo updates beyond the snapshot prefix', () => {
   const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: '250' }, resources: [{ kind: 'asset', id: '11', action: 'updated' }], collections: [] };
-  let state = { ...projection.emptyTaskProjection('3'), operations: { '250': { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'workbench__edit_standard_assets', state_version: '1', outcome: 'running', undo_receipts: [], result_refs: [] } } };
-  const snapshot = { conversation_id: '3', snapshot_cursor: 10, tasks: [{ id: '501', row_version: '2', active_operation: null }], operations: [{ id: '200', task_id: '501', state_version: '1', outcome: 'succeeded' }], has_more_operations: true, trace_blocks: [] };
-  state = projection.mergeTaskSnapshot(state, snapshot);
-  assert.equal(projection.operationPageStart(snapshot, '501', { afterId: '250', complete: true }), null);
-  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'step.finished', created_at: '', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '2', phase: 'terminal', outcome: 'succeeded', workbench_change: change } });
-  assert.equal(state.operations['250'].outcome, 'succeeded');
+  const initial = block({ block_id: '250', operation_id: '250', tool_name: 'workbench__edit_standard_assets', kind: 'tool', status: 'running' });
+  let state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), { conversation_id: '3', snapshot_cursor: 5, tasks: [], operations: [], trace_blocks: [initial] });
+  state = projection.mergeTaskSnapshot(state, { conversation_id: '3', snapshot_cursor: 10, tasks: [], operations: [], trace_blocks: [] });
+  state = projection.applyTaskEvent(state, { seq: 9, run_id: '101', event_type: 'trace.block', payload: { ...initial, block_version: '2', status: 'succeeded', workbench_change: change } });
+  assert.equal(state.traceBlocks['250'].status, 'succeeded');
   const receipt = { id: '900', operation_id: '250', selected_keys: ['asset:11'], result_refs: [{ kind: 'asset', id: '11', status: 'deleted' }] };
-  const undo = { seq: 10, run_id: '101', event_type: 'operation.undo.completed', payload: { operation_id: '250', receipt } };
+  const undo = { seq: 11, run_id: '101', event_type: 'operation.undo.completed', payload: { operation_id: '250', receipt } };
   state = projection.applyTaskEvent(state, undo);
   state = projection.applyTaskEvent(state, undo);
-  assert.deepEqual(state.operations['250'].undo_receipts, [receipt]);
-  state = projection.applyTaskEvent(state, { seq: 11, run_id: '101', event_type: 'step.finished', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '1', outcome: 'failed' } });
-  state = projection.applyTaskEvent(state, { seq: 12, run_id: '101', event_type: 'step.started', payload: { operation_id: '250', task_id: '501', call_id: '601', tool_name: 'workbench__edit_standard_assets', trace_version: '3' } });
-  assert.equal(state.operations['250'].state_version, '2');
-  assert.equal(state.operations['250'].outcome, 'succeeded');
-  assert.deepEqual(state.operations['250'].workbench_change, change);
-  assert.deepEqual(state.operations['250'].undo_receipts, [receipt]);
+  assert.deepEqual(state.traceBlocks['250'].undo_receipts, [receipt]);
+  assert.deepEqual(state.traceBlocks['250'].workbench_change, change);
 });
 
 test('prepending earlier users preserves each split run segment and trace identity', () => {
@@ -136,24 +130,18 @@ test('snapshot-covered entities keep their replay fence even when an event claim
   for (const event of events) assert.equal(projection.applyTaskEvent(state, event), state);
 });
 
-test('active operations and entity history pages retain their own highest replay fence', () => {
-  const operation = { id: '250', task_id: '501', run_id: '101', call_id: '601', tool_name: 'runtime__read_operation_receipt', state_version: '1', outcome: 'running', result_refs: [], undo_receipts: [] };
+test('trace entity history pages retain their own highest replay fence', () => {
   const original = block();
-  let state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), { conversation_id: '3', snapshot_cursor: 20, tasks: [{ id: '501', row_version: '1', active_operation: operation }], operations: [], trace_blocks: [original] });
-  state = projection.mergeTaskEntities(state, { snapshot_cursor: 18, operations: [operation, { ...operation, id: '251' }], trace_blocks: [original, block({ block_id: 'tool:202' })] });
-  const finished = (id, seq) => ({ seq, run_id: '101', event_type: 'step.finished', payload: { operation_id: id, task_id: '501', call_id: '601', tool_name: 'runtime__read_operation_receipt', trace_version: '2', outcome: 'succeeded' } });
-  assert.equal(projection.applyTaskEvent(state, finished('250', 19)), state);
+  let state = projection.mergeTaskSnapshot(projection.emptyTaskProjection('3'), { conversation_id: '3', snapshot_cursor: 20, tasks: [], operations: [], trace_blocks: [original] });
+  state = projection.mergeTaskEntities(state, { snapshot_cursor: 18, operations: [], trace_blocks: [original, block({ block_id: 'tool:202' })] });
   assert.equal(projection.applyTaskEvent(state, { seq: 19, run_id: '101', event_type: 'trace.block', payload: block({ block_version: '2', status: 'succeeded' }) }), state);
-  assert.equal(projection.applyTaskEvent(state, finished('251', 18)), state);
   assert.equal(projection.applyTaskEvent(state, { ...delta(0, '旧', 'stdout', { block_id: 'tool:202' }), seq: 18 }), state);
-  state = projection.applyTaskEvent(state, finished('251', 19));
   state = projection.applyTaskEvent(state, { ...delta(0, '雨🙂', 'stdout', { block_id: 'tool:202' }), seq: 19 });
   assert.equal(state.snapshotCursor, 20);
-  assert.equal(state.operations['251'].outcome, 'succeeded');
   assert.equal(state.traceBlocks['tool:202'].channels.stdout.preview, '雨🙂');
   assert.equal(state.traceBlocks['tool:202'].channels.stdout.total_bytes, 7);
   const deleted = projection.applyTaskEvent(state, { seq: 21, event_type: 'conversation.deleted', payload: {} });
-  assert.equal(projection.mergeTaskEntities(deleted, { snapshot_cursor: 22, operations: [operation], trace_blocks: [original] }), deleted);
+  assert.equal(projection.mergeTaskEntities(deleted, { snapshot_cursor: 22, operations: [], trace_blocks: [original] }), deleted);
 });
 
 test('user answers split a run without moving later replies ahead of the user', () => {
@@ -194,12 +182,12 @@ test('pending trace gaps stay bounded while the archive remains the full-content
   assert.ok(pending.reduce((size, item) => size + new TextEncoder().encode(item.delta).length, 0) <= 16384);
 });
 
-test('waiting input survives snapshot and step event selection for stop controls', () => {
+test('waiting input survives snapshot and trace.block selection for stop controls', () => {
   const waiting = { id: '501', row_version: '2', status: 'waiting_input' };
   assert.equal(projection.selectedTask({ '501': waiting }), waiting);
   let state = projection.emptyTaskProjection('3');
-  state = projection.applyTaskEvent(state, { seq: 1, run_id: '101', event_type: 'step.waiting_input', created_at: '', payload: { operation_id: '201', task_id: '501', call_id: '601', tool_name: 'runtime__ask_user', trace_version: '2', phase: 'waiting_input' } });
-  assert.equal(state.operations['201']?.outcome, 'waiting_input');
+  state = projection.applyTaskEvent(state, { seq: 1, run_id: '101', event_type: 'trace.block', created_at: '', payload: block({ block_id: '201', kind: 'wait', tool_name: 'runtime__ask_user', status: 'waiting_input' }) });
+  assert.equal(state.traceBlocks['201']?.status, 'waiting_input');
 });
 
 test('child scopes remain inside their own run and different frozen Skill targets stay separate', () => {
@@ -217,27 +205,39 @@ test('child scopes remain inside their own run and different frozen Skill target
   assert.deepEqual(parts.slice(1).map(item => item.block.target), [firstSkill.target, secondSkill.target]);
 });
 
-test('tool labels keep the action and concrete target without presentation versions or paths', () => {
-  const item = block({ action: '执行创作操作', title: '执行创作操作《旧标题》 · v99 / secret.json', target: { kind: 'project', id: '1', display_name: '第一个项目', version: '99', path: 'secret.json' } });
-  assert.equal(presentation.traceTitle(item), '执行创作操作《第一个项目》');
-  assert.equal(presentation.traceTitle({ ...item, action: '查看 Skill', target: { ...item.target, display_name: '短剧分镜' } }), '查看 Skill《短剧分镜》');
+test('tool labels keep the action and clean target without brackets or versions', () => {
+  const item = block({ action: '保存写作内容', title: '保存写作内容《旧标题》 · v99 / secret.json', target: { kind: 'project', id: '1', display_name: '第一个项目', version: '99', path: 'secret.json' } });
+  assert.equal(presentation.traceTitle(item), '保存写作内容 第一个项目');
+  assert.equal(presentation.traceTitle({ ...item, action: '读取文件', target: { kind: 'file', id: '1', display_name: '/workspace/ep1_script.md' } }), '读取文件 ep1_script.md');
   assert.equal(presentation.traceStatus('failed'), '未完成');
 });
 
-test('hidden activities stay out of the process while their business results remain visible', () => {
+test('groupProcessBlocks folds consecutive reads and consecutive reasoning segments cleanly', () => {
+  const r1 = block({ block_id: 'r1', kind: 'reasoning', status: 'succeeded', channels: { reasoning: { preview: '第一段', offset: 0, total_bytes: 9, truncated: false } } });
+  const r2 = block({ block_id: 'r2', kind: 'reasoning', status: 'succeeded', channels: { reasoning: { preview: '第二段', offset: 0, total_bytes: 9, truncated: false } } });
+  const f1 = block({ block_id: 'f1', tool_name: 'read_file', status: 'succeeded' });
+  const f2 = block({ block_id: 'f2', tool_name: 'ls', status: 'succeeded' });
+  const w1 = block({ block_id: 'w1', tool_name: 'write_file', status: 'succeeded' });
+  const groups = presentation.groupProcessBlocks([r1, r2, f1, f2, w1]);
+  assert.deepEqual(groups.map(g => g.kind), ['reasoningGroup', 'readGroup', 'step']);
+  assert.equal(groups[0].items.length, 2);
+  assert.equal(groups[1].items.length, 2);
+});
+
+test('hidden activities stay out of the timeline while visible traceBlocks remain', () => {
   const messages = [
     { id: '1', role: 'user', seq: 1, event_seq: 1, content: '历史要求' },
     { id: '2', role: 'assistant', seq: 2, run_id: '101', event_seq: 9, content: '历史答复' },
   ];
-  const ordinary = { id: '201', run_id: '101', event_seq: 3, result_seq: 8, trace_visibility: 'hidden', label: '内部记忆', target: null, outcome: 'succeeded', result_refs: [{ kind: 'asset', id: '11' }] };
+  const hidden = block({ block_id: '201', started_seq: 3, trace_visibility: 'hidden', action: '读取记忆', status: 'succeeded' });
   const change = { account_id: '1', project_id: '2', workspace_id: '3', source: { kind: 'operation', id: '202' }, resources: [{ kind: 'asset', id: '11', action: 'updated' }], collections: [] };
-  const visible = { ...ordinary, id: '202', event_seq: 5, trace_visibility: 'visible', label: '保存作品', workbench_change: change };
-  const entries = timeline.buildTimeline(messages, [ordinary, visible], []);
+  const visible = block({ block_id: '202', operation_id: '202', started_seq: 5, trace_visibility: 'visible', action: '保存作品', status: 'succeeded', workbench_change: change });
+  const entries = timeline.buildTimeline(messages, [], [hidden, visible]);
   assert.equal(entries[0].message.content, '历史要求');
   const turn = entries.find(item => item.kind === 'assistant_turn');
-  assert.deepEqual(turn.parts.filter(item => item.kind === 'activity').map(item => item.operation?.id), ['202']);
-  assert.equal(turn.parts.find(item => item.operation)?.seq, 5);
-  assert.deepEqual(turn.parts.find(item => item.operation)?.operation.workbench_change, change);
+  assert.deepEqual(turn.parts.filter(item => item.kind === 'activity').map(item => item.block?.block_id), ['202']);
+  assert.equal(turn.parts.find(item => item.block)?.seq, 5);
+  assert.deepEqual(turn.parts.find(item => item.block)?.block.workbench_change, change);
 });
 
 test('assistant turn parts preserve streamed text, tool start and final message event order', () => {

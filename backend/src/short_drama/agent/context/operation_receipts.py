@@ -14,7 +14,6 @@ from short_drama.agent.context.tool_results import (
     result_page,
     source_context_eligible,
 )
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.task.operation import read_operation
 from short_drama.core.exceptions import NotFound
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
@@ -85,19 +84,15 @@ def read_receipt_locked(session, conversation, task, operation, values, *, tool_
 def _read_result_locked(session, conversation, task, operation, receipt, values, state):
     call = session.get(AgentToolCall, receipt.tool_call_id)
     context = (call.result or {}).get("source_context")
-    restricted, _ = restricted_messages(session, conversation.id)
     scope_keys = eligible_scope_keys(
-        session, conversation.owner_user_id, scope_snapshot_locked(session, task), restricted
+        session, conversation.owner_user_id, scope_snapshot_locked(session, task), set()
     )
-    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, restricted))
-    run = session.get(AgentRun, operation.run_id)
+    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, set()))
     if (
         receipt.tool_name in SKILL_BODY_TOOLS
         or receipt.status != "succeeded"
         or (call.result or {}).get("codec") != "agent.graph-tool-result"
-        or not source_context_eligible(
-            context, run.checkpoint.get("memory_epoch", 0), restricted, scope_keys, state
-        )
+        or not source_context_eligible(context, scope_keys, state)
     ):
         raise NotFound("原始结果已不在当前可读取范围；方法正文与资料请使用对应方法工具")
     sources = [key for key in context["subject_keys"] if key.startswith("attachment:")]

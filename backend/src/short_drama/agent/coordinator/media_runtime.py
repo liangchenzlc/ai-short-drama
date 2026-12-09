@@ -8,8 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from short_drama.agent.core.access import lock_run
 from short_drama.agent.task.queries import task_for_run
 from short_drama.core.time import utcnow
-from short_drama.domain import Project
-from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask
+from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.service.assistant.execution.waiting import collect_ready_waits
 from short_drama.service.assistant.operations.media_settlement import settle_batch_locked
 
@@ -32,23 +31,12 @@ def collect_media_results(factory, settings, limit=100):
     for identifier in ids:
         try:
             with factory.begin() as session:
-                parent = session.execute(
-                    select(AgentOperation.run_id, AgentTask.execution_target)
-                    .join(
-                        AgentTask,
-                        AgentTask.id == AgentOperation.task_id,
-                    )
-                    .where(AgentOperation.id == identifier)
-                ).one_or_none()
-                if parent is None:
+                run_id = session.scalar(
+                    select(AgentOperation.run_id).where(AgentOperation.id == identifier)
+                )
+                if run_id is None:
                     continue
-                if parent.execution_target and parent.execution_target.get("project_id"):
-                    session.scalar(
-                        select(Project)
-                        .where(Project.id == int(parent.execution_target["project_id"]))
-                        .with_for_update()
-                    )
-                rows = lock_run(session, parent.run_id, skip_locked=True)
+                rows = lock_run(session, run_id, skip_locked=True)
                 if rows is None:
                     continue
                 _project, conversation, run = rows

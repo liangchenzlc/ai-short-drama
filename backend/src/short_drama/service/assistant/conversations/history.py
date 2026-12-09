@@ -12,10 +12,6 @@ from short_drama.dao.assistant.tasks.task import AgentTaskDAO
 from short_drama.domain.assistant.conversations.history import AgentDiscussionRevision
 from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall
-from short_drama.domain.assistant.memory.memory import (
-    AgentConversationSummary,
-    AgentMemoryJob,
-)
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.schemas.assistant.conversations.history import (
     DiscussionEligibility,
@@ -125,34 +121,6 @@ def message_snapshot(message):
     }
 
 
-def invalidate_discussion_locked(session, conversation):
-    conversation.active_summary_id = None
-    conversation.summary_covers_until_seq = 0
-    conversation.summary_generation += 1
-    for summary in session.scalars(
-        select(AgentConversationSummary)
-        .where(
-            AgentConversationSummary.conversation_id == conversation.id,
-            AgentConversationSummary.status.in_(("active", "ready")),
-        )
-        .with_for_update()
-    ).all():
-        summary.status = "invalidated"
-    for job in session.scalars(
-        select(AgentMemoryJob)
-        .where(
-            AgentMemoryJob.conversation_id == conversation.id,
-            AgentMemoryJob.kind.in_(("summary", "extract")),
-            AgentMemoryJob.status.in_(("pending", "running")),
-        )
-        .with_for_update()
-    ).all():
-        job.status, job.message_status = "stale", "idle"
-        job.finished_at = utcnow()
-        job.lease_token = job.lease_until = None
-        job.publish_token = job.publish_until = None
-
-
 def revise_discussion(service, identifier, message_id, payload, idempotency_key):
     values = DiscussionRevisionRequest.model_validate(
         service._payload(DiscussionRevisionRequest, payload)
@@ -208,7 +176,6 @@ def revise_discussion(service, identifier, message_id, payload, idempotency_key)
             session.flush()
         finally:
             session.info.pop("assistant_discussion_edit", None)
-        invalidate_discussion_locked(session, conversation)
         revision_id = next_id()
         run = new_attempt_locked(
             session,

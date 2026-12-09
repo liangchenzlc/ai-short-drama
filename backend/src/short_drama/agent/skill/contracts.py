@@ -12,8 +12,6 @@ SKILL_LOAD = "runtime__load_skill"
 SKILL_RESOURCE = "runtime__read_skill_resource"
 MAX_ACTIVE = 8
 MAX_ACTIVATIONS = 32
-MAX_INSTRUCTION_BYTES = 131072
-MAX_RESOURCE_CONTEXT_BYTES = 32768
 
 
 class SearchSkills(InputModel):

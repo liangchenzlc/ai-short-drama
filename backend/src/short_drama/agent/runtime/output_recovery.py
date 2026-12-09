@@ -14,14 +14,10 @@ from short_drama.utils.json_digest import digest
 
 def recovery_update(state, snapshot):
     message = state["messages"][-1]
-    revision, epoch = state.get("applied_input_revision", 0), state.get("memory_epoch", 0)
+    revision = state.get("applied_input_revision", 0)
     saved = state.get("output_recovery") or {}
-    recovery = (
-        dict(saved)
-        if saved.get("input_revision", 0) == revision and saved.get("memory_epoch", 0) == epoch
-        else {}
-    )
-    recovery.update(input_revision=revision, memory_epoch=epoch)
+    recovery = dict(saved) if saved.get("input_revision", 0) == revision else {}
+    recovery.update(input_revision=revision)
     recovery.setdefault("fragments", [])
     info = (
         message.response_metadata.get("output_recovery") if isinstance(message, AIMessage) else None
@@ -34,8 +30,10 @@ def recovery_update(state, snapshot):
     if recovery.get("last_call_id") != call_id:
         if kind == "reasoning":
             current = info["max_output_tokens"]
+            if current is None:
+                raise AgentGatewayError("agent_reasoning_output_limit")
             increased = request_output_tokens(snapshot, "assistant", current * 2)
-            if increased <= current:
+            if increased is None or increased <= current:
                 raise AgentGatewayError("agent_reasoning_output_limit")
             recovery["next_output_tokens"] = increased
         elif kind == "tool_arguments":

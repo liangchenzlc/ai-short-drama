@@ -1,4 +1,4 @@
-from short_drama.agent.skill.loading import load_locked
+from short_drama.agent.skill.progressive import load_locked
 from short_drama.agent.tools.runtime import runtime_spec
 from short_drama.agent.tools.skill.load_skill_description import DESCRIPTION
 from short_drama.schemas.assistant.operations.tool_inputs import LoadSkill

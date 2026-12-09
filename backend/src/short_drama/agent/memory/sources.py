@@ -1,27 +1,11 @@
-"""Bounded history sources, subject restrictions and source hashing."""
-
-import json
+"""History message projections and subject scope references."""
 
 from sqlalchemy import select
 
 from short_drama.agent.context.attachments import historical_attachment_keys
 from short_drama.agent.context.subjects import subject_memory_keys
-from short_drama.domain.assistant.conversations.models import AgentConversation, AgentMessage
-from short_drama.domain.assistant.memory.memory import (
-    AgentMemoryForgetRule,
-    AgentMemoryItem,
-    AgentMemoryRevision,
-    AgentMemorySource,
-)
+from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.tasks.task import AgentOperation, AgentTask, AgentTaskInput
-from short_drama.utils.json_digest import digest
-
-SOFT_HISTORY_BYTES = 16000
-MAX_SOURCE_BYTES = 48000
-
-
-def token_estimate(value):
-    return len(json.dumps(value, ensure_ascii=False).encode("utf-8")) // 3 + 1
 
 
 def selected_keys(task):
@@ -61,67 +45,7 @@ def message_subject_keys(message, tasks, legacy_attachments=None):
     )
 
 
-def restricted_messages(session, conversation_id):
-    conversation = session.get(AgentConversation, conversation_id)
-    if conversation is None:
-        return set(), set()
-    message_ids = set(
-        session.scalars(
-            select(AgentMemorySource.source_message_id)
-            .join(AgentMemoryItem, AgentMemoryItem.id == AgentMemorySource.memory_id)
-            .join(
-                AgentMemoryRevision,
-                (AgentMemoryRevision.memory_id == AgentMemorySource.memory_id)
-                & (AgentMemoryRevision.content_version == AgentMemorySource.content_version),
-            )
-            .where(
-                AgentMemoryItem.owner_user_id == conversation.owner_user_id,
-                AgentMemorySource.source_message_id.is_not(None),
-                (AgentMemoryItem.state != "active")
-                | (
-                    (AgentMemoryItem.origin == "explicit")
-                    & (
-                        AgentMemoryRevision.snapshot["content"].as_string()
-                        != AgentMemoryItem.content
-                    )
-                ),
-            )
-            .with_for_update()
-        ).all()
-    )
-    rules = session.scalars(
-        select(AgentMemoryForgetRule).where(
-            AgentMemoryForgetRule.owner_user_id == conversation.owner_user_id,
-            AgentMemoryForgetRule.active == 1,
-        )
-    ).all()
-    message_ids.update(int(value) for rule in rules for value in rule.source_message_ids)
-    if not message_ids:
-        return set(), set()
-    rows = session.execute(
-        select(AgentMessage.id, AgentMessage.task_id).where(
-            AgentMessage.conversation_id == conversation_id,
-            AgentMessage.id.in_(message_ids),
-        )
-    ).all()
-    return {row.id for row in rows}, {row.task_id for row in rows if row.task_id}
-
-
-def extraction_sources(messages: list[dict], generation: int | None) -> list[dict]:
-    if generation is None:
-        return []
-    return [
-        row
-        for row in messages
-        if row["role"] == "user"
-        and row["input_applied"]
-        and not row.get("memory_restricted")
-        and not row.get("explicit_memory_processed")
-        and row.get("memory_capture_generation") == generation
-    ]
-
-
-def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, message_ids=None):
+def message_sources(session, conversation_id, from_seq, to_seq, *, limit=200, message_ids=None):
     messages = session.scalars(
         select(AgentMessage)
         .where(
@@ -132,19 +56,14 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
         )
         .order_by(AgentMessage.seq)
         .limit(limit)
-        .with_for_update()
-        .execution_options(populate_existing=True)
     ).all()
+    if not messages:
+        return []
     task_ids = {row.task_id for row in messages if row.task_id}
     tasks = (
         {
             row.id: row
-            for row in session.scalars(
-                select(AgentTask)
-                .where(AgentTask.id.in_(task_ids))
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            ).all()
+            for row in session.scalars(select(AgentTask).where(AgentTask.id.in_(task_ids))).all()
         }
         if task_ids
         else {}
@@ -154,34 +73,19 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
             select(
                 AgentOperation.id,
                 AgentOperation.task_id,
-                AgentOperation.tool_name,
                 AgentOperation.finished_at,
-                AgentOperation.arguments["source_message_ids"].label("source_message_ids"),
-            )
-            .where(AgentOperation.task_id.in_(task_ids), AgentOperation.status == "succeeded")
-            .with_for_update()
+            ).where(AgentOperation.task_id.in_(task_ids), AgentOperation.status == "succeeded")
         ).all()
         if task_ids
         else []
     )
-    explicit_memory_messages = {
-        str(message_id)
-        for operation in operations
-        if operation.tool_name == "runtime__manage_memory"
-        for message_id in operation.source_message_ids
-    }
-    inputs = (
-        dict(
-            session.execute(
-                select(AgentTaskInput.message_id, AgentTaskInput.applied_plan_revision)
-                .where(AgentTaskInput.message_id.in_([row.id for row in messages]))
-                .with_for_update()
-            ).all()
-        )
-        if messages
-        else {}
+    inputs = dict(
+        session.execute(
+            select(AgentTaskInput.message_id, AgentTaskInput.applied_plan_revision).where(
+                AgentTaskInput.message_id.in_([row.id for row in messages])
+            )
+        ).all()
     )
-    suppressed_ids, suppressed_tasks = restricted_messages(session, conversation_id)
     legacy_attachments = historical_attachment_keys(session, task_ids)
     return [
         {
@@ -192,20 +96,10 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
             "interrupted": any(ref.get("type") == "interrupted_response" for ref in row.references),
             "content": "这条助手回复在生成过程中中断，未构成完整回答。"
             if any(ref.get("type") == "interrupted_response" for ref in row.references)
-            else "这条历史来源已被纠正或遗忘，已停止自动注入。"
-            if row.id in suppressed_ids
-            or row.role == "assistant"
-            and row.task_id in suppressed_tasks
             else row.content,
-            "memory_restricted": row.id in suppressed_ids
-            or row.role == "assistant"
-            and row.task_id in suppressed_tasks,
             "task_id": str(row.task_id) if row.task_id else None,
             "task_status": tasks[row.task_id].status if row.task_id in tasks else None,
             "input_applied": row.id not in inputs or inputs[row.id] is not None,
-            "explicit_memory_processed": str(row.id) in explicit_memory_messages,
-            "memory_capture_generation": row.memory_capture_generation,
-            "hash": digest({"role": row.role, "content": row.content}),
             "subject_keys": message_subject_keys(row, tasks, legacy_attachments)
             if row.role == "assistant" and row.task_id in tasks
             else [],
@@ -219,24 +113,3 @@ def message_sources(session, conversation_id, from_seq, to_seq, *, limit=500, me
         }
         for row in messages
     ]
-
-
-def source_hash(messages):
-    return digest(
-        [
-            {
-                key: row.get(key)
-                for key in (
-                    "id",
-                    "seq",
-                    "hash",
-                    "row_version",
-                    "memory_restricted",
-                    "input_applied",
-                    "explicit_memory_processed",
-                    "memory_capture_generation",
-                )
-            }
-            for row in messages
-        ]
-    )

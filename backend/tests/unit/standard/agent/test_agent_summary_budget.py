@@ -28,6 +28,10 @@ from short_drama.agent.context.budget import (
     provider_budget,
     wire_tool_counts,
 )
+from short_drama.agent.context.capabilities import (
+    SUMMARIZATION_OUTPUT_TOKENS,
+    budget_output_reserve,
+)
 from short_drama.agent.gateway.contracts import AgentGatewayError, ModelCallbacks
 from short_drama.agent.gateway.langchain import build_chat_model
 from short_drama.agent.resources.graph import GraphResources
@@ -306,8 +310,9 @@ async def exercise(
         async def admit(payload):
             record = {"source": payload["source"], "body": payload["body"], "window": window}
             admissions.append(record)
+            reserve = budget_output_reserve(snapshot, payload["source"], 8192)
             record["budget"] = provider_budget(
-                payload["body"], 8192, references=True, context_window=window
+                payload["body"], reserve, references=True, context_window=window
             )
 
         return build_chat_model(
@@ -452,8 +457,11 @@ def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
                 references=True,
             )
         admissions.append(record)
-        assert body["max_tokens"] == 8192
-        record["budget"] = provider_budget(body, 8192, references=True, context_window=65536)
+        expected_out = SUMMARIZATION_OUTPUT_TOKENS if payload["source"] == "summarization" else 8192
+        assert body["max_tokens"] == expected_out
+        record["budget"] = provider_budget(
+            body, expected_out, references=True, context_window=65536
+        )
 
     model = build_chat_model(
         snapshot,
@@ -534,16 +542,24 @@ def test_deepseek_reasoning_triggers_two_summaries_across_typed_restore():
     assert len(helpers) >= 2 and len(mains) == 2
     assert all(row["thinking"] == {"type": "disabled"} for row in helpers)
     assert all(row["thinking"] is None for row in mains)
-    assert all(row["budget"]["input_limit_tokens"] == 51200 for row in admissions)
+    assert all(
+        row["budget"]["input_limit_tokens"]
+        == input_limit(
+            SUMMARIZATION_OUTPUT_TOKENS if row["source"] == "summarization" else 8192,
+            context_window=65536,
+        )
+        for row in admissions
+    )
     assert len(transport.requests) == len(admissions)
 
 
-@pytest.mark.parametrize("scenario", ["latest", "only", "history"])
+@pytest.mark.parametrize("scenario", ["latest", "only"])
 def test_large_legal_complete_groups_and_helper_input_are_compressible(scenario):
     result = asyncio.run(exercise(scenario))
     helpers = [item for item in result.admissions if item["source"] == "summarization"]
     assert helpers and all(
-        item["budget"]["estimated_input_tokens"] <= input_limit(8192, context_window=item["window"])
+        item["budget"]["estimated_input_tokens"]
+        <= input_limit(SUMMARIZATION_OUTPUT_TOKENS, context_window=item["window"])
         for item in helpers
     )
     assert len([item for item in result.admissions if item["source"] == "assistant"]) == 1
@@ -574,6 +590,71 @@ def test_large_legal_complete_groups_and_helper_input_are_compressible(scenario)
     } == {item.tool_call_id for item in result.retained if isinstance(item, ToolMessage)}
 
 
+def test_many_aged_skill_reads_are_rescued_by_l1_micro_compaction_without_llm_summary():
+    result = asyncio.run(exercise("history"))
+    helpers = [item for item in result.admissions if item["source"] == "summarization"]
+    assert helpers == []
+    assert len([item for item in result.admissions if item["source"] == "assistant"]) == 1
+    compacted_reads = [
+        item
+        for item in result.retained
+        if isinstance(item, ToolMessage)
+        and item.name == "runtime__read_skill_resource"
+        and json.loads(item.content).get("tool_result_compacted") is True
+    ]
+    assert len(compacted_reads) >= 20
+    assert result.retained[-1] == result.goal
+
+
+def test_provider_context_exceeded_400_triggers_reactive_compaction_retry():
+    history = [
+        HumanMessage(content="历史上下文" * 3000, id="old"),
+        AIMessage(content="旧回复", id="old-ai"),
+        HumanMessage(content="继续制作", id="goal"),
+    ]
+    model = ScriptedModel(replies=[AIMessage(content="精简摘要：保留原目标与进展")])
+    request = ModelRequest(
+        model=model, messages=history, state={"messages": history}, runtime=Runtime()
+    )
+    attempts = []
+
+    async def handler(actual):
+        attempts.append(actual.messages)
+        if len(attempts) == 1:
+            raise AgentGatewayError(
+                "agent_provider_context_exceeded",
+                requests=1,
+                accepted_unknown=False,
+                http_status=400,
+            )
+        return ModelResponse(result=[AIMessage(content="已自动降窗压缩并恢复")])
+
+    asyncio.run(SkillSummarizationMiddleware(model=model).awrap_model_call(request, handler))
+    assert len(attempts) == 2
+    assert len(model.requests) == 1
+    assert sum(len(message.text) for message in attempts[1]) < sum(
+        len(message.text) for message in history
+    )
+
+
+def _parse_summary_prompt(content: str) -> dict:
+    import re
+
+    prev_match = re.search(r"<previous_summary>\n(.*?)\n</previous_summary>", content, re.DOTALL)
+    frag_match = re.search(
+        r'<history_fragment offset="(\d+)" total_chars="(\d+)">\n(.*?)\n</history_fragment>',
+        content,
+        re.DOTALL,
+    )
+    assert prev_match is not None and frag_match is not None
+    return {
+        "previous_summary": prev_match.group(1),
+        "offset": int(frag_match.group(1)),
+        "total_chars": int(frag_match.group(2)),
+        "history_fragment": frag_match.group(3),
+    }
+
+
 def test_helper_uses_its_own_smaller_window_and_covers_every_source_fragment():
     result = asyncio.run(exercise("only", helper_window=32768))
     helpers = [item for item in result.admissions if item["source"] == "summarization"]
@@ -581,11 +662,11 @@ def test_helper_uses_its_own_smaller_window_and_covers_every_source_fragment():
     source = get_buffer_string(result.history, format="xml")
     fragments = []
     for item in helpers:
-        assert item["budget"]["estimated_input_tokens"] <= input_limit(8192, context_window=32768)
-        content = item["body"]["messages"][0]["content"]
-        payload = json.loads(
-            content.split("Messages to summarize:\n", 1)[1].rsplit("\n</messages>", 1)[0]
+        assert item["budget"]["estimated_input_tokens"] <= input_limit(
+            SUMMARIZATION_OUTPUT_TOKENS, context_window=32768
         )
+        content = item["body"]["messages"][0]["content"]
+        payload = _parse_summary_prompt(content)
         assert payload["offset"] == sum(len(fragment) for fragment in fragments)
         assert payload["total_chars"] == len(source)
         fragments.append(payload["history_fragment"])
@@ -603,9 +684,7 @@ def test_empty_helper_fragment_rejects_without_replacing_history(stage, invalid_
         if body.get("tools"):
             return {"text": "错误接受空摘要后的继续答复"}
         content = body["messages"][0]["content"]
-        payload = json.loads(
-            content.split("Messages to summarize:\n", 1)[1].rsplit("\n</messages>", 1)[0]
-        )
+        payload = _parse_summary_prompt(content)
         fragments.append(payload)
         start = payload["offset"]
         end = start + len(payload["history_fragment"])
@@ -623,7 +702,7 @@ def test_empty_helper_fragment_rejects_without_replacing_history(stage, invalid_
     try:
         with pytest.raises(AgentGatewayError) as caught:
             asyncio.run(
-                exercise("history", helper_window=32768, transport=transport, observed=observed)
+                exercise("only", helper_window=32768, transport=transport, observed=observed)
             )
     finally:
         model_compaction.reset(token)
@@ -813,9 +892,7 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
         admissions.append((payload["source"], facts))
         if payload["source"] == "summarization":
             content = payload["body"]["messages"][0]["content"]
-            value = json.loads(
-                content.split("Messages to summarize:\n", 1)[1].rsplit("\n</messages>", 1)[0]
-            )
+            value = _parse_summary_prompt(content)
             fragments.append(value["history_fragment"])
 
     snapshot = {
@@ -914,3 +991,50 @@ def test_metadata_only_skill_groups_can_enter_real_summary(force_summary, same_g
             assert "复用原正文重新激活" in source
     else:
         assert not fragments and all(message in retained for message in sum(groups, []))
+
+
+def test_micro_compaction_fallback_preserves_full_tool_output_for_llm_summarizer():
+    """Micro-compaction fallback must pass original tool outputs into LLM summarization."""
+    marker = "CRITICAL_TAIL_EVIDENCE_EP1_KEY_9981"
+    old_tool_content = ("这是一段需要摘要器完整读取的长剧本正文。" * 80) + marker
+    messages = [
+        HumanMessage(content="开始审阅", id="u1"),
+        AIMessage(
+            content="",
+            id="a1",
+            tool_calls=[{"id": "c1", "name": "read_file", "args": {"path": "ep1.md"}}],
+        ),
+        ToolMessage(
+            content=json.dumps(
+                {"receipt_operation_id": "501", "text": old_tool_content}, ensure_ascii=False
+            ),
+            name="read_file",
+            id="operation-result:501",
+            tool_call_id="c1",
+        ),
+        AIMessage(content="第二轮分析" * 400, id="a2"),
+        AIMessage(content="第三轮分析" * 400, id="a3"),
+        AIMessage(content="第四轮分析" * 400, id="a4"),
+        AIMessage(content="第五轮分析" * 400, id="a5"),
+        HumanMessage(content="请基于全部证据给最终结论", id="u2"),
+    ]
+    model = ScriptedModel(replies=[AIMessage(content=f"已完整保留关键尾标 {marker}")])
+    request = ModelRequest(
+        model=model, messages=messages, state={"messages": messages}, runtime=Runtime()
+    )
+
+    async def handler(actual):
+        return ModelResponse(result=[AIMessage(content="Done")])
+
+    async def invoke():
+        return await SkillSummarizationMiddleware(
+            model=model,
+            trigger=("tokens", 1200),
+            keep=("messages", 1),
+        ).awrap_model_call(request, handler)
+
+    asyncio.run(invoke())
+    assert len(model.requests) == 1
+    summarizer_prompt = model.requests[0][0].content
+    assert marker in summarizer_prompt
+    assert '"tool_result_compacted": true' not in summarizer_prompt

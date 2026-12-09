@@ -352,6 +352,7 @@ class OperationRead(ReadModel):
     action: str = ""
     target: ExecutionTarget | None = None
     title: str = ""
+    summary: str = ""
     id: Identifier
     task_id: Identifier
     run_id: Identifier
@@ -447,6 +448,7 @@ class TaskRuntimeState(ReadModel):
     title: str
     conversation_version: Identifier
     trace_blocks: list[TraceBlock] = Field(default_factory=list)
+    streaming_parts: list[dict] = Field(default_factory=list)
     has_more_trace: bool = False
     trace_before_seq: int | None = None
     pending_questions: list[PendingQuestion] = Field(default_factory=list)

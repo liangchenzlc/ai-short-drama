@@ -1,3 +1,4 @@
+import { assistantModelsApi } from '@host/api/ai-config/assistant/models';
 import { ApiError, errorMessage } from '@host/api/http';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
 import { CredentialField } from '@host/features/ai-config/editor/CredentialField';
@@ -5,8 +6,9 @@ import { serviceLabels, modelKinds } from '@host/features/ai-config/editor/confi
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { ConfigureModelsDto, ModelConfigurationOptionsDto, ProviderConnectionDto } from '@host/types/ai-config/api';
 import type { AiConfig, ServiceType } from '@host/types/ai-config/editor/config-model';
-import { Button, Checkbox, Skeleton } from 'antd';
-import { ListChecks, Plus, X } from 'lucide-react';
+import type { AgentModel } from '@host/types/assistant/engine';
+import { Button, Checkbox, Skeleton, Tooltip } from 'antd';
+import { Info, ListChecks, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './config-form.css';
 
@@ -15,6 +17,17 @@ type Options = Record<ServiceType, ModelConfigurationOptionsDto>;
 type SecretDraft = { value: string; clear: boolean };
 const defaults = { text: 'chat-completion', image: 'openai-image', video: 'newapi', audio: 'openai-audio' };
 const emptySecret = { value: '', clear: false };
+const contextWindowPresets = [
+  { label: '128K', value: 131_072 },
+  { label: '200K', value: 200_000 },
+  { label: '1M', value: 1_000_000 },
+] as const;
+const contextWindowEvidenceLabels = {
+  declared: '手动设置',
+  probed: '接口探测',
+  catalog: '内置目录',
+  platform_default: '平台默认',
+} as const;
 
 export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
   kind: ServiceType;
@@ -45,6 +58,9 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
   const [error, setError] = useState('');
   const [discoveryError, setDiscoveryError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [agentModel, setAgentModel] = useState<AgentModel | null>(null);
+  const [contextWindowDraft, setContextWindowDraft] = useState('');
+  const [contextWindowDirty, setContextWindowDirty] = useState(false);
   const request = useRef({ body: '', key: '' });
   const discovery = useRef<AbortController | null>(null);
   const preset = saved?.preset_key ?? provider;
@@ -67,6 +83,18 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
     return () => abort.abort();
   }, [optionRetry]);
   useEffect(() => () => discovery.current?.abort(), []);
+  useEffect(() => {
+    if (!existing || existing.serviceType !== 'text' || !existing.enabled) return;
+    const abort = new AbortController();
+    void assistantModelsApi.models(abort.signal).then(page => {
+      if (abort.signal.aborted) return;
+      const matched = page.items.find(item => item.id === existing.id) ?? null;
+      setAgentModel(matched);
+      const caps = matched?.input_capabilities;
+      setContextWindowDraft(caps?.context_window_evidence === 'declared' && caps.context_window_tokens ? String(caps.context_window_tokens) : '');
+    }).catch(() => {});
+    return () => abort.abort();
+  }, [existing]);
 
   function switchProvider(value: string) {
     setProvider(value);
@@ -134,8 +162,28 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
     };
     const signature = JSON.stringify(body);
     if (signature !== request.current.body) request.current = { body: signature, key: crypto.randomUUID() };
+    let parsedWindow: number | null = null;
+    if (existing && existing.serviceType === 'text' && existing.enabled && contextWindowDirty) {
+      const trimmed = contextWindowDraft.trim();
+      parsedWindow = trimmed ? Number(trimmed) : null;
+      if (parsedWindow !== null && (!Number.isInteger(parsedWindow) || parsedWindow < 16_384 || parsedWindow > 2_097_152)) {
+        setError('上下文窗口需为 16384 到 2097152 之间的整数，或留空自动识别');
+        setPending(false);
+        return;
+      }
+    }
     try {
-      await aiModelConfigs.configure(body, request.current.key);
+      const configured = await aiModelConfigs.configure(body, request.current.key);
+      if (existing && existing.serviceType === 'text' && existing.enabled && contextWindowDirty) {
+        const savedModel = configured.models.find(item => item.id === existing.id);
+        const caps = agentModel?.input_capabilities;
+        await assistantModelsApi.updateModelInputs(existing.id, {
+          row_version: savedModel?.row_version ?? agentModel?.row_version ?? existing.rowVersion,
+          image: caps?.image ?? true,
+          audio: caps?.audio ?? false,
+          context_window_tokens: parsedWindow,
+        });
+      }
       onSaved();
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 409 ? `${errorMessage(cause)}。若配置已变更，请关闭后重新打开。` : errorMessage(cause));
@@ -207,6 +255,34 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
                   <Button htmlType="button" type="text" aria-label={`移除第 ${index + 1} 项`} icon={<X size={16} />} disabled={!!row.id} onClick={() => setRows(value => value.filter(item => item.key !== row.key))} />
                 </div>;
               })}
+            </div>}
+            {existing && existing.serviceType === 'text' && existing.enabled && <div className="modelContextWindowRow">
+              <label className="modelContextWindowLabel" htmlFor="modelContextWindowInput">
+                <span>上下文窗口</span>
+                <Tooltip title={agentModel?.input_capabilities?.context_window_tokens
+                  ? `当前生效：${agentModel.input_capabilities.context_window_tokens.toLocaleString()} tokens（${contextWindowEvidenceLabels[agentModel.input_capabilities.context_window_evidence ?? 'platform_default']}）`
+                  : '留空按接口探测、内置目录或默认 200K 自动识别'}>
+                  <Info size={14} className="modelContextWindowInfo" aria-label="上下文窗口生效说明" />
+                </Tooltip>
+              </label>
+              <div className="modelContextWindowControls">
+                <input id="modelContextWindowInput" type="number" min={16_384} max={2_097_152} step={1024}
+                  placeholder={agentModel?.input_capabilities?.context_window_tokens ? `自动 (${agentModel.input_capabilities.context_window_tokens.toLocaleString()})` : '自动识别'}
+                  value={contextWindowDraft}
+                  onChange={event => { setContextWindowDraft(event.target.value); setContextWindowDirty(true); }} />
+                <div className="modelContextWindowPresets" role="group" aria-label="快捷上下文窗口">
+                  {contextWindowPresets.map(option => <button type="button" key={option.label}
+                    className={`modelContextWindowPill${contextWindowDraft === String(option.value) ? ' isSelected' : ''}`}
+                    onClick={() => { setContextWindowDraft(String(option.value)); setContextWindowDirty(true); }}>
+                    {option.label}
+                  </button>)}
+                  <button type="button"
+                    className={`modelContextWindowPill${contextWindowDraft === '' ? ' isSelected' : ''}`}
+                    onClick={() => { setContextWindowDraft(''); setContextWindowDirty(true); }}>
+                    自动
+                  </button>
+                </div>
+              </div>
             </div>}
           </section>
         </fieldset>}

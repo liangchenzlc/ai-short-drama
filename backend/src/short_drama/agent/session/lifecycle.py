@@ -10,7 +10,7 @@ from short_drama.service.base import utcnow
 
 
 def finalize_deletion_locked(session, conversation):
-    from short_drama.agent.session.purge import enqueue_purge_locked
+    from short_drama.agent.session.purge import schedule_purge
 
     if conversation.status != "deleting":
         return False
@@ -61,8 +61,8 @@ def finalize_deletion_locked(session, conversation):
     conversation.row_version += 1
     conversation.updated_at = utcnow()
     append_event(session, conversation, "conversation.deleted", {"id": str(conversation.id)})
-    enqueue_purge_locked(session, conversation)
     # 同事务先写完终态事件；deleted 会被正常父资源读隔离过滤。
     session.flush()
     conversation.status = "deleted"
+    schedule_purge(conversation.id)
     return True

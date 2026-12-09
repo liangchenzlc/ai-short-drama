@@ -3,27 +3,50 @@
 from short_drama.agent.runtime.trace_content import display_safe, utf8_preview
 
 _LABELS = {
-    "runtime__propose_director_plan": "保存拍摄计划",
-    "runtime__propose_subjects": "整理主体候选",
+    "workbench__list_projects": "查看作品列表",
+    "workbench__read_project": "查看作品详情",
+    "workbench__read_assets": "查看资产与主体",
     "workbench__read_standard_workspace": "读取工作台内容",
-    "runtime__load_skill": "读取创作方法",
-    "runtime__read_skill_resource": "读取创作方法",
-    "runtime__describe_creation_target": "核对写入目标",
-    "runtime__ask_user": "向你提问",
-    "runtime__read_selected_subjects": "读取选定内容",
-    "runtime__read_operation_receipt": "核对操作回执",
-    "workbench__read_image_group": "读取图片组",
-    "workbench__read_image_content": "读取图片",
-    "workbench__get_generation_status": "查询生成进度",
-    "runtime__wait_generation": "生成结果",
     "workbench__edit_standard_writing": "保存写作内容",
     "workbench__edit_standard_assets": "保存主体与素材",
     "workbench__edit_standard_storyboard": "保存分镜",
     "workbench__save_generation_settings": "保存生成设置",
     "workbench__apply_canvas_patch": "更新画布",
-    "workbench__submit_generation_batch": "生成媒体",
+    "workbench__submit_generation_batch": "提交媒体生成",
+    "workbench__get_generation_status": "查询生成进度",
+    "workbench__read_image_group": "读取图片组",
+    "workbench__read_image_content": "读取图片",
     "workbench__set_image_group_primary": "设置主图",
     "workbench__extract_video_frame": "提取视频帧",
+    "task": "委派子任务",
+    "runtime__ask_user": "向你提问",
+    "runtime__wait_generation": "等待生成结果",
+    "runtime__get_generation_policy": "查询生成策略",
+    "runtime__describe_creation_target": "核对写入目标",
+    "runtime__read_selected_subjects": "读取选定主体",
+    "runtime__read_operation_receipt": "核对操作回执",
+    "runtime__read_resource": "读取资源",
+    "runtime__search_skills": "搜索技能",
+    "runtime__load_skill": "加载技能",
+    "runtime__read_skill_resource": "读取技能资源",
+    "runtime__release_skill": "释放技能",
+    "runtime__materialize_skill_resource": "导入技能资源",
+    "runtime__read_memory": "读取记忆",
+    "runtime__manage_memory": "更新记忆",
+    "runtime__read_conversation_history": "查看历史对话",
+    "runtime__record_task_observation": "记录任务观察",
+    "runtime__update_plan": "更新任务计划",
+    "runtime__propose_director_plan": "保存拍摄计划",
+    "runtime__propose_subjects": "整理主体候选",
+    "execute": "运行命令",
+    "ls": "查看目录",
+    "read_file": "读取文件",
+    "write_file": "写入文件",
+    "edit_file": "编辑文件",
+    "glob": "查找文件",
+    "grep": "搜索内容",
+    "runtime__import_resources": "导入资源",
+    "runtime__export_artifacts": "导出文件",
 }
 
 _FALLBACK_LABEL = "执行创作操作"
@@ -53,9 +76,32 @@ def _image_purpose(operation):
     return f"用途：{utf8_preview(display_safe(purpose.strip()), 240)}"
 
 
+def _writing_summary(operation):
+    args = operation.arguments
+    if not isinstance(args, dict):
+        return ""
+    parts = []
+    if args.get("story") or args.get("synopsis") or args.get("global_outline"):
+        parts.append("故事设定")
+    episodes = args.get("episodes")
+    if isinstance(episodes, list) and episodes:
+        numbers = [
+            item.get("position") or item.get("episode_number")
+            for item in episodes
+            if isinstance(item, dict)
+        ]
+        valid = [n for n in numbers if isinstance(n, int)]
+        if valid:
+            parts.append(f"第{'、'.join(str(n) for n in valid[:4])}集")
+        else:
+            parts.append(f"{len(episodes)} 个分集")
+    return " · ".join(parts)
+
+
 _SUMMARY = {
     "workbench__submit_generation_batch": _generation_summary,
     "workbench__read_image_content": _image_purpose,
+    "workbench__edit_standard_writing": _writing_summary,
 }
 
 
@@ -144,7 +190,7 @@ def _load_skill(*, session, run, operation, state, **_facts):
             ),
             [],
         )
-    return "加载 Skill", target, bindings
+    return "加载技能", target, bindings
 
 
 def _skill_resource(*, spec, session, operation, state, **_facts):
@@ -179,9 +225,9 @@ def _skill_resource(*, spec, session, operation, state, **_facts):
             [],
         )
     action = {
-        "runtime__release_skill": "释放 Skill",
-        "runtime__materialize_skill_resource": "导入 Skill 资源",
-    }.get(spec.name, "读取 Skill 资源")
+        "runtime__release_skill": "释放技能",
+        "runtime__materialize_skill_resource": "导入技能资源",
+    }.get(spec.name, "读取技能资源")
     return action, target, bindings
 
 
@@ -189,7 +235,7 @@ def _search_skill(*, operation, **_facts):
     from short_drama.schemas.assistant.operations.trace import ExecutionTarget
 
     return (
-        "搜索 Skill",
+        "搜索技能",
         ExecutionTarget(
             kind="query", display_name=utf8_preview(operation.arguments.get("query", ""), 480)
         ),
@@ -225,24 +271,53 @@ def _standard_workspace(*, operation, **facts):
     return action, target, bindings
 
 
+def _short_workspace_label(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned in {"", "/", "/workspace", "/workspace/"}:
+        return "/workspace"
+    return cleaned.removeprefix("/workspace/").removeprefix("/")
+
+
 def _workspace(*, spec, operation, **_facts):
     from short_drama.schemas.assistant.operations.trace import ExecutionTarget
 
     arguments = operation.arguments
-    command = spec.name == "execute"
-    value = (
-        arguments.get("command")
-        or arguments.get("file_path")
-        or arguments.get("path")
-        or "/workspace"
-    )
+    action = label(spec.name)
+    if spec.name == "execute":
+        raw_cmd = str(arguments.get("command") or "").strip()
+        first_line = raw_cmd.splitlines()[0] if raw_cmd else ""
+        return (
+            action,
+            ExecutionTarget(
+                kind="command",
+                id=str(operation.scope_id),
+                display_name=utf8_preview(display_safe(first_line), 160),
+                path=None,
+            ),
+            [],
+        )
+    if spec.name in {"glob", "grep"}:
+        pattern = str(arguments.get("pattern") or "").strip()
+        base = arguments.get("path")
+        display_value = pattern or _short_workspace_label(str(base or "/workspace"))
+        return (
+            action,
+            ExecutionTarget(
+                kind="file",
+                id=str(operation.scope_id),
+                display_name=utf8_preview(display_safe(display_value), 240),
+                path=base,
+            ),
+            [],
+        )
+    raw_path = str(arguments.get("file_path") or arguments.get("path") or "/workspace")
     return (
-        "执行命令" if command else "操作工作区",
+        action,
         ExecutionTarget(
-            kind="command" if command else "file",
+            kind="file",
             id=str(operation.scope_id),
-            display_name=utf8_preview(display_safe(value), 480),
-            path=arguments.get("file_path") or arguments.get("path"),
+            display_name=utf8_preview(display_safe(_short_workspace_label(raw_path)), 240),
+            path=raw_path,
         ),
         [],
     )
@@ -302,10 +377,16 @@ def project_display(*, spec, session, task, run, operation, state):
     )
     summary_function = _SUMMARY.get(spec.name)
     summary = summary_function(operation) if summary_function else ""
-    detail = f"《{target.display_name}》"
+    detail = (
+        f" {target.display_name}"
+        if target.kind == "command" and target.display_name
+        else f"《{target.display_name}》"
+        if target.display_name
+        else ""
+    )
     if target.version:
         detail += f" · v{target.version}"
-    if target.path:
+    if target.path and target.kind == "skill":
         detail += f" / {target.path}"
     return ExecutionDisplay.model_validate(
         display_safe(

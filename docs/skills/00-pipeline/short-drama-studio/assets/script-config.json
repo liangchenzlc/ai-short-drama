@@ -1,0 +1,255 @@
+{
+  "version": "1.0.0",
+  "name": "短剧剧本生成参数单一事实源",
+  "purpose": "收敛 SKILL.md / references/01 / references/02 / references/03 / assets/episode-outline-and-script.md / scripts/check_script_and_prose.py 中所有体量与配额数字。文档与脚本一律读本文件，禁止再写死数字。",
+  "maintenance_rule": "所有体量值必须由 duration_formula 反推生成，禁止独立拍数字。改动任一配额后必须同步重算同档位全部 mode。",
+
+  "duration_formula": {
+    "expression": "seconds = spoken_han / chars_per_second + action_lines * mode_weight + breath_seconds",
+    "chars_per_second": 4.5,
+    "breath_seconds": 4.0,
+    "note": "来自 references/02 时长守恒公式。口播字数与动作行数相互耦合，单看任一项都不成立——必须由 duration 门禁联合校验。"
+  },
+
+  "modes": {
+    "dialogue": {
+      "action_s": 1.5,
+      "spoken_ratio": [0.25, 0.75],
+      "desc": "① 对话交锋 / ③ 身份错位：嘴上见血，动作是穿插"
+    },
+    "hybrid": {
+      "action_s": 2.5,
+      "spoken_ratio": [0.20, 0.75],
+      "desc": "④ 关系情感 / ⑤ 规则谜题：动作与对白各半"
+    },
+    "action": {
+      "action_s": 4.0,
+      "spoken_ratio": [0.12, 0.75],
+      "desc": "② 行动坚持：手上见血嘴上闭嘴，解释即泄气"
+    }
+  },
+
+  "formats": {
+    "standard": {
+      "label": "标准竖屏短剧",
+      "seconds": [90, 120],
+      "scenes": [2, 3],
+      "core_props_max": 2,
+      "os_max": 1,
+      "vo_max": 1,
+      "by_mode": {
+        "dialogue": {
+          "spoken_han": [300, 450],
+          "dialogue_lines": [18, 24],
+          "action_lines": [10, 18],
+          "derivation": "下限：300 字 + 18 行 = 97.7s；上限：450 字 + 10 行 = 119.0s"
+        },
+        "hybrid": {
+          "spoken_han": [220, 340],
+          "dialogue_lines": [14, 18],
+          "action_lines": [12, 20],
+          "derivation": "下限：220 字 + 20 行 = 102.9s；上限：340 字 + 12 行 = 109.6s（+20 行则 129.6s，超限由 duration 门禁拦）"
+        },
+        "action": {
+          "spoken_han": [130, 260],
+          "dialogue_lines": [8, 12],
+          "action_lines": [12, 18],
+          "derivation": "下限：130 字 + 18 行 = 104.9s；上限：260 字 + 12 行 = 109.8s"
+        }
+      }
+    },
+    "long": {
+      "label": "长剧集",
+      "seconds": [150, 195],
+      "scenes": [3, 4],
+      "core_props_max": 3,
+      "os_max": 2,
+      "vo_max": 1,
+      "by_mode": {
+        "dialogue": {
+          "spoken_han": [460, 700],
+          "dialogue_lines": [24, 32],
+          "action_lines": [20, 30],
+          "derivation": "下限：460 字 + 30 行 = 151.2s；上限：700 字 + 20 行 = 189.6s"
+        },
+        "hybrid": {
+          "spoken_han": [350, 620],
+          "dialogue_lines": [20, 28],
+          "action_lines": [20, 28],
+          "derivation": "下限：350 字 + 28 行 = 151.8s；上限：620 字 + 20 行 = 191.8s"
+        },
+        "action": {
+          "spoken_han": [160, 480],
+          "dialogue_lines": [10, 18],
+          "action_lines": [20, 28],
+          "derivation": "下限：160 字 + 28 行 = 151.6s；上限：480 字 + 20 行 = 190.7s"
+        }
+      }
+    },
+    "manju": {
+      "label": "漫剧",
+      "seconds": [60, 90],
+      "scenes": [2, 2],
+      "core_props_max": 2,
+      "os_max": 1,
+      "vo_max": 1,
+      "by_mode": {
+        "dialogue": {
+          "spoken_han": [180, 320],
+          "dialogue_lines": [10, 16],
+          "action_lines": [8, 14],
+          "derivation": "下限：180 字 + 14 行 = 65.0s；上限：320 字 + 8 行 = 87.1s"
+        },
+        "hybrid": {
+          "spoken_han": [110, 270],
+          "dialogue_lines": [8, 14],
+          "action_lines": [10, 16],
+          "derivation": "下限：110 字 + 16 行 = 68.4s；上限：270 字 + 10 行 = 89.0s"
+        },
+        "action": {
+          "spoken_han": [60, 240],
+          "dialogue_lines": [5, 10],
+          "action_lines": [8, 12],
+          "derivation": "下限：60 字 + 12 行 = 65.3s；上限：240 字 + 8 行 = 89.3s"
+        }
+      }
+    },
+    "short": {
+      "label": "独立短片",
+      "seconds": [30, 180],
+      "scenes": [1, 4],
+      "core_props_max": 4,
+      "os_max": 2,
+      "vo_max": 2,
+      "by_mode": {
+        "dialogue": {
+          "spoken_han": [60, 560],
+          "dialogue_lines": [4, 28],
+          "action_lines": [4, 24],
+          "derivation": "独立短片跨度极大，仅设宽包络，实际时长由 duration 门禁约束"
+        },
+        "hybrid": {
+          "spoken_han": [50, 450],
+          "dialogue_lines": [4, 22],
+          "action_lines": [4, 24],
+          "derivation": "同上"
+        },
+        "action": {
+          "spoken_han": [30, 320],
+          "dialogue_lines": [2, 14],
+          "action_lines": [4, 24],
+          "derivation": "同上"
+        }
+      }
+    }
+  },
+
+  "bet_structure": {
+    "note": "赌局是戏剧单元（一个完整的目标-阻碍-筹码-掉肉闭环），场景是空间单元。赌局可跨 1-2 个场景，两者不是同一层。",
+    "main_bet": {
+      "count_per_episode": 1,
+      "max_scenes": 2,
+      "time_share": [0.55, 0.70],
+      "spoken_share_min": 0.60,
+      "dialogue_lines_share_min": 0.60,
+      "turns_min": 2,
+      "hook_min": 1
+    },
+    "secondary": {
+      "time_share": [0.20, 0.35],
+      "spoken_share_min": 0.12,
+      "turns_min": 1,
+      "hook_min": 1
+    },
+    "bridge": {
+      "time_share_max": 0.15,
+      "hook_required": false,
+      "require_state_change": true,
+      "note": "衔接/过场场不强制钩——drama-skills 明确「温情、喜剧、悬疑留白与过场消化戏不必场场硬拧反转」。但必须有场尾状态变化。"
+    },
+    "legal_combos": {
+      "standard": [
+        {"scenes": 2, "unit_types": ["main_bet", "main_bet"]},
+        {"scenes": 2, "unit_types": ["main_bet", "secondary"]},
+        {"scenes": 3, "unit_types": ["main_bet", "main_bet", "secondary"]},
+        {"scenes": 3, "unit_types": ["main_bet", "secondary", "bridge"]}
+      ],
+      "long": [
+        {"scenes": 3, "unit_types": ["main_bet", "main_bet", "secondary"]},
+        {"scenes": 3, "unit_types": ["main_bet", "secondary", "bridge"]},
+        {"scenes": 4, "unit_types": ["main_bet", "main_bet", "secondary", "bridge"]},
+        {"scenes": 4, "unit_types": ["main_bet", "secondary", "secondary", "bridge"]}
+      ],
+      "manju": [
+        {"scenes": 2, "unit_types": ["main_bet", "main_bet"]},
+        {"scenes": 2, "unit_types": ["main_bet", "secondary"]}
+      ],
+      "short": [
+        {"scenes": 1, "unit_types": ["main_bet"]},
+        {"scenes": 2, "unit_types": ["main_bet", "main_bet"]},
+        {"scenes": 2, "unit_types": ["main_bet", "secondary"]},
+        {"scenes": 3, "unit_types": ["main_bet", "main_bet", "secondary"]},
+        {"scenes": 3, "unit_types": ["main_bet", "secondary", "bridge"]},
+        {"scenes": 4, "unit_types": ["main_bet", "main_bet", "secondary", "bridge"]}
+      ]
+    },
+    "forbidden_combos_note": "严禁「1 主赌局 + 2 副场」：副场占比会被压到 15% 以下，钩子配额也摊薄。3 场时至少 1 场须为空间或时段的真实变化（E40 禁同空间假切场）。"
+  },
+
+  "dialogue_length": {
+    "note": "替代「常规 12-18 字 / 金句 8-12 字」等字数硬限。约束是**不对称**的：短句只设上限（防电报体），长句只设下限（保证人物说得出完整盘算），中句给宽区间。切勿给短句设下限——那会逼模型把台词写碎，正好是本方案要治的病。校准依据：references/03 自带的「正面标杆」实测为短句 0% / 中句 50% / 长句 50%。",
+    "short_knife": {"min_han": 3, "max_han": 8, "share_max": 0.30, "role": "打断、抢白、压人"},
+    "medium": {"min_han": 9, "max_han": 20, "share_range": [0.40, 0.70], "role": "主体攻防"},
+    "long": {"min_han": 21, "max_han": 40, "share_min": 0.15, "role": "完整盘算、算账、撕破脸"},
+    "max_line_han": 40,
+    "max_clause_han": 25,
+    "tiny_line_max_han": 4,
+    "max_consecutive_tiny_lines": 4,
+    "error_short_knife_share_above": 0.45,
+    "error_long_share_below": 0.08,
+    "error_note": "越界为 WARNING；短刀句占比 >45%（电报体）或长句占比 <8%（说不出完整盘算）升级为 ERROR。"
+  },
+
+  "gates": {
+    "E43": {"name": "场次表字段缺失", "severity": "error", "scope": "scene_table"},
+    "E44": {"name": "场级钩子缺失", "severity": "error", "scope": "scene_table"},
+    "E45": {"name": "赌局配额未达标", "severity": "error", "scope": "scene_table"},
+    "E46": {"name": "句长分布偏离", "severity": "warning", "scope": "script"},
+    "E47": {"name": "废句", "severity": "warning", "scope": "script"},
+    "E48": {"name": "换场跳空", "severity": "warning", "scope": "script"},
+    "E49": {"name": "SC001 前 5 句未亮筹码", "severity": "warning", "scope": "script"}
+  },
+
+  "scene_table_required_fields": [
+    "场次ID",
+    "所属单元",
+    "场景",
+    "时间",
+    "人物",
+    "场内目标",
+    "主动阻碍",
+    "筹码物证",
+    "信息差变化",
+    "场尾不可逆改变",
+    "场级钩子",
+    "配额"
+  ],
+
+  "scene_table_unit_types": ["main_bet", "secondary", "bridge"],
+
+  "opening_30s": {
+    "note": "SC001 前 30 秒黄金三角配额（references/02 已有规则，此处落成可验收配额）。",
+    "first_line_must_be_action": true,
+    "chip_within_first_n_dialogue_lines": 5,
+    "chip_markers": ["钱", "万", "块", "元", "名额", "资格", "期限", "小时", "分钟", "截止", "点前", "天内", "签字", "手印", "合同", "房", "车", "存折", "债"],
+    "pressure_window_s": [15, 35],
+    "counter_move_window_s": [35, 65],
+    "forbid_pure_suffering": true
+  },
+
+  "retention_targets": {
+    "note": "非门禁，仅用于对齐平台基准与 A/B 假设。",
+    "completion_rate_min": 0.45,
+    "first_30s_drop_max": 0.40
+  }
+}

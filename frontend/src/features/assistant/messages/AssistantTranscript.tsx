@@ -55,16 +55,29 @@ export function AssistantTranscript({
   }, []);
   const [newContent, setNewContent] = useState(false);
   const running = !stopping && runtime.run?.status === 'running';
-  const operationsById = useMemo(() => new Map(runtime.operations.map(operation => [operation.id, operation])), [runtime.operations]);
-  const resultVersion = useMemo(() => runtime.operations.filter(operation => isProductOutcome(undefined, operation))
-    .map(operation => `${operation.id}:${operation.state_version}`).join(','), [runtime.operations]);
-  const checkingImages = useDelayed(running && runtime.traceBlocks.some(block =>
-    block.run_id === runtime.run?.id && block.target.kind === 'image_generation_settings' &&
-    activityStatus(block, operationsById.get(block.operation_id ?? '')) === 'running',
-  ), 8000);
-  const submitted = checkingImages && runtime.operations.some(operation =>
-    operation.run_id === runtime.run?.id && operation.tool_name === generationSubmitTool,
+  const resultVersion = useMemo(
+    () =>
+      runtime.traceBlocks
+        .filter((block) => isProductOutcome(block))
+        .map((block) => `${block.block_id}:${block.block_version}`)
+        .join(','),
+    [runtime.traceBlocks],
   );
+  const checkingImages = useDelayed(
+    running &&
+      runtime.traceBlocks.some(
+        (block) =>
+          block.run_id === runtime.run?.id &&
+          block.target.kind === 'image_generation_settings' &&
+          activityStatus(block) === 'running',
+      ),
+    8000,
+  );
+  const submitted =
+    checkingImages &&
+    runtime.traceBlocks.some(
+      (block) => block.run_id === runtime.run?.id && block.tool_name === generationSubmitTool,
+    );
   const continuing = useDelayed(!!(running && (runtime.run?.recovery_states?.length ?? 0) > 0), 8000);
   const waiting = useDelayed(runtime.run?.status !== 'queued' && !!runtime.run?.wait_summary, 8000);
   const stalled = useDelayed(runtime.run?.status === 'queued', 20000);

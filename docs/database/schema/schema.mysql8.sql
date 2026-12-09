@@ -1,4 +1,4 @@
--- Canonical MySQL 8 schema: 126 tables.
+-- Canonical MySQL 8 schema: 122 tables.
 -- Generated from short_drama.domain by backend/scripts/export_schema.py.
 -- Initialize an empty database; upgrade existing databases with versioned migrations.
 -- Creation-mode upgrades use the explicit offline reset and preservation workflow.
@@ -351,9 +351,6 @@ CREATE TABLE `agent_conversations` (
   `next_event_seq` BIGINT UNSIGNED NOT NULL DEFAULT 1,
   `next_item_seq` BIGINT UNSIGNED NOT NULL DEFAULT 1,
   `fixed_requirements` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `summary_covers_until_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `active_summary_id` BIGINT UNSIGNED NULL,
-  `summary_generation` BIGINT UNSIGNED NOT NULL DEFAULT 0,
   `create_key` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `create_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -375,52 +372,6 @@ CREATE TABLE `agent_conversations` (
   KEY `idx_agent_conversations_project` (`project_id`, `owner_user_id`, `id`),
   KEY `idx_agent_conversations_project_chat` (`owner_user_id`, `project_id`, `scope_version`, `status`, `updated_at`, `id`),
   KEY `idx_agent_conversations_scope` (`owner_user_id`, `project_id`, `scope_version`, `stage`, `subject_type`, `subject_id`, `task_type`, `status`, `updated_at`, `id`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `agent_memory_forget_rules` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `owner_user_id` BIGINT UNSIGNED NOT NULL,
-  `memory_id` BIGINT UNSIGNED NOT NULL,
-  `kind` VARCHAR(16) NOT NULL,
-  `memory_key` VARCHAR(160) COLLATE utf8mb4_0900_bin NOT NULL,
-  `forget_version` BIGINT UNSIGNED NOT NULL,
-  `source_message_ids` JSON NOT NULL DEFAULT (JSON_ARRAY()),
-  `active` TINYINT UNSIGNED NOT NULL DEFAULT 1,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `restored_at` DATETIME(6) NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_memory_forget CHECK (forget_version > 0 AND active IN (0,1) AND JSON_TYPE(source_message_ids) = 'ARRAY'),
-  CONSTRAINT fk_agent_memory_forget_item FOREIGN KEY (memory_id, owner_user_id) REFERENCES agent_memory_items (id, owner_user_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_memory_forget_item` (memory_id),
-  KEY `idx_agent_memory_forget_identity` (`owner_user_id`, `kind`, `memory_key`, `active`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `agent_memory_revisions` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `memory_id` BIGINT UNSIGNED NOT NULL,
-  `content_version` BIGINT UNSIGNED NOT NULL,
-  `change` VARCHAR(16) NOT NULL,
-  `snapshot` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_memory_revision CHECK (content_version > 0 AND `change` IN ('create','edit','forget','restore','extract','invalidate')),
-  CONSTRAINT ck_agent_memory_revision_snapshot CHECK (JSON_TYPE(snapshot) = 'OBJECT'),
-  CONSTRAINT fk_agent_memory_revisions_item FOREIGN KEY (memory_id) REFERENCES agent_memory_items (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_memory_revision` (memory_id, content_version)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `agent_memory_sources` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `memory_id` BIGINT UNSIGNED NOT NULL,
-  `content_version` BIGINT UNSIGNED NOT NULL,
-  `source_message_id` BIGINT UNSIGNED NULL,
-  `source_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_memory_source CHECK (content_version > 0),
-  CONSTRAINT fk_agent_memory_sources_item FOREIGN KEY (memory_id) REFERENCES agent_memory_items (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_memory_source` (memory_id, content_version, source_hash),
-  KEY `idx_agent_memory_sources_message` (`source_message_id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_skill_settings` (
@@ -759,33 +710,6 @@ CREATE TABLE `resource_imports` (
   CONSTRAINT fk_resource_imports_project_id FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   UNIQUE KEY `uk_resource_imports_idempotency_key` (idempotency_key),
   KEY `idx_import_schedule` (`status`, `created_at`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-CREATE TABLE `agent_conversation_summaries` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `owner_user_id` BIGINT UNSIGNED NOT NULL,
-  `conversation_id` BIGINT UNSIGNED NOT NULL,
-  `from_seq` BIGINT UNSIGNED NOT NULL,
-  `to_seq` BIGINT UNSIGNED NOT NULL,
-  `base_summary_id` BIGINT UNSIGNED NULL,
-  `base_generation` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `source_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `content` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `token_estimate` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `model_config_id` BIGINT UNSIGNED NULL,
-  `usage` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `status` VARCHAR(16) NOT NULL DEFAULT 'ready',
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `activated_at` DATETIME(6) NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_summaries_content CHECK (JSON_TYPE(content) = 'OBJECT' AND JSON_TYPE(`usage`) = 'OBJECT'),
-  CONSTRAINT ck_agent_summaries_range CHECK (from_seq > 0 AND to_seq >= from_seq AND status IN ('ready','active','stale','invalidated')),
-  CONSTRAINT fk_agent_summaries_base FOREIGN KEY (base_summary_id) REFERENCES agent_conversation_summaries (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_summaries_conversation FOREIGN KEY (conversation_id) REFERENCES agent_conversations (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_summaries_model FOREIGN KEY (model_config_id) REFERENCES ai_model_configs (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_summaries_owner FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_summaries_parent` (id, conversation_id),
-  KEY `idx_agent_summaries_range` (`conversation_id`, `from_seq`, `to_seq`, `status`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_tasks` (
@@ -2755,47 +2679,6 @@ CREATE TABLE `agent_graph_writes` (
   KEY `idx_agent_graph_writes_run` (`run_id`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
-CREATE TABLE `agent_memory_jobs` (
-  `id` BIGINT UNSIGNED NOT NULL,
-  `owner_user_id` BIGINT UNSIGNED NOT NULL,
-  `conversation_id` BIGINT UNSIGNED NOT NULL,
-  `run_id` BIGINT UNSIGNED NULL,
-  `kind` VARCHAR(16) NOT NULL,
-  `request_key` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `from_seq` BIGINT UNSIGNED NOT NULL,
-  `to_seq` BIGINT UNSIGNED NOT NULL,
-  `base_summary_id` BIGINT UNSIGNED NULL,
-  `base_generation` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `source_hash` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `source_snapshot` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `status` VARCHAR(16) NOT NULL DEFAULT 'pending',
-  `provider_state` VARCHAR(16) NOT NULL DEFAULT 'not_started',
-  `raw_result` JSON NULL,
-  `usage` JSON NOT NULL DEFAULT (JSON_OBJECT()),
-  `error` JSON NULL,
-  `attempts` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `message_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
-  `message_status` VARCHAR(16) NOT NULL DEFAULT 'queued',
-  `publish_token` CHAR(32) NULL,
-  `publish_until` DATETIME(6) NULL,
-  `lease_token` CHAR(32) NULL,
-  `lease_until` DATETIME(6) NULL,
-  `next_run_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `finished_at` DATETIME(6) NULL,
-  PRIMARY KEY (`id`),
-  CONSTRAINT ck_agent_memory_job_content CHECK (JSON_TYPE(source_snapshot) = 'OBJECT' AND JSON_TYPE(`usage`) = 'OBJECT'),
-  CONSTRAINT ck_agent_memory_job_kind CHECK (kind IN ('summary','extract','purge') AND from_seq > 0 AND to_seq >= from_seq),
-  CONSTRAINT ck_agent_memory_job_message CHECK (message_version > 0 AND message_status IN ('queued','publishing','published','idle')),
-  CONSTRAINT ck_agent_memory_job_status CHECK (status IN ('pending','running','succeeded','failed','stale','cancelled','abandoned') AND provider_state IN ('not_started','sending','received','unknown')),
-  CONSTRAINT fk_agent_memory_jobs_conversation FOREIGN KEY (conversation_id) REFERENCES agent_conversations (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_memory_jobs_owner FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_memory_jobs_run FOREIGN KEY (run_id, conversation_id) REFERENCES agent_runs (id, conversation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_agent_memory_jobs_summary FOREIGN KEY (base_summary_id) REFERENCES agent_conversation_summaries (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  UNIQUE KEY `uk_agent_memory_job_request` (owner_user_id, request_key),
-  KEY `idx_agent_memory_jobs_due` (`status`, `message_status`, `next_run_at`, `id`)
-) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
 CREATE TABLE `asset_version_media_references` (
   `id` BIGINT UNSIGNED NOT NULL,
   `asset_id` BIGINT UNSIGNED NOT NULL,
@@ -2827,6 +2710,42 @@ CREATE TABLE `image_group_items` (
   CONSTRAINT fk_image_group_items_group_id FOREIGN KEY (group_id) REFERENCES image_groups (id),
   CONSTRAINT fk_image_group_items_media_id FOREIGN KEY (media_id) REFERENCES media_files (id),
   UNIQUE KEY `uk_image_group_items_position` (group_id, output_index)
+) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
+
+CREATE TABLE `agent_trace_blocks` (
+  `id` BIGINT UNSIGNED NOT NULL,
+  `conversation_id` BIGINT UNSIGNED NOT NULL,
+  `run_id` BIGINT UNSIGNED NOT NULL,
+  `scope_id` BIGINT UNSIGNED NOT NULL,
+  `parent_call_id` BIGINT UNSIGNED NULL,
+  `tool_call_id` BIGINT UNSIGNED NULL,
+  `operation_id` BIGINT UNSIGNED NULL,
+  `turn_id` BIGINT UNSIGNED NULL,
+  `tool_name` VARCHAR(80) COLLATE utf8mb4_0900_bin NULL,
+  `kind` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL,
+  `source` VARCHAR(24) COLLATE utf8mb4_0900_bin NOT NULL,
+  `trace_visibility` VARCHAR(16) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT 'visible',
+  `status` VARCHAR(24) COLLATE utf8mb4_0900_bin NOT NULL DEFAULT 'running',
+  `block_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `started_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `updated_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `result_seq` BIGINT UNSIGNED NULL,
+  `payload` JSON NOT NULL DEFAULT (JSON_OBJECT()),
+  `started_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `finished_at` DATETIME(6) NULL,
+  `duration_ms` INT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT ck_agent_trace_blocks_kind CHECK (kind IN ('reasoning','tool','skill','subtask','sandbox','wait')),
+  CONSTRAINT ck_agent_trace_blocks_payload CHECK (JSON_TYPE(payload) = 'OBJECT'),
+  CONSTRAINT ck_agent_trace_blocks_version CHECK (block_version > 0),
+  CONSTRAINT ck_agent_trace_blocks_visibility CHECK (trace_visibility IN ('visible','hidden')),
+  CONSTRAINT fk_agent_trace_blocks_conversation FOREIGN KEY (conversation_id) REFERENCES agent_conversations (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_agent_trace_blocks_run FOREIGN KEY (run_id, conversation_id) REFERENCES agent_runs (id, conversation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_agent_trace_blocks_scope FOREIGN KEY (scope_id, run_id) REFERENCES agent_execution_scopes (id, run_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  KEY `idx_agent_trace_blocks_conv_seq` (`conversation_id`, `started_seq`, `id`),
+  KEY `idx_agent_trace_blocks_operation` (`operation_id`),
+  KEY `idx_agent_trace_blocks_run_seq` (`run_id`, `started_seq`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `agent_turns` (
@@ -3071,8 +2990,6 @@ CREATE TABLE `agent_media_requests` (
   UNIQUE KEY `uk_agent_media_requests_item` (operation_id, item_index),
   KEY `idx_agent_media_requests_task` (`task_id`, `id`)
 ) ENGINE=InnoDB CHARSET=utf8mb4 ROW_FORMAT=DYNAMIC COLLATE utf8mb4_0900_ai_ci;
-
-ALTER TABLE agent_conversations ADD CONSTRAINT fk_agent_conversations_summary FOREIGN KEY(active_summary_id, id) REFERENCES agent_conversation_summaries (id, conversation_id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 ALTER TABLE agent_execution_scopes ADD CONSTRAINT fk_agent_scopes_parent_call FOREIGN KEY(parent_tool_call_id, run_id) REFERENCES agent_tool_calls (id, run_id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 

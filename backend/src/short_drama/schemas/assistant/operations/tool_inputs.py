@@ -67,9 +67,9 @@ class ReadReceipt(InputModel):
 
 
 class ReadMemory(InputModel):
-    mode: Literal["catalog", "search", "get"] = Field(
+    mode: Literal["search", "get"] = Field(
         default="get",
-        description="catalog 浏览记忆目录；search 按关键词检索摘要；get 按 ids 读取正文。",
+        description="search 按关键词检索摘要；get 按 ids 读取正文。",
     )
     query: Annotated[
         str | None,
@@ -83,8 +83,8 @@ class ReadMemory(InputModel):
         default_factory=dict,
         description="mode=get 可选，memory_id 到 content_version 的版本核对映射。",
     )
-    offset: Annotated[int, Field(ge=0, le=100000, description="目录偏移或长正文字符偏移。")] = 0
-    limit: Annotated[int, Field(ge=1, le=50, description="catalog/search 返回的最大条目数。")] = 20
+    offset: Annotated[int, Field(ge=0, le=100000, description="长正文字符偏移。")] = 0
+    limit: Annotated[int, Field(ge=1, le=50, description="search 返回的最大条目数。")] = 20
     character_limit: Annotated[
         int, Field(ge=1, le=6000, description="mode=get 单次最多读取的正文字符数。")
     ] = 4000
@@ -173,19 +173,12 @@ class ReleaseSkill(InputModel):
 
 
 class ManageMemory(InputModel):
-    action: Literal["remember", "update", "forget", "restore"] = Field(
-        description="remember 新增记忆；update 修改正文；forget 遗忘；restore 恢复已遗忘记忆。"
+    action: Literal["remember", "update", "forget"] = Field(
+        description="remember 新增记忆；update 修改正文；forget 遗忘记忆。"
     )
-    source_message_ids: Annotated[
-        list[Identifier],
-        Field(
-            min_length=1,
-            max_length=8,
-            description="本任务已应用的真实用户消息 ID，作为来源依据；不能填助手消息 ID。",
-        ),
-    ]
     kind: MemoryKind = Field(
-        default="setting", description="仅 remember 可选，记忆分类（如 setting/preference/fact）。"
+        default="setting",
+        description="仅 remember 可选，记忆分类（如 setting/preference/decision）。",
     )
     memory_key: Annotated[
         str | None,
@@ -193,17 +186,17 @@ class ManageMemory(InputModel):
     ] = None
     title: Annotated[
         str | None,
-        Field(min_length=1, max_length=200, description="remember 必填，目录简短标题。"),
+        Field(min_length=1, max_length=200, description="remember 必填，简短标题。"),
     ] = None
     content: Annotated[
         str | None,
         Field(min_length=1, max_length=12000, description="remember/update 必填的记忆正文。"),
     ] = None
     memory_id: Identifier | None = Field(
-        default=None, description="update/forget/restore 必填的真实记忆 ID。"
+        default=None, description="update/forget 必填的真实记忆 ID。"
     )
     content_version: Identifier | None = Field(
-        default=None, description="update/forget/restore 必填的记忆当前版本。"
+        default=None, description="update/forget 必填的记忆当前版本。"
     )
 
     @model_validator(mode="after")
@@ -216,10 +209,10 @@ class ManageMemory(InputModel):
                 raise ValueError(f"action={self.action} 时必须提供 memory_id 和 content_version")
             if self.action == "update" and not self.content:
                 raise ValueError("action=update 时必须提供新的 content")
-            if self.action in {"forget", "restore"} and (
+            if self.action == "forget" and (
                 self.content is not None or self.title is not None or self.memory_key is not None
             ):
-                raise ValueError(f"action={self.action} 不接受 content、title 或 memory_key")
+                raise ValueError("action=forget 不接受 content、title 或 memory_key")
         return self
 
 

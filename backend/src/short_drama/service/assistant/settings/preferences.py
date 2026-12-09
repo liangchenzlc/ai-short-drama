@@ -16,7 +16,6 @@ from short_drama.schemas.assistant.settings.preferences import (
     AssistantSettingsRead,
 )
 from short_drama.schemas.base import UINT64_MAX
-from short_drama.service.assistant.memory.memory_store import invalidate_memory_runs
 from short_drama.service.base import BaseService, utcnow
 from short_drama.utils.snowflake import next_id
 
@@ -96,9 +95,6 @@ class AssistantSettingsService(BaseService):
         values = AssistantSettingsPatch.model_validate(payload)
         owner = require_actor(self.session).user_id
         with self._transaction():
-            # 与运行时保持 Run → preference 的锁顺序，切换后撤去下一次请求的旧记忆。
-            if "long_term_memory_enabled" in values.model_fields_set:
-                invalidate_memory_runs(self.session, owner)
             if self.preferences.lock_owner(owner) is None:
                 raise NotFound("账号不存在或已停止使用")
             row = self.preferences.preference(owner, lock=True)

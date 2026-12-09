@@ -40,7 +40,11 @@ def apply_controls_locked(session, conversation, task, run):
     task.updated_at = now
     close_unstarted_calls(session, run)
     task.status, task.phase = "stopped", "terminal"
-    if run.status == "running" and run.lease_token is not None:
+    if (
+        run.status == "running"
+        and run.lease_token is not None
+        and run.message_status != "publishing"
+    ):
         # 图仍持租约；由 Worker 取消调用并等检查点写入退出后释放。
         run.cancel_requested = 1
         task_event(session, conversation, task, "task.stopping", run=run)
@@ -48,7 +52,6 @@ def apply_controls_locked(session, conversation, task, run):
         code = "agent_queue_cancelled" if run.status == "queued" else "agent_stopped"
         finish_locked(session, conversation, run, "cancelled", {"code": code})
         finish_trace_locked(session, conversation, run)
-        task_event(session, conversation, task, "task.stopped", run=run)
     if conversation.status == "deleting":
         from short_drama.agent.session.lifecycle import finalize_deletion_locked
 

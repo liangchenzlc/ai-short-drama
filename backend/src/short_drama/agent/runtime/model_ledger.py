@@ -5,7 +5,11 @@ import logging
 from copy import deepcopy
 
 from short_drama.agent.context.budget import provider_budget
-from short_drama.agent.context.capabilities import context_profile, request_output_tokens
+from short_drama.agent.context.capabilities import (
+    budget_output_reserve,
+    context_profile,
+    request_output_tokens,
+)
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import lock_run, may_decide, model_unchanged
 from short_drama.agent.core.events import append_event, initial_usage
@@ -184,30 +188,39 @@ class RunModelLedger:
                 "max_completion_tokens", body.get("max_tokens", body.get("max_output_tokens"))
             )
             formal = run.checkpoint.get("engine") == ENGINE_VERSION
-            if type(amount) is not int or amount <= 0:
-                raise AgentGatewayError("invalid_agent_budget")
-            maximum = (
-                request_output_tokens(run.config_snapshot, request["source"], amount)
+            if amount is None:
+                if not formal or request["source"] != "assistant":
+                    raise AgentGatewayError("invalid_agent_budget")
+            else:
+                if type(amount) is not int or amount <= 0:
+                    raise AgentGatewayError("invalid_agent_budget")
+                maximum = (
+                    request_output_tokens(run.config_snapshot, request["source"], amount)
+                    if formal
+                    else budget["output_tokens_per_call"]
+                )
+                if maximum is not None and amount > maximum:
+                    raise AgentGatewayError("invalid_agent_budget")
+            reserved = (
+                budget_output_reserve(run.config_snapshot, request["source"], amount)
                 if formal
-                else budget["output_tokens_per_call"]
+                else amount
             )
-            if amount > maximum:
-                raise AgentGatewayError("invalid_agent_budget")
             if not formal and (
                 usage["decision_calls"] >= budget_limit(budget, "decision_calls")
-                or usage["output_tokens"] + usage["reserved_output_tokens"] + amount
+                or usage["output_tokens"] + usage["reserved_output_tokens"] + reserved
                 > budget_limit(budget, "output_tokens")
                 or active_seconds(run) >= budget_limit(budget, "active_seconds")
             ):
                 raise AgentGatewayError("agent_budget_exhausted")
             envelope = provider_budget(
                 body,
-                amount,
+                reserved,
                 references=True,
                 context_window=context_profile(run.config_snapshot)["context_window_tokens"],
             )
             usage["decision_calls"] += 1
-            usage["reserved_output_tokens"] += amount
+            usage["reserved_output_tokens"] += reserved
             usage["last_context_budget"] = envelope
             run.usage, run.updated_at = usage, utcnow()
             now = utcnow()
@@ -221,7 +234,7 @@ class RunModelLedger:
                 usage={
                     "model_call_id": request["model_call_id"],
                     "source": request["source"],
-                    "reserved_output_tokens": amount,
+                    "reserved_output_tokens": reserved,
                     "settled": False,
                 },
                 created_at=now,

@@ -76,9 +76,9 @@ export interface AgentModel {
     video: 'sampled_frames' | 'unsupported';
     evidence: 'declared' | 'model_family' | 'text_only' | 'runtime';
     context_window_tokens?: number;
-    context_window_evidence?: 'declared' | 'official_profile' | 'platform_default';
+    context_window_evidence?: 'declared' | 'probed' | 'catalog' | 'platform_default';
     max_output_tokens?: number;
-    output_capacity_evidence?: 'declared' | 'official_profile' | 'platform_default';
+    output_capacity_evidence?: 'declared' | 'probed' | 'catalog' | 'platform_default';
   };
 }
 export interface AgentModelPage {

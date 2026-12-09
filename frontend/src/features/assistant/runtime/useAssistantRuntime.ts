@@ -245,7 +245,16 @@ export function useAssistantRuntime(conversationId: string) {
       setRun(old => selectedRun ? mergeAssistantRun(old, selectedRun, snapshot.snapshot_cursor, runEvents.current[selectedRun.id]) : null);
       setError('');
       setQueuedRuns(queued);
-      if (!activeRun && !deltaRecovery.current) setDeltas({});
+      if (snapshot.streaming_parts?.length) {
+        const seeded: Record<string, DeltaChunk[]> = {};
+        for (const part of snapshot.streaming_parts) {
+          seeded[part.run_id] ??= [];
+          seeded[part.run_id].push({ turn: part.turn, offset: 0, seq: part.seq, text: part.text });
+        }
+        setDeltas(seeded);
+      } else if (!activeRun && !deltaRecovery.current) {
+        setDeltas({});
+      }
       await fillOperationPages(snapshot, controller.signal, () => request === refreshRequest.current);
       return snapshot;
     } catch (cause) {

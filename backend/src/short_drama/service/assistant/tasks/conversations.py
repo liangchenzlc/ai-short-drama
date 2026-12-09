@@ -19,9 +19,6 @@ from short_drama.schemas.assistant.tasks.task import (
 )
 from short_drama.schemas.base import parse_identifier
 from short_drama.service.assistant.context.attachment import attachment_key
-from short_drama.service.assistant.memory.memory_store import (
-    prepare_deletion_memory_locked,
-)
 from short_drama.service.assistant.tasks.base import TaskServiceBase
 from short_drama.service.base import Page, utcnow
 from short_drama.utils.json_digest import digest
@@ -155,7 +152,6 @@ class ConversationOperations(TaskServiceBase):
                 return self._read_conversation(conversation, last_status=None, last_message="")
             if conversation.row_version != values["row_version"]:
                 raise Conflict("对话已变化，请核对当前任务后删除")
-            prepare_deletion_memory_locked(self.session, conversation)
             conversation.status = "deleting"
             conversation.row_version += 1
             conversation.fixed_requirements = {

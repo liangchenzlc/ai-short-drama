@@ -81,10 +81,10 @@ _UNSET_OPERATION = object()
 
 
 def task_capabilities(task):
-    """Interruption support is per-engine and per-frozen-policy, never global."""
-    from short_drama.agent.task.policy import policy
-
-    stop = policy(task, "stop") == "boundary.v1"
+    """All current tasks support boundary stop."""
+    state = getattr(task, "effective_state", None) or {}
+    frozen = state.get("agent_policy")
+    stop = frozen.get("stop") == "boundary.v1" if isinstance(frozen, dict) else True
     return {"stop": stop, "redirect": False, "resume": False}
 
 

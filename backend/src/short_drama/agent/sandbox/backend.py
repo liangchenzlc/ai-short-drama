@@ -4,13 +4,33 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import time
 from contextvars import ContextVar
 from datetime import timedelta
+from pathlib import PurePosixPath
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, Any
 
-from deepagents.backends.protocol import ExecuteResponse, ReadResult
+from deepagents.backends.protocol import (
+    EditResult,
+    ExecuteResponse,
+    GlobResult,
+    GrepResult,
+    LsResult,
+    ReadResult,
+    WriteResult,
+)
 from langchain_opensandbox import OpenSandboxBackend
+from langchain_opensandbox.sandbox import DEFAULT_FILE_MODE
+from opensandbox.exceptions import (
+    SandboxApiException,
+    SandboxConnectionException,
+    SandboxException,
+    SandboxTimeoutException,
+    SandboxUnhealthyException,
+)
+from opensandbox.models import WriteEntry
 from opensandbox.models.execd import RunCommandOpts
 from opensandbox.models.execd_sync import ExecutionHandlersSync
 
@@ -29,6 +49,29 @@ sandbox_call: ContextVar[tuple[RuntimeContext, str, str] | None] = ContextVar(
     "sandbox_call", default=None
 )
 ARCHIVE_MAX_BYTES = 4 * 1024**2
+_WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+def normalize_workspace_path(path: str, *, allow_root: bool = False) -> str:
+    """Normalize relative or /workspace-prefixed paths safely inside /workspace."""
+    cleaned = (path or "").strip()
+    if "\\" in cleaned or "\x00" in cleaned or _WINDOWS_DRIVE.match(cleaned):
+        raise ValueError(f"仅支持 /workspace 内的 POSIX 路径：{path}")
+    raw_parts = [part for part in cleaned.split("/") if part not in {"", "."}]
+    if any(part == ".." for part in raw_parts):
+        raise ValueError(f"路径不允许包含上级跳转：{path}")
+    if not raw_parts or raw_parts == ["workspace"]:
+        if allow_root:
+            return "/workspace"
+        raise ValueError("文件路径不能指向工作区根目录 /workspace")
+    if raw_parts[0] == "workspace":
+        relative = raw_parts[1:]
+    else:
+        relative = raw_parts
+    resolved = str(PurePosixPath("/workspace", *relative))
+    if not resolved.startswith("/workspace/"):
+        raise ValueError(f"路径必须位于 /workspace 内：{path}")
+    return resolved
 
 
 class CommandBackend(OpenSandboxBackend):
@@ -67,7 +110,28 @@ class CommandBackend(OpenSandboxBackend):
             Event(),
         )
         stream_totals = {"stdout": 0, "stderr": 0}
+        pending_logs = {"stdout": bytearray(), "stderr": bytearray()}
+        last_flush = {"stdout": time.monotonic(), "stderr": time.monotonic()}
         total = 0
+
+        def flush_log(stream: str, *, force: bool = False) -> None:
+            if not traced or not pending_logs[stream]:
+                return
+            now = time.monotonic()
+            if not force and len(pending_logs[stream]) < 4096 and now - last_flush[stream] < 0.2:
+                return
+            chunk_bytes = bytes(pending_logs[stream])
+            pending_logs[stream].clear()
+            last_flush[stream] = now
+            try:
+                self._event(
+                    "sandbox.log",
+                    {"stream": stream, "content": chunk_bytes.decode("utf-8", errors="ignore")},
+                    call,
+                )
+            except LeaseLost:
+                stopped.set()
+                raise
 
         def output(message, stream):
             nonlocal total
@@ -82,32 +146,45 @@ class CommandBackend(OpenSandboxBackend):
                 trace_remaining = TRACE_PREVIEW_BYTES - (stream_totals[stream] - len(data))
                 trace_chunk = data[: max(0, trace_remaining)]
                 if trace_chunk:
-                    self._event(
-                        "sandbox.log",
-                        {"stream": stream, "content": trace_chunk.decode("utf-8", errors="ignore")},
-                        call,
-                    )
+                    pending_logs[stream].extend(trace_chunk)
+                    flush_log(stream)
 
         def init(message):
             with self._state_lock:
                 self._active = message.id
             if traced:
-                self._event("sandbox.started", {"execution_id": message.id}, call)
+                try:
+                    self._event("sandbox.started", {"execution_id": message.id}, call)
+                except LeaseLost:
+                    stopped.set()
+                    raise
+
+        cancel_event = getattr(self.workspace.context, "cancel_event", None)
+
+        def _interrupt_remote() -> None:
+            stopped.set()
+            try:
+                self.cancel()
+            except Exception:
+                logger.exception(
+                    "agent_sandbox_interrupt_failed", extra={"scope_id": self.scope_id}
+                )
+                # 删除远端容器是取消失败时的最终进程边界，不能只取消本地 await。
+                self._sandbox.kill()
 
         def watch():
-            while not finished.wait(0.25):
+            if cancel_event is not None:
+                while not finished.is_set():
+                    if cancel_event.wait(0.1):
+                        if not finished.is_set():
+                            _interrupt_remote()
+                        return
+                return
+            while not finished.wait(0.5):
                 try:
                     self.workspace.admitted(self.scope_id, self.fence)
                 except LeaseLost:
-                    stopped.set()
-                    try:
-                        self.cancel()
-                    except Exception:
-                        logger.exception(
-                            "agent_sandbox_interrupt_failed", extra={"scope_id": self.scope_id}
-                        )
-                        # 删除远端容器是取消失败时的最终进程边界，不能只取消本地 await。
-                        self._sandbox.kill()
+                    _interrupt_remote()
                     return
 
         monitor = Thread(target=watch, name="agent-sandbox-stop", daemon=True)
@@ -125,6 +202,27 @@ class CommandBackend(OpenSandboxBackend):
                     skip_accumulation=True,
                 ),
             )
+        except SandboxTimeoutException:
+            if stopped.is_set():
+                raise LeaseLost() from None
+            raise WorkflowError(
+                "agent_sandbox_timeout_limit", "命令执行超时，请缩小范围或分步执行", 408
+            ) from None
+        except (
+            SandboxApiException,
+            SandboxConnectionException,
+            SandboxUnhealthyException,
+        ):
+            if stopped.is_set():
+                raise LeaseLost() from None
+            logger.exception("agent_sandbox_command_failed", extra={"scope_id": self.scope_id})
+            raise WorkflowError(
+                "agent_sandbox_error", "代码环境执行失败，请稍后重试", 503
+            ) from None
+        except SandboxException:
+            if stopped.is_set():
+                raise LeaseLost() from None
+            raise
         finally:
             finished.set()
             monitor.join()
@@ -134,6 +232,8 @@ class CommandBackend(OpenSandboxBackend):
             raise LeaseLost()
         truncated = total > settings.agent_sandbox_output_max_bytes
         if traced:
+            flush_log("stdout", force=True)
+            flush_log("stderr", force=True)
             for stream, archived in archives.items():
                 if stream_totals[stream] > TRACE_PREVIEW_BYTES:
                     self._archive(bytes(archived), call, stream_totals[stream], stream)
@@ -161,11 +261,44 @@ class CommandBackend(OpenSandboxBackend):
             await asyncio.gather(worker, return_exceptions=True)
             raise
 
+    def write(self, file_path: str, content: str) -> WriteResult:
+        try:
+            resolved = normalize_workspace_path(file_path)
+        except ValueError as error:
+            return WriteResult(error=str(error))
+        with self.workspace.lock(self.scope_id):
+            self.workspace.admitted(self.scope_id, self.fence)
+            preflight_error = self._write_preflight(resolved)
+            if preflight_error is not None:
+                return preflight_error
+            try:
+                self._sandbox.files.write_files(
+                    [
+                        WriteEntry(
+                            path=resolved,
+                            data=content.encode("utf-8"),
+                            mode=DEFAULT_FILE_MODE,
+                        )
+                    ]
+                )
+            except Exception as exc:
+                logger.exception("agent_sandbox_write_failed", extra={"path": resolved})
+                return WriteResult(error=f"写入文件 '{resolved}' 失败：{exc}")
+            return WriteResult(path=resolved)
+
+    async def awrite(self, file_path: str, content: str) -> WriteResult:
+        return await asyncio.to_thread(self.write, file_path, content)
+
     def _event(self, kind: str, payload: dict, call: tuple[RuntimeContext, str, str]) -> None:
         from short_drama.agent.core.events import append_event
 
         context, call_id, _name = call
-        with context.factory.begin() as session:
+        session_ctx = (
+            context.locked_session()
+            if hasattr(context, "locked_session")
+            else context.factory.begin()
+        )
+        with session_ctx as session:
             conversation, _task, run, operation = execution_locked(session, context, call_id)
             if context.events is not None:
                 context.events.sandbox_locked(session, conversation, run, operation, kind, payload)
@@ -243,11 +376,89 @@ class ScopedBackend(OpenSandboxBackend):
             raise
         return await backend.aexecute(command, timeout=timeout)
 
+    def ls(self, path: str) -> LsResult:
+        try:
+            resolved = normalize_workspace_path(path, allow_root=True)
+        except ValueError as error:
+            return LsResult(error=str(error))
+        return super().ls(resolved)
+
+    async def als(self, path: str) -> LsResult:
+        return await asyncio.to_thread(self.ls, path)
+
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
-        result = super().read(file_path, offset, limit)
+        try:
+            resolved = normalize_workspace_path(file_path)
+        except ValueError as error:
+            return ReadResult(error=str(error))
+        result = super().read(resolved, offset, limit)
         if result.file_data and result.file_data["encoding"] != "utf-8":
             return ReadResult(error="二进制文件请显式导出为 ResourceRef，不能直接送入模型")
         return result
 
     async def aread(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         return await asyncio.to_thread(self.read, file_path, offset, limit)
+
+    def write(self, file_path: str, content: str) -> WriteResult:
+        return self._bound().write(file_path, content)
+
+    async def awrite(self, file_path: str, content: str) -> WriteResult:
+        return await asyncio.to_thread(self.write, file_path, content)
+
+    def edit(
+        self,
+        file_path: str,
+        old_string: str,
+        new_string: str,
+        replace_all: bool = False,
+    ) -> EditResult:
+        try:
+            resolved = normalize_workspace_path(file_path)
+        except ValueError as error:
+            return EditResult(error=str(error))
+        return super().edit(resolved, old_string, new_string, replace_all=replace_all)
+
+    async def aedit(
+        self,
+        file_path: str,
+        old_string: str,
+        new_string: str,
+        replace_all: bool = False,
+    ) -> EditResult:
+        return await asyncio.to_thread(
+            self.edit, file_path, old_string, new_string, replace_all=replace_all
+        )
+
+    def glob(self, pattern: str, path: str | None = None) -> GlobResult:
+        try:
+            resolved = normalize_workspace_path(path or "/workspace", allow_root=True)
+        except ValueError as error:
+            return GlobResult(error=str(error))
+        return super().glob(pattern, resolved)
+
+    async def aglob(self, pattern: str, path: str | None = None) -> GlobResult:
+        return await asyncio.to_thread(self.glob, pattern, path)
+
+    def grep(
+        self,
+        pattern: str,
+        path: str | None = None,
+        glob: str | None = None,
+        *,
+        max_count: int | None = None,
+    ) -> GrepResult:
+        try:
+            resolved = normalize_workspace_path(path or "/workspace", allow_root=True)
+        except ValueError as error:
+            return GrepResult(error=str(error))
+        return super().grep(pattern, resolved, glob, max_count=max_count)
+
+    async def agrep(
+        self,
+        pattern: str,
+        path: str | None = None,
+        glob: str | None = None,
+        *,
+        max_count: int | None = None,
+    ) -> GrepResult:
+        return await asyncio.to_thread(self.grep, pattern, path, glob, max_count=max_count)

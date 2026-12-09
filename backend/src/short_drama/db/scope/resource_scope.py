@@ -81,10 +81,8 @@ def scope_of(session, entity):
         "mcp_access_tokens",
     }:
         return (entity.owner_user_id, None)
-    if name in {"agent_memory_items", "agent_memory_jobs", "agent_conversation_summaries"}:
+    if name == "agent_memory_items":
         return (entity.owner_user_id, None)
-    if name in {"agent_memory_revisions", "agent_memory_sources", "agent_memory_forget_rules"}:
-        return (_agent_parent(session, "agent_memory_items", entity.memory_id).owner_user_id, None)
     if name == "agent_attachments":
         conversation = _agent_parent(session, "agent_conversations", entity.conversation_id)
         return (
@@ -190,6 +188,7 @@ def _agent_conversation(session, entity):
         "agent_messages",
         "agent_runs",
         "agent_events",
+        "agent_trace_blocks",
         "agent_tasks",
         "agent_discussion_revisions",
         "agent_batch_undos",

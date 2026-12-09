@@ -5,7 +5,6 @@ from copy import deepcopy
 
 from sqlalchemy import select
 
-from short_drama.agent.task.events import task_event
 from short_drama.agent.task.queries import task_for_run
 from short_drama.core.time import utcnow
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
@@ -166,19 +165,7 @@ def settle_interrupted_locked(session, conversation, run, code, *, reason=None):
                 {"operation_id": str(operation.id), "scope_id": str(operation.scope_id)},
                 run_id=run.id,
             )
-        task_event(
-            session,
-            conversation,
-            task,
-            "step.finished",
-            run=run,
-            operation_id=str(operation.id),
-            tool_name=operation.tool_name,
-            item_seq=operation.item_seq,
-            outcome=operation.status,
-            trace_version=str(operation.row_version),
-            error=operation.error,
-            result_refs=operation.result_refs,
-            workbench_change=operation.result.get("workbench_change"),
-        )
+        from short_drama.agent.runtime.events import operation_block_locked
+
+        operation_block_locked(session, conversation, run, operation)
     session.flush()

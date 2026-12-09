@@ -1,5 +1,6 @@
 from sqlalchemy import func, select
 
+from short_drama.agent.runtime.events import active_streaming_parts
 from short_drama.agent.runtime.trace_content import display_safe, public_tool_error
 from short_drama.agent.task.state import (
     read_operations,
@@ -9,7 +10,7 @@ from short_drama.core.exceptions import NotFound
 from short_drama.dao.assistant.execution.run import AgentRunDAO
 from short_drama.dao.assistant.execution.trace import AssistantTraceDAO
 from short_drama.dao.assistant.tasks.task import AgentTaskDAO
-from short_drama.domain.assistant.conversations.models import AgentEvent, AgentMessage
+from short_drama.domain.assistant.conversations.models import AgentMessage
 from short_drama.domain.assistant.tasks.task import (
     AgentOperation,
     AgentTaskInput,
@@ -38,7 +39,6 @@ class TaskQueryOperations(TaskServiceBase):
             )
             task_ids = ids[:limit]
             selected = dao.projections(conversation.id, task_ids) if task_ids else []
-            operations = dao.operation_projections(task_ids, limit=201) if task_ids else []
             active = {row.task_id: row for row in dao.operation_projections(task_ids, active=True)}
             runs = (
                 sorted(
@@ -56,16 +56,13 @@ class TaskQueryOperations(TaskServiceBase):
             ).all()
             cursor = conversation.next_event_seq - 1
             event_metadata = self._message_event_metadata(messages)
-            trace = AssistantTraceDAO(self.session).page(conversation.id, None, cursor)
-            first_delta = self.session.scalar(
-                select(func.min(AgentEvent.seq)).where(
-                    AgentEvent.conversation_id == conversation.id,
-                    AgentEvent.run_id.in_(
-                        [run.id for run in runs if run.status in {"queued", "running"}]
-                    ),
-                    AgentEvent.event_type == "assistant.delta",
-                    AgentEvent.seq <= cursor,
-                )
+            run_ids = [run.id for run in runs]
+            trace_blocks = AssistantTraceDAO(self.session).for_runs(
+                conversation.id, run_ids, cursor
+            )
+            active_run_ids = [run.id for run in runs if run.status in {"queued", "running"}]
+            streaming = active_streaming_parts(
+                self.session, conversation.id, active_run_ids, cursor
             )
             inputs = (
                 self.session.execute(
@@ -84,13 +81,14 @@ class TaskQueryOperations(TaskServiceBase):
             return TaskRuntimeState(
                 title=conversation.title,
                 conversation_version=conversation.row_version,
-                trace_blocks=trace.items,
-                has_more_trace=trace.has_more,
-                trace_before_seq=trace.next_before_seq,
+                trace_blocks=trace_blocks,
+                streaming_parts=streaming,
+                has_more_trace=False,
+                trace_before_seq=None,
                 pending_questions=pending_questions(self.session, task_ids),
                 conversation_id=conversation.id,
                 snapshot_cursor=cursor,
-                resume_cursor=first_delta - 1 if first_delta is not None else cursor,
+                resume_cursor=cursor,
                 messages={
                     "items": [
                         self._message_read(message, event_metadata.get(str(message.id)))
@@ -109,7 +107,7 @@ class TaskQueryOperations(TaskServiceBase):
                     read_task(self.session, task, active_operation=active.get(task.id))
                     for task in selected
                 ],
-                operations=read_operations(self.session, operations[:200]),
+                operations=[],
                 inputs=[
                     {
                         "task_id": str(item.task_id),
@@ -122,7 +120,7 @@ class TaskQueryOperations(TaskServiceBase):
                     for item in inputs
                 ],
                 has_more_tasks=len(ids) > limit,
-                has_more_operations=len(operations) > 200,
+                has_more_operations=False,
             )
 
     def operation_page(self, identifier, *, after_id=None, limit=50):

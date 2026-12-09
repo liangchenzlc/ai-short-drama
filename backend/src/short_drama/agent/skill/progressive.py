@@ -10,7 +10,6 @@ from sqlalchemy import or_, select, tuple_
 from short_drama.agent.context.attachments import scoped_text_attachment_keys
 from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.tool_results import eligible_scope_keys
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.contracts import HydrationIntent, ResourceRef
 from short_drama.agent.resources.resolver import ResourceResolver
 from short_drama.agent.sandbox.workspace import sandbox_configured
@@ -268,7 +267,7 @@ def load_locked(
     )
     selected_source = None
     if manual:
-        selected_source = session.scalar(
+        session.scalar(
             select(AgentTaskInput.message_id)
             .where(
                 AgentTaskInput.task_id == task.id,
@@ -279,9 +278,6 @@ def load_locked(
             .order_by(AgentTaskInput.input_revision.desc())
             .limit(1)
         )
-        restricted, _ = restricted_messages(session, conversation.id)
-        if selected_source in restricted:
-            raise Conflict("手选方法的选择来源已遗忘，请由用户重新选择后再加载")
     frozen = [
         item["skill"] for item in records if item["active"] and item["skill"]["id"] == indexed["id"]
     ]
@@ -399,7 +395,7 @@ def load_locked(
         )
     canonical_id = str(operation.id)
     if previous and previous.get("reference") == reference.model_dump(mode="json"):
-        restricted, _ = restricted_messages(session, conversation.id)
+        restricted: set[int] = set()
         transcript = AgentTranscriptDAO(session)
         prior = transcript.evidence(task.id, [int(previous["body_operation_id"])])
         group = transcript.scope_skill_group(
@@ -415,7 +411,6 @@ def load_locked(
         if (
             prior
             and prior[0].turn_id > run.checkpoint.get("history_floor_turn_id", 0)
-            and int(previous["source_message_id"]) not in restricted
             and eligible_skill_group_sources(group, state, restricted, scope_keys) is not None
         ):
             canonical_id = previous["body_operation_id"]

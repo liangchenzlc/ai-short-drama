@@ -14,14 +14,8 @@ from short_drama.domain.assistant.conversations.models import (
 from short_drama.domain.assistant.execution.graph import AgentGraphCheckpoint, AgentGraphWrite
 from short_drama.domain.assistant.execution.models import AgentRun, AgentToolCall, AgentTurn
 from short_drama.domain.assistant.execution.scope import AgentExecutionScope
-from short_drama.domain.assistant.memory.memory import (
-    AgentConversationSummary,
-    AgentMemoryForgetRule,
-    AgentMemoryItem,
-    AgentMemoryJob,
-    AgentMemoryRevision,
-    AgentMemorySource,
-)
+from short_drama.domain.assistant.execution.trace import AgentTraceBlock
+from short_drama.domain.assistant.memory.memory import AgentMemoryItem
 from short_drama.domain.assistant.operations.invocation import BusinessToolInvocation
 from short_drama.domain.assistant.operations.media import AgentMediaRequest
 from short_drama.domain.assistant.operations.preference import AgentPreference
@@ -255,14 +249,10 @@ __all__ += [
     "AgentExecutionScope",
     "AgentTurn",
     "AgentToolCall",
+    "AgentTraceBlock",
     "AgentEvent",
     "AgentArtifact",
     "AgentAttachment",
     "AgentSkill",
     "AgentMemoryItem",
-    "AgentMemoryRevision",
-    "AgentMemorySource",
-    "AgentMemoryForgetRule",
-    "AgentConversationSummary",
-    "AgentMemoryJob",
 ]

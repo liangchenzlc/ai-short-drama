@@ -3,13 +3,13 @@
 import asyncio
 import json
 import logging
-import sys
 import threading
 from dataclasses import replace
 
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -19,7 +19,11 @@ from short_drama.agent.context.budget import (
     estimate_input_tokens,
     input_limit,
 )
-from short_drama.agent.context.capabilities import context_profile, request_output_tokens
+from short_drama.agent.context.capabilities import (
+    budget_output_reserve,
+    context_profile,
+    request_output_tokens,
+)
 from short_drama.agent.core import ENGINE_VERSION
 from short_drama.agent.core.access import LeaseLost
 from short_drama.agent.gateway.contracts import AgentGatewayError
@@ -153,7 +157,7 @@ class AgentRuntime:
         except LeaseLost:
             # 停止仍持本租约；真正丢租约时 finish 不会覆盖新 Worker。
             self._service("finish", claim, status="cancelled")
-        except ModelCallLimitExceededError:
+        except (ModelCallLimitExceededError, GraphRecursionError):
             self._service(
                 "finish", claim, status="failed", error={"code": "agent_budget_exhausted"}
             )
@@ -290,8 +294,8 @@ class AgentRuntime:
             )
             if delegation is not None:
                 middleware.append(delegation)
-        # 图步数不再把累计模型计量变成任务截断条件；停止和无进展由各自边界处理。
-        config = {**saver._config(), "recursion_limit": sys.maxsize}
+        # 每轮 ReAct 占 6 个图步（2 before + model + 2 after + tools）；540 步约支持 90 轮工具调用。
+        config = {**saver._config(), "recursion_limit": 540}
 
         async def generate_title():
             fallback = title_fallback(claim.title_input)
@@ -299,7 +303,7 @@ class AgentRuntime:
             window = context_profile(claim.snapshot)["context_window_tokens"]
             if (
                 not claim.title_attempted
-                and request_output_tokens(claim.snapshot, "assistant")
+                and budget_output_reserve(claim.snapshot, "assistant")
                 >= MIN_ASSISTANT_OUTPUT_TOKENS
                 and estimate_input_tokens({"content": claim.title_input})
                 <= input_limit(MIN_ASSISTANT_OUTPUT_TOKENS, context_window=window)
@@ -422,6 +426,7 @@ class AgentRuntime:
                 lease_until=claim.lease_until,
                 control=control,
                 sandbox=context.sandbox,
+                cancel_event=context.cancel_event,
             )
             if title_task:
                 await title_task

@@ -135,7 +135,6 @@ def test_mode_aware_default_tool_sets_stay_compact():
         {
             "runtime__ask_user",
             "runtime__update_plan",
-            "runtime__enable_tools",
             "runtime__load_skill",
             "runtime__read_skill_resource",
             "runtime__read_memory",
@@ -143,10 +142,10 @@ def test_mode_aware_default_tool_sets_stay_compact():
             "task",
         }
     )
-    assert len(default_tool_names("standard")) == 11
+    assert len(default_tool_names("standard")) == 10
     assert "workbench__read_standard_workspace" in default_tool_names("standard")
     assert "workbench__edit_standard_writing" in default_tool_names("standard")
-    assert len(default_tool_names("infinite_canvas")) == 11
+    assert len(default_tool_names("infinite_canvas")) == 10
     assert "workbench__apply_canvas_patch" in default_tool_names("infinite_canvas")
 
 
@@ -154,3 +153,147 @@ def test_patch_actions_place_optional_flags_before_patch_to_avoid_trailing_sibli
     for model in (UpdateStoryDocument, UpdateStandardEpisode, UpdateStandardSubject):
         keys = list(model.model_json_schema()["properties"].keys())
         assert keys[-1] == "patch", (model.__name__, keys)
+
+
+def _fake_patch_executor(episode, *, action_index=0, action_total=1):
+    executor = object.__new__(StandardPatchExecutor)
+    executor.episode_id = None
+    executor.versions = {}
+    executor.changes = []
+    executor.refs = {}
+    executor.resources = {}
+    executor.partial_edits = set()
+    executor.action_index = action_index
+    executor.action_total = action_total
+    executor.values = SimpleNamespace(project_id=1, workspace_id=2)
+    executor.workspace = SimpleNamespace(id=2, episodes_version=1)
+    executor.episode = Mock(return_value=episode)
+
+    def patch_locked(row, fields, *, row_version, change_source):
+        assert row_version == row.row_version
+        for key, value in fields.items():
+            setattr(row, key, value)
+        row.row_version += 1
+        return row
+
+    executor.episodes = SimpleNamespace(patch_locked=patch_locked)
+    return executor
+
+
+def test_edit_episode_text_reports_nearest_match_and_batch_index():
+    script = (
+        "△ 石坪上几只小猴往老槐背后挤，老槐把木杖横在笼门前。\n"
+        "老槐（木杖顿在地上｜发颤、压低）：佛爷，三十只，够咱半山的手。\n"
+        "△ 他抽出金印，铜柄一转，印面砸进碑心，红印烙上石面，石屑簌簌落下。\n"
+    )
+    row = SimpleNamespace(id=301, row_version=25, script=script, outline="")
+    executor = _fake_patch_executor(row, action_index=3, action_total=16)
+
+    # 1. 多行批量编辑错位：给出动作序号、old_text 预览与最接近的实际原文窗口
+    batch_action = SimpleNamespace(
+        episode_id=301,
+        row_version=25,
+        field="script",
+        span=None,
+        old_text=(
+            "△ 石坪上几只小猴往老槐背后挤，老槐把木杖横在笼门前。\n"
+            "老槐（喉咙里滚出一声）：一卯三十日。\n"
+            "老槐（木杖顿在地上｜发颤、压低）：佛爷，三十只，够咱半山的手。"
+        ),
+        new_text="替换后",
+    )
+    with pytest.raises(WorkflowError) as caught:
+        executor.edit_episode_text(batch_action)
+    assert caught.value.code == "text_not_found"
+    assert "第 4/16 个动作" in caught.value.message
+    details = caught.value.details
+    assert details["action_index"] == 3
+    assert details["total_actions"] == 16
+    assert "一卯三十日" in details["old_text_preview"]
+    assert details["nearest_match"]["line_number"] == 1
+    assert "佛爷，三十只" in details["nearest_match"]["actual_text"]
+
+    # 2. 生僻字笔误（短片段内嵌在长行中）：依然精准命中第 3 行原文
+    typo_executor = _fake_patch_executor(row, action_index=0, action_total=1)
+    typo_action = SimpleNamespace(
+        episode_id=301,
+        row_version=25,
+        field="script",
+        span=None,
+        old_text="石屑籦籦落下",
+        new_text="石屑簌簌落下",
+    )
+    with pytest.raises(WorkflowError) as caught:
+        typo_executor.edit_episode_text(typo_action)
+    assert caught.value.code == "text_not_found"
+    assert caught.value.details["old_text_preview"] == "石屑籦籦落下"
+    assert caught.value.details["nearest_match"]["line_number"] == 3
+    assert "石屑簌簌落下" in caught.value.details["nearest_match"]["actual_text"]
+
+
+def test_edit_episode_text_reports_ambiguous_span_version_and_handles_crlf():
+    row = SimpleNamespace(
+        id=301,
+        row_version=5,
+        script="第一句。\r\n重复一句。\r\n中间行。\r\n重复一句。\r\n",
+        outline="",
+    )
+    executor = _fake_patch_executor(row, action_index=1, action_total=3)
+
+    # 1. 多处匹配返回行号与上下文片段
+    ambiguous = SimpleNamespace(
+        episode_id=301,
+        row_version=5,
+        field="script",
+        span=None,
+        old_text="重复一句。",
+        new_text="改写一句。",
+    )
+    with pytest.raises(WorkflowError) as caught:
+        executor.edit_episode_text(ambiguous)
+    assert caught.value.code == "text_ambiguous"
+    assert "第 2/3 个动作" in caught.value.message
+    assert caught.value.details["occurrences"] == 2
+    assert [item["line_number"] for item in caught.value.details["match_previews"]] == [2, 4]
+
+    # 2. 选区不匹配返回实际文本预览
+    span_mismatch = SimpleNamespace(
+        episode_id=301,
+        row_version=5,
+        field="script",
+        span=SimpleNamespace(start=0, end=4),
+        old_text="错误原文",
+        new_text="新内容",
+    )
+    with pytest.raises(WorkflowError) as caught:
+        executor.edit_episode_text(span_mismatch)
+    assert caught.value.code == "text_span_mismatch"
+    assert caught.value.details["actual_text_preview"].startswith("第一句。")
+
+    # 3. 版本冲突返回动作位置及版本对比
+    stale = SimpleNamespace(
+        episode_id=301,
+        row_version=4,
+        field="script",
+        span=None,
+        old_text="中间行。",
+        new_text="新中间行。",
+    )
+    with pytest.raises(WorkflowError) as caught:
+        executor.edit_episode_text(stale)
+    assert caught.value.code == "entity_version_conflict"
+    assert caught.value.details["supplied_version"] == "4"
+    assert caught.value.details["current_version"] == "5"
+
+    # 4. CRLF 文本用 LF old_text 精确匹配并保持 CRLF 换行
+    crlf_edit = SimpleNamespace(
+        episode_id=301,
+        row_version=5,
+        field="script",
+        span=None,
+        old_text="第一句。\n重复一句。",
+        new_text="首句。\n改后一句。",
+    )
+    executor.edit_episode_text(crlf_edit)
+    assert row.row_version == 6
+    assert row.script.startswith("首句。\r\n改后一句。\r\n")

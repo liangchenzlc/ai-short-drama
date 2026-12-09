@@ -1,5 +1,7 @@
 """Atomic native edits; the invocation owns authority, transaction and replay."""
 
+from difflib import SequenceMatcher
+
 from sqlalchemy import select
 
 from short_drama.ai.prompts.registry import append_asset_prompt_preset
@@ -72,9 +74,11 @@ class StandardPatchExecutor:
         self.shot_episode = None
         self.versions, self.changes, self.refs, self.resources = {}, [], {}, {}
         self.temporary_ids, self.collections, self.partial_edits = {}, {}, set()
+        self.action_index, self.action_total = 0, len(values.actions)
 
     def apply(self):
-        for action in self.values.actions:
+        for index, action in enumerate(self.values.actions):
+            self.action_index = index
             match action.action:
                 case "save_workspace_settings":
                     self.settings(action)
@@ -229,7 +233,19 @@ class StandardPatchExecutor:
         initial = self.versions.setdefault(key, current)
         if supplied not in {initial, current}:
             code = "collection_version_conflict" if collection else "entity_version_conflict"
-            raise WorkflowError(code, "内容已更改，请重新核对", 409)
+            raise WorkflowError(
+                code,
+                "内容已更改，请重新核对",
+                409,
+                details={
+                    "action_index": self.action_index,
+                    "total_actions": self.action_total,
+                    "kind": kind,
+                    "id": str(identifier),
+                    "supplied_version": str(supplied),
+                    "current_version": str(current),
+                },
+            )
         return current
 
     def settings(self, action):
@@ -324,33 +340,70 @@ class StandardPatchExecutor:
         field = action.field
         current = getattr(row, field) or ""
         version = self.version("episode", row.id, action.row_version, row.row_version)
+        old_text, new_text = action.old_text, action.new_text
+        if "\r\n" in current and "\r\n" not in old_text and "\n" in old_text:
+            crlf_old = old_text.replace("\n", "\r\n")
+            if crlf_old in current:
+                old_text = crlf_old
+                new_text = new_text.replace("\r\n", "\n").replace("\n", "\r\n")
+        prefix = (
+            f"第 {self.action_index + 1}/{self.action_total} 个动作："
+            if self.action_total > 1
+            else ""
+        )
+        base_details = {
+            "action_index": self.action_index,
+            "total_actions": self.action_total,
+            "episode_id": str(row.id),
+            "field": field,
+            "row_version": str(row.row_version),
+        }
         if action.span is not None:
             start, end = action.span.start, action.span.end
-            if end > len(current) or current[start:end] != action.old_text:
+            if end > len(current) or current[start:end] != old_text:
                 raise WorkflowError(
                     "text_span_mismatch",
-                    "选区原文与当前版本不一致，请先重新读取该集最新正文。",
+                    f"{prefix}选区原文与当前版本不一致，请核对最新正文后重试。",
                     409,
+                    details={
+                        **base_details,
+                        "span": {"start": start, "end": end},
+                        "expected_preview": _text_preview(old_text, 200),
+                        "actual_text_preview": _text_preview(
+                            current[start : min(len(current), end + 40)], 200
+                        ),
+                    },
                 )
-            updated = current[:start] + action.new_text + current[end:]
+            updated = current[:start] + new_text + current[end:]
         else:
-            count = current.count(action.old_text)
+            count = current.count(old_text)
             if count == 0:
                 raise WorkflowError(
                     "text_not_found",
-                    "当前正文中未找到 old_text，请先读取该集最新内容并核对原文。",
+                    f"{prefix}当前正文中未找到 old_text，请核对原文后重试。",
                     409,
+                    details={
+                        **base_details,
+                        "old_text_preview": _text_preview(old_text, 200),
+                        "nearest_match": _nearest_text_match(current, old_text),
+                    },
                 )
             if count > 1:
                 raise WorkflowError(
                     "text_ambiguous",
                     (
-                        f"old_text 在正文中出现了 {count} 次，"
+                        f"{prefix}old_text 在正文中出现了 {count} 次，"
                         "请补充更多前后文使其唯一匹配，或提供 span。"
                     ),
                     409,
+                    details={
+                        **base_details,
+                        "occurrences": count,
+                        "old_text_preview": _text_preview(old_text, 200),
+                        "match_previews": _ambiguous_match_previews(current, old_text),
+                    },
                 )
-            updated = current.replace(action.old_text, action.new_text, 1)
+            updated = current.replace(old_text, new_text, 1)
         if current.strip() and not updated.strip():
             raise WorkflowError(
                 "text_clear_confirmation_required",
@@ -922,3 +975,76 @@ class StandardPatchExecutor:
             **settings,
             **({"episode_id": str(episode_id)} if episode_id is not None else {}),
         }
+
+
+def _text_preview(text: str, limit: int = 200) -> str:
+    return text if len(text) <= limit else f"{text[:limit]}..."
+
+
+def _line_similarity(anchor: str, candidate: str) -> float:
+    matcher = SequenceMatcher(None, anchor, candidate)
+    ratio = matcher.ratio()
+    if len(candidate) <= len(anchor):
+        return ratio
+    matched = sum(block.size for block in matcher.get_matching_blocks())
+    return max(ratio, (matched / len(anchor)) * 0.9)
+
+
+def _nearest_text_match(current: str, old_text: str) -> dict | None:
+    lines = current.splitlines()
+    if not lines:
+        return None
+    old_lines = old_text.splitlines()
+    non_empty = [line.strip() for line in old_lines if line.strip()]
+    if not non_empty:
+        return None
+    anchors = [non_empty[0]]
+    longest = max(non_empty, key=len)
+    if longest != anchors[0]:
+        anchors.append(longest)
+    best_index, best_ratio = 0, 0.0
+    for anchor in anchors:
+        for index, line in enumerate(lines):
+            candidate = line.strip()
+            if not candidate:
+                continue
+            ratio = _line_similarity(anchor, candidate)
+            if ratio > best_ratio:
+                best_index, best_ratio = index, ratio
+        if best_ratio >= 0.7:
+            break
+    if best_ratio < 0.45:
+        return None
+    window = max(1, min(len(old_lines), 4))
+    start = best_index
+    end = min(len(lines), best_index + window)
+    if len(old_lines) == 1:
+        actual = lines[best_index]
+    else:
+        actual = "\n".join(lines[start:end])
+        best_ratio = max(
+            best_ratio, SequenceMatcher(None, old_text.strip(), actual.strip()).ratio()
+        )
+    return {
+        "line_number": start + 1,
+        "similarity": round(best_ratio, 2),
+        "actual_text": _text_preview(actual, 320),
+    }
+
+
+def _ambiguous_match_previews(current: str, old_text: str, *, limit: int = 3) -> list[dict]:
+    previews, cursor = [], 0
+    while len(previews) < limit:
+        position = current.find(old_text, cursor)
+        if position == -1:
+            break
+        start = max(0, position - 24)
+        end = min(len(current), position + len(old_text) + 24)
+        previews.append(
+            {
+                "line_number": current.count("\n", 0, position) + 1,
+                "excerpt": _text_preview(current[start:end], 200),
+            }
+        )
+        cursor = position + len(old_text)
+    return previews

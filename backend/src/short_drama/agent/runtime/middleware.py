@@ -21,13 +21,19 @@ from short_drama.agent.context.budget import (
     wire_tool_counts,
 )
 from short_drama.agent.context.capabilities import (
+    budget_output_reserve,
     compaction_keep_tokens,
     compaction_trigger_tokens,
     context_profile,
     request_output_tokens,
 )
 from short_drama.agent.context.graph import scope_context
-from short_drama.agent.context.tool_results import compact_aged_tool_results
+from short_drama.agent.context.tool_results import (
+    PRUNE_MINIMUM_TOKENS,
+    PRUNE_PROTECT_TOKENS,
+    compact_aged_tool_results,
+    compact_tool_message,
+)
 from short_drama.agent.gateway.contracts import AgentGatewayError
 from short_drama.agent.gateway.requests import project_model_input
 from short_drama.agent.runtime.context import execution_scope, model_compaction
@@ -163,7 +169,6 @@ class TaskScopeMiddleware(AgentMiddleware):
             context.scope_id,
             request.tool_call["id"],
             fence=context.fence,
-            memory_epoch=request.state.get("memory_epoch", 0),
         )
         async with context.subtask_slots:
             token = execution_scope.set(scope_id)
@@ -242,7 +247,7 @@ def _pinned_pairs(messages, activations):
         for item in activations
         if item.get("active") and item.get("body_operation_id")
     }
-    call_ids = set()
+    skill_call_ids = set()
     for message in messages:
         if (
             isinstance(message, ToolMessage)
@@ -251,23 +256,33 @@ def _pinned_pairs(messages, activations):
         ):
             result = json.loads(message.content)
             if result.get("instructions") and result.get("body_operation_id") in operations:
-                call_ids.add(message.tool_call_id)
+                skill_call_ids.add(message.tool_call_id)
+    call_ids = set(skill_call_ids)
     group_ids = set()
     for message in messages:
         if isinstance(message, AIMessage) and any(
-            call["id"] in call_ids for call in message.tool_calls
+            call["id"] in skill_call_ids for call in message.tool_calls
         ):
             group_ids.add(message.id)
             call_ids.update(call["id"] for call in message.tool_calls)
     paired = {message.tool_call_id for message in messages if isinstance(message, ToolMessage)}
     if not call_ids.issubset(paired):
         raise Conflict("活动方法的工具调用组不完整")
-    return [
-        message
-        for message in messages
-        if message.id in group_ids
-        or (isinstance(message, ToolMessage) and message.tool_call_id in call_ids)
-    ]
+    last_ai_id = next((m.id for m in reversed(messages) if isinstance(m, AIMessage)), None)
+    pinned = []
+    for message in messages:
+        if message.id in group_ids:
+            pinned.append(message)
+        elif isinstance(message, ToolMessage) and message.tool_call_id in call_ids:
+            if (
+                message.tool_call_id not in skill_call_ids
+                and last_ai_id is not None
+                and last_ai_id not in group_ids
+            ):
+                pinned.append(compact_tool_message(message) or message)
+            else:
+                pinned.append(message)
+    return pinned
 
 
 class SkillSummarizationMiddleware(AgentMiddleware):
@@ -283,17 +298,42 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 return await self._summarize(request, handler)
             except AgentGatewayError as error:
                 facts = error.context_budget or {}
-                if not (
+                if (
                     error.code == "agent_context_budget_exhausted"
                     and error.requests == 0
                     and not error.accepted_unknown
                     and facts.get("phase") == "main"
                     and facts.get("source") == "assistant"
                 ):
-                    raise
-                limit = facts["input_limit_tokens"]
-                ceiling = limit - max(0, facts["estimated_input_tokens"] - limit) - SAFETY_TOKENS
-                return await self._summarize(request, handler, input_ceiling=ceiling)
+                    limit = facts["input_limit_tokens"]
+                    ceiling = (
+                        limit - max(0, facts["estimated_input_tokens"] - limit) - SAFETY_TOKENS
+                    )
+                    return await self._summarize(request, handler, input_ceiling=ceiling)
+                if (
+                    error.code == "agent_provider_context_exceeded"
+                    and error.requests == 1
+                    and not error.accepted_unknown
+                ):
+                    snapshot = getattr(request.model, "snapshot", {})
+                    window = context_profile(snapshot)["context_window_tokens"]
+                    reserve = budget_output_reserve(snapshot, "assistant")
+                    limit = input_limit(reserve, context_window=window)
+                    current = estimate_input_tokens(
+                        project_model_input(
+                            request.model,
+                            [
+                                *([request.system_message] if request.system_message else []),
+                                *request.messages,
+                            ],
+                            tools=request.tools,
+                            settings=request.model_settings,
+                        ),
+                        references=True,
+                    )
+                    ceiling = max(MIN_ASSISTANT_OUTPUT_TOKENS, min(limit, current) // 2)
+                    return await self._summarize(request, handler, input_ceiling=ceiling)
+                raise
 
     async def _summarize(self, request, handler, *, input_ceiling=None):
         state, messages = request.state, request.messages
@@ -304,17 +344,16 @@ class SkillSummarizationMiddleware(AgentMiddleware):
             *_pinned_pairs(messages, state.get("skill_activations", [])),
             *context_messages,
         ]
-        pinned_ids = {message.id for message in pinned}
+        pinned_by_id = {message.id: message for message in pinned}
+        pinned_ids = set(pinned_by_id)
         unpinned = [message for message in messages if message.id not in pinned_ids]
         snapshot = getattr(request.model, "snapshot", {})
         callbacks = getattr(request.model, "model_callbacks", None)
-        output = request_output_tokens(
-            snapshot,
-            "assistant",
-            request.model_settings.get(
-                "agent_output_tokens", getattr(callbacks, "max_output_tokens", None)
-            ),
+        requested_output = request.model_settings.get(
+            "agent_output_tokens", getattr(callbacks, "max_output_tokens", None)
         )
+        wire_output = request_output_tokens(snapshot, "assistant", requested_output)
+        output = budget_output_reserve(snapshot, "assistant", requested_output)
         window = context_profile(snapshot)["context_window_tokens"]
         limit = input_limit(output, context_window=window)
         if input_ceiling is not None:
@@ -326,7 +365,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 retained,
                 tools=request.tools,
                 settings=request.model_settings,
-                output_tokens=output,
+                output_tokens=wire_output,
             )
 
         original_ids = {message.id for message in messages}
@@ -345,7 +384,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                     if not isinstance(message, RemoveMessage) and message.id not in original_ids
                 ],
                 *[
-                    by_id.get(message.id, message)
+                    by_id.get(message.id, pinned_by_id.get(message.id, message))
                     for message in messages
                     if message.id in kept | pinned_ids
                     and not message.additional_kwargs.get("context_prefix_pinned")
@@ -354,17 +393,49 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 *context_messages,
             ]
 
+        exact_cache: dict[tuple[int, ...], int] = {}
+
         def count(history):
+            key = tuple(id(item) for item in history)
+            cached = exact_cache.get(key)
+            if cached is not None:
+                return cached
             retained = [
                 *([request.system_message] if request.system_message else []),
                 *retained_messages(history),
             ]
-            return estimate_input_tokens(
+            value = estimate_input_tokens(
                 project(retained),
                 references=True,
             )
+            exact_cache[key] = value
+            return value
 
         fixed = count([])
+
+        def _message_delta_tokens(message) -> int:
+            if isinstance(message, RemoveMessage):
+                return 0
+            wire = convert_to_openai_messages([message])
+            extra = message.additional_kwargs.get("reasoning_content")
+            if isinstance(extra, str) and extra and wire:
+                wire[0]["reasoning_content"] = extra
+            return estimate_input_tokens({"messages": wire}, references=True)
+
+        delta_cache: dict[int, int] = {}
+
+        def fast_count(history):
+            total = fixed
+            for message in history:
+                if isinstance(message, RemoveMessage):
+                    continue
+                message_id = id(message)
+                cost = delta_cache.get(message_id)
+                if cost is None:
+                    cost = _message_delta_tokens(message)
+                    delta_cache[message_id] = cost
+                total += cost
+            return total
 
         def reject(phase, estimated):
             return AgentGatewayError(
@@ -395,9 +466,12 @@ class SkillSummarizationMiddleware(AgentMiddleware):
                 if (state.get("output_recovery") or {}).get("next_output_tokens") is not None:
                     raise AgentGatewayError("agent_reasoning_output_limit")
                 output = reduced
-                request = request.override(
-                    model_settings={**request.model_settings, "agent_output_tokens": output}
-                )
+                if wire_output is not None and output < wire_output:
+                    wire_output = output
+                    request = request.override(
+                        model_settings={**request.model_settings, "agent_output_tokens": output}
+                    )
+                exact_cache.clear()
                 limit = input_limit(output, context_window=window)
                 if fixed < limit and count(unpinned) <= limit:
                     return await handler(request)
@@ -413,23 +487,42 @@ class SkillSummarizationMiddleware(AgentMiddleware):
             if input_ceiling is not None
             else self.keep or ("tokens", compaction_keep_tokens(fixed=fixed, limit=limit))
         )
-        if trigger[0] == "tokens" and count(unpinned) >= trigger[1]:
-            micro_compacted, changed = compact_aged_tool_results(unpinned)
-            if changed:
-                unpinned = micro_compacted
-                if (
-                    input_ceiling is None
-                    and count(unpinned) < trigger[1]
-                    and count(unpinned) <= limit
-                ):
-                    compacted = [
-                        RemoveMessage(id=REMOVE_ALL_MESSAGES),
-                        *retained_messages(unpinned),
-                    ]
-                    retained = [m for m in compacted if not isinstance(m, RemoveMessage)]
-                    return await self._finish_compaction(
-                        request, handler, state, compacted, retained
-                    )
+        if input_ceiling is None and trigger[0] == "tokens":
+            current_tokens = count(unpinned)
+            if current_tokens >= trigger[1]:
+                micro_compacted, changed = compact_aged_tool_results(
+                    unpinned, keep_recent_ai_turns=2
+                )
+                if changed:
+                    micro_tokens = count(micro_compacted)
+                    if micro_tokens < trigger[1] and micro_tokens <= limit:
+                        compacted = [
+                            RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                            *retained_messages(micro_compacted),
+                        ]
+                        retained = [m for m in compacted if not isinstance(m, RemoveMessage)]
+                        return await self._finish_compaction(
+                            request, handler, state, compacted, retained
+                        )
+            elif current_tokens >= fixed + int(max(0, trigger[1] - fixed) * 0.75):
+                micro_compacted, changed = compact_aged_tool_results(
+                    unpinned,
+                    keep_recent_ai_turns=2,
+                    protect_recent_tokens=PRUNE_PROTECT_TOKENS,
+                    min_reclaim_tokens=PRUNE_MINIMUM_TOKENS,
+                )
+                if changed:
+                    micro_tokens = count(micro_compacted)
+                    if micro_tokens < current_tokens and micro_tokens <= limit:
+                        compacted = [
+                            RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                            *retained_messages(micro_compacted),
+                        ]
+                        retained = [m for m in compacted if not isinstance(m, RemoveMessage)]
+                        return await self._finish_compaction(
+                            request, handler, state, compacted, retained
+                        )
+        # 微压缩未能降回阈值以下时，必须把原始 unpinned 交给 LLM 摘要器，避免丢证据。
         summary_input = unpinned
         last_group = next(
             (
@@ -460,7 +553,7 @@ class SkillSummarizationMiddleware(AgentMiddleware):
         # Native retention counts the same fixed envelope; reserve its cost in both thresholds.
         summarizer = SummarizationMiddleware(
             model=self.model,
-            token_counter=count,
+            token_counter=fast_count,
             trigger=trigger,
             keep=keep,
             trim_tokens_to_summarize=self.trim_tokens_to_summarize,

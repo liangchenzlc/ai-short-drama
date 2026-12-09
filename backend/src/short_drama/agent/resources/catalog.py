@@ -5,7 +5,6 @@ from sqlalchemy import select
 from short_drama.agent.context.attachments import readable_attachments
 from short_drama.agent.context.delegation import delegated_inputs_locked, scope_snapshot_locked
 from short_drama.agent.context.subjects import snapshot_subjects
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.resolver import attachment_ref
 from short_drama.core.exceptions import NotFound
 from short_drama.domain.assistant.execution.models import AgentRun
@@ -17,25 +16,20 @@ from short_drama.service.assistant.context.subject import selection_metadata
 def attachments_locked(session, conversation, task, *, files=None):
     binding = session.info.get("assistant_scope")
     delegated = delegated_inputs_locked(session, *binding) if binding else None
-    restricted, _ = restricted_messages(session, conversation.id)
     result = dict(
-        readable_attachments(
-            session, conversation, task, restricted_ids=restricted, delegated=delegated
-        )
+        readable_attachments(session, conversation, task, restricted_ids=set(), delegated=delegated)
         if files is None
         else files
     )
     snapshot = scope_snapshot_locked(session, task)
     metadata = selection_metadata(session, conversation.owner_user_id, snapshot)
     selected = {item["subject_key"] for item in metadata if item["availability"] != "unavailable"}
-    for message_id, payload in session.execute(
+    for _message_id, payload in session.execute(
         select(AgentTaskInput.message_id, AgentTaskInput.payload).where(
             AgentTaskInput.task_id == task.id,
             AgentTaskInput.input_revision <= task.applied_input_revision,
         )
     ):
-        if message_id in restricted:
-            continue
         nodes = {
             f"node:{item['id']}"
             for item in snapshot_subjects(payload.get("context_snapshot"))

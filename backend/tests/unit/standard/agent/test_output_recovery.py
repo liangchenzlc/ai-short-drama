@@ -226,7 +226,10 @@ def test_second_summary_keeps_required_current_media_group():
         "provider": "compatible",
         "base_url": "https://model.invalid/v1",
         "model_key": "fixture",
+        "row_version": 1,
+        "credential_identity": "fixture",
     }
+    config["capability_cache"] = {"agent_inputs": {**config, "context_window_tokens": 65536}}
     resources = GraphResources(None, config, None)
     intents = [
         HydrationIntent(

@@ -20,6 +20,22 @@ DefaultModes = frozenset[str] | Literal["always"] | None
 TOOL_VERSION = 8
 
 
+def compact_json_schema(schema: Any) -> Any:
+    """Drop redundant Pydantic `title` and `default: null` metadata to trim tool token overhead."""
+    if isinstance(schema, list):
+        return [compact_json_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    nullable = isinstance(schema.get("anyOf"), list) and any(
+        isinstance(option, dict) and option.get("type") == "null" for option in schema["anyOf"]
+    )
+    return {
+        key: compact_json_schema(value)
+        for key, value in schema.items()
+        if key != "title" and not (key == "default" and value is None and nullable)
+    }
+
+
 def validate_tool_arguments(schema, arguments):
     try:
         return schema.model_validate(arguments)

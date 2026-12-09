@@ -45,12 +45,12 @@ class AssistantTraceService(AgentRunService):
 
     def _binding(self, conversation_id, run_id, block_id, resource_id):
         conversation, run = self._trace_run(conversation_id, run_id)
-        row = AssistantTraceDAO(self.session).latest(
-            conversation.id, run.id, parse_identifier(block_id), conversation.next_event_seq - 1
+        row = AssistantTraceDAO(self.session).get(
+            conversation.id, run.id, parse_identifier(block_id)
         )
         if row is None:
             raise NotFound("轨迹详情不可访问")
-        scope = self.session.get(AgentExecutionScope, int(row.payload["execution_scope_id"]))
+        scope = self.session.get(AgentExecutionScope, row.scope_id)
         if (
             scope is None
             or scope.run_id != run.id
@@ -66,12 +66,6 @@ class AssistantTraceService(AgentRunService):
             None,
         )
         if binding is None:
-            raise NotFound("轨迹详情不可访问")
-        if (
-            row.payload.get("error")
-            and binding["kind"] == "archive"
-            and binding["name"] in {"input", "output"}
-        ):
             raise NotFound("轨迹详情不可访问")
         return conversation, deepcopy(binding)
 
@@ -136,12 +130,6 @@ class AssistantTraceService(AgentRunService):
                 text = AgentSkillService(None, self.settings, self.storage.storage)._resource_bytes(
                     manifest
                 )
-        with self._transaction(read_only=True):
-            conversation, current = self._binding(conversation_id, run_id, block_id, resource_id)
-            if current != binding:
-                raise NotFound("轨迹详情不可访问")
-            if binding["kind"] == "skill":
-                self._version(conversation, binding)
         offset = binding.get("offset") or 0
         length = binding.get("length")
         content = None

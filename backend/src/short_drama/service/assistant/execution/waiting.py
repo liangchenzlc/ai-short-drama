@@ -55,12 +55,12 @@ def generation_result_locked(session, conversation, task, run, operation, genera
     )
 
 
-def _generation_result_available(result):
-    # Stop waiting once the native attempt is over; an unverified result is not a failure.
-    return all(
-        item["generation_status"] in {"succeeded", "failed", "cancelled"}
-        for item in result["items"]
-    )
+def _generation_result_available(result, expected_ids=None):
+    # Stop waiting once all native attempts are over (or missing/deleted so we don't spin forever).
+    items = result.get("items", [])
+    if expected_ids is not None and len(items) < len(expected_ids):
+        return True
+    return all(item["generation_status"] in {"succeeded", "failed", "cancelled"} for item in items)
 
 
 def refresh_ready_locked(session, conversation, task, run, operation):
@@ -68,10 +68,14 @@ def refresh_ready_locked(session, conversation, task, run, operation):
     if state["consumed"] or state["ready"] or operation.error:
         return state["ready"]
     if state["kind"] == "generation":
-        result = generation_result_locked(
-            session, conversation, task, run, operation, state["generation_ids"]
-        )
-        if _generation_result_available(result):
+        try:
+            result = generation_result_locked(
+                session, conversation, task, run, operation, state["generation_ids"]
+            )
+            available = _generation_result_available(result, state["generation_ids"])
+        except NotFound:
+            available = True
+        if available:
             operation.wait_state = {**state, "ready": True}
             append_event(
                 session,
@@ -128,6 +132,24 @@ def persist_interrupts_locked(
     for operation in operations:
         if str(operation.id) in completed_operations and operation.finished_at is not None:
             operation.wait_state = {**operation.wait_state, "consumed": True}
+
+
+def reset_parent_waits_locked(session, conversation, run) -> None:
+    """Transition paused parent task blocks back to running on resume."""
+    from sqlalchemy import select
+
+    parents = session.scalars(
+        select(AgentOperation).where(
+            AgentOperation.run_id == run.id,
+            AgentOperation.tool_name == "task",
+            AgentOperation.finished_at.is_(None),
+            AgentOperation.status.in_(("waiting_input", "waiting_media")),
+        )
+    ).all()
+    for parent in parents:
+        parent.status, parent.phase = "running", "tool_running"
+        parent.row_version += 1
+        operation_block_locked(session, conversation, run, parent)
 
 
 class GenerationWaitService:
@@ -237,8 +259,6 @@ class GenerationWaitService:
     def _bind_parent_waits(session, conversation, task, run, visible):
         from sqlalchemy import select
 
-        from short_drama.agent.task.events import task_event
-
         by_scope = {}
         for operation in AgentWaitingDAO(session).for_run(run.id):
             if str(operation.id) in visible and not operation.wait_state["consumed"]:
@@ -260,18 +280,7 @@ class GenerationWaitService:
             user = any(row.wait_state["kind"] == "user_input" for row in by_scope[scope.id])
             parent.status = parent.phase = "waiting_input" if user else "waiting_media"
             parent.row_version += 1
-            task_event(
-                session,
-                conversation,
-                task,
-                "step.updated",
-                run=run,
-                operation_id=str(parent.id),
-                scope_id=str(scope.parent_scope_id),
-                child_scope_id=str(scope.id),
-                phase=parent.phase,
-                trace_version=str(parent.row_version),
-            )
+            operation_block_locked(session, conversation, run, parent)
 
 
 def collect_ready_waits(factory, settings, limit=100):

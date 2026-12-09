@@ -33,8 +33,6 @@ class AgentPublisher:
             try:
                 if not self.tick():
                     stop.wait(0.2)
-            except Exception as error:
-                logging.getLogger(__name__).error(
-                    "Agent outbox unavailable: %s", type(error).__name__
-                )
+            except Exception:
+                logging.getLogger(__name__).exception("Agent outbox unavailable")
                 stop.wait(1)

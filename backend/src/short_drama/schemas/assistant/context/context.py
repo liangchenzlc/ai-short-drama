@@ -43,7 +43,7 @@ class ModelInputsPatch(InputModel):
     row_version: Identifier
     image: bool
     audio: bool
-    context_window_tokens: Annotated[int, Field(strict=True, ge=16384, le=1048576)] | None = None
+    context_window_tokens: Annotated[int, Field(strict=True, ge=16384, le=2097152)] | None = None
     max_output_tokens: Annotated[int, Field(strict=True, ge=1, le=1048576)] | None = None
 
 
@@ -53,11 +53,11 @@ class ModelInputCapabilities(ReadModel):
     audio: bool = False
     video: Literal["sampled_frames", "unsupported"] = "unsupported"
     evidence: Literal["declared", "model_family", "text_only", "runtime"] = "runtime"
-    context_window_tokens: int = 65536
-    context_window_evidence: Literal["declared", "official_profile", "platform_default"] = (
+    context_window_tokens: int = 200_000
+    context_window_evidence: Literal["declared", "probed", "catalog", "platform_default"] = (
         "platform_default"
     )
-    max_output_tokens: int = 8192
-    output_capacity_evidence: Literal["declared", "official_profile", "platform_default"] = (
+    max_output_tokens: int = 32_768
+    output_capacity_evidence: Literal["declared", "probed", "catalog", "platform_default"] = (
         "platform_default"
     )

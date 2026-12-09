@@ -18,7 +18,11 @@ from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.runtime.context import merge_activations
 from short_drama.agent.task.queries import task_for_run
-from short_drama.agent.tools.contracts import ToolSpec, validate_tool_arguments
+from short_drama.agent.tools.contracts import (
+    ToolSpec,
+    compact_json_schema,
+    validate_tool_arguments,
+)
 from short_drama.agent.tools.scope import task_tool_scope
 from short_drama.core.exceptions import WorkflowError
 from short_drama.domain.assistant.execution.models import AgentToolCall
@@ -63,6 +67,28 @@ def runtime_spec(
     )
 
 
+def _compact_skill_message_payload(result: dict) -> dict:
+    """Strip persistence-only replay fields and verbose storage metadata from model ToolMessage."""
+    slim = {
+        key: value
+        for key, value in result.items()
+        if key not in {"activation_updates", "activation_record"}
+    }
+    resources = slim.get("resources")
+    if isinstance(resources, list):
+        slim["resources"] = [
+            {
+                key: item[key]
+                for key in ("path", "kind", "byte_size")
+                if key in item and item[key] is not None
+            }
+            if isinstance(item, dict)
+            else item
+            for item in resources
+        ]
+    return slim
+
+
 def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
     async def invoke(runtime: ToolRuntime, **kwargs: Any) -> dict:
         values = validate_tool_arguments(spec.args_schema, kwargs)
@@ -95,7 +121,9 @@ def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
                 ],
                 "messages": [
                     ToolMessage(
-                        content=json.dumps(result, ensure_ascii=False),
+                        content=json.dumps(
+                            _compact_skill_message_payload(result), ensure_ascii=False
+                        ),
                         name=spec.name,
                         tool_call_id=runtime.tool_call_id,
                         additional_kwargs={
@@ -117,7 +145,7 @@ def create_runtime_tool(spec: ToolSpec, *, description: str) -> StructuredTool:
         coroutine=invoke,
         name=spec.name,
         description=description,
-        args_schema=spec.args_schema.model_json_schema(),
+        args_schema=compact_json_schema(spec.args_schema.model_json_schema()),
     )
 
 

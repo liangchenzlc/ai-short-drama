@@ -106,9 +106,16 @@ class SandboxWorkspaceService:
                 SandboxFilter(metadata=self.metadata(scope_id), page_size=100)
             ).sandbox_infos
 
+    def _session(self):
+        return (
+            self.context.locked_session()
+            if hasattr(self.context, "locked_session")
+            else self.context.factory.begin()
+        )
+
     def ensure(self, scope_id: int, *, fence: tuple[int, str]) -> SandboxSync:
         with self.lock(scope_id):
-            with self.context.factory.begin() as session:
+            with self._session() as session:
                 scope = self._scope(session, scope_id, fence)
                 if scope.sandbox_status in {"cleanup_pending", "closed"}:
                     raise WorkflowError("agent_sandbox_closed", "此代码环境已结束或等待清理", 409)
@@ -172,7 +179,7 @@ class SandboxWorkspaceService:
                 )
                 if initialized.exit_code != 0:
                     raise WorkflowError("agent_sandbox_init", "代码环境初始化失败", 503)
-                with self.context.factory.begin() as session:
+                with self._session() as session:
                     scope = self._scope(session, scope_id, fence)
                     scope.sandbox_id, scope.sandbox_status = client.id, "running"
                 self._clients[scope_id] = client
@@ -193,7 +200,7 @@ class SandboxWorkspaceService:
             return self._backends[scope_id]
 
     def admitted(self, scope_id: int, fence: tuple[int, str]) -> None:
-        with self.context.factory.begin() as session:
+        with self._session() as session:
             self._scope(session, scope_id, fence)
 
     async def cancel(self) -> None:
@@ -204,17 +211,17 @@ class SandboxWorkspaceService:
     def release_for_wait(self, run_id: int, *, fence: tuple[int, str]) -> None:
         if run_id != self.context.run_id:
             raise NotFound("执行范围不存在")
-        with self.context.factory.begin() as session:
+        with self._session() as session:
             self._scope(session, self.context.scope_id, fence)
             run = lock_run(session, run_id)[2]
             identifiers = [scope.id for scope in sandbox_scopes_locked(session, run)]
         for scope_id in identifiers:
             with self.lock(scope_id):
-                with self.context.factory.begin() as session:
+                with self._session() as session:
                     scope = self._scope(session, scope_id, fence)
                     identifier = scope.sandbox_id
                 self._destroy(scope_id, identifier)
-                with self.context.factory.begin() as session:
+                with self._session() as session:
                     scope = self._scope(session, scope_id, fence, admission=False)
                     scope.sandbox_id, scope.sandbox_status = None, "released"
 
@@ -318,12 +325,18 @@ def _remove_workspace(
     if not root.is_absolute() or str(root) == "/" or path != str(expected):
         raise WorkflowError("agent_sandbox_cleanup_path", "持久工作区绑定不属于部署目录", 409)
     # 维护容器只接受数据库推导的目录；模型没有父目录挂载或这个调用入口。
-    script = (
-        "import pathlib,shutil; root=pathlib.Path('/cleanup'); "
-        f"parent=root/'run-{run_id}'; target=parent/'scope-{scope_id}'; "
-        "assert parent.parent==root and not parent.is_symlink() and not target.is_symlink(); "
-        "shutil.rmtree(target) if target.exists() else None; "
-        "parent.rmdir() if parent.exists() and not any(parent.iterdir()) else None"
+    script = "\n".join(
+        [
+            "import pathlib, shutil",
+            "root = pathlib.Path('/cleanup')",
+            f"parent = root / 'run-{run_id}'",
+            f"target = parent / 'scope-{scope_id}'",
+            "assert parent.parent == root and not parent.is_symlink() and not target.is_symlink()",
+            "if target.exists():",
+            "    shutil.rmtree(target)",
+            "if parent.exists() and not any(parent.iterdir()):",
+            "    parent.rmdir()",
+        ]
     )
     maintenance = SandboxSync.create(
         image,

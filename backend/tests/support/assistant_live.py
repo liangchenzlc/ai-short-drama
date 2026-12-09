@@ -4,7 +4,6 @@ from sqlalchemy import select
 
 from short_drama.ai.gateway.transport import SafeTransport
 from short_drama.domain.assistant.execution.models import AgentTurn
-from short_drama.domain.assistant.memory.memory import AgentMemoryJob
 
 
 class RunLedgerObservation:
@@ -20,13 +19,9 @@ class RunLedgerObservation:
     def outputs(self):
         with self.factory() as session:
             turns = session.scalars(select(AgentTurn).order_by(AgentTurn.id)).all()
-            jobs = session.scalars(select(AgentMemoryJob).where(AgentMemoryJob.attempts > 0)).all()
             return [
                 {"source": turn.usage.get("source"), "usage": turn.usage, "status": turn.status}
                 for turn in turns
-            ] + [
-                {"source": "memory_maintenance", "usage": job.usage, "status": job.status}
-                for job in jobs
             ]
 
     @property

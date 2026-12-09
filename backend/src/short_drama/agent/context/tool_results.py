@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
 from short_drama.agent.context.budget import estimate_input_tokens, input_limit
-from short_drama.agent.context.capabilities import context_profile
+from short_drama.agent.context.capabilities import budget_output_reserve, context_profile
 from short_drama.agent.context.subjects import eligible_snapshot, subject_memory_keys
 from short_drama.agent.tools.contracts import WAIT_GENERATION_TOOL
 from short_drama.service.assistant.context.subject import selection_metadata
@@ -20,6 +20,15 @@ INLINE_TOOLS = SKILL_BODY_TOOLS | {
     "runtime__ask_user",
     WAIT_GENERATION_TOOL,
 }
+PROTECTED_MICRO_COMPACT_TOOLS = frozenset(
+    {
+        "runtime__load_skill",
+        "runtime__ask_user",
+        WAIT_GENERATION_TOOL,
+    }
+)
+PRUNE_PROTECT_TOKENS = 40_000
+PRUNE_MINIMUM_TOKENS = 20_000
 
 
 def eligible_scope_keys(session, owner_id, snapshot, restricted):
@@ -40,12 +49,10 @@ def eligible_scope_keys(session, owner_id, snapshot, restricted):
     )
 
 
-def source_context_eligible(context, memory_epoch, restricted, scope_keys, state=None):
+def source_context_eligible(context, scope_keys, state=None):
     return bool(
         context is not None
-        and context["memory_epoch"] == memory_epoch
         and set(context["subject_keys"]).issubset(scope_keys)
-        and not {str(value) for value in restricted}.intersection(context["source_message_ids"])
         and (
             state is None
             or set(context["skill_activation_ids"]).issubset(
@@ -122,7 +129,10 @@ def project_tool_result(output, *, operation_id, tool_name, snapshot, wait_state
     profile = context_profile(snapshot)
     threshold = min(
         8192,
-        input_limit(profile["max_output_tokens"], context_window=profile["context_window_tokens"])
+        input_limit(
+            budget_output_reserve(snapshot, "assistant"),
+            context_window=profile["context_window_tokens"],
+        )
         // 4,
     )
     if isinstance(output, Command):
@@ -181,8 +191,12 @@ def _project_message(message, operation_id, threshold):
     )
 
 
+def compact_tool_message(message: ToolMessage, *, min_chars: int = 1200) -> ToolMessage | None:
+    return _aged_tool_replacement(message, min_chars)
+
+
 def _aged_tool_replacement(message: ToolMessage, min_chars: int) -> ToolMessage | None:
-    if message.status == "error" or message.name in INLINE_TOOLS:
+    if message.status == "error" or message.name in PROTECTED_MICRO_COMPACT_TOOLS:
         return None
     text = result_text(message.content)
     if len(text) <= min_chars:
@@ -206,25 +220,48 @@ def _aged_tool_replacement(message: ToolMessage, min_chars: int) -> ToolMessage 
         "preview": text[:240],
         "total_characters": len(text),
     }
+    if isinstance(parsed, dict):
+        for key in ("activation_id", "path", "offset", "next_offset", "operation_id", "view"):
+            if parsed.get(key) is not None:
+                payload[key] = parsed[key]
     if receipt_id:
         payload["receipt_operation_id"] = str(receipt_id)
     return message.model_copy(update={"content": json.dumps(payload, ensure_ascii=False)})
 
 
 def compact_aged_tool_results(
-    messages: list, *, keep_recent_ai_turns: int = 4, min_chars: int = 1200
+    messages: list,
+    *,
+    keep_recent_ai_turns: int = 2,
+    min_chars: int = 1200,
+    protect_recent_tokens: int = 0,
+    min_reclaim_tokens: int = 0,
 ) -> tuple[list, bool]:
     ai_indices = [index for index, item in enumerate(messages) if isinstance(item, AIMessage)]
     if len(ai_indices) <= keep_recent_ai_turns:
         return list(messages), False
     cutoff = ai_indices[-keep_recent_ai_turns]
-    compacted, changed = [], False
+    if protect_recent_tokens > 0:
+        protected = 0
+        for index in range(len(messages) - 1, -1, -1):
+            protected += estimate_input_tokens({"content": result_text(messages[index].content)})
+            if protected >= protect_recent_tokens:
+                cutoff = min(cutoff, index)
+                break
+        else:
+            return list(messages), False
+    compacted, changed, reclaimed = [], False, 0
     for index, message in enumerate(messages):
         if index < cutoff and isinstance(message, ToolMessage):
             replaced = _aged_tool_replacement(message, min_chars)
             if replaced is not None:
+                before = estimate_input_tokens({"content": result_text(message.content)})
+                after = estimate_input_tokens({"content": result_text(replaced.content)})
+                reclaimed += max(0, before - after)
                 compacted.append(replaced)
                 changed = True
                 continue
         compacted.append(message)
-    return compacted, changed
+    if not changed or reclaimed < min_reclaim_tokens:
+        return list(messages), False
+    return compacted, True

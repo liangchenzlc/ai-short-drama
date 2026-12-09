@@ -1,15 +1,11 @@
 """Task-scoped immutable methods; directory settings only govern new activations."""
 
-from copy import deepcopy
-
 from sqlalchemy import select
 
+from short_drama.agent.resources.contracts import HydrationIntent
+from short_drama.agent.resources.resolver import ResourceResolver, skill_resource_ref
 from short_drama.agent.skill.contracts import MAX_ACTIVATIONS as MAX_ACTIVATIONS
 from short_drama.agent.skill.contracts import MAX_ACTIVE as MAX_ACTIVE
-from short_drama.agent.skill.contracts import MAX_INSTRUCTION_BYTES as MAX_INSTRUCTION_BYTES
-from short_drama.agent.skill.contracts import (
-    MAX_RESOURCE_CONTEXT_BYTES as MAX_RESOURCE_CONTEXT_BYTES,
-)
 from short_drama.agent.skill.contracts import SKILL_LOAD as SKILL_LOAD
 from short_drama.agent.skill.contracts import SKILL_RESOURCE as SKILL_RESOURCE
 from short_drama.agent.skill.contracts import SKILL_SEARCH as SKILL_SEARCH
@@ -17,11 +13,11 @@ from short_drama.agent.skill.contracts import ReadSkillResource as ReadSkillReso
 from short_drama.agent.skill.contracts import SearchSkills as SearchSkills
 from short_drama.agent.skill.contracts import activation_summary as activation_summary
 from short_drama.agent.skill.contracts import activations as activations
-from short_drama.agent.tools.contracts import TOOL_VERSION
 from short_drama.core.exceptions import BusinessError, NotFound, WorkflowError
 from short_drama.domain.assistant.tasks.task import AgentOperation
 from short_drama.domain.skills.catalog.skill import AgentSkillVersion
-from short_drama.service.skills.catalog.skill import AgentSkillService
+from short_drama.schemas.skills.catalog.skill import MAX_RESOURCE_BYTES
+from short_drama.service.media.files.storage import StorageService
 
 
 def _mode_issue(task, skill):
@@ -81,51 +77,27 @@ def finish_resource_locked(session, conversation, task, operation, values, prepa
         raise WorkflowError(
             "assistant_skill_resource_changed", "冻结资料校验不一致，请核对原版本", 409
         )
-    result = prepared["result"]
-    if operation.tool_version in {2, 3, TOOL_VERSION}:
-        operation.result_refs = [
-            {
-                "kind": "skill_resource",
-                "activation_id": str(values.activation_id),
-                "path": values.path,
-                "offset": values.offset,
-            }
-        ]
-        return result
-    records = deepcopy(activations(state))
-    activation = next(item for item in records if item["id"] == str(values.activation_id))
-    if result not in activation["resource_reads"]:
-        size = sum(
-            len(item["content"].encode("utf-8"))
-            for entry in records
-            for item in entry["resource_reads"]
-        )
-        if size + len(result["content"].encode("utf-8")) > MAX_RESOURCE_CONTEXT_BYTES:
-            raise WorkflowError(
-                "assistant_skill_resource_budget",
-                "任务方法资料上下文已达 32 KiB 上限，请缩小读取范围",
-                409,
-            )
-        activation["resource_reads"].append(result)
-        state["skill_activations"] = records
     operation.result_refs = [
         {
             "kind": "skill_resource",
-            **activation_summary(activation),
+            "activation_id": str(values.activation_id),
             "path": values.path,
             "offset": values.offset,
-            "next_offset": result["next_offset"],
         }
     ]
-    return result
+    return prepared["result"]
 
 
-def read_resource_bytes(settings, manifest):
+def read_resource_bytes(settings, manifest) -> str:
     from short_drama.storage.minio import MinioStorage
 
     storage = MinioStorage(settings)
     try:
-        return AgentSkillService(None, settings, storage)._resource_bytes(manifest)
+        reference = skill_resource_ref(manifest, f"skill-resource:{manifest['path']}")
+        raw = ResourceResolver(StorageService(storage, settings)).read_bytes(
+            reference, MAX_RESOURCE_BYTES
+        )
+        return raw.decode("utf-8")
     finally:
         storage.close()
 
@@ -162,12 +134,6 @@ def prepare_resource_read(factory, settings, run_id, operation_id, fence, *, sta
                 session, conversation, task, operation, values, state=state
             )
             if manifest["kind"] == "image":
-                if operation.tool_version not in {2, 3, TOOL_VERSION}:
-                    raise WorkflowError(
-                        "agent_resource_modality", "此方法图片需要 Harness 读取", 409
-                    )
-                from short_drama.agent.resources.contracts import HydrationIntent
-                from short_drama.agent.resources.resolver import skill_resource_ref
                 from short_drama.domain.assistant.execution.models import AgentToolCall
 
                 reference = skill_resource_ref(

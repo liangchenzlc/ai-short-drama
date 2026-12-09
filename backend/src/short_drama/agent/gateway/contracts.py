@@ -76,6 +76,20 @@ def provider_failure_code(status, content):
     if status == 429:
         return "agent_provider_rate_limited"
     if any(
+        phrase in details
+        for phrase in (
+            "context_length_exceeded",
+            "maximum context length",
+            "context length exceeded",
+            "prompt is too long",
+            "input is too long",
+            "too many tokens",
+            "exceeds the context window",
+            "request exceeds the maximum size",
+        )
+    ):
+        return "agent_provider_context_exceeded"
+    if any(
         word in details
         for word in (
             "insufficient tool messages",
@@ -121,6 +135,8 @@ class AgentCapabilityEvidence:
     streaming: Literal["verified", "not_tested"] = "not_tested"
     requests: int = 0
     framework_version: str = FRAMEWORK_VERSION
+    probed_context_window_tokens: int | None = None
+    probed_max_output_tokens: int | None = None
 
 
 @dataclass(frozen=True, repr=False)

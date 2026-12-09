@@ -58,7 +58,7 @@ def test_catalog_has_one_spec_per_retained_capability_and_explicit_mcp_boundary(
         "The single SPEC catalog has not replaced duplicate tables"
     )
     specs = registry.TOOL_SPECS
-    assert len(specs) == 45
+    assert len(specs) == 44
     assert len({spec.name for spec in specs}) == len(specs)
     assert {spec.name for spec in specs if spec.expose_mcp} == {
         "workbench__apply_canvas_patch",
@@ -127,6 +127,8 @@ def test_mcp_directory_reads_cannot_expand_assistant_or_frozen_skill_tool_pool()
 
 
 def test_framework_tool_schema_hides_runtime_injection():
+    from short_drama.agent.tools.contracts import compact_json_schema
+
     registry = import_module("short_drama.agent.tools.registry")
     assert hasattr(registry, "get_spec"), "A ToolSpec lookup is required"
     adapter = import_module("short_drama.agent.tools.langchain")
@@ -135,7 +137,7 @@ def test_framework_tool_schema_hides_runtime_injection():
     assert tool.name == spec.name
     assert tool.description == spec.description
     assert "runtime" not in tool.tool_call_schema["properties"]
-    assert tool.args_schema == spec.args_schema.model_json_schema()
+    assert tool.args_schema == compact_json_schema(spec.args_schema.model_json_schema())
     assert tool.args_schema["additionalProperties"] is False
 
 
@@ -232,7 +234,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
     )
 
     runtime = [spec for spec in TOOL_SPECS if spec.source == "runtime"]
-    assert len(runtime) == 30
+    assert len(runtime) == 29
     from short_drama.agent.sandbox.native import FILESYSTEM
 
     native = {tool.name: tool for tool in FILESYSTEM.tools}
@@ -254,11 +256,7 @@ def test_runtime_specs_bind_concrete_tools_and_skill_validation_uses_injected_ca
         )
         if spec.name in native:
             assert spec.handler is native[spec.name]
-        elif (
-            spec.name
-            in {"runtime__ask_user", "runtime__wait_generation", "runtime__enable_tools"}
-            | resources
-        ):
+        elif spec.name in {"runtime__ask_user", "runtime__wait_generation"} | resources:
             assert isinstance(spec.handler, BaseTool)
             assert spec.name == spec.handler.name
             assert spec.handler.args_schema == spec.args_schema.model_json_schema()
@@ -529,96 +527,6 @@ def test_child_scope_filters_by_spec_policy_instead_of_tool_name():
         assert context.tool_lookup("allowed_probe") is allowed
     finally:
         execution_scope.reset(token)
-
-
-def test_visibility_keeps_mode_defaults_and_preserves_system_message():
-    import asyncio
-    from types import SimpleNamespace
-
-    from langchain.agents.middleware.types import ModelRequest, ModelResponse
-    from langchain_core.messages import AIMessage, SystemMessage
-
-    from short_drama.agent.runtime.agent import assistant_middleware
-    from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
-    from short_drama.agent.tools.langchain import create_langchain_tool
-    from short_drama.agent.tools.registry import TOOL_SPECS
-    from tests.support.assistant_model import ScriptedModel
-
-    tools = [create_langchain_tool(spec) for spec in TOOL_SPECS]
-    system = SystemMessage(content="BASE_SYSTEM")
-
-    for mode, expected in (
-        (
-            None,
-            {
-                "runtime__ask_user",
-                "runtime__update_plan",
-                "runtime__enable_tools",
-                "runtime__load_skill",
-                "runtime__read_skill_resource",
-                "task",
-            },
-        ),
-        (
-            "standard",
-            {
-                "runtime__ask_user",
-                "runtime__update_plan",
-                "runtime__enable_tools",
-                "runtime__load_skill",
-                "runtime__read_skill_resource",
-                "task",
-                "runtime__read_selected_subjects",
-                "workbench__read_standard_workspace",
-                "workbench__edit_standard_writing",
-            },
-        ),
-        (
-            "infinite_canvas",
-            {
-                "runtime__ask_user",
-                "runtime__update_plan",
-                "runtime__enable_tools",
-                "runtime__load_skill",
-                "runtime__read_skill_resource",
-                "task",
-                "runtime__describe_creation_target",
-                "runtime__read_selected_subjects",
-                "workbench__apply_canvas_patch",
-            },
-        ),
-    ):
-        middleware = assistant_middleware(
-            model=ScriptedModel(replies=[]),
-            tools=tools,
-            snapshot={"execution_target": {"mode": mode}} if mode else {},
-        )
-        visibility = next(item for item in middleware if isinstance(item, ToolVisibilityMiddleware))
-        visible = set()
-        seen_system = []
-
-        async def capture(request, seen_tools=visible, seen_sys=seen_system):
-            seen_tools.update(tool.name for tool in request.tools)
-            seen_sys.append(request.system_message)
-            return ModelResponse(result=[AIMessage(content="ready")])
-
-        asyncio.run(
-            visibility.awrap_model_call(
-                ModelRequest(
-                    model=SimpleNamespace(),
-                    tools=tools,
-                    messages=[],
-                    system_message=system,
-                    state={
-                        "execution_mode": mode,
-                        "permitted_tool_names": [tool.name for tool in tools],
-                    },
-                ),
-                capture,
-            )
-        )
-        assert visible == expected
-        assert seen_system == [system]
 
 
 def test_generation_wait_uses_the_submit_receipt_generation_ids():

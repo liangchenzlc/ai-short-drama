@@ -2,7 +2,6 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    ForeignKeyConstraint,
     Index,
     UniqueConstraint,
     text,
@@ -41,9 +40,6 @@ class AgentConversation(Base):
     next_event_seq: Mapped[int] = _number(1)
     next_item_seq: Mapped[int] = _number(1)
     fixed_requirements: Mapped[dict] = _json()
-    summary_covers_until_seq: Mapped[int] = _number(0)
-    active_summary_id: Mapped[int | None] = _number(nullable=True)
-    summary_generation: Mapped[int] = _number(0)
     create_key: Mapped[str | None] = mapped_column(
         VARCHAR(64, charset="ascii", collation="ascii_bin"), nullable=True
     )
@@ -52,14 +48,6 @@ class AgentConversation(Base):
     updated_at: Mapped[datetime] = _time()
 
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["active_summary_id", "id"],
-            ["agent_conversation_summaries.id", "agent_conversation_summaries.conversation_id"],
-            name="fk_agent_conversations_summary",
-            ondelete="RESTRICT",
-            onupdate="RESTRICT",
-            use_alter=True,
-        ),
         _fk(["owner_user_id"], "users", name="fk_agent_conversations_owner"),
         _fk(["project_id"], "projects", name="fk_agent_conversations_project"),
         UniqueConstraint("owner_user_id", "create_key", name="uk_agent_conversation_create"),

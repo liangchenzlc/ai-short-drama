@@ -27,6 +27,7 @@ from openai._streaming import SSEDecoder
 from pydantic import Field
 
 from short_drama.agent.context.capabilities import request_output_tokens
+from short_drama.agent.context.model_catalog import parse_probed_model_limits
 from short_drama.agent.gateway.contracts import (
     AgentCapabilityEvidence,
     AgentGatewayError,
@@ -53,58 +54,13 @@ REQUEST_CODEC = "agent.langchain-request"
 logger = logging.getLogger(__name__)
 
 
-def _json_structure_hint(raw_args: object) -> str:
-    if not isinstance(raw_args, str) or not raw_args.strip():
-        return "参数为空或非 JSON 对象"
-    try:
-        parsed = json.loads(raw_args)
-    except json.JSONDecodeError as error:
-        stack: list[str] = []
-        in_string = False
-        escaped = False
-        for ch in raw_args[: error.pos]:
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == '"':
-                    in_string = False
-                continue
-            if ch == '"':
-                in_string = True
-            elif ch in "{[":
-                stack.append(ch)
-            elif ch == "}" and stack and stack[-1] == "{":
-                stack.pop()
-            elif ch == "]" and stack and stack[-1] == "[":
-                stack.pop()
-        if in_string:
-            return "字符串未闭合或含未转义引号/换行"
-        if stack and stack[-1] == "[" and error.msg.startswith("Expecting ',' delimiter"):
-            return (
-                "未闭合的 '[' 数组内出现了对象键值对"
-                "（可能缺少 ']' 闭合数组，或提前用 '}' 闭合了元素）"
-            )
-        if "Extra data" in error.msg:
-            return "根对象提前闭合，末尾存在多余字段或括号"
-        if stack:
-            return f"JSON 语法错误（{error.msg}），仍有未闭合的 {''.join(stack[-3:])}"
-        return f"JSON 语法错误（{error.msg}）"
-    if not isinstance(parsed, dict):
-        return "顶层参数必须是 JSON 对象"
-    return "参数不符合 JSON 对象格式"
-
-
-def _invalid_tool_details(invalid_tool_calls, streamed_tools, protocol):
+def _invalid_tool_names(invalid_tool_calls, streamed_tools, protocol) -> tuple[str | None, ...]:
     names = []
-    hints = []
     seen = set()
     for item in invalid_tool_calls:
-        name = item.get("name")
-        seen.add((name, item.get("id")))
-        names.append(name)
-        hints.append(f"{name or 'unknown_tool'}：{_json_structure_hint(item.get('args'))}")
+        key = (item.get("name"), item.get("id"))
+        seen.add(key)
+        names.append(item.get("name"))
     for chunk in streamed_tools:
         args = chunk.get("args")
         if args == "" and protocol == "claude_messages.v1":
@@ -114,14 +70,11 @@ def _invalid_tool_details(invalid_tool_calls, streamed_tools, protocol):
                 continue
         except (TypeError, ValueError):
             pass
-        name = chunk.get("name")
-        key = (name, chunk.get("id"))
-        if key in seen:
-            continue
-        seen.add(key)
-        names.append(name)
-        hints.append(f"{name or 'unknown_tool'}：{_json_structure_hint(args)}")
-    return tuple(names), tuple(hints)
+        key = (chunk.get("name"), chunk.get("id"))
+        if key not in seen:
+            seen.add(key)
+            names.append(chunk.get("name"))
+    return tuple(names)
 
 
 def _endpoints(snapshot, protocol):
@@ -510,15 +463,11 @@ class ProtectedChatModel(BaseChatModel):
                 raise AgentGatewayError("incomplete_agent_response", accepted_unknown=True)
             if not truncated:
                 # SDK chunk aggregation tolerates partial JSON; a finished tool call may not.
-                invalid_tools, invalid_tool_hints = _invalid_tool_details(
+                invalid_tools = _invalid_tool_names(
                     result.invalid_tool_calls, streamed_tools, protocol
                 )
                 if invalid_tools:
-                    raise AgentGatewayError(
-                        "invalid_agent_tool_calls",
-                        invalid_tools=invalid_tools,
-                        invalid_tool_hints=invalid_tool_hints,
-                    )
+                    raise AgentGatewayError("invalid_agent_tool_calls", invalid_tools=invalid_tools)
             # Only the transient provider request contains hydrated media or credentials.
             values = result.model_dump()
 
@@ -593,7 +542,7 @@ class ProtectedChatModel(BaseChatModel):
                     accepted_unknown=bool(bridge.requests),
                 )
             else:
-                logger.warning("agent_gateway_sdk_failure (%s)", type(error).__name__)
+                logger.exception("agent_gateway_sdk_failure (%s)", type(error).__name__)
                 failure = AgentGatewayError(
                     "agent_provider_error",
                     requests=bridge.requests,
@@ -654,6 +603,48 @@ class LangChainGateway:
         self.settings = settings
         self.transport = transport or AgentHTTPTransport(settings)
 
+    async def probe_model_limits(self, snapshot, credential) -> tuple[int | None, int | None]:
+        """Best-effort GET /models metadata probe; unsupported gateways return (None, None)."""
+        if not isinstance(self.transport, AgentHTTPTransport):
+            return None, None
+        protocol = select_protocol(snapshot)
+        _url, root = _endpoints(snapshot, protocol)
+        secret, extra_headers, _secrets = _credentials(credential)
+        headers = {**extra_headers}
+        if protocol == "claude_messages.v1":
+            models_url = root.rstrip("/") + "/v1/models"
+            if secret:
+                headers.setdefault("x-api-key", secret)
+            headers.setdefault("anthropic-version", "2023-06-01")
+        else:
+            models_url = root.rstrip("/") + "/models"
+            if secret:
+                headers.setdefault("authorization", f"Bearer {secret}")
+
+        async def noop() -> None:
+            return None
+
+        try:
+            status, _headers, content = await self.transport.request(
+                "GET",
+                models_url,
+                headers=headers,
+                body=None,
+                max_bytes=2 * 1024**2,
+                on_send=noop,
+                timeout_seconds=10,
+                retry_connections=False,
+            )
+        except (GenerationError, AgentGatewayError, OSError, TimeoutError):
+            return None, None
+        if status != 200 or not content:
+            return None, None
+        try:
+            payload = json.loads(content.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None, None
+        return parse_probed_model_limits(payload, snapshot.get("model_key", ""))
+
     async def validate_capability(self, snapshot, credential, *, conversation_id, on_request=None):
         from langchain.agents.middleware import ModelCallLimitMiddleware
         from langchain_core.tools import StructuredTool
@@ -701,6 +692,7 @@ class LangChainGateway:
             {"messages": [HumanMessage(content="Run the capability check.")]}
         )
         result = state["messages"][-1]
+        probed_window, probed_output = await self.probe_model_limits(snapshot, credential)
         return AgentCapabilityEvidence(
             select_protocol(snapshot),
             calls == ["agent-capability-v1"],
@@ -708,4 +700,6 @@ class LangChainGateway:
             streaming="verified",
             requests=requests,
             framework_version=FRAMEWORK_VERSION,
+            probed_context_window_tokens=probed_window,
+            probed_max_output_tokens=probed_output,
         )

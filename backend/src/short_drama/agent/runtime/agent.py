@@ -11,7 +11,6 @@ from short_drama.agent.runtime.middleware import (
 )
 from short_drama.agent.runtime.model_retry import ModelRecoveryMiddleware
 from short_drama.agent.runtime.output_recovery import OutputRecoveryMiddleware
-from short_drama.agent.runtime.tool_visibility import ToolVisibilityMiddleware
 
 
 def build_agent(*, model, tools, middleware, checkpointer, system_prompt):
@@ -79,6 +78,5 @@ def assistant_middleware(*, model, tools, snapshot):
             trim_tokens_to_summarize=None,
         ),
         ModelRecoveryMiddleware(),
-        ToolVisibilityMiddleware(tools),
         SkillToolsMiddleware(tools),
     ]

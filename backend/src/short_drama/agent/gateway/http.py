@@ -14,7 +14,7 @@ from short_drama.ai.gateway.transport import validated_url
 from short_drama.ai.types import GenerationError
 
 logger = logging.getLogger(__name__)
-CONNECT_TIMEOUTS = (30, 60, 90, 120, 150, 180)
+CONNECT_TIMEOUTS = (10, 20, 30)
 
 
 class AgentHTTPTransport:
@@ -27,7 +27,7 @@ class AgentHTTPTransport:
         url: str,
         *,
         headers: dict,
-        body: dict,
+        body: dict | None,
         max_bytes: int,
         on_send: Callable[[], Awaitable[None]],
         on_headers: Callable[[int, dict], Awaitable[None]] | None = None,
@@ -38,7 +38,7 @@ class AgentHTTPTransport:
     ) -> tuple[int, dict, bytes]:
         url = validated_url(url)
         parts = urlsplit(url)
-        content = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        content = b"" if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         timeouts = CONNECT_TIMEOUTS if retry_connections else (min(30, timeout_seconds),)
         sent = False
 
@@ -99,7 +99,9 @@ class AgentHTTPTransport:
                             headers={
                                 **{key.lower(): value for key, value in headers.items()},
                                 "host": parts.netloc,
-                                "content-type": "application/json",
+                                **(
+                                    {"content-type": "application/json"} if body is not None else {}
+                                ),
                                 "accept-encoding": "identity",
                             },
                             extensions={"sni_hostname": parts.hostname, "trace": trace},

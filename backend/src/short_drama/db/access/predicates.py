@@ -163,13 +163,6 @@ def _condition(table, user_id):
         return c.conversation_id.in_(allowed_ids("agent_conversations", user_id))
     if name == "agent_memory_items":
         return c.owner_user_id == user_id
-    if name in {"agent_memory_revisions", "agent_memory_sources", "agent_memory_forget_rules"}:
-        return c.memory_id.in_(allowed_ids("agent_memory_items", user_id))
-    if name in {"agent_conversation_summaries", "agent_memory_jobs"}:
-        return and_(
-            c.owner_user_id == user_id,
-            c.conversation_id.in_(allowed_ids("agent_conversations", user_id)),
-        )
     if name in {
         "agent_task_inputs",
         "agent_task_requirements",
@@ -185,6 +178,7 @@ def _condition(table, user_id):
         "agent_messages",
         "agent_runs",
         "agent_events",
+        "agent_trace_blocks",
         "agent_discussion_revisions",
         "agent_batch_undos",
     }:

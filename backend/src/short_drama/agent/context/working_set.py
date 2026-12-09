@@ -11,7 +11,6 @@ from short_drama.agent.context.delegation import scope_snapshot_locked
 from short_drama.agent.context.operation_receipts import scoped_operation_locked
 from short_drama.agent.context.tool_results import eligible_scope_keys as eligible_scope_keys
 from short_drama.agent.context.tool_results import source_context_eligible
-from short_drama.agent.memory.sources import restricted_messages
 from short_drama.agent.resources.audit import pixels_delivered
 from short_drama.agent.task.sources import READ_TOOLS
 from short_drama.core.exceptions import WorkflowError
@@ -106,17 +105,14 @@ def _eligible(source, run, restricted, scope_keys, state=None, *, cross_run=Fals
     if source is None or source.status != "succeeded" or source.tool_name not in READ_TOOLS:
         return False
     context = (source.tool_result or {}).get("source_context")
+    if context is None:
+        return False
+    invalid = {str(identifier) for identifier in restricted}
+    if invalid.intersection(context.get("source_message_ids", [])):
+        return False
     if cross_run:
-        return bool(
-            context is not None
-            and set(context.get("subject_keys", [])).issubset(scope_keys)
-            and not {str(value) for value in restricted}.intersection(
-                context.get("source_message_ids", [])
-            )
-        )
-    return source_context_eligible(
-        context, run.checkpoint.get("memory_epoch", 0), restricted, scope_keys, state
-    )
+        return set(context.get("subject_keys", [])).issubset(scope_keys)
+    return source_context_eligible(context, scope_keys, state)
 
 
 def record_locked(session, conversation, task, operation, values: RecordObservation, settings):
@@ -126,12 +122,11 @@ def record_locked(session, conversation, task, operation, values: RecordObservat
     scoped_source = scoped_operation_locked(session, task, operation, int(values.operation_id))
     rows = AgentTranscriptDAO(session).evidence(task.id, [int(values.operation_id)])
     source = rows[0] if rows else None
-    restricted, _ = restricted_messages(session, conversation.id)
     scope_keys = eligible_scope_keys(
-        session, conversation.owner_user_id, scope_snapshot_locked(session, task), restricted
+        session, conversation.owner_user_id, scope_snapshot_locked(session, task), set()
     )
-    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, restricted))
-    if not _eligible(source, run, restricted, scope_keys):
+    scope_keys.update(scoped_text_attachment_keys(session, conversation, task, set()))
+    if not _eligible(source, run, set(), scope_keys):
         raise WorkflowError("invalid_tool_arguments", "工作笔记来源不是当前可用的成功操作", 422)
     visual = pixels_delivered(session, scoped_source)
     note = {

@@ -51,8 +51,23 @@ metadata:
 
 ### 三个必停确认拐点（Human-in-the-Loop）
 - **拐点 ① · 规格、导演风格与企划锁**：前置锁、一句话 4 要素合同、风格解耦卡与分集骨架确认后，再展开写正文剧本。
-- **拐点 ② · 剧本硬审与用户定稿锁（强停，严禁带病冲下游！）**：写完第 1 集（或当前批次）`Episode.script` 后，**必须**先跑 `scripts/check_script_and_prose.py` 并完成 `references/03` 的「观众视角 5 刀常识因果审修」，**将完整剧本呈现给用户确认通过后再进入 Stage 3 建资产与生图**（仅当用户明确指令“全自动一口气出完不用停”时才可跳过等待，但仍须通过全部机检与 5 刀自审）；基础形态资产母图验收后再派发变体与批量分镜。
+- **拐点 ①.5 · 场次表确认（Stage 2 新增，返工成本最低的拦截点）**：**Layer A 场次表**（每场 12 字段 + 所属单元 + 配额 + 场级钩子）**未确认前严禁开写正文**。表不过就改表，不要先写正文再返工——正文返工成本远高于改一行表。
+- **拐点 ② · 剧本硬审与用户定稿锁（强停，严禁带病冲下游！）**：写完第 1 集（或当前批次）`Episode.script` 后，**必须**先跑 `scripts/check_script_and_prose.py`（含 `--scene-table`）并完成 `references/03` 的「观众视角 5 刀常识因果审修」，**将完整剧本呈现给用户确认通过后再进入 Stage 3 建资产与生图**（仅当用户明确指令“全自动一口气出完不用停”时才可跳过等待，但仍须通过全部机检与 5 刀自审）；基础形态资产母图验收后再派发变体与批量分镜。
 - **拐点 ③ · 扣费媒体生成前确认**：每次调用 `workbench__submit_generation_batch` 前，明确汇报目标清单、张数/段数、所用模型与通道（首尾帧 vs 多参考），获确认后先小批试水再放量。
+
+### Stage 2 剧本生成八步流程（S2.0–S2.7）
+```
+S2.0 装载参数  读 assets/script-config.json；缺「题材方向/集数规模/目标平台」≥2 项才合并问一轮，
+               其余按最佳实践补全并写入产出末尾「假设清单」供秒级纠偏
+S2.1 写前契约  填 Episode.outline 10 项契约卡；**冲突形态决定 --mode**
+S2.2 出场次表  Layer A：每场一行 12 字段 → 【拐点 ①.5】确认
+S2.3 逐场扩写  每场独立一次生成，注入：本场行 + 前场尾状态 + 出场角色声口卡
+               + world_background 兑现条款 + 本场配额
+S2.4 合稿      Layer B：按场次 ID 顺序拼接 + 集级【本集断章卡点】
+S2.5 机检      check_script_and_prose.py --format --mode [--scene-table] [--prev] [--ledger]
+S2.6 五刀+评审 观众 5 刀 → 评审官 11 字段问题卡 → 修复器七级顺序最小修改
+S2.7 落盘回写  写回 Episode.script；场次表回写四台账 → 【拐点 ②】用户确认
+```
 
 ---
 
@@ -64,7 +79,7 @@ metadata:
 |---|---|---|---|
 | **Stage 0 · 立项定调** | 四字段单源契约、操作型六栏世界规则卡与礼法排雷、前置锁与样式解耦 11 槽 | `references/01-front-end-locks-and-visual-forms.md` | `assets/project-lock-card.md`<br>`assets/story-bible-and-ledger.md` |
 | **Stage 1 · 故事引擎与圣经** | 前置人物戏剧圣经五件套（含反派赌注/质疑者）、6×6 升级、前三集 4 节奏型、热冷 4 台账与 `L1~L5` 交接 | `references/02-story-engine-hooks-and-paywalls.md` | `assets/story-bible-and-ledger.md` |
-| **Stage 2 · 剧本写作与审修** | 10 项写前契约卡、中观戏剧工艺、去 AI 味可拍正文、`(画面词｜语气词)`、评审/修复分离闭环 | `references/03-novel-adaptation-and-human-dialogue.md` | `assets/episode-outline-and-script.md`<br>`scripts/check_script_and_prose.py` |
+| **Stage 2 · 剧本写作与审修** | **Layer A 场次表（12 字段）** + **Layer B 纯净可拍正文**（`EP001-SC001` 场次 ID、`(画面词｜语气词)`、场级钩子与集级断章）、评审/修复分离闭环 | `references/03-novel-adaptation-and-human-dialogue.md` | `assets/script-config.json`（**体量唯一事实源**）<br>`assets/episode-outline-and-script.md`<br>`scripts/check_script_and_prose.py` |
 | **Stage 3A · 角色资产** | 差异矩阵（75% 防撞脸）、**默认 16:9 人物四宫格（方案 A）**、Wave 1→Wave 2 拓扑分波次星型派生、记忆点与单镜偏离 | `references/04-character-assets-4view-and-memorability.md`<br>`references/06-anti-ai-realism-and-texture-craft.md` | `assets/asset-and-multiform-sheet.md` |
 | **Stage 3B · 场景与道具资产** | **默认 16:9 场景五宫格**（9 宫格 2K/4K 选配）与 **16:9 道具四宫格**、去噪 6 军规、年代锚两档保养、跨资产波次顺序 | `references/05-scene-prop-assets-grids-and-denoising.md`<br>`references/06-anti-ai-realism-and-texture-craft.md` | `assets/asset-and-multiform-sheet.md` |
 | **Stage 4 · 剧本拆解分镜** | `Director's Read`、拆拍认领与 5 大切镜、8 级四轴矩阵、7 大导演视觉风格、空间尺度与光影构图、情感/打斗/追逐/悬疑/群戏专项打法 | `references/07-script-to-storyboard-sop-and-styles.md`<br>`references/08-scene-playbooks-emotion-fight-chase.md` | `assets/storyboard-and-shot-table.md` |
@@ -82,8 +97,11 @@ metadata:
 - **Layer 3 方言编译**：仅在最终提交生图/生视频时，按 `references/09`（Seedream / Nano Banana / Gemini / GPT-Image / Midjourney / Flux / 通义万相 / Kling Image）与 `references/12`（Seedance 2.5 / 2.0 / MiniMax H3 / Kling 4.0&3.0 / Wan 3.0&2.6 / Veo 3.1 / Sora 2 / Vidu）编译对应语法与 API 参数。
 
 ### 铁律 2：爽点母题保真 + 上游设定强绑定剧本 + 16:9 宫格资产拓扑分波次派生
-- **核心爽点保真与戏剧优先于填表**：用户的核心脑洞、重生/金手指与爽点母题是全剧灵魂，**严禁自我审查将其阉割成“主角良心发现主动放弃金手指”的励志说教**；`logline` 承诺的核心前提（如重生/先知）**必须在第 1 集 `Episode.script` 中演出来**，且标准 90–120s 集须有 **350–550 纯口播汉字（≥16 句真实攻防对白）、单集核心道具 ≤2 件、1 场赌局打透**，绝不写 190 字大纲式流水账！
-- **故事单一事实流（治梗概/世界观/大纲与正文割裂）**：`logline`（合同与情绪契约）→ `synopsis`（宏观梗概禁碎动作）→ `world_background`（操作型六栏规则卡+排雷）→ `Subject.summary`（前置角色戏剧五件套含反派赌注与质疑者）→ `global_outline`（6×6 回合表+热冷四台账）→ `Episode.outline`（10 项写前契约卡）→ `Episode.script`（纯净可拍正文逐条兑现上游条款，写完经沙箱机检 + 观众 5 刀常识因果审修并回写台账）。
+- **核心爽点保真与戏剧优先于填表**：用户的核心脑洞、重生/金手指与爽点母题是全剧灵魂，**严禁自我审查将其阉割成"主角良心发现主动放弃金手指"的励志说教**；`logline` 承诺的核心前提（如重生/先知）**必须在第 1 集 `Episode.script` 中演出来**。
+- **体量一律读 `assets/script-config.json`，本文档不写死数字**。该配置的值由 `references/02` 时长守恒公式反推生成，**禁止独立拍数字**——历史上曾写"标准集 350–550 字"，但 550 字在 `dialogue` 模式下必然超出时长上限，该数字在公式下不可能合规。配置内每个 `derivation` 字段记录了推算过程，改任一配额必须重算同档位全部 mode。
+- **剧本必须分两层产出**：**Layer A 场次表**（每场一行 12 字段，含所属单元 `main_bet` / `secondary` / `bridge`）+ **Layer B 纯净可拍正文**（零元信息）。**先出表、确认后才写正文；逐场独立扩写，不一次性写整集。** 单次生成目标从"整集 500 字"降到"单场 250 字"，压缩动机才会消失。
+- **赌局与场景是两层，勿混淆**：主赌局是戏剧单元（**可跨 1–2 个场景**），场景是空间单元。每集有且仅有 1 个主赌局；合法单元组合见配置 `bet_structure.legal_combos`，**严禁 `main_bet + secondary + secondary`**。
+- **故事单一事实流（治梗概/世界观/大纲与正文割裂）**：`logline`（合同与情绪契约）→ `synopsis`（宏观梗概禁碎动作）→ `world_background`（操作型六栏规则卡+排雷）→ `Subject.summary`（前置角色戏剧五件套含反派赌注与质疑者）→ `global_outline`（6×6 回合表+热冷四台账）→ `Episode.outline`（10 项写前契约卡）→ **Layer A 场次表（12 字段）** → `Episode.script`（纯净可拍正文逐条兑现上游条款，写完经沙箱机检 + 观众 5 刀常识因果审修并回写台账）。
 - **默认 16:9 宫格资产 + 拓扑分波次生成**：
   - 所有资产默认 `aspect="16:9"` 直接写出完整自包含宫格长词（不叠加冲突 `preset_id`）：**人物四宫格（左上正面头肩特写 / 右上正面全身 / 左下 90° 左侧全身 / 右下 180° 背面全身）**、**道具四宫格（正/侧/背/细节特写，纯白底无手）**、**场景五宫格（左 2/3 无剖面高角全景 + 右 1/3 四向，纯无人空景）**。
   - **严格分波次顺序**：Wave 1 无引用根资产出图并设为主图后，再写 Wave 2 引用/变体资产提示词并传入严格对齐 `@图片1/@图片2` 的 `reference_asset_ids`（星型回溯基础母图，严禁串联退化）。
@@ -107,5 +125,8 @@ metadata:
 
 ### 铁律 6：沙箱确定性软门禁自检（剧本定稿前 & 资产/视频派发前必跑）
 当 `sandbox_available=true` 时，物化并运行以下零依赖校验脚本（机械硬错退出码 1 必改；软警告与保护性 NOTE 退出码 0 结合语境审定）：
-- `scripts/check_script_and_prose.py <script.md> [--mode dialogue|action|hybrid] [--prev prev.md] [--ledger ledger.md]`：检验 E3–E42（含 E37 否定伪动作、E18a/b/c 括号语气词、E38–E40 视听可拍性、E42 未成年合规）、去 AI 味文风指标、N12–N14 保护提示与 S1–S8/C1 跨集连续性。
+- `scripts/check_script_and_prose.py <script.md> --format <standard|long|manju|short> --mode <dialogue|hybrid|action> [--scene-table <表.md>] [--prev prev.md] [--ledger ledger.md]`：检验 E3–E49（含 E37 否定伪动作、E18a/b/c 括号语气词、E38–E40 视听可拍性、E42 未成年合规、**E43–E45 场次表字段/钩子/赌局配额**、**E46 句长分布**、**E47 废句**、**E48 换场跳空**、**E49 开场筹码**）、去 AI 味文风指标、N12–N15 保护提示与 S1–S8/C1 跨集连续性。
+  - **`--mode` 由写前契约卡的冲突形态决定**：①对话交锋 / ③身份错位 → `dialogue`；④关系情感 / ⑤规则谜题 → `hybrid`；②行动坚持 → `action`。用错会让整套配额失真。
+  - **门禁分级**：篇幅不足、字段缺失、钩子缺失、赌局不达标、电报体、合规红线为 ERROR（不存在估算误差）；超上限、时长越界、分布轻微偏离为 WARNING（来自公式估算，做成硬门禁会误杀好稿）。
+  - **改格式必须同步改脚本**：新增场景头语法或元信息行时，须同步更新 `SCENE_ID_HEADER_RE` / `META_LINE_RE`，否则新格式会被判成"缺少有效场景头"直接 FAIL。
 - `scripts/check_storyboard_and_prompts.py <spec.json>`：支持资产批次（16:9 宫格结构、Wave 依赖拓扑顺序、`@图片N` 槽位对齐）与全系多模型分镜/视频规范（双通道互斥、参考上限与编号越界、同段多形态隔离、尾帧链深、四层串台与时间轴）。

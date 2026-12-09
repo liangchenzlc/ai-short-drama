@@ -16,7 +16,6 @@ from langchain_core.messages import (
     ToolMessage,
     messages_from_dict,
 )
-from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import select
 
 from short_drama.agent.context.attachments import (
@@ -31,7 +30,6 @@ from short_drama.agent.context.attachments import (
 from short_drama.agent.context.delegation import delegated_inputs_locked
 from short_drama.agent.context.handoff import build_task_handoff_locked
 from short_drama.agent.context.subjects import (
-    eligible_snapshot,
     subject_catalog,
     subject_memory_keys,
 )
@@ -40,12 +38,7 @@ from short_drama.agent.context.working_set import projection as working_notes
 from short_drama.agent.core.access import LeaseLost, lock_run, may_decide
 from short_drama.agent.core.fence import owns_execution
 from short_drama.agent.gateway.contracts import AgentGatewayError
-from short_drama.agent.memory.context import (
-    history_projection_locked,
-    memory_capacity_error,
-    summary_projection_locked,
-)
-from short_drama.agent.memory.sources import restricted_messages
+from short_drama.agent.memory.context import history_projection_locked
 from short_drama.agent.resources.catalog import catalog_locked as resource_catalog
 from short_drama.agent.sandbox.workspace import sandbox_configured
 from short_drama.agent.skill.contracts import MAX_ACTIVATIONS
@@ -97,7 +90,10 @@ logger = logging.getLogger(__name__)
 
 
 def scope_context(context, state, namespace):
-    with context.factory.begin() as session:
+    session_ctx = (
+        context.locked_session() if hasattr(context, "locked_session") else context.factory.begin()
+    )
+    with session_ctx as session:
         rows = lock_run(session, context.run_id)
         if rows is None:
             raise NotFound("执行范围不存在")
@@ -124,19 +120,15 @@ def scope_context(context, state, namespace):
         root = scope.parent_scope_id is None
         if root != (scope.id == context.root_scope_id) or not root and not namespace:
             raise Conflict("子执行范围缺少独立检查点关联")
-        restricted, _ = restricted_messages(session, conversation.id)
-        task_view.context_snapshot = eligible_snapshot(task_view.context_snapshot, restricted)
-        epoch = run.checkpoint.get("memory_epoch", 0)
-        invalidated = state.get("memory_epoch", 0) != epoch
-        if invalidated:
-            # 遗忘会撤回包含旧工具正文的摘要及后续推导；从合格输入和业务收据重建。
-            state = {
-                **state,
-                "messages": [],
-                "applied_input_revision": 0,
-                "context_initialized": False,
-            }
-        delegated = delegated_inputs_locked(session, run.id, scope.id)
+        restricted: set[int] = set()
+        cache = getattr(context, "context_cache", None)
+        delegated_key = f"delegated:{run.id}:{scope.id}"
+        if not root and cache is not None and delegated_key in cache:
+            delegated = cache[delegated_key]
+        else:
+            delegated = delegated_inputs_locked(session, run.id, scope.id)
+            if not root and cache is not None and delegated is not None:
+                cache[delegated_key] = delegated
         snapshot = (
             delegated.get("context_snapshot")
             if delegated is not None
@@ -164,10 +156,7 @@ def scope_context(context, state, namespace):
             files,
         )
         update = build.update = _eligible_sources(build)
-        update["memory_epoch"] = epoch
         update["scope_id"] = str(scope.id)
-        if invalidated:
-            update.update(output_recovery={}, tool_failure_streak={})
         policy = generation_policy_locked(
             session, context.owner_id, execution_target=task.execution_target
         )
@@ -184,25 +173,11 @@ def scope_context(context, state, namespace):
             )
             if item["name"] in context.permitted_tool_names
         )
-        auto_enable = []
-        if task_view.effective_state.get("director"):
-            auto_enable.append("runtime__propose_director_plan")
-        if task_view.selected_skills:
-            auto_enable.extend(("runtime__load_skill", "runtime__read_skill_resource"))
-        if auto_enable:
-            update["enabled_tool_names"] = [
-                name for name in auto_enable if name in update["permitted_tool_names"]
-            ]
         _eligible_skill_tools(task_view, state, update)
         if not root:
             _restore_skill_bodies(build)
             _restore_working_notes(build)
             sources = delegated.get("task_sources", {})
-            if delegated.get("memory_epoch", 0) != epoch:
-                sources = {
-                    "content_withheld": True,
-                    "reason": "委派来源已撤回，请向父任务交付当前可确认的状态。",
-                }
             answers = _user_source_projection(build, 0)
             update["messages"].append(
                 HumanMessage(
@@ -226,9 +201,6 @@ def scope_context(context, state, namespace):
                                 for item in build.task_view.selected_skills
                             ],
                             "current_skill_activations": _current_skill_activations(build),
-                            "deferred_tools": _deferred_tools_index(
-                                context, mode, update["permitted_tool_names"]
-                            ),
                         },
                         ensure_ascii=False,
                     ),
@@ -239,8 +211,6 @@ def scope_context(context, state, namespace):
                     },
                 )
             )
-            if invalidated:
-                update["messages"].insert(0, RemoveMessage(id=REMOVE_ALL_MESSAGES))
             return update
         revision = state.get("applied_input_revision", 0)
         inputs = session.execute(
@@ -310,8 +280,6 @@ def scope_context(context, state, namespace):
                 )
             )
         _restore_user_sources(build, revision)
-        if invalidated:
-            update["messages"].insert(0, RemoveMessage(id=REMOVE_ALL_MESSAGES))
         return update
 
 
@@ -425,23 +393,16 @@ def _initial_messages(build, inputs):
         build.files or {}
     )
     trigger = build.session.get(AgentMessage, build.run.trigger_message_id)
-    summary, facts = summary_projection_locked(
-        build.session, build.conversation, build.task_view, keys
-    )
-    if summary is not None and summary.to_seq >= trigger.seq:
-        # 历史重答只可使用触发消息之前的来源，不能带入后续会话摘要。
-        summary, facts = None, []
+    start_seq = max(1, trigger.seq - 200)
     page = history_projection_locked(
         build.session,
         build.conversation,
         build.task_view,
-        summary.to_seq + 1 if summary else 1,
+        start_seq,
         trigger.seq - 1,
-        limit=500,
+        limit=200,
         allowed_subject_keys=keys,
     )
-    if page["next_seq"] is not None:
-        raise AgentGatewayError(memory_capacity_error(build.session, build.conversation))
     input_ids = {str(message.id): f"task-input:{item.id}" for item, message in inputs}
     history = [
         (HumanMessage if item["role"] == "user" else AIMessage)(
@@ -457,33 +418,6 @@ def _initial_messages(build, inputs):
         for item in page["items"]
         if not item["source_restricted"]
     ]
-    if summary is not None:
-        history.insert(
-            0,
-            HumanMessage(
-                content=json.dumps(
-                    {
-                        "conversation_summary": {
-                            "id": str(summary.id),
-                            "covers_until_seq": summary.to_seq,
-                            "facts": facts,
-                        }
-                    },
-                    ensure_ascii=False,
-                ),
-                id=f"conversation-summary:{summary.id}",
-                additional_kwargs={
-                    "context_prefix_pinned": True,
-                    "source_summary_ids": [str(summary.id)],
-                    "source_message_ids": sorted(
-                        {value for fact in facts for value in fact["source_message_ids"]}
-                    ),
-                    "subject_keys": sorted(
-                        {key for fact in facts for key in fact.get("subject_keys", [])}
-                    ),
-                },
-            ),
-        )
     handoff = (
         build_task_handoff_locked(build.session, build.task_view, build.run, build.scope.id)
         if build.scope.parent_scope_id is None
@@ -503,16 +437,6 @@ def _initial_messages(build, inputs):
     ]
 
 
-def _deferred_tools_index(context, mode, permitted):
-    entries = {}
-    for name in sorted(permitted):
-        spec = context.tool_lookup(name)
-        if spec is None or spec.is_default_for(mode):
-            continue
-        entries[name] = spec.description.splitlines()[0].removeprefix("用途：")
-    return entries
-
-
 def _restore_task_context(build):
     scope = checked_scope(build.session, build.conversation.owner_user_id)
     snapshot = build.task_view.context_snapshot
@@ -527,11 +451,6 @@ def _restore_task_context(build):
         }
         if snapshot
         else None
-    )
-    deferred = _deferred_tools_index(
-        build.context,
-        build.update.get("execution_mode"),
-        build.update.get("permitted_tool_names", []),
     )
     memory_enabled = (
         memory_capture_generation(build.session, build.conversation.owner_user_id) is not None
@@ -565,19 +484,6 @@ def _restore_task_context(build):
             build.task_view,
             state={**build.state, **build.update},
             run=build.run,
-        ),
-        **(
-            {
-                "deferred_tools": {
-                    "note": (
-                        "按需通过 runtime__enable_tools 启用完整参数定义（可一次启用多个）；"
-                        "内部操作无需向用户确认。"
-                    ),
-                    "tools": deferred,
-                }
-            }
-            if deferred
-            else {}
         ),
     }
     if focus := build.task_view.effective_state.get("active_subject"):
