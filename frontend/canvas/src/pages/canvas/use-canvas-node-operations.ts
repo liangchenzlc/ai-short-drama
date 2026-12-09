@@ -3,6 +3,7 @@ import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
 
+import { copiedEdges, dissolveGroup, groupSelection } from '@/lib/canvas/canvasGroup';
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { scopedStorageKey, subscribeUserScope } from "@/lib/user-scope";
 import { captureUserScope, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
@@ -394,11 +395,28 @@ export function useCanvasNodeOperations({
         message.success(`已创建 ${media.length} 项引用组，折叠后可作为路由节点`);
     }, [commitNodes, message, nodesRef, selectNodes, selectedNodeIdsRef]);
 
+    const editGroup = (dissolve = false, id = [...selectedNodeIdsRef.current][0]) => {
+        const nodes = nodesRef.current;
+        if (dissolve) {
+            if (!nodes.find(node => node.id === id)?.metadata?.group) return;
+            commitNodes(dissolveGroup(nodes, id));
+            selectNodes(new Set(getFrameChildren(id, nodes).map(node => node.id)));
+        } else {
+            const frame = createCanvasNode(CanvasNodeType.Frame, { x: 0, y: 0 });
+            try { commitNodes(groupSelection(nodes, selectedNodeIdsRef.current, frame)); }
+            catch (error) { message.warning({ content: (error as Error).message, className: "workspaceActionNotice" }); return; }
+            selectNodes(new Set([frame.id]));
+        }
+        setDialogNodeId(null);
+    };
+
     const toggleNodeLocked = useCallback((nodeId: string) => {
         const target = nodesRef.current.find((node) => node.id === nodeId);
         if (!target) return;
         const locked = !target.metadata?.locked;
-        commitNodes(nodesRef.current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, locked } } : node));
+        const ids = target.metadata?.group ? getFrameChildIds(nodeId, nodesRef.current) : new Set<string>();
+        ids.add(nodeId);
+        commitNodes(nodesRef.current.map((node) => ids.has(node.id) ? { ...node, metadata: { ...node.metadata, locked } } : node));
         message.success(locked ? "节点已锁定位置和尺寸" : "节点已解锁");
     }, [commitNodes, message, nodesRef]);
 
@@ -474,7 +492,8 @@ export function useCanvasNodeOperations({
     const duplicateNode = useCallback((nodeId: string, duplicateMode: "variant" | "copy" = "variant") => {
         const source = nodesRef.current.find((node) => node.id === nodeId);
         if (!source) return;
-        const sources = isFrameNode(source) ? [source, ...getFrameChildren(source.id, nodesRef.current)] : [source];
+        const children = isFrameNode(source) ? getFrameChildIds(source.id, nodesRef.current) : new Set<string>();
+        const sources = [source, ...nodesRef.current.filter(node => children.has(node.id))];
         const idMap = new Map(sources.map((node, index) => [node.id, `${node.type}-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`]));
         const versionRootId = duplicateMode === "variant" && !isFrameNode(source) ? source.metadata?.versionOfNodeId || source.id : undefined;
         const versionLabel = versionRootId ? nextCanvasVersionLabel(versionRootId, nodesRef.current) : undefined;
@@ -612,12 +631,8 @@ export function useCanvasNodeOperations({
             };
         }), idMap, clipboard.directorScenes);
         // 1) 剪贴板内部连线；2) 仍保留到画布上未复制参考节点的入边（只复制结果节点时常见）。
-        const nextConnections = clipboard.connections.flatMap((connection, index) => {
-            const fromNodeId = idMap.get(connection.fromNodeId);
-            const toNodeId = idMap.get(connection.toNodeId);
-            return fromNodeId && toNodeId ? [{ ...connection, id: `conn-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`, fromNodeId, toNodeId }] : [];
-        });
-        connectionsRef.current.forEach((connection) => {
+        const nextConnections = copiedEdges(clipboard.connections, idMap, nanoid);
+        if (!clipboard.nodes.some(node => node.metadata?.group)) connectionsRef.current.forEach((connection) => {
             if (!copiedSourceIds.has(connection.toNodeId) || copiedSourceIds.has(connection.fromNodeId)) return;
             const toNodeId = idMap.get(connection.toNodeId);
             if (!toNodeId) return;
@@ -686,6 +701,7 @@ export function useCanvasNodeOperations({
         spreadSelectedNodes,
         copyNodesToClipboard,
         copySelectedNodes,
+        editGroup,
         createFolder,
         createNode,
         createReferenceGroup,

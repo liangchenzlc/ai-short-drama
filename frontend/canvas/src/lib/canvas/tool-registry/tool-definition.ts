@@ -11,6 +11,7 @@ export type NodeToolbarGroup = "primary" | "portrait" | "viewpoint" | "lighting"
 
 /** 工具分类——用于分组渲染、危险隔离与 separator 自动插入 */
 export type ToolCategory =
+    | "command"
     | "navigation"
     | "history"
     | "create"
@@ -66,6 +67,7 @@ export type ToolbarHandlers = {
     // 多选工具栏
     onAlign: (mode: CanvasAlignmentMode) => void;
     onArrange: (mode: "row" | "column" | "grid" | "flow") => void;
+    onGroup?: () => void;
     onCreateStoryboard: () => void;
     onCreateReferenceGroup: () => void;
     onCreateConnected?: () => void;

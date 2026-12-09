@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import { buildNodeGenerationInputs, type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
-import { isFrameNode } from "@/lib/canvas/canvas-frame";
+import { collapsedAncestor, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { sameNodeSemanticData } from "@/lib/canvas/canvas-project-domain";
 import { canvasNodeRenderBudget, canvasNodeRenderPadding, CANVAS_MAX_RENDERED_CONNECTIONS, shouldReduceCanvasMediaEffects } from "@/lib/canvas/canvas-performance-mode";
 import { buildCanvasNodeMentionReferenceMap, buildCanvasResourceReferences } from "@/lib/canvas/canvas-resource-references";
@@ -99,13 +99,13 @@ export function useCanvasRenderModel({
                 const children = frameChildrenById.get(parent.id);
                 if (children) children.push(node);
                 else frameChildrenById.set(parent.id, [node]);
-                if (parent.metadata?.frame?.collapsed) renderHiddenNodeIds.add(node.id);
+                if (collapsedAncestor(node, nodeById)) renderHiddenNodeIds.add(node.id);
             }
 
             if (node.metadata?.isBatchRoot) batchRoots.push(node);
             // 资产托盘与节点渲染共用同一份可视内容：生成结果在资源尚未
             // 完成持久化时可能只有 previewContent，不能因此从“当前画布”中消失。
-            if (node.type === CanvasNodeType.Image && (node.metadata?.content || node.metadata?.previewContent) && !collapsedBatchChildIds.has(node.id) && !(parent && isFrameNode(parent) && parent.metadata?.frame?.collapsed)) {
+            if (node.type === CanvasNodeType.Image && (node.metadata?.content || node.metadata?.previewContent) && !collapsedBatchChildIds.has(node.id) && !renderHiddenNodeIds.has(node.id)) {
                 canvasImageNodes.push(node);
             }
         }
@@ -274,10 +274,8 @@ export function useCanvasRenderModel({
             const fromNode = nodeById.get(connection.fromNodeId);
             const toNode = nodeById.get(connection.toNodeId);
             if (!fromNode || !toNode) return;
-            const fromParent = fromNode.parentId ? nodeById.get(fromNode.parentId) : null;
-            const toParent = toNode.parentId ? nodeById.get(toNode.parentId) : null;
-            const displayFrom = fromParent && isFrameNode(fromParent) && fromParent.metadata?.frame?.collapsed ? fromParent : fromNode;
-            const displayTo = toParent && isFrameNode(toParent) && toParent.metadata?.frame?.collapsed ? toParent : toNode;
+            const displayFrom = collapsedAncestor(fromNode, nodeById) || fromNode;
+            const displayTo = collapsedAncestor(toNode, nodeById) || toNode;
             if (displayFrom.id === displayTo.id) return;
             const left = Math.min(displayFrom.position.x, displayTo.position.x);
             const top = Math.min(displayFrom.position.y, displayTo.position.y);

@@ -253,3 +253,51 @@ test('retired task URLs show not-found without querying or exposing the task man
   expect(state.requests.filter(request => request.path === '/ai/generations')).toEqual([]);
   expect(state.errors).toEqual([]);
 });
+
+test('命令面板和资产批量选择不改变页面分区或分享链接', async ({page}) => {
+  const {writes}=await libraryFixture(page);
+  for (const [path, label, destination] of [['/','项目','/projects'],['/projects','资产库','/media-library/all'],['/media-library/all','首页','/']]) {
+    await page.goto(path); await page.locator('main#main').waitFor();
+    await page.keyboard.press('Control+k'); const input=page.getByRole('combobox',{name:'搜索命令'});
+    if (path === '/') {
+      await expect(page.getByRole('group',{name:'资产',exact:true})).toBeVisible();
+      await page.screenshot({path:test.info().outputPath('commands.png'), animations:'disabled'});
+    }
+    await input.fill(label); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(destination + '$'));
+  }
+  await page.goto('/media-library/all'); const cards=page.locator('.mediaSelectCard');
+  await cards.first().hover(); await cards.first().getByRole('checkbox').check();
+  await cards.nth(4).getByRole('button').click({modifiers:['Shift']});
+  await expect(page.getByRole('region',{name:'资产批量操作'})).toContainText('已选 5 项');
+  await expect(page).toHaveURL(/\/media-library\/all$/);
+  await page.screenshot({path:test.info().outputPath('selection.png')});
+  await page.getByRole('button',{name:'删除',exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('彻底删除 5 个资产，此操作不可恢复');
+  await page.screenshot({path:test.info().outputPath('confirmation.png')});
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0); await page.keyboard.press('Escape'); await expect(page.getByRole('region',{name:'资产批量操作'})).toHaveCount(0);
+  await page.getByLabel('搜索资产名称').focus(); await page.keyboard.press('Control+k'); await page.getByRole('combobox',{name:'搜索命令'}).fill('雨画');
+  await expect(page.getByRole('option').first()).toBeVisible(); await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/asset=\d+/);
+  expect(writes).toEqual([]);
+});
+
+test('五项原件下载部分失败只保留失败项，页面刷新清空多选', async ({page}) => {
+  await libraryFixture(page);
+  let active=0, peak=0, release!: () => void;
+  const gate=new Promise<void>(resolve=>{release=resolve}); const downloads:string[]=[];
+  page.on('download',download=>downloads.push(download.suggestedFilename()));
+  await page.route('**/api/v1/media-library/items/*/download', async route=>{
+    active++; peak=Math.max(peak,active); if (active===4) release();
+    await gate; await route.fulfill({status:route.request().url().includes('/7003/') ? 503 : 200,contentType:'application/octet-stream',body:'test original'}); active--;
+  });
+  await page.goto('/media-library/all'); const cards=page.locator('.mediaSelectCard');
+  await cards.first().hover(); await cards.first().getByRole('checkbox').check();
+  await cards.nth(4).getByRole('button').click({modifiers:['Shift']});
+  const bar=page.getByRole('region',{name:'资产批量操作'});
+  await bar.getByRole('button',{name:'下载',exact:true}).click(); await expect(bar).toContainText('已选 1 项');
+  await expect(cards.nth(2).getByRole('checkbox')).toBeChecked(); await expect.poll(()=>downloads.length).toBe(4); expect(peak).toBe(4);
+  await page.reload(); await expect(cards.first()).toBeVisible(); await expect(bar).toHaveCount(0);
+  await page.goto('/account'); await page.locator('#main').waitFor(); await page.keyboard.press('Control+k'); await expect(page.getByRole('dialog',{name:'命令面板'})).toHaveCount(0);
+});

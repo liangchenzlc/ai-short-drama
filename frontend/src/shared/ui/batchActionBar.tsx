@@ -1,6 +1,7 @@
 import { BusyButton } from '@host/shared/ui/busyButton';
 import { Button, Checkbox, ConfigProvider, type ThemeConfig } from 'antd';
 import { Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import './batchActionBar.css';
 
 type BatchActionBarProps = {
@@ -28,7 +29,18 @@ const dangerCheckboxTheme: ThemeConfig = {
   },
 };
 
-export function BatchActionBar({
+type FloatingBatchProps = { selectedCount: number; actions: ReactNode };
+export function BatchActionBar(props: BatchActionBarProps | FloatingBatchProps) {
+  if ('actions' in props) return (
+    <div className="batchActionBar floatingBatchBar" role="region" aria-label="资产批量操作" hidden={!props.selectedCount}>
+      <span className="batchActionCount" role="status">已选 {props.selectedCount} 项</span>
+      <div className="batchActionButtons">{props.actions}</div>
+    </div>
+  );
+  return <DeleteBatchBar {...props} />;
+}
+
+function DeleteBatchBar({
   totalCount,
   selectedCount,
   allSelected,

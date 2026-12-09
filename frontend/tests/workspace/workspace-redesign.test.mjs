@@ -35,3 +35,26 @@ test('preloaded components retain required prop types and allow components witho
   const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([file], options, host));
   assert.deepEqual(diagnostics.map(item => item.code).sort(), [2322, 2741], diagnostics.map(item => ts.flattenDiagnosticMessageText(item.messageText, '\n')).join('\n'));
 });
+
+const {toggleAsset, runAssetBatch} = await load('features/media/library/assetBatch.ts');
+const {searchCommands} = await load('shared/ui/commandSearch.ts');
+test('资产 Shift 反向区间选择保留已选项，单击可取消', () => {
+  const ids = ['a','b','c','d','e'];
+  const selected = toggleAsset(ids, new Set(['a','e']), 'b', 'e', true);
+  assert.deepEqual([...selected].sort(), ids);
+  assert.equal(toggleAsset(ids, selected, 'b', 'e', false).has('b'), false);
+});
+test('资产下载最多四个并发，只保留失败项，进度包括失败项', async () => {
+  let active=0, peak=0; const progress=[];
+  const {succeeded,failed} = await runAssetBatch(['a','b','c','d','e'], async id => {
+    active++; peak=Math.max(active,peak); await new Promise(r => setImmediate(r)); active--; if (id==='b') throw Error();
+  }, done => progress.push(done));
+  assert.equal(peak,4); assert.equal(succeeded,4); assert.deepEqual([...failed],['b']); assert.deepEqual(progress,[1,2,3,4,5]);
+});
+test('命令模糊匹配保序、按相关性排序、独立折叠和展开分组', () => {
+  const items=['abc','a long b c','abcdef','abc3','abc4','abc5','abc6'].map(label => ({group:'资产',id:label,label}));
+  items.push({group:'导航',label:'首页',id:'/'});
+  const [group]=searchCommands(items,'ABC',new Set()); assert.equal(group.visible[0].id,'abc'); assert.equal(group.more,2);
+  assert.equal(searchCommands(items,'abc',new Set(['资产']))[0].visible.at(-1).id,'a long b c');
+  assert.equal(searchCommands(items,'首页',new Set())[0].group,'导航'); assert.equal(searchCommands(items,'cba',new Set()).length,0);
+});

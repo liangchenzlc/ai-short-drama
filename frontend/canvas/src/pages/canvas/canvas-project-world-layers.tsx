@@ -13,13 +13,15 @@ import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-ti
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { isFrameNode } from "@/lib/canvas/canvas-frame";
+import { frameAncestors, isFrameNode } from "@/lib/canvas/canvas-frame";
 import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, ConnectionHandle, Position, SelectionBox } from "@/types/canvas";
 
 type DragPreview = { x: number; y: number; nodeIds: Set<string> } | null;
 type NodeBounds = { left: number; top: number; width: number; height: number; count: number } | null;
 
 type CanvasProjectWorldLayersProps = {
+    readOnly: boolean;
+    groupRun: ReturnType<typeof import('./useGroupRun').useGroupRun>;
     emptyReferenceHint: string;
     candidates: Map<string, {left: string; right: string}>;
     rejection: {fromNodeId: string; toNodeId: string; reason: string} | null;
@@ -143,9 +145,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
         if (activeMediaNodeId && !props.nodeById.has(activeMediaNodeId)) setActiveMediaNodeId(null);
     }, [activeMediaNodeId, props.nodeById]);
     const orderedVisibleNodes = useMemo(() => [
-        ...props.visibleNodes.filter(isFrameNode),
+        ...props.visibleNodes.filter(isFrameNode).sort((a,b) => frameAncestors(a, props.nodeById).length - frameAncestors(b, props.nodeById).length),
         ...sortCanvasNodesByStackOrder(props.visibleNodes.filter((node) => !isFrameNode(node)), props.nodeStackOrder),
-    ], [props.nodeStackOrder, props.visibleNodes]);
+    ], [props.nodeStackOrder, props.visibleNodes, props.nodeById]);
     const batchPreviews = useMemo(() => new Map(props.visibleNodes.filter((node) => node.metadata?.isBatchRoot).map((node) => [
         node.id,
         (node.metadata?.batchChildIds || []).filter((id) => id !== node.metadata?.primaryImageId)
@@ -195,6 +197,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         key={node.id}
                         data={node}
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
+                        readOnly={props.readOnly}
+                        groupProgress={props.groupRun.progress?.id === node.id ? props.groupRun.progress.value : undefined}
+                        onGroupRun={props.groupRun.toggle}
                         childNodes={framePreviewNodes(node)}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
@@ -275,6 +280,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 ),
             )}
 
+            {props.groupRun.warnings.size > 0 && props.visibleNodes.filter(node => props.groupRun.warnings.has(node.id)).map(node => <span key={node.id} className="groupNodeWarning" role="status" style={{left: node.position.x, top: node.position.y}}>{props.groupRun.warnings.get(node.id)}</span>)}
             {props.selectedNodeBounds && !props.selectionBox ? (
                 <div
                     ref={props.selectionBoundsElementRef}

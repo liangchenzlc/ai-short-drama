@@ -45,7 +45,7 @@ export function canvasNodeSearchTimes(node: CanvasNodeData) {
     };
 }
 
-function canvasNodeSearchTerms(node: CanvasNodeData) {
+export function canvasNodeSearchTerms(node: CanvasNodeData) {
     return [
         node.title,
         node.type,

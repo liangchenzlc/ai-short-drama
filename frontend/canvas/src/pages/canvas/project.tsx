@@ -1,3 +1,11 @@
+import { CommandPalette, type PaletteCommand } from '@host/integrations/canvas/commandPalette';
+import { localAssetToInsertPayload } from '@/components/canvas/asset-picker-modal';
+import { frameAncestors } from '@/lib/canvas/canvas-frame';
+import { canvasNodeSearchTerms } from '@/lib/canvas/canvas-node-search';
+import { listNodeDefinitions } from '@/lib/canvas/node-registry';
+import { isCanvasNodeCreationEnabled } from '@/lib/canvas/canvas-feature-availability';
+import { getCommandTools } from '@/lib/canvas/tool-registry/tool-registry';
+import { usePluginStore } from '@/stores/use-plugin-store';
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { CreativeAssistantSidebar } from "./creative-assistant-sidebar";
@@ -16,7 +24,7 @@ import { uploadMediaFile } from "@/services/file-storage";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
 import { getActiveUserScope, scopedLocalStorage } from "@/lib/user-scope";
 import { assertUserScope, captureUserScope, userScopeMatches, type CapturedUserScope } from "@/lib/user-scope-guard";
-import { navigateToHostProjects, navigateToSettings, registerSettingsNavigationGuard } from "@/lib/settings-navigation";
+import { navigateToHostPage, navigateToHostProjects, navigateToSettings, registerSettingsNavigationGuard } from "@/lib/settings-navigation";
 import { flushModelConfig, getModelConfigPersistenceState } from "@/services/model-config-repository";
 import { findWorkspaceAssetIdByStorageKey } from "@/lib/canvas/director/director-library-persist";
 import { resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
@@ -128,6 +136,7 @@ import { useCanvasViewportController } from "./use-canvas-viewport-controller";
 import { copyImageToSystemClipboard } from "./canvas-project-clipboard";
 import { canvasNodeRetryPlan } from "./canvas-generation-orchestration";
 import { useCanvasConnectedNodeVisibility } from "./use-canvas-connected-node-visibility";
+import { useGroupRun } from './useGroupRun';
 import { useCanvasGenerationOrchestration } from "./use-canvas-generation-orchestration";
 import { useCanvasMentionNormalize } from "./use-canvas-mention-normalize";
 import { useCanvasNodeContent } from "./use-canvas-node-content";
@@ -1371,7 +1380,7 @@ function InfiniteCanvasPage() {
         spreadSelectedNodes,
         copyNodesToClipboard,
         copySelectedNodes,
-        createFolder,
+        createFolder, editGroup,
         createNode,
         createReferenceGroup,
         createStoryboardGroup,
@@ -1755,6 +1764,7 @@ function InfiniteCanvasPage() {
         [nodesRef, openProjectAssets, toggleFrameCollapsed],
     );
 
+    const groupRun = useGroupRun(`${canvasStorageScope}:${projectId}:${readOnly}:${accessError ?? ""}`, nodesRef, connectionsRef, handleGenerateNode, generateScriptRows);
     const linkedFolderPreviewNodesById = useMemo(() => new Map<string, CanvasNodeData[]>(), []);
 
     const {
@@ -2017,6 +2027,7 @@ function InfiniteCanvasPage() {
         exitFocusMode,
         toggleFocusMode,
         onOpenSearch: () => setNodeSearchOpen(true),
+        editGroup,
         onOpenCommands: () => {
             const box = containerRef.current?.getBoundingClientRect();
             if (box) setContextMenu({type:"canvas", x:box.left + box.width/2, y:box.top + box.height/2, position:getCanvasCenter()});
@@ -2535,9 +2546,39 @@ function InfiniteCanvasPage() {
             </main>
         );
     if (!projectLoaded) return <CanvasRefreshShell />;
+    function selectSearchNode(nodeId: string) {
+        const target = nodeById.get(nodeId);
+        if (target) for (const id of frameAncestors(target, nodeById)) {
+            if (nodeById.get(id)?.metadata?.frame?.collapsed) toggleFrameCollapsed(id);
+        }
+        const batchRoot = target?.metadata?.batchRootId && nodeById.get(target.metadata.batchRootId);
+        if (batchRoot && !batchRoot.metadata?.imageBatchExpanded) toggleBatchExpanded(batchRoot.id);
+        const selection = new Set([nodeId]); selectedNodeIdsRef.current = selection;
+        setSelectedNodeIds(selection); setSelectedConnectionId(null); focusCanvasNode(nodeId);
+    }
+    function paletteCommands(): PaletteCommand[] {
+        const actions = getCommandTools({
+            undo: !readOnly && undoCanvas, redo: !readOnly && redoCanvas, save: !readOnly && saveCanvasProject,
+            fit: fitCanvasContent, actual: zoomToActualSize, arrange: !readOnly && autoArrangeCanvasNodes,
+            focus: toggleFocusMode, versions: openVersions, assistant: !readOnly && openAssistant,
+            theme: () => applyCanvasAppearance(canvasAppearanceForTheme(colorTheme === 'dark' ? 'light' : 'dark', canvasAppearance)),
+            performance: () => setMediaPerformanceMode(mediaPerformanceMode === 'performance' ? 'auto' : 'performance'),
+            import: !readOnly && (() => handleUploadRequest()), shortcuts: () => setShortcutRequestNonce(value => value + 1),
+        });
+        const plugins = new Set(usePluginStore.getState().installations.map(item => item.manifest.id));
+        const types = listNodeDefinitions().filter(def => (def.showInCreateMenu || def.type === CanvasNodeType.Config) && isCanvasNodeCreationEnabled(def.type) && (!def.plugin || plugins.has(def.plugin.pluginId)));
+        return [
+            ...nodes.map(node => ({group: '画布节点' as const, id:node.id, label:node.title, keywords:canvasNodeSearchTerms(node).join(' '), run:() => selectSearchNode(node.id)})),
+            ...actions.map(action => ({...action, group:'画布动作' as const, disabled: action.id === 'undo' && !historyState.canUndo || action.id === 'redo' && !historyState.canRedo})),
+            ...(!readOnly ? types.map(def => ({group:'创建节点' as const, id:def.type, label:def.label, keywords:def.type, run:() => def.type === CanvasNodeType.Director ? createDirectorShot() : createNode(def.type)})) : []),
+            ...(!readOnly ? [{group:'创建节点' as const,id:'folder',label:'文件夹',run:() => createFolder()}] : []),
+            ...(!readOnly ? assets.flatMap(asset => asset.status !== 'archived' && (asset.kind === 'text' || asset.kind === 'image' || asset.kind === 'audio' || asset.kind === 'video') ? [{group:'资产' as const,id:asset.id,label:asset.title,run:() => handleAssetsInsert([localAssetToInsertPayload(asset)], captureUserScope())}] : []) : []),
+        ];
+    }
 
     return (
         <>
+            <CommandPalette key={canvasStorageScope + projectId} navigate={navigateToHostPage} commands={paletteCommands} />
             <AppModal open={sourceMissing} centered title="引用来源已移除" onCancel={() => setSourceMissing(false)} footer={<Button onClick={() => setSourceMissing(false)}>返回画布</Button>}>
                 <p>引用来源节点已移除，仍可查看原画布。</p>
             </AppModal>
@@ -2687,6 +2728,7 @@ function InfiniteCanvasPage() {
                                                 visibleNodes={visibleNodes}
                                                 nodeStackOrder={nodeStackOrder}
                                                 frameChildrenById={frameChildrenById}
+                                                groupRun={groupRun} readOnly={readOnly}
                                                 linkedFolderPreviewNodesById={linkedFolderPreviewNodesById}
                                                 dragPreview={dragPreview}
                                                 selectedNodeIds={selectedNodeIds}
@@ -2959,6 +3001,7 @@ function InfiniteCanvasPage() {
                                 mergingVideos={Boolean(mergeVideoProgress)}
                                 onAlign={alignSelectedNodes}
                                 onArrange={arrangeSelectedNodes}
+                                onGroup={() => editGroup()}
                                 onCreateStoryboard={createStoryboardGroup}
                                 onCreateReferenceGroup={createReferenceGroup}
                                 onBatchConnect={() => beginBatchConnectionMode(Array.from(selectedNodeIds))}
@@ -3138,6 +3181,8 @@ function InfiniteCanvasPage() {
                             }}
                             onUploadToArkPrivateAsset={confirmUploadNodeImageToArkPrivateAsset}
                             onSetAssetCategory={(nodeId, assetCategory) => handleConfigNodeChange(nodeId, { assetCategory })}
+                            onToggleGroupLock={readOnly ? undefined : toggleNodeLocked}
+                            onGroup={readOnly ? undefined : editGroup}
                             onToggleFrame={(node) => handleFrameToggle(node.id)}
                             onBatchUpscale={readOnly ? undefined : setUpscaleNodeIds}
                             onSpreadSelection={spreadSelectedNodes}
@@ -3169,18 +3214,7 @@ function InfiniteCanvasPage() {
                             search={{
                                 open: nodeSearchOpen,
                                 onClose: () => setNodeSearchOpen(false),
-                                onFocus: (nodeId) => {
-                                    const target = nodeById.get(nodeId);
-                                    const parent = target?.parentId ? nodeById.get(target.parentId) : null;
-                                    if (parent?.metadata?.frame?.collapsed) toggleFrameCollapsed(parent.id);
-                                    const batchRoot = target?.metadata?.batchRootId ? nodeById.get(target.metadata.batchRootId) : null;
-                                    if (batchRoot && !batchRoot.metadata?.imageBatchExpanded) toggleBatchExpanded(batchRoot.id);
-                                    const selection = new Set([nodeId]);
-                                    selectedNodeIdsRef.current = selection;
-                                    setSelectedNodeIds(selection);
-                                    setSelectedConnectionId(null);
-                                    focusCanvasNode(nodeId);
-                                },
+                                onFocus: selectSearchNode,
                             }}
                             generationHistory={{
                                 open: generationHistoryOpen,

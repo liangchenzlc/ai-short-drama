@@ -321,4 +321,5 @@ export async function executeImageGeneration({
         if (projectId) useCanvasStore.getState().updateProject(projectId, { nodes: next });
         return next;
     });
+    return hasSuccess && !hasFailure;
 }

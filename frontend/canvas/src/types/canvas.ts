@@ -459,6 +459,7 @@ export type CanvasNodeMetadata = {
     batchRowId?: string;
     batchOperation?: CanvasBatchOperation;
     batchInputNodeIds?: string[];
+    group?: true;
     frame?: {
         collapsed: boolean;
         expandedWidth: number;

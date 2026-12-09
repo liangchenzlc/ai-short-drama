@@ -171,3 +171,15 @@ function resolveText(value: string | ((ctx: ToolContext) => string), ctx: ToolCo
 function resolveIcon(value: ToolDefinition["icon"], ctx: ToolContext) {
     return typeof value === "function" ? value(ctx) : value;
 }
+
+const paletteActions = [
+    ['undo','撤销','Ctrl/⌘ Z'], ['redo','重做','Ctrl/⌘ ⇧ Z'], ['save','保存','Ctrl/⌘ S'],
+    ['fit','适应屏幕','Ctrl/⌘ 0'], ['actual','缩放到 100%','Ctrl/⌘ 1'], ['arrange','自动整理','Alt ⇧ F'],
+    ['focus','专注模式','Ctrl/⌘ ⇧ F'], ['versions','打开版本历史',''], ['assistant','打开助手','Ctrl/⌘ J'],
+    ['theme','切换明暗主题',''], ['performance','切换性能模式',''], ['import','导入',''], ['shortcuts','打开快捷键','?'],
+] as const;
+export function getCommandTools(actions: Record<typeof paletteActions[number][0], (() => unknown) | false>) {
+    return paletteActions.flatMap(([id, label, shortcut]) => {
+        const run = actions[id]; return run ? [{ id, label, shortcut, run, category: 'command' as const }] : [];
+    });
+}

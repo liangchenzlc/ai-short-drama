@@ -178,7 +178,7 @@ export const CanvasFolderPreview = React.memo(function CanvasFolderPreview({
     );
 });
 
-function canPreviewFolderNode(node: CanvasNodeData) {
+export function canPreviewFolderNode(node: CanvasNodeData) {
     return node.type !== CanvasNodeType.Frame;
 }
 
@@ -186,7 +186,7 @@ function FolderThemeMedia({ source }: { source: string }) {
     return <img src={source} alt="" loading="eager" decoding="async" draggable={false} />;
 }
 
-function FolderNodeMedia({ node }: { node?: CanvasNodeData }) {
+export function FolderNodeMedia({ node }: { node?: CanvasNodeData }) {
     if (node?.type === CanvasNodeType.Image && node.metadata?.content) {
         return <img src={node.metadata.content} alt="" loading="lazy" decoding="async" draggable={false} />;
     }

@@ -51,6 +51,8 @@ type CanvasNodeContextMenuProps = {
     canUndo: boolean;
     canRedo: boolean;
     canPaste: boolean;
+    onToggleGroupLock?: (id: string) => void;
+    onGroup?: (dissolve?: boolean, id?: string) => void;
     selectedCount?: number;
     onClose: () => void;
     onAddNode: (type: CanvasNodeTypeId, position?: Position) => void;
@@ -94,6 +96,7 @@ export function CanvasNodeContextMenu({
     canUndo,
     canRedo,
     canPaste,
+    onToggleGroupLock, onGroup,
     selectedCount = 0,
     onClose,
     onAddNode,
@@ -230,6 +233,7 @@ export function CanvasNodeContextMenu({
                         <>
                             <MenuHeader title={`已选 ${selectedCount} 个节点`} />
                             <MenuSection label="选区" />
+                            {onGroup && <MenuButton icon={<Layers3 />} label="打组" shortcut="⌘G" onClick={() => runAction(() => onGroup())} />}
                             <MenuButton icon={<LayoutTemplate />} label="自适应整理画布" detail="保持相对布局并加大边距" disabled={!onSpreadSelection} onClick={() => onSpreadSelection && runAction(onSpreadSelection)} />
                             <MenuButton icon={<Download />} label={downloadableSelectionCount ? `批量下载素材 (${downloadableSelectionCount})` : "批量下载素材"} disabled={!downloadableSelectionCount || !onBatchDownloadSelection} onClick={() => onBatchDownloadSelection && runAction(onBatchDownloadSelection)} />
                             {upscaleSelectionCount > 1 && onBatchUpscale && <MenuButton icon={<Maximize2 className="size-4" />} label={`批量 AI 超分 (${upscaleSelectionCount})`} onClick={() => runAction(onBatchUpscale)} />}
@@ -271,10 +275,12 @@ export function CanvasNodeContextMenu({
                                 <>
                                     <MenuHeader title={node?.title || nodeTypeLabel(node)} />
                                     <MenuSection label="节点操作" />
+                                    {node?.metadata?.group && onToggleGroupLock && <MenuButton icon={<Layers3 />} label={node.metadata.locked ? '解锁组' : '锁定组'} onClick={() => runAction(() => onToggleGroupLock(node.id))} />}
+                                    {node?.metadata?.group && onGroup && <MenuButton icon={<Layers3 />} label="解散组" shortcut="⇧⌘G" onClick={() => runAction(() => onGroup(true, node.id))} />}
                                     {isFrame ? (
                                         <MenuButton
                                             icon={isFolder ? <FolderOpen /> : <PanelTop />}
-                                            label={node?.metadata?.frame?.collapsed ? `展开${isFolder ? "文件夹" : "背板"}` : `折叠${isFolder ? "文件夹" : "背板"}`}
+                                            label={node?.metadata?.frame?.collapsed ? `展开${isFolder ? "文件夹" : node?.metadata?.group ? "组" : "背板"}` : `折叠${isFolder ? "文件夹" : node?.metadata?.group ? "组" : "背板"}`}
                                             onClick={() => runAction(onToggleFrame)}
                                         />
                                     ) : (
@@ -285,11 +291,11 @@ export function CanvasNodeContextMenu({
                                     {isText ? <MenuButton icon={<ImageIcon />} label="用文本生图" disabled={!canGenerateFromText} onClick={() => runAction(onGenerateImage)} /> : null}
                                     <MenuDivider />
                                     <MenuSection label="副本与内容" />
-                                            <MenuButton icon={<Copy />} label={isFrame ? `复制${isFolder ? "文件夹" : "背板"}及内容` : "复制节点"} shortcut="⌘C" onClick={() => runAction(onCopyNode)} />
+                                            <MenuButton icon={<Copy />} label={isFrame ? `复制${isFolder ? "文件夹" : node?.metadata?.group ? "组" : "背板"}及内容` : "复制节点"} shortcut="⌘C" onClick={() => runAction(onCopyNode)} />
                                     {isText ? <MenuButton icon={<Clipboard />} label="复制文本" disabled={!hasNodeContent} onClick={() => runAction(onCopyContent)} /> : null}
-                                    <MenuButton icon={<Copy />} label={isFrame ? `创建${isFolder ? "文件夹" : "背板"}副本` : "创建参数变体"} shortcut="⌘D" onClick={() => runAction(onDuplicate)} />
+                                    <MenuButton icon={<Copy />} label={isFrame ? `创建${isFolder ? "文件夹" : node?.metadata?.group ? "组" : "背板"}副本` : "创建参数变体"} shortcut="⌘D" onClick={() => runAction(onDuplicate)} />
                                     <MenuButton icon={<Clipboard />} label="粘贴" shortcut="⌘V" disabled={!canPaste} onClick={() => runAction(onPaste)} />
-                                    <MenuButton icon={<Trash2 />} label={isFrame ? `删除${isFolder ? "文件夹" : "背板"}` : "删除节点"} danger onClick={() => runAction(onDelete)} />
+                                    <MenuButton icon={<Trash2 />} label={isFrame ? `删除${isFolder ? "文件夹" : node?.metadata?.group ? "组" : "背板"}` : "删除节点"} danger onClick={() => runAction(onDelete)} />
                                 </>
                             )}
                         </>

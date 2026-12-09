@@ -1,9 +1,10 @@
+import "./canvasGroup.css";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronDown, ChevronRight, Video } from "lucide-react";
 
 import { CometCard } from "@/components/ui/aceternity/comet-card";
-import { CanvasFolderPreview } from "@/components/canvas/canvas-folder-preview";
+import { CanvasFolderPreview, FolderNodeMedia, canPreviewFolderNode } from "@/components/canvas/canvas-folder-preview";
 import { FRAME_HEADER_HEIGHT, FRAME_PADDING, isCanvasFolderNode } from "@/lib/canvas/canvas-frame";
 import { canvasNodeVideoPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
@@ -14,6 +15,7 @@ type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
 export const CanvasFrameNode = React.memo(function CanvasFrameNode({
     data,
+    groupProgress, onGroupRun,
     dragOffset,
     childNodes,
     scale,
@@ -31,6 +33,8 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
     onHoverEnd,
 }: {
     data: CanvasNodeData;
+    groupProgress?: string;
+    onGroupRun?: (id: string) => void;
     dragOffset?: Position;
     childNodes: CanvasNodeData[];
     scale: number;
@@ -159,7 +163,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
             data-node-id={data.id}
             data-canvas-node-type={data.type}
             data-canvas-parent-id={data.parentId || undefined}
-            data-canvas-frame-kind={folder ? "folder" : "frame"}
+            data-canvas-frame-kind={folder ? "folder" : data.metadata?.group ? "group" : "frame"}
             data-canvas-frame-collapsed={collapsed ? "true" : "false"}
             data-canvas-child-count={String(childNodes.length)}
             role={folder && collapsed ? "group" : undefined}
@@ -226,7 +230,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                         type="button"
                         className="grid size-8 shrink-0 place-items-center rounded-md studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ outlineColor: theme.frame.activeStroke }}
-                        aria-label={collapsed ? "展开背板" : "折叠背板"}
+                        aria-label={(collapsed ? "展开" : "折叠") + (data.metadata?.group ? "组" : "背板")}
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                             event.stopPropagation();
@@ -278,9 +282,10 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                     <span data-canvas-frame-count className="ml-auto shrink-0 pr-1 text-[length:var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
                         {childNodes.length}
                     </span>
+                    {data.metadata?.group && !readOnly && <button type="button" className="groupRunButton" title={groupProgress ? '停止后续节点；已提交的任务可能继续运行' : '按依赖顺序执行组内节点'} onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onGroupRun?.(data.id); }}>{groupProgress ? groupProgress + ' 停止' : '执行'}</button>}
                 </div>
 
-                {collapsed ? <FramePreview nodes={childNodes} frame={data} theme={theme} /> : null}
+                {collapsed && data.metadata?.group ? <div className="groupThumbnails">{childNodes.filter(canPreviewFolderNode).slice(0, 4).map(node => <div key={node.id}><FolderNodeMedia node={node} /></div>)}</div> : collapsed ? <FramePreview nodes={childNodes} frame={data} theme={theme} /> : null}
                     </>
                 )}
             </CometCard>

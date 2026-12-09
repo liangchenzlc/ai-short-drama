@@ -15,6 +15,7 @@ type CanvasProjectSelectionToolbarProps = {
     containerRef: RefObject<HTMLDivElement | null>;
     count: number;
     selectedNodeTypes: ToolContext["selectedNodeTypes"];
+    onGroup: () => void;
     onCreateConnected: () => void;
     selectedVideoCount: number;
     mergingVideos: boolean;
@@ -27,11 +28,11 @@ type CanvasProjectSelectionToolbarProps = {
     onAskAssistant: () => void;
 };
 
-export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedNodeTypes, onCreateConnected, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant }: CanvasProjectSelectionToolbarProps) {
+export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedNodeTypes, onGroup, onCreateConnected, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant }: CanvasProjectSelectionToolbarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
 
     const handlers = {
-        onCreateConnected, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant,
+        onGroup, onCreateConnected, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const ctx: ToolContext = {

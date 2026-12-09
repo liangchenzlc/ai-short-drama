@@ -1,3 +1,5 @@
+import { AssetBatchControls } from '@host/features/media/library/assetBatchControls';
+import { toggleAsset, runAssetBatch } from '@host/features/media/library/assetBatch';
 import { BusyButton } from '@host/shared/ui/busyButton';
 import { mediaLibrary } from '@host/api/media/library';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
@@ -6,9 +8,9 @@ import { projectFilesPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
 import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
-import { Button, Empty, Input, Pagination, Skeleton, Tabs, Tooltip } from 'antd';
+import { App, Button, Empty, Input, Pagination, Skeleton, Tabs, Tooltip } from 'antd';
 import { FileText, Music2 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
 const AssetPreview = lazy(() =>
@@ -25,19 +27,22 @@ const mediaKinds = [
 ];
 const kindLabel = { image: '图片', video: '视频', audio: '音频', document: '文档' };
 
-function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: string) => void }) {
+function MediaCard({ asset, selected, selecting, busy, onToggle, onSelect }: { asset: MediaAsset; selected: boolean; selecting: boolean; busy: boolean; onToggle: (id: string, range: boolean) => void; onSelect: (id: string) => void }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const available = asset.url && asset.url !== failedUrl;
   const scope = asset.project_id ? '项目素材' : asset.scope_user_id ? '个人素材' : null;
   const scopeId = useId();
   return (
+    <div className="mediaSelectCard" data-selecting={selecting || undefined} data-selected={selected || undefined}>
     <button
       type="button"
       className="media-gallery-card"
-      onClick={() => onSelect(asset.asset_id)}
-      aria-label={`预览${asset.name}`}
+      disabled={busy}
+      onClick={e => selecting || e.shiftKey ? onToggle(asset.asset_id, e.shiftKey) : onSelect(asset.asset_id)}
+      aria-label={`${selecting ? "选择" : "预览"}${asset.name}`}
+      aria-pressed={selecting ? selected : undefined}
       aria-describedby={scope ? scopeId : undefined}
-      aria-haspopup="dialog"
+      aria-haspopup={selecting ? undefined : "dialog"}
     >
       {asset.media_type === 'audio' || asset.media_type === 'document' ? (
         <span className="media-gallery-placeholder" aria-hidden="true">
@@ -79,6 +84,8 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
         {asset.name}
       </span>
     </button>
+    <input type="checkbox" checked={selected} disabled={busy} onChange={() => {}} onClick={event => onToggle(asset.asset_id, event.shiftKey)} aria-label={`选中${asset.name}`} />
+    </div>
   );
 }
 
@@ -104,6 +111,43 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
   };
   const { data, error, loading, refresh } = useRemotePage(query, mediaLibrary.list);
   const selected = params.get('asset');
+  const [checked, setChecked] = useState(new Set<string>());
+  const anchor = useRef<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const operation = useRef<AbortController | null>(null);
+  const { message } = App.useApp();
+  useEffect(() => {
+    setChecked(new Set()); anchor.current = null; setProgress(null);
+    return () => { operation.current?.abort(); operation.current = null; };
+  }, [kind, workspaceMode, projectId, projectFiles, name, offset]);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (!data || selected || operation.current || Array.from(document.querySelectorAll('[role="dialog"],dialog[open]')).some(el => el.getClientRects().length) || (event.target instanceof Element && event.target.closest('input:not([type=checkbox]),textarea,[contenteditable=true]'))) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); setChecked(new Set(data.items.map(item => item.asset_id))); }
+      if (event.key === 'Escape') { setChecked(new Set()); anchor.current = null; }
+    };
+    window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown);
+  }, [data, selected]);
+  function toggle(id: string, range: boolean) {
+    const previous = anchor.current;
+    setChecked(current => toggleAsset(data?.items.map(item => item.asset_id) || [], current, id, previous, range));
+    if (!range || !previous) anchor.current = id;
+  }
+  async function download() {
+    if (operation.current) return;
+    const controller = new AbortController(); operation.current = controller; setProgress(0);
+    const {failed, succeeded} = await runAssetBatch([...checked], async id => {
+      const response = await fetch(mediaLibrary.originalUrl(id), { signal: controller.signal });
+      if (!response.ok) throw new Error('下载失败');
+      const blob = await response.blob(); controller.signal.throwIfAborted();
+      const url = URL.createObjectURL(blob), link = document.createElement('a');
+      link.href = url; link.download = data?.items.find(item => item.asset_id === id)?.name || id;
+      link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }, done => { if (!controller.signal.aborted) setProgress(done); });
+    if (controller.signal.aborted) return;
+    operation.current = null; setProgress(null); setChecked(failed);
+    message[failed.size ? 'warning' : 'success']('已发起 ' + succeeded + ' 个下载' + (failed.size ? '，失败 ' + failed.size + ' 个' : ''));
+  }
   const filtered = kind !== 'all' || workspaceMode !== 'all' || !!name;
   const updateFilter = useCallback(
     (key: string, value: string, replace = false) => {
@@ -196,7 +240,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
       ) : data?.items.length ? (
         <div className="media-gallery-grid" aria-busy={loading}>
           {data.items.map((asset) => (
-            <MediaCard key={asset.asset_id} asset={asset} onSelect={selectAsset} />
+            <MediaCard key={asset.asset_id} asset={asset} selecting={checked.size > 0} selected={checked.has(asset.asset_id)} busy={progress !== null} onToggle={toggle} onSelect={selectAsset} />
           ))}
         </div>
       ) : (
@@ -226,6 +270,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
           setParams(next);
         }}
       />
+      <AssetBatchControls count={checked.size} progress={progress} onDownload={download} onClear={() => { setChecked(new Set()); anchor.current = null; }} />
       {selected && (
         <Suspense
           fallback={

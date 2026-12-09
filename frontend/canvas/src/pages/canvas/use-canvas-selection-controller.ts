@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type MouseEven
 
 import { applyCanvasNodeDragPreview, applyCanvasNodeSelectionPreview, applyCanvasSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
 import { calculateNodeAlignment, createNodeAlignmentContext, sameStringSet, type NodeAlignmentContext } from "@/lib/canvas/canvas-project-domain";
+import { fitParentGroups } from '@/lib/canvas/canvasGroup';
 import { applyFrameDrop, buildCanvasFrameDropIndex, findFrameDropTargetFromIndex, getFrameChildIds, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { applyCanvasSelectionStrategy, canvasSelectionHitsBounds, createCanvasSelectionBounds, createCanvasSelectionSpatialIndexCache, resolveCanvasSelectionHitMode, resolveCanvasSelectionPreviewDelta, resolveCanvasSelectionStrategy } from "@/lib/canvas/canvas-selection";
 import { canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
@@ -208,18 +209,21 @@ export function useCanvasSelectionController({
 
         const draggedNodeIds = currentNodes.filter((node) => nextSelected.has(node.id) && !node.metadata?.locked && !(node.parentId && nextSelected.has(node.parentId))).map((node) => node.id);
         const dragIds = new Set(nextSelected);
+        const groupMembers = new Set<string>();
         currentNodes.forEach((node) => {
             if (nextSelected.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => dragIds.add(childId));
-            if (nextSelected.has(node.id) && isFrameNode(node)) getFrameChildIds(node.id, currentNodes).forEach((childId) => dragIds.add(childId));
+            if (nextSelected.has(node.id) && isFrameNode(node) && !node.metadata?.locked) getFrameChildIds(node.id, currentNodes).forEach(childId => {
+                dragIds.add(childId); if (node.metadata?.group) groupMembers.add(childId);
+            });
         });
         currentNodes.forEach((node) => {
             if (dragIds.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => dragIds.add(childId));
         });
-        const initialSelectedNodes = currentNodes.filter((node) => dragIds.has(node.id) && !node.metadata?.locked).map((node) => ({ id: node.id, x: node.position.x, y: node.position.y }));
+        const initialSelectedNodes = currentNodes.filter((node) => dragIds.has(node.id) && (!node.metadata?.locked || groupMembers.has(node.id))).map((node) => ({ id: node.id, x: node.position.x, y: node.position.y }));
         if (!initialSelectedNodes.length) return;
 
         frameDropIndexRef.current = buildCanvasFrameDropIndex(currentNodes);
-        draggedNodesRef.current = currentNodes.filter((node) => dragIds.has(node.id) && !node.metadata?.locked);
+        draggedNodesRef.current = currentNodes.filter((node) => dragIds.has(node.id) && (!node.metadata?.locked || groupMembers.has(node.id)));
         const draggedRenderNodeIds = initialSelectedNodes.map((item) => item.id);
         const draggedRenderNodeIdSet = new Set(draggedRenderNodeIds);
         dragRef.current = { isDraggingNode: true, hasMoved: false, altDuplicate: isAltDuplicate, lockedAltClick: false, openPanelOnClick: !isMultiSelectClick, startX: event.clientX, startY: event.clientY, draggedNodeIds, draggedRenderNodeIds, draggedRenderNodeIdSet, initialSelectedNodes };
@@ -281,7 +285,8 @@ export function useCanvasSelectionController({
             const target = targetId ? positioned.find((node) => node.id === targetId) : undefined;
             const linkedFolder = target?.metadata?.folder?.assetFolderId ? target : undefined;
             // 素材库文件夹只建立归档关系，不把画布节点变成其本地子节点。
-            setNodes(linkedFolder ? positioned : applyFrameDrop(positioned, draggedNodeIds, targetId));
+            const dropped = linkedFolder ? positioned : applyFrameDrop(positioned, draggedNodeIds, targetId);
+            setNodes(positioned.some(n => draggedNodeIds.has(n.id) && n.parentId) ? fitParentGroups(dropped, draggedNodeIds) : dropped);
             if (linkedFolder) onLinkedFolderDrop?.(linkedFolder, positioned.filter((node) => draggedNodeIds.has(node.id)));
             if (clickedNodeId) onNodeDragEnd?.(clickedNodeId);
         }

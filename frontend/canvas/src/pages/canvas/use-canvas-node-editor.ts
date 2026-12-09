@@ -1,3 +1,4 @@
+import { fitParentGroups } from '@/lib/canvas/canvasGroup';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
@@ -64,7 +65,7 @@ export function useCanvasNodeEditor({
                 if (!isFrameNode(node) || node.metadata?.frame?.collapsed) return resized;
                 return { ...resized, metadata: { ...resized.metadata, frame: { collapsed: false, expandedWidth: width, expandedHeight: height } } };
             });
-            return changed ? next : current;
+            return changed ? fitParentGroups(next, new Set([nodeId])) : current;
         });
     }, [setNodes]);
 

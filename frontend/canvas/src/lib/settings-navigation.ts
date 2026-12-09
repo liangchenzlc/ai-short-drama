@@ -41,7 +41,7 @@ export function navigateToHostProjects(): Promise<boolean> {
     return navigateToHostPage("/projects");
 }
 
-function navigateToHostPage(to: string): Promise<boolean> {
+export function navigateToHostPage(to: string): Promise<boolean> {
     if (navigation) return navigation;
     const guard = activeGuard;
     navigation = (async () => {

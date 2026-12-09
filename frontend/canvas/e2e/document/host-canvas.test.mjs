@@ -3270,3 +3270,62 @@ test("首页图片节点直达提示词，画布选材仍读取画布资产库",
         }
     } finally { await browser.close(); await server?.close(); }
 });
+
+test('组容器：快捷键、拖动、拓扑回执、复制重映射和循环拦截', {timeout:150000}, async () => {
+    const baseUrl = process.env.CANVAS_BROWSER_BASE_URL || 'http://127.0.0.1:4189';
+    const server = process.env.CANVAS_BROWSER_BASE_URL ? undefined : await createServer({ cacheDir:testCacheDir,server:{host:'127.0.0.1',port:4189,strictPort:true},logLevel:'error' });
+    await server?.listen(); const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try { for (const cycle of [false,true]) {
+        const context = await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce',permissions:['clipboard-read','clipboard-write']});
+        await context.addCookies([{name:'sd_csrf',value:'browser-fixture',url:baseUrl}]);
+        const page = await context.newPage(), calls=[], tasks=new Map();
+        let resume; const secondRequest = new Promise(resolve => { resume=resolve; });
+        const nodes=['a','b','c'].map((id,i)=>({id,type:'text',title:'镜头 '+id,position:{x:260+i*260,y:300},width:210,height:148,metadata:{prompt:'写镜头 '+id,model:'host-71::fixture-text'}}));
+        const api=await installApi(page,{nodes,models:[{id:'71',name:'测试文字',model_key:'fixture-text',provider:'fixture',service_type:'text',enabled:true,has_api_key:true,is_default:true}],route: async (route,path)=>{
+            const req=route.request();
+            if(path==='/canvas-runtime/tasks' && req.method()==='POST') {
+                const input=req.postDataJSON(), source=input.input.metadata.sourceNodeId; calls.push(source);
+                if (source === 'b') await secondRequest;
+                const id=String(881+calls.length); const task={id,projectId:initial.id,type:'canvas_text',operation:'text',status:'succeeded',attempts:1,createdAt:initial.createdAt,updatedAt:initial.updatedAt,resultJson:JSON.stringify({mode:'text',text:'完成 '+source})}; tasks.set(id,task);
+                await route.fulfill({status:202,json:task});
+            } else if(path.endsWith('/text-events')) await route.fulfill({contentType:'text/event-stream',body:'event: terminal\ndata: {}\n\n'});
+            else if(tasks.has(path.split('/').at(-1))) await route.fulfill({json:tasks.get(path.split('/').at(-1))});
+            else if(path==='/canvas-runtime/ops/canvas.task.bind') {
+                const {taskId,nodeId}=req.postDataJSON().params, doc=api.document();
+                const node=doc.nodes.find(n=>n.id===nodeId); node.metadata={...node.metadata,taskId,status:'success',content:'完成 '+nodeId,generationEffectKeys:['attach-node:'+taskId+':'+nodeId+':0']};
+                doc.revision=String(BigInt(doc.revision)+1n); await route.fulfill({json:{op:'canvas.task.bind',result:{bindingStatus:'bound',revision:doc.revision,canvas:doc}}});
+            } else return false; return true;
+        }});
+        api.document().connections=[{id:'ab',fromNodeId:'a',toNodeId:'b'},{id:'bc',fromNodeId:'b',toNodeId:'c'},...(cycle?[{id:'ca',fromNodeId:'c',toNodeId:'a'}]:[])];
+        await page.goto(baseUrl+'/canvas-app/canvas/parity-canvas'); await page.locator('[data-node-id="a"]').first().waitFor({timeout:60000});
+        await page.keyboard.press('Control+k'); const search=page.getByRole('combobox',{name:'搜索命令'}); await search.fill('镜c'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+        await page.keyboard.press('Control+a'); await page.keyboard.press('Control+g');
+        const group=page.locator('[data-canvas-frame-kind="group"]').first(); await group.waitFor();
+        await waitForSavedDocument(api,doc=>doc.nodes.some(n=>n.metadata?.group));
+        if(cycle) { await group.getByRole('button',{name:'执行'}).click(); await page.getByText('组内存在循环依赖，未执行任何节点').waitFor(); assert.equal(calls.length,0); await context.close(); continue; }
+        await page.keyboard.press('Control+2'); await page.waitForTimeout(350);
+        const before=structuredClone(api.document().nodes); const header=await group.locator('button[title=组]').boundingBox();
+        const x=header.x+header.width*.5,y=header.y+header.height*.5;
+        const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.outerHTML.slice(0,480),{x,y});
+        assert.ok(await page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('[data-canvas-frame-kind="group"]'),{x,y}),JSON.stringify({header,x,y,hit}));
+        await page.mouse.move(x,y);await page.mouse.down();
+        assert.ok(await page.locator('[data-canvas-node-dragging="true"]').count(), '没有开始组拖动: '+hit);
+        await page.mouse.move(x+48,y+48,{steps:5});await page.mouse.up();
+        await waitForSavedDocument(api,doc=>doc.nodes.find(n=>n.id==='a').position.x!==before.find(n=>n.id==='a').position.x);
+        const dx=api.document().nodes.find(n=>n.id==='a').position.x-before.find(n=>n.id==='a').position.x;
+        for(const n of before) assert.equal(api.document().nodes.find(v=>v.id===n.id).position.x-n.position.x,dx);
+        await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v');
+        await waitForSavedDocument(api,doc=>doc.nodes.filter(n=>n.metadata?.group).length===2);
+        const copies=new Set(api.document().nodes.filter(n=>!before.some(v=>v.id===n.id)).map(n=>n.id));
+        assert.equal(copies.size,4); assert.equal(api.document().connections.filter(e=>copies.has(e.fromNodeId)&&copies.has(e.toNodeId)).length,2);
+        await page.keyboard.press('Control+Shift+g'); await waitForSavedDocument(api,doc=>doc.nodes.filter(n=>n.metadata?.group).length===1);
+        await page.keyboard.press('Delete'); await waitForSavedDocument(api,doc=>doc.nodes.length===before.length);
+        await group.getByRole('button',{name:'执行'}).click();
+        try {
+            await group.getByRole('button',{name:'1/3 停止'}).waitFor({timeout:15000});
+            if(process.env.PLAYWRIGHT_OUTPUT_DIR) await page.screenshot({path:resolve(process.env.PLAYWRIGHT_OUTPUT_DIR,'group-progress.png')});
+        } finally {resume();}
+        await page.getByText('成功 3，失败 0，跳过 0').waitFor({timeout:30000}).catch(async error=>{throw Error(error.message+'; calls='+JSON.stringify(calls)+'; missing='+JSON.stringify([...api.unimplemented])+'; '+(await page.locator('body').innerText()).slice(-1300));});
+        assert.deepEqual(calls,['a','b','c']); await context.close();
+    }} finally {await browser.close();await server?.close();}
+});

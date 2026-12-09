@@ -1,3 +1,4 @@
+import { getFrameChildIds } from "./canvas-frame";
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
 import { PromptTemplateOperation } from "@/lib/prompts";
 import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
@@ -460,8 +461,11 @@ export function applyBatchPrimaryImage(root: CanvasNodeData, primary: CanvasNode
 
 export function removeCanvasNodes(nodes: CanvasNodeData[], requestedIds: Set<string>) {
     const removedIds = new Set(requestedIds);
+    for (const node of nodes) if (requestedIds.has(node.id) && node.metadata?.group) {
+        for (const child of getFrameChildIds(node.id, nodes)) removedIds.add(child);
+    }
     nodes.forEach((node) => {
-        if (requestedIds.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => removedIds.add(childId));
+        if (removedIds.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => removedIds.add(childId));
     });
     const remainingNodes = nodes.filter((node) => !removedIds.has(node.id));
     const nextNodes = remainingNodes.map((node) => {

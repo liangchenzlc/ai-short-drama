@@ -61,6 +61,8 @@ export type CanvasNodeGenerationOptions = {
     waitForTaskCapacity?: boolean;
     context?: { conversationId?: string; messageId?: string };
     retryContext?: { retryOf: string; attemptGroupId: string; clientOperationId: string };
+    groupMembers?: ReadonlySet<string>;
+    onCompleted?: () => void;
     onTaskUpdate?: (task: GenerationTask) => void;
     skipDuplicateConfirmation?: boolean;
 };
@@ -181,10 +183,11 @@ export function useCanvasGenerationExecutor({
                     // 普通视频协议只保留输入框文本（显式 @文本 引用仍会展开为真实内容）；声明式工作流还要保留连接媒体。
                     const promptOnly = mode === "video" && !usesWorkflowProvider;
                     try {
+                        const members = options?.groupMembers;
                         const baseContext = buildNodeGenerationContext(
                             nodeId,
-                            inputNodes,
-                            inputConnections,
+                            members ? inputNodes.filter(n => members.has(n.id)) : inputNodes,
+                            members ? inputConnections.filter(e => members.has(e.fromNodeId) && members.has(e.toNodeId)) : inputConnections,
                             editingTextNode ? buildTextRewritePrompt(sourceTextContent, prompt) : generationPrompt,
                             inputAssets,
                             promptOnly,
@@ -368,10 +371,11 @@ export function useCanvasGenerationExecutor({
                     };
 
                     try {
-                        if (mode === "image") await executeImageGeneration(execution);
+                        if (mode === "image") { if (!(await executeImageGeneration(execution))) return; }
                         else if (mode === "video") await executeVideoGeneration(execution);
                         else if (mode === "audio") await executeAudioGeneration(execution);
                         else await executeTextGeneration(execution);
+                        if (!controller.signal.aborted) options?.onCompleted?.();
                     } catch (error) {
                         if (isGenerationCanceled(error)) return;
                         const failure = canvasGenerationFailureMetadata(error, { ...generationContext, mode });

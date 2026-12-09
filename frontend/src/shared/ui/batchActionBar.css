@@ -35,3 +35,13 @@
     font-size: var(--text-label);
   }
 }
+
+.batchActionBar.floatingBatchBar {
+  position: fixed; z-index: 20; bottom: 24px; left: 50%; translate: -50% 0;
+  height: auto; margin: 0; padding: 8px 12px; border: 1px solid var(--ui-line);
+  border-radius: var(--studio-radius-lg); background: color-mix(in srgb,var(--ui-raised) 90%,transparent);
+  backdrop-filter: blur(16px); box-shadow: var(--shadow-overlay);
+  transition: opacity var(--ui-fast), transform var(--ui-spring), display var(--ui-fast) allow-discrete;
+  &[hidden] { display: none; opacity: 0; pointer-events: none; }
+  @starting-style { opacity: 0; transform: translateY(8px); }
+}

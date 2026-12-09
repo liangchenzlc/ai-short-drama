@@ -33,13 +33,45 @@ export function getFrameChildren(frameId: string, nodes: CanvasNodeData[]) {
 }
 
 export function getFrameChildIds(frameId: string, nodes: CanvasNodeData[]) {
-    return new Set(getFrameChildren(frameId, nodes).map((node) => node.id));
+    const children = new Map<string, string[]>();
+    for (const node of nodes) if (node.parentId) {
+        const list = children.get(node.parentId);
+        if (list) list.push(node.id); else children.set(node.parentId, [node.id]);
+    }
+    const result = new Set<string>();
+    const queue = [frameId];
+    for (const id of queue) for (const child of children.get(id) || []) {
+        if (child !== frameId && !result.has(child)) { result.add(child); queue.push(child); }
+    }
+    return result;
 }
 
+export function frameAncestors(node: CanvasNodeData, byId: ReadonlyMap<string, CanvasNodeData>) {
+    const ids: string[] = [];
+    for (let id = node.parentId; id && !ids.includes(id); id = byId.get(id)?.parentId) ids.push(id);
+    return ids;
+}
+
+export function collapsedAncestor(node: CanvasNodeData, byId: ReadonlyMap<string, CanvasNodeData>) {
+    let collapsed: CanvasNodeData | null = null;
+    const visited = new Set<string>();
+    for (let id = node.parentId; id && !visited.has(id);) {
+        visited.add(id);
+        const parent = byId.get(id);
+        if (!isFrameNode(parent)) break;
+        if (parent.metadata?.frame?.collapsed) collapsed = parent;
+        id = parent.parentId;
+    }
+    return collapsed;
+}
+
+// 同一份不可变画布快照会被小地图、视口和连线分别按节点遍历。
+const frameLookups = new WeakMap<CanvasNodeData[], Map<string, CanvasNodeData>>();
 export function getCollapsedParentFrame(node: CanvasNodeData, nodes: CanvasNodeData[]) {
     if (!node.parentId) return null;
-    const frame = nodes.find((item) => item.id === node.parentId && isFrameNode(item));
-    return frame?.metadata?.frame?.collapsed ? frame : null;
+    let byId = frameLookups.get(nodes);
+    if (!byId) { byId = new Map(nodes.map(item => [item.id, item])); frameLookups.set(nodes, byId); }
+    return collapsedAncestor(node, byId);
 }
 
 export function isNodeHiddenByCollapsedFrame(node: CanvasNodeData, nodes: CanvasNodeData[]) {
@@ -77,7 +109,7 @@ export function findFrameDropTargetFromIndex(index: CanvasFrameDropIndex, dragge
 }
 
 function isValidFrameDropTarget(frame: CanvasNodeData, dragged: CanvasNodeData[], draggedNodeIds: Set<string>, offset: Position = { x: 0, y: 0 }) {
-    if (!isFrameNode(frame) || (frame.metadata?.frame?.collapsed && !isCanvasFolderNode(frame)) || draggedNodeIds.has(frame.id)) return false;
+    if (!isFrameNode(frame) || frame.metadata?.group || (frame.metadata?.frame?.collapsed && !isCanvasFolderNode(frame)) || draggedNodeIds.has(frame.id)) return false;
     const canContain = frame.metadata?.folder?.assetFolderId ? canLinkedFolderArchive : isCanvasFolderNode(frame) ? canFolderContain : canFrameContain;
     if (!dragged.every(canContain)) return false;
     const left = frame.position.x;
@@ -94,8 +126,10 @@ function isValidFrameDropTarget(frame: CanvasNodeData, dragged: CanvasNodeData[]
 export function applyFrameDrop(nodes: CanvasNodeData[], draggedNodeIds: Set<string>, frameId: string | null) {
     const target = frameId ? nodes.find((node) => node.id === frameId && isFrameNode(node)) : null;
     const canContain = target?.metadata?.folder?.assetFolderId ? canLinkedFolderArchive : target && isCanvasFolderNode(target) ? canFolderContain : canFrameContain;
+    const groups = new Set(nodes.filter(node => node.metadata?.group).map(node => node.id));
     const next = nodes.map((node) => {
         if (!draggedNodeIds.has(node.id)) return node;
+        if (node.parentId && groups.has(node.parentId)) return node;
         if (!frameId) return node.parentId ? { ...node, parentId: undefined } : node;
         return target && canContain(node) ? { ...node, parentId: frameId } : node;
     });

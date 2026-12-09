@@ -1,3 +1,4 @@
+import { HostCommands } from '@host/features/media/library/hostCommands';
 import { Sidebar } from '@host/app/layouts/studio/components/Sidebar';
 import { AccountControls } from '@host/features/identity/account/AccountControls';
 import { useAuth } from '@host/features/identity/session/AuthSession';
@@ -37,6 +38,7 @@ export function StudioLayout() {
       <a className="skip-link" href="#main">
         跳到主内容
       </a>
+      {(pathname === '/' || pathname === '/projects' || project || /^\/media-library\/(all|image|video|audio)$/.test(pathname)) && <HostCommands key={pathname} />}
       {!detail && <Sidebar page={page} />}
       <div className="studio-content">
         {!detail && (

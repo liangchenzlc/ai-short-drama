@@ -47,6 +47,8 @@ type CanvasProjectContextMenuProps = {
     onCopyMediaUrl: (node: CanvasNodeData | null) => void;
     onUploadToArkPrivateAsset: (node: CanvasNodeData) => void;
     onSetAssetCategory: (nodeId: string, category: CanvasAssetCategory) => void;
+    onToggleGroupLock?: (id: string) => void;
+    onGroup?: (dissolve?: boolean, id?: string) => void;
     onToggleFrame: (node: CanvasNodeData) => void;
     onSpreadSelection: () => void;
     onCopySelection: () => void;
@@ -111,6 +113,8 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             canUndo={props.canUndo}
             canRedo={props.canRedo}
             canPaste={props.canPaste}
+            onToggleGroupLock={props.onToggleGroupLock}
+            onGroup={props.onGroup}
             selectedCount={props.selectedCount}
             downloadableSelectionCount={downloadableNodes.length}
             upscaleSelectionCount={upscaleNodes.length}

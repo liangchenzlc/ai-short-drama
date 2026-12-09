@@ -1,0 +1,20 @@
+.commandPalette {
+  position: fixed; inset: min(16vh, 128px) 0 auto; margin: 0 auto; padding: 0; width: 560px; max-width: 90vw;
+  color: var(--ui-ink); background: color-mix(in srgb, var(--ui-raised) 93%, transparent); backdrop-filter: blur(16px);
+  border: 1px solid var(--ui-line); border-radius: var(--studio-radius-xl); box-shadow: var(--shadow-overlay);
+  opacity: 0; transition: opacity var(--ui-fast), display var(--ui-fast) allow-discrete, overlay var(--ui-fast) allow-discrete;
+  &[open] { opacity: 1; transition: opacity var(--ui-spring), transform var(--ui-spring); @starting-style { opacity: 0; transform: scale(.98); } }
+  &::backdrop { background: color-mix(in srgb, var(--ui-canvas) 28%, transparent); }
+  .commandInput { display: flex; height: 56px; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--ui-line); color: var(--ui-sub); }
+  input { flex: 1; min-width: 0; color: var(--ui-ink); font-size: var(--text-large); background: transparent; border: 0; outline: 0; }
+  .commandResults { padding: 8px; max-height: min(55vh, 480px); overflow-y: auto; }
+  h3, p { margin: 0; padding: 8px; font-size: var(--text-label); color: var(--ui-sub); }
+  [role=group] { animation: commandGroupIn var(--ui-fast); }
+  button { width: 100%; height: 36px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; border: 0; border-radius: var(--studio-radius-sm); background: transparent; color: var(--ui-ink); font-size: var(--text-body); text-align: start; }
+  button[aria-disabled=true] { color: var(--ui-disabled); cursor: not-allowed; }
+  button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  button[aria-selected=true] { background: var(--ui-selected); }
+  kbd, .commandMore { color: var(--ui-sub); font-size: var(--text-label); font-variant-numeric: tabular-nums; }
+}
+@keyframes commandGroupIn { from {opacity: 0} to {opacity: 1} }
+@media (prefers-reduced-motion: reduce) { .commandPalette, .commandPalette[open], .commandPalette [role=group] { animation: none; transition: none; } }

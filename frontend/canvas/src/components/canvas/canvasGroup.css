@@ -1,0 +1,16 @@
+[data-canvas-frame-kind="group"] {
+  .canvas-frame-shell { border: 1px solid var(--ui-line) !important; background: color-mix(in srgb, var(--ui-raised) 30%, transparent) !important; border-radius: var(--studio-radius-lg); }
+  &[data-canvas-frame-collapsed="true"] .canvas-frame-shell { background: var(--ui-surface) !important; }
+  [data-canvas-frame-header] button { font-size: var(--text-body); }
+  .groupRunButton { flex: none; padding: 0 8px; height: 28px; min-height: 28px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--studio-radius-sm); font-variant-numeric: tabular-nums; }
+  .groupThumbnails { position: absolute; inset: 40px 8px 8px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; overflow: hidden; }
+  .groupThumbnails > div { overflow: hidden; border-radius: var(--studio-radius-sm); }
+  .groupThumbnails img, .groupThumbnails video { width: 100%; height: 100%; object-fit: cover; }
+}
+.groupNodeWarning { position: absolute; transform: translateY(-100%); pointer-events: none; z-index: 15; padding: 0 8px; color: var(--ui-warning); background: var(--ui-warning-bg); border-radius: var(--studio-radius-sm); font-size: var(--text-label); }
+
+/* 画布默认隐藏通用消息，只显示由组和命令面板显式标记的反馈。 */
+.ant-message:has(.workspaceActionNotice) {
+  display: block !important;
+  .ant-message-notice:not(.workspaceActionNotice):not(:has(.workspaceActionNotice)) { display: none; }
+}
