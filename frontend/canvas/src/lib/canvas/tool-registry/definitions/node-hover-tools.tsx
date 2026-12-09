@@ -3,7 +3,7 @@ import { AudioLines, Captions, Clapperboard, Download, FolderPlus, Images, Image
 import { explainGenerationError } from "@/lib/generation-error";
 import { registerToolbarTools, type ToolContext, type ToolDefinition } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
-import { canOpenCanvasNodePromptPanel } from "@/lib/canvas/canvas-node-semantics";
+import { canOpenCanvasNodePromptPanel, hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 
 // 节点状态判定辅助函数——从 ToolContext 派生
 function isImage(ctx: ToolContext) { return ctx.node?.type === CanvasNodeType.Image; }
@@ -11,12 +11,9 @@ function isVideo(ctx: ToolContext) { return ctx.node?.type === CanvasNodeType.Vi
 function isAudio(ctx: ToolContext) { return ctx.node?.type === CanvasNodeType.Audio; }
 function isText(ctx: ToolContext) { return ctx.node?.type === CanvasNodeType.Text; }
 function isConfig(ctx: ToolContext) { return ctx.node?.type === CanvasNodeType.Config; }
-function hasMediaPayload(ctx: ToolContext) {
-    return Boolean(ctx.nodeMetadata?.content || ctx.nodeMetadata?.storageKey || ctx.nodeMetadata?.previewContent);
-}
-function hasImage(ctx: ToolContext) { return isImage(ctx) && hasMediaPayload(ctx); }
-function hasVideo(ctx: ToolContext) { return isVideo(ctx) && hasMediaPayload(ctx); }
-function hasAudio(ctx: ToolContext) { return isAudio(ctx) && Boolean(ctx.nodeMetadata?.content || ctx.nodeMetadata?.storageKey); }
+function hasImage(ctx: ToolContext) { return isImage(ctx) && hasCanvasMediaContent(ctx.node); }
+function hasVideo(ctx: ToolContext) { return isVideo(ctx) && hasCanvasMediaContent(ctx.node); }
+function hasAudio(ctx: ToolContext) { return isAudio(ctx) && hasCanvasMediaContent(ctx.node); }
 function isCharacterReference(ctx: ToolContext) { return isText(ctx) && ctx.nodeMetadata?.workflowKind === "character" && Boolean(ctx.nodeMetadata?.characterDefinition); }
 function isEditableText(ctx: ToolContext) { return isText(ctx) && !isCharacterReference(ctx); }
 function canOpenDialog(ctx: ToolContext) { return isEditableText(ctx) || ((isImage(ctx) || isVideo(ctx) || isAudio(ctx)) && canOpenCanvasNodePromptPanel(ctx.node)); }

@@ -20,7 +20,7 @@ import { CanvasImageCropEditor, type CanvasImageCropRect } from "./canvas-node-c
 import { CanvasImageAnnotationEditor } from "./canvas-node-annotation-dialog";
 import { CanvasImageMaskEditor, type CanvasImageMaskEditPayload } from "./canvas-node-mask-edit-dialog";
 import type { AiConfig } from "@/stores/use-config-store";
-import { canvasMediaNodeOrigin, canvasMediaNodeRole } from "@/lib/canvas/canvas-node-semantics";
+import { hasCanvasMediaContent, expandedEditorTypes, isCanvasMediaNode, canvasMediaNodeOrigin, canvasMediaNodeRole } from "@/lib/canvas/canvas-node-semantics";
 
 type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
@@ -36,6 +36,10 @@ type CanvasNodeProps = {
     isFocusRelated: boolean;
     isConnectionTarget: boolean;
     connectionApproach?: Position;
+    emptyReferenceHint?: string;
+    rejectedSide?: boolean;
+    candidate?: {left: string; right: string};
+    missingReference?: boolean;
     forceInputVisible?: boolean;
     showImageInfo: boolean;
     reduceMediaEffects?: boolean;
@@ -97,7 +101,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     isFocusRelated,
     isConnectionTarget,
     connectionApproach,
-    forceInputVisible = false,
+    emptyReferenceHint, rejectedSide, candidate, missingReference, forceInputVisible = false,
     reduceMediaEffects = false,
     readOnly = false,
     mentionReferences = [],
@@ -146,13 +150,15 @@ export const CanvasNode = React.memo(function CanvasNode({
 }: CanvasNodeProps) {
     const theme = canvasThemes[useActiveTheme()];
     const [hovered, setHovered] = useState(false);
+    const inlineClickTimer = useRef<number | undefined>(undefined);
+    useEffect(() => () => window.clearTimeout(inlineClickTimer.current), []);
     const [isEditingContent, setIsEditingContent] = useState(false);
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [titleDraft, setTitleDraft] = useState(data.title);
     const { download: downloadNode, duplicate: duplicateNode, deleteNode } = useCanvasNodeActions();
-    const hasImageContent = data.type === CanvasNodeType.Image && Boolean(data.metadata?.content);
-    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
-    const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
+    const hasImageContent = data.type === CanvasNodeType.Image && hasCanvasMediaContent(data);
+    const hasVideoContent = data.type === CanvasNodeType.Video && hasCanvasMediaContent(data);
+    const hasAudioContent = data.type === CanvasNodeType.Audio && hasCanvasMediaContent(data);
     const isComposerNode = data.type === CanvasNodeType.Config;
     const isDirectorNode = data.type === CanvasNodeType.Director || Boolean(data.metadata?.directorSceneId);
     const isBatchRoot = data.type === CanvasNodeType.Image && Boolean(data.metadata?.isBatchRoot) && batchCount > 1;
@@ -299,6 +305,8 @@ export const CanvasNode = React.memo(function CanvasNode({
         if (next !== data.title) onTitleChange?.(data.id, next);
     };
 
+    const editLabel = isCanvasMediaNode(data) ? "放大编辑提示词" : data.type === CanvasNodeType.Text ? "放大编辑文本" : `放大编辑${data.title}`;
+    const canExpand = !readOnly && expandedEditorTypes.has(data.type);
     const connectionTilt = isConnectionTarget && !reduceMediaEffects && !dragOffset
         ? canvasConnectionTilt(data, connectionApproach) : undefined;
     // 分镜远景以分组标题和缩略图表达结构；子节点标题在 25% 以下会互相挤压，
@@ -307,6 +315,11 @@ export const CanvasNode = React.memo(function CanvasNode({
 
     return (
         <div
+            data-left-blocked={Boolean(candidate?.left) || undefined}
+            data-right-blocked={Boolean(candidate?.right) || undefined}
+            data-hover-blocked={rejectedSide || undefined}
+            data-link-candidate={candidate ? (!candidate.left || !candidate.right ? "allowed" : "blocked") : undefined}
+            data-empty-reference={missingReference || undefined}
             data-node-id={data.id}
             data-canvas-node-type={data.type}
             data-canvas-parent-id={data.parentId || undefined}
@@ -391,7 +404,14 @@ export const CanvasNode = React.memo(function CanvasNode({
                     transformOrigin: connectionTilt?.origin,
                 } as React.CSSProperties}
                 onMouseDown={(event) => onMouseDown(event, data.id)}
+                onClick={(event) => {
+                    if (!readOnly && data.type === CanvasNodeType.Text && !data.metadata?.workflowKind && event.target instanceof Element && event.target.closest("[data-inline-text-body]") && !event.shiftKey && !event.metaKey && !event.ctrlKey && event.detail === 1 && !isEditingContent) {
+                        window.clearTimeout(inlineClickTimer.current);
+                        inlineClickTimer.current = window.setTimeout(() => setIsEditingContent(true), 280);
+                    }
+                }}
                 onDoubleClick={(event) => {
+                    window.clearTimeout(inlineClickTimer.current);
                     if (isBatchRoot) {
                         event.stopPropagation();
                         onToggleBatch?.(data.id);
@@ -418,9 +438,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                     }
                     if (readOnly || data.type !== CanvasNodeType.Text) return;
                     event.stopPropagation();
-                    setIsEditingContent(true);
+                    if (event.altKey) setIsEditingContent(true);
+                    else { setIsEditingContent(false); onOpenTextEditor?.(data); }
                 }}
             >
+                {emptyReferenceHint && <span className="canvasEmptyReferenceBadge" role="status">{emptyReferenceHint}</span>}
                 {data.metadata?.outputParameterWarning && <CanvasNotice warning text={data.metadata.outputParameterWarning} />}
                 <div
                     className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${annotationActive || maskEditActive || (imageCropActive && hasImageContent) || (videoCropActive && hasVideoContent) || isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
@@ -502,27 +524,6 @@ export const CanvasNode = React.memo(function CanvasNode({
                     ) : null}
                 </div>
 
-                {data.type === CanvasNodeType.Text && data.metadata?.workflowKind !== "character" && !readOnly ? (
-                    <div
-                        className={`canvas-node-inline-edit absolute bottom-[10%] left-1/2 z-[var(--node-z-overlay)] -translate-x-1/2 motion-safe:transition motion-safe:duration-200 ${isSelected ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`}
-                        aria-hidden={!isSelected}
-                        onMouseDown={(event) => event.stopPropagation()}
-                        onPointerDown={(event) => event.stopPropagation()}
-                    >
-                        <button
-                            type="button"
-                            className="canvas-node-inline-action inline-flex h-9 items-center gap-2 px-3 text-xs font-medium studioFeedbackMotion"
-                            style={{ outlineColor: theme.accent.primary }}
-                            tabIndex={isSelected ? 0 : -1}
-                            onClick={(event) => { event.stopPropagation(); onOpenTextEditor?.(data); }}
-                            aria-label="放大编辑文本"
-                        >
-                            <Maximize2 className="size-3.5" />
-                            放大编辑
-                        </button>
-                    </div>
-                ) : null}
-
                 {data.metadata?.versionLabel ? (
                     <button
                         type="button"
@@ -543,8 +544,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                         {data.metadata.versionLabel}
                     </button>
                 ) : null}
-                {showStatusTrack ? (
+                {showStatusTrack || canExpand ? (
                     <div className={`absolute right-3 top-3 z-[var(--node-z-overlay)] flex min-w-0 items-center justify-end gap-1 ${data.metadata?.versionLabel ? "max-w-[calc(100%-104px)]" : "max-w-[calc(100%-24px)]"}`}>
+                        {canExpand && <button type="button" className="canvasExpandEditor" aria-label={editLabel} title={`${editLabel}（Enter）`} onMouseDown={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenTextEditor?.(data); }}><Maximize2 size={16} strokeWidth={1.5}/></button>}
                         {isBatchRoot ? <BatchToggleBadge count={batchCount} expanded={batchExpanded} theme={theme} onToggle={() => onToggleBatch?.(data.id)} /> : null}
                         {isBatchChild && !readOnly ? <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} /> : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
@@ -585,8 +587,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                 </> : null}
             </div>
 
-            {!readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? <ConnectionSideRail side="left" scale={scale} theme={theme} visible={hovered || isSelected || forceInputVisible} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} /> : null}
-            {!readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? <ConnectionSideRail side="right" scale={scale} theme={theme} visible={hovered || isSelected} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} /> : null}
+            {!readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? <ConnectionSideRail side="left" label={data.title} reason={candidate?.left} scale={scale} theme={theme} visible={Boolean(candidate) || hovered || isSelected || forceInputVisible} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} /> : null}
+            {!readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? <ConnectionSideRail side="right" label={data.title} reason={candidate?.right} scale={scale} theme={theme} visible={Boolean(candidate) || hovered || isSelected} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} /> : null}
 
         </div>
     );
@@ -605,6 +607,8 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.isConnectionTarget === next.isConnectionTarget &&
         previous.connectionApproach?.x === next.connectionApproach?.x &&
         previous.connectionApproach?.y === next.connectionApproach?.y &&
+        previous.emptyReferenceHint === next.emptyReferenceHint && previous.rejectedSide === next.rejectedSide &&
+        previous.candidate === next.candidate && previous.missingReference === next.missingReference &&
         previous.forceInputVisible === next.forceInputVisible &&
         previous.showImageInfo === next.showImageInfo &&
         previous.reduceMediaEffects === next.reduceMediaEffects &&
@@ -863,7 +867,7 @@ function NodeStatusBadge({ status }: { status: "loading" | "success" | "error" }
     );
 }
 
-function ConnectionSideRail({ side, scale, theme, visible = false, onPointerDown }: { side: "left" | "right"; scale: number; theme: CanvasTheme; visible?: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
+function ConnectionSideRail({ side, label, reason, scale, theme, visible = false, onPointerDown }: { side: "left" | "right"; label: string; reason?: string; scale: number; theme: CanvasTheme; visible?: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
     const handleRef = useRef<HTMLSpanElement>(null);
     const [railHovered, setRailHovered] = useState(false);
     const inverseScale = 1 / Math.max(scale, 0.05);
@@ -902,6 +906,8 @@ function ConnectionSideRail({ side, scale, theme, visible = false, onPointerDown
     return (
         <button
             type="button"
+            title={reason || `${label}：按 L 开始连线，方向键选择，回车确认`}
+            data-link-blocked={Boolean(reason) || undefined}
             data-canvas-connection-rail={side}
             className={`group pointer-events-auto absolute top-1/2 z-[var(--node-z-overlay)] flex -translate-y-1/2 items-center justify-center touch-none cursor-crosshair rounded-full outline-none studioFeedbackMotion ${visible || railHovered ? "opacity-100" : "opacity-0"}`}
             style={{ width: railSize, height: `min(100%, ${railSize}px)`, cursor: "crosshair", ...(side === "left" ? { right: "100%" } : { left: "100%" }) }}
@@ -915,7 +921,7 @@ function ConnectionSideRail({ side, scale, theme, visible = false, onPointerDown
                 resetHandle();
             }}
             onPointerDown={(event) => onPointerDown(event, 0.5)}
-            aria-label={`${side === "left" ? "输入" : "输出"}连接点，单击创建节点或拖动连线`}
+            aria-label={`${side === "left" ? "输入" : "输出"}连接点，${label}，单击创建节点或拖动连线`}
         >
             <span
                 ref={handleRef}

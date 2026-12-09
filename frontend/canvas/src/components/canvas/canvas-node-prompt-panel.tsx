@@ -1,3 +1,5 @@
+import { useCanvasEditorKeys, usePendingNodeWrite } from "@/hooks/useCanvasEditorKeys";
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { CanvasNotice } from "./canvasNotice";
 import { Button, Image as AntImage, InputNumber, Modal } from "antd";
 import { AppPopover as Popover } from "@/components/ui/product/app-popover";
@@ -37,6 +39,8 @@ import { useResolvedCanvasResourceReferences } from "./use-resolved-canvas-resou
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
 
 type CanvasNodePromptPanelProps = {
+    expandedOnly?: boolean;
+    emptyReferenceHint?: string;
     projectId: string;
     node: CanvasNodeData;
     isRunning: boolean;
@@ -74,7 +78,7 @@ const PROMPT_EDITOR_MODAL_WIDTH = "min(1200px, 92vw)";
 const PROMPT_EDITOR_MODAL_DEFAULT_WIDTH = 1200;
 const PROMPT_EDITOR_MODAL_DEFAULT_HEIGHT = 420;
 
-export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChange, onConfigChange, onGenerate, mentionReferences = [], onAddReference, pickConnectActive = false, onTogglePickConnect, onRemoveReference, onReorderReferences, onReplaceReference, onReplaceReferenceFiles, onClose, onNodeMouseDown, onImageSettingsOpenChange, workspaceMode = "professional", readOnly = false }: CanvasNodePromptPanelProps) {
+export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint = "", projectId, node, isRunning, onPromptChange, onConfigChange, onGenerate, mentionReferences = [], onAddReference, pickConnectActive = false, onTogglePickConnect, onRemoveReference, onReorderReferences, onReplaceReference, onReplaceReferenceFiles, onClose, onNodeMouseDown, onImageSettingsOpenChange, workspaceMode = "professional", readOnly = false }: CanvasNodePromptPanelProps) {
     const globalConfig = useEffectiveConfig();
     const themeName = useActiveTheme();
     const theme = canvasThemes[themeName];
@@ -85,13 +89,12 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const mode = defaultMode(node.type);
     const autoLinkLabel = mode === "image" || mode === "video" || mode === "audio" ? "AutoLink" : "引用";
     const hasTextContent = node.type === CanvasNodeType.Text && Boolean(node.metadata?.content?.trim());
-    const hasImageContent = node.type === CanvasNodeType.Image && Boolean(node.metadata?.content);
+    const hasImageContent = node.type === CanvasNodeType.Image && hasCanvasMediaContent(node);
     const savedPrompt = node.metadata?.composerContent ?? node.metadata?.prompt ?? "";
     const [prompt, setPrompt] = useState(savedPrompt);
     const promptRef = useRef(savedPrompt);
     const [presetOpen, setPresetOpen] = useState(false);
     const [expandedPresetOpen, setExpandedPresetOpen] = useState(false);
-    const [expandedPromptOpen, setExpandedPromptOpen] = useState(false);
     const [expandedModalSize, setExpandedModalSize] = useState<{ width: number; height: number } | null>(null);
     const expandedModalRef = useRef<HTMLDivElement>(null);
     const [promptContentHeight, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false));
@@ -158,7 +161,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         ...composerTokens,
         background: theme.node.panel,
         color: theme.node.text,
-        boxShadow: theme.node.shadow,
+        boxShadow: "var(--shadow-overlay)",
     } as CSSProperties;
     const controlSurface = "var(--canvas-composer-control-surface)";
     const promptBounds = promptEditorBounds(false, activeReferenceCount > 0);
@@ -171,8 +174,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         return { width: Math.round(rect.width), height: Math.round(rect.height) };
     };
     const isSubmitDisabled = !isRunning && !prompt.trim();
-    const canExpandPrompt = mode === "image" || mode === "video";
-    const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
+    const canOptimizePrompt = Boolean(promptOptimizerProvider) && (mode === "image" || mode === "video");
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
     const autoMentionedPrompt = useMemo(() => autoMentionCanvasResourceReferences(prompt, resolvedMentionReferences), [prompt, resolvedMentionReferences]);
     const canAutoMention = autoMentionedPrompt !== prompt;
@@ -184,16 +186,15 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     }, [node.id, normalizedSavedPrompt, onPromptChange, readOnly, savedPrompt]);
 
     useEffect(() => {
-        setExpandedPromptOpen(false);
         setExpandedPresetOpen(false);
         setExpandedModalSize(null);
         setPromptContentHeight(estimatePromptContentHeight(normalizedSavedPrompt, false));
         setExpandedPromptContentHeight(estimatePromptContentHeight(normalizedSavedPrompt, true));
         setManualPromptHeight(null);
-    }, [node.id]);
+    }, [node.id, expandedOnly]);
 
     useEffect(() => {
-        if (!expandedPromptOpen) return;
+        if (!expandedOnly) return;
         const constrainSize = () => setExpandedModalSize((size) => {
             if (!size) return size;
             const next = clampExpandedModalSize(size);
@@ -202,17 +203,21 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         constrainSize();
         window.addEventListener("resize", constrainSize);
         return () => window.removeEventListener("resize", constrainSize);
-    }, [expandedPromptOpen]);
+    }, [expandedOnly]);
 
     const skillReferences = useMemo(() => resolvedMentionReferences.filter((item) => item.kind === "skill"), [resolvedMentionReferences]);
 
+    const { schedule, flush } = usePendingNodeWrite(node.id);
+    const closeExpanded = () => { flush(); onClose?.(); };
+    useCanvasEditorKeys(expandedOnly, flush, closeExpanded);
     const updatePrompt = (value: string) => {
         if (readOnly) return;
         promptRef.current = value;
         setPrompt(value);
-        onPromptChange(node.id, value);
+        if (expandedOnly) schedule(() => onPromptChange(node.id, value));
+        else onPromptChange(node.id, value);
         if (!readOnly && /(^|\s)\/[\p{L}\p{N}_-]*$/u.test(value)) {
-            if (expandedPromptOpen) setExpandedPresetOpen(true);
+            if (expandedOnly) setExpandedPresetOpen(true);
             else setPresetOpen(true);
         }
     };
@@ -256,8 +261,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
 
     const submitExpandedPrompt = () => {
         if (submit()) {
-            setExpandedPresetOpen(false);
-            setExpandedPromptOpen(false);
+            closeExpanded();
         }
     };
 
@@ -300,18 +304,6 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                     </button>
                 </Tooltip>
             ) : null}
-                {!expanded && canExpandPrompt ? (
-                    <Tooltip title="放大编辑">
-                        <button
-                            type="button"
-                            className="canvas-node-composer-header-action grid size-6 shrink-0 place-items-center rounded-md"
-                            onClick={() => setExpandedPromptOpen(true)}
-                            aria-label="放大编辑提示词"
-                        >
-                            <Maximize2 className="size-3.5" />
-                        </button>
-                    </Tooltip>
-                ) : null}
                 {!expanded && onClose ? (
                     <Tooltip title="关闭">
                         <button
@@ -356,7 +348,6 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const renderCompactPromptActions = () => (
         <>
             <CanvasPresetPicker mode={mode} skillReferences={skillReferences} currentPrompt={prompt} open={presetOpen} onOpenChange={setPresetOpen} onSelect={applyPreset} appearance="quiet" compact />
-            {canExpandPrompt ? <Tooltip title="放大编辑"><button type="button" className="canvas-node-composer-header-action grid size-6 shrink-0 place-items-center rounded-md" onClick={() => setExpandedPromptOpen(true)} aria-label="放大编辑提示词"><Maximize2 className="size-3.5" /></button></Tooltip> : null}
         </>
     );
 
@@ -503,6 +494,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
         return (
             <>
                 <div className={fill ? "canvas-node-composer-editor flex-1" : "canvas-node-composer-editor"} style={fill ? { minHeight: bounds.min } : { height, ...(expanded ? { flexShrink: 0 } : null) }}>
+                    {!activeReferenceCount && emptyReferenceHint && <span className="canvasEmptyReferenceHint" role="status">{emptyReferenceHint}</span>}
                     <ConnectedReferenceShelf
                         targetNodeId={node.id}
                         references={resolvedMentionReferences}
@@ -580,12 +572,13 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
             onApply={(nextPrompt) => updatePrompt(nextPrompt)}
         >
             <div
-                className="canvas-node-composer canvas-node-composer--libtv"
+                className={expandedOnly ? "contents" : "canvas-node-composer canvas-node-composer--libtv"}
                 style={composerSurfaceStyle}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
                 onWheel={(event) => event.stopPropagation()}
             >
+            {!expandedOnly && <>
             {renderComposerHeader(false)}
 
             {renderVideoToolStrip()}
@@ -616,23 +609,20 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                 </div>
             ) : null}
 
-            {renderComposerControls(false)}
+            {renderComposerControls(false)}</>}
 
             <Modal
                 className="canvas-prompt-editor-modal"
-                open={expandedPromptOpen}
+                open={expandedOnly}
                 title={null}
                 footer={null}
                 centered
                 width={expandedModalSize ? expandedModalSize.width : PROMPT_EDITOR_MODAL_WIDTH}
                 style={{ maxWidth: `calc(100vw - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)` }}
                 destroyOnHidden
-                onCancel={() => {
-                    setExpandedPresetOpen(false);
-                    setExpandedPromptOpen(false);
-                }}
+                onCancel={closeExpanded}
                 styles={{
-                    content: { border: 0, borderRadius: "var(--canvas-composer-radius)", padding: 0, overflow: "hidden", background: theme.node.panel, boxShadow: theme.node.shadow },
+                    content: { border: "1px solid var(--ui-line)", borderRadius: "var(--radius-lg)", padding: 0, overflow: "hidden", background: theme.node.panel, boxShadow: theme.node.shadow },
                     body: { minHeight: 0, padding: 0 },
                 }}
             >

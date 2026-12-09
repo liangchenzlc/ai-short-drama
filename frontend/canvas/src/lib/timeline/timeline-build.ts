@@ -1,6 +1,7 @@
 // 从画布节点构建时间线数据：视频/音频节点自动入轨，字幕条目转成字幕片段。
 // 构建是单向快照：时间线保存后用户可自由拖拽，重新构建不覆盖已有时间线。
 
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { SrtEntry, TimelineClip, TimelineProject } from "@/types/timeline";
 import { DEFAULT_AUDIO_TRACK_ID, DEFAULT_SUBTITLE_TRACK_ID, DEFAULT_VIDEO_TRACK_ID, createDefaultTracks } from "./timeline-tracks";
@@ -18,8 +19,8 @@ function nodeDurationMs(node: CanvasNodeData, fallbackMs = 4_000): number {
  * - 视频节点的字幕条目 → 字幕轨片段（相对该视频片段起点偏移）。
  */
 export function buildTimelineFromNodes(nodes: CanvasNodeData[]): TimelineProject {
-    const videoNodes = nodes.filter((node) => node.type === "video" && Boolean(node.metadata?.content || node.metadata?.storageKey));
-    const audioNodes = nodes.filter((node) => node.type === "audio" && Boolean(node.metadata?.content || node.metadata?.storageKey));
+    const videoNodes = nodes.filter((node) => node.type === "video" && hasCanvasMediaContent(node));
+    const audioNodes = nodes.filter((node) => node.type === "audio" && hasCanvasMediaContent(node));
     const clips: TimelineClip[] = [];
 
     let videoCursorMs = 0;

@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent, isCanvasMediaNode } from "./canvas-node-semantics";
 import { maxModelInputCapacity, type ModelInputSummary } from "@/lib/model-selection";
 import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, getNodeMaxInputCount } from "@/lib/canvas/node-registry";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -11,7 +12,7 @@ type CanvasConnectionPolicyOptions = {
 
 export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate: ConnectionCandidate, options: CanvasConnectionPolicyOptions = {}) {
     const target = nodes.find((node) => node.id === candidate.toNodeId);
-    if (!target) return "找不到连线目标节点";
+    if (!target) return "目标节点已不存在 · 请重新选择画布上的节点";
     const acceptedInputKinds = getNodeAcceptedInputKinds(target.type);
     if (acceptedInputKinds.length) {
         const source = nodes.find((node) => node.id === candidate.fromNodeId);
@@ -23,7 +24,7 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
         if (!sourceKind || !hasAcceptedSource) {
             const labels = acceptedInputKinds.map(acceptedInputKindLabel).join("或");
             const targetLabel = isMediaConversion ? "转换" : target.type === CanvasNodeType.BatchTable ? "批量创作表" : labels;
-            return `${targetLabel}节点只接受${labels}输入`;
+            return `${targetLabel}节点只接受${labels}输入 · 请改从${labels}节点拖线`;
         }
         const maxInputCount = getNodeMaxInputCount(target.type);
         if (maxInputCount) {
@@ -32,25 +33,25 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
                     .filter((connection) => connection.toNodeId === target.id)
                     .map((connection) => connection.fromNodeId),
             ).size;
-            if (inputCount > maxInputCount) return `${isMediaConversion ? "转换" : "当前"}节点最多连接 ${maxInputCount} 个输入`;
+            if (inputCount > maxInputCount) return `${isMediaConversion ? "转换" : "当前"}节点最多连接 ${maxInputCount} 个输入 · 请先移除一个已有输入`;
         }
     }
     const mode = getNodeGenerationMode(target);
     if (!mode) return "";
-    const input = connectionInputSummary(target.id, nodes, connections, candidate);
-    const visualInputCount = input.imageCount + input.characterCount;
+    const { input, available } = connectionInputSummary(target.id, nodes, connections, candidate);
+    const visualInputCount = available.imageCount + available.characterCount;
 
     if (mode === "image") {
-        if (input.videoCount > 0) return "图片生成节点不能连接参考视频";
-        if (input.audioCount > 0) return "图片生成节点不能连接参考音频";
+        if (input.videoCount > 0) return "图片生成节点不能连接参考视频 · 请提取视频帧，或改连到视频节点";
+        if (input.audioCount > 0) return "图片生成节点不能连接参考音频 · 请改连到视频节点，或用文本描述声音";
         return options.ignoreCapacity ? "" : capacityError(config, mode, "image", visualInputCount, "参考图");
     }
     if (mode === "video") {
-        return options.ignoreCapacity ? "" : capacityError(config, mode, "image", visualInputCount, "参考图") || capacityError(config, mode, "video", input.videoCount, "参考视频") || capacityError(config, mode, "audio", input.audioCount, "参考音频");
+        return options.ignoreCapacity ? "" : capacityError(config, mode, "image", visualInputCount, "参考图") || capacityError(config, mode, "video", available.videoCount, "参考视频") || capacityError(config, mode, "audio", available.audioCount, "参考音频");
     }
-    if (mode === "text" && input.audioCount > 0) return "文本生成节点不能连接参考音频";
-    if (mode === "audio" && input.characterCount > 1) return "角色配音一次只能连接一个角色卡";
-    if (mode === "audio" && (input.imageCount > 0 || input.videoCount > 0 || input.audioCount > 0)) return "音频生成节点只接受文本或单个角色卡输入";
+    if (mode === "text" && input.audioCount > 0) return "文本生成节点不能连接参考音频 · 请改连到视频节点，或用文本描述声音";
+    if (mode === "audio" && input.characterCount > 1) return "角色配音一次只能连接一个角色卡 · 请先移除已有角色卡";
+    if (mode === "audio" && (input.imageCount > 0 || input.videoCount > 0 || input.audioCount > 0)) return "音频生成节点只接受文本或单个角色卡输入 · 可改连到视频节点，或把这段描述写进文本节点";
     return "";
 }
 
@@ -62,26 +63,28 @@ function acceptedInputKindLabel(kind: "image" | "video" | "audio" | "text" | "ta
     return "文本";
 }
 
-export function connectionInputSummary(targetNodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate?: ConnectionCandidate): ModelInputSummary {
+function connectionInputSummary(targetNodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], candidate: ConnectionCandidate) {
     const sourceIds = new Set([...connections, ...(candidate ? [{ id: "candidate", ...candidate }] : [])].filter((connection) => connection.toNodeId === targetNodeId).map((connection) => connection.fromNodeId));
     const input: ModelInputSummary = { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 };
-    sourceIds.forEach((sourceId) => {
-        const source = nodes.find((node) => node.id === sourceId);
-        if (!source) return;
+    const available = { ...input };
+    nodes.forEach(source => {
+        if (!sourceIds.has(source.id)) return;
         // 生成配置与背板不是参考素材，不参与容量计数——这一步必须早于角色卡判定，
         // 否则一个带角色元数据的配置/背板节点会被多算成角色。
         const inputKind = getNodeInputKind(source.type);
         if (!inputKind) return;
         // 角色卡是跨类型覆盖：落在可计数类型上时改记为角色。
-        if (source.metadata?.workflowKind === "character") input.characterCount += 1;
-        else if (inputKind !== "table_data") input[`${inputKind}Count`] += 1;
+        if (inputKind === "table_data") return;
+        const key = source.metadata?.workflowKind === "character" ? "characterCount" : `${inputKind}Count` as const;
+        input[key] += 1;
+        if (!isCanvasMediaNode(source) || hasCanvasMediaContent(source)) available[key] += 1;
     });
-    return input;
+    return { input, available };
 }
 
 function capacityError(config: AiConfig, capability: "image" | "video", kind: "image" | "video" | "audio", count: number, label: string) {
     const maximum = maxModelInputCapacity(config, capability, kind);
     if (maximum === null || count <= maximum) return "";
     const unit = kind === "image" ? "张" : "个";
-    return maximum > 0 ? `已配置模型最多支持 ${maximum} ${unit}${label}` : `已配置模型均不支持${label}`;
+    return maximum > 0 ? `已配置模型最多支持 ${maximum} ${unit}${label} · 请减少引用或配置更大容量的模型` : `已配置模型均不支持${label} · 请更换支持该输入的模型`;
 }

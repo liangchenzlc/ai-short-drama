@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { tokenRanges } from "@host/features/assistant/composer/prompt-tokens";
 import type { AiTextMessage } from "@/services/api/image";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
@@ -579,7 +580,7 @@ function readReferenceImage(node: CanvasNodeData, nodes: CanvasNodeData[], conne
 }
 
 function readReferenceVideo(node: CanvasNodeData): ReferenceVideo | null {
-    if (node.type !== CanvasNodeType.Video || (!node.metadata?.content && !node.metadata?.storageKey)) return null;
+    if (node.type !== CanvasNodeType.Video || !hasCanvasMediaContent(node)) return null;
     return {
         id: node.id,
         name: `${node.title || node.id}.mp4`,
@@ -594,7 +595,7 @@ function readReferenceVideo(node: CanvasNodeData): ReferenceVideo | null {
 }
 
 function readReferenceAudio(node: CanvasNodeData): ReferenceAudio | null {
-    if (node.type !== CanvasNodeType.Audio || (!node.metadata?.content && !node.metadata?.storageKey)) return null;
+    if (node.type !== CanvasNodeType.Audio || !hasCanvasMediaContent(node)) return null;
     return {
         id: node.id,
         name: `${node.title || node.id}.mp3`,

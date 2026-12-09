@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Button, Switch, Tooltip } from "antd";
 import { Image as ImageIcon, LoaderCircle, Minus, Play, Plus, Rows3, Trash2, Upload } from "lucide-react";
@@ -59,8 +60,8 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const nodeById = useMemo(() => new Map(nodes.map((item) => [item.id, item])), [nodes]);
     const batchItemByRowId = useMemo(() => new Map((batch?.items || []).map((item) => [item.rowId, item])), [batch?.items]);
     const connectedImageCount = useMemo(() => new Set(connections.filter((connection) => connection.toNodeId === node.id && connection.relation !== "batch-output").map((connection) => connection.fromNodeId)).size, [connections, node.id]);
-    const completed = table.rows.filter((row) => hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
-    const unfinishedReadyCount = table.rows.filter((row) => rowReady(row, table, nodeById) && !hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
+    const completed = table.rows.filter((row) => hasCanvasMediaContent(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
+    const unfinishedReadyCount = table.rows.filter((row) => rowReady(row, table, nodeById) && !hasCanvasMediaContent(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
     const gridTemplateColumns = `64px repeat(${referenceColumns.length}, 88px) minmax(280px, 1fr) 88px 80px`;
     const subtleSurface = `color-mix(in srgb, ${theme.node.text} 4%, transparent)`;
     const inputSurface = theme.node.panel;
@@ -151,7 +152,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                 uploadTargetRef.current = null;
                 if (file && target) onUploadReference?.(target.rowId, target.columnIndex, file);
             }} /> : null}
-            {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
+            {!readOnly ? <BatchReferenceHandles nodeTitle={node.title} columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div className="shrink-0 overflow-hidden rounded-t-[inherit] border-b" style={{ borderColor: theme.node.stroke, background: subtleSurface }}>
                 <div data-canvas-batch-drag className="flex h-11 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
@@ -235,7 +236,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         const item = batchItemByRowId.get(row.id);
                         const status = row.enabled ? rowStatus(item, output) : { label: "已停用", tone: "idle" as const, loading: false, retryable: false };
                         const ready = rowReady(row, table, nodeById);
-                        const completedRow = hasNodeMedia(output);
+                        const completedRow = hasCanvasMediaContent(output);
                         const references = batchRowMentionReferences(row, referenceColumns, nodeById);
                         const effectivePrompt = batchPromptForRow(table, row);
                         const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : table.operation === "try_on" && row.inputNodeIds.filter(Boolean).length < 2 ? "批量换装至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
@@ -327,12 +328,12 @@ function BatchChoiceGroup({ ariaLabel, options, value, onChange, theme, compact 
     );
 }
 
-function BatchReferenceHandles({ columns, theme, onConnectStart, onConnectDrop }: { columns: ReturnType<typeof batchReferenceColumns>; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
+function BatchReferenceHandles({ nodeTitle, columns, theme, onConnectStart, onConnectDrop }: { nodeTitle: string; columns: ReturnType<typeof batchReferenceColumns>; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
     const commonStyle = { left: 0, width: 36, height: 36, transform: "translate(-50%, -50%)", transformOrigin: "center" };
-    return <>{columns.map((column, index) => <BatchReferenceHandle key={column.id} column={column} index={index} theme={theme} commonStyle={commonStyle} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} />)}</>;
+    return <>{columns.map((column, index) => <BatchReferenceHandle nodeTitle={nodeTitle} key={column.id} column={column} index={index} theme={theme} commonStyle={commonStyle} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} />)}</>;
 }
 
-function BatchReferenceHandle({ column, index, theme, commonStyle, onConnectStart, onConnectDrop }: { column: { id: string; label: string }; index: number; theme: CanvasTheme; commonStyle: { left: number; width: number; height: number; transform: string; transformOrigin: string }; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
+function BatchReferenceHandle({ nodeTitle, column, index, theme, commonStyle, onConnectStart, onConnectDrop }: { nodeTitle: string; column: { id: string; label: string }; index: number; theme: CanvasTheme; commonStyle: { left: number; width: number; height: number; transform: string; transformOrigin: string }; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
     const [hovered, setHovered] = useState(false);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
     const handleId = batchReferenceHandleId(column.id);
@@ -346,7 +347,7 @@ function BatchReferenceHandle({ column, index, theme, commonStyle, onConnectStar
     }, []);
     return (
         <Tooltip title={`连接到${column.label}`} placement="left">
-            <button type="button" aria-label={`${column.label}连线点`} className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none" style={{ ...commonStyle, top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP, cursor: "crosshair" }} onPointerEnter={(event) => { setHovered(true); update(event); }} onPointerMove={update} onPointerLeave={reset} onPointerDown={(event) => { event.stopPropagation(); onConnectStart(event, handleId); }} onPointerUp={(event) => { event.stopPropagation(); onConnectDrop?.(event, handleId); }}>
+            <button type="button" data-row-connection-side="left" data-handle-id={handleId} aria-label={`${nodeTitle}输入连接点，${column.label}`} className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none" style={{ ...commonStyle, top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP, cursor: "crosshair" }} onPointerEnter={(event) => { setHovered(true); update(event); }} onPointerMove={update} onPointerLeave={reset} onPointerDown={(event) => { event.stopPropagation(); onConnectStart(event, handleId); }} onPointerUp={(event) => { event.stopPropagation(); onConnectDrop?.(event, handleId); }}>
                 <span className="grid size-[18px] place-items-center rounded-full border text-[length:var(--text-small)] font-semibold shadow-sm studioFeedbackMotion group-hover:scale-125 group-focus-visible:scale-125" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${hovered ? 1.06 : 1})`, background: theme.node.panel, borderColor: theme.accent.primary, color: theme.accent.primary }}>{index + 1}</span>
             </button>
         </Tooltip>
@@ -362,7 +363,7 @@ function batchRowMentionReferences(row: CanvasBatchRow, columns: ReturnType<type
 }
 
 function ReferenceThumbnail({ node, label, theme, readOnly, rowId, columnIndex, isDraggingCell, onPickFile, onUploadFile, onPointerDown }: { node?: CanvasNodeData; label: string; theme: CanvasTheme; readOnly: boolean; rowId: string; columnIndex: number; isDraggingCell: boolean; onPickFile: () => void; onUploadFile: (file: File) => void; onPointerDown: (event: ReactPointerEvent) => void }) {
-    const filled = node && hasNodeMedia(node);
+    const filled = node && hasCanvasMediaContent(node);
     const fallback = <EmptyThumbnail theme={theme} />;
     return (
         <Tooltip title={filled ? `${label} · ${node.title || "图片"}` : `${label} · 点击上传或拖入图片`}>
@@ -395,7 +396,7 @@ function ReferenceThumbnail({ node, label, theme, readOnly, rowId, columnIndex, 
 }
 
 function ResultThumbnail({ output, status, theme, onFocus }: { output?: CanvasNodeData; status: ReturnType<typeof rowStatus>; theme: CanvasTheme; onFocus: () => void }) {
-    const filled = hasNodeMedia(output);
+    const filled = hasCanvasMediaContent(output);
     const tone = statusColor(status.tone, theme.node.stroke);
     const title = filled ? `${status.label} · 点击定位到画布节点` : status.label;
     return (
@@ -448,18 +449,14 @@ function rowReady(row: CanvasBatchRow, table: CanvasBatchTableData, nodeById: Ma
     const inputNodeIds = row.inputNodeIds.filter(Boolean);
     if (table.operation === "try_on" && inputNodeIds.length < 2) return false;
     if (!inputNodeIds.length) return false;
-    return inputNodeIds.every((id) => hasNodeMedia(nodeById.get(id)));
-}
-
-function hasNodeMedia(node?: CanvasNodeData) {
-    return Boolean(node?.metadata?.content || node?.metadata?.storageKey);
+    return inputNodeIds.every((id) => hasCanvasMediaContent(nodeById.get(id)));
 }
 
 type RowStatusTone = "success" | "error" | "loading" | "idle";
 type RowStatus = { label: string; tone: RowStatusTone; loading: boolean; retryable: boolean };
 
 function rowStatus(item: CanvasGenerationBatchItem | undefined, output: CanvasNodeData | undefined): RowStatus {
-    if (hasNodeMedia(output)) return { label: "生成完成", tone: "success", loading: false, retryable: false };
+    if (hasCanvasMediaContent(output)) return { label: "生成完成", tone: "success", loading: false, retryable: false };
     if (item?.status === "failed") return { label: item.errorDetails || "生成失败", tone: "error", loading: false, retryable: true };
     if (item?.status === "cancelled") return { label: "已停止", tone: "error", loading: false, retryable: false };
     if (item && ["waiting", "submitting", "queued", "running"].includes(item.status)) return { label: item.status === "waiting" ? "等待中" : item.status === "submitting" ? "正在提交" : item.status === "queued" ? "已排队" : "生成中", tone: "loading", loading: true, retryable: false };

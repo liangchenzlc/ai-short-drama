@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { AlertCircle, BookOpenCheck, Clock3, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, Pencil, Play, RefreshCw, Square, Video } from "lucide-react";
 
@@ -318,7 +319,7 @@ function TextContent({ node, theme, isEditingContent, textareaRef, mentionRefere
     const richTextHTML = useMemo(() => canvasRichTextHTML(node.metadata?.richText), [node.metadata?.richText]);
 
     return (
-        <div className="flex h-full w-full flex-col overflow-hidden pt-10">
+        <div data-inline-text-body className="flex h-full w-full flex-col overflow-hidden pt-10">
             {isEditingContent ? (
                 <CanvasResourceMentionTextarea
                     ref={textareaRef}
@@ -416,7 +417,7 @@ function skillOutputModeLabel(mode?: string) {
 }
 
 function ImageNodeContent(props: CanvasNodeContentProps) {
-    if (!props.node.metadata?.content && props.isBatchRoot) {
+    if (!hasCanvasMediaContent(props.node) && props.isBatchRoot) {
         const content = props.node.metadata?.status === "loading"
             ? <LoadingContent node={props.node} theme={props.theme} />
             : props.node.metadata?.status === "error"
@@ -424,7 +425,7 @@ function ImageNodeContent(props: CanvasNodeContentProps) {
                 : <EmptyImageContent {...props} isBatchRoot={false} />;
         return <BatchFrame batchPreviewNodes={props.batchPreviewNodes} batchCount={props.batchCount} batchExpanded={props.batchExpanded} batchOpening={props.batchOpening} batchRecovering={props.batchRecovering} theme={props.theme} onToggleBatch={props.onToggleBatch}>{content}</BatchFrame>;
     }
-    if (!props.node.metadata?.content) return <EmptyImageContent {...props} />;
+    if (!hasCanvasMediaContent(props.node)) return <EmptyImageContent {...props} />;
     return <ImageContent batchPreviewNodes={props.batchPreviewNodes} node={props.node} theme={props.theme} isBatchRoot={props.isBatchRoot} batchCount={props.batchCount} batchExpanded={props.batchExpanded} batchOpening={props.batchOpening} batchRecovering={props.batchRecovering} onToggleBatch={props.onToggleBatch} />;
 }
 
@@ -484,7 +485,7 @@ function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlayRequest
         };
     }, [node.id, node.metadata?.naturalHeight, node.metadata?.naturalWidth, subtitleEntries.length, updateMediaNode, url]);
 
-    if (!node.metadata?.content) return <EmptyVideoContent theme={theme} />;
+    if (!hasCanvasMediaContent(node)) return <EmptyVideoContent theme={theme} />;
 
     const sourceRatio = (videoSize?.width || node.metadata?.naturalWidth || node.width) / Math.max(1, videoSize?.height || node.metadata?.naturalHeight || node.height);
     const fitHeight = Math.min(node.height, node.width / Math.max(0.01, sourceRatio));
@@ -567,7 +568,7 @@ function inferVideoHasAudio(metadata: CanvasNodeData["metadata"]): boolean | und
 }
 
 function AudioNodeContent({ node, theme }: CanvasNodeContentProps) {
-    if (!node.metadata?.content && !node.metadata?.storageKey) return <EmptyAudioContent theme={theme} />;
+    if (!hasCanvasMediaContent(node)) return <EmptyAudioContent theme={theme} />;
     return <CanvasAudioPlayer node={node} theme={theme} />;
 }
 
@@ -594,7 +595,7 @@ function InactiveVideoPreview({ node, theme, onPlay, hoverEnabled = true, showPl
     }, [updateMetadata]);
 
     useEffect(() => {
-        if (!previewNeedsHydration || !nearViewport || (!node.metadata?.content && !node.metadata?.storageKey) || !updateMetadataRef.current) {
+        if (!previewNeedsHydration || !nearViewport || (!hasCanvasMediaContent(node)) || !updateMetadataRef.current) {
             setHydrating(false);
             return;
         }

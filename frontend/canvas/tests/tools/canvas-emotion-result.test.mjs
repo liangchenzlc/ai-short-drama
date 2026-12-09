@@ -467,7 +467,7 @@ for (const changed of [false, true]) test(`已有成品的表情重试：草稿$
 
 const retryOperationCode = ts.transpileModule([
     definitions("../../src/lib/canvas/canvas-generation-layout.ts", ["canGenerateImageInPlace", "canGenerateMediaInPlace"]),
-    definitions("../../src/lib/canvas/canvas-node-semantics.ts", ["mediaResultMetadata"]),
+    definitions("../../src/lib/canvas/canvas-node-semantics.ts", ["mediaResultMetadata", "isCanvasMediaNode", "hasCanvasMediaContent"]),
     definitions("../../src/lib/canvas/canvas-generation-task-sync.ts", ["imageMetadata"]),
     definitions("../../src/lib/canvas/canvas-storage-revision.ts", ["deepEqual", "canvasGenerationNodeChanged"]),
     definitions("../../src/lib/canvas/canvas-project-generation.ts", ["findRetrySourceNode"]),

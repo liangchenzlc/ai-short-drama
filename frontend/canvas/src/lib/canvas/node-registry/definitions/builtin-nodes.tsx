@@ -2,7 +2,7 @@ import { ChartColumn, Clapperboard, Code, Columns2, FileText, Globe, Image as Im
 
 import { NODE_SPECS } from "@/constant/canvas";
 import { MEDIA_NODE_MIN_SIZE } from "@/lib/canvas/canvas-node-size";
-import { canOpenCanvasNodePromptPanel } from "@/lib/canvas/canvas-node-semantics";
+import { hasCanvasMediaContent, canOpenCanvasNodePromptPanel } from "@/lib/canvas/canvas-node-semantics";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasNodeDefinition } from "../node-definition";
@@ -26,7 +26,7 @@ const BUILTIN_NODE_TRAITS = {
         minSize: MEDIA_NODE_MIN_SIZE,
         keepAspectRatio: (node: CanvasNodeData) => !node.metadata?.freeResize,
         showInCreateMenu: true,
-        resourceKind: (node: CanvasNodeData) => (node.metadata?.content || node.metadata?.storageKey ? "image" : null),
+        resourceKind: (node: CanvasNodeData) => (hasCanvasMediaContent(node) ? "image" : null),
         generationMode: (node: CanvasNodeData) => canOpenCanvasNodePromptPanel(node) ? "image" : null,
         inputKind: "image",
     },
@@ -83,7 +83,7 @@ const BUILTIN_NODE_TRAITS = {
         minSize: MEDIA_NODE_MIN_SIZE,
         keepAspectRatio: () => true,
         showInCreateMenu: true,
-        resourceKind: (node: CanvasNodeData) => (node.metadata?.content || node.metadata?.storageKey ? "video" : null),
+        resourceKind: (node: CanvasNodeData) => (hasCanvasMediaContent(node) ? "video" : null),
         generationMode: (node: CanvasNodeData) => canOpenCanvasNodePromptPanel(node) ? "video" : null,
         inputKind: "video",
     },
@@ -92,7 +92,7 @@ const BUILTIN_NODE_TRAITS = {
         icon: <Music2 />,
         minSize: DEFAULT_MIN_SIZE,
         showInCreateMenu: true,
-        resourceKind: (node: CanvasNodeData) => (node.metadata?.content ? "audio" : null),
+        resourceKind: (node: CanvasNodeData) => (hasCanvasMediaContent(node) ? "audio" : null),
         generationMode: (node: CanvasNodeData) => canOpenCanvasNodePromptPanel(node) ? "audio" : null,
         inputKind: "audio",
     },

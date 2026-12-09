@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 import { latchCanvasConnectionApproach, type CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
@@ -6,10 +6,9 @@ import { latchCanvasConnectionApproach, type CanvasConnectionApproach } from "@/
 import type { PendingConnectionCreate } from "@/components/canvas/canvas-workspace-overlays";
 import { getNodeSpec } from "@/constant/canvas";
 import { batchSourceRestriction, buildBatchConnectionCreateRequest, hasBatchConnectionCandidate, planBatchConnections, type CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
-import { batchReferenceHandleAtY } from "@/lib/canvas/canvas-batch-table";
 import { connectedNodeCenterFromEdgeDrop } from "@/lib/canvas/canvas-connected-node-placement";
 import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
-import { attachNodeToStoryboardRow, createCanvasNode, getConnectionTargetAnchor, isHiddenBatchChild, normalizeConnection, storyboardHandleAtY, storyboardPromptTemplateMetadata, storyboardRowFromHandle } from "@/lib/canvas/canvas-project-domain";
+import { attachNodeToStoryboardRow, createCanvasNode, hitConnectionTarget, connectionHandleAtY, type ConnectionDropTarget, isHiddenBatchChild, normalizeConnection, storyboardPromptTemplateMetadata, storyboardRowFromHandle } from "@/lib/canvas/canvas-project-domain";
 import { canvasCreationMetadata } from "@/lib/canvas/canvas-project-generation";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
 import type { CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
@@ -46,19 +45,6 @@ export type ConnectionReplaceHover = {
     clientY: number;
 };
 
-type ConnectionDropTarget = {
-    nodeId: string | null;
-    handleId?: string;
-    anchorRatio?: number;
-    isNearNode: boolean;
-};
-
-type BatchConnectionDropTarget = ConnectionDropTarget;
-
-// LibTV's 80px world-space quick-add zone renders at roughly 110px on the
-// reference canvas. Use the same generous 112px screen-space diameter here,
-// while retaining a circular boundary around the corresponding side anchor.
-const CONNECTION_SNAP_RADIUS = 56;
 const NODE_STATUS_IDLE = "idle" as const;
 
 /**
@@ -132,6 +118,13 @@ export function useCanvasConnectionController({
 }: UseCanvasConnectionControllerOptions) {
     const { message } = App.useApp();
     const [connectingParams, setConnectingParams] = useState<ConnectionHandle | null>(null);
+    const [dropDirection, setDropDirection] = useState<ConnectionHandle["handleType"]>("source");
+    const [rejection, setRejection] = useState<{fromNodeId: string; toNodeId: string; reason: string} | null>(null);
+    useEffect(() => {
+        if (!rejection) return;
+        const timer = window.setTimeout(() => setRejection(null), 3500);
+        return () => window.clearTimeout(timer);
+    }, [rejection]);
     const [connectionTargetNodeId, setConnectionTargetNodeId] = useState<string | null>(null);
     const [connectionApproach, setConnectionApproach] = useState<CanvasConnectionApproach>(null);
     const [connectionTargetAnchorRatio, setConnectionTargetAnchorRatio] = useState<number | undefined>();
@@ -189,6 +182,7 @@ export function useCanvasConnectionController({
     }, [updateBatchConnectionPreview]);
 
     const setConnecting = useCallback((next: ConnectionHandle | null) => {
+        if (next) setRejection(null);
         connectingParamsRef.current = next;
         setConnectingParams(next);
         if (!next) {
@@ -243,11 +237,26 @@ export function useCanvasConnectionController({
         return plan;
     }, [config, connectionsRef, message, nodesRef, setConnections, setContextMenu, setNodes]);
 
-    const connectNodes = useCallback((current: ConnectionHandle, targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
-        if (current.nodeId === targetNodeId) return;
-        const connection = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, current.handleType);
-        if (!connection) {
-            message.warning("配置节点之间不能连接");
+    const evaluate = useCallback((current: ConnectionHandle, targetNodeId: string, direction: ConnectionHandle["handleType"]) => {
+        const edge = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, direction);
+        let reason = "";
+        if (edge) reason = canvasConnectionError(config, nodesRef.current, connectionsRef.current, edge);
+        else if (current.nodeId === targetNodeId) reason = "不能连接节点自身 · 请拖到另一个节点";
+        else if ([current.nodeId, targetNodeId].some(id => nodesRef.current.some(node => node.id === id && isFrameNode(node)))) reason = "背板不能作为输入或输出 · 请连接背板中的具体节点";
+        else reason = "配置节点不能互连 · 请连接素材或生成节点";
+        return {edge, reason};
+    }, [config, nodesRef, connectionsRef]);
+    const candidates = useMemo(() => {
+        const map = new Map<string, {left: string; right: string}>();
+        if (connectingParams) for (const node of nodesRef.current) {
+            if (node.id !== connectingParams.nodeId) map.set(node.id, {left: evaluate(connectingParams, node.id, "source").reason, right: evaluate(connectingParams, node.id, "target").reason});
+        }
+        return map;
+    }, [connectingParams, evaluate, nodesRef, nodesRef.current, connectionsRef.current]);
+    const connectNodes = useCallback((current: ConnectionHandle, targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number, direction = current.handleType) => {
+        const {edge: connection, reason} = evaluate(current, targetNodeId, direction);
+        if (reason || !connection) {
+            setRejection({...(connection || {fromNodeId: current.nodeId, toNodeId: targetNodeId}), reason});
             return;
         }
         const { fromNodeId, toNodeId } = connection;
@@ -255,11 +264,6 @@ export function useCanvasConnectionController({
         const toHandleId = toNodeId === current.nodeId ? current.handleId : targetHandleId;
         const fromAnchorRatio = fromNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
         const toAnchorRatio = toNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
-        const policyError = canvasConnectionError(config, nodesRef.current, connectionsRef.current, { fromNodeId, toNodeId });
-        if (policyError) {
-            message.warning(policyError);
-            return;
-        }
         const exists = connectionsRef.current.find((item) => item.fromNodeId === fromNodeId && item.toNodeId === toNodeId && item.fromHandleId === fromHandleId && item.toHandleId === toHandleId);
         if (exists) {
             setConnections((currentConnections) => currentConnections.map((item) => item.id === exists.id ? { ...item, fromAnchorRatio, toAnchorRatio } : item));
@@ -268,7 +272,7 @@ export function useCanvasConnectionController({
             setNodes((currentNodes) => attachNodeToStoryboardRow(currentNodes, { fromNodeId, toNodeId, fromHandleId, toHandleId }));
         }
         setContextMenu(null);
-    }, [config, connectionsRef, message, nodesRef, setConnections, setContextMenu, setNodes]);
+    }, [evaluate, connectionsRef, setConnections, setContextMenu, setNodes]);
 
     const createConnectedNode = useCallback(async (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
         const nodeType = type;
@@ -337,10 +341,10 @@ export function useCanvasConnectionController({
             return;
         }
         const batchPlan = batchSourceNodeIds.length
-            ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, targetHandleId: nodeType === CanvasNodeType.Script ? "storyboard:context" : undefined, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: true })
+            ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, targetHandleId: nodeType === CanvasNodeType.Script ? "storyboard:context" : undefined, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: !pending.requireAll })
             : null;
         if (batchPlan) {
-            if (!batchPlan.connections.length) {
+            if (!batchPlan.connections.length || (pending.requireAll && batchPlan.connections.length !== batchSourceNodeIds.length)) {
                 const detail = batchPlan.skipped.slice(0, 3).map((item) => item.reason).join("；");
                 message.warning(detail ? `没有可建立的连接：${detail}` : "没有可建立的连接");
                 closeConnectionCreateMenu();
@@ -433,8 +437,8 @@ export function useCanvasConnectionController({
         if (pending.batchSourceNodeIds?.length) {
             if (nodeType === CanvasNodeType.Drawing || nodeType === CanvasNodeType.Config) return "批量连接暂不支持此节点类型";
             const pendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: getNodeSpec(nodeType).width, height: getNodeSpec(nodeType).height };
-            const plan = planBatchConnections({ sourceNodeIds: pending.batchSourceNodeIds, targetNodeId: pendingNode.id, nodes: [...nodesRef.current, pendingNode], connections: connectionsRef.current, config, allowCapacityOverflow: true });
-            return plan.connections.length ? "" : plan.skipped[0]?.reason || "当前选中的节点不能连接到此类型";
+            const plan = planBatchConnections({ sourceNodeIds: pending.batchSourceNodeIds, targetNodeId: pendingNode.id, nodes: [...nodesRef.current, pendingNode], connections: connectionsRef.current, config, allowCapacityOverflow: !pending.requireAll });
+            return plan.connections.length && (!pending.requireAll || plan.connections.length === pending.batchSourceNodeIds.length) ? "" : plan.skipped[0]?.reason || "当前选中的节点不能连接到此类型";
         }
         const spec = getNodeSpec(nodeType);
         const pendingNode: CanvasNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: spec.width, height: spec.height };
@@ -447,45 +451,10 @@ export function useCanvasConnectionController({
     const getConnectionDropTarget = useCallback((clientX: number, clientY: number, current: ConnectionHandle): ConnectionDropTarget => {
         const world = screenToCanvas(clientX, clientY);
         const scale = Math.max(viewportRef.current.k, 0.05);
-        const handleRadius = CONNECTION_SNAP_RADIUS / scale;
-        let isNearNode = false;
-        let bestNodeId: string | null = null;
-        let bestHandleId: string | undefined;
-        let bestAnchorRatio: number | undefined;
-        let bestPriority = Number.POSITIVE_INFINITY;
+        return hitConnectionTarget(nodesRef.current, current, world, scale, scriptScrollTopById);
+    }, [nodesRef, screenToCanvas, scriptScrollTopById, viewportRef]);
 
-        [...nodesRef.current]
-            .filter((node) => !isHiddenBatchChild(node, nodesRef.current) && !isNodeHiddenByCollapsedFrame(node, nodesRef.current) && !isFrameNode(node))
-            .reverse()
-            .forEach((node) => {
-                const scrollTop = scriptScrollTopById[node.id] || 0;
-                const targetHandleId = node.type === CanvasNodeType.Script ? storyboardHandleAtY(node, world.y, scrollTop) : node.type === CanvasNodeType.BatchTable ? batchReferenceHandleAtY(node, world.y, handleRadius) : undefined;
-                if ((node.type === CanvasNodeType.Script || node.type === CanvasNodeType.BatchTable) && !targetHandleId) return;
-                // Ordinary nodes expose one centered input/output port. Only
-                // storyboard rows have a meaningful vertical target position.
-                const targetAnchorRatio = undefined;
-                const anchor = getConnectionTargetAnchor(node, current, targetHandleId, scrollTop);
-                const dx = world.x - anchor.x;
-                const dy = world.y - anchor.y;
-                // Do not treat the node body or a rectangular padding band as a
-                // connection target. LibTV snaps only inside the circular
-                // quick-add area centred on the corresponding side handle.
-                const hitsSnapZone = dx * dx + dy * dy <= handleRadius * handleRadius;
-                if (!hitsSnapZone) return;
-                isNearNode = true;
-                const normalized = node.id === current.nodeId ? null : normalizeConnection(current.nodeId, node.id, nodesRef.current, current.handleType);
-                if (!normalized || canvasConnectionError(config, nodesRef.current, connectionsRef.current, normalized)) return;
-                if (1 < bestPriority) {
-                    bestNodeId = node.id;
-                    bestHandleId = targetHandleId;
-                    bestAnchorRatio = targetAnchorRatio;
-                    bestPriority = 1;
-                }
-            });
-        return { nodeId: bestNodeId, handleId: bestHandleId, anchorRatio: bestAnchorRatio, isNearNode };
-    }, [config, connectionsRef, nodesRef, screenToCanvas, scriptScrollTopById, viewportRef]);
-
-    const getBatchConnectionDropTarget = useCallback((clientX: number, clientY: number, sourceNodeIds: string[]): BatchConnectionDropTarget => {
+    const getBatchConnectionDropTarget = useCallback((clientX: number, clientY: number, sourceNodeIds: string[]): ConnectionDropTarget => {
         const source = sourceNodeIds
             .map((id) => nodesRef.current.find((node) => node.id === id))
             .find((node): node is CanvasNodeData => Boolean(node && !batchSourceRestriction(node)));
@@ -493,37 +462,9 @@ export function useCanvasConnectionController({
 
         const world = screenToCanvas(clientX, clientY);
         const scale = Math.max(viewportRef.current.k, 0.05);
-        const handleRadius = CONNECTION_SNAP_RADIUS / scale;
-        let isNearNode = false;
-        let bestNodeId: string | null = null;
-        let bestHandleId: string | undefined;
-        let bestAnchorRatio: number | undefined;
-        let bestPriority = Number.POSITIVE_INFINITY;
-        const current: ConnectionHandle = { nodeId: source.id, handleType: "source" };
-
-        [...nodesRef.current]
-            .filter((node) => !isHiddenBatchChild(node, nodesRef.current) && !isNodeHiddenByCollapsedFrame(node, nodesRef.current) && !isFrameNode(node))
-            .reverse()
-            .forEach((node) => {
-                const scrollTop = scriptScrollTopById[node.id] || 0;
-                const targetHandleId = node.type === CanvasNodeType.Script ? storyboardHandleAtY(node, world.y, scrollTop) : node.type === CanvasNodeType.BatchTable ? batchReferenceHandleAtY(node, world.y, handleRadius) : undefined;
-                if ((node.type === CanvasNodeType.Script || node.type === CanvasNodeType.BatchTable) && !targetHandleId) return;
-                const targetAnchorRatio = undefined;
-                const anchor = getConnectionTargetAnchor(node, current, targetHandleId, scrollTop);
-                const dx = world.x - anchor.x;
-                const dy = world.y - anchor.y;
-                const hitsSnapZone = dx * dx + dy * dy <= handleRadius * handleRadius;
-                if (!hitsSnapZone) return;
-                isNearNode = true;
-                if (!hasBatchConnectionCandidate(sourceNodeIds, node.id, nodesRef.current)) return;
-                if (1 < bestPriority) {
-                    bestNodeId = node.id;
-                    bestHandleId = targetHandleId;
-                    bestAnchorRatio = targetAnchorRatio;
-                    bestPriority = 1;
-                }
-            });
-        return { nodeId: bestNodeId, handleId: bestHandleId, anchorRatio: bestAnchorRatio, isNearNode };
+        const target = hitConnectionTarget(nodesRef.current, {nodeId: source.id, handleType: "source"}, world, scale, scriptScrollTopById, "source");
+        if (target.nodeId && !hasBatchConnectionCandidate(sourceNodeIds, target.nodeId, nodesRef.current)) return {nodeId: null, isNearNode: true};
+        return target;
     }, [nodesRef, screenToCanvas, scriptScrollTopById, viewportRef]);
 
     const startBatchConnection = useCallback((event: ReactPointerEvent, sourceNodeIds: string[]) => {
@@ -659,7 +600,7 @@ export function useCanvasConnectionController({
 
         const dropTarget = getConnectionDropTarget(clientX, clientY, currentConnection);
         if (dropTarget.nodeId) {
-            connectNodes(currentConnection, dropTarget.nodeId, dropTarget.handleId, dropTarget.anchorRatio);
+            connectNodes(currentConnection, dropTarget.nodeId, dropTarget.handleId, dropTarget.anchorRatio, dropTarget.direction);
             setConnecting(null);
         } else if (dropTarget.isNearNode) {
             setConnecting(null);
@@ -714,9 +655,10 @@ export function useCanvasConnectionController({
         }
         const current = connectingParamsRef.current;
         if (!current || current.nodeId === nodeId) return;
-        connectNodes(current, nodeId, handleId);
+        const hit = getConnectionDropTarget(event.clientX, event.clientY, current);
+        connectNodes(current, nodeId, handleId, undefined, hit.direction);
         setConnecting(null);
-    }, [clearBatchConnection, commitBatchConnection, connectNodes, setConnecting]);
+    }, [clearBatchConnection, commitBatchConnection, connectNodes, getConnectionDropTarget, setConnecting]);
 
     useEffect(() => {
         const cancelPendingPointerMove = () => {
@@ -765,6 +707,7 @@ export function useCanvasConnectionController({
             const dropTarget = getConnectionDropTarget(event.clientX, event.clientY, current);
             const point = screenToCanvas(event.clientX, event.clientY);
             setConnectionApproach((previous) => latchCanvasConnectionApproach(previous, dropTarget.nodeId, point));
+            setDropDirection(dropTarget.direction ?? current.handleType);
             setConnectionTargetNodeId(dropTarget.nodeId);
             setConnectionTargetAnchorRatio(dropTarget.anchorRatio);
             setMouseWorld(point);
@@ -844,7 +787,46 @@ export function useCanvasConnectionController({
         };
     }, [clearBatchConnection, commitBatchConnection, finishBatchConnection, finishConnection, getBatchConnectionDropTarget, getConnectionDropTarget, openBatchConnectionCreateMenu, previewBatchConnection, screenToCanvas, setConnecting]);
 
+    const keyboardConnect = (key: string, nodeId: string, side?: string, railHandleId?: string) => {
+        const start = key === "l" || Boolean(side && !connectingParams && (key === "enter" || key === " "));
+        if (!start && (!connectingParams || connectingPointerIdRef.current !== null)) return false;
+        if (key === "escape") { setConnecting(null); return true; }
+        if (key === "enter" && connectingParams && connectionTargetNodeId) {
+            const target = nodesRef.current.find(node => node.id === connectionTargetNodeId);
+            if (target) connectNodes(connectingParams, target.id, connectionHandleAtY(target, target.position.y + target.height / 2, scriptScrollTopById[target.id] || 0, dropDirection), undefined, dropDirection);
+            setConnecting(null); return true;
+        }
+        if (!start && !["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) return false;
+        const targets = nodesRef.current.filter(n => n.id !== nodeId && !isFrameNode(n) && !isHiddenBatchChild(n,nodesRef.current) && !isNodeHiddenByCollapsedFrame(n,nodesRef.current));
+        if (!targets.length) return false;
+        const index = targets.findIndex(n => n.id === connectionTargetNodeId);
+        const delta = key === "arrowup" ? -1 : key === "arrowdown" ? 1 : 0;
+        const target = targets[start || index < 0 ? 0 : (index + delta + targets.length) % targets.length];
+        if (start) {
+            const handleType = side === "left" ? "target" : "source";
+            setSelectedNodeIds(new Set([nodeId]));
+            setConnecting({ nodeId, handleType, handleId: railHandleId });
+            setDropDirection(handleType);
+        } else if (key === "arrowleft" || key === "arrowright") setDropDirection(key === "arrowleft" ? "source" : "target");
+        setConnectionTargetNodeId(target.id); setMouseWorld(target.position); return true;
+    };
+    const hovered = connectionTargetNodeId && connectingParams ? evaluate(connectingParams, connectionTargetNodeId, dropDirection) : null;
+    const previewDirection: ConnectionHandle["handleType"] = hovered?.edge ? (hovered.edge.fromNodeId === connectingParams?.nodeId ? "source" : "target") : dropDirection;
     return {
+        openSelectionCreate: (selected: CanvasNodeData[]) => {
+            const rightmost = selected.reduce((a, b) => a.position.x + a.width >= b.position.x + b.width ? a : b);
+            cancelPendingConnectionCreate();
+            const pending: PendingConnectionCreate = {
+                connection: { nodeId: rightmost.id, handleType: "source" },
+                batchSourceNodeIds: selected.map(node => node.id), quick: true, requireAll: true,
+                position: { x: rightmost.position.x + rightmost.width, y: rightmost.position.y + rightmost.height / 2 },
+            };
+            pendingConnectionCreateRef.current = pending;
+            setPendingConnectionCreate(pending);
+        },
+        candidates, keyboardConnect, rejection: hovered?.reason && connectingParams && connectionTargetNodeId
+            ? { ...(hovered.edge ?? {fromNodeId: connectingParams.nodeId, toNodeId: connectionTargetNodeId}), reason: hovered.reason } : rejection,
+        previewParams: connectingParams && connectionTargetNodeId ? {...connectingParams, handleType: previewDirection} : connectingParams,
         cancelPendingConnectionCreate,
         closeConnectionCreateMenu,
         connectionTargetNodeId,

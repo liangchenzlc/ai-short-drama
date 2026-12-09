@@ -15,6 +15,7 @@ export type PendingConnectionCreate = {
     connection: ConnectionHandle;
     position: Position;
     quick?: boolean;
+    requireAll?: boolean;
     batchSourceNodeIds?: string[];
 };
 
@@ -179,7 +180,7 @@ function resolveNodePanelWidth(node: CanvasNodeData, viewport: ViewportTransform
     return clamp(Math.round(node.width * viewport.k * widthScale), minWidth, maxWidth);
 }
 
-export function CanvasConnectionCreateMenu({ pending, viewport, viewportSize, containerRef, canCreateDrawing, getDisabledReason, onCreate, onClose }: { pending: PendingConnectionCreate; viewport: ViewportTransform; viewportSize: { width: number; height: number }; containerRef: RefObject<HTMLDivElement | null>; canCreateDrawing: boolean; getDisabledReason: (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, provider?: "runninghub") => string; onCreate: (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, provider?: "runninghub") => void; onClose: () => void }) {
+export function CanvasConnectionCreateMenu({ pending, sourceType, viewport, viewportSize, containerRef, getDisabledReason, onCreate, onClose }: { pending: PendingConnectionCreate; sourceType?: CanvasNodeData["type"]; viewport: ViewportTransform; viewportSize: { width: number; height: number }; containerRef: RefObject<HTMLDivElement | null>; getDisabledReason: (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, provider?: "runninghub") => string; onCreate: (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, provider?: "runninghub") => void; onClose: () => void }) {
     const theme = canvasThemes[useActiveTheme()];
     const menuRef = useRef<HTMLDivElement>(null);
     const { bringToFront, zIndex } = useCanvasOverlayLayer("connection-create-menu", "var(--z-modal-overlay)");
@@ -191,16 +192,19 @@ export function CanvasConnectionCreateMenu({ pending, viewport, viewportSize, co
         type CreatableNodeType = Parameters<typeof onCreate>[0];
         const create = (type: CreatableNodeType) => () => { onCreate(type); onClose(); };
         const command = (id: string, label: string, type: CreatableNodeType, icon: ReactNode, section: CanvasCreateCommand["section"] = "node", disabledReason?: string, action?: () => void): CanvasCreateCommand => ({ id, label, icon, section, disabledReason, onClick: action || create(type) });
+        const preferred: string[] = sourceType === CanvasNodeType.Audio ? ["video"] : sourceType === CanvasNodeType.Text ? ["image", "video", "audio"] : sourceType === CanvasNodeType.Image ? ["image", "video"] : [];
+        const rank = (cmd: CanvasCreateCommand) => cmd.disabledReason ? 20 : preferred.includes(cmd.id) ? preferred.indexOf(cmd.id) : 10;
         return [
             command("text", "文本", CanvasNodeType.Text, getNodeIcon(CanvasNodeType.Text), "node", getDisabledReason(CanvasNodeType.Text)),
             command("image", "图片", CanvasNodeType.Image, getNodeIcon(CanvasNodeType.Image), "node", getDisabledReason(CanvasNodeType.Image)),
             command("video", "视频", CanvasNodeType.Video, getNodeIcon(CanvasNodeType.Video), "node", getDisabledReason(CanvasNodeType.Video)),
             command("audio", "音频", CanvasNodeType.Audio, getNodeIcon(CanvasNodeType.Audio), "node", getDisabledReason(CanvasNodeType.Audio)),
-            command("smart-edit", "智能剪辑", CanvasNodeType.MediaConversion, getNodeIcon(CanvasNodeType.MediaConversion), "node", "暂不可用"),
-            command("director", "导演台", CanvasNodeType.Config, getNodeIcon(CanvasNodeType.Config), "node", "暂不可用"),
+            command("smart-edit", "智能剪辑", CanvasNodeType.MediaConversion, getNodeIcon(CanvasNodeType.MediaConversion), "node", pending.requireAll ? getDisabledReason(CanvasNodeType.MediaConversion) : "暂不可用"),
+            command("director", "导演台", CanvasNodeType.Config, getNodeIcon(CanvasNodeType.Config), "node", pending.requireAll ? getDisabledReason(CanvasNodeType.Config) : "暂不可用"),
             command("script", "脚本", CanvasNodeType.Script, getNodeIcon(CanvasNodeType.Script), "node", getDisabledReason(CanvasNodeType.Script)),
-        ];
-    }, [getDisabledReason, onClose, onCreate]);
+            ...(pending.requireAll ? [command("batch-table", "批量创作表", CanvasNodeType.BatchTable, getNodeIcon(CanvasNodeType.BatchTable), "node", getDisabledReason(CanvasNodeType.BatchTable))] : []),
+        ].sort((a,b) => rank(a)-rank(b));
+    }, [sourceType, pending.requireAll, getDisabledReason, onClose, onCreate]);
 
     useLayoutEffect(() => {
         bringToFront();
@@ -238,7 +242,7 @@ export function CanvasConnectionCreateMenu({ pending, viewport, viewportSize, co
             onFocusCapture={bringToFront}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            <CanvasCreateMenu commands={commands} layout="list" title="引用该节点生成" showSearch={false} showSectionTitles={false} showResources={false} />
+            <CanvasCreateMenu commands={commands} layout="list" title={pending.requireAll ? "创建并连接" : "引用该节点生成"} showSearch={false} showSectionTitles={false} showResources={false} />
         </motion.div>
     );
 }

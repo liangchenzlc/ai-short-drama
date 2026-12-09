@@ -10,8 +10,14 @@ export function isCanvasMediaNode(node: CanvasNodeData | null | undefined): bool
     return node?.type === CanvasNodeType.Image || node?.type === CanvasNodeType.Video || node?.type === CanvasNodeType.Audio;
 }
 
+export function hasCanvasMediaContent(node: CanvasNodeData | null | undefined): node is CanvasNodeData & {metadata: CanvasNodeMetadata} {
+    return isCanvasMediaNode(node) && Boolean(node?.metadata?.content || node?.metadata?.storageKey);
+}
+
+export const expandedEditorTypes = new Set<CanvasNodeData["type"]>([CanvasNodeType.Text, CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio, CanvasNodeType.Script, CanvasNodeType.Drawing, CanvasNodeType.BatchTable]);
+
 function hasMediaResource(node: CanvasNodeData): boolean {
-    return Boolean(node.metadata?.content || node.metadata?.storageKey || node.metadata?.previewContent || node.metadata?.fileUpload);
+    return hasCanvasMediaContent(node) || Boolean(node.metadata?.previewContent || node.metadata?.fileUpload);
 }
 
 /** Reads explicit semantics first and falls back to legacy persisted data. */

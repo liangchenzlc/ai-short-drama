@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
@@ -120,7 +121,7 @@ export function useCanvasGenerationExecutor({
                             ...node,
                             metadata: {
                                 ...node.metadata,
-                                status: node.metadata?.content || node.metadata?.storageKey ? node.metadata?.status : NODE_STATUS_ERROR,
+                                status: hasCanvasMediaContent(node) || node.metadata?.content ? node.metadata?.status : NODE_STATUS_ERROR,
                                 errorDetails,
                             },
                         } : node));
@@ -143,7 +144,7 @@ export function useCanvasGenerationExecutor({
                     const hasLiveBatchChildren =
                         sourceNode?.type === CanvasNodeType.Image && (sourceNode.metadata?.batchChildIds || []).some((childId) => inputNodes.some((node) => node.id === childId && node.metadata?.batchRootId === sourceNode.id));
                     const hasStaleImageBatchState =
-                        mode === "image" && sourceNode?.type === CanvasNodeType.Image && !sourceNode.metadata?.content && Boolean(sourceNode.metadata?.isBatchRoot || sourceNode.metadata?.batchChildIds?.length) && !hasLiveBatchChildren;
+                        mode === "image" && sourceNode?.type === CanvasNodeType.Image && !hasCanvasMediaContent(sourceNode) && Boolean(sourceNode.metadata?.isBatchRoot || sourceNode.metadata?.batchChildIds?.length) && !hasLiveBatchChildren;
                     if (hasStaleImageBatchState) {
                         setNodes((current) =>
                             current.map((node) => {
@@ -171,7 +172,7 @@ export function useCanvasGenerationExecutor({
                         const cameraPrompt = buildCameraPrompt({ cameraId: cameraControl.camera, lensId: cameraControl.lens, focalLengthMm: cameraControl.focalLength, apertureF: cameraControl.aperture });
                         generationPrompt = `${generationPrompt}\n${cameraPrompt}`;
                     }
-                    const isPreparingEmptyImage = mode === "image" && sourceNode?.type === CanvasNodeType.Image && !sourceNode.metadata?.content;
+                    const isPreparingEmptyImage = mode === "image" && sourceNode?.type === CanvasNodeType.Image && !hasCanvasMediaContent(sourceNode);
 
                     let rawGenerationContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>>;
                     // AutoDL/其他声明式视频协议需要结构化参考素材；只有普通
@@ -309,8 +310,8 @@ export function useCanvasGenerationExecutor({
                     }
 
                     // 已有内容节点只是本次生成的来源；任务状态归新目标所有，不能覆盖已成功结果。
-                    const markSourceStatus = !sourceNode?.metadata?.content && !editingTextNode;
-                    const hasPreviousResult = Boolean(sourceNode?.metadata?.content || sourceNode?.metadata?.storageKey);
+                    const hasPreviousResult = hasCanvasMediaContent(sourceNode) || Boolean(sourceNode?.metadata?.content);
+                    const markSourceStatus = !hasPreviousResult && !editingTextNode;
                     const statusPrompt = sourceNode?.type === CanvasNodeType.Config ? effectivePrompt : prompt;
                     if (markSourceStatus || sourceNode?.metadata?.errorDetails)
                         setNodes((current) =>

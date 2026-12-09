@@ -1,4 +1,5 @@
 
+import { useCanvasEditorKeys, usePendingNodeWrite } from "@/hooks/useCanvasEditorKeys";
 import { AudioLines, BadgeCheck, Image as ImageIcon, UserRound, Volume2, LoaderCircle } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useEffect, useState, type ReactNode } from "react";
@@ -6,9 +7,12 @@ import { Button } from "antd";
 
 import type { CanvasNodeData } from "@/types/canvas";
 
-export function CanvasCharacterReferenceModal({ node, open, onClose, loading = false, error = "", onRetry }: { node: CanvasNodeData | null; open: boolean; onClose: () => void; loading?: boolean; error?: string; onRetry?: () => void }) {
+export function CanvasCharacterReferenceModal({ node, open, onClose, loading = false, error = "", onRetry, onEditConsistency }: { node: CanvasNodeData | null; open: boolean; onClose: () => void; loading?: boolean; error?: string; onRetry?: () => void; onEditConsistency?: (nodeId: string, value: string) => void }) {
     const [imageError, setImageError] = useState(false);
     useEffect(() => { setImageError(false); }, [node?.id, node?.metadata?.characterCoverUrl, open]);
+    const {schedule, flush} = usePendingNodeWrite(node?.id);
+    const close = () => { flush(); onClose(); };
+    useCanvasEditorKeys(open, flush, close);
     if (!node) return null;
     const metadata = node.metadata;
     const definition = metadata?.characterDefinition || {};
@@ -25,7 +29,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
             footer={null}
             destroyOnHidden
             width="min(1180px, calc(100vw - 32px))"
-            onCancel={onClose}
+            onCancel={close}
             flush
         >
             <div className="grid h-[min(720px,calc(100dvh-48px))] min-h-0 overflow-hidden bg-background text-foreground grid-cols-[minmax(0,1.55fr)_minmax(360px,.85fr)] grid-rows-1">
@@ -87,7 +91,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
                             <DetailRow label="服装造型" value={stringValue(definition.clothing)} />
                             <DetailRow label="性格气质" value={stringValue(definition.personality)} />
                             <DetailRow label="标志道具" value={stringValue(definition.props)} />
-                            <DetailRow label="一致性要求" value={stringValue(definition.consistencyPrompt)} />
+                            {onEditConsistency ? <label className="canvasCharacterField">一致性要求<textarea key={node.id} defaultValue={stringValue(definition.consistencyPrompt)} onChange={event => { const value = event.target.value; schedule(() => onEditConsistency(node.id, value)); }} /></label> : <DetailRow label="一致性要求" value={stringValue(definition.consistencyPrompt)} />}
                         </DetailSection>
 
                         <DetailSection icon={<AudioLines />} title="音色">

@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Dropdown } from "antd";
-import { AlignLeft, ArrowRight, AudioLines, Check, ChevronDown, ChevronUp, CircleUserRound, Clapperboard, FolderKanban, ImagePlus, Images, MoreHorizontal, MousePointer2, Palette, Pencil, Plus, PlusCircle, ScanLine, Sparkles, Type, Upload, Video, X } from "lucide-react";
+import { AlignLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clapperboard, MoreHorizontal, Palette, Pencil, Plus, Sparkles, Type, Upload, X } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
-import type { CanvasCreateCommand } from "@/components/canvas/canvas-create-menu";
 import type { CanvasShortDramaProgress, CanvasShortDramaStepId } from "@/lib/canvas/canvas-short-drama";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
@@ -64,86 +63,6 @@ export function CanvasShortDramaEmptyState({ onCreatePipeline, onStartFreeform, 
                     </Dropdown>
                 </div>
             </div>
-        </div>
-    );
-}
-
-export function CanvasFreeformEmptyState({ commands, onOpenAssistant }: { commands: CanvasCreateCommand[]; onOpenAssistant?: () => void }) {
-    const theme = canvasThemes[useActiveTheme()];
-    const [connectionsHintOpen, setConnectionsHintOpen] = useState(true);
-    useEffect(() => {
-        try {
-            setConnectionsHintOpen(window.localStorage.getItem("canvas:connections-hint-dismissed") !== "1");
-        } catch {
-            // 本地存储不可用时保留首次提示，不影响画布操作。
-        }
-    }, []);
-    const createCommands = commands.map((command) => ({
-        ...command,
-        onClick: command.onClick,
-    }));
-    const commandById = new Map(createCommands.map((command) => [command.id, command]));
-    const quickStarts = [
-        { id: "script", label: "故事脚本生成", icon: <ScanLine className="size-4" />, commandId: "script", accent: "#9bcf6b" },
-        { id: "character", label: "角色三视图", icon: <CircleUserRound className="size-4" />, commandId: "image", accent: "#ff6266" },
-        { id: "reference-video", label: "全能参考生视频", icon: <ImagePlus className="size-4" />, commandId: "video", badge: "Lib SD 2.5", accent: "#8ec5ff" },
-        { id: "audio-video", label: "音频生视频", icon: <AudioLines className="size-4" />, commandId: "audio", badge: "Lib SD 2.5", accent: "#b58be8" },
-    ];
-    // These four shortcuts stay implemented, but remain hidden until their
-    // corresponding workflows are ready for release.
-    const showQuickStarts = false;
-    return (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center px-4 pb-20 pt-24">
-            <div className="pointer-events-none select-none flex w-full max-w-[984px] flex-col items-center justify-center text-center" style={{ color: theme.node.text }}>
-                <div className="relative -top-2 flex items-center justify-center gap-1.5 text-sm font-medium tracking-tight">
-                    <span className="relative inline-grid size-5 place-items-center" aria-hidden="true">
-                        <PlusCircle className="size-[18px] opacity-80" />
-                        <MousePointer2 className="absolute -bottom-1 -right-1 size-3.5 fill-current stroke-[1.5]" />
-                    </span>
-                    <span>双击画布 <span className="mx-1 opacity-45">·</span> 自由生成节点</span>
-                </div>
-                {onOpenAssistant ? (
-                    <button
-                        type="button"
-                        className="mt-1.5 rounded-md px-2.5 py-1 text-xs opacity-70 studioFeedbackMotion hover:opacity-100"
-                        style={{ color: theme.node.muted }}
-                        onDoubleClick={(event) => event.stopPropagation()}
-                        onClick={onOpenAssistant}
-                    >
-                        或让助手搭个草案 <span className="ml-1 opacity-70">⌘J</span>
-                    </button>
-                ) : null}
-                {showQuickStarts ? <div className="mt-6 grid w-full max-w-[984px] gap-2 grid-cols-4">
-                    {quickStarts.map((item) => {
-                        const command = commandById.get(item.commandId);
-                        if (!command) return null;
-                        return (
-                            <button
-                                key={item.id}
-                                type="button"
-                                disabled={Boolean(command.disabledReason)}
-                                aria-disabled={Boolean(command.disabledReason)}
-                                aria-description={command.disabledReason}
-                                aria-label={item.label}
-                                onDoubleClick={(event) => event.stopPropagation()}
-                                onClick={() => { if (!command.disabledReason) command.onClick(); }}
-                                className={`group flex min-h-[56px] min-w-0 flex-row items-center gap-3 rounded-lg border px-3 py-2 text-left shadow-sm outline-none studioFeedbackMotion  motion-reduce:transition-none ${command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:-translate-y-0.5 hover:brightness-105 motion-reduce:hover:translate-y-0"}`}
-                                style={{ background: theme.node.fill, borderColor: theme.node.stroke, boxShadow: theme.node.shadow, "--tw-ring-color": theme.accent.primary } as CSSProperties}
-                            >
-                                <span className="grid size-9 shrink-0 place-items-center rounded-md" style={{ color: "#fff", background: item.accent, boxShadow: `0 6px 16px ${item.accent}33` }}>{item.icon}</span>
-                                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                                    <span className="min-w-0 text-xs font-medium leading-4 truncate">{item.label}</span>
-                                    {(command.disabledReason ? "正在开发" : item.badge) ? <span className="shrink-0 rounded bg-cyan-500/10 px-1.5 py-0.5 text-[length:var(--text-small)] font-medium max-[480px]:hidden" style={{ color: theme.node.muted }}>{command.disabledReason ? "正在开发" : item.badge}</span> : null}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div> : null}
-                <button type="button" aria-label="添加第一项" className="sr-only" tabIndex={-1} onClick={() => commandById.get("text")?.onClick()} />
-            </div>
-            {connectionsHintOpen ? (
-                null
-            ) : null}
         </div>
     );
 }

@@ -39,6 +39,9 @@ type UseCanvasKeyboardOptions = {
     toggleFocusMode: () => void;
     onOpenSearch: () => void;
     onToggleAssistant?: () => void;
+    onOpenCommands: () => void;
+    onOpenEditor: (node: CanvasNodeData) => void;
+    keyboardConnect: (key: string, nodeId: string, side?: string, railHandleId?: string) => boolean;
     beginBatchConnection: () => void;
 };
 
@@ -93,7 +96,7 @@ export function useCanvasKeyboard({
     toggleFocusMode,
     onOpenSearch,
     onToggleAssistant,
-    beginBatchConnection,
+    onOpenCommands, onOpenEditor, keyboardConnect, beginBatchConnection,
 }: UseCanvasKeyboardOptions) {
     useEffect(() => {
         if (!enabled) return;
@@ -102,6 +105,7 @@ export function useCanvasKeyboard({
             // owns keyboard input whenever mounted, regardless of stale canvas selection.
             if (document.querySelector("[data-director-workbench='true']")) return;
             const target = event.target instanceof Element ? event.target : null;
+            if (document.querySelector(".ant-modal-wrap:not([style*='display: none'])")) return;
             if (target?.closest(".canvas-node-toolbar, .canvas-node-toolbar-menu")) return;
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;
@@ -148,6 +152,9 @@ export function useCanvasKeyboard({
                 return;
             }
             if (isTextEditingTarget) return;
+            const rail = target?.closest<HTMLElement>("[data-canvas-connection-rail], [data-row-connection-side]");
+            const railNodeId = rail?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+            if (!readOnly && !event.altKey && !isModifierShortcut && railNodeId && keyboardConnect(key, railNodeId, rail?.dataset.canvasConnectionRail ?? rail?.dataset.rowConnectionSide, rail?.dataset.handleId)) { event.preventDefault(); return; }
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
             if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
             if (readOnly && (
@@ -158,6 +165,11 @@ export function useCanvasKeyboard({
                 event.preventDefault();
                 event.stopPropagation();
                 return;
+            }
+            if (!readOnly && !isModifierShortcut && !event.altKey && selectedNodeIdsRef.current.size === 1 && !target?.closest("button, [role=button]")) {
+                const id = [...selectedNodeIdsRef.current][0];
+                if (keyboardConnect(key, id)) { event.preventDefault(); return; }
+                if (key === "enter") { const node = nodesRef.current.find(n => n.id === id); if (node) onOpenEditor(node); event.preventDefault(); return; }
             }
             if (event.altKey && event.shiftKey && !isModifierShortcut && key === "f") {
                 if (target?.closest(".ant-modal-wrap, .ant-dropdown, .ant-popover")) return;
@@ -170,6 +182,7 @@ export function useCanvasKeyboard({
                 if (!event.repeat && selectedNodeIdsRef.current.size > 1) beginBatchConnection();
                 return;
             }
+            if (!readOnly && event.key === "/" && !isModifierShortcut && !event.altKey) { event.preventDefault(); onOpenCommands(); return; }
             if (event.key === "?" && !isModifierShortcut && !event.altKey) {
                 event.preventDefault();
                 setShortcutRequestNonce((value) => value + 1);
@@ -272,5 +285,5 @@ export function useCanvasKeyboard({
             window.removeEventListener("keydown", handleKeyDown, true);
             window.removeEventListener("paste", handlePaste, true);
         };
-    }, [enabled, readOnly, autoArrangeCanvasNodes, beginBatchConnection, cancelSelectionBox, copySelectedNodes, deleteConnection, deleteNodes, deselectCanvas, exitFocusMode, fitCanvasContent, fitCanvasSelection, focusMode, nodesRef, onOpenSearch, onToggleAssistant, pasteCopiedNodes, pasteSystemClipboard, redoCanvas, restoreCopiedNodesFromText, saveCanvasProject, selectedConnectionId, selectedNodeIdsRef, setAnnotationNodeId, setContextMenu, setCropNodeId, setInfoNodeId, setMaskEditNodeId, setSelectedConnectionId, setSelectedNodeIds, setShortcutRequestNonce, shouldPreferCopiedNodes, toggleFocusMode, undoCanvas, zoomCanvasIn, zoomCanvasOut, zoomToActualSize]);
+    }, [enabled, readOnly, onOpenCommands, onOpenEditor, keyboardConnect, autoArrangeCanvasNodes, beginBatchConnection, cancelSelectionBox, copySelectedNodes, deleteConnection, deleteNodes, deselectCanvas, exitFocusMode, fitCanvasContent, fitCanvasSelection, focusMode, nodesRef, onOpenSearch, onToggleAssistant, pasteCopiedNodes, pasteSystemClipboard, redoCanvas, restoreCopiedNodesFromText, saveCanvasProject, selectedConnectionId, selectedNodeIdsRef, setAnnotationNodeId, setContextMenu, setCropNodeId, setInfoNodeId, setMaskEditNodeId, setSelectedConnectionId, setSelectedNodeIds, setShortcutRequestNonce, shouldPreferCopiedNodes, toggleFocusMode, undoCanvas, zoomCanvasIn, zoomCanvasOut, zoomToActualSize]);
 }

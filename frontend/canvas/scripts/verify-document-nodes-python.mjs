@@ -110,7 +110,7 @@ async function save() {
 }
 async function editText(content) {
     const text = page.locator(`[data-node-id="${inputId}"]`);
-    await text.dblclick({ position: { x: 25, y: 55 } });
+    await text.dblclick({ modifiers: ["Alt"], position: { x: 25, y: 55 } });
     const editor = text.getByRole("textbox");
     await editor.fill(content);
     await editor.press("Escape");

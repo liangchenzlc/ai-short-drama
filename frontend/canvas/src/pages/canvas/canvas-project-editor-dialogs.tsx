@@ -110,6 +110,7 @@ export type CanvasProjectEditorDialogsProps = {
         onCreateAssembledNode: (blob: Blob, title: string) => Promise<CanvasNodeData | null>;
     };
     character: {
+        onEditConsistency?: (nodeId: string, value: string) => void;
         node: CanvasNodeData | null;
         loading?: boolean;
         error?: string;
@@ -142,6 +143,7 @@ export type CanvasProjectEditorDialogsProps = {
         onCopyPrompt: (prompt: string) => void;
     };
     script: {
+        onSave: () => void;
         node: CanvasNodeData | null;
         readOnly: boolean;
         onClose: () => void;
@@ -263,7 +265,7 @@ export function CanvasProjectEditorDialogs({
                     onCreateAssembledNode={timeline.onCreateAssembledNode}
                 />
             ) : null}
-            <CanvasCharacterReferenceModal node={character.node} open={Boolean(character.node)} loading={character.loading} error={character.error} onRetry={character.onRetry} onClose={character.onClose} />
+            <CanvasCharacterReferenceModal onEditConsistency={character.onEditConsistency} node={character.node} open={Boolean(character.node)} loading={character.loading} error={character.error} onRetry={character.onRetry} onClose={character.onClose} />
             <CanvasTextEditorModal node={text.node} open={Boolean(text.node)} onClose={text.onClose} onSave={text.onSave} />
             {drawing.node ? (
                 <Suspense
@@ -295,7 +297,7 @@ export function CanvasProjectEditorDialogs({
                 previewImageUrl={panorama.nodeId ? nodes.find((node) => node.id === panorama.nodeId)?.metadata?.content : undefined}
                 nodes={nodes}
             />
-            <CanvasScriptEditor
+            <CanvasScriptEditor onSave={script.onSave}
                 node={script.node}
                 nodes={nodes}
                 open={Boolean(script.node)}

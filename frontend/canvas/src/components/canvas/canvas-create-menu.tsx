@@ -29,12 +29,12 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
         // LibTV's default list keeps the primary creation/import flow compact.
         // Advanced node types remain available through the same search box, so
         // hiding them here changes presentation without removing capability.
-        if (layout === "list" && !normalizedQuery) {
+        if (layout === "list" && showSearch && !normalizedQuery) {
             const advancedLabels = new Set(["绘图", "文件夹", "批量创作表"]);
             return filtered.filter((command) => !advancedLabels.has(command.label));
         }
         return filtered;
-    }, [commands, layout, normalizedQuery]);
+    }, [commands, layout, normalizedQuery, showSearch]);
     const projectCommands = visibleCommands.filter((command) => command.section === "project");
     const nodeCommands = visibleCommands.filter((command) => command.section === "node");
     const workflowCommands = visibleCommands.filter((command) => command.section === "workflow");

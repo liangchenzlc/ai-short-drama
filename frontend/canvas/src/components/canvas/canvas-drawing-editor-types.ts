@@ -12,4 +12,5 @@ export type CanvasDrawingEditorProps = {
     snapshot: unknown;
     colorScheme: "light" | "dark";
     onReady: () => void;
+    onEdit: () => void;
 };

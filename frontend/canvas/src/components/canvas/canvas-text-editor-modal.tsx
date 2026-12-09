@@ -1,8 +1,9 @@
+import { useCanvasEditorKeys } from "@/hooks/useCanvasEditorKeys";
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, ColorPicker, Dropdown, Input, Popover } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -40,15 +41,16 @@ type CanvasTextEditorModalProps = {
     node: CanvasNodeData | null;
     open: boolean;
     onClose: () => void;
-    onSave: (nodeId: string, title: string, content: string, richText: Record<string, unknown>) => Promise<void> | void;
+    onSave: (nodeId: string, title: string, content: string, richText: Record<string, unknown>) => void;
 };
 
 export function CanvasTextEditorModal({ node, open, onClose, onSave }: CanvasTextEditorModalProps) {
-    const { message, modal } = App.useApp();
+    const timer = useRef<number | undefined>(undefined);
     const theme = canvasThemes[useActiveTheme()];
     const [title, setTitle] = useState("");
     const [dirty, setDirty] = useState(false);
-    const [saving, setSaving] = useState(false);
+    const latestSave = useRef<() => void>(() => {});
+    const changed = () => { setDirty(true); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => latestSave.current(), 320); };
     const editor = useEditor({
         immediatelyRender: false,
         extensions: createCanvasRichTextExtensions("输入文本内容…"),
@@ -59,7 +61,7 @@ export function CanvasTextEditorModal({ node, open, onClose, onSave }: CanvasTex
                 "aria-label": "文本节点富文本编辑区",
             },
         },
-        onUpdate: () => setDirty(true),
+        onUpdate: changed,
     });
 
     useEffect(() => {
@@ -67,48 +69,23 @@ export function CanvasTextEditorModal({ node, open, onClose, onSave }: CanvasTex
         editor.commands.setContent((node.metadata?.richText as JSONContent | undefined) || plainTextDocument(node.metadata?.content || ""), { emitUpdate: false });
         setTitle(node.title || "文本");
         setDirty(false);
-        setSaving(false);
+
         window.setTimeout(() => editor.commands.focus("start"), 0);
     }, [editor, node?.id, open]);
 
+    useEffect(() => () => window.clearTimeout(timer.current), []);
     const characterCount = editor?.storage.characterCount?.characters?.() || 0;
     const wordCount = useMemo(() => countWords(editor?.getText() || ""), [characterCount, editor]);
 
-    const save = async () => {
-        if (!node || !editor || saving) return;
-        setSaving(true);
-        try {
-            await onSave(node.id, title.trim() || "文本", editor.getText({ blockSeparator: "\n" }).trimEnd(), editor.getJSON() as Record<string, unknown>);
-            setDirty(false);
-            message.success("文本节点已保存");
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "文本保存失败");
-        } finally {
-            setSaving(false);
-        }
+    const save = () => {
+        window.clearTimeout(timer.current);
+        if (!node || !editor || !dirty) return;
+        onSave(node.id, title.trim() || "文本", editor.getText({blockSeparator: "\n"}).trimEnd(), editor.getJSON());
+        setDirty(false);
     };
-
-    const close = () => {
-        if (!dirty || saving) return onClose();
-        modal.confirm({
-            title: "放弃未保存的修改？",
-            content: "关闭后，本次富文本编辑不会写回画布节点。",
-            okText: "放弃修改",
-            cancelText: "继续编辑",
-            onOk: onClose,
-        });
-    };
-
-    useEffect(() => {
-        if (!open) return;
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
-            event.preventDefault();
-            void save();
-        };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [dirty, editor, node?.id, open, saving, title]);
+    latestSave.current = save;
+    const close = () => { save(); onClose(); };
+    useCanvasEditorKeys(open, save, close);
 
     return (
         <AppModal
@@ -121,21 +98,21 @@ export function CanvasTextEditorModal({ node, open, onClose, onSave }: CanvasTex
             destroyOnHidden
             width="min(1180px, calc(100vw - 24px))"
             onCancel={close}
-            flush styles={{ content: { borderRadius: 8 } }}
+            flush styles={{ content: { borderRadius: "var(--radius-lg)", border: "1px solid var(--ui-line)", boxShadow: "var(--shadow-overlay)" } }}
         >
             <section className="flex h-[min(88dvh,840px)] flex-col overflow-hidden" style={{ background: theme.node.panel, color: theme.node.text }}>
                 <header className="flex h-13 shrink-0 items-center gap-3 border-b px-3" style={{ borderColor: theme.node.stroke }}>
                     <Input
                         variant="borderless"
                         value={title}
-                        onChange={(event) => { setTitle(event.target.value); setDirty(true); }}
+                        onChange={(event) => { setTitle(event.target.value); changed(); }}
                         className="!h-9 min-w-0 max-w-[360px] flex-1 !px-1 text-sm font-semibold"
                         placeholder="文本节点标题"
                         aria-label="文本节点标题"
                     />
                     <span className="shrink-0 text-[length:var(--fs-label)] inline" style={{ color: theme.node.muted }}>{characterCount.toLocaleString("zh-CN")} 字 · {wordCount.toLocaleString("zh-CN")} 词</span>
-                    <span className="ml-auto text-[length:var(--fs-label)] inline" style={{ color: dirty ? theme.accent.primary : theme.node.muted }}>{dirty ? "有未保存修改" : "已保存"}</span>
-                    <BusyButton size="small" type="primary" icon={<Save className="size-3.5" />} loading={saving} disabled={!dirty} onClick={() => void save()}>保存</BusyButton>
+                    <span className="ml-auto text-[length:var(--fs-label)] inline" style={{ color: dirty ? theme.accent.primary : theme.node.muted }}>{dirty ? "正在保存" : "已保存"}</span>
+                    <BusyButton size="small" type="primary" icon={<Save className="size-3.5" />} disabled={!dirty} onClick={() => void save()}>保存</BusyButton>
                     <Tooltip title="关闭">
                         <Button size="small" type="text" icon={<X className="size-4" />} aria-label="关闭文本编辑器" onClick={close} />
                     </Tooltip>
@@ -194,7 +171,7 @@ function TextEditorToolbar({ editor }: { editor: Editor | null }) {
     };
 
     return (
-        <div className="hide-scrollbar flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b px-2" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+        <div className="canvasRichToolbar hide-scrollbar flex shrink-0 items-center overflow-x-auto" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
             <EditorToolButton label="撤销" onClick={() => editor?.chain().focus().undo().run()}><Undo2 /></EditorToolButton>
             <EditorToolButton label="重做" onClick={() => editor?.chain().focus().redo().run()}><Redo2 /></EditorToolButton>
             <ToolbarDivider />

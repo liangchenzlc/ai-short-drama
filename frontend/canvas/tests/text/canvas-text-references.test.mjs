@@ -35,7 +35,7 @@ const stubs = {
 };
 const bundled = await build({
     stdin: {
-        contents: 'export { buildNodeGenerationContext } from "./src/components/canvas/canvas-node-generation.ts"; export { getGenerationCount } from "./src/lib/canvas/canvas-project-generation.ts"; export { resolveCanvasDrawingReference } from "./src/lib/canvas/canvas-drawing-reference.ts"; export * from "./src/lib/canvas/canvas-text-mention.ts"; export { applyCanvasConnectionPromptSync } from "./src/lib/canvas/canvas-resource-references.ts"; export { setDrawingBoundary, boundary } from "@/lib/canvas/canvas-drawing-storage";',
+        contents: 'export { hitConnectionTarget, normalizeConnection } from "./src/lib/canvas/canvas-project-domain"; export { canvasConnectionError } from "./src/lib/canvas/canvas-connection-policy"; export { planBatchConnections } from "./src/lib/canvas/canvas-batch-connection"; export { buildCanvasNodeMentionReferenceMap } from "./src/lib/canvas/canvas-resource-references"; export { defaultConfig } from "./src/stores/use-config-store"; export { buildNodeGenerationContext } from "./src/components/canvas/canvas-node-generation.ts"; export { getGenerationCount } from "./src/lib/canvas/canvas-project-generation.ts"; export { resolveCanvasDrawingReference } from "./src/lib/canvas/canvas-drawing-reference.ts"; export * from "./src/lib/canvas/canvas-text-mention.ts"; export { applyCanvasConnectionPromptSync } from "./src/lib/canvas/canvas-resource-references.ts"; export { setDrawingBoundary, boundary } from "@/lib/canvas/canvas-drawing-storage";',
         resolveDir: fileURLToPath(new URL("../..", import.meta.url)),
     },
     tsconfig: fileURLToPath(new URL("../../tsconfig.json", import.meta.url)),
@@ -207,4 +207,40 @@ test("绘图上传失败带上下文，上传期间版本变动拒绝返回引�
     source.setDrawingBoundary({ render, resource: { id: "101", mimeType: "image/png" }, confirmed: false });
     await assert.rejects(source.resolveCanvasDrawingReference("canvas-key", drawingImage()), /绘图在上传期间发生了修改，请重新生成/);
     assert.equal(source.boundary.publications.length, 1);
+});
+
+
+test("整卡优先于吸附圆；中线归输入，不因缩放和子像素抖动反转", () => {
+    const a = {...node("a","image"), position:{x:-1000,y:0}}, b = {...node("b","image"),position:{x:400,y:0}}, c = {...node("c","audio"),position:{x:735,y:0}};
+    for (const scale of [0.25, 0.68, 1, 3]) for (const handleType of ["source","target"]) {
+        const hit = (x,y=100) => source.hitConnectionTarget([a,b,c],{nodeId:a.id,handleType},{x,y},scale,{});
+        assert.equal(hit(560+0.00001).direction,"source"); assert.equal(hit(700).direction,"target");
+        assert.equal(hit(719).nodeId,b.id); assert.equal(hit(400-54/scale).nodeId,b.id);
+        assert.equal(hit(400-58/scale).nodeId,null);
+        assert.deepEqual(source.normalizeConnection(a.id,b.id,[a,b],hit(410).direction),{fromNodeId:a.id,toNodeId:b.id});
+        assert.deepEqual(source.normalizeConnection(a.id,b.id,[a,b],hit(710).direction),{fromNodeId:b.id,toNodeId:a.id});
+    }
+});
+
+test("分镜表头和批量表尾也能整卡命中，保留具体输入端口", () => {
+    for (const [type, y] of [["script", 2], ["batch-table", 390]]) {
+        const target = {...node("target", type), height:400};
+        const drop = source.hitConnectionTarget([target], {nodeId:"source",handleType:"target"}, {x:40,y}, 1, {});
+        assert.equal(drop.nodeId,target.id);
+        if (type === "script") assert.equal(drop.handleId,"storyboard:context");
+        else assert.match(drop.handleId,/reference-3$/);
+    }
+});
+
+test("音频素材接受图片边，音频生成拒绝；仅有 storageKey 的音频在引用与生成输入中都可用", () => {
+    const asset=node("asset","audio",{storageKey:"resource:456",nodeRole:"result",resultOrigin:"upload"}), audio=node("audio","audio"), video=node("v","video");
+    const nodes=[red,asset,audio,video];
+    const error = toNodeId => source.canvasConnectionError(source.defaultConfig,nodes,[],{fromNodeId:red.id,toNodeId});
+    assert.equal(error(asset.id),""); assert.match(error(audio.id),/只接受文本.*改连到视频/);
+    const edges=[{id:"av",fromNodeId:asset.id,toNodeId:video.id}];
+    assert.equal(source.buildCanvasNodeMentionReferenceMap(nodes,edges).get(video.id)[0].kind,"audio");
+    assert.equal(source.buildNodeGenerationContext(video.id,nodes,edges,"",[]).referenceAudios[0].storageKey,"resource:456");
+    const pictures=Array.from({length:4},(_,i)=>node(`p${i}`,"image",{storageKey:`resource:${i+1}`})), target=node("new","image");
+    const plan=source.planBatchConnections({nodes:[...pictures,target],sourceNodeIds:pictures.map(p=>p.id),targetNodeId:target.id,connections:[],config:source.defaultConfig});
+    assert.deepEqual(plan.connections.map(c=>c.fromNodeId),pictures.map(p=>p.id));
 });

@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { Link2 } from "lucide-react";
+import { TriangleAlert, Link2 } from "lucide-react";
 
 import { ConnectionPath, canvasConnectionPath } from "@/components/canvas/canvas-connections";
 import { subscribeCanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
@@ -20,6 +20,10 @@ type DragPreview = { x: number; y: number; nodeIds: Set<string> } | null;
 type NodeBounds = { left: number; top: number; width: number; height: number; count: number } | null;
 
 type CanvasProjectWorldLayersProps = {
+    emptyReferenceHint: string;
+    candidates: Map<string, {left: string; right: string}>;
+    rejection: {fromNodeId: string; toNodeId: string; reason: string} | null;
+    missingReferenceIds: Set<string>;
     containerRef: RefObject<HTMLDivElement | null>;
     projectId: string;
     viewportScale: number;
@@ -156,6 +160,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
         if (localChildren.length) return localChildren;
         return EMPTY_CANVAS_NODES;
     };
+    const rejected = props.rejection;
+    const from = rejected && props.nodeById.get(rejected.fromNodeId), to = rejected && props.nodeById.get(rejected.toNodeId);
+    const path = from && to && rejected ? canvasConnectionPath({id: "preview", ...rejected}, from, to) : null;
     return (
         <>
             <svg
@@ -178,7 +185,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
                     />
                 ))}
+                {path && <path d={path.pathD} className="canvasRejectedPath" fill="none" vectorEffect="non-scaling-stroke" />}
             </svg>
+            {path && rejected && <span className="canvasRejectedReason" role="alert" tabIndex={0} aria-label={rejected.reason} title={rejected.reason} style={{scale: 1 / viewportScale, left: (path.startX + path.endX) / 2, top: (path.startY + path.endY) / 2}}><TriangleAlert size={16} strokeWidth={1.5}/><span role="tooltip">{rejected.reason}</span></span>}
 
             {orderedVisibleNodes.map((node) =>
                 isFrameNode(node) ? (
@@ -222,8 +231,12 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         onConfirmVideoCrop={props.onConfirmVideoCrop}
                         isRelated={props.relatedNodeIds.has(node.id)}
                         isFocusRelated={props.activeNodeId === node.id}
-                        isConnectionTarget={props.connectionTargetNodeId === node.id || props.batchConnectionPreview?.targetNodeId === node.id}
+                        isConnectionTarget={(props.connectionTargetNodeId === node.id && !props.rejection) || props.batchConnectionPreview?.targetNodeId === node.id}
                         connectionApproach={props.connectionApproach?.nodeId === node.id ? props.connectionApproach.point : undefined}
+                        candidate={props.candidates.get(node.id)}
+                        rejectedSide={props.connectionTargetNodeId === node.id && Boolean(props.rejection)}
+                        emptyReferenceHint={props.selectedNodeIds.has(node.id) ? props.emptyReferenceHint : ""}
+                        missingReference={props.missingReferenceIds.has(node.id)}
                         forceInputVisible={Boolean(props.batchConnectionPreview)}
                         batchCount={props.batchChildCountById.get(node.id) || 0}
                         batchExpanded={Boolean(node.metadata?.imageBatchExpanded)}

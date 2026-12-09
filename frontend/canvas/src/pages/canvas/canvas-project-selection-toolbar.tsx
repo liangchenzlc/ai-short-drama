@@ -1,3 +1,5 @@
+import { MoreHorizontal } from "lucide-react";
+import { Popover } from "antd";
 import type { RefObject } from "react";
 
 import { CanvasSelectionToolbar } from "@/components/canvas/canvas-workspace-overlays";
@@ -12,6 +14,8 @@ type CanvasProjectSelectionToolbarProps = {
     anchorRef: RefObject<HTMLDivElement | null>;
     containerRef: RefObject<HTMLDivElement | null>;
     count: number;
+    selectedNodeTypes: ToolContext["selectedNodeTypes"];
+    onCreateConnected: () => void;
     selectedVideoCount: number;
     mergingVideos: boolean;
     onAlign: (mode: CanvasAlignmentMode) => void;
@@ -23,16 +27,16 @@ type CanvasProjectSelectionToolbarProps = {
     onAskAssistant: () => void;
 };
 
-export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant }: CanvasProjectSelectionToolbarProps) {
+export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, selectedNodeTypes, onCreateConnected, selectedVideoCount, mergingVideos, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant }: CanvasProjectSelectionToolbarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
 
     const handlers = {
-        onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant,
+        onCreateConnected, onAlign, onArrange, onCreateStoryboard, onCreateReferenceGroup, onBatchConnect, onMergeVideos, onAskAssistant,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const ctx: ToolContext = {
         selectedCount: count,
-        selectedNodeTypes: new Set(),
+        selectedNodeTypes,
         selectedVideoCount,
         canvasTool: "move",
         workspaceMode: "professional",
@@ -51,9 +55,16 @@ export function CanvasProjectSelectionToolbar({ anchorRef, containerRef, count, 
     const prefs = readToolbarPrefs("selection") ?? defaultToolbarPrefs("selection");
     const items = resolveToolbarEntries("selection", ctx, prefs);
 
+    const connect = items.filter(item => item.id === "selection-batch-connect" || item.id === "selection-create-connected");
+    const other = items.filter(item => !connect.includes(item) && item.kind !== "separator");
+    const visible = [...other.slice(0, 6), ...connect];
+    const more = other.slice(6);
     return (
         <CanvasSelectionToolbar anchorRef={anchorRef} containerRef={containerRef} count={count}>
-            <FloatingDock items={items} size="compact" className="canvas-floating-dock" style={canvasDockStyle(theme)} ariaLabel="多选节点布局工具" />
+            <div className="canvasSelectionDock" style={canvasDockStyle(theme)}>
+                <FloatingDock items={visible} embedded size="compact" ariaLabel="多选节点布局工具" />
+                {more.length > 0 && <Popover trigger="click" content={<FloatingDock items={more} embedded size="compact" ariaLabel="更多选区操作"/>}><button type="button" aria-label="更多选区操作" title="更多"><MoreHorizontal size={16} strokeWidth={1.5}/></button></Popover>}
+            </div>
         </CanvasSelectionToolbar>
     );
 }

@@ -1,3 +1,4 @@
+import { useCanvasEditorKeys } from "@/hooks/useCanvasEditorKeys";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { App } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -61,7 +62,7 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
         return () => { cancelled = true; };
     }, [engine, message, node?.metadata?.drawingId, open, projectId]);
 
-    const handleSave = async () => {
+    const writeDrawing = async () => {
         if (!node?.metadata?.drawingId || !ready || !editorRef.current) return false;
         setSaving(true);
         const expected = captureUserScope();
@@ -80,10 +81,30 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
         }
     };
 
+    const timer = useRef<number | undefined>(undefined);
+    const pending = useRef<Promise<boolean> | null>(null);
+    const dirty = useRef(false);
+    const handleSave = async (): Promise<boolean> => {
+        window.clearTimeout(timer.current);
+        if (pending.current && !(await pending.current)) return false;
+        if (!dirty.current) return true;
+        dirty.current = false;
+        const write = writeDrawing().then(ok => { if (!ok) dirty.current = true; return ok; }).finally(() => { pending.current = null; });
+        pending.current = write;
+        return write;
+    };
+    const onEdit = () => {
+        dirty.current = true;
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void handleSave(), 800);
+    };
+    useEffect(() => () => window.clearTimeout(timer.current), []);
     const handleClose = async () => {
         if (!loadError && ready && !(await handleSave())) return;
         onClose();
     };
+
+    useCanvasEditorKeys(open, handleSave, handleClose);
 
     return (
         <AppModal flush open={open} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
@@ -98,7 +119,7 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
                 <div className="relative min-h-0 flex-1">
                     {loadError ? <EditorState title="绘图无法打开" detail={loadError} /> : loaded ? (
                         <Suspense fallback={<EditorState title="正在载入绘图工具" />}>
-                            <CanvasDrawingExcalidrawEditor ref={editorRef} snapshot={snapshot} colorScheme={colorScheme} onReady={() => setReady(true)} />
+                            <CanvasDrawingExcalidrawEditor ref={editorRef} snapshot={snapshot} colorScheme={colorScheme} onEdit={onEdit} onReady={() => setReady(true)} />
                         </Suspense>
                     ) : <EditorState title="正在准备绘图画布" />}
                 </div>

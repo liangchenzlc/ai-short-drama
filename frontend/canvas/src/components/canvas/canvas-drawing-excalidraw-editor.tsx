@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useRef } from "react";
-import { Excalidraw, exportToBlob, getNonDeletedElements, serializeAsJSON } from "@excalidraw/excalidraw";
+import { Excalidraw, exportToBlob, getNonDeletedElements, getSceneVersion, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 
@@ -8,7 +8,8 @@ import type { CanvasDrawingEditorHandle, CanvasDrawingEditorProps } from "@/comp
 const DRAWING_RENDER_MAX_DIMENSION = 2048;
 const DRAWING_RENDER_PADDING = 24;
 
-export const CanvasDrawingExcalidrawEditor = forwardRef<CanvasDrawingEditorHandle, CanvasDrawingEditorProps>(function CanvasDrawingExcalidrawEditor({ snapshot, colorScheme, onReady }, ref) {
+export const CanvasDrawingExcalidrawEditor = forwardRef<CanvasDrawingEditorHandle, CanvasDrawingEditorProps>(function CanvasDrawingExcalidrawEditor({ snapshot, colorScheme, onReady, onEdit }, ref) {
+    const version = useRef<string | null>(null);
     const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
 
     useImperativeHandle(ref, () => ({
@@ -50,6 +51,11 @@ export const CanvasDrawingExcalidrawEditor = forwardRef<CanvasDrawingEditorHandl
     return (
         <Excalidraw
                 initialData={initialData}
+                onChange={(elements, state) => {
+                    const key = `${getSceneVersion(elements)}:${state.viewBackgroundColor}`;
+                    if (version.current !== null && version.current !== key) onEdit();
+                    version.current = key;
+                }}
                 langCode="zh-CN"
                 theme={colorScheme}
                 autoFocus

@@ -45,7 +45,7 @@ export function batchReferenceHandleY(node: CanvasNodeData, handleId?: string) {
     return node.position.y + BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP;
 }
 
-export function batchReferenceHandleAtY(node: CanvasNodeData, worldY: number, hitRadius = 18) {
+export function batchReferenceHandleAtY(node: CanvasNodeData, worldY: number) {
     if (node.type !== "batch-table") return undefined;
     const columns = batchReferenceColumns(node.metadata?.batchTable);
     let nearestIndex = -1;
@@ -57,7 +57,7 @@ export function batchReferenceHandleAtY(node: CanvasNodeData, worldY: number, hi
             nearestIndex = index;
         }
     });
-    return nearestIndex >= 0 && nearestDistance <= hitRadius ? batchReferenceHandleId(columns[nearestIndex].id) : undefined;
+    return nearestIndex >= 0 ? batchReferenceHandleId(columns[nearestIndex].id) : undefined;
 }
 
 export function removeLastBatchReferenceColumn(table: CanvasBatchTableData): CanvasBatchTableData | null {

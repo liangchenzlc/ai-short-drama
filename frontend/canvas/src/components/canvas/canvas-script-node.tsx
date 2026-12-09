@@ -1,3 +1,4 @@
+import { useCanvasEditorKeys } from "@/hooks/useCanvasEditorKeys";
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { Button, Dropdown, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -502,15 +503,15 @@ export function CanvasScriptNodeContent({
                         onClick={submitPrompt}
                     />
                 </div>
-                <RowHandle side="left" top={composerHeight / 2} scale={scale} tone="idle" theme={theme} title="连接文本节点作为项目设定" disabled={readOnly} onPointerDown={(event) => onConnectStart(event, "context", "target")} />
+                <RowHandle handleId="storyboard:context" side="left" top={composerHeight / 2} scale={scale} tone="idle" theme={theme} title={`${node.title}输入连接点：连接文本作为项目设定`} disabled={readOnly} onPointerDown={(event) => onConnectStart(event, "context", "target")} />
             </div>
             {rows.map((row, index) => {
                 const top = STORYBOARD_HEADER_HEIGHT + index * STORYBOARD_ROW_HEIGHT + STORYBOARD_ROW_HEIGHT / 2 - scrollTop;
                 if (top < STORYBOARD_HEADER_HEIGHT + 4 || top > STORYBOARD_HEADER_HEIGHT + tableHeight - 4) return null;
                 return (
                     <div key={`ports-${row.id}`}>
-                        <RowHandle side="left" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} disabled={readOnly} onPointerDown={(event) => onConnectStart(event, row.id, "target")} />
-                        <RowHandle side="right" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} disabled={readOnly} onPointerDown={(event) => onConnectStart(event, row.id, "source")} />
+                        <RowHandle handleId={`row:${row.id}`} title={`${node.title}镜头 ${row.shotNumber} 输入连接点`} side="left" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} disabled={readOnly} onPointerDown={(event) => onConnectStart(event, row.id, "target")} />
+                        <RowHandle handleId={`row:${row.id}`} title={`${node.title}镜头 ${row.shotNumber} 输出连接点`} side="right" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} disabled={readOnly} onPointerDown={(event) => onConnectStart(event, row.id, "source")} />
                     </div>
                 );
             })}
@@ -640,7 +641,7 @@ export function CanvasScriptEditor({
     nodes,
     open,
     readOnly,
-    onClose,
+    onClose, onSave,
     onUpdateRows,
     onVisibleColumnsChange,
     onGenerateImages,
@@ -652,12 +653,14 @@ export function CanvasScriptEditor({
     open: boolean;
     readOnly: boolean;
     onClose: () => void;
+    onSave: () => void;
     onUpdateRows: (rows: StoryboardRow[]) => void;
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
+    useCanvasEditorKeys(open, onSave, onClose);
     const [query, setQuery] = useState("");
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [readOnlyColumns, setReadOnlyColumns] = useState<StoryboardColumn[] | null>(null);
@@ -890,6 +893,7 @@ function editorRow(shotNumber: number): StoryboardRow {
 }
 
 function RowHandle({
+    handleId,
     side,
     top,
     scale,
@@ -899,6 +903,7 @@ function RowHandle({
     disabled,
     onPointerDown,
 }: {
+    handleId: string;
     side: "left" | "right";
     top: number;
     scale: number;
@@ -914,6 +919,8 @@ function RowHandle({
         <button
             type="button"
             disabled={disabled}
+            data-row-connection-side={side}
+            data-handle-id={handleId}
             aria-label={title || `${side === "left" ? "输入" : "输出"}连接点`}
             title={title || `${side === "left" ? "引入参考" : "连接到图片、视频或生成节点"}`}
             className={`canvas-connection-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none  disabled:cursor-default ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}

@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { type GenerationTask } from "@/services/api/task-center";
 import { backendProviderConfig, logicalModelIDForConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, normalizeRunningHubCapability, resolveModelRequestConfig, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
@@ -292,7 +293,7 @@ export function nodeReferenceImage(node: CanvasNodeData): ReferenceImage | null 
             storageKey,
         };
     }
-    if (node.type !== CanvasNodeType.Image || (!node.metadata?.content && !node.metadata?.storageKey)) return null;
+    if (node.type !== CanvasNodeType.Image || !hasCanvasMediaContent(node)) return null;
     return {
         id: node.id,
         name: `reference-${node.id}.png`,

@@ -4,12 +4,12 @@ import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight 
 import { normalizeStoryboardAssetBindings } from "@/lib/canvas/canvas-storyboard-assets";
 import { bindingForConnectedNode, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
-import { isFrameNode } from "@/lib/canvas/canvas-frame";
+import { isFrameNode, isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { canvasNodeMentionToken, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { normalizeCanvasMediaNodeSemantics } from "@/lib/canvas/canvas-node-semantics";
-import { batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
+import { batchReferenceHandleAtY, batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ConnectionHandle, type Position, type StoryboardColumn, type StoryboardRow } from "@/types/canvas";
@@ -214,7 +214,39 @@ export function getConnectionTargetAnchor(node: CanvasNodeData, current: Connect
     };
 }
 
-export function storyboardHandleAtY(node: CanvasNodeData, worldY: number, scrollTop = 0) {
+export type ConnectionDropTarget = {nodeId: string | null; handleId?: string; anchorRatio?: number; direction?: ConnectionHandle["handleType"]; isNearNode: boolean};
+const CONNECTION_SNAP_RADIUS = 56;
+
+export function hitConnectionTarget(nodes: CanvasNodeData[], current: ConnectionHandle, world: Position, scale: number, scriptScrollTopById: Record<string, number>, fixedDirection?: ConnectionHandle["handleType"]): ConnectionDropTarget {
+    let closest: ConnectionDropTarget = {nodeId: null, isNearNode: false};
+    let nearest = Infinity;
+    let padded: ConnectionDropTarget | undefined;
+    let excluded: ConnectionDropTarget | undefined;
+    for (const node of [...nodes].reverse()) {
+        if (isHiddenBatchChild(node, nodes) || isNodeHiddenByCollapsedFrame(node, nodes)) continue;
+        const scroll = scriptScrollTopById[node.id] || 0;
+        // Fractional CSS pixel coordinates must not flip a center drop to output.
+        const direction = fixedDirection ?? ((world.x - node.position.x - node.width / 2) * scale <= 0.5 ? "source" : "target");
+        const handleId = connectionHandleAtY(node, world.y, scroll, direction);
+        const hit = {nodeId: node.id, handleId, direction, isNearNode: true} as const;
+        const x = (world.x - node.position.x) * scale, y = (world.y - node.position.y) * scale;
+        const inside = x >= 0 && x <= node.width * scale && y >= 0 && y <= node.height * scale;
+        if (node.id === current.nodeId || isFrameNode(node)) { if (inside && !excluded) excluded = hit; continue; }
+        if (inside) return hit;
+        if (!padded && x >= -4 && x <= node.width * scale + 4 && y >= -4 && y <= node.height * scale + 4) padded = hit;
+        const anchor = getConnectionTargetAnchor(node, {...current, handleType: direction}, handleId, scroll);
+        const distance = Math.hypot((world.x - anchor.x) * scale, (world.y - anchor.y) * scale);
+        if (distance <= CONNECTION_SNAP_RADIUS && distance < nearest) { closest = hit; nearest = distance; }
+    }
+    return padded ?? (closest.nodeId ? closest : excluded ?? closest);
+}
+
+export function connectionHandleAtY(node: CanvasNodeData, worldY: number, scrollTop: number, direction: ConnectionHandle["handleType"]) {
+    if (node.type === CanvasNodeType.Script) return storyboardHandleAtY(node, worldY, scrollTop) ?? "storyboard:context";
+    if (node.type === CanvasNodeType.BatchTable && direction === "source") return batchReferenceHandleAtY(node, worldY);
+}
+
+function storyboardHandleAtY(node: CanvasNodeData, worldY: number, scrollTop = 0) {
     const rows = node.metadata?.storyboard?.rows || [];
     const localY = worldY - node.position.y - STORYBOARD_HEADER_HEIGHT;
     const tableHeight = storyboardTableHeight(node.height, node.metadata?.storyboardComposerHeight);

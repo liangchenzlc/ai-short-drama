@@ -295,13 +295,13 @@ test("循环引用失败时显示错误，原有节点、连线和提示词保�
     }
 });
 
-async function openConnectionPlacementCanvas(browser, nodes) {
+async function openConnectionPlacementCanvas(browser, nodes, k = 1) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
     const page = await context.newPage();
-    const api = await installApi(page, { nodes, viewport: { x: 1, y: 1, k: 1 } });
+    const api = await installApi(page, { nodes, viewport: { x: 1, y: 1, k } });
     await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 90000 });
-    await page.locator('[data-node-id="source"]').waitFor({ state: "visible", timeout: 60000 });
+    if (nodes.length) await page.locator('[data-node-id="source"]').waitFor({ state: "visible", timeout: 60000 });
     await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
     await page.waitForFunction(() => {
         const viewport = document.querySelector("[data-canvas-viewport]");
@@ -335,7 +335,7 @@ test("关联节点单击输出点时贴近来源且视口无需移动", { timeou
         const before = await canvasViewport(page);
         const sourceElement = page.locator('[data-node-id="source"]');
         await sourceElement.hover();
-        await sourceElement.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).click();
+        await sourceElement.getByRole("button", { name: /^输出连接点，/ }).click();
         await page.locator("[data-connection-create-menu]").getByRole("button", { name: "脚本", exact: true }).click();
         await waitForSavedDocument(api.getDocument, (doc) => doc.nodes.some((node) => node.type === "script") && doc.connections.length === 1);
         const document = api.getDocument();
@@ -358,7 +358,7 @@ test("关联节点拖出输出连线时在落点创建并保持可见", { timeou
         const before = await canvasViewport(page);
         const sourceElement = page.locator('[data-node-id="source"]');
         await sourceElement.hover();
-        const pin = await sourceElement.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).boundingBox();
+        const pin = await sourceElement.getByRole("button", { name: /^输出连接点，/ }).boundingBox();
         assert.ok(pin);
         const drop = { x: 850, y: 480 };
         const world = { x: (drop.x - before.left - before.x) / before.k, y: (drop.y - before.top - before.y) / before.k };
@@ -415,5 +415,126 @@ test("关联节点批量拖线在落点创建并保留全部来源", { timeout: 
         assert.match(created.metadata.composerContent, /第二场/);
         assert.deepEqual(api.missing, []);
         await context.close();
+    } finally { await browser.close(); await server?.close(); }
+});
+
+const media = (id, type, x, y, metadata = {}) => ({id, type, title:id, position:{x,y}, width:420, height:240, metadata});
+const card = (page, id) => page.locator(`[data-node-id="${id}"]`);
+async function dragBetween(page, from, side, to, ratio, beforeRelease) {
+    const src = card(page,from), dest = card(page,to);
+    await src.hover();
+    const pin = await src.locator(`[data-canvas-connection-rail="${side}"]`).boundingBox();
+    const box = await dest.boundingBox();
+    await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * ratio, box.y + box.height / 2, {steps:8});
+    if (beforeRelease) await beforeRelease();
+    await page.mouse.up();
+}
+
+test("核心连线：整卡命中、落点方向、原位拒绝与 storageKey 音频引用", {timeout:150000}, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const picture = {content:"/reference.png", nodeRole:"generator"};
+        const nodes = [media("source","image",650,160,picture),media("left","image",70,160,picture),media("right","image",1230,160,picture),media("asset","audio",70,620,{nodeRole:"result",resultOrigin:"upload",storageKey:"resource:501"}),media("generator","audio",650,620),media("video","video",1230,620)];
+        const {page,api} = await openConnectionPlacementCanvas(browser,nodes,0.68);
+        const edge = (a,b) => waitForSavedDocument(api.getDocument,d => d.connections.some(e => e.fromNodeId === a && e.toNodeId === b));
+        await dragBetween(page,"source","right","asset",0.5);
+        await edge("source","asset");
+        await dragBetween(page,"source","left","right",0.8); await edge("right","source");
+        await dragBetween(page,"source","left","left",0.8); await edge("left","source");
+        await dragBetween(page,"source","left","right",0.2); await edge("source","right");
+        const forward = api.getDocument().connections.find(e => e.fromNodeId === "source" && e.toNodeId === "right");
+        const path = await page.locator(`[data-connection-id="${forward.id}"]`).getAttribute("d");
+        assert.match(path, /^M 1070 280 C .*1230 280$/);
+        await dragBetween(page,"source","right","generator",0.5,async () => {
+            await page.locator(".canvasRejectedReason").waitFor();
+            assert.match(await page.getByRole("tooltip").filter({hasText:"音频生成节点"}).innerText(),/可改连到视频/);
+            for (const dest of nodes.slice(1)) for (const side of ["left","right"]) {
+                const rail = card(page,dest.id).locator(`[data-canvas-connection-rail="${side}"]`);
+                assert.equal(await rail.evaluate(el => getComputedStyle(el).opacity),"1");
+            }
+            assert.equal(await card(page,"generator").locator('[data-canvas-connection-rail="left"]').getAttribute("data-link-blocked"),"true");
+        });
+        assert.ok(await page.locator(".canvasRejectedPath").isVisible());
+        await dragBetween(page,"asset","right","video",0.2); await edge("asset","video");
+        assert.equal(api.getDocument().connections.length,5);
+        await card(page,"video").click({position:{x:64,y:12}});
+        await page.locator('[data-reference-chip][data-reference-node-id="asset"]').waitFor();
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("核心编辑：未选中文本与音频直接打开，关闭前最后一次输入也保存", {timeout:120000}, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const {page,api} = await openConnectionPlacementCanvas(browser,[connectionSource("source",150,220,"原文"), media("audio","audio",560,220)]);
+        const text = card(page,"source");
+        assert.equal(await text.getAttribute("data-node-selected"),"false");
+        await text.hover(); await text.getByRole("button",{name:"放大编辑文本"}).click();
+        const editor = page.locator(".canvas-text-editor-modal .ProseMirror");
+        await editor.fill("自动写回"); await page.keyboard.press("Escape");
+        await waitForSavedDocument(api.getDocument,d => d.nodes[0].metadata.content === "自动写回");
+        await editor.waitFor({state:"hidden"});
+        await text.dblclick({position:{x:70,y:50}}); await editor.waitFor(); await page.keyboard.press("Escape");
+        await card(page,"audio").getByRole("button",{name:"放大编辑提示词"}).click();
+        const prompt = page.locator(".canvas-prompt-editor-modal").getByRole("textbox").last();
+        await prompt.fill("低沉的旁白"); await page.keyboard.press("Control+s");
+        await waitForSavedDocument(api.getDocument,d => d.nodes[1].metadata.composerContent === "低沉的旁白");
+        await prompt.fill("低沉的旁白，慢速"); await page.keyboard.press("Escape");
+        await waitForSavedDocument(api.getDocument,d => d.nodes[1].metadata.composerContent === "低沉的旁白，慢速");
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("核心多选：四张图片创建一个图片节点，全部入边和引用一起出现", {timeout:120000}, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const nodes = ["source","b","c","d"].map((id,i) => media(id,"image",100+(i%2)*560,180+Math.floor(i/2)*380,{content:`/image${i}.png`}));
+        const {page,api} = await openConnectionPlacementCanvas(browser,nodes,0.68);
+        for (const [i,node] of nodes.entries()) await card(page,node.id).click({position:{x:70,y:12},modifiers:i ? ["Shift"] : []});
+        await page.getByRole("button",{name:"创建并连接",exact:true}).click();
+        const menu = page.locator("[data-connection-create-menu]");
+        assert.ok(await menu.getByRole("button",{name:"音频",exact:true}).isDisabled());
+        await menu.getByRole("button",{name:"批量创作表",exact:true}).waitFor();
+        await menu.getByRole("button",{name:"图片",exact:true}).click();
+        await waitForSavedDocument(api.getDocument,d => d.nodes.length === 5 && d.connections.length === 4);
+        const doc = api.getDocument(), added = doc.nodes.find(n => !nodes.some(old => old.id === n.id));
+        assert.equal(added.type,"image"); assert.ok(added.position.x > 560);
+        assert.deepEqual(new Set(doc.connections.filter(e=>e.toNodeId===added.id).map(e=>e.fromNodeId)),new Set(nodes.map(n=>n.id)));
+        await page.waitForFunction(() => document.querySelectorAll("[data-reference-chip]").length === 4);
+    } finally { await browser.close(); await server?.close(); }
+});
+
+
+test("核心键盘：L、方向键和回车建边，空上游原位标记；斜杠打开快捷命令", {timeout:90000}, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const nodes = [media("source","audio",70,150), media("other","image",650,150), media("video","video",650,600)];
+        const {page,api} = await openConnectionPlacementCanvas(browser,nodes,0.68);
+        await card(page,"video").click({position:{x:80,y:12}});
+        const panel = page.locator(".canvas-node-composer--libtv");
+        const before = (await panel.boundingBox()).height;
+        await card(page,"source").click({position:{x:65,y:12}});
+        await page.keyboard.press("l"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
+        await waitForSavedDocument(api.getDocument,d => d.connections.some(e => e.fromNodeId === "source" && e.toNodeId === "video"));
+        await card(page,"video").click({position:{x:80,y:12}});
+        await page.getByText("已连接 1 个节点，但其中 1 个暂无内容",{exact:true}).waitFor();
+        assert.equal((await panel.boundingBox()).height, before);
+        assert.equal(await card(page,"source").getAttribute("data-empty-reference"),"true");
+        await page.keyboard.press("Enter"); await page.locator(".canvas-prompt-editor-modal").waitFor();
+        await page.keyboard.press("Escape"); await page.locator(".canvas-prompt-editor-modal").waitFor({state:"hidden"});
+        await page.keyboard.press("/"); await page.locator("[data-canvas-context-menu]").waitFor();
+    } finally { await browser.close(); await server?.close(); }
+});
+
+
+test("核心空画布：三步引导不拦截双击，创建首个节点后淡出", { timeout: 90000 }, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const {page,api} = await openConnectionPlacementCanvas(browser, []);
+        await page.locator('.canvasFirstGuide[data-visible="true"]').waitFor();
+        await page.mouse.dblclick(520, 300);
+        await page.locator(".canvas-create-menu-surface").getByRole("button", {name:"图片",exact:true}).click();
+        await waitForSavedDocument(api.getDocument, doc => doc.nodes.length === 1);
+        await page.waitForFunction(() => getComputedStyle(document.querySelector(".canvasFirstGuide")).opacity === "0");
     } finally { await browser.close(); await server?.close(); }
 });

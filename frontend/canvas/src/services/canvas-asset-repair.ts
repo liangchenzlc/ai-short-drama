@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent, isCanvasMediaNode } from "@/lib/canvas/canvas-node-semantics";
 import { canvasNodeToAsset } from "@/lib/canvas/canvas-node-asset";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { canonicalCanvasResourceId, canonicalCanvasStorageKey } from "@/services/host-resource-identities";
@@ -75,7 +76,7 @@ function repairProject(
 ): Pick<CanvasProject, "nodes" | "timeline"> | null {
     let changed = false;
     const nodes = project.nodes.map((node) => {
-        if (!isDurableMediaNode(node)) return node;
+        if (!hasCanvasMediaContent(node)) return node;
         const assetId = matchingAssetId(node.metadata?.assetId, node.metadata?.storageKey, knownAssetIds, assetIdByStorageKey, storageKeyByAssetId) || createAsset(node);
         if (!assetId || node.metadata?.assetId === assetId) return node;
         changed = true;
@@ -101,10 +102,6 @@ function matchingAssetId(explicitId: string | undefined, storageKey: string | un
     storageKey = canonicalCanvasStorageKey(storageKey);
     if (explicitId && knownAssetIds.has(explicitId) && (!storageKey || storageKeyByAssetId.get(explicitId) === storageKey)) return explicitId;
     return storageKey ? assetIdByStorageKey.get(storageKey) : undefined;
-}
-
-function isDurableMediaNode(node: CanvasNodeData) {
-    return isCanvasMediaNodeType(node) && Boolean(node.metadata?.content || node.metadata?.storageKey);
 }
 
 function timelineMediaNode(media: TimelineDirectMedia): CanvasNodeData {
@@ -185,7 +182,7 @@ export function rebindInconsistentCanvasAssets(records: Asset[], projectIds?: Se
             return assetId;
         };
         const nodes = project.nodes.map((node) => {
-            if (!isCanvasMediaNodeType(node)) return node;
+            if (!isCanvasMediaNode(node)) return node;
             const identity = mediaNodeIdentity(node.metadata?.storageKey, node.metadata?.content);
             if (!identity) return node;
             const assetId = resolveAssetId(node.metadata?.assetId, identity, () => canvasNodeToAsset(node, { canvasId: project.id, source: "canvas-manual" }));
@@ -221,7 +218,7 @@ export function collectCanvasMediaAssetIds(projects: CanvasProject[]): Set<strin
     const ids = new Set<string>();
     for (const project of projects) {
         for (const node of project.nodes) {
-            if (isCanvasMediaNodeType(node) && node.metadata?.assetId && mediaNodeIdentity(node.metadata.storageKey, node.metadata.content)) ids.add(node.metadata.assetId);
+            if (isCanvasMediaNode(node) && node.metadata?.assetId && mediaNodeIdentity(node.metadata.storageKey, node.metadata.content)) ids.add(node.metadata.assetId);
         }
         for (const clip of project.timeline?.clips || []) {
             const media = clip.directMedia;
@@ -229,10 +226,6 @@ export function collectCanvasMediaAssetIds(projects: CanvasProject[]): Set<strin
         }
     }
     return ids;
-}
-
-function isCanvasMediaNodeType(node: CanvasNodeData) {
-    return node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio;
 }
 
 function mediaNodeIdentity(storageKey: string | undefined, content: string | undefined) {

@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "./canvas-node-semantics";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
@@ -421,7 +422,7 @@ export function collectUpstreamVideoNodes(nodeId: string, nodes: CanvasNodeData[
         if (visited.has(currentId)) continue;
         visited.add(currentId);
         const node = nodes.find((item) => item.id === currentId);
-        if (node?.type === CanvasNodeType.Video && Boolean(node.metadata?.content || node.metadata?.storageKey)) result.push(node);
+        if (node?.type === CanvasNodeType.Video && hasCanvasMediaContent(node)) result.push(node);
         connections.filter((connection) => connection.toNodeId === currentId).forEach((connection) => queue.push(connection.fromNodeId));
     }
     return result;
@@ -513,7 +514,7 @@ function labelForKind(kind: CanvasResourceKind, index: number) {
     return `文本${index + 1}`;
 }
 
-function isResourceNode(node: CanvasNodeData) {
+export function isResourceNode(node: CanvasNodeData) {
     return Boolean(resourceKind(node));
 }
 

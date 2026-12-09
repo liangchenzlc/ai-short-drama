@@ -892,7 +892,7 @@ test("新建视频节点实际使用账号记忆的参数", { timeout: 120000 },
         assert.deepEqual([created.metadata.size, created.metadata.seconds, created.metadata.vquality], ["9:16", "10", "720"]);
         const source = page.locator('[data-node-id="text-one"]');
         await source.hover();
-        await source.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).click();
+        await source.getByRole("button", { name: /^输出连接点，/ }).click();
         await page.locator("[data-connection-create-menu]").getByRole("button", { name: "视频", exact: true }).click();
         await waitForSavedDocument(api, document => document.nodes.filter(node => node.type === "video").length === 2);
         const connected = api.document().nodes.filter(node => node.type === "video")[1];
@@ -1047,7 +1047,7 @@ test("节点预设可保存、搜索、在放大编辑器应用并删除", { tim
         ]);
         assert.equal(api.modelWrites.at(-1).preferences.creation.customPresets[0].prompt, "晨雾中的山谷");
         await composer.getByRole("button", { name: "预设", exact: true }).click();
-        await composer.getByRole("button", { name: "放大编辑提示词", exact: true }).click();
+        await page.locator('[data-node-id="video-one"]').getByRole("button", { name: "放大编辑提示词", exact: true }).click();
         const dialog = page.getByRole("dialog").filter({ has: page.getByRole("textbox", { name: "视频提示词" }) });
         await dialog.getByRole("button", { name: "预设", exact: true }).click();
         await page.locator('input[placeholder="搜索预设或已加入技能"]:visible').last().fill("山谷");
@@ -1579,7 +1579,7 @@ test("图片拖线新建 Script 后保存上下文并传递给分镜目标", { t
         await source.waitFor({ timeout: 60000 });
         await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
         await source.hover();
-        const pin = source.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true });
+        const pin = source.getByRole("button", { name: /^输出连接点，/ });
         const bounds = await pin.boundingBox();
         await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
         await page.mouse.down();
@@ -3130,7 +3130,7 @@ test("关联节点视口保持可见并只做必要平移", { timeout: 180000 },
                 assert.equal(expectedDx < -1, scenario.moves, JSON.stringify({ scenario, before, predictedRight, safeRight }));
                 if (scenario.sidebar) assert.ok(before.viewport.width < scenario.width - 200, JSON.stringify(before));
                 await source.hover();
-                await source.getByRole("button", { name: "输出连接点，单击创建节点或拖动连线", exact: true }).click();
+                await source.getByRole("button", { name: /^输出连接点，/ }).click();
                 await page.locator("[data-connection-create-menu]").getByRole("button", { name: "文本", exact: true }).click();
                 await page.locator('[data-node-id]:not([data-node-id="text-one"])').waitFor({ state: "visible" });
                 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

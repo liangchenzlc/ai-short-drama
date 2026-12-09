@@ -1,3 +1,4 @@
+import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
@@ -76,7 +77,7 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, setNodes, setCon
         const nodeById = new Map(nodesRef.current.map((item) => [item.id, item]));
         const columns = batchInputColumns(node, connectionsRef.current).map((column) => column.filter((inputNodeId) => {
             const input = nodeById.get(inputNodeId);
-            return input?.type === CanvasNodeType.Image && Boolean(input.metadata?.content || input.metadata?.storageKey);
+            return input?.type === CanvasNodeType.Image && hasCanvasMediaContent(input);
         }));
         if (!columns.some((column) => column.length)) {
             if (!silent) message.warning("请先把图片节点连接到批量创作表");
@@ -129,7 +130,7 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, setNodes, setCon
             const inputNodeIds = row.inputNodeIds.filter(Boolean);
             if (!row.enabled || (requested && !requested.has(row.id)) || !batchPromptForRow(table, row).trim()) return false;
             if (table.operation === "try_on" && inputNodeIds.length < 2) return false;
-            if (!inputNodeIds.length || inputNodeIds.some((id) => !nodesRef.current.some((node) => node.id === id && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey)))) return false;
+            if (!inputNodeIds.length || inputNodeIds.some((id) => !nodesRef.current.some((node) => node.id === id && node.type === CanvasNodeType.Image && hasCanvasMediaContent(node)))) return false;
             const output = row.outputNodeId ? nodesRef.current.find((node) => node.id === row.outputNodeId) : undefined;
             if (output && activeNodeIds.has(output.id)) return false;
             // 操作列的单行生成允许对已完成结果重新生成；顶部批量按钮仍只提交未完成项。

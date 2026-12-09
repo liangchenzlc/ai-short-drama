@@ -23,7 +23,9 @@ import { resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsse
 import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
-import { canOpenCanvasNodePromptPanel, isCanvasMediaResultNode } from "@/lib/canvas/canvas-node-semantics";
+import { useCanvasEditorKeys } from "@/hooks/useCanvasEditorKeys";
+import { isResourceNode } from "@/lib/canvas/canvas-resource-references";
+import { expandedEditorTypes, isCanvasMediaNode, canOpenCanvasNodePromptPanel, isCanvasMediaResultNode } from "@/lib/canvas/canvas-node-semantics";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
 import { canvasAppearanceBaseTheme, canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, resolveCanvasAppearance, writeCanvasAppearanceDefault, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
@@ -55,7 +57,6 @@ import { InfiniteCanvas } from "@/components/canvas/infinite-canvas";
 import { Minimap } from "@/components/canvas/canvas-mini-map";
 import { CanvasNodePromptPanel } from "@/components/canvas/canvas-node-prompt-panel";
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
-import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
 import { CanvasBatchTableNodeContent } from "@/components/canvas/canvas-batch-table-node";
@@ -76,7 +77,7 @@ import {
 import { CanvasConnectionCreateMenu, CanvasNodePanelOverlay, type PendingConnectionCreate } from "@/components/canvas/canvas-workspace-overlays";
 import { CanvasOverlayLayerContainer, CanvasOverlayLayerProvider } from "@/components/canvas/canvas-overlay-layer";
 import { CanvasLeaferGraphicsLayer } from "@/components/canvas/canvas-leafer-graphics-layer";
-import { CanvasFreeformEmptyState, CanvasShortDramaEmptyState, CanvasShortDramaGuide, CanvasStoryInputNodeContent, CanvasStylePlaceholderNodeContent } from "@/components/canvas/canvas-short-drama-entry";
+import { CanvasShortDramaEmptyState, CanvasShortDramaGuide, CanvasStoryInputNodeContent, CanvasStylePlaceholderNodeContent } from "@/components/canvas/canvas-short-drama-entry";
 import { resolveCanvasEmptyStateKind } from "@/lib/canvas/canvas-starter";
 import { createCanvasNode, getInputSummary } from "@/lib/canvas/canvas-project-domain";
 import { connectDirectorReferenceNodes } from "@/lib/canvas/director/director-reference-assets";
@@ -1509,6 +1510,7 @@ function InfiniteCanvasPage() {
         connectionTargetNodeId,
         connectionApproach,
         connectionReplaceHover,
+        candidates, previewParams, rejection, keyboardConnect, openSelectionCreate,
         connectingParams,
         createConnectedNode,
         getConnectionCreateDisabledReason,
@@ -1815,6 +1817,18 @@ function InfiniteCanvasPage() {
     });
     const renderedConnections = showConnections ? displayConnections : [];
     useCanvasMentionNormalize(mentionReferencesByNodeId, setNodes, !readOnly);
+    const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
+    const expandedNode = expandedNodeId ? nodeById.get(expandedNodeId) : undefined;
+    useCanvasEditorKeys(expandedNode?.type === CanvasNodeType.BatchTable, () => void saveCanvasProject(), () => setExpandedNodeId(null));
+    const selectionNodes = useMemo(() => nodes.filter(node => selectedNodeIds.has(node.id)), [nodes, selectedNodeIds]);
+    const referenceTarget = expandedNodeId || dialogNodeId || (selectedNodeIds.size === 1 ? [...selectedNodeIds][0] : null);
+    const upstreamIds = useMemo(() => new Set(connections.filter(edge => edge.toNodeId === referenceTarget).map(edge => edge.fromNodeId)), [connections, referenceTarget]);
+    const missingReferenceIds = useMemo(() => new Set([...upstreamIds].filter(id => {
+        const node = nodeById.get(id);
+        return !node || !isResourceNode(node);
+    })), [upstreamIds, nodeById]);
+    const emptyReferenceHint = upstreamIds.size && !(mentionReferencesByNodeId.get(referenceTarget || "") || []).some(ref => ref.active && ref.kind !== "skill")
+        ? `已连接 ${upstreamIds.size} 个节点，但其中 ${missingReferenceIds.size} 个暂无内容` : "";
     const dialogNodeCandidate = dialogNodeId ? nodeById.get(dialogNodeId) || null : null;
     const dialogNode = canOpenCanvasNodePromptPanel(dialogNodeCandidate) ? dialogNodeCandidate : null;
     // dragPreview is published on the same pointer-down frame as isNodeDragging.
@@ -1836,11 +1850,9 @@ function InfiniteCanvasPage() {
               .map((connection) => nodeById.get(connection.fromNodeId))
               .filter((node): node is CanvasNodeData => Boolean(node))
         : [];
-    const pendingConnectionSourceNode = pendingConnectionCreate?.connection.handleType === "source" ? nodeById.get(pendingConnectionCreate.connection.nodeId) : null;
-    const canCreateDrawingFromConnection = !pendingConnectionCreate?.batchSourceNodeIds?.length && pendingConnectionSourceNode?.type === CanvasNodeType.Image && Boolean(pendingConnectionSourceNode.metadata?.content);
 
     const openTextNodeEditor = useCallback((node: CanvasNodeData) => {
-        if (node.type !== CanvasNodeType.Text) return;
+        if (!expandedEditorTypes.has(node.type)) return;
         setSelectedNodeIds(new Set([node.id]));
         setSelectedConnectionId(null);
         setContextMenu(null);
@@ -1850,7 +1862,10 @@ function InfiniteCanvasPage() {
             setCharacterReferenceNodeId(node.id);
             return;
         }
-        setTextEditorNodeId(node.id);
+        if (node.type === CanvasNodeType.Script) setScriptEditorNodeId(node.id);
+        else if (node.type === CanvasNodeType.Drawing) setDrawingNodeId(node.id);
+        else if (node.type === CanvasNodeType.Text) setTextEditorNodeId(node.id);
+        else setExpandedNodeId(node.id);
     }, []);
 
     const openDrawingNode = useCallback((node: CanvasNodeData) => {
@@ -2002,6 +2017,11 @@ function InfiniteCanvasPage() {
         exitFocusMode,
         toggleFocusMode,
         onOpenSearch: () => setNodeSearchOpen(true),
+        onOpenCommands: () => {
+            const box = containerRef.current?.getBoundingClientRect();
+            if (box) setContextMenu({type:"canvas", x:box.left + box.width/2, y:box.top + box.height/2, position:getCanvasCenter()});
+        },
+        onOpenEditor: openTextNodeEditor, keyboardConnect,
         beginBatchConnection: () => beginBatchConnectionMode(Array.from(selectedNodeIdsRef.current)),
     });
 
@@ -2183,7 +2203,7 @@ function InfiniteCanvasPage() {
     );
 
     const renderCanvasNodePanel = useCallback(
-        (panelNode: CanvasNodeData) => {
+        (panelNode: CanvasNodeData, expandedOnly = false) => {
             if (panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
             return panelNode.type === CanvasNodeType.Config ? (
                 <CanvasConfigComposer
@@ -2202,6 +2222,7 @@ function InfiniteCanvasPage() {
                 />
             ) : (
                 <CanvasNodePromptPanel
+                    expandedOnly={expandedOnly} emptyReferenceHint={emptyReferenceHint}
                     projectId={projectId}
                     node={panelNode}
                     isRunning={isCanvasNodeGenerating(panelNode, runningNodeId)}
@@ -2233,7 +2254,7 @@ function InfiniteCanvasPage() {
                     onReorderReferences={handleReorderNodeReferences}
                     onReplaceReference={handleReplaceNodeReference}
                     onReplaceReferenceFiles={handleReplaceNodeReferenceFiles}
-                    onClose={() => setDialogNodeId(null)}
+                    onClose={() => expandedOnly ? setExpandedNodeId(null) : setDialogNodeId(null)}
                     onNodeMouseDown={handleNodeMouseDown}
                     workspaceMode={workspaceMode}
                     readOnly={readOnly}
@@ -2245,7 +2266,7 @@ function InfiniteCanvasPage() {
             );
         },
         [
-            configInputsById,
+            emptyReferenceHint, configInputsById,
             handleConfigNodeChange,
             handleGenerateNode,
             handleNodePromptChange,
@@ -2489,36 +2510,13 @@ function InfiniteCanvasPage() {
         }
         message.info("请先选中一个视频节点，再打开逐帧拉片");
     }, [message, nodesRef, selectedNodeIds, setFrameDialogNodeId]);
-    const freeformCreateCommands = useCanvasCreateCommands({
-        workspaceMode,
-        handlers: {
-            onAddText: () => createNode(CanvasNodeType.Text),
-            onAddImage: () => createNode(CanvasNodeType.Image),
-            onAddVideo: () => createNode(CanvasNodeType.Video),
-            onAddAudio: () => createNode(CanvasNodeType.Audio),
-            onAddScript: () => createNode(CanvasNodeType.Script),
-            onAddFrame: openFrameAnalysisOrCreate,
-            onAddFolder: createFolder,
-            onAddDrawing: () => createNode(CanvasNodeType.Drawing),
-            onAddWorkflow: () => createNode(CanvasNodeType.Config),
-            onAddExtensionNode: (type) => createNode(type),
-            onChooseStyle: () => setStylePickerOpen(true),
-            onOpenDirector: () => createDirectorShot(),
-            onUpload: () => handleUploadRequest(),
-            onOpenMyAssets: () => openCanvasAssetLibrary(),
-            onOpenProjectCharacters: () => openProjectAssets("character"),
-            onOpenGenerationHistory: () => setGenerationHistoryOpen(true),
-        },
-    });
     const emptyStateKind = resolveCanvasEmptyStateKind({
         nodeCount: nodes.length,
         shortDramaEnabled,
         starterMode: currentProject?.starterMode,
     });
     const emptyCanvasState =
-        emptyStateKind === "freeform" ? (
-            <CanvasFreeformEmptyState commands={freeformCreateCommands} onOpenAssistant={openAssistant} />
-        ) : emptyStateKind === "guided" ? (
+        emptyStateKind === "guided" ? (
             <CanvasShortDramaEmptyState
                 onCreatePipeline={createShortDramaPipeline}
                 onStartFreeform={() => updateProject(projectId, { starterMode: "freeform" })}
@@ -2630,6 +2628,7 @@ function InfiniteCanvasPage() {
 
                         <div className="relative flex min-h-0 min-w-0 flex-1">
                             <div className="relative min-w-0 flex-1 overflow-hidden">
+                                {!readOnly && projectLoaded && <div className="canvasFirstGuide" aria-hidden={emptyStateKind !== "freeform"} data-visible={emptyStateKind === "freeform"}>双击空白处新建节点 → 从节点右侧拖出连线 → 按 / 呼出快捷指令</div>}
                                 <InfiniteCanvas
                                     interactive={!versions.preview && !readOnly}
                                     containerRef={containerRef}
@@ -2642,7 +2641,7 @@ function InfiniteCanvasPage() {
                                             viewport={viewport}
                                             theme={theme}
                                             scriptScrollTopById={scriptScrollTopById}
-                                            connectingParams={connectingParams}
+                                            connectingParams={rejection && connectionTargetNodeId ? null : previewParams}
                                             batchConnectionPreview={batchConnectionPreview}
                                             mouseWorld={mouseWorld}
                                             connectionTargetNodeId={connectionTargetNodeId}
@@ -2668,6 +2667,10 @@ function InfiniteCanvasPage() {
                                     <CanvasNodeActionContext.Provider value={canvasNodeActions}>
                                         <CanvasNodeGraphContext.Provider value={nodeGraphContext}>
                                             <CanvasProjectWorldLayers
+                                                candidates={candidates}
+                                                rejection={rejection}
+                                                missingReferenceIds={missingReferenceIds}
+                                                emptyReferenceHint={(!dialogNode || dialogNode.type === CanvasNodeType.Config) && !expandedNode ? emptyReferenceHint : ""}
                                                 containerRef={containerRef}
                                                 connectionApproach={connectionApproach}
                                                 projectId={projectId}
@@ -2915,13 +2918,15 @@ function InfiniteCanvasPage() {
                             </CanvasNodePanelOverlay>
                         ) : null}
 
+                        {connectingParams && connectionTargetNodeId && <span role="status" className="sr-only">连线目标：{nodeById.get(connectionTargetNodeId)?.title}，{rejection?.reason || "可连接"}</span>}
+                        {expandedNode && isCanvasMediaNode(expandedNode) && renderCanvasNodePanel(expandedNode, true)}
+                        {expandedNode?.type === CanvasNodeType.BatchTable && <AppModal open title={expandedNode.title} width="min(1200px, 92vw)" footer={null} onCancel={() => setExpandedNodeId(null)}><div className="canvasExpandedTable">{renderCanvasNodeContent(expandedNode)}</div></AppModal>}
                         {pendingConnectionCreate ? (
                             <CanvasConnectionCreateMenu
-                                pending={pendingConnectionCreate}
+                                pending={pendingConnectionCreate} sourceType={nodeById.get(pendingConnectionCreate.connection.nodeId)?.type}
                                 viewport={viewport}
                                 viewportSize={size}
                                 containerRef={containerRef}
-                                canCreateDrawing={canCreateDrawingFromConnection}
                                 getDisabledReason={(type) => getConnectionCreateDisabledReason(type, pendingConnectionCreate)}
                                 onCreate={(type) => void createConnectedNode(type, pendingConnectionCreate)}
                                 onClose={cancelPendingConnectionCreate}
@@ -2943,11 +2948,13 @@ function InfiniteCanvasPage() {
                             </div>
                         ) : null}
 
-                        {selectedNodeBounds && !selectionBox && !isCanvasNodeMoving ? (
+                        {!readOnly && selectedNodeBounds && !selectionBox && !isCanvasNodeMoving ? (
                             <CanvasProjectSelectionToolbar
                                 anchorRef={selectionBoundsElementRef}
                                 containerRef={containerRef}
                                 count={selectedNodeBounds.count}
+                                selectedNodeTypes={new Set(selectionNodes.map(node => node.type))}
+                                onCreateConnected={() => openSelectionCreate(selectionNodes)}
                                 selectedVideoCount={selectedVideoNodes.length}
                                 mergingVideos={Boolean(mergeVideoProgress)}
                                 onAlign={alignSelectedNodes}
@@ -3243,6 +3250,7 @@ function InfiniteCanvasPage() {
                             }}
                             character={{
                                 node: characterReferenceNode,
+                                onEditConsistency: readOnly ? undefined : (id, value) => setNodes(current => current.map(node => node.id === id ? { ...node, metadata: { ...node.metadata, characterDefinition: { ...node.metadata?.characterDefinition, consistencyPrompt: value } } } : node)),
                                 onClose: () => setCharacterReferenceNodeId(null),
                             }}
                             text={{
@@ -3301,6 +3309,7 @@ function InfiniteCanvasPage() {
                                 },
                             }}
                             script={{
+                                onSave: () => { if (!readOnly) void saveCanvasProject(); },
                                 node: activeScriptNode,
                                 readOnly,
                                 onClose: () => setScriptEditorNodeId(null),
