@@ -84,7 +84,7 @@
 }
 .generation-status.ant-tag {
   margin: 0;
-  padding: 2px 8px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
   border-color: var(--hair);
@@ -183,7 +183,7 @@
 .generation-action-row,
 .generation-form-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   margin-top: 20px;
 }

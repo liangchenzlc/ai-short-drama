@@ -43,7 +43,7 @@
   color: var(--accent);
 }
 .agent-message-results {
-  margin-top: 10px;
+  margin-top: 8px;
   padding: 12px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-panel);
@@ -52,7 +52,7 @@
 .agent-message-references {
   display: grid;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .agent-message-references > div {
   min-width: 0;
@@ -78,7 +78,7 @@
 }
 .agent-message-references details {
   font-size: var(--text-label);
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .agent-composer {
   flex: 0 0 auto;
@@ -92,7 +92,7 @@
 .agent-input-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin-top: 8px;
 }
 .agent-input-tools .ant-btn {
@@ -115,12 +115,12 @@
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
 }
 .agent-context-error {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .agent-attached-items {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
   max-height: 140px;
   overflow-y: auto;
   margin-bottom: 8px;
@@ -129,7 +129,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-control);
   padding: 4px;
@@ -194,7 +194,7 @@
 .agent-skill-list article > div {
   grid-column: 1 / -1;
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
 .agent-skill-preview {
   border-top: 1px solid var(--hair);
@@ -256,7 +256,7 @@
 .agent-history-entry {
   flex: 1;
   min-width: 0;
-  padding: 12px 10px;
+  padding: 12px 8px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -270,7 +270,7 @@
   overflow-wrap: anywhere;
 }
 .agent-history-entry p {
-  margin: 6px 0;
+  margin: 4px 0;
   color: var(--sub);
   font-size: var(--text-label);
   line-height: 1.7;
@@ -285,7 +285,7 @@
 }
 .agent-history-list article > .ant-btn {
   flex: 0 0 auto;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .agent-history-rename {
   display: grid;

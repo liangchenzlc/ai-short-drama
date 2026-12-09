@@ -3,6 +3,8 @@ import { skillsApi } from '@host/api/skills/catalog';
 import type { AgentSkill, AgentSkillFilters } from '@host/types/assistant/engine';
 import { useEffect, useState } from 'react';
 
+const emptySkills: AgentSkill[] = [];
+
 export function useSkillCandidates(query: string, mode: AgentSkillFilters['mode'], enabled: boolean, offset = 0, revision = 0) {
   const [result, setResult] = useState<{ search: string; items: AgentSkill[]; total: number; error: string; offset: number; revision: number }>();
   const search = JSON.stringify([query, mode]);
@@ -27,7 +29,7 @@ export function useSkillCandidates(query: string, mode: AgentSkillFilters['mode'
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [enabled, mode, offset, query, revision, search]);
   const current = enabled && result?.search === search ? result : undefined;
-  return { items: current?.items ?? [], total: current?.total ?? 0,
+  return { items: current?.items ?? emptySkills, total: current?.total ?? 0,
     loading: enabled && (current?.offset !== offset || current.revision !== revision),
     error: current?.error ?? '',
   };

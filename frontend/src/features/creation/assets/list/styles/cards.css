@@ -64,7 +64,7 @@
 }
 .asset-card-meta {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
   margin-top: 12px;
 }

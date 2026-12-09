@@ -639,3 +639,25 @@ test("音频进度可在暂停时点击跳转；可编辑画布低缩放只有�
         await edge.locator("[data-connection-id]").waitFor({state:"detached",timeout:4000}); assert.equal(await edge.locator("path").count(),1); assert.equal(await edge.locator("circle").count(),0);
     } finally { await browser.close(); await server?.close(); }
 });
+
+test('画布明暗主题：同一节点输入区使用对应前景、保留键盘焦点', { timeout: 120000 }, async () => {
+    const server = await startReferenceServer();
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        for (const mode of ['light', 'dark']) {
+            const { page, context, prompt } = await openReferenceCanvas(browser, { appearance: { mode } });
+            await prompt.focus();
+            const colors = await prompt.evaluate(el => ({
+                focused: el === document.activeElement,
+                text: getComputedStyle(el).color,
+                theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+            }));
+            assert.equal(colors.theme, mode);
+            assert.ok(colors.focused);
+            const channels = colors.text.match(/\d+/g).slice(0, 3).map(Number);
+            assert.ok(channels.every(value => mode === 'dark' ? value > 160 : value < 100), `${mode}: ${colors.text}`);
+            await page.screenshot({ path: resolve('.runtime/browser', `canvas-composer-${mode}.png`) });
+            await context.close();
+        }
+    } finally { await browser.close(); await server?.close(); }
+});

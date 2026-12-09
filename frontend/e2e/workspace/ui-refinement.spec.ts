@@ -170,7 +170,8 @@ test('reduced motion removes dialog movement while retaining keyboard focus', as
   await create.click();
   const dialog = page.getByRole('dialog', { name: '新建项目', exact: true });
   await expect(dialog.getByLabel('项目名称')).toBeFocused();
-  expect(await dialog.evaluate(node => getComputedStyle(node).animationName)).toBe('none');
+  expect(await dialog.evaluate(node => getComputedStyle(node).animationName)).toBe('studioFade');
+  expect(await dialog.evaluate(node => getComputedStyle(node).transform)).toBe('none');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(create).toBeFocused();
 });

@@ -146,7 +146,7 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   line-height: 1.6;
 }
 .asset-import-body .resource-import-row .ant-btn {
@@ -175,18 +175,18 @@
 }
 .extraction-candidate > header {
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .extraction-candidate > header h3 {
   font-size: var(--text-large);
 }
 .extraction-story-function {
-  padding: 10px 12px;
-  margin-bottom: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
   gap: 8px;
 }
 .extraction-copy {
-  gap: 10px;
+  gap: 8px;
 }
 .extraction-copy p {
   line-height: 1.65;
@@ -195,10 +195,10 @@
   gap: 12px;
 }
 .extraction-editor label {
-  gap: 6px;
+  gap: 4px;
 }
 .extraction-selection {
-  padding-bottom: 10px;
+  padding-bottom: 8px;
 }
 .media-picker-dialog .media-picker-body {
   max-height: 68dvh;

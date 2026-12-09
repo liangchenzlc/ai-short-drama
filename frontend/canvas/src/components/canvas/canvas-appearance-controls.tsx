@@ -89,12 +89,12 @@ export function CanvasAppearanceControls({
             </div>
 
             {draft.mode === "custom" && draft.custom ? (
-                <div className="mt-2.5 space-y-2.5 rounded-[var(--dock-item-radius-labeled)] border p-2.5" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+                <div className="mt-2 space-y-2 rounded-[var(--dock-item-radius-labeled)] border p-2" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-[length:var(--fs-tiny)] font-semibold">背景预设</span>
                         <span className="text-[length:var(--fs-micro)] opacity-50">{draft.custom.baseTheme === "light" ? "浅色界面" : "深色界面"}</span>
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-4 gap-2">
                         {presets.map((color) => (
                             <button key={color} type="button" className="h-7 rounded-md border studioFeedbackMotion hover:scale-[1.04] motion-reduce:transition-none motion-reduce:hover:scale-100" style={{ background: color, borderColor: draft.custom?.backgroundColor === color ? theme.node.activeStroke : theme.toolbar.border }} aria-label={`使用背景颜色 ${color}`} title={color} onClick={() => updateCustom({ backgroundColor: color, backgroundBrightness: 0 })} />
                         ))}
@@ -110,27 +110,27 @@ export function CanvasAppearanceControls({
 
             <div className="mt-3 text-[length:var(--fs-micro)] font-semibold uppercase opacity-45">空间网格</div>
             <Segmented
-                className="mt-1 w-full !rounded-[var(--dock-item-radius-labeled)] !p-0.5 [&_.ant-segmented-group]:!flex [&_.ant-segmented-item]:!min-h-7 [&_.ant-segmented-item]:!flex-1 [&_.ant-segmented-item-label]:!min-h-7 [&_.ant-segmented-item-label]:!text-[length:var(--fs-tiny)] [&_.ant-segmented-item-label]:!leading-7"
+                className="mt-1 w-full !rounded-[var(--dock-item-radius-labeled)] !p-1 [&_.ant-segmented-group]:!flex [&_.ant-segmented-item]:!min-h-7 [&_.ant-segmented-item]:!flex-1 [&_.ant-segmented-item-label]:!min-h-7 [&_.ant-segmented-item-label]:!text-[length:var(--fs-tiny)] [&_.ant-segmented-item-label]:!leading-7"
                 value={backgroundMode}
                 onChange={(value) => onBackgroundModeChange(value as CanvasBackgroundMode)}
                 options={[
-                    { value: "dots", label: <span className="inline-flex items-center gap-1.5"><CircleDot className="size-3.5" />点</span> },
-                    { value: "lines", label: <span className="inline-flex items-center gap-1.5"><Grid2x2 className="size-3.5" />线</span> },
-                    { value: "blank", label: <span className="inline-flex items-center gap-1.5"><Square className="size-3.5" />空白</span> },
+                    { value: "dots", label: <span className="inline-flex items-center gap-2"><CircleDot className="size-3.5" />点</span> },
+                    { value: "lines", label: <span className="inline-flex items-center gap-2"><Grid2x2 className="size-3.5" />线</span> },
+                    { value: "blank", label: <span className="inline-flex items-center gap-2"><Square className="size-3.5" />空白</span> },
                 ]}
             />
-            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2.5 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                 <span className="font-medium">网格吸附 <span className="ml-1 opacity-45">16px</span></span>
                 <Switch size="sm" checked={snapToGrid} onChange={onSnapToGridChange} aria-label="网格吸附" />
             </div>
-            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2.5 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
-                <span className="inline-flex items-center gap-1.5 font-medium"><Link2 className="size-3.5 opacity-65" />显示连线</span>
+            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+                <span className="inline-flex items-center gap-2 font-medium"><Link2 className="size-3.5 opacity-65" />显示连线</span>
                 <Switch size="sm" checked={showConnections} onChange={onShowConnectionsChange} aria-label="显示连线" />
             </div>
             <div className="mt-3 text-[length:var(--fs-micro)] font-semibold opacity-45">滚轮操作</div>
             <Segmented
                 aria-label="滚轮操作"
-                className="mt-1 w-full !rounded-[var(--dock-item-radius-labeled)] !p-0.5 [&_.ant-segmented-group]:!flex [&_.ant-segmented-item]:!flex-1 [&_.ant-segmented-item-label]:!text-[length:var(--fs-tiny)]"
+                className="mt-1 w-full !rounded-[var(--dock-item-radius-labeled)] !p-1 [&_.ant-segmented-group]:!flex [&_.ant-segmented-item]:!flex-1 [&_.ant-segmented-item-label]:!text-[length:var(--fs-tiny)]"
                 value={wheelBehavior}
                 onChange={(value) => updateConfig("wheelBehavior", value as CanvasWheelBehavior)}
                 options={[
@@ -139,7 +139,7 @@ export function CanvasAppearanceControls({
                     { label: <span style={{ color: wheelBehavior === "pan" ? theme.node.text : theme.toolbar.item }}>平移</span>, value: "pan" },
                 ]}
             />
-            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2.5 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+            <div className="mt-2 flex items-center justify-between rounded-[var(--dock-item-radius-labeled)] border px-2 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                 <span className="font-medium">生成完成后自动下载</span>
                 <Switch size="sm" checked={autoDownload} onChange={(enabled) => updateConfig("autoDownloadGeneratedMedia", enabled ? "true" : "false")} aria-label="生成完成后自动下载" />
             </div>
@@ -172,7 +172,7 @@ function ColorField({ label, value, theme, onChange }: { label: string; value: s
         }
     };
     return (
-        <label className="grid grid-cols-[72px_28px_minmax(0,1fr)] items-center gap-1.5 text-[length:var(--fs-tiny)] font-medium">
+        <label className="grid grid-cols-[72px_28px_minmax(0,1fr)] items-center gap-2 text-[length:var(--fs-tiny)] font-medium">
             <span>{label}</span>
             <ColorPicker disabledAlpha size="small" value={value} onChange={(color) => onChange(color.toHexString().toUpperCase())} />
             <Input size="small" value={textValue} aria-label={`${label}色码`} style={{ color: theme.node.text }} onFocus={() => setEditing(true)} onChange={(event) => {
@@ -187,7 +187,7 @@ function ColorField({ label, value, theme, onChange }: { label: string; value: s
 
 function SliderField({ label, value, min, max, suffix, onChange }: { label: string; value: number; min: number; max: number; suffix: string; onChange: (value: number) => void }) {
     return (
-        <div className="grid grid-cols-[72px_minmax(0,1fr)_38px] items-center gap-1.5 text-[length:var(--fs-tiny)] font-medium">
+        <div className="grid grid-cols-[72px_minmax(0,1fr)_38px] items-center gap-2 text-[length:var(--fs-tiny)] font-medium">
             <span>{label}</span>
             <Slider className="m-0" min={min} max={max} value={value} tooltip={{ open: false }} onChange={onChange} />
             <span className="text-right tabular-nums opacity-60">{value > 0 && min < 0 ? "+" : ""}{value}{suffix}</span>

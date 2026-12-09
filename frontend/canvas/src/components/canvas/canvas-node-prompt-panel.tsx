@@ -295,7 +295,7 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
                 <Tooltip title="用 AI 润色提示词">
                     <button
                         type="button"
-                        className="canvas-node-composer-header-action inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5"
+                        className="canvas-node-composer-header-action inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2"
                         onClick={() => setPromptOptimizerOpen(true)}
                         aria-label="润色提示词"
                     >
@@ -518,8 +518,8 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
                         onContentSizeChange={expanded ? setExpandedPromptContentHeight : setPromptContentHeight}
                         containerClassName="min-h-0 flex-1"
                         className={expanded
-                            ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-2.5 text-[length:var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
-                            : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-2.5 py-1.5 text-[length:var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"}
+                            ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-2 text-[length:var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
+                            : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-2 py-2 text-[length:var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"}
                         style={{ color: theme.node.text, outline: "none", boxShadow: "none" }}
                         placeholder={promptPlaceholder(mode, hasImageContent, hasTextContent)}
                         aria-label={`${modeDisplayName(mode)}提示词`}
@@ -591,7 +591,7 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
                 <div className="canvas-node-composer-parameters overflow-hidden" inert={readOnly} key={`parameters-${readOnly}`}>
                     <button
                         type="button"
-                        className="canvas-node-composer-parameters-toggle flex w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 py-1 text-[length:var(--fs-micro)] font-medium studioFeedbackMotion"
+                        className="canvas-node-composer-parameters-toggle flex w-full items-center gap-2 rounded-[var(--r-md)] px-2 py-1 text-[length:var(--fs-micro)] font-medium studioFeedbackMotion"
                         style={{ color: theme.node.muted }}
                         onClick={() => setParamsExpanded(!paramsExpanded)}
                         aria-expanded={paramsExpanded}
@@ -627,7 +627,7 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
                 }}
             >
                 <div ref={expandedModalRef} className="relative flex min-h-0 flex-col" style={{ ...composerTokens, color: theme.node.text, maxHeight: `calc(100dvh - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)`, ...(expandedModalSize ? { height: expandedModalSize.height } : null) }}>
-                    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
                         <div className="shrink-0 pr-8">{renderComposerHeader(true)}</div>
                         {renderPromptEditor(true, Boolean(expandedModalSize))}
                         <CanvasCreationFeedback readOnly={readOnly} />
@@ -657,10 +657,10 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
             align={{ offset: [0, -8] }}
             styles={{ root: { width: "min(280px, calc(100vw - 24px))" }, container: { width: "100%" }, content: { width: "100%", padding: 10 } }}
             content={
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                     <div>
                         <div className="text-sm font-medium leading-5">智能引用</div>
-                        <div className="mt-0.5 text-xs leading-4 text-black/50 dark:text-white/50">输入素材序号或名称后按 Tab，可快速引用</div>
+                        <div className="mt-1 text-xs leading-4 text-black/50 dark:text-white/50">输入素材序号或名称后按 Tab，可快速引用</div>
                     </div>
                     <div className="flex min-h-6 items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm"><Link2 className="size-3.5" />AutoLink</div>
@@ -681,7 +681,7 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
                             type="button"
                             aria-pressed={pickConnectActive}
                             aria-label={pickConnectActive ? "退出点选连线引用" : "点选连线引用"}
-                            className="canvas-reference-tools-pick-connect-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm studioFeedbackMotion"
+                            className="canvas-reference-tools-pick-connect-button flex h-7 w-full items-center justify-center gap-2 rounded-md border px-2 text-sm studioFeedbackMotion"
                             style={{ borderColor: accent, color: pickConnectActive ? "#fff" : accent, background: pickConnectActive ? accent : "transparent" }}
                             onClick={onTogglePickConnect}
                         >
@@ -691,7 +691,7 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
                     ) : null}
                     <button
                         type="button"
-                        className="canvas-reference-tools-mention-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-45"
+                        className="canvas-reference-tools-mention-button flex h-7 w-full items-center justify-center gap-2 rounded-md border px-2 text-sm studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-45"
                         style={{ borderColor: accent, color: accent, background: "transparent" }}
                         disabled={!canAutoMention}
                         onClick={onAutoMention}
@@ -801,7 +801,7 @@ function ConnectedReferenceShelf({
                                 data-dragging={draggedReferenceId === reference.nodeId || undefined}
                                 data-drop-target={isDropTarget ? "true" : undefined}
                                 style={{
-                                    boxShadow: isDropTarget ? "0 0 0 2px #3b82f6, 0 0 16px rgba(59, 130, 246, 0.45)" : undefined,
+                                    boxShadow: isDropTarget ? "inset 0 0 0 1px var(--ui-focus)" : undefined,
                                 }}
                                 onDragOver={(event) => {
                                     if (draggedReferenceId) {

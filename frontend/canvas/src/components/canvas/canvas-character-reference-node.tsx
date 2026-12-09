@@ -11,9 +11,9 @@ export function CanvasCharacterReferenceNodeContent({ node }: { node: CanvasNode
             {node.metadata?.characterCoverUrl ? <img src={node.metadata.characterCoverUrl} alt={node.metadata?.characterName || node.title} className="h-full w-full object-contain p-2" draggable={false} /> : <div className="grid h-full place-items-center text-foreground/22"><UserRound className="size-6" /></div>}
             <span className="absolute left-3 top-3 rounded bg-black/60 px-2 py-1 text-[length:var(--fs-tiny)] font-medium text-white">角色引用</span>
         </div>
-        <div className="shrink-0 border-t border-border/70 px-3 py-2.5">
+        <div className="shrink-0 border-t border-border/70 px-3 py-2">
             <div className="truncate text-sm font-semibold">{node.metadata?.characterName || node.title}</div>
-            <div className="mt-2 flex min-w-0 gap-1.5">
+            <div className="mt-2 flex min-w-0 gap-2">
                 <State icon={<ImageIcon className="size-3.5" />} ready={visualReady} label={visualReady ? "形象就绪" : "形象待完善"} />
                 <State icon={<Volume2 className="size-3.5" />} ready={voiceReady} label={voiceReady ? node.metadata?.characterVoiceName || "声音已绑定" : "声音未绑定"} />
             </div>
@@ -22,5 +22,5 @@ export function CanvasCharacterReferenceNodeContent({ node }: { node: CanvasNode
 }
 
 function State({ icon, ready, label }: { icon: ReactNode; ready: boolean; label: string }) {
-    return <span className={`inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-1 text-[length:var(--fs-tiny)] ${ready ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-foreground/[.055] text-foreground/45"}`}>{icon}<span className="truncate">{label}</span></span>;
+    return <span className={`inline-flex min-w-0 items-center gap-1 rounded px-2 py-1 text-[length:var(--fs-tiny)] ${ready ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-foreground/[.055] text-foreground/45"}`}>{icon}<span className="truncate">{label}</span></span>;
 }

@@ -864,7 +864,7 @@ function DirectorCameraAid({ item, scene, playhead, stage, active, selected, lab
                 <Line segments points={segments} color={selected ? "#f7a815" : active ? "#5b9dc7" : "#3f6f8b"} lineWidth={selected ? 1.5 : 1} transparent opacity={selected ? 0.85 : active ? 0.5 : 0.3} raycast={() => {}} />
                 <Line segments points={guides} color={selected ? "#f7a815" : active ? "#5b9dc7" : "#3f6f8b"} lineWidth={1} transparent opacity={selected ? 0.7 : active ? 0.4 : 0.25} raycast={() => {}} />
                 {showBody ? <Html center position={[0, 0.3, 0]} style={{ pointerEvents: "none" }}>
-                    <div className="flex flex-col items-center gap-0.5 whitespace-nowrap" style={{ color: "#fff", textShadow: "0 1px 3px #000, 0 0 5px #000" }}>
+                    <div className="flex flex-col items-center gap-1 whitespace-nowrap" style={{ color: "#fff", textShadow: "0 1px 3px #000, 0 0 5px #000" }}>
                         {labelsVisible || selected ? <span data-director-camera-label={item.id} data-director-camera-gizmo-target={selected ? item.id : undefined} data-director-camera-look-at-mode={item.lookAtMode === "rotation" ? "rotation" : item.lookAtMode === "object" && item.lookAtObjectId ? "object" : "coordinates"} style={{ fontSize: 12, fontWeight: 600 }}>{item.name}</span> : null}
                         <VideoIcon size={24} color={selected ? "#f7a815" : active ? "#f7a815" : "#8ba5b6"} strokeWidth={1.5} aria-hidden />
                     </div>

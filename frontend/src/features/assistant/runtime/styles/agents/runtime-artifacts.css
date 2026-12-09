@@ -7,8 +7,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
-  padding: 10px 0;
+  gap: 4px 8px;
+  padding: 8px 0;
   color: var(--sub);
   font-size: var(--text-label);
 }
@@ -19,7 +19,7 @@
   margin-right: auto;
 }
 .agent-runtime-error {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .agent-transcript {
   min-width: 0;
@@ -45,7 +45,7 @@
 .agent-message-author {
   font-size: var(--text-label);
   color: var(--sub);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .agent-message p,
 .agent-plan p {
@@ -65,7 +65,7 @@
   color: var(--accent);
 }
 .agent-runtime-empty {
-  padding: 32px 10px;
+  padding: 32px 8px;
   color: var(--sub);
   text-align: center;
 }
@@ -134,19 +134,19 @@
   margin-bottom: 8px;
 }
 .agent-model-settings {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   color: var(--sub);
   font-size: var(--text-label);
 }
 .agent-model-settings summary {
   cursor: pointer;
-  padding: 6px 0;
+  padding: 4px 0;
   overflow-wrap: anywhere;
 }
 .agent-model-picker {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-block: 8px;
 }
 .agent-model-picker .ant-select {
@@ -154,7 +154,7 @@
   min-width: 0;
 }
 .agent-model-settings p {
-  margin: 6px 0;
+  margin: 4px 0;
   line-height: 1.7;
 }
 .agent-composer textarea {
@@ -163,7 +163,7 @@
   resize: none;
   min-height: 84px;
   max-height: 240px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
   background: var(--canvas);
@@ -180,7 +180,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .agent-send-row > span {
   flex: 1;
@@ -195,7 +195,7 @@
 .agent-task-kind > label,
 .agent-media-task-fields > label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   color: var(--sub);
   font-size: var(--text-label);
   min-width: 0;
@@ -215,7 +215,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .agent-media-task-heading strong {
   font-size: var(--text-body);
@@ -224,7 +224,7 @@
 .agent-media-task-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 .agent-media-task-wide {
   grid-column: 1 / -1;
@@ -233,7 +233,7 @@
   color: var(--sub);
   font-size: var(--text-label);
   line-height: 1.8;
-  margin: 10px 0;
+  margin: 8px 0;
 }
 .agent-task-confirmation .studio-confirm-content p {
   white-space: pre-wrap;
@@ -241,7 +241,7 @@
   overflow-y: auto;
 }
 .agent-send-uncertain {
-  margin-top: 10px;
+  margin-top: 8px;
   font-size: var(--text-label);
   color: var(--warning);
 }
@@ -250,7 +250,7 @@
   line-height: 1.7;
 }
 .agent-send-uncertain .ant-btn + .ant-btn {
-  margin-left: 6px;
+  margin-left: 4px;
 }
 .agent-usage {
   font-size: var(--text-small);

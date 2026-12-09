@@ -36,8 +36,8 @@ input[type='file']::file-selector-button {
   color: var(--ink);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  margin-right: 10px;
+  padding: 4px 8px;
+  margin-right: 8px;
   font: inherit;
   cursor: pointer;
 }
@@ -113,7 +113,7 @@ p {
 }
 .ant-alert {
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 8px 12px;
 }
 .ant-alert-description {
   font-size: var(--text-label);
@@ -124,7 +124,7 @@ p {
   border-radius: var(--radius-sm);
 }
 .ant-tabs .ant-tabs-tab {
-  padding-block: 10px;
+  padding-block: 8px;
 }
 .ant-empty {
   padding: 20px;
@@ -142,7 +142,7 @@ p {
   overflow-wrap: anywhere;
 }
 .ant-segmented {
-  padding: 2px;
+  padding: 0;
   border: 1px solid var(--hair);
 }
 .ant-segmented-item-label {

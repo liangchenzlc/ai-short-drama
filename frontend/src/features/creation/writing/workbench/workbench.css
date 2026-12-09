@@ -28,7 +28,7 @@
   width: 100%;
   min-height: 32px;
   margin-bottom: 16px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -58,7 +58,7 @@
 .wbNavGroup {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin-bottom: 16px;
 }
 .wbNavItem {
@@ -66,7 +66,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -153,8 +153,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 10px 12px 0;
-  padding: 6px 12px;
+  margin: 8px 12px 0;
+  padding: 4px 12px;
   border: 1px solid var(--warning-border);
   border-radius: var(--radius-sm);
   background: var(--warning-bg);
@@ -188,7 +188,7 @@
   gap: 8px;
   flex: 0 0 auto;
   min-height: 44px;
-  padding: 6px max(28px, calc((100% - 860px) / 2));
+  padding: 8px max(28px, calc((100% - 860px) / 2));
 }
 .wbDocHead h1 {
   margin: 0;
@@ -198,7 +198,7 @@
 }
 .wbDocTag {
   flex: 0 0 auto;
-  padding: 2px 6px;
+  padding: 0 4px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   color: var(--sub);
@@ -219,11 +219,11 @@
 .wbStory {
   display: grid;
   gap: 24px;
-  padding-top: 6px;
+  padding-top: 4px;
 }
 .wbStoryField {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .wbStoryLabel {
   color: var(--sub);
@@ -263,12 +263,12 @@
 .wbEpisodeGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 .wbEpisodeCard {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-height: 124px;
   padding: 12px 12px;
   border: 1px solid var(--hair);
@@ -329,7 +329,7 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 10px var(--sd-inline) 4px;
+  padding: 8px var(--sd-inline) 4px;
 }
 .wbBack {
   display: flex;
@@ -338,7 +338,7 @@
   flex: 0 0 auto;
   width: 26px;
   height: 26px;
-  margin-left: -6px;
+  margin-left: -4px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -379,7 +379,7 @@
   gap: 4px;
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 2px 8px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -404,8 +404,8 @@
 .wbEpisodeStrip {
   display: grid;
   flex: 0 0 auto;
-  gap: 6px;
-  padding: 2px var(--sd-inline) 10px;
+  gap: 4px;
+  padding: 0 var(--sd-inline) 8px;
 }
 .wbEpisodeSummary {
   box-sizing: border-box;
@@ -437,7 +437,7 @@
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  padding: 2px 0;
+  padding: 0 0;
   border: 0;
   border-bottom: 1px dashed var(--sd-line);
   background: transparent;
@@ -455,14 +455,14 @@
 .wbEpisodeStatus {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 0 0 auto;
-  padding: 0 var(--sd-inline) 10px;
+  padding: 0 var(--sd-inline) 8px;
   border-bottom: 1px solid var(--sd-line);
 }
 .wbStatusAction {
-  margin-left: -6px;
-  padding: 2px 6px;
+  margin-left: -4px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -488,7 +488,7 @@
   gap: 4px;
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 2px 10px;
+  padding: 0 8px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -526,14 +526,14 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 6px var(--sd-inline);
+  padding: 4px var(--sd-inline);
 }
 .wbPlotToggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: -6px;
-  padding: 2px 6px;
+  margin-left: -4px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -576,7 +576,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 18px var(--sd-inline) 32px;
+  padding: 16px var(--sd-inline) 32px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-control) transparent;
 }
@@ -584,7 +584,7 @@
 /* 节奏：本集节拍 + 全剧骨架，点开才出现 */
 .wbRhythmGroup {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 32px;
 }
 .wbRhythmGroup h2 {
@@ -608,7 +608,7 @@
 .wbBeat {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) 62px auto 24px;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   padding: 4px 0;
   border-bottom: 1px solid var(--hair);
@@ -622,7 +622,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -644,7 +644,7 @@
 .wbBeatKind {
   box-sizing: border-box;
   width: 100%;
-  padding: 6px 2px;
+  padding: 4px 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -666,7 +666,7 @@
 }
 .wbBeatLevels {
   display: flex;
-  gap: 2px;
+  gap: 4px;
 }
 .wbBeatLevel {
   width: 10px;
@@ -689,7 +689,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -735,7 +735,7 @@
 .wbActRow {
   display: grid;
   grid-template-columns: 44px 98px minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   align-items: center;
 }
 .wbActName {
@@ -746,7 +746,7 @@
 .wbActRange {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   color: var(--sub);
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
@@ -754,7 +754,7 @@
 }
 .wbActBreak {
   width: 26px;
-  padding: 2px 0;
+  padding: 0 0;
   border: 0;
   border-bottom: 1px dashed var(--border-control);
   background: transparent;
@@ -773,7 +773,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 22px;
-  padding: 2px 0;
+  padding: 0 0;
   border: 0;
   background: transparent;
   color: var(--sub);
@@ -793,7 +793,7 @@
 .wbCurve {
   position: relative;
   height: 92px;
-  margin: 2px 0 4px;
+  margin: 0 0 4px;
   color: var(--ink);
 }
 .wbCurve svg {
@@ -829,7 +829,7 @@
 .wbPayoff {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .wbPayoffLabel {
   flex: 0 0 auto;
@@ -838,7 +838,7 @@
 }
 .wbPayoffCells {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
 }

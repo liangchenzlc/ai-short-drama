@@ -50,7 +50,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
     const isError = snapshot.phase === "error";
 
     return (
-        <div role="group" aria-label={`${label}播放控件`} className="flex h-full w-full min-w-0 flex-col justify-center gap-2.5 px-4" style={{ color: theme.node.text }}>
+        <div role="group" aria-label={`${label}播放控件`} className="flex h-full w-full min-w-0 flex-col justify-center gap-2 px-4" style={{ color: theme.node.text }}>
             <div className="flex min-w-0 items-center gap-3">
                 <button
                     type="button"
@@ -65,7 +65,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                         togglePlayback();
                     }}
                 >
-                    {isLoading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : isPlaying ? <Pause className="size-4" aria-hidden="true" /> : <Play className="ml-0.5 size-4" aria-hidden="true" />}
+                    {isLoading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : isPlaying ? <Pause className="size-4" aria-hidden="true" /> : <Play className="ml-1 size-4" aria-hidden="true" />}
                 </button>
                 <div className="relative min-w-0 flex-1">
                     <div className="relative mb-1 flex items-center gap-2 text-[length:var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
@@ -91,7 +91,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
             </div>
 
             {isError ? (
-                <div role="status" className="flex min-w-0 items-center gap-1.5 truncate text-[length:var(--fs-tiny)]" style={{ color: theme.accent.danger || theme.node.muted }}>
+                <div role="status" className="flex min-w-0 items-center gap-2 truncate text-[length:var(--fs-tiny)]" style={{ color: theme.accent.danger || theme.node.muted }}>
                     <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{snapshot.error || "音频播放失败"}</span>
                 </div>

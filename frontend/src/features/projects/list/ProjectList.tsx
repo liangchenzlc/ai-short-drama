@@ -25,7 +25,7 @@ export function ProjectList({
       ) : (
         <div className="studio-empty">
           <h3>{filtered ? '没有找到项目' : '开始你的第一部短剧'}</h3>
-          <p>{filtered ? '试试其他项目名称。' : '点击「新建项目」，直接进入创作流程。'}</p>
+          {filtered && <p>试试其他项目名称。</p>}
           <Button type={filtered ? 'default' : 'primary'} onClick={filtered ? onClear : onCreate}>
             {filtered ? '清除搜索' : '新建项目'}
           </Button>

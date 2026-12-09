@@ -1,7 +1,7 @@
 /* One keyboard indicator across native controls, AntD portals and the canvas. */
 :focus-visible {
   outline: 2px solid var(--ui-focus) !important;
-  outline-offset: 1px !important;
+  outline-offset: 0 !important;
 }
 :where(button, input, textarea, select) { font-variant-numeric: inherit; }
 :where(input, textarea, [contenteditable]) { caret-color: var(--ui-ink); }
@@ -44,11 +44,14 @@ textarea { resize: none; scrollbar-width: thin; }
 .ant-segmented, .ant-segmented .ant-segmented-item, .ant-segmented .ant-segmented-thumb { border-radius: var(--radius-pill); }
 @keyframes studioEnter { from { opacity: 0; transform: translateY(-2px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes studioFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes studioFadeOut { from { opacity: 1; } to { opacity: 0; } }
 :is(.ant-dropdown, .ant-select-dropdown, .ant-popover):is([class*='-enter-active'], [class*='-appear-active']) { animation: studioEnter var(--ui-spring) both; }
-:is(.ant-dropdown, .ant-select-dropdown, .ant-popover)[class*='-leave-active'] { animation: studioFade var(--ui-fast) reverse both; }
+:is(.ant-dropdown, .ant-select-dropdown, .ant-popover)[class*='-leave-active'] { animation: studioFadeOut var(--ui-fast) both; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-property: opacity !important; animation-duration: 0s !important; animation-iteration-count: 1 !important; }
-  :is(.ant-dropdown, .ant-select-dropdown, .ant-popover):is([class*='-enter-active'], [class*='-appear-active']) { animation: studioFade var(--ui-fast) both !important; }
+  /* rc-motion waits for animationend to release the dialog and its focus trap. */
+  :is(.ant-dropdown, .ant-select-dropdown, .ant-popover, .ant-modal, .ant-modal-mask)[class*='-leave-active'] { animation: studioFadeOut var(--ui-fast) both !important; }
+  :is(.ant-dropdown, .ant-select-dropdown, .ant-popover, .ant-modal, .ant-modal-mask):is([class*='-enter-active'], [class*='-appear-active']) { animation: studioFade var(--ui-fast) both !important; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   *, *::before, *::after { backdrop-filter: none !important; }
@@ -65,7 +68,7 @@ textarea { resize: none; scrollbar-width: thin; }
 .studioSpinner { animation: studioSpin 800ms linear infinite; }
 @media (prefers-reduced-motion: reduce) { .studioSpinner { animation: none; } }
 
-:where(small, .ant-form-item-extra, .ant-tag) { letter-spacing: .015em; }
+
 :where(input:not([type]), input[type='text'], input[type='search'], input[type='password'], input[type='email']):where(:not(.ant-input)) {
   height: var(--control-height);
   padding-inline: 12px;
@@ -78,3 +81,15 @@ textarea { resize: none; scrollbar-width: thin; }
 
 .busyButtonIcon { display: inline-grid; width: 14px; height: 14px; place-items: center; vertical-align: middle; }
 .busyButtonIcon > svg { width: 14px; height: 14px; }
+
+.studio .studioSegmented.ant-segmented {
+  padding: 4px; border: 0; border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-ink) 4%, transparent);
+  .ant-segmented-item { color: var(--ui-sub); border-radius: var(--radius-sm); }
+  .ant-segmented-item-label { min-width: 56px; line-height: 28px; }
+  .ant-segmented-thumb, .ant-segmented-item-selected { border-radius: var(--radius-sm); box-shadow: none; color: var(--ui-ink); background: color-mix(in srgb, var(--ui-ink) 10%, transparent); }
+  .ant-segmented-thumb-motion-appear-active { transition: transform var(--ui-spring), width var(--ui-spring); }
+}
+.studio .homeModes .ant-segmented-item-label { min-width: 80px; }
+.studio .ant-pagination .ant-pagination-item { border-radius: var(--radius-sm); }
+.studio .ant-pagination .ant-pagination-item-active { background: var(--ui-selected); border-color: var(--ui-control); }

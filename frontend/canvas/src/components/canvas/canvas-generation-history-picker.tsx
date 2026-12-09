@@ -138,7 +138,7 @@ function HistoryTaskCard({ task, active, onSelect, selecting, disabled }: { task
                     <img src={preview} alt="生成结果预览" loading="lazy" className="size-full object-cover" />
                 ) : iconFallback}
                 {mode === "video" && active && (hovered || focused) && <HistoryVideoPreview task={task} />}
-                <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-0.5 text-[length:var(--text-small)] text-white">{modeLabel(mode)}</span>
+                <span className="absolute bottom-1 left-1 rounded bg-black/65 px-2 py-0 text-[length:var(--text-small)] text-white">{modeLabel(mode)}</span>
                 {selecting && <div className="absolute inset-0 grid place-items-center bg-black/35"><Spin size="small" /></div>}
             </div>
             <div className="truncate px-2 py-2 text-xs text-foreground/80" title={task.prompt}>{task.prompt || "无提示词"}</div>

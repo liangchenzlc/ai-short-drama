@@ -17,7 +17,7 @@
   .writingSubjectCardTop { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .writingSubjectAvatar { display: grid; flex: 0 0 64px; place-items: center; height: 72px; border-radius: var(--writing-radius); background: var(--writing-field); color: var(--sub); font-size: var(--text-page); font-weight: 400; }
   .writingSubjectCardIdentity { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-  .writingSubjectRole { padding: 2px 6px; border-radius: var(--radius-sm); background: var(--writing-field); color: var(--sub); font-size: var(--text-label); line-height: 1.7; }
+  .writingSubjectRole { padding: 0 4px; border-radius: var(--radius-sm); background: var(--writing-field); color: var(--sub); font-size: var(--text-label); line-height: 1.7; }
   .writingSubjectCardIdentity strong { display: block; width: 100%; overflow: hidden; color: var(--ink); font-size: var(--text-large); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .writingSubjectCardMeta { display: block; width: 100%; min-height: 19px; overflow: hidden; color: var(--sub); font-size: var(--text-label); text-overflow: ellipsis; white-space: nowrap; }
   .writingSubjectCardTop > svg { flex: 0 0 auto; color: var(--placeholder); }
@@ -25,8 +25,8 @@
   .writingSubjectEmpty { display: grid; place-items: center; height: 100%; min-height: 240px; }
   .writingSubjectEmpty .ant-empty-description { color: var(--sub); }
 
-  .writingSubjectDetail { position: absolute; z-index: 10; top: 16px; right: 16px; display: flex; flex-direction: column; width: min(400px, calc(100% - 32px)); height: min(660px, calc(100% - 32px)); min-height: 0; overflow: hidden; border-radius: var(--radius-lg); background: var(--writing-panel); box-shadow: 0 16px 48px rgb(0 0 0 / 40%); }
-  .writingSubjectDetailBar { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--hair); }
+  .writingSubjectDetail { position: absolute; z-index: 10; top: 16px; right: 16px; display: flex; flex-direction: column; width: min(400px, calc(100% - 32px)); height: min(660px, calc(100% - 32px)); min-height: 0; overflow: hidden; border-radius: var(--radius-lg); background: var(--writing-panel); box-shadow: var(--shadow-overlay); }
+  .writingSubjectDetailBar { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
   .writingSubjectDragHandle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); font: inherit; font-size: var(--text-label); text-align: left; cursor: grab; touch-action: none; user-select: none; }
   .writingSubjectDragHandle:active { cursor: grabbing; }
   .writingSubjectIconButton { display: grid; flex: 0 0 30px; place-items: center; width: 30px; min-height: 30px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); cursor: pointer; }
@@ -51,9 +51,9 @@
 .writingSubjectDialog .writingSubjectDescriptionField { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 320px; }
 .writingSubjectDialog .writingSubjectDescriptionField textarea { flex: 1; min-height: 280px; line-height: 1.85; }
 .writingSubjectDialog .writingFieldError { margin-top: -12px; font-size: var(--text-label); }
-.writingSubjectDialog .writingFieldError button { margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.writingSubjectInlineConfirm { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--warning-bg); color: var(--ink); font-size: var(--text-label); }
+.writingSubjectDialog .writingFieldError button { margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.writingSubjectInlineConfirm { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--warning-bg); color: var(--ink); font-size: var(--text-label); }
 .writingSubjectInlineConfirm > span { flex: 1; }
-.writingSubjectInlineConfirm button { min-height: 28px; padding: 2px 4px; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.writingSubjectInlineConfirm button { min-height: 28px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .writingSubjectDialog .writingSubjectDialogFooter { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--hair); }
 .writingSubjectDialogFooter > span { flex: 1; color: var(--sub); font-size: var(--text-label); }

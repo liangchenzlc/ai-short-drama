@@ -34,7 +34,7 @@
   flex: 1;
   min-width: 0;
   min-height: 220px;
-  gap: 10px;
+  gap: 8px;
 }
 .image-subject-grid-1 {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -102,7 +102,7 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   pointer-events: none;
   color: var(--ink);
   font-size: var(--text-small);
@@ -111,7 +111,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 0 4px;
   border-radius: var(--radius-sm);
   background: #181818;
 }
@@ -122,7 +122,7 @@
   position: absolute;
   right: 10px;
   bottom: 8px;
-  padding: 2px 4px;
+  padding: 0 4px;
   border-radius: var(--radius-sm);
   background: #181818;
   color: var(--sub);
@@ -139,14 +139,14 @@
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   width: max-content;
   max-width: calc(100% - 12px);
-  padding: 2px;
+  padding: 0;
   border: 1px solid var(--border-control, #4a4a4a);
   border-radius: var(--radius-sm);
   background: var(--surface-raised, #1f1f20);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--ui-fast);
@@ -251,7 +251,7 @@
 .image-tools-settings > label:not(.ant-checkbox-wrapper) {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   color: var(--ink);
 }
 .image-tools-settings > .ant-checkbox-wrapper {
@@ -272,7 +272,7 @@
 .image-selection-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 .image-selection-fields label {
   display: grid;
@@ -286,7 +286,7 @@
 }
 .image-file-control input {
   width: 100%;
-  margin-block: 6px;
+  margin-block: 4px;
   font-size: var(--text-label);
   color: var(--sub);
 }
@@ -322,7 +322,7 @@
 .image-drawing-controls label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--sub);
   font-size: var(--text-small);
 }
@@ -332,7 +332,7 @@
   height: 28px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
-  padding: 2px;
+  padding: 0;
   background: var(--surface);
   cursor: pointer;
 }
@@ -363,7 +363,7 @@
 .image-light-positions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 .image-tools-feedback {
   padding: 0 16px 12px;
@@ -372,7 +372,7 @@
   flex-shrink: 0;
   max-height: 35dvh;
   overflow-y: auto;
-  gap: 10px;
+  gap: 8px;
 }
 .image-tools-feedback:empty {
   display: none;
@@ -380,7 +380,7 @@
 .image-tools-feedback > label {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .image-group-history {
   min-width: 0;

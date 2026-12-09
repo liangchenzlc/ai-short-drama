@@ -22,7 +22,7 @@
 }
 .asset-editor-section > .asset-current-image {
   margin-top: 16px;
-  gap: 6px;
+  gap: 4px;
 }
 .asset-editor-section > .asset-current-image .asset-image-frame {
   min-height: 0;
@@ -72,7 +72,7 @@
   padding: 0;
 }
 .asset-editor-fields > label {
-  gap: 6px;
+  gap: 4px;
 }
 .asset-editor-fields textarea {
   line-height: 1.65;
@@ -131,7 +131,7 @@
   font-variant-numeric: tabular-nums;
 }
 .asset-editor-media .creation-help {
-  margin: 6px 0 8px;
+  margin: 4px 0 8px;
   font-size: var(--text-label);
 }
 .asset-editor-media .reference-image-strip {
@@ -177,7 +177,7 @@
 .shot-reference-details > summary,
 .storyboard-generation-options > summary {
   cursor: pointer;
-  padding: 10px 0;
+  padding: 8px 0;
   color: var(--ink);
   font-size: var(--text-body);
   font-weight: 600;
@@ -208,7 +208,7 @@
   gap: 8px;
 }
 .asset-editor-media .asset-generation-note {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .asset-editor-media .asset-image-gallery {
   margin-top: 16px;
@@ -246,7 +246,7 @@
   object-fit: contain;
 }
 .asset-editor-media .image-candidate {
-  gap: 6px;
+  gap: 4px;
 }
 .asset-editor-media .image-candidate small {
   font-size: var(--text-label);

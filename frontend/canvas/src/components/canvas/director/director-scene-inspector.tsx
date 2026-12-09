@@ -43,7 +43,7 @@ export function DirectorSceneInspector({ scene, onChange }: { scene: DirectorSce
                 </div>
                 {(["position", "rotation"] as const).map((field) => <div key={field} className="space-y-2">
                     <div className="text-[length:var(--text-body)] opacity-50">场景{field === "position" ? "平移" : "旋转"}</div>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {(["X", "Y", "Z"] as const).map((axis, index) => <label key={axis} className="flex min-w-0 items-center gap-1 rounded-lg px-2" style={{ background: "var(--director-dock-active-surface)" }}>
                             <span className="text-[length:var(--text-small)] opacity-50">{axis}</span>
                             <InputNumber aria-label={`场景${field === "position" ? "平移" : "旋转"}${axis}`} className="min-w-0 flex-1" size="small" variant="borderless" controls={false} step={field === "position" ? 0.1 : 1} precision={field === "position" ? 1 : 0} value={stage[field][index]} onChange={(value) => { if (value !== null) updateAxis(field, index, value); }} />
@@ -66,7 +66,7 @@ export function DirectorSceneInspector({ scene, onChange }: { scene: DirectorSce
                         <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-lg" style={{ background: scene.background }}>
                             <input type="color" aria-label="选择天空颜色" className="absolute inset-0 size-full cursor-pointer opacity-0" value={scene.background} onChange={(event) => onChange({ background: event.target.value })} />
                         </label>
-                        <div className="flex h-7 min-w-0 flex-1 items-center gap-0.5 rounded-lg px-2 text-xs" style={{ background: "var(--director-dock-active-surface)" }}>
+                        <div className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-lg px-2 text-xs" style={{ background: "var(--director-dock-active-surface)" }}>
                             <span className="opacity-50">#</span>
                             <input type="text" aria-label="天空颜色色值" className="h-full min-w-0 flex-1 bg-transparent font-mono text-xs uppercase outline-none" maxLength={6} spellCheck={false} value={skyHex} onChange={(event) => setSkyHex(event.target.value.toUpperCase())} onBlur={commitSkyHex} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setSkyHex(scene.background.replace(/^#/, "").toUpperCase()); event.currentTarget.blur(); } }} />
                         </div>
@@ -109,14 +109,14 @@ export function DirectorSceneInspector({ scene, onChange }: { scene: DirectorSce
                     <h3 className="font-semibold">地面</h3>
                     <Switch size="sm" aria-label="显示地面" checked={ground.visible} onChange={(visible) => updateGround({ visible })} />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                     <div className="text-xs opacity-65">透明度</div>
                     <div className="flex items-center gap-3">
                         <Slider ariaLabelForHandle="地面透明度" className="m-0 min-w-0 flex-1" min={0} max={1} step={0.05} disabled={!ground.visible} value={ground.opacity} onChangeComplete={(opacity) => updateGround({ opacity })} />
                         <InputNumber aria-label="地面透明度数值" className="w-[72px] shrink-0" size="small" min={0} max={1} step={0.05} precision={2} disabled={!ground.visible} value={ground.opacity} onChange={(opacity) => { if (opacity !== null) updateGround({ opacity }); }} />
                     </div>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                     <div className="text-xs opacity-65">高度</div>
                     <div className="flex items-center gap-3">
                         <Slider ariaLabelForHandle="地面高度" className="m-0 min-w-0 flex-1" min={-2} max={2} step={0.05} disabled={!ground.visible} value={ground.height} onChangeComplete={(height) => updateGround({ height })} />

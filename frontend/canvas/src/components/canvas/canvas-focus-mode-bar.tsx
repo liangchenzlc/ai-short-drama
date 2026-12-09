@@ -34,7 +34,7 @@ export function CanvasFocusModeBar({ versionsOpen, onToggleVersions, syncStatus,
             role="toolbar"
             aria-label="专注模式工具栏"
         >
-            <div className="flex items-center gap-0.5 rounded-full p-1" style={{ background: theme.spatial.elevated, color: theme.node.text, boxShadow: "var(--workspace-overlay-shadow)" }}>
+            <div className="flex items-center gap-1 rounded-full p-1" style={{ background: theme.spatial.elevated, color: theme.node.text, boxShadow: "var(--workspace-overlay-shadow)" }}>
                 <Tooltip title="退出专注模式（Esc）">
                     <button
                         type="button"
@@ -52,7 +52,7 @@ export function CanvasFocusModeBar({ versionsOpen, onToggleVersions, syncStatus,
                         <History className="size-4" />
                     </button>
                 </Tooltip>
-                <span className="mx-0.5 h-4 w-px" style={{ background: theme.toolbar.border }} />
+                <span className="mx-1 h-4 w-px" style={{ background: theme.toolbar.border }} />
                 <Tooltip title={dockRevealed ? "收起工具" : "工具"}>
                     <button
                         type="button"

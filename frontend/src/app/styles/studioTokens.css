@@ -101,7 +101,7 @@
   --radius-pill: 9999px;
   --control-height: 32px;
   --control-compact: 28px;
-  --space-field: 6px;
+  --space-field: 4px;
   --space-action: 8px;
   --space-group: 12px;
   --space-section: 24px;
@@ -110,6 +110,6 @@
   --ui-spring: 180ms var(--ease-out);
   --ui-fast: 120ms ease-out;
   --ui-instant: 70ms ease-out;
-  --ui-gesture: 260ms cubic-bezier(.2, 1.14, .3, 1);
+  --ui-gesture: 260ms var(--ease-out);
   font-variant-numeric: tabular-nums;
 }

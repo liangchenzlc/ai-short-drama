@@ -72,7 +72,7 @@ export function StyleProfileEditorModal({ open, initialProfile, saving = false, 
                                 <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-foreground/5"><Sparkles className="size-3.5" /></span>
                                 <div>
                                     <h2 className="text-sm font-semibold">风格编辑器</h2>
-                                    <p className="mt-0.5 truncate text-[length:var(--fs-tiny)] text-foreground/45">{draft.title || "未命名风格"} · 我的风格</p>
+                                    <p className="mt-1 truncate text-[length:var(--fs-tiny)] text-foreground/45">{draft.title || "未命名风格"} · 我的风格</p>
                                 </div>
                             </div>
                         </div>
@@ -126,8 +126,8 @@ function StylePreview({ profile }: { profile: StyleProfileSnapshot }) {
             </div>
             <div className="p-5">
                 <h3 className="text-base font-semibold">{profile.title || "未命名风格"}</h3>
-                <p className="mt-1.5 text-xs leading-5 text-foreground/48">{profile.description || "填写简介，让风格库中更容易判断它适合什么项目。"}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <p className="mt-2 text-xs leading-5 text-foreground/48">{profile.description || "填写简介，让风格库中更容易判断它适合什么项目。"}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
                     {profile.tags.length ? profile.tags.map((tag) => <span key={tag} className="rounded bg-foreground/10 px-2 py-1 text-[length:var(--fs-tiny)] text-foreground/58">{tag}</span>) : <span className="text-[length:var(--fs-tiny)] text-foreground/35">暂无标签</span>}
                 </div>
                 <dl className="mt-5 grid grid-cols-2 border-y border-border py-3 text-[length:var(--fs-tiny)]">
@@ -211,11 +211,11 @@ function SectionHeading({ title, description }: { title: string; description: st
 }
 
 function Field({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
-    return <label className={`grid gap-1.5 text-xs ${className}`}><span className="font-medium text-foreground/62">{label}</span>{children}</label>;
+    return <label className={`grid gap-2 text-xs ${className}`}><span className="font-medium text-foreground/62">{label}</span>{children}</label>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-    return <div className="min-w-0 py-1"><dt className="text-foreground/38">{label}</dt><dd className="mt-0.5 truncate font-medium text-foreground/65">{value}</dd></div>;
+    return <div className="min-w-0 py-1"><dt className="text-foreground/38">{label}</dt><dd className="mt-1 truncate font-medium text-foreground/65">{value}</dd></div>;
 }
 
 function EditorTab({ id, panelId, active, icon, label, onClick }: { id: string; panelId: string; active: boolean; icon: ReactNode; label: string; onClick: () => void }) {

@@ -25,7 +25,7 @@
     align-items: center;
     gap: 12px;
     min-height: 48px;
-    padding: 6px 10px;
+    padding: 4px 8px;
     border-radius: var(--r-sm);
     cursor: pointer;
 }
@@ -52,7 +52,7 @@
 .choice-browser-main {
     display: grid;
     min-width: 0;
-    gap: 2px;
+    gap: 4px;
 }
 .choice-browser-main strong {
     font-size: var(--fs-caption);

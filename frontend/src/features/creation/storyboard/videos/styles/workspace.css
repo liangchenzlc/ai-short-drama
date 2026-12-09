@@ -18,7 +18,7 @@
 .creation-mode-switch button[aria-pressed='true'] {
   color: var(--ink);
   background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-overlay);
   font-weight: 650;
 }
 .creation-frame-candidates {
@@ -47,7 +47,7 @@
   display: flex;
   flex-wrap: wrap;
   align-content: start;
-  gap: 6px;
+  gap: 4px;
 }
 .creation-frame-role h3 {
   flex-basis: 100%;
@@ -111,7 +111,7 @@
 .creation-grid-cell {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--hair);
@@ -141,13 +141,13 @@
 }
 .creation-page .creation-illustration-wrap > small {
   display: block;
-  padding: 2px 4px;
+  padding: 0 4px;
   color: var(--sub);
   font-size: var(--text-small);
 }
 .creation-page .creation-image-empty {
   display: block;
-  padding: 20px 10px;
+  padding: 20px 8px;
   color: var(--warning);
   font-size: var(--text-label);
 }
@@ -164,7 +164,7 @@
   background: var(--surface);
 }
 .creation-page .creation-grid-sheet > p {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   font-size: var(--text-label);
   color: var(--sub);
 }
@@ -200,7 +200,7 @@
 .creation-review-only {
   width: max-content;
   border-radius: var(--radius-sm);
-  padding: 2px 4px;
+  padding: 0 4px;
   color: var(--warning);
   background: var(--pale);
   font-size: var(--text-small);
@@ -221,8 +221,8 @@
 }
 .creation-static-preview li {
   display: grid;
-  gap: 2px;
-  padding: 10px;
+  gap: 4px;
+  padding: 8px;
   border: 1px solid var(--surface-muted);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -357,7 +357,7 @@
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 180px;
   margin: 12px 0;
   border-radius: var(--radius-md);
@@ -375,7 +375,7 @@
   height: 8px;
   border-radius: var(--radius-md);
   background: var(--accent);
-  box-shadow: 0 8px 20px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-overlay);
   animation: creation-motion 2.1s ease-in-out infinite alternate;
 }
 .creation-motion-preview small {

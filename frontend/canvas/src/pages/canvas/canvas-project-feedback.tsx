@@ -20,7 +20,7 @@ export type CanvasUploadStatus = {
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
 export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = false, hideProgress = false }: { status: CanvasUploadStatus; theme: CanvasTheme; children?: ReactNode; wrapDetail?: boolean; hideProgress?: boolean }) {
-    const accent = status.error ? theme.accent.danger : status.done ? "#22c55e" : theme.node.activeStroke;
+    const accent = status.error ? theme.accent.danger : status.done ? "var(--ui-success)" : theme.node.activeStroke;
     return (
         <motion.div
             data-canvas-no-zoom
@@ -32,7 +32,7 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
             onPointerDown={(event) => event.stopPropagation()}
             style={{
                 background: theme.spatial.elevated,
-                borderColor: status.error ? `${theme.accent.danger}66` : status.done ? "rgba(34,197,94,.4)" : theme.spatial.glowStrong,
+                borderColor: status.error ? "color-mix(in srgb, var(--ui-danger) 40%, transparent)" : status.done ? "color-mix(in srgb, var(--ui-success) 40%, transparent)" : theme.spatial.glowStrong,
                 color: theme.node.text,
                 boxShadow: "var(--shadow-overlay)",
             }}
@@ -42,8 +42,8 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
                 <motion.span
                     animate={status.done || status.error ? { scale: [0.8, 1.08, 1] } : { y: [0, -2, 0] }}
                     transition={status.done || status.error ? { duration: aceternityMotion.duration.panel } : { duration: 1.5, repeat: Number.POSITIVE_INFINITY }}
-                    className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[var(--dock-radius)] border"
-                    style={{ background: theme.spatial.surface, borderColor: `${accent}44`, color: accent }}
+                    className="mt-1 grid size-9 shrink-0 place-items-center rounded-[var(--dock-radius)] border"
+                    style={{ background: theme.spatial.surface, borderColor: `color-mix(in srgb, ${accent} 28%, transparent)`, color: accent }}
                 >
                     {status.error ? <TriangleAlert className="size-4" /> : status.done ? <CheckCircle2 className="size-4" /> : <CloudUpload className="size-4" />}
                 </motion.span>
@@ -57,7 +57,7 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
                     {status.step}/{status.total}
                 </span> : null}
             </div>
-            {!hideProgress ? <div className="mt-4 flex items-center gap-1.5">
+            {!hideProgress ? <div className="mt-4 flex items-center gap-2">
                 {Array.from({ length: status.total }, (_, index) => (
                     <motion.span
                         key={index}
@@ -94,13 +94,13 @@ export function CanvasMergeStatusToast({ progress, theme }: { progress: MergeVid
             className="pointer-events-none absolute right-4 top-[164px] z-[var(--z-panel-floating)] w-[292px] overflow-hidden rounded-2xl border px-3 py-3 shadow-lg"
             style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
         >
-            <div className="flex items-start gap-2.5">
-                <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-xl" style={{ background: theme.toolbar.itemHover, color: theme.node.activeStroke }}>
+            <div className="flex items-start gap-2">
+                <span className="mt-1 grid size-7 shrink-0 place-items-center rounded-xl" style={{ background: theme.toolbar.itemHover, color: theme.node.activeStroke }}>
                     <LoaderCircle className="size-4 animate-spin" />
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-semibold">合并成片</span>
-                    <span className="mt-0.5 block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-1 block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }}>
                         {detail}
                     </span>
                 </span>

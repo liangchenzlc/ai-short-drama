@@ -37,7 +37,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
     };
     const isPositionActive = (position: { azimuth: number; elevation: number }) => position.azimuth === options.azimuth && position.elevation === options.elevation;
 
-    const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10";
+    const secondaryButtonClass = "flex h-8 items-center gap-2 rounded-[var(--dock-item-radius)] px-3 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10";
 
     const requestClose = useEditorActions({ open: !isTemplateDialogOpen, scope: ".canvasLightingEditor", dirty: () => JSON.stringify(options) !== JSON.stringify(defaultLightingOptions) || !!smartDesc || promptTemplate !== DEFAULT_LIGHTING_PROMPT_TEMPLATE, confirm: () => handleApply(), close: onClose, busy: false });
     return (
@@ -48,7 +48,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel}
             className="canvasLightingEditor canvasPanelEditor w-full max-w-full overflow-hidden rounded-[var(--r-2xl)] border"
-            style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 28px 80px ${theme.spatial.shadow}` }}
+            style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: "var(--shadow-overlay)" }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
@@ -89,7 +89,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     />
                 </div>
 
-                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 px-4 py-3">
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 px-4 py-3">
                     <div className="flex items-center justify-between">
                         <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>全局</span>
                         <PanelToggle label="智能模式" checked={options.smartMode} onChange={(checked) => updateOption("smartMode", checked)} theme={theme} />
@@ -98,7 +98,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     <div className="flex items-center gap-2">
                         <span className="w-8 shrink-0 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>亮度</span>
                         <div className="min-w-0 flex-1"><Slider min={0} max={100} value={options.brightness} onChange={(value) => updateOption("brightness", value)} tooltip={{ formatter: (value) => `${value}%` }} /></div>
-                        <div className="flex h-6 items-center gap-1 rounded-[var(--r-md)] border px-1.5 text-[length:var(--text-small)]" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
+                        <div className="flex h-6 items-center gap-1 rounded-[var(--r-md)] border px-2 text-[length:var(--text-small)]" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
                             <Sun className="size-3.5" />
                             <span className="w-7 text-right tabular-nums">{options.brightness}%</span>
                         </div>
@@ -112,7 +112,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                         <PanelToggle label="轮廓光" checked={options.rimLight} onChange={(checked) => updateOption("rimLight", checked)} theme={theme} />
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                         <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>主光源</span>
                         <div className="grid grid-cols-3 gap-1">
                             {LIGHT_POSITIONS.map((position) => (
@@ -121,7 +121,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                                     type="button"
                                     aria-pressed={isPositionActive(position)}
                                     onClick={() => setOptions((current) => ({ ...current, azimuth: position.azimuth, elevation: position.elevation }))}
-                                    className="rounded-[var(--r-md)] py-1.5 text-xs font-medium studioFeedbackMotion"
+                                    className="rounded-[var(--r-md)] py-2 text-xs font-medium studioFeedbackMotion"
                                     style={isPositionActive(position) ? { background: theme.node.activeStroke, color: theme.node.panel } : { background: theme.toolbar.itemHover, color: theme.node.text }}
                                 >
                                     {position.label}
@@ -143,7 +143,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.text, opacity: options.smartMode ? 1 : 0.55 }}
                 />
                 <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>预设</span>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-4 gap-2">
                     {STYLE_PRESETS.map((preset) => (
                         <button
                             key={preset.id}
@@ -177,7 +177,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     type="button"
                     whileHover={reducedMotion ? undefined : { y: -1 }}
                     whileTap={reducedMotion ? undefined : { scale: 0.97 }}
-                    className="flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-3 text-[length:var(--fs-label)] font-semibold studioFeedbackMotion"
+                    className="flex h-8 items-center gap-2 rounded-[var(--dock-item-radius)] border px-3 text-[length:var(--fs-label)] font-semibold studioFeedbackMotion"
                     style={{ borderColor: theme.node.activeStroke, color: theme.node.activeStroke, background: "transparent" }}
                     onClick={handleApply}
                 >
@@ -263,7 +263,7 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
-                <div className="flex items-center justify-between border-b px-5 py-3.5" style={{ borderColor: theme.toolbar.border }}>
+                <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: theme.toolbar.border }}>
                     <span className="text-sm font-semibold">{title}</span>
                     <button type="button" aria-label="关闭提示词设置" className="grid size-6 place-items-center rounded-[var(--r-md)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" onClick={onClose}><X className="size-4" /></button>
                 </div>
@@ -273,7 +273,7 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
                     ) : null}
                     <div className="rounded-[var(--r-lg)] border px-3 py-2" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover }}>
                         <div className="text-[length:var(--text-small)] font-medium" style={{ color: theme.node.muted }}>可用占位符</div>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
+                        <div className="mt-2 flex flex-wrap gap-2">
                             {placeholders.map((placeholder) => (
                                 <span key={placeholder} className="rounded-[var(--r-md)] px-2 py-1 text-[length:var(--text-small)]" style={{ background: theme.toolbar.activeBg, color: theme.node.text }}>{placeholder}</span>
                             ))}
@@ -296,7 +296,7 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
                 <div className="flex items-center justify-between border-t px-5 py-3" style={{ borderColor: theme.toolbar.border }}>
                     <button
                         type="button"
-                        className="flex items-center gap-1.5 text-xs studioFeedbackMotion hover:opacity-80"
+                        className="flex items-center gap-2 text-xs studioFeedbackMotion hover:opacity-80"
                         style={{ color: theme.node.muted }}
                         onClick={() => {
                             setDraft(defaultValue);
@@ -307,8 +307,8 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
                         恢复默认
                     </button>
                     <div className="flex items-center gap-2">
-                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs studioFeedbackMotion hover:opacity-80" style={{ background: theme.toolbar.itemHover }} onClick={onClose}>关闭</button>
-                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs font-medium studioFeedbackMotion hover:opacity-90" style={{ background: theme.node.activeStroke, color: theme.node.panel }} onClick={() => { onChange(draft); onClose(); }}>保存</button>
+                        <button type="button" className="rounded-[var(--r-md)] px-3 py-2 text-xs studioFeedbackMotion hover:opacity-80" style={{ background: theme.toolbar.itemHover }} onClick={onClose}>关闭</button>
+                        <button type="button" className="rounded-[var(--r-md)] px-3 py-2 text-xs font-medium studioFeedbackMotion hover:opacity-90" style={{ background: theme.node.activeStroke, color: theme.node.panel }} onClick={() => { onChange(draft); onClose(); }}>保存</button>
                     </div>
                 </div>
             </div>

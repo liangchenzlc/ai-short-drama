@@ -1,61 +1,3 @@
-.project-card-open {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 235px;
-  text-align: left;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.project-card-open:disabled {
-  cursor: default;
-}
-.project-card-art {
-  height: 90px;
-  background: var(--surface-muted);
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-end;
-  padding: 16px 24px;
-  overflow: hidden;
-}
-.project-card-frame {
-  width: 110px;
-  height: 82px;
-  border: 1px solid var(--hair);
-  border-bottom: 0;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  box-shadow:
-    none;
-}
-.project-card-body {
-  padding: 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  width: 100%;
-}
-.project-card-body strong {
-  font-size: var(--text-large);
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
-.project-card-body span {
-  font-size: var(--text-label);
-  color: var(--sub);
-}
-.project-card-body small {
-  font-size: var(--text-small);
-  color: var(--sub);
-  margin-top: auto;
-  padding-top: 10px;
-}
 .studio-projects .projects-home {
   border: 0;
   padding: 0;
@@ -65,7 +7,7 @@
   margin: 0 0 32px;
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 .studio-projects .project-actions .primary-button {
   background: var(--accent-fill);

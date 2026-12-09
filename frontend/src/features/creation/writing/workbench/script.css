@@ -18,7 +18,7 @@
   .writingPageHeader { gap: 16px; }
   .writingScriptBack { flex: 0 0 auto; color: var(--sub); }
   .writingScriptHeading { gap: 12px; }
-  .writingScriptHeading input { padding: 6px 0; border: 0; background: transparent; }
+  .writingScriptHeading input { padding: 4px 0; border: 0; background: transparent; }
 }
 
 .writingScriptGeneration {

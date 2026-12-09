@@ -9,11 +9,12 @@ import type { MediaAsset } from '@host/types/generations/api';
 import type { PromptCanvasKind, PromptProjectFields, PromptUploadKind } from '@host/types/projects/management';
 import { Button, Input, Tooltip, type GetRef } from 'antd';
 import { ArrowUp, CircleAlert, Check, FileText, FolderOpen, Image, LoaderCircle, Music2, Plus, Slash, Upload, Video, X } from 'lucide-react';
-import { useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
 import { documentOrigin, validSeriesCount } from '@host/features/creation/writing/brief/dramaSettings';
 import { scriptCharacterCount } from '@host/features/creation/writing/editor/script-selection';
 import { confirmAction } from '@host/shared/ui/confirm';
 import { DramaEpisodePicker, DramaSourceTabs, DramaTools } from './dramaSettings';
+import { DraftTags } from './draftTags';
 import { HomeToolMenu } from './homeToolMenu';
 import { HomeAssetPicker, type HomeMediaKind } from './homeAssetPicker';
 import { useHomeModels } from './useHomeModels';
@@ -62,9 +63,9 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const source = drama && documentOrigin(draft.settings.origin) ? documentSources[draft.settings.origin] : null;
   const kind = draft.canvasKind;
   const mediaMode = !drama && kind !== 'agent';
-  const allowed = mediaMode && kind !== 'video' ? [kind] : mediaKinds;
+  const allowed = useMemo(() => mediaMode && kind !== 'video' ? [kind] : mediaKinds, [kind, mediaMode]);
   const tokens = draft.references.map((item) => item.token);
-  const files = uploads.files.filter((item) => !item.source || source);
+  const files = useMemo(() => uploads.files.filter((item) => !item.source || source), [uploads.files, source]);
   const pending = files.some((item) => item.status === 'pending');
   const failed = files.some((item) => item.status === 'failed');
   const countValid = !drama || draft.settings.format === 'single' || validSeriesCount(draft.settings.planned_episode_count);
@@ -74,20 +75,21 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const slots = draft.materials.length + uploads.files.length + draft.references.length;
   const slash = mention?.kind === 'skill' ? mention : null;
   const skills = useSkillCandidates(slash?.query ?? '', draft.mode, (!!slash || skillMenu) && !busy);
-  const skillItems = skillSuggestions(skills.items);
+  const skillItems = useMemo(() => skillSuggestions(skills.items), [skills.items]);
   const query = mention?.query.toLowerCase() ?? '';
-  const candidates = mention?.kind === 'subject' ? [
+  const candidates = useMemo(() => mention?.kind === 'subject' ? [
     ...draft.materials.map((item) => ({ key: `media:${item.id}`, name: item.name, kind: item.kind, preview: item.url,
       target: { media_id: item.id } })),
     ...files.flatMap((item) => !item.source && item.status === 'ready' && item.id && item.kind
       ? [{ key: `upload:${item.id}`, name: item.name, kind: item.kind, preview: item.preview, target: { upload_id: item.id } }]
       : []),
-  ].filter((item) => (!mediaMode || allowed.some((value) => value === item.kind)) && item.name.toLowerCase().includes(query)) : [];
-  const inlineOptions = slash ? skillItems : candidates.map((item) => {
+  ].filter((item) => (!mediaMode || allowed.some((value) => value === item.kind)) && item.name.toLowerCase().includes(query)) : [], [mention?.kind, draft.materials, files, mediaMode, allowed, query]);
+  const inlineOptions = useMemo(() => slash ? skillItems : candidates.map((item) => {
     const Icon = materialIcons[item.kind];
     return { value: item.key, label: <span className="homeMentionName" title={item.name}>{item.name}</span>,
       icon: item.kind === 'image' && item.preview ? <img className="homeMentionThumb" src={item.preview} alt="" /> : <Icon size={14} aria-hidden /> };
-  });
+  }), [slash, skillItems, candidates]);
+  const modelOptions = useMemo(() => models.items.map(item => ({ value: item.id, label: item.name, detail: item.model_key, providerId: item.connection_id, providerName: item.connection_name })), [models.items]);
   const canSuggest = !busy && !assetPicker && !skills.loading && !skills.error;
   const inlineOpen = !!mention && !skillMenu && canSuggest && inlineOptions.length > 0;
   const skillMenuOpen = skillMenu && canSuggest;
@@ -95,7 +97,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const noModels = !models.loading && !models.error && !models.id;
   const modelURL = `${settingsPath}/models?type=${models.type}`;
 
-  const notice = error?.message || issue || models.error || (noModels ? `尚未配置${modelLabel}` : '');
+  const notice = error?.message || issue || ((slash || skillMenu) && skills.error) || models.error || (noModels ? `尚未配置${modelLabel}` : '');
 
   function nameFor(key: string, name: string) {
     const known = aliases.current.get(key);
@@ -251,7 +253,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   } };
 
   return <>
-    <div className={`homeComposerCard${dragging && !busy ? ' isDragging' : ''}`} aria-busy={busy} data-testid="homeComposer"
+    <div className={`homeComposerCard${dragging && !busy ? ' isDragging' : ''}`} aria-busy={busy} aria-describedby={notice ? 'homeSubmitIssue' : undefined} data-testid="homeComposer"
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) {
         event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy'; setDragging(!busy);
       } }}
@@ -262,30 +264,30 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
       } }}>
       {drama && <DramaSourceTabs {...settings} />}
       <div className="homeComposerBody">
-        {(draft.skill || draft.materials.length > 0 || files.some((item) => !item.source)) && <div className="homeDraftTags" aria-label="已添加的技能和素材">
+        {(draft.skill || draft.materials.length > 0 || files.some((item) => !item.source)) && <DraftTags label="已添加的技能和素材">
           {draft.materials.map((item) => <DraftTag key={item.id} name={item.name} kind={item.kind} preview={item.url} busy={busy}
             onRemove={() => { onChange({ materials: draft.materials.filter((material) => material.id !== item.id) }); setIssue(''); }} />)}
           {files.filter((item) => !item.source).map(fileTag)}
           {draft.skill && <DraftTag icon={<Slash size={14} />} name={draft.skill.name ?? '技能'} busy={busy} onRemove={() => onChange({ skill: null })} />}
-        </div>}
+        </DraftTags>}
         {source && <div className="homeSourceDrop" onClick={(event) => {
           if (!busy && event.target === event.currentTarget) sourceInput.current?.click();
         }} onPaste={(event) => {
           if (event.clipboardData.files.length) { event.preventDefault(); addFiles(event.clipboardData.files, true); }
         }}>
-          <Button type="text" className="homeSourceUpload" disabled={busy} icon={<Upload size={16} />}
+          <Button className="homeSourceUpload" disabled={busy} icon={<Upload size={16} />}
             onClick={() => sourceInput.current?.click()}>{source.upload}</Button>
           <Input.TextArea aria-label="创作原文" className="homePromptInput" variant="borderless" disabled={busy}
-            autoSize={{ minRows: 2, maxRows: 5 }} maxLength={131072} value={draft.sourceText} placeholder={source.placeholder}
+            autoSize={{ minRows: 2, maxRows: 8 }} maxLength={131072} value={draft.sourceText} placeholder={source.placeholder}
             onChange={(event) => { onChange({ sourceText: event.currentTarget.value }); setIssue(''); }} />
           <span className="homeSourceCount">已载入 {(scriptCharacterCount(draft.sourceText) + files.reduce((total, file) => total + (file.source ? file.characters ?? 0 : 0), 0)).toLocaleString()} 字</span>
         </div>}
-        {source && files.some((item) => item.source) && <div className="homeDraftTags" aria-label="原文文件">{files.filter((item) => item.source).map(fileTag)}</div>}
+        {source && files.some((item) => item.source) && <DraftTags label="原文文件">{files.filter((item) => item.source).map(fileTag)}</DraftTags>}
         <ComposerSuggestions block={false} open={inlineOpen} items={inlineOptions} rootClassName="homeSuggestionMenu"
           onOpenChange={(open) => { if (!open) setMention(null); }} onSelect={selectInline}>
           {({ onKeyDown }) => <PromptTokenProvider tokens={tokens}>
             <AssistantPromptInput ref={input} aria-label={source ? '创作要求' : '创作提示词'} className="homePromptInput" variant="borderless"
-              value={draft.text} disabled={busy} maxLength={source ? 31900 : 32000} autoSize={{ minRows: 2, maxRows: 7 }}
+              value={draft.text} disabled={busy} maxLength={source ? 31900 : 32000} autoSize={{ minRows: 2, maxRows: 10 }}
               placeholder={source ? source.request : drama ? '一句话说清你想拍什么' : canvasTypes[kind][1]}
               onChange={changeText} onKeyDown={(event) => keyDown(event, onKeyDown)} onBlur={() => setMention(null)}
               onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(event) => {
@@ -295,7 +297,6 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
               onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); addFiles(event.clipboardData.files); } }} />
           </PromptTokenProvider>}
         </ComposerSuggestions>
-        {(slash || skillMenu) && skills.error && <span className="homeSkillError" role="status">{skills.error}</span>}
         <input ref={filesInput} type="file" multiple hidden accept={homeMaterialAccept} onChange={(event) => {
           if (event.target.files?.length) addFiles(event.target.files);
           event.target.value = '';
@@ -326,16 +327,15 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
           <div className="homeComposerActions">
             {noModels ? null
               : models.error ? <Button type="text" className="homeTool" disabled={busy} onClick={models.retry}>重新读取模型</Button>
-              : <ProviderModelPicker quiet compact className="homeModelPicker" items={models.items.map((item) => ({
-                value: item.id, label: item.name, detail: item.model_key, providerId: item.connection_id, providerName: item.connection_name,
-              }))} value={models.id} onChange={(id) => { if (id) models.onChange(id); onClearError(); }} label={modelLabel}
+              : <ProviderModelPicker quiet compact className="homeModelPicker" items={modelOptions} value={models.id} onChange={(id) => { if (id) models.onChange(id); onClearError(); }} label={modelLabel}
                 placeholder={modelLabel} loading={models.loading && !models.id} disabled={busy || !models.id} />}
-            <Button type="primary" className="homeSend" aria-label="发送" title={!source ? 'Enter 发送 · Shift + Enter 换行' : 'Ctrl + Enter 发送'}
-              aria-busy={busy} disabled={busy || pending || (!noModels && !models.error && (!hasContent || models.loading))} icon={busy ? <LoaderCircle size={16} className="studioSpinner" /> : <ArrowUp size={16} />} onClick={() => send()} />
+            <Tooltip title={!source ? 'Enter 发送 · Shift + Enter 换行' : 'Ctrl / ⌘ + Enter 发送'}><Button type="primary" className="homeSend" aria-label="发送"
+              aria-busy={busy} disabled={busy || pending || (!noModels && !models.error && (!hasContent || models.loading))} icon={busy ? <LoaderCircle size={16} className="studioSpinner" /> : <ArrowUp size={16} />} onClick={() => send()} /></Tooltip>
           </div>
         </div>
       </div>
-      {notice && <div className="homeSubmitIssue" role="alert">
+      {pending && !notice && <span className="homeSubmitIssue homeUploadProgress" role="status">上传进度 {files.filter(file => file.status !== 'pending').length} / {files.length}</span>}
+      {notice && <div id="homeSubmitIssue" className="homeSubmitIssue" role="alert">
         <Tooltip title={notice} trigger={['hover', 'focus']}><span className="noticeText" tabIndex={0}>{notice}</span></Tooltip>
         {error?.action === 'check' ? <Button size="small" disabled={busy} onClick={onCheck}>核对结果</Button>
           : error?.action === 'models' || noModels ? <Button size="small" type="link" href={busy ? undefined : modelURL} disabled={busy} target="_blank" rel="noopener noreferrer">去配置模型</Button>
@@ -354,9 +354,9 @@ function DraftTag({ icon, kind = 'text', name, preview, busy, error, pending, on
 }) {
   const Icon = materialIcons[kind];
   return <span className={`homeDraftTag${error ? ' isFailed' : ''}`} aria-busy={pending}>
-    {error ? <CircleAlert size={14} aria-hidden /> : icon ?? (kind === 'image' && preview ? <img src={preview} alt="" /> : <Icon size={14} aria-hidden />)}
+    {icon ?? (kind === 'image' && preview ? <img src={preview} alt="" /> : <Icon size={14} aria-hidden />)}
     <span className="homeDraftTagName" title={name}>{name}</span>
-    {error && <span className="homeDraftTagStatus" role="status">未发送 · {error}</span>}
+    {error && <Tooltip title={error} trigger={['hover', 'focus']}><span tabIndex={0} aria-label={`未发送：${error}`}><CircleAlert size={14} aria-hidden /></span></Tooltip>}
     {pending && <span className="homeDraftTagStatus" role="status">上传中</span>}
     <Button size="small" type="text" icon={<X size={14} />} aria-label={`移除 ${name}`} disabled={busy} onClick={onRemove} />
   </span>;

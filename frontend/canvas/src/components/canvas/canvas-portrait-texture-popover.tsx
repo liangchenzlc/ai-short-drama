@@ -25,8 +25,8 @@ export function CanvasPortraitTexturePopover({ value, placement = "topLeft", onC
     };
 
     const content = (
-        <div className="w-[min(350px,calc(100vw-32px))] p-2.5" style={{ color: theme.node.text }}>
-            <div className="mb-2 flex items-center gap-1.5 px-0.5">
+        <div className="w-[min(350px,calc(100vw-32px))] p-2" style={{ color: theme.node.text }}>
+            <div className="mb-2 flex items-center gap-2 px-1">
                 <SlidersHorizontal className="size-3.5" style={{ color: theme.accent.primary }} />
                 <span className="text-xs font-medium">质感调整</span>
             </div>
@@ -69,11 +69,11 @@ export function CanvasPortraitTexturePopover({ value, placement = "topLeft", onC
             placement={placement}
             arrow={false}
             content={content}
-            styles={{ content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: `0 20px 64px ${theme.spatial.shadow}` } }}
+            styles={{ content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: "var(--shadow-overlay)" } }}
         >
             <button
                 type="button"
-                className="flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 studioFeedbackMotion hover:brightness-110 motion-reduce:transition-none"
+                className="flex h-6 min-w-0 items-center gap-1 rounded-md px-2 studioFeedbackMotion hover:brightness-110 motion-reduce:transition-none"
                 style={{ background: theme.accent.primarySoft, color: theme.accent.primary, outlineColor: theme.accent.primary }}
                 aria-label="打开质感调整面板"
             >

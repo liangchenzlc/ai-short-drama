@@ -15,7 +15,7 @@
   .skillToolbar {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     height: var(--control-height);
     margin: 4px 0 24px;
 
@@ -120,8 +120,8 @@
     .skillCardHeader {
       display: flex;
       align-items: center;
-      gap: 6px;
-      margin-bottom: 10px;
+      gap: 4px;
+      margin-bottom: 8px;
       min-width: 0;
 
       h3 {
@@ -183,7 +183,7 @@
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-top: 24px;
     font-variant-numeric: tabular-nums;
     color: var(--sub);
@@ -263,13 +263,13 @@
   .skillDetailActions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
   }
 
   .skillModeControl {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-top: 12px;
     font-size: var(--text-label);
     color: var(--sub);
@@ -288,7 +288,7 @@
     align-items: center;
     gap: 4px;
     min-height: 24px;
-    padding: 2px 8px;
+    padding: 0 8px;
     border: 1px solid var(--hair);
     border-radius: var(--radius-sm);
     background: var(--surface-muted);
@@ -312,7 +312,7 @@
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     padding: 12px 24px;
     border-top: 1px solid var(--hair);
     background: var(--surface);
@@ -378,7 +378,7 @@
 
   .skillImportChoices {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     margin-top: 4px;
   }
 
@@ -388,7 +388,7 @@
     gap: 4px;
     min-height: 0;
     padding: 4px 8px;
-    margin-top: 6px;
+    margin-top: 4px;
     border: 0;
     background: transparent;
     color: var(--sub);
@@ -421,7 +421,7 @@
   max-width: 360px;
 
   p {
-    margin: 0 0 6px;
+    margin: 0 0 4px;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--sub);
@@ -486,8 +486,8 @@
   .skillUnitRow {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 10px;
+    gap: 8px;
+    padding: 8px;
     border-radius: var(--radius-md);
     transition: opacity var(--ui-fast);
 
@@ -500,7 +500,7 @@
     }
 
     > .ant-checkbox-wrapper {
-      margin-top: 2px;
+      margin-top: 0;
     }
   }
 
@@ -580,17 +580,17 @@
   .skillDirectory {
     height: 100%;
     overflow: auto;
-    padding: 10px 6px;
+    padding: 8px 4px;
     background: #161616;
   }
 
   .skillTreeRow {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     width: 100%;
     min-height: 30px;
-    padding: 4px 10px;
+    padding: 4px 8px;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -657,7 +657,7 @@
   .skillFileBar {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     height: 42px;
     min-height: 42px;
     padding: 0 12px;
@@ -665,13 +665,13 @@
     background: #161616;
 
     .ant-segmented {
-      padding: 2px;
+      padding: 0;
     }
 
     .ant-segmented-item-label {
       min-height: 22px;
       line-height: 22px;
-      padding: 0 10px;
+      padding: 0 8px;
       font-size: var(--text-label);
     }
   }
@@ -679,7 +679,7 @@
   .skillFilePath {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex: 1;
     min-width: 0;
     color: var(--sub);
@@ -792,7 +792,7 @@
     }
 
     code {
-      padding: 2px 6px;
+      padding: 0 4px;
       border-radius: var(--radius-sm);
       background: #222226;
       color: #e4e4e7;
@@ -836,7 +836,7 @@
 
       th,
       td {
-        padding: 6px 10px;
+        padding: 4px 8px;
         border: 1px solid var(--hair);
         text-align: left;
       }

@@ -12,7 +12,7 @@
 }
 .production-tabs button {
   min-height: 38px;
-  padding: 6px 12px;
+  padding: 4px 12px;
   background: transparent;
 }
 .production-tabs button.selected {
@@ -92,7 +92,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .production-fields label,
 .production-command label {

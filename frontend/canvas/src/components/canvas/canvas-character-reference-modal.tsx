@@ -35,7 +35,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
             <div className="grid h-[min(720px,calc(100dvh-48px))] min-h-0 overflow-hidden bg-background text-foreground grid-cols-[minmax(0,1.55fr)_minmax(360px,.85fr)] grid-rows-1">
                 <section className="relative min-h-0 overflow-hidden border-border bg-foreground/[.035] border-b-0 border-r" aria-label="角色三视图">
                     <div className="absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-between px-5 pr-14">
-                        <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border/80 bg-background/80 px-2.5 text-[length:var(--fs-label)] font-medium shadow-sm">
+                        <span className="inline-flex h-7 items-center gap-2 rounded-md border border-border/80 bg-background/80 px-2 text-[length:var(--fs-label)] font-medium shadow-sm">
                             <ImageIcon className="size-3.5" />
                             人物三视图
                         </span>
@@ -68,7 +68,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
                 <aside className="thin-scrollbar min-h-0 overflow-y-auto">
                     <header className="border-b border-border px-6 pb-5 pt-7 pr-14">
                         <div className="flex items-start gap-3">
-                            <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-md bg-foreground/[.07]">
+                            <span className="mt-1 grid size-9 shrink-0 place-items-center rounded-md bg-foreground/[.07]">
                                 <UserRound className="size-4" />
                             </span>
                             <div className="min-w-0">
@@ -76,7 +76,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
                                 <p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">画布角色</p>
                             </div>
                         </div>
-                        <div className="mt-4 flex flex-wrap gap-1.5">
+                        <div className="mt-4 flex flex-wrap gap-2">
                             <StatusDot icon={<ImageIcon />} ready={visualReady} readyLabel="图片已绑定" emptyLabel="图片未绑定" />
                             <StatusDot icon={<Volume2 />} ready={voiceReady} readyLabel="声音已绑定" emptyLabel="声音未绑定" />
                         </div>
@@ -131,7 +131,7 @@ function DetailRow({ label, value, emphasis = false }: { label: string; value?: 
 
 function StatusDot({ icon, ready, readyLabel, emptyLabel }: { icon: ReactNode; ready: boolean; readyLabel: string; emptyLabel: string }) {
     return (
-        <span className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[length:var(--fs-tiny)] font-medium ${ready ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-background/65 text-foreground/42"}`}>
+        <span className={`inline-flex h-7 items-center gap-2 rounded-md border px-2 text-[length:var(--fs-tiny)] font-medium ${ready ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-background/65 text-foreground/42"}`}>
             <span className="[&_svg]:size-3">{icon}</span>
             {ready ? readyLabel : emptyLabel}
         </span>

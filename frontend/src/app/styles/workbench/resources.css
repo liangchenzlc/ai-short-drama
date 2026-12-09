@@ -52,7 +52,7 @@
 .ai-config-form input:not([type='checkbox']),
 .ai-config-form select {
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   background: var(--canvas);
   border-color: var(--border-control);
   border-radius: var(--radius-sm);
@@ -63,10 +63,10 @@
   line-height: 1.8;
 }
 .creation-actions {
-  gap: 6px;
+  gap: 4px;
 }
 .resource-toolbar {
-  gap: 10px;
+  gap: 8px;
 }
 .resource-search,
 .resource-toolbar > .ant-input-affix-wrapper {

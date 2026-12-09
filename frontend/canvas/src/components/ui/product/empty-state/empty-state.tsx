@@ -19,8 +19,8 @@ import { cn } from "@/lib/utils";
 export const emptyStateVariants = cva("flex flex-col items-center justify-center text-center", {
     variants: {
         size: {
-            default: "gap-2.5 py-12",
-            compact: "gap-1.5 py-6",
+            default: "gap-2 py-12",
+            compact: "gap-2 py-6",
         },
     },
     defaultVariants: {
@@ -42,7 +42,7 @@ export function EmptyState({ size, icon: Icon = Inbox, title, description, actio
     return (
         <div data-slot="empty-state" className={cn(emptyStateVariants({ size }), className)} {...props}>
             <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary/60">
-                <Icon aria-hidden className="size-5 text-muted-foreground" strokeWidth={1.75} />
+                <Icon aria-hidden className="size-6 text-muted-foreground" strokeWidth={1.5} />
             </div>
             {title != null ? <p className="text-body font-medium text-foreground">{title}</p> : null}
             {description != null ? <p className="max-w-sm text-caption text-muted-foreground">{description}</p> : null}

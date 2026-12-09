@@ -75,7 +75,7 @@ select {
 .studio-subnav-item {
   font-size: var(--text-body);
   min-height: 42px;
-  padding: 10px 16px;
+  padding: 8px 16px;
 }
 .studio-subnav-item.active {
   background: var(--surface-muted);
@@ -130,7 +130,6 @@ select {
   font-family: inherit;
   font-size: var(--text-page);
   line-height: 1.35;
-  letter-spacing: -0.02em;
   color: var(--ink);
   margin: 0 0 8px;
   font-weight: 700;
@@ -178,7 +177,7 @@ select {
   border: 1px solid var(--hair);
   border-radius: var(--radius-md);
   background: var(--surface);
-  padding: 10px 12px;
+  padding: 8px 12px;
   min-height: 42px;
   outline: 0;
 }

@@ -10,7 +10,7 @@
 .ai-assistant-standard .ai-assistant-header {
   min-height: 49px;
   padding: 8px 12px;
-  gap: 2px;
+  gap: 4px;
 }
 .ai-assistant-standard .ai-assistant-header h2 {
   font-size: var(--text-body);
@@ -39,8 +39,8 @@
   gap: 16px;
 }
 .ai-assistant-standard .ai-assistant-composer {
-  padding: 10px 12px;
-  gap: 6px;
+  padding: 8px 12px;
+  gap: 4px;
 }
 .ai-assistant-panel.ai-assistant-standard .agent-attached-items
   .ai-assistant-attachment:is([data-kind="story"], [data-kind="workspace"], [data-kind="episode"], [data-kind="subject"])
@@ -51,7 +51,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 4px 4px;
   color: var(--assistant-secondary);
   font-size: var(--text-small);
 }
@@ -66,17 +66,17 @@
 .creativeResult {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   border: 1px solid var(--assistant-border);
   border-radius: var(--assistant-medium-radius, 8px);
   background: var(--assistant-card);
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 .creativeResultRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 26px;
 }
 .creativeResultIcon {
@@ -93,7 +93,7 @@
 .creativeResultActions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
 }
 .creativeResultRow .ant-btn {
@@ -103,7 +103,7 @@
 .creativeResultText { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; font: inherit; line-height: 1.65; }
 .creativeResultDiff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-block: 12px; }
 .creativeResultCandidates { display: grid; gap: 12px; max-height: 57vh; overflow: auto; }
-.creativeResultCandidates p { margin: 2px 0; }
+.creativeResultCandidates p { margin: 0 0; }
 .creativeResultCandidates small { color: var(--sub); }
 .ai-assistant-standard .ai-assistant-sender {
   transition: opacity var(--ui-fast);
@@ -133,11 +133,11 @@
   border-radius: var(--radius-sm);
 }
 .ai-assistant-standard .ai-assistant-reference-details summary {
-  padding-block: 6px;
+  padding-block: 4px;
 }
 .ai-assistant-standard .agent-input-tools {
-  gap: 6px;
-  margin-top: 2px;
+  gap: 4px;
+  margin-top: 0;
   padding-block: 4px;
 }
 .ai-assistant-standard .agent-input-tools > .ant-btn {
@@ -149,15 +149,15 @@
   padding-block: 4px;
 }
 .ai-assistant-standard .ai-assistant-uncertain {
-  padding-top: 6px;
+  padding-top: 4px;
   border-top: 1px solid var(--hair);
 }
 .ai-assistant-standard .ai-assistant-uncertain p {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
 }
 .ai-assistant-standard .agent-attached-items article {
-  padding: 4px 6px;
-  gap: 6px;
+  padding: 4px 4px;
+  gap: 4px;
 }
 .ai-assistant-standard .agent-attached-items article > .ant-btn {
   flex-shrink: 0;
@@ -196,20 +196,20 @@
   scrollbar-width: thin;
 }
 .standard-assistant-dialog .ai-assistant-meta {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 .standard-assistant-dialog .ai-assistant-history-search {
-  margin-block: 10px;
+  margin-block: 8px;
   gap: 8px;
 }
 .standard-assistant-dialog .ai-assistant-history-search .ant-input {
   min-width: 0;
 }
 .standard-assistant-dialog .ai-assistant-history-list {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .standard-assistant-dialog .ai-assistant-history-entry {
-  padding: 10px 8px;
+  padding: 8px 8px;
 }
 .standard-assistant-dialog .ai-assistant-history-entry p {
   margin-block: 4px;
@@ -255,15 +255,15 @@
 }
 .standard-assistant-dialog .agent-skill-heading {
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   flex-wrap: wrap;
 }
 .standard-assistant-dialog .agent-skill-list {
-  gap: 6px;
+  gap: 4px;
 }
 .standard-assistant-dialog .agent-skill-list article {
-  padding: 10px;
-  gap: 6px 10px;
+  padding: 8px;
+  gap: 4px 8px;
   border-radius: var(--radius-md);
 }
 .standard-assistant-dialog .agent-skill-list article > .ant-checkbox-wrapper {
@@ -272,7 +272,7 @@
 }
 .standard-assistant-dialog .agent-skill-list article > div {
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .standard-assistant-dialog .agent-skill-preview {
   padding-top: 12px;
@@ -298,7 +298,7 @@
 }
 .assistant-discussion-body label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .assistant-discussion-body p {
   margin: 0;
@@ -315,7 +315,7 @@
   font-size: var(--text-body);
 }
 .assistant-discussion-body details {
-  padding-block: 10px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--hair);
   overflow-wrap: anywhere;
 }
@@ -370,7 +370,7 @@
 }
 .standard-assistant-menu .ant-dropdown-menu-item {
   min-height: 32px;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 .standard-assistant-select-popup .ant-select-item-option-content,
 .standard-assistant-suggestions .ant-suggestion-item {

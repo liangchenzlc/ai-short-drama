@@ -6,7 +6,7 @@
   color: var(--ink);
   width: min(540px, calc(100vw - 34px));
   max-height: calc(100vh - 56px);
-  box-shadow: 0 20px 70px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-overlay);
 }
 .ui-dialog::backdrop {
   background: var(--canvas);
@@ -40,7 +40,7 @@
 .studio-form label,
 .settings-section label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   color: var(--ink);
   font-size: var(--text-body);
   font-weight: 600;
@@ -69,7 +69,7 @@
 }
 .dialog-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-end;
   margin-top: 4px;
 }

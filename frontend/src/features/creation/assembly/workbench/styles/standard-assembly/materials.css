@@ -6,7 +6,7 @@
 .assembly-recognition-history {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
@@ -58,7 +58,7 @@
   position: absolute;
   right: 4px;
   bottom: 4px;
-  padding: 2px;
+  padding: 0;
   background: var(--surface);
   border-radius: var(--radius-sm);
 }

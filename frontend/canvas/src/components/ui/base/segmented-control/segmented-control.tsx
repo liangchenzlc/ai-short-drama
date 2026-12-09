@@ -42,12 +42,12 @@ export interface SegmentedControlProps<V extends string = string> {
 
 const SIZE_CLASS: Record<SegmentedSize, { track: string; thumb: string; item: string }> = {
     sm: {
-        track: "h-7 rounded-md p-0.5",
+        track: "h-7 rounded-md p-1",
         thumb: "rounded-sm",
-        item: "px-2.5 text-xs",
+        item: "px-2 text-xs",
     },
     md: {
-        track: "h-8 rounded-lg p-0.5",
+        track: "h-8 rounded-lg p-1",
         thumb: "rounded-md",
         item: "px-3 text-sm",
     },
@@ -113,7 +113,7 @@ export function SegmentedControl<V extends string = string>({ value, onChange, o
     };
 
     const itemBase =
-        "relative z-10 inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none studioFeedbackMotion motion-reduce:transition-none";
+        "relative z-10 inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-medium outline-none studioFeedbackMotion motion-reduce:transition-none";
 
     return (
         <div ref={trackRef} role="radiogroup" aria-label={ariaLabel} className={["relative inline-flex bg-surface-tertiary", SIZE_CLASS[size].track, block ? "flex w-full" : "", disabled ? "opacity-60" : "", className].join(" ")}>

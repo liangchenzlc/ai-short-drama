@@ -39,7 +39,7 @@ export function CanvasTopazDialog({ nodes, onClose, onConfirm }: {
             <div className="space-y-4 py-2">
                 {groups.map(({ kind, count, options, value }) => {
                     const label = kind === "image" ? "图片模型" : "视频模型";
-                    return <div key={kind} className="space-y-1.5">
+                    return <div key={kind} className="space-y-2">
                         <div className="font-medium">{label}{nodes.length > 1 ? `（${count}）` : ""}</div>
                         <Select aria-label={label} className="w-full" options={options} value={value} disabled={!options.length} placeholder="未配置 fal Topaz 模型" onChange={(id: string) => setSelection((current) => ({ ...current, [kind]: id }))} />
                     </div>;

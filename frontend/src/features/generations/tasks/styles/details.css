@@ -20,7 +20,7 @@
   min-width: 0;
   width: 100%;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -99,7 +99,7 @@
 .task-check {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   margin-block: 16px;
 }
 .task-check input {

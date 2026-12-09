@@ -32,7 +32,7 @@ export function DirectorViewToolbar({ viewMode, orientation = [0, 0, 0, 1], onVi
                 return <Tooltip key={item.mode} title={item.hint} placement="bottom"><button type="button" aria-pressed={active} aria-label={label} title={item.hint} className="inline-flex h-8 min-w-20 items-center justify-center whitespace-nowrap rounded-[var(--r-md)] px-3 text-[length:var(--fs-tiny)] font-medium studioFeedbackMotion hover:bg-[var(--director-control-hover)] hover:text-[var(--director-dock-fg-strong)] focus-visible:outline-[var(--control-focus-ring)] motion-reduce:transition-none" style={active ? { background: "var(--director-dock-active-surface)", color: "var(--director-dock-fg-strong)" } : undefined} onClick={(event) => chooseMode(item.mode, event)}>{label}</button></Tooltip>;
             })}
         </div>
-        <div className="pointer-events-auto absolute right-3 top-3 flex w-[72px] flex-col items-center gap-1.5" role="group" aria-label="方向球">
+        <div className="pointer-events-auto absolute right-3 top-3 flex w-[72px] flex-col items-center gap-2" role="group" aria-label="方向球">
             <div className="relative size-[72px] rounded-full bg-neutral-900/90 shadow-lg" aria-label="点击轴向切换正交视角">
                 <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 72 72">
                     {heads.map((head) => <line key={head.id} x1="36" y1="36" x2={head.x} y2={head.y} className="stroke-white/20" strokeWidth="1" />)}
@@ -44,7 +44,7 @@ export function DirectorViewToolbar({ viewMode, orientation = [0, 0, 0, 1], onVi
                     return <button key={head.id} type="button" aria-label={head.label} aria-pressed={viewMode === head.mode} title={head.label} onClick={(event) => chooseMode(head.mode!, event)} className={`absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[length:var(--text-small)] font-semibold text-white    focus-visible:outline-[var(--control-focus-ring)] ${emphasized ? axisColors[head.id] : "bg-neutral-600"}`} style={style}>{emphasized ? head.id[0].toUpperCase() : ""}</button>;
                 })}
             </div>
-            <button type="button" aria-label="重置视角" onClick={(event) => { onResetView?.(); releaseDirectorFocusAfterPointer(event); }} className="w-full rounded-md bg-neutral-900/90 py-0.5 text-[length:var(--text-small)] text-white/70 studioFeedbackMotion hover:bg-neutral-800 hover:text-white focus-visible:outline-[var(--control-focus-ring)] motion-reduce:transition-none">重置视角</button>
+            <button type="button" aria-label="重置视角" onClick={(event) => { onResetView?.(); releaseDirectorFocusAfterPointer(event); }} className="w-full rounded-md bg-neutral-900/90 py-0 text-[length:var(--text-small)] text-white/70 studioFeedbackMotion hover:bg-neutral-800 hover:text-white focus-visible:outline-[var(--control-focus-ring)] motion-reduce:transition-none">重置视角</button>
         </div>
     </div>;
 }

@@ -82,7 +82,7 @@ export function EditorInspector() {
                 <button
                     type="button"
                     onClick={() => selectClip(null)}
-                    className="w-full rounded-md border border-[var(--director-sequencer-border)] py-1.5 text-xs text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
+                    className="w-full rounded-md border border-[var(--director-sequencer-border)] py-2 text-xs text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
                 >
                     清除选中
                 </button>
@@ -93,7 +93,7 @@ export function EditorInspector() {
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
     return (
-        <h3 className="mb-2 mt-4 text-[length:var(--text-small)] font-medium uppercase tracking-wider text-[var(--director-dock-fg)]/45 first:mt-0">
+        <h3 className="mb-2 mt-4 text-[length:var(--text-small)] font-medium uppercase text-[var(--director-dock-fg)]/45 first:mt-0">
             {children}
         </h3>
     );
@@ -161,7 +161,7 @@ function PropertyField({
 
     return (
         <div className="mb-3">
-            <div className="mb-1.5 flex items-center justify-between">
+            <div className="mb-2 flex items-center justify-between">
                 <span className="text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">{label}</span>
                 {type === "range" && (
                     <span className="tabular-nums text-[length:var(--text-small)] text-[var(--director-dock-fg)]/50">{displayValue}</span>

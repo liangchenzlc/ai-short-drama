@@ -90,8 +90,8 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
                         {downloadStatus.failedItems.map((item) => <li key={item.node.id} className="break-all">{item.fileName}</li>)}
                     </ul>
                     <div className="mt-3 flex gap-2">
-                        <button type="button" className="rounded-lg px-3 py-1.5 text-xs font-medium" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={() => void runBatchDownload(downloadStatus.failedItems)}>重试失败项</button>
-                        <button type="button" className="rounded-lg px-3 py-1.5 text-xs" style={{ color: theme.node.muted }} onClick={() => setDownloadStatus(null)}>关闭</button>
+                        <button type="button" className="rounded-lg px-3 py-2 text-xs font-medium" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={() => void runBatchDownload(downloadStatus.failedItems)}>重试失败项</button>
+                        <button type="button" className="rounded-lg px-3 py-2 text-xs" style={{ color: theme.node.muted }} onClick={() => setDownloadStatus(null)}>关闭</button>
                     </div>
                 </div>
             ) : null}

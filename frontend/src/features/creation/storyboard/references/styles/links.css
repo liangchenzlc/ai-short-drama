@@ -9,7 +9,7 @@
   grid-column: 1 / -1;
   gap: 8px 12px;
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-md);
   color: var(--sub);
@@ -30,7 +30,7 @@
 .creation-reorder-actions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .creation-reorder-actions button,
 .creation-frame-role button,
@@ -62,7 +62,7 @@
 .creation-storyboard-tools > label {
   display: grid;
   min-width: 210px;
-  gap: 6px;
+  gap: 4px;
   color: var(--sub);
   font-size: var(--text-body);
 }

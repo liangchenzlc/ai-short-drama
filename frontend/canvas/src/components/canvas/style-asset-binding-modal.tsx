@@ -92,7 +92,7 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                 <header className="flex justify-between gap-3 border-b border-border py-3 items-center px-5">
                     <div className="min-w-0">
                         <h2 className="text-sm font-semibold">风格执行资产</h2>
-                        <p className="mt-0.5 text-[length:var(--fs-label)] text-foreground/45">绑定模型资产、兼容范围、执行参数和许可快照</p>
+                        <p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">绑定模型资产、兼容范围、执行参数和许可快照</p>
                     </div>
                     <Button className="shrink-0" icon={<Plus className="size-3.5" />} disabled={draft.assets.length >= MAX_STYLE_ASSETS} title={draft.assets.length >= MAX_STYLE_ASSETS ? `最多绑定 ${MAX_STYLE_ASSETS} 个资产` : undefined} onClick={addAsset}>添加资产</Button>
                 </header>
@@ -103,7 +103,7 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                             <label className="flex items-center justify-between gap-3 text-xs">
                                 <span className="min-w-0">
                                     <span className="block font-medium">执行策略</span>
-                                    <span className="mt-0.5 block text-[length:var(--fs-tiny)] text-foreground/42">不兼容、未验证资产如何处理</span>
+                                    <span className="mt-1 block text-[length:var(--fs-tiny)] text-foreground/42">不兼容、未验证资产如何处理</span>
                                 </span>
                                 <Select<NonNullable<StyleProfileSnapshot["executionPolicy"]>>
                                     className="shrink-0"
@@ -154,7 +154,7 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
 
                 <footer className="flex gap-3 border-t border-border py-3 flex-row items-center justify-between px-5">
                     <div className="flex min-w-0 items-start gap-2 text-[length:var(--fs-tiny)] text-foreground/45">
-                        {issues.length ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-500" /> : <Check className="mt-0.5 size-3.5 shrink-0" />}
+                        {issues.length ? <AlertTriangle className="mt-1 size-3.5 shrink-0 text-red-500" /> : <Check className="mt-1 size-3.5 shrink-0" />}
                         <span className="min-w-0 leading-5">{issues.length ? `${issues.length} 个资产需要处理：${issues[0].message}` : `${draft.assets.length} 个资产，${draft.assets.filter((asset) => asset.enabled).length} 个已启用`}</span>
                     </div>
                     <div className="flex shrink-0 justify-end gap-2">
@@ -188,7 +188,7 @@ function AssetEditor({ asset, onChange, onDelete }: { asset: StyleAssetBinding; 
 
             {validationMessage ? (
                 <div className="flex gap-2 border-l-2 border-red-500 bg-red-500/5 px-3 py-2 text-[length:var(--fs-label)] leading-5 text-foreground/65">
-                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-500" />
+                    <AlertTriangle className="mt-1 size-3.5 shrink-0 text-red-500" />
                     <span>{validationMessage}</span>
                 </div>
             ) : null}
@@ -238,7 +238,7 @@ function AssetEditor({ asset, onChange, onDelete }: { asset: StyleAssetBinding; 
 
             {asset.enabled !== false && (asset.kind === "lora" || asset.kind === "reference") ? (
                 <div className="flex gap-2 border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-[length:var(--fs-label)] leading-5 text-foreground/60">
-                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                    <AlertTriangle className="mt-1 size-3.5 shrink-0 text-amber-500" />
                     <span>当前通用生成协议尚未启用{asset.kind === "lora" ? " LoRA" : "参考图组自动注入"}适配器。兼容降级会继续执行项目 Prompt；严格策略会在生成前阻止任务。</span>
                 </div>
             ) : null}
@@ -324,7 +324,7 @@ type AssetFieldProps = {
 
 function AssetKindIcon({ kind }: { kind: StyleAssetKind }) {
     return (
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded bg-foreground/5 text-foreground/55">
+        <span className="mt-1 grid size-7 shrink-0 place-items-center rounded bg-foreground/5 text-foreground/55">
             {kind === "lora" ? <SlidersHorizontal className="size-3.5" /> : kind === "reference" ? <FileImage className="size-3.5" /> : kind === "template" ? <Box className="size-3.5" /> : <Link2 className="size-3.5" />}
         </span>
     );
@@ -347,5 +347,5 @@ function assetStatusLabel(status: StyleAssetStatus) {
 }
 
 function Field({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
-    return <label className={`grid gap-1.5 text-xs ${className}`}><span className="font-medium text-foreground/60">{label}</span>{children}</label>;
+    return <label className={`grid gap-2 text-xs ${className}`}><span className="font-medium text-foreground/60">{label}</span>{children}</label>;
 }

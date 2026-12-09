@@ -533,7 +533,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         type="button"
                         // 版本徽标必须能在节点参数面板打开时继续点击；它是版本对比的稳定入口，
                         // 不能被 resize handle 或面板的 textarea 覆盖。
-                        className="absolute left-0 bottom-[calc(100%+24px)] z-[var(--node-z-overlay)] grid size-7 place-items-center rounded-[var(--r-full)] border p-0.5 text-[var(--node-badge-fs)] font-semibold leading-none studioFeedbackMotion hover:-translate-y-px motion-reduce:hover:translate-y-0"
+                        className="absolute left-0 bottom-[calc(100%+24px)] z-[var(--node-z-overlay)] grid size-7 place-items-center rounded-[var(--r-full)] border p-1 text-[var(--node-badge-fs)] font-semibold leading-none studioFeedbackMotion hover:-translate-y-px motion-reduce:hover:translate-y-0"
                         style={{
                             background: data.metadata.versionPrimary ? theme.accent.primarySoft : theme.toolbar.panel,
                             borderColor: data.metadata.versionPrimary ? theme.accent.primary : theme.toolbar.border,
@@ -565,7 +565,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
                     >
-                        <div className="flex items-center gap-0.5 rounded-[var(--r-md)] border px-1 py-1" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}>
+                        <div className="flex items-center gap-1 rounded-[var(--r-md)] border px-1 py-1" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}>
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="下载图片" icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(liveNode())} /> : null}
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="创建副本" icon={<Copy className="size-3.5" />} onClick={() => duplicateNode?.(liveNode())} /> : null}
                             {hasImageContent ? (
@@ -794,7 +794,7 @@ function NodeExternalHeader({ node, scale, dimensionLabel, active, editable, edi
                     <input
                         autoFocus
                         value={draft}
-                        className="h-6 min-w-20 max-w-[190px] flex-1 truncate rounded bg-transparent px-1.5 text-xs font-medium outline-none"
+                        className="h-6 min-w-20 max-w-[190px] flex-1 truncate rounded bg-transparent px-2 text-xs font-medium outline-none"
                         style={{ background: "transparent", color: theme.node.text }}
                         onChange={(event) => onDraftChange(event.target.value)}
                         onFocus={(event) => event.currentTarget.select()}
@@ -806,7 +806,7 @@ function NodeExternalHeader({ node, scale, dimensionLabel, active, editable, edi
                         aria-label="节点名称"
                     />
                 ) : editable ? (
-                    <button type="button" className="group flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 text-xs font-medium outline-none studioFeedbackMotion hover:opacity-100" style={{ opacity: active ? 1 : 0.78, outlineColor: theme.node.muted }} onClick={onEdit} aria-label={`编辑节点名称：${node.title}`}>
+                    <button type="button" className="group flex min-w-0 flex-1 items-center gap-1 rounded px-1 text-xs font-medium outline-none studioFeedbackMotion hover:opacity-100" style={{ opacity: active ? 1 : 0.78, outlineColor: theme.node.muted }} onClick={onEdit} aria-label={`编辑节点名称：${node.title}`}>
                         <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
                         <Pencil className="canvas-node-title-edit-icon size-3.5 shrink-0 opacity-55 studioFeedbackMotion group-hover:opacity-100" />
                     </button>

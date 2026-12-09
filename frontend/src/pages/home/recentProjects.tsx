@@ -1,6 +1,6 @@
 import { projectsApi } from '@host/api/projects/management';
-import { ProjectCard } from '@host/features/projects/list/ProjectCard';
-import { Button, Skeleton } from 'antd';
+import { ProjectCard, ProjectCardSkeleton } from '@host/features/projects/list/ProjectCard';
+import { Button } from 'antd';
 import { useHomeList } from './useHomeList';
 import '../../features/projects/list/index.css';
 
@@ -20,7 +20,7 @@ export function RecentProjects() {
       )}
       {list.status !== 'ready' && (
         <div className="homeProjectGrid" style={{ visibility: list.status === 'error' ? 'hidden' : undefined }} role="status" aria-label="正在加载最近项目">
-          {[0, 1, 2, 3].map((item) => <Skeleton.Image key={item} className="homeProjectSkeleton" />)}
+          {[0, 1, 2, 3].map((item) => <ProjectCardSkeleton key={item} />)}
         </div>
       )}
       {list.status === 'ready' && (

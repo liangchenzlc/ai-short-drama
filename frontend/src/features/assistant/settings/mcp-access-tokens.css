@@ -1,7 +1,7 @@
 .mcp-settings { min-width: 0; }
 .mcp-endpoint { display: grid; gap: 8px; max-width: 620px; }
 .mcp-endpoint > span { color: var(--sub); font-size: var(--text-label); }
-.mcp-endpoint-box, .mcp-secret-line { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); }
+.mcp-endpoint-box, .mcp-secret-line { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); }
 .mcp-endpoint-box .ant-input, .mcp-secret-line .ant-input { padding-inline: 4px; border: 0; background: transparent; box-shadow: none; }
 .mcp-endpoint-box .ant-input { color: var(--sub); }
 .mcp-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 32px 0 12px; }
@@ -21,7 +21,7 @@
 .mcp-token-hint { color: var(--sub); font-family: Consolas, monospace; font-size: var(--text-label); overflow-wrap: anywhere; }
 .mcp-state { color: var(--sub); font-size: var(--text-label); }
 .mcp-state.active { color: var(--success); }
-.mcp-token-actions { gap: 2px; }
+.mcp-token-actions { gap: 4px; }
 .mcp-empty { padding: 72px 24px; text-align: center; color: var(--sub); }
 .mcp-dialog { width: min(600px, calc(100vw - 48px)); }
 .mcp-token-form { display: grid; gap: 24px; }

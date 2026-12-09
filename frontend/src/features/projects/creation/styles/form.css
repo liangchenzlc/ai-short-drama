@@ -49,7 +49,7 @@
 .project-form select {
   width: 100%;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   background: var(--canvas);

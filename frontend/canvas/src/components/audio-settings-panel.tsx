@@ -17,7 +17,7 @@ type AudioSettingsPanelProps = {
     className?: string;
 };
 
-export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[var(--panel-width-compact)] space-y-4 rounded-2xl px-1 py-0.5" }: AudioSettingsPanelProps) {
+export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[var(--panel-width-compact)] space-y-4 rounded-2xl px-1 py-0" }: AudioSettingsPanelProps) {
     const model = config.model || config.audioModel;
     const profile = audioSpeechProfile(model);
     const voice = normalizeAudioVoiceValue(config.audioVoice, model);
@@ -53,7 +53,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             aria-busy={preview.status === "loading"}
                             disabled={!previewAvailable}
                             title={previewAvailable ? "试听使用当前模型，可能收费；停止仅结束播放或观察。刷新后请在任务中心核对已受理任务。" : "当前模型或音色暂不支持试听"}
-                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs studioFeedbackMotion hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
+                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs studioFeedbackMotion hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
                             style={{ borderColor: previewing ? theme.node.text : theme.node.stroke, color: theme.node.text }}
                             onMouseDown={(event) => event.stopPropagation()}
                             onClick={() => { if (previewing) session.current?.stop(); else void session.current?.start(config); }}
@@ -62,7 +62,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             <span>{previewing ? "停止试听" : "试听（可能收费）"}</span>
                         </button>
                     }>
-                        <div className="grid grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-3 gap-2">
                             {profile.voices.map((item) => (
                                 <OptionPill key={item.value} selected={voice === item.value} theme={theme} onClick={() => { session.current?.stop(); onConfigChange("audioVoice", item.value); }}>
                                     {item.label}
@@ -73,7 +73,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     </SettingGroup>
                 ) : null}
                 <SettingGroup title="格式" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {profile.formats.map((item) => (
                             <OptionPill key={item.value} selected={format === item.value} theme={theme} onClick={() => onConfigChange("audioFormat", item.value)}>
                                 {item.label}
@@ -83,7 +83,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 </SettingGroup>
                 {profile.showSpeed ? (
                     <SettingGroup title="语速" color={theme.node.muted}>
-                        <div className="grid grid-cols-4 gap-2.5">
+                        <div className="grid grid-cols-4 gap-2">
                             {profile.speedOptions.map((value) => (
                                 <OptionPill key={value} selected={speed === value} theme={theme} onClick={() => onConfigChange("audioSpeed", value)}>
                                     {audioSpeedLabel(value, model)}
@@ -154,7 +154,7 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
 
 function SettingGroup({ title, color, action, children }: { title: string; color: string; action?: ReactNode; children: ReactNode }) {
     return (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs font-medium" style={{ color }}>
                 <span>{title}</span>
                 {action}

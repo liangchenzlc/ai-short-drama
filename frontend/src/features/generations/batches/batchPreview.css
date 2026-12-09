@@ -13,7 +13,7 @@
 .batchPreviewSummary {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
 }
 
 .batchPreviewSummary strong {

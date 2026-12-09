@@ -65,7 +65,7 @@
     .assetHistoryTaskInfo {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 6px;
+      gap: 4px;
       min-width: 0;
       strong { overflow-wrap: anywhere; color: var(--ink); font-size: var(--text-body); font-weight: 500; }
       time { overflow-wrap: anywhere; color: var(--sub); font-size: var(--text-label); font-variant-numeric: tabular-nums; }

@@ -1,6 +1,6 @@
 import { BusyButton } from '@host/shared/ui/busyButton';
 import { ProviderModelMenu, type ProviderModelOption } from '@host/features/ai-config/selection/providerModelMenu';
-import { Popover } from 'antd';
+import { Popover, Tooltip } from 'antd';
 import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 
@@ -34,6 +34,6 @@ export function ProviderModelPicker({ items, value, onChange, label, placeholder
       onKeyDown={event => {
         if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setLast(event.key === 'ArrowUp'); setOpen(true); }
         if (event.key === 'Escape' && open) { event.stopPropagation(); close(); }
-      }}><span title={selected?.label}>{selected?.label ?? placeholder}</span><ChevronDown size={14} aria-hidden="true" /></BusyButton>
+      }}><Tooltip title={selected && [selected.label, selected.detail].filter(Boolean).join(' · ')}><span>{selected?.label ?? placeholder}</span></Tooltip><ChevronDown size={14} aria-hidden="true" /></BusyButton>
   </Popover>;
 }

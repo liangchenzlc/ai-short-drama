@@ -39,7 +39,7 @@
 .media-library select,
 .media-library input {
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -67,7 +67,7 @@
   font-size: var(--text-body);
 }
 .media-items p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   font-variant-numeric: tabular-nums;
 }
 .media-jobs {
@@ -75,7 +75,7 @@
 }
 .media-jobs progress {
   display: block;
-  margin: 10px 0 4px;
+  margin: 8px 0 4px;
   max-width: 100%;
   accent-color: var(--accent);
 }

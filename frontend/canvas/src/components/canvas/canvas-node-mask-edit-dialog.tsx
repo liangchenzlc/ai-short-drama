@@ -95,7 +95,7 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
             <ToolButton title="重置蒙版" onClick={resetMask}><RotateCcw /></ToolButton>
         </CanvasInlineEditorHeader>
 
-        <div data-canvas-no-zoom="true" className="canvasInlineEditorFooter absolute left-1/2 top-[calc(100%+14px)] flex w-[min(520px,90vw)] items-center gap-1.5 rounded-2xl border border-white/10 bg-[#242424]/96 p-1.5 text-white shadow-2xl" style={{ transform: screenTransform, transformOrigin: "center top" }}>
+        <div data-canvas-no-zoom="true" className="canvasInlineEditorFooter absolute left-1/2 top-[calc(100%+14px)] flex w-[min(520px,90vw)] items-center gap-2 rounded-2xl border border-white/10 bg-[#242424]/96 p-2 text-white shadow-2xl" style={{ transform: screenTransform, transformOrigin: "center top" }}>
             <div className="relative min-w-0 flex-1">
                 <input aria-label="局部重绘要求" type="text" value={prompt} placeholder="描述选中区域需要如何修改…" onChange={(event) => { setPrompt(event.target.value); setError(""); }} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") void submit(); }} className="block h-9 w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25" />
                 {error ? <div className="absolute left-1 top-[calc(100%+8px)] whitespace-nowrap rounded-lg bg-[#242424]/96 px-2 py-1 text-xs font-medium text-red-400 shadow-lg">{error}</div> : null}

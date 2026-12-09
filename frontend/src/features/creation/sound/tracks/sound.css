@@ -26,7 +26,7 @@
 .sound-editor nav button {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -56,7 +56,7 @@
 .sound-subtitle label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .sound-fields audio,
 .sound-candidate audio {
@@ -118,7 +118,7 @@
 .sound-header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .sound-help.ant-btn {
   flex: 0 0 28px;

@@ -51,7 +51,7 @@
 }
 .remote-asset-library > .batch-toolbar {
   margin-bottom: 16px;
-  padding: 10px 0;
+  padding: 8px 0;
   gap: var(--space-action);
   border-top: 1px solid var(--hair);
 }

@@ -1655,7 +1655,7 @@ export function CanvasDirectorWorkbench({ open, scene, projectId, imageNodes, on
                     {navigationTab === "actors" ? <>
                         <PanelTitle title="添加角色" />
                         <div className="px-2 pb-2">{draft.objects.filter((object) => object.kind === "actor" || object.primitive === "character").map((object) => <SceneRow key={object.id} active={selectedObjectId === object.id} icon={<UserRound />} label={object.name} visible={object.visible} locked={object.locked} onVisibilityChange={() => commit((current) => toggleDirectorObjectVisibility(current, object.id))} onLockChange={() => commit((current) => toggleDirectorObjectLock(current, object.id))} onClick={() => selectSceneItem(object.id, false)} onDuplicate={() => copyObject(object.id)} onDelete={() => removeObject(object.id)} />)}</div>
-                        <div className="space-y-0.5 px-2 pb-3">
+                        <div className="space-y-1 px-2 pb-3">
                             <button type="button" data-testid="director-actor-local-upload" aria-label="本地上传" className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[length:var(--fs-tiny)] leading-5 studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" onClick={(event) => { modelInputRef.current?.click(); releaseDirectorFocusAfterPointer(event); }}><FileUp className="size-3.5 shrink-0 opacity-70" aria-hidden /><span>本地上传</span></button>
                             {DIRECTOR_ACTOR_PRESET_OPTIONS.filter((preset) => preset.id !== "geometric").map((preset) => <button key={preset.id} type="button" data-testid={`director-actor-preset-${preset.id}`} aria-label={preset.label} className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[length:var(--fs-tiny)] leading-5 studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" onClick={(event) => { addActorPreset(preset.id); releaseDirectorFocusAfterPointer(event); }}><UserRound className="size-3.5 shrink-0 opacity-70" aria-hidden /><span>{preset.label}</span></button>)}
                             <button type="button" data-testid="director-actor-crowd-3x3" aria-label={DIRECTOR_ACTOR_CROWD_LABEL} aria-expanded={crowdConfigOpen} className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[length:var(--fs-tiny)] leading-5 studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setCrowdConfigPosition({ left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - 272)), top: Math.max(140, Math.min(rect.top + rect.height / 2, window.innerHeight - 140)) }); setCrowdConfigOpen(true); releaseDirectorFocusAfterPointer(event); }}><UserRound className="size-3.5 shrink-0 opacity-70" aria-hidden /><span className="flex-1">{DIRECTOR_ACTOR_CROWD_LABEL}</span><ChevronRight className="size-3.5 opacity-55" aria-hidden /></button>
@@ -1679,7 +1679,7 @@ export function CanvasDirectorWorkbench({ open, scene, projectId, imageNodes, on
                     </> : null}
                     {navigationTab === "panorama" ? <>
                         <PanelTitle title="全景图" />
-                        <div className="space-y-0.5 px-2 pb-3">
+                        <div className="space-y-1 px-2 pb-3">
                             <PanoramaAction label={panoramaUploading ? "正在上传…" : "本地上传"} icon={<FileUp />} disabled={panoramaUploading} onClick={() => panoramaInputRef.current?.click()} />
                             <PanoramaAction label="历史记录" icon={<Clock3 />} onClick={() => setPanoramaHistoryOpen(true)} />
                             <PanoramaAction label={panoramaAIBusy ? "AI生成中…" : "AI生成"} icon={<Sparkles />} onClick={() => setPanoramaAIOpen(true)} />
@@ -1707,17 +1707,17 @@ export function CanvasDirectorWorkbench({ open, scene, projectId, imageNodes, on
                                 <span>{sceneReferenceUploading ? "正在上传并加入导演台…" : sceneReferenceImage ? `当前参考图：${sceneReferenceImage.name}` : "点击上传图片或拖拽本地图片至此"}</span>
                             </button>
                             <p className="text-[length:var(--text-small)] leading-4 opacity-60">上传后会加入画布图片节点和素材库，并作为场景参考立牌插入当前导演台。</p>
-                            <div className="rounded-lg border p-2.5 text-[length:var(--text-small)] leading-4" style={{ borderColor: theme.toolbar.border }}>
-                                <div className="mb-2 flex items-center gap-1.5 font-medium"><ScanSearch className="size-3.5" aria-hidden />选择是否覆盖场景</div>
+                            <div className="rounded-lg border p-2 text-[length:var(--text-small)] leading-4" style={{ borderColor: theme.toolbar.border }}>
+                                <div className="mb-2 flex items-center gap-2 font-medium"><ScanSearch className="size-3.5" aria-hidden />选择是否覆盖场景</div>
                                 <div className="grid grid-cols-2 gap-1">
-                                    <button type="button" data-testid="director-layout-insert" aria-pressed={sceneLayoutMode === "insert"} className="rounded-md border px-1.5 py-1.5" style={{ borderColor: theme.toolbar.border, background: sceneLayoutMode === "insert" ? theme.toolbar.itemHover : "transparent" }} onClick={() => setSceneLayoutMode("insert")}>插入当前导演台</button>
-                                    <button type="button" data-testid="director-layout-replace" aria-pressed={sceneLayoutMode === "replace"} className="rounded-md border px-1.5 py-1.5" style={{ borderColor: theme.toolbar.border, background: sceneLayoutMode === "replace" ? theme.toolbar.itemHover : "transparent" }} onClick={() => setSceneLayoutMode("replace")}>覆盖当前导演台</button>
+                                    <button type="button" data-testid="director-layout-insert" aria-pressed={sceneLayoutMode === "insert"} className="rounded-md border px-2 py-2" style={{ borderColor: theme.toolbar.border, background: sceneLayoutMode === "insert" ? theme.toolbar.itemHover : "transparent" }} onClick={() => setSceneLayoutMode("insert")}>插入当前导演台</button>
+                                    <button type="button" data-testid="director-layout-replace" aria-pressed={sceneLayoutMode === "replace"} className="rounded-md border px-2 py-2" style={{ borderColor: theme.toolbar.border, background: sceneLayoutMode === "replace" ? theme.toolbar.itemHover : "transparent" }} onClick={() => setSceneLayoutMode("replace")}>覆盖当前导演台</button>
                                 </div>
-                                <p className="mt-1.5 opacity-60">{sceneLayoutMode === "insert" ? "作为站位参考层插入，不覆盖当前全景、角色和机位" : "作为站位参考层插入，覆盖当前全景、角色和机位"}</p>
-                                <button type="button" data-testid="director-layout-analyze" disabled={!sceneReferenceImage || sceneLayoutBusy} className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border font-medium studioFeedbackMotion enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40" style={{ borderColor: theme.toolbar.border }} onClick={() => void analyzeSceneReference()}>
+                                <p className="mt-2 opacity-60">{sceneLayoutMode === "insert" ? "作为站位参考层插入，不覆盖当前全景、角色和机位" : "作为站位参考层插入，覆盖当前全景、角色和机位"}</p>
+                                <button type="button" data-testid="director-layout-analyze" disabled={!sceneReferenceImage || sceneLayoutBusy} className="mt-2 flex h-8 w-full items-center justify-center gap-2 rounded-lg border font-medium studioFeedbackMotion enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40" style={{ borderColor: theme.toolbar.border }} onClick={() => void analyzeSceneReference()}>
                                     <ScanSearch className="size-3.5" aria-hidden />{sceneLayoutBusy ? "正在识别站位…" : "生成站位参考"}
                                 </button>
-                                <p className="mt-1.5 opacity-60">图片会发送给已配置的文本/视觉模型（可能产生服务商费用）；识别坐标为近似值，生成后可在场景中调整。</p>
+                                <p className="mt-2 opacity-60">图片会发送给已配置的文本/视觉模型（可能产生服务商费用）；识别坐标为近似值，生成后可在场景中调整。</p>
                             </div>
                         </div> : <>
                             <PanelTitle title="3D 素材" />
@@ -1862,8 +1862,8 @@ export function CanvasDirectorWorkbench({ open, scene, projectId, imageNodes, on
             </Modal>
             <Modal title="生成历史" open={panoramaHistoryOpen} onCancel={() => setPanoramaHistoryOpen(false)} footer={null} destroyOnHidden width={680}>
                 <div className="mb-4 flex gap-2" role="group" aria-label="历史范围">
-                    <button type="button" aria-pressed={panoramaHistoryScope === "all"} className="rounded-lg px-3 py-1.5 text-xs aria-pressed:bg-white/10" onClick={() => setPanoramaHistoryScope("all")}>全部画布</button>
-                    <button type="button" aria-pressed={panoramaHistoryScope === "canvas"} className="rounded-lg px-3 py-1.5 text-xs aria-pressed:bg-white/10" onClick={() => setPanoramaHistoryScope("canvas")}>本画布</button>
+                    <button type="button" aria-pressed={panoramaHistoryScope === "all"} className="rounded-lg px-3 py-2 text-xs aria-pressed:bg-white/10" onClick={() => setPanoramaHistoryScope("all")}>全部画布</button>
+                    <button type="button" aria-pressed={panoramaHistoryScope === "canvas"} className="rounded-lg px-3 py-2 text-xs aria-pressed:bg-white/10" onClick={() => setPanoramaHistoryScope("canvas")}>本画布</button>
                 </div>
                 <div className="grid max-h-[55vh] grid-cols-3 gap-2 overflow-y-auto">
                     {panoramaHistoryScope === "all" ? imageAssets.map((asset) => <button key={asset.id} type="button" className="overflow-hidden rounded-lg border text-left studioFeedbackMotion hover:border-[var(--ui-hover-line)]" onClick={() => setPanorama(asset.data.dataUrl, asset.data.storageKey, asset.title)}>
@@ -1947,7 +1947,7 @@ function ObjectInspector({ object, rendered, playhead, selectedBone, tab, motion
             <div className="director-pose-adjust-header"><div>姿势调节</div></div>
             {mappedBones.length ? !object.url ? <div className="director-pose-controls space-y-3">{directorProceduralPoseControlGroups.map((group) => {
                 const controls = group.controls.filter((control) => mappedBones.includes(control.bone));
-                return controls.length ? <section key={group.label} className="space-y-1.5"><h4 className="text-[length:var(--fs-tiny)] opacity-55">{group.label}</h4>{controls.map(({ bone, axisIndex, label, direction }) => {
+                return controls.length ? <section key={group.label} className="space-y-2"><h4 className="text-[length:var(--fs-tiny)] opacity-55">{group.label}</h4>{controls.map(({ bone, axisIndex, label, direction }) => {
                     const rotation = object.boneOverrides?.[bone] || poseDeltas[bone] || [0, 0, 0, 1] as DirectorQuat;
                     const sidePrefix = bone.startsWith("left") ? "左 " : bone.startsWith("right") ? "右 " : "";
                     const axisLabel = `${sidePrefix}${label}`;
@@ -1960,7 +1960,7 @@ function ObjectInspector({ object, rendered, playhead, selectedBone, tab, motion
                 const bones = group.bones.filter((bone) => mappedBones.includes(bone));
                 return bones.length ? <section key={group.label} className="space-y-2"><h4 className="text-[length:var(--fs-tiny)] opacity-55">{group.label}</h4>{bones.map((bone) => {
                     const rotation = object.boneOverrides?.[bone] || poseDeltas[bone] || [0, 0, 0, 1] as DirectorQuat;
-                    return <div key={bone} data-director-bone-row={bone} className={`rounded-md p-1.5 transition ${selectedBone === bone ? "bg-white/5 ring-1 ring-[var(--workspace-accent)]/50" : ""}`} onPointerDown={() => onSelectBone(bone)}>
+                    return <div key={bone} data-director-bone-row={bone} className={`rounded-md p-2 transition ${selectedBone === bone ? "bg-white/5 ring-1 ring-[var(--workspace-accent)]/50" : ""}`} onPointerDown={() => onSelectBone(bone)}>
                         <div className="mb-1 flex items-center justify-between gap-2"><button type="button" aria-label={`选择骨骼 ${directorBoneLabel(bone)}`} aria-pressed={selectedBone === bone} className="min-w-0 flex-1 truncate text-left text-[length:var(--fs-label)]" onClick={() => onSelectBone(bone)}>{directorBoneLabel(bone)}</button><Button size="small" aria-label={`重置骨骼 ${directorBoneLabel(bone)}`} onClick={() => resetBone(bone)}>重置</Button></div>
                         <BoneRotationFields boneLabel={directorBoneLabel(bone)} label="" rotation={rotation} onChange={(next) => onBoneRotationStage(bone, next)} onChangeComplete={onBoneRotationCommit} />
                     </div>;
@@ -1998,9 +1998,9 @@ function MultiObjectInspector({ objects, representative, rendered, playhead, cap
     const title = isActorSelection ? `角色 (${objects.length})` : `对象 (${objects.length})`;
     return <div className="space-y-3 p-3">
         <h3 className="text-sm font-medium">{title}</h3>
-        <div className="grid grid-cols-2 rounded-lg bg-black/5 p-0.5 dark:bg-white/5" role="tablist" aria-label="多选属性">
-            <button type="button" role="tab" aria-selected={tab === "properties"} className={`rounded-md px-3 py-1.5 text-xs transition ${tab === "properties" ? "bg-white shadow-sm dark:bg-white/10" : "opacity-65 hover:opacity-100"}`} onClick={() => setTab("properties")}>属性</button>
-            <button type="button" role="tab" aria-selected={tab === "pose"} disabled={!isActorSelection} className={`rounded-md px-3 py-1.5 text-xs studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-30 ${tab === "pose" ? "bg-white shadow-sm dark:bg-white/10" : "opacity-65 hover:opacity-100"}`} onClick={() => setTab("pose")}>姿势</button>
+        <div className="grid grid-cols-2 rounded-lg bg-black/5 p-1 dark:bg-white/5" role="tablist" aria-label="多选属性">
+            <button type="button" role="tab" aria-selected={tab === "properties"} className={`rounded-md px-3 py-2 text-xs transition ${tab === "properties" ? "bg-white shadow-sm dark:bg-white/10" : "opacity-65 hover:opacity-100"}`} onClick={() => setTab("properties")}>属性</button>
+            <button type="button" role="tab" aria-selected={tab === "pose"} disabled={!isActorSelection} className={`rounded-md px-3 py-2 text-xs studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-30 ${tab === "pose" ? "bg-white shadow-sm dark:bg-white/10" : "opacity-65 hover:opacity-100"}`} onClick={() => setTab("pose")}>姿势</button>
         </div>
         <p className="text-xs leading-relaxed opacity-60">已选中 {objects.length} 个{isActorSelection ? "角色" : "对象"}，修改将同步应用到全部选中对象</p>
         {tab === "properties" ? <>
@@ -2093,7 +2093,7 @@ function BoneRotationFields({ rotation, label = "骨骼旋转（局部角度 °�
         lastEmittedRotation.current = nextRotation;
         onChange(nextRotation);
     };
-    const controls = <div className="space-y-1.5">
+    const controls = <div className="space-y-2">
         {axisIndices.map((index) => {
             const direction = axisDirections[index] ?? 1;
             const controlValue = degrees[index] * direction;
@@ -2154,7 +2154,7 @@ function SceneRow({ active, icon, label, visible, locked, depth = 0, groupDisabl
 function AddMenuButton({ label, items, open, onOpenChange }: { label: string; items: MenuProps["items"]; open?: boolean; onOpenChange?: (open: boolean) => void }) {
     return <Dropdown open={open} onOpenChange={onOpenChange} trigger={["click"]} placement="bottomRight" menu={{ items }}><button type="button" aria-label={label} title={label} className="grid size-8 shrink-0 place-items-center rounded-md studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"><Plus className="size-3.5" /></button></Dropdown>;
 }
-function QuickAdd({ label, icon, onClick }: { label: string; icon: ReactElement; onClick: () => void }) { return <button type="button" className="flex h-8 items-center gap-1.5 border px-2 text-[length:var(--fs-tiny)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/5" onClick={(event) => { onClick(); releaseDirectorFocusAfterPointer(event); }}><span className="[&>svg]:size-3.5">{icon}</span><span className="truncate">{label}</span></button>; }
+function QuickAdd({ label, icon, onClick }: { label: string; icon: ReactElement; onClick: () => void }) { return <button type="button" className="flex h-8 items-center gap-2 border px-2 text-[length:var(--fs-tiny)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/5" onClick={(event) => { onClick(); releaseDirectorFocusAfterPointer(event); }}><span className="[&>svg]:size-3.5">{icon}</span><span className="truncate">{label}</span></button>; }
 function PanoramaAction({ label, icon, disabled, onClick }: { label: string; icon: ReactElement; disabled?: boolean; onClick: () => void }) { return <button type="button" disabled={disabled} className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm studioFeedbackMotion hover:bg-white/5 disabled:opacity-55" onClick={(event) => { onClick(); releaseDirectorFocusAfterPointer(event); }}><span className="[&>svg]:size-4">{icon}</span><span>{label}</span></button>; }
 function PanoramaHistoryThumbnail({ storageKey, fallback }: { storageKey?: string; fallback: string }) {
     const [url, setUrl] = useState(fallback);

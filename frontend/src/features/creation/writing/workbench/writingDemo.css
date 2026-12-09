@@ -1,16 +1,16 @@
 .standard-creation-layout.is-source .standard-creation-work { grid-template-columns: minmax(0, 1fr); }
 .writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog {
   --writing-control-height: 36px;
-  --writing-radius: 8px;
-  --writing-transition: 160ms ease-out;
-  --writing-panel: #19191b;
-  --writing-field: #232325;
-  --writing-field-border: #39393d;
-  --writing-border-hover: #56565d;
-  --writing-focus: #a2a2ab;
-  --writing-selected: #303034;
-  --writing-dot: #303034;
-  --writing-canvas: #151517;
+  --writing-radius: var(--radius-md);
+  --writing-transition: var(--ui-fast);
+  --writing-panel: var(--ui-surface);
+  --writing-field: var(--ui-inset);
+  --writing-field-border: var(--ui-control);
+  --writing-border-hover: var(--ui-hover-line);
+  --writing-focus: var(--ui-focus);
+  --writing-selected: var(--ui-selected);
+  --writing-dot: var(--ui-grid);
+  --writing-canvas: var(--ui-canvas);
   --writing-dot-grid: radial-gradient(circle, var(--writing-dot) .8px, transparent .8px);
   color: var(--ink);
   font-family: var(--studio-font);
@@ -18,16 +18,16 @@
   scrollbar-color: var(--writing-field-border) transparent;
 }
 :is(.writingWorkbench, .writingSetup, .writingDialog, .writingEpisodeDrawer, .writingSelectionBar, .writingRewritePanel, .writingSubjectPopover, .wbSourceDrawer, .wbNovelDialog, .writingArchiveDialog) {
-  .lucide { flex-shrink: 0; stroke-width: 1.7; }
-  ::selection { background: #45454d; color: var(--ink); }
+  .lucide { flex-shrink: 0; stroke-width: 1.5; }
+  ::selection { background: var(--ui-selected); color: var(--ink); }
   :is(input, textarea) { caret-color: var(--ink); }
   :is(input, textarea)::placeholder { color: var(--placeholder); opacity: 1; }
-  .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--writing-control-height); padding-inline: 12px; border-radius: var(--writing-radius); font-size: var(--text-body); font-weight: 500; box-shadow: none; }
+  .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--writing-control-height); padding-inline: 12px; border-radius: var(--writing-radius); font-size: var(--text-body); font-weight: 500; box-shadow: none; }
   .ant-btn-default:not(:disabled) { border-color: var(--writing-field-border); background: var(--writing-field); color: var(--ink); }
   .ant-btn-default:not(:disabled):hover { border-color: var(--writing-border-hover); background: var(--writing-selected); color: var(--ink); }
-  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous) { border-color: #e3e3e8; background: #e3e3e8; color: #202023; }
-  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):hover { border-color: #f4f4f6; background: #f4f4f6; color: #202023; }
-  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):active { border-color: #c9c9d0; background: #c9c9d0; }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous) { border-color: var(--ui-fill); background: var(--ui-fill); color: var(--ui-on-fill); }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):hover { border-color: var(--ui-fill-hover); background: var(--ui-fill-hover); color: var(--ui-on-fill); }
+  .ant-btn-primary:not(:disabled, .writingRegenerateConfirm .ant-btn-dangerous):active { border-color: var(--ui-fill-active); background: var(--ui-fill-active); }
   .ant-btn-text:not(:disabled) { color: var(--sub); }
   .ant-btn-text:not(:disabled):hover { background: var(--writing-field); color: var(--ink); }
   :is(.ant-input-number, .ant-input-number-affix-wrapper) { min-height: var(--writing-control-height); border-color: var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); box-shadow: none; }
@@ -67,18 +67,18 @@
   transition: opacity var(--ui-fast);
 }
 .writingWorkbench button:disabled, .writingSetup button:disabled, .writingEpisodeDrawer button:disabled { cursor: not-allowed; }
-.writingWorkbench .ant-input-affix-wrapper:focus-within { outline: 2px solid var(--writing-focus); outline-offset: 3px; box-shadow: none; }
+.writingWorkbench .ant-input-affix-wrapper:focus-within { outline: 2px solid var(--writing-focus); outline-offset: 0; box-shadow: none; }
 .writingWorkbench .ant-input-affix-wrapper .ant-input:focus-visible, .writingSetup .ant-input-number-input:focus-visible, .writingDialog .ant-input-number-input:focus-visible { box-shadow: none; }
 .web-episode .creation-top #writingHeader { display: inline-flex; min-width: 0; margin: 0; }
-.writingHeaderControls { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.writingHeaderControls { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .writingHeaderControls .writingSettingsButton { height: 32px; color: var(--sub); }
 .writingDemoTag { padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--radius-sm); color: var(--sub); font-size: var(--text-label); white-space: nowrap; }
-.writingHeaderSave { color: var(--sub); font-size: var(--text-label); white-space: nowrap; }.writingHeaderSave button { min-height: 24px; padding: 2px 6px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
-.writingAssistantNotice { padding: 10px 12px; border-bottom: 1px solid var(--hair); color: var(--sub); font-size: var(--text-label); }
+.writingHeaderSave { color: var(--sub); font-size: var(--text-label); white-space: nowrap; }.writingHeaderSave button { min-height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.writingAssistantNotice { padding: 8px 12px; border-bottom: 1px solid var(--hair); color: var(--sub); font-size: var(--text-label); }
 .standard-creation-layout.is-source.is-assistant-open .creation-assistant-sidebar { display: flex; flex-direction: column; }
 .standard-creation-layout.is-source.is-assistant-open .creation-assistant-sidebar > .writingAssistantNotice { flex: 0 0 auto; height: auto; }
 .standard-creation-layout.is-source.is-assistant-open .creation-assistant-sidebar > div:not(.writingAssistantNotice) { flex: 1; height: auto; min-height: 0; }
-.writingEpisodePicker { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.writingEpisodePicker { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .writingEpisodePicker:hover { border-color: var(--border-control); background: var(--surface-hover); }
 .writingWorkbench { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 16px; width: 100%; height: 100%; min-height: 0; min-width: 0; }
 .writingWorkbench.isNavCollapsed { grid-template-columns: 48px minmax(0, 1fr); }
@@ -86,7 +86,7 @@
 .writingNavTitle { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 12px; margin-bottom: 12px; color: var(--sub); font-size: var(--text-label); font-weight: 500; white-space: nowrap; }
 .writingNavTitle button { display: grid; place-items: center; min-height: 28px; width: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); cursor: pointer; }
 .writingNavTitle button:hover { background: var(--surface-hover); color: var(--ink); }
-.writingNavItem { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 10px 12px; border: 0; border-radius: var(--writing-radius); background: transparent; color: var(--sub); font: inherit; text-align: left; cursor: pointer; }
+.writingNavItem { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 8px 12px; border: 0; border-radius: var(--writing-radius); background: transparent; color: var(--sub); font: inherit; text-align: left; cursor: pointer; }
 .writingNavItem:hover { background: var(--surface-hover); color: var(--ink); }
 .writingNavItem.isCurrent { background: rgb(255 255 255 / 6%); color: var(--ink); font-weight: 500; }
 .writingNavItem:active { background: var(--surface-hover); }
@@ -98,11 +98,11 @@
 .writingSetup { border: 1px solid var(--hair); border-radius: var(--radius-lg); overflow: hidden; }
 .writingPageHeader { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--hair); }
 .writingPageHeader h1 { flex: 1; margin: 0; color: var(--ink); font-size: var(--text-section); font-weight: 600; line-height: 1.5; }
-.writingPageHeader .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.writingPageHeader .ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .writingDocumentScroll, .writingSetupScroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .writingSetup[hidden] { display: none; }
 .writingSetupContent { width: min(calc(100% - 56px), 720px); display: grid; gap: 24px; margin: 0 auto; padding: 32px 0 40px; }
-.writingConflictActions { display: flex; flex-wrap: wrap; gap: 6px; }
+.writingConflictActions { display: flex; flex-wrap: wrap; gap: 4px; }
 .writingInput { box-sizing: border-box; min-height: var(--writing-control-height); padding: 8px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }
 .writingInput:hover { border-color: var(--writing-border-hover); }
 .writingInput:focus { border-color: var(--writing-focus); outline: none; }
@@ -135,15 +135,15 @@
   .writingArchiveTabs > .ant-tabs-content-holder { overflow: auto; overscroll-behavior: contain; }
   .writingArchiveTabs .ant-tabs-tabpane { padding: 24px; }
   .writingArchiveSettings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; margin: 0 0 24px; }
-  .writingArchiveSettings > div { display: grid; gap: 6px; min-width: 0; }
+  .writingArchiveSettings > div { display: grid; gap: 4px; min-width: 0; }
   .writingArchiveSettings dt { color: var(--sub); font-size: var(--text-label); }
   .writingArchiveSettings dd { margin: 0; font-size: var(--text-body); overflow-wrap: anywhere; }
   .writingArchiveText section + section { margin-top: 24px; }
-  h3 { margin: 24px 0 10px; color: var(--sub); font-size: var(--text-body); font-weight: 500; }
+  h3 { margin: 24px 0 8px; color: var(--sub); font-size: var(--text-body); font-weight: 500; }
   .writingArchiveText section:first-child h3 { margin-top: 0; }
   .writingArchiveText p { max-width: 75ch; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); line-height: 1.9; }
   .writingArchiveDetails { border-bottom: 1px solid var(--hair); }
-  .writingArchiveDetails > summary { padding: 12px 2px; color: var(--ink); font-size: var(--text-body); line-height: 1.6; overflow-wrap: anywhere; cursor: pointer; }
+  .writingArchiveDetails > summary { padding: 12px 0; color: var(--ink); font-size: var(--text-body); line-height: 1.6; overflow-wrap: anywhere; cursor: pointer; }
   .writingArchiveDetails > summary:focus-visible { border-radius: var(--radius-sm); }
   .writingArchiveDetailBody { min-width: 0; padding: 8px 0 20px 16px; }
   .writingArchiveDetailBody > .image-preview-trigger { margin-block: 16px; }
@@ -197,9 +197,9 @@
 }
 .writingOutlineGeneration .ant-select { width: 100%; height: 36px; }
 .writingOutlineGeneration .ant-input-number:focus-within { outline: none; box-shadow: none; }
-.writingConfirm { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--ink); font-size: var(--text-label); }
+.writingConfirm { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--ink); font-size: var(--text-label); }
 .writingConfirm > span { flex: 1; }
-.writingConfirm button, .writingDrawerConfirm button { min-height: 26px; padding: 2px 8px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.writingConfirm button, .writingDrawerConfirm button { min-height: 26px; padding: 0 8px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 .writingEpisodeOutlineContent { box-sizing: border-box; width: min(100% - 56px, 960px); margin-inline: auto; padding-block: 24px 40px; }
 .writingEpisodeOutlineToolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; color: var(--sub); font-size: var(--text-label); }
 .writingEpisodeOutlineToolbar > div { display: flex; gap: 8px; }
@@ -211,7 +211,7 @@
   .writingEpisodeOutlineHead { display: flex; align-items: center; gap: 16px; min-width: 0; }
   h2 { display: flex; flex: 1; align-items: center; min-width: 0; margin: 0; color: var(--ink); font-size: var(--text-large); font-weight: 500; }
   .writingEpisodeOutlineNumber { flex: 0 0 auto; white-space: nowrap; cursor: grab; }
-  .writingEpisodeOutlineTitle { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 6px 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; }
+  .writingEpisodeOutlineTitle { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 4px 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; }
   .writingEpisodeOutlineActions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
   .writingEpisodeOutlineActions .ant-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; height: 32px; padding: 0; color: var(--sub); }
   .writingEpisodeOutlineActions .ant-btn:hover { color: var(--ink); }
@@ -233,7 +233,7 @@
 .writingDialog.ui-dialog > header { padding: 20px 24px; }
 .writingDialogBody { display: grid; gap: 24px; padding: 24px; }
 .writingDialogBody p { margin: 0; color: var(--sub); font-size: var(--text-body); line-height: 1.75; }
-.writingDialogField { display: grid; gap: 10px; color: var(--sub); font-size: var(--text-body); }
+.writingDialogField { display: grid; gap: 8px; color: var(--sub); font-size: var(--text-body); }
 .writingDialogBody .ant-input-number { min-height: var(--writing-control-height); }
 .writingDialog.ui-dialog { border-color: var(--writing-field-border); border-radius: var(--radius-lg); background: var(--writing-panel); }
 .writingDialogFooter { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px 20px; border-top: 1px solid var(--hair); background: var(--writing-panel); }
@@ -245,8 +245,8 @@
 .writingScriptArea .cm-line { padding: 0; }.writingScriptArea .cm-placeholder { color: var(--placeholder); }.writingScriptArea .cm-selectionBackground { background: rgb(193 193 197 / 20%) !important; }
 .writingScriptArea .writingSceneHeading { padding-top: 16px; padding-bottom: 16px; font-weight: 600; }.writingSubjectMention { text-decoration: underline dashed 1px var(--writing-focus); text-underline-offset: 4px; cursor: pointer; }
 .writingScriptFooter { flex: 0 0 auto; padding: 12px 24px; border-top: 1px solid var(--hair); color: var(--sub); font-size: var(--text-label); font-variant-numeric: tabular-nums; }.writingScriptFooter.isWarning { color: var(--warning); }
-.writingSelectionBar, .writingRewritePanel, .writingSubjectPopover { box-sizing: border-box; position: fixed; z-index: 1050; border: 1px solid var(--writing-field-border); border-radius: var(--radius-md); background: var(--writing-panel); color: var(--ink); box-shadow: 0 12px 36px rgb(0 0 0 / 32%); }
-.writingSelectionBar { display: flex; gap: 4px; padding: 4px; }.writingSelectionBar button { min-height: 32px; padding: 4px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }.writingSelectionBar button:hover { background: var(--surface-hover); }
+.writingSelectionBar, .writingRewritePanel, .writingSubjectPopover { box-sizing: border-box; position: fixed; z-index: 1050; border: 1px solid var(--writing-field-border); border-radius: var(--radius-md); background: var(--writing-panel); color: var(--ink); box-shadow: var(--shadow-overlay); }
+.writingSelectionBar { display: flex; gap: 4px; padding: 4px; }.writingSelectionBar button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }.writingSelectionBar button:hover { background: var(--surface-hover); }
 .writingRewritePanel { display: grid; gap: 16px; width: 320px; padding: 20px; }.writingRewritePanel > div, .writingRewritePanel footer { display: flex; justify-content: space-between; align-items: center; }.writingRewritePanel > div button, .writingSubjectPopover > button { display: grid; place-items: center; width: 28px; min-height: 28px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); cursor: pointer; }.writingRewritePanel textarea { min-height: 80px; padding: 12px 12px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; line-height: 1.8; resize: none; }.writingRewritePanel textarea:hover { border-color: var(--writing-border-hover); }.writingRewritePanel textarea:focus { border-color: var(--writing-focus); outline: none; }.writingRewritePanel footer span { color: var(--sub); font-size: var(--text-label); }
 .writingRewritePanel > div button:hover, .writingSubjectPopover > button:hover { background: var(--surface-hover); color: var(--ink); }
 .writingRewritePanel .ant-btn { min-height: 32px; padding-inline: 12px; border-radius: var(--writing-radius); }
@@ -254,8 +254,8 @@
 .writingEpisodeDrawer .ant-drawer-header { padding: 20px 24px; }.writingEpisodeDrawer .ant-drawer-body { padding: 20px; }.writingEpisodeDrawer .ant-drawer-footer { padding: 16px 24px; }.writingDrawerEmpty { text-align: center; }.writingDrawerList { display: grid; gap: 8px; }
 .writingEpisodeDrawer .ant-drawer-content { background: var(--writing-panel); }
 .writingDrawerEpisode { border: 1px solid transparent; border-radius: var(--writing-radius); }.writingDrawerEpisode.isCurrent { border-color: var(--writing-field-border); background: var(--writing-selected); }
-.writingDrawerRow { display: flex; align-items: center; gap: 4px; padding: 8px; }.writingDrawerRow input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }.writingDrawerRow input:hover { border-color: var(--writing-border-hover); }.writingDrawerRow input:focus { border-color: var(--writing-focus); outline: none; }.writingDrawerRow button { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); cursor: pointer; }.writingDrawerRow button:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }.writingDrawerRow button:disabled { color: var(--disabled-ink); }.writingDragHandle { display: flex; color: var(--sub); cursor: grab; }.writingDrawerNumber { font-variant-numeric: tabular-nums; }
-.writingDrawerConfirm { display: grid; gap: 8px; padding: 10px; color: var(--warning); font-size: var(--text-label); }.writingDrawerConfirm > div { display: flex; justify-content: flex-end; gap: 6px; }
+.writingDrawerRow { display: flex; align-items: center; gap: 4px; padding: 8px; }.writingDrawerRow input { flex: 1; min-width: 0; padding: 8px 8px; border: 1px solid var(--writing-field-border); border-radius: var(--writing-radius); background: var(--writing-field); color: var(--ink); font: inherit; }.writingDrawerRow input:hover { border-color: var(--writing-border-hover); }.writingDrawerRow input:focus { border-color: var(--writing-focus); outline: none; }.writingDrawerRow button { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--sub); cursor: pointer; }.writingDrawerRow button:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }.writingDrawerRow button:disabled { color: var(--disabled-ink); }.writingDragHandle { display: flex; color: var(--sub); cursor: grab; }.writingDrawerNumber { font-variant-numeric: tabular-nums; }
+.writingDrawerConfirm { display: grid; gap: 8px; padding: 8px; color: var(--warning); font-size: var(--text-label); }.writingDrawerConfirm > div { display: flex; justify-content: flex-end; gap: 4px; }
 .standard-creation-layout.is-source.is-assistant-open .writingWorkbench { grid-template-columns: 48px minmax(0, 1fr); }
 .standard-creation-layout.is-source.is-assistant-open .writingNavTitle span, .standard-creation-layout.is-source.is-assistant-open .writingNavItem span { display: none; }
 .standard-creation-layout.is-source.is-assistant-open .writingNavTitle, .standard-creation-layout.is-source.is-assistant-open .writingNavItem { justify-content: center; padding-inline: 0; }

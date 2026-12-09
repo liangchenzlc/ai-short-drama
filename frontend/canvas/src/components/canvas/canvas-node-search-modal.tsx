@@ -64,7 +64,7 @@ export function CanvasNodeSearchModal({ open, nodes, onClose, onFocus }: { open:
                 <span className="tabular-nums">{query.trim() ? `找到 ${results.length} 个节点` : `最近编辑 · ${results.length} 个节点`}</span>
                 <span className="inline">↑↓ 选择 · Enter 定位 · Esc 关闭</span>
             </div>
-            <div id={RESULT_LIST_ID} role="listbox" aria-label="画布节点搜索结果" className="thin-scrollbar max-h-[54vh] overflow-y-auto overscroll-contain py-1.5">
+            <div id={RESULT_LIST_ID} role="listbox" aria-label="画布节点搜索结果" className="thin-scrollbar max-h-[54vh] overflow-y-auto overscroll-contain py-2">
                 {results.length ? results.map((node, index) => (
                     <CanvasNodeSearchResult
                         key={node.id}
@@ -89,7 +89,7 @@ const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, acti
             type="button"
             role="option"
             aria-selected={active}
-            className="grid min-h-14 w-full grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[var(--r-md)] px-2 py-1.5 text-left studioFeedbackMotion hover:bg-[var(--surface-hover)] focus-visible:ring-primary/35"
+            className="grid min-h-14 w-full grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-2 rounded-[var(--r-md)] px-2 py-2 text-left studioFeedbackMotion hover:bg-[var(--surface-hover)] focus-visible:ring-primary/35"
             style={{
                 background: active ? "var(--surface-active)" : undefined,
                 boxShadow: active ? "inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent)" : undefined,
@@ -104,9 +104,9 @@ const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, acti
             <span className="min-w-0 self-center">
                 <span className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 truncate text-[length:var(--text-body)] font-medium leading-5 text-foreground" title={node.title}>{node.title || getNodeListLabel(node.type)}</span>
-                    <span className="max-w-[210px] shrink truncate rounded-full bg-foreground/[0.055] px-2 py-0.5 text-[length:var(--text-small)] font-medium tracking-[0.02em] text-foreground/50" title={materialSummary}>{materialSummary}</span>
+                    <span className="max-w-[210px] shrink truncate rounded-full bg-foreground/[0.055] px-2 py-0 text-[length:var(--text-small)] font-medium tracking-[0.02em] text-foreground/50" title={materialSummary}>{materialSummary}</span>
                 </span>
-                <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[length:var(--text-small)] leading-4 text-foreground/45">
+                <span className="mt-1 flex min-w-0 items-center gap-2 text-[length:var(--text-small)] leading-4 text-foreground/45">
                     {node.metadata?.chapterTitle ? <BookOpenText className="size-3.5 shrink-0" /> : null}
                     <span className="truncate" title={context}>{context}</span>
                 </span>
@@ -135,7 +135,7 @@ function CanvasNodeSearchThumbnail({ node }: { node: CanvasNodeData }) {
 
     const textPreview = node.metadata?.previewContent || node.metadata?.composerContent || node.metadata?.prompt || node.metadata?.content;
     if (textPreview && (node.type === CanvasNodeType.Text || node.type === CanvasNodeType.Markdown || node.type === CanvasNodeType.Script)) {
-        return <span aria-hidden="true" className="line-clamp-3 h-11 w-16 overflow-hidden rounded-[var(--r-sm)] border px-1.5 py-1 text-[length:var(--text-small)] leading-[11px] text-foreground/55" style={commonStyle}>{textPreview}</span>;
+        return <span aria-hidden="true" className="line-clamp-3 h-11 w-16 overflow-hidden rounded-[var(--r-sm)] border px-2 py-1 text-[length:var(--text-small)] leading-[11px] text-foreground/55" style={commonStyle}>{textPreview}</span>;
     }
 
     return (

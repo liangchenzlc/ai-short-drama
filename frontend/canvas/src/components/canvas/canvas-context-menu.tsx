@@ -192,7 +192,7 @@ export function CanvasNodeContextMenu({
                 animate={{ opacity: 1 }}
                 transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                 className={cn(
-                    "aceternity-floating-panel fixed z-[var(--z-popover)] flex w-[224px] max-h-[calc(100vh-84px)] origin-top-left flex-col overflow-hidden rounded-xl border p-1.5 ",
+                    "aceternity-floating-panel fixed z-[var(--z-popover)] flex w-[224px] max-h-[calc(100vh-84px)] origin-top-left flex-col overflow-hidden rounded-xl border p-2 ",
                     menu.type === "canvas" && addOpen && "pointer-events-none invisible",
                 )}
                 style={{ left: position.left, top: position.top, background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text }}
@@ -400,16 +400,16 @@ function AddNodeContextMenu({
 function MenuHeader({ title, description, onBack }: { title: string; description?: string; onBack?: () => void }) {
     const theme = canvasThemes[useActiveTheme()];
     return (
-        <div className="mb-0.5 flex items-start gap-1 px-1.5 py-1.5">
+        <div className="mb-1 flex items-start gap-1 px-2 py-2">
             {onBack ? (
-                <button type="button" onClick={onBack} className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-black/5 dark:hover:bg-white/8" aria-label="返回媒体操作">
+                <button type="button" onClick={onBack} className="mt-1 grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-black/5 dark:hover:bg-white/8" aria-label="返回媒体操作">
                     <ArrowLeft className="size-3.5" />
                 </button>
             ) : null}
             <span className="min-w-0">
                 <span className="block truncate text-xs font-semibold">{title}</span>
                 {description && description !== title ? (
-                    <span className="mt-0.5 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-1 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                         {description}
                     </span>
                 ) : null}
@@ -419,7 +419,7 @@ function MenuHeader({ title, description, onBack }: { title: string; description
 }
 
 function MenuSection({ label }: { label: string }) {
-    return <div className="px-2 pb-1 pt-1.5 text-[length:var(--fs-micro)] font-medium opacity-45">{label}</div>;
+    return <div className="px-2 pb-1 pt-2 text-[length:var(--fs-micro)] font-medium opacity-45">{label}</div>;
 }
 
 function MenuButton({
@@ -462,13 +462,13 @@ function MenuButton({
                 <span className="flex items-center gap-1 text-xs font-medium">
                     <span className="truncate">{label}</span>
                     {badge ? (
-                        <span className="rounded-full border px-1 py-0.5 text-[length:var(--fs-nano)] font-bold" style={{ background: theme.toolbar.activeBg, borderColor: theme.toolbar.border, color: theme.node.muted }}>
+                        <span className="rounded-full border px-1 py-0 text-[length:var(--fs-nano)] font-bold" style={{ background: theme.toolbar.activeBg, borderColor: theme.toolbar.border, color: theme.node.muted }}>
                             {badge}
                         </span>
                     ) : null}
                 </span>
                 {detail ? (
-                    <span className="mt-0.5 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-1 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                         {detail}
                     </span>
                 ) : null}
@@ -481,7 +481,7 @@ function MenuButton({
 
 function MenuDivider() {
     const theme = canvasThemes[useActiveTheme()];
-    return <div className="mx-1.5 my-1 h-px" style={{ background: theme.toolbar.border }} />;
+    return <div className="mx-2 my-1 h-px" style={{ background: theme.toolbar.border }} />;
 }
 
 function getContextMenuPosition(menu: ContextMenuState, hasMultiSelection = false) {

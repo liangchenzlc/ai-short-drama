@@ -40,7 +40,7 @@
 .web-episode .assembly-workspace .assembly-panel-heading {
   flex-shrink: 0;
   min-height: 28px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .web-episode .assembly-workspace .assembly-panel-heading h3 {
   font-size: var(--text-label);
@@ -51,13 +51,13 @@
   flex: 1;
   min-height: 0;
   max-height: none;
-  gap: 6px;
+  gap: 4px;
   padding: 0;
 }
 .web-episode .assembly-workspace .assembly-source-list article {
   display: grid;
   grid-template-columns: 68px minmax(0, 1fr);
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
   background: var(--surface-raised);
   border: 1px solid transparent;
@@ -78,12 +78,12 @@
 .web-episode .assembly-workspace .assembly-source-image small {
   right: 2px;
   bottom: 2px;
-  padding: 0 2px;
+  padding: 0 0;
   font-size: var(--text-small);
 }
 .web-episode .assembly-workspace .assembly-source-meta {
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
   font-size: var(--text-small);
 }
@@ -103,8 +103,8 @@
   border-bottom: 1px solid var(--hair);
 }
 .web-episode .assembly-workspace .assembly-mode-switch {
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 0;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   background: var(--input-bg, #101010);
@@ -112,7 +112,7 @@
 .web-episode .assembly-mode-switch .ant-btn {
   height: 28px;
   min-height: 28px;
-  padding-inline: 10px;
+  padding-inline: 8px;
   font-size: var(--text-label);
   border: 0;
   box-shadow: none;
@@ -180,11 +180,11 @@
   border-radius: 0;
 }
 .web-episode .assembly-workspace .assembly-zoom {
-  gap: 2px;
+  gap: 4px;
 }
 .web-episode .assembly-workspace .assembly-zoom .ant-slider {
   width: 72px;
-  margin-inline: 6px;
+  margin-inline: 4px;
 }
 .web-episode .assembly-workspace .assembly-empty {
   flex: 1;
@@ -220,7 +220,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--text-label);
 }
 .assembly-export-resolution .ant-select {
@@ -242,7 +242,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--hair);
   font-size: var(--text-label);
 }
@@ -266,20 +266,20 @@
 }
 .web-episode .assembly-operation-dialog .assembly-dialog-body p {
   line-height: 1.7;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .web-episode .assembly-operation-dialog .assembly-dialog-body p:last-child {
   margin-bottom: 0;
 }
 .web-episode .assembly-operation-dialog .assembly-dialog-body ul {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding-left: 20px;
   color: var(--sub);
   line-height: 1.8;
 }
 .web-episode .assembly-operation-dialog .assembly-history article {
   padding: 12px 0;
-  gap: 10px 16px;
+  gap: 8px 16px;
   align-items: flex-start;
 }
 .web-episode .assembly-history-meta {
@@ -314,7 +314,7 @@
   overflow-wrap: anywhere;
 }
 .web-episode .assembly-operation-dialog .assembly-inline-actions {
-  gap: 6px;
+  gap: 4px;
 }
 .web-episode .assembly-operation-dialog a {
   padding: 4px 8px;
@@ -351,7 +351,7 @@
 }
 .web-episode .sound-inline .sound-actions {
   margin: 8px 0;
-  gap: 6px 8px;
+  gap: 4px 8px;
 }
 .web-episode .sound-inline .sound-actions > .generation-config-select {
   flex: 1 1 200px;
@@ -363,11 +363,11 @@
   min-width: 0;
 }
 .web-episode .sound-inline .ant-tabs-nav {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .web-episode .sound-inline .sound-fields,
 .web-episode .sound-inline .sound-grid {
-  gap: 10px;
+  gap: 8px;
 }
 .web-episode .sound-inline .sound-fields > label,
 .web-episode .sound-inline .sound-subtitle > label {
@@ -387,18 +387,18 @@
   width: 100%;
 }
 .web-episode .sound-inline .sound-editor {
-  gap: 10px;
+  gap: 8px;
   margin: 12px 0;
 }
 .web-episode .sound-inline .sound-editor nav {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: 6px;
+  gap: 4px;
 }
 .web-episode .sound-inline .sound-editor nav button {
   margin: 0;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 8px 8px;
   color: var(--ink);
 }
 .web-episode .sound-inline .sound-editor nav small {
@@ -414,8 +414,8 @@
 }
 .web-episode .sound-inline .sound-subtitle {
   gap: 8px;
-  margin: 10px 0;
-  padding-top: 10px;
+  margin: 8px 0;
+  padding-top: 8px;
   border-top: 1px solid var(--hair);
 }
 .web-episode .sound-inline .sound-subtitle > .ant-btn {
@@ -441,17 +441,17 @@
   color: var(--ink);
 }
 .web-episode .sound-inline .native-voice {
-  padding-block: 10px;
+  padding-block: 8px;
   gap: 8px;
 }
 .web-episode .native-voice,
 .web-episode .native-dialogue {
   padding-block: 12px;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--text-label);
 }
 .web-episode .native-voice fieldset {
-  gap: 10px;
+  gap: 8px;
 }
 .web-episode .native-candidates {
   gap: 12px;
@@ -493,7 +493,7 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
   padding: 12px 16px;
   border-top: 1px solid var(--hair);
@@ -510,7 +510,7 @@
 }
 .web-episode .sound-inline input[type='file']::file-selector-button {
   margin-right: 8px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
@@ -538,11 +538,11 @@
 .web-episode .sound-rail > header {
   flex: 0 0 44px;
   margin: 0;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--hair);
 }
 .web-episode .sound-rail .sound-header-actions {
-  gap: 2px;
+  gap: 4px;
 }
 .web-episode .sound-rail .sound-header-actions .studio-feedback-indicator {
   position: static;
@@ -551,7 +551,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 10px 10px;
+  padding: 0 8px 8px;
   scrollbar-width: thin;
 }
 .web-episode .sound-rail .sound-save-actions {
@@ -561,7 +561,7 @@
   gap: 8px;
   min-height: 46px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   background: var(--surface);
 }
 .web-episode .sound-rail .sound-save-actions > .ant-checkbox-wrapper {
@@ -586,7 +586,7 @@
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  padding: 6px 8px;
+  padding: 4px 8px;
   gap: 4px 8px;
   flex-shrink: 0;
   font-size: var(--text-label);
@@ -615,7 +615,7 @@
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) 30px;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
   padding: 8px 0;
 }
@@ -713,7 +713,7 @@
 .web-episode .sound-rail .native-voice {
   display: flex;
   flex-wrap: wrap;
-  padding-block: 6px;
+  padding-block: 4px;
 }
 .web-episode .sound-rail .native-voice .sound-subtitle {
   flex: 1 0 100%;

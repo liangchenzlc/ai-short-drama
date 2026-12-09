@@ -374,7 +374,7 @@ export function CanvasNodeToolbar({
                 if (!event.currentTarget.contains(event.relatedTarget) && !openMenuId) onLeave();
             }}
         >
-            <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] px-1.5 backdrop-blur-2xl" style={{ ...dockStyle, border: "1px solid var(--ui-line)" }}>
+            <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-1 overflow-visible rounded-[var(--dock-radius-tight)] px-2 backdrop-blur-2xl" style={{ ...dockStyle, border: "1px solid var(--ui-line)" }}>
                 {primary.map(tool => <NodeDockToolButton key={tool.id} tool={tool} iconOnly />)}
                 {secondary.length > 0 && <NodeDockMenuButton menuId="more" label="更多" icon={<MoreHorizontal/>} tools={secondary} openMenuId={openMenuId} onOpenChange={handleMenuOpenChange} split={hasImage && !simpleMode ? { node, onSplit } : undefined} />}
             </div>
@@ -386,7 +386,7 @@ function NodeDockToolButton({ tool, iconOnly = false, showTooltip = true }: { to
     const button = (
         <button
             type="button"
-            className={`aceternity-dock-command is-labeled pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[var(--dock-item-radius)] px-2.5 outline-none ${tool.active ? "is-active" : ""} ${tool.danger ? "is-danger" : ""}`}
+            className={`aceternity-dock-command is-labeled pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[var(--dock-item-radius)] px-2 outline-none ${tool.active ? "is-active" : ""} ${tool.danger ? "is-danger" : ""}`}
             aria-label={tool.label}
             aria-pressed={tool.active}
             disabled={tool.disabled}
@@ -477,7 +477,7 @@ function NodeDockMenuButton({
             <button
                 ref={triggerRef}
                 type="button"
-                className={`aceternity-dock-command is-labeled pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[var(--dock-item-radius)] px-2.5 outline-none ${open ? "is-active" : ""}`}
+                className={`aceternity-dock-command is-labeled pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[var(--dock-item-radius)] px-2 outline-none ${open ? "is-active" : ""}`}
                 aria-label={label}
                 aria-expanded={open}
                 aria-haspopup="menu"

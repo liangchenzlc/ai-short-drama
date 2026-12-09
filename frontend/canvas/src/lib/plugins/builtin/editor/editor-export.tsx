@@ -218,7 +218,7 @@ export function EditorExport() {
     return (
         <div className="flex h-full flex-col bg-[var(--director-sequencer-surface)]">
             <div className="director-scroll min-h-0 flex-1 overflow-y-auto p-3">
-                <div className="mb-3 rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] p-2.5">
+                <div className="mb-3 rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] p-2">
                     <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-[var(--director-dock-fg-strong)]">渲染计划</span>
                         <span className="text-[length:var(--text-small)] text-[var(--director-dock-fg)]/60">{plan ? `${plan.steps.length} 步` : "—"}</span>
@@ -227,14 +227,14 @@ export function EditorExport() {
                         <ul className="mt-2 space-y-1">
                             {plan.steps.slice(0, 8).map((step, index) => (
                                 <li key={index} className="flex items-center gap-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
-                                    <span className="shrink-0 rounded bg-[var(--director-dock-active-surface)] px-1 py-0.5 font-mono text-[length:var(--text-small)] uppercase text-[var(--director-dock-fg)]/80">
+                                    <span className="shrink-0 rounded bg-[var(--director-dock-active-surface)] px-1 py-0 font-mono text-[length:var(--text-small)] uppercase text-[var(--director-dock-fg)]/80">
                                         {step.kind}
                                     </span>
                                     <span className="truncate">{step.description}</span>
                                 </li>
                             ))}
                             {plan.steps.length > 8 && (
-                                <li className="pt-0.5 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/50">…共 {plan.steps.length} 步</li>
+                                <li className="pt-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/50">…共 {plan.steps.length} 步</li>
                             )}
                         </ul>
                     ) : (
@@ -242,8 +242,8 @@ export function EditorExport() {
                     )}
                 </div>
 
-                <div className="mb-3 flex items-center justify-between rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] px-2.5 py-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
-                    <span className="flex items-center gap-1.5">
+                <div className="mb-3 flex items-center justify-between rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] px-2 py-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
+                    <span className="flex items-center gap-2">
                         <PackageOpen className="size-3.5 text-[var(--director-dock-fg)]/60" />
                         渲染源
                     </span>
@@ -254,7 +254,7 @@ export function EditorExport() {
                     type="button"
                     onClick={renderRemote}
                     disabled={sources.length === 0 || state.phase === "running"}
-                    className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--director-accent)] px-2 py-1.5 text-xs font-medium text-[var(--director-on-accent)] hover:bg-[var(--director-accent-hover)] disabled:opacity-40"
+                    className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--director-accent)] px-2 py-2 text-xs font-medium text-[var(--director-on-accent)] hover:bg-[var(--director-accent-hover)] disabled:opacity-40"
                 >
                     {state.phase === "running" && state.mode === "remote" ? (
                         <Loader2 className="size-3.5 animate-spin" />
@@ -268,7 +268,7 @@ export function EditorExport() {
                     type="button"
                     onClick={exportLocalMp4}
                     disabled={sources.length === 0 || Boolean(planError) || state.phase === "running"}
-                    className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-md border border-[var(--director-sequencer-border)] px-2 py-1.5 text-xs text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-[var(--director-sequencer-border)] px-2 py-2 text-xs text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
                 >
                     {state.phase === "running" && state.mode === "local" ? (
                         <Loader2 className="size-3.5 animate-spin" />
@@ -297,7 +297,7 @@ export function EditorExport() {
                 {state.phase === "done" && state.result && state.mode === "remote" && (
                     <div className="mt-2 overflow-hidden rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)]">
                         <video src={resourceFileUrl(state.result.resourceId)} controls className="aspect-video w-full bg-black" />
-                        <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/80">
+                        <div className="flex items-center justify-between gap-2 px-2 py-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/80">
                             <span className="truncate">{state.result.fileName ?? "timeline.mp4"}</span>
                             <a
                                 href={resourceFileUrl(state.result.resourceId)}

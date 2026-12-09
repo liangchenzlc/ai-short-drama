@@ -1,20 +1,20 @@
 .modelSettingsHeader { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--hair); }
 .modelSettingsActions { display: flex; gap: 8px; }
 .modelTabs { display: flex; gap: 24px; }
-.modelTabs a { color: var(--sub); text-decoration: none; padding: 10px 2px 10px; border-bottom: 1px solid transparent; transition: opacity var(--ui-fast); }
+.modelTabs a { color: var(--sub); text-decoration: none; padding: 8px 0 8px; border-bottom: 1px solid transparent; transition: opacity var(--ui-fast); }
 .modelTabs a span { margin-left: 4px; font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 .modelTabs a:hover, .modelTabs a[aria-current] { color: var(--ink); }
 .modelTabs a[aria-current] { border-bottom-color: var(--ink); font-weight: 650; }
 .modelCardGrid, .modelCardLoading { display: grid; grid-template-columns: repeat(auto-fill, minmax(278px, 1fr)); gap: 12px; padding: 0; margin: 20px 0 0; list-style: none; }
 .modelCardGrid { animation: modelEnter 180ms var(--ease-out) both; }
-.modelCard { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 76px; padding: 8px 10px 8px 0; border: 1px solid var(--hair); background: var(--surface); border-radius: var(--radius-panel); transition: transform var(--ui-spring); }
+.modelCard { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 76px; padding: 8px 8px 8px 0; border: 1px solid var(--hair); background: var(--surface); border-radius: var(--radius-panel); transition: transform var(--ui-spring); }
 .modelCard:hover { transform: translateY(-2px); background: var(--surface-muted); border-color: var(--border-control); }
 .modelCard:has(.modelCardTarget:active) { transform: translateY(0); }
 .modelCard .modelCardTarget, .modelCard .modelCardTarget:hover:not(:disabled) { border: 0; background: transparent; }
-.modelCard .modelCardTarget { align-self: stretch; flex: 1; display: flex; align-items: center; gap: 10px; padding: 0 0 0 12px; min-width: 0; text-align: left; color: var(--ink); }
+.modelCard .modelCardTarget { align-self: stretch; flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; min-width: 0; text-align: left; color: var(--ink); }
 .modelKindGlyph { width: 34px; height: 34px; border-radius: var(--radius-control); display: grid; place-items: center; flex: none; background: var(--pale); color: var(--sub); }
-.modelCardIdentity { min-width: 0; display: grid; gap: 2px; }
-.modelCardTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.modelCardIdentity { min-width: 0; display: grid; gap: 4px; }
+.modelCardTitle { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .modelCardTitle strong, .modelCardDetails { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modelCardTitle strong { font-size: var(--text-body); font-weight: 650; }
 .modelCardDetails { color: var(--sub); font-size: var(--text-label); }
@@ -31,39 +31,39 @@
 .modelConfigForm { margin: 0; }
 .modelConfigBody { padding: 20px 24px; display: grid; gap: 12px; }
 .modelConfigBody fieldset { display: grid; gap: 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.modelConfigBody label:not(.ant-checkbox-wrapper) { display: grid; gap: 6px; min-width: 0; color: var(--ink); font-size: var(--text-body); }
+.modelConfigBody label:not(.ant-checkbox-wrapper) { display: grid; gap: 4px; min-width: 0; color: var(--ink); font-size: var(--text-body); }
 .modelConfigBody :is(input:not([type='checkbox']), select) { min-height: 36px; width: 100%; min-width: 0; }
-.modelSavedProvider { display: grid; gap: 6px; }
+.modelSavedProvider { display: grid; gap: 4px; }
 .modelSavedProvider strong { font-size: var(--text-body); font-weight: 650; }
 .modelFieldPair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .modelDialogActions.dialog-actions { padding: 12px 24px; margin: 0; border-top: 1px solid var(--hair); position: sticky; bottom: 0; background: var(--surface); }
 .modelDraftSection { border-top: 1px solid var(--hair); padding-top: 16px; margin-top: 4px; display: grid; gap: 12px; }
-.modelDraftHeading, .modelCandidateBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.modelDraftHeading > div { display: flex; align-items: center; gap: 6px; }
+.modelDraftHeading, .modelCandidateBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modelDraftHeading > div { display: flex; align-items: center; gap: 4px; }
 .modelDraftHeading h3 { font-size: var(--text-body); margin: 0; }
-.modelDraftHeading h3 span { color: var(--sub); margin-left: 2px; font-size: var(--text-label); }
+.modelDraftHeading h3 span { color: var(--sub); margin-left: 0; font-size: var(--text-label); }
 .modelDraftHeading select { min-height: 32px; width: auto; }
 .modelDraftRows { display: grid; gap: 8px; }
 .modelDraftLabels, .modelDraftRow { display: grid; grid-template-columns: 98px minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) 34px; align-items: center; gap: 8px; }
 .modelDraftLabels { font-size: var(--text-label); color: var(--sub); }
 .modelCandidates { border: 1px solid var(--hair); border-radius: var(--radius-md); padding: 12px; display: grid; gap: 8px; }
-.modelCandidateList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: 176px; overflow-y: auto; padding-block: 2px; }
+.modelCandidateList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; max-height: 176px; overflow-y: auto; padding-block: 0; }
 .modelCandidateList label { overflow-wrap: anywhere; }
 .modelFormNotice { margin: 0; font-size: var(--text-label); color: var(--sub); }
-.modelContextWindowRow { display: grid; gap: 6px; padding-top: 4px; }
-.modelContextWindowLabel { display: inline-flex !important; align-items: center; gap: 6px; font-size: var(--text-body); color: var(--ink); width: fit-content; }
+.modelContextWindowRow { display: grid; gap: 4px; padding-top: 4px; }
+.modelContextWindowLabel { display: inline-flex !important; align-items: center; gap: 4px; font-size: var(--text-body); color: var(--ink); width: fit-content; }
 .modelContextWindowInfo { color: var(--sub); cursor: help; }
 .modelContextWindowControls { display: flex; align-items: center; gap: 8px; }
 .modelContextWindowControls input { max-width: 240px; font-variant-numeric: tabular-nums; }
-.modelContextWindowPresets { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.modelContextWindowPill { min-height: 32px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--hair); background: var(--surface); color: var(--sub); font-size: var(--text-label); cursor: pointer; transition: opacity var(--ui-fast); }
+.modelContextWindowPresets { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.modelContextWindowPill { min-height: 32px; padding: 0 8px; border-radius: var(--radius-pill); border: 1px solid var(--hair); background: var(--surface); color: var(--sub); font-size: var(--text-label); cursor: pointer; transition: opacity var(--ui-fast); }
 .modelContextWindowPill:hover { border-color: var(--border-control); color: var(--ink); }
 .modelContextWindowPill.isSelected { border-color: var(--ink); background: var(--ink); color: var(--surface); }
 @keyframes modelEnter { from { opacity: .82; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .modelCardGrid { animation: none; } .modelCard, .modelTabs a { transition: none; } .modelCard:hover { transform: none; } }
 
 :is(.modelConfigBody, .modelBundleBody) :is(input:not([type='checkbox']):not([type='radio']), select) {
-  box-sizing: border-box; border: 1px solid var(--hair); border-radius: var(--radius-md); background: var(--pale); color: var(--ink); padding: 6px 10px; font: inherit;
+  box-sizing: border-box; border: 1px solid var(--hair); border-radius: var(--radius-md); background: var(--pale); color: var(--ink); padding: 4px 8px; font: inherit;
 }
 :is(.modelConfigBody, .modelBundleBody) :is(input, select)::placeholder { color: var(--sub); }
 .config-credential-input input { padding-right: 40px !important; }

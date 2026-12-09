@@ -31,7 +31,7 @@
 
   .ant-btn {
     height: 26px;
-    padding-inline: 10px;
+    padding-inline: 8px;
     font-size: var(--text-label);
   }
 }

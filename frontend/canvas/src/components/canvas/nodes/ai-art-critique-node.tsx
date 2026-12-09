@@ -55,7 +55,7 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-8 text-white">
                     <div className="min-w-0">
                         <div className="truncate text-[length:var(--fs-micro)] font-semibold">{input ? input.title || "输入图片" : "等待图片输入"}</div>
-                        <div className="mt-0.5 text-[length:var(--fs-micro)] opacity-75">
+                        <div className="mt-1 text-[length:var(--fs-micro)] opacity-75">
                             {input
                                 ? `${state.report ? (issueCount ? `${issueCount} 个重点问题` : optionCount ? `${optionCount} 个可选方向，无确定问题` : "本轮未发现重点问题") : "尚未生成报告"}${imageInputs.length > 1 ? ` · 已连接 ${imageInputs.length} 张，使用第一张` : ""}`
                                 : "从图片节点拖入一条连线"}
@@ -67,7 +67,7 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
 
             {status === "stale" ? (
                 <div
-                    className="flex min-h-9 items-center gap-2 rounded-[var(--r-md)] border px-2.5 py-2 text-[length:var(--fs-micro)]"
+                    className="flex min-h-9 items-center gap-2 rounded-[var(--r-md)] border px-2 py-2 text-[length:var(--fs-micro)]"
                     style={{ borderColor: "color-mix(in oklch, var(--status-warning) 50%, transparent)", background: "color-mix(in oklch, var(--status-warning) 9%, transparent)", color: "var(--status-warning)" }}
                 >
                     <RefreshCw className="size-3.5 shrink-0" aria-hidden="true" />
@@ -76,14 +76,14 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
             ) : null}
             {status === "failed" && state.errorMessage ? (
                 <div
-                    className="line-clamp-2 rounded-[var(--r-md)] border px-2.5 py-2 text-[length:var(--fs-micro)]"
+                    className="line-clamp-2 rounded-[var(--r-md)] border px-2 py-2 text-[length:var(--fs-micro)]"
                     style={{ borderColor: "color-mix(in oklch, var(--status-error) 50%, transparent)", background: "color-mix(in oklch, var(--status-error) 9%, transparent)", color: "var(--status-error)" }}
                 >
                     {state.errorMessage}
                 </div>
             ) : null}
             {state.report && status === "completed" ? (
-                <div className="flex min-h-9 items-center gap-2 rounded-[var(--r-md)] border px-2.5 py-2 text-[length:var(--fs-micro)]" style={{ borderColor: theme.node.edge, background: theme.node.fill }}>
+                <div className="flex min-h-9 items-center gap-2 rounded-[var(--r-md)] border px-2 py-2 text-[length:var(--fs-micro)]" style={{ borderColor: theme.node.edge, background: theme.node.fill }}>
                     <CheckCircle2 className="size-3.5 shrink-0" style={{ color: "var(--status-success)" }} aria-hidden="true" />
                     <span className="truncate">{state.report.summary || `已完成 ${issueCount} 项批改`}</span>
                 </div>

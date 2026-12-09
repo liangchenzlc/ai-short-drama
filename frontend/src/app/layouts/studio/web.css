@@ -37,13 +37,13 @@ textarea {
 .studio-brand {
   color: var(--ink);
   font-size: var(--text-large);
-  gap: 10px;
-  padding: 0 10px 32px;
+  gap: 8px;
+  padding: 0 8px 32px;
 }
 .studio-brand small {
   color: var(--sub);
   font-size: var(--text-small);
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .studio-brand-mark {
   color: var(--sub);
@@ -54,7 +54,7 @@ textarea {
   align-items: center;
   gap: 12px;
   color: var(--ink);
-  padding: 10px 12px;
+  padding: 8px 12px;
   font-weight: 500;
   min-height: 42px;
 }
@@ -80,7 +80,7 @@ textarea {
 .studio-sidebar-foot {
   color: var(--sub);
   border-color: var(--hair);
-  margin: auto 10px 0;
+  margin: auto 8px 0;
   padding-top: 12px;
   font-size: var(--text-small);
 }
@@ -120,9 +120,8 @@ textarea {
 .studio-page-head h1 {
   color: var(--ink);
   font-size: var(--text-page);
-  letter-spacing: -0.025em;
   font-weight: 650;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .studio-page-head p {
   font-size: var(--text-body);
@@ -149,7 +148,7 @@ textarea {
 .project-list-heading h2 span {
   font-size: var(--text-label);
   color: var(--sub);
-  margin-left: 6px;
+  margin-left: 4px;
   font-weight: 400;
 }
 .project-list-heading > span {
@@ -174,7 +173,7 @@ textarea {
   justify-content: space-between;
   color: var(--sub);
   font-size: var(--text-small);
-  padding: 2px 0;
+  padding: 0 0;
 }
 .project-row-tail svg {
   color: var(--accent);
@@ -193,7 +192,7 @@ textarea {
 }
 .studio-search input {
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 .asset-grid {
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -242,14 +241,14 @@ textarea {
   line-height: 1.7;
 }
 .asset-card-meta {
-  margin-top: 10px;
+  margin-top: 8px;
   gap: 4px;
 }
 .asset-card-meta span,
 .service-tag {
   background: var(--surface-muted);
   color: var(--sub);
-  padding: 2px 6px;
+  padding: 0 4px;
 }
 .asset-remove {
   bottom: 8px;
@@ -293,7 +292,7 @@ textarea {
 .overview-top-row input,
 .overview-synopsis textarea {
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 .overview-heading {
   margin-bottom: 12px;
@@ -314,7 +313,7 @@ textarea {
 }
 .resource-kind-tabs button {
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   font-size: var(--text-label);
 }
 .studio-tabs {
@@ -333,7 +332,7 @@ textarea {
   border-color: var(--accent-border);
 }
 .preview-note {
-  padding: 10px 12px;
+  padding: 8px 12px;
   background: var(--pale);
   border-color: var(--hair);
   color: var(--sub);
@@ -370,14 +369,14 @@ textarea {
 .studio-form input:not([type='checkbox']),
 .studio-form select {
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 .studio-empty {
   padding: 32px 20px;
 }
 .ui-dialog {
   border-radius: var(--radius-lg);
-  box-shadow: 0 16px 60px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-overlay);
 }
 .ui-dialog::backdrop {
   background: var(--canvas);
@@ -394,7 +393,7 @@ textarea {
 }
 .project-create-form > label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .project-create-form .form-row {
   margin-top: 12px;

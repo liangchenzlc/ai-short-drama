@@ -27,8 +27,10 @@ export const homeMaterialAccept = Object.values(fileAccept).join(',');
 
 export function useHomeUploads() {
   const [files, setFiles] = useState<HomeFile[]>([]);
+  const queue = useRef<{ file: File; entry: HomeFile }[]>([]);
+  const active = useRef(0);
   const previews = useRef(new Map<string, string>());
-  useEffect(() => () => { previews.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
+  useEffect(() => () => { queue.current = []; previews.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
 
   function add(incoming: File[], source: boolean, used: number, nameFor: (key: string, name: string) => string) {
     const known = new Set(files.map((file) => file.key));
@@ -50,20 +52,26 @@ export function useHomeUploads() {
         status: error ? 'failed' : 'pending', error } });
     }
     setFiles((current) => [...current, ...pending.map(({ entry }) => entry)]);
-    for (const { file, entry } of pending) {
-      if (entry.error) continue;
-      void projectsApi.preparePromptUpload(file).then(
-        ({ upload_id, kind, text_characters }) => settle(entry, { status: 'ready', id: upload_id, kind, characters: text_characters }),
-        (error) => settle(entry, { status: 'failed', error: errorMessage(error) }),
-      );
-    }
+    queue.current.push(...pending.filter(({ entry }) => !entry.error));
+    pump();
     return full;
   }
 
+  function pump() {
+    while (active.current < 3 && queue.current.length) {
+      const { file, entry } = queue.current.shift()!;
+      active.current++;
+      void projectsApi.preparePromptUpload(file).then(
+        ({ upload_id, kind, text_characters }) => settle(entry, { status: 'ready', id: upload_id, kind, characters: text_characters }),
+        (error) => settle(entry, { status: 'failed', error: errorMessage(error) }),
+      ).finally(() => { active.current--; pump(); });
+    }
+  }
   function settle(entry: HomeFile, patch: Partial<HomeFile>) {
     setFiles((current) => current.map((file) => file.attempt === entry.attempt && file.status === 'pending' ? { ...file, ...patch } : file));
   }
   function remove(key: string) {
+    queue.current = queue.current.filter(({ entry }) => entry.key !== key);
     const preview = previews.current.get(key);
     if (preview) URL.revokeObjectURL(preview);
     previews.current.delete(key);

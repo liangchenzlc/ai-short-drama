@@ -1,13 +1,13 @@
 .ai-assistant-suggestions .ant-suggestion-item {
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .ai-assistant-suggestions .ai-assistant-skill-option {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
-  padding-block: 2px;
+  padding-block: 0;
 }
 .ai-assistant-suggestions .ai-assistant-skill-option-name {
   color: var(--assistant-foreground, var(--ink));

@@ -18,7 +18,7 @@
   flex: 0 0 auto;
   height: 28px;
   gap: 4px;
-  padding-inline: 6px;
+  padding-inline: 4px;
   border-color: var(--hair);
   border-radius: var(--radius-control);
   color: var(--sub);

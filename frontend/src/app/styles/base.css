@@ -51,7 +51,6 @@ h1 {
   font-family: inherit;
   font-size: var(--text-page);
   font-weight: 600;
-  letter-spacing: -.025em;
   line-height: 1.2;
   margin-bottom: 16px;
 }

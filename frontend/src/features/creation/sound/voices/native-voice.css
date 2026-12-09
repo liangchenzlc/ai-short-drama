@@ -26,7 +26,7 @@
 }
 .native-voice label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .native-voice label.ant-checkbox-wrapper {
@@ -35,7 +35,7 @@
 .native-actions,
 .native-mode {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -52,7 +52,7 @@
 .native-candidates li,
 .native-line {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   padding-block: 16px;
   border-top: 1px solid var(--border, var(--hair));
   min-width: 0;

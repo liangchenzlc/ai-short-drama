@@ -7,6 +7,7 @@ import {
   prepareProjectCreation,
   readProjectCreation,
 } from '@host/features/projects/creation/project-creation';
+import { ProjectCardSkeleton } from '@host/features/projects/list/ProjectCard';
 import { ProjectList } from '@host/features/projects/list/ProjectList';
 import { ProjectRecycleDialog } from '@host/features/projects/list/projectRecycleDialog';
 import { projectPath } from '@host/shared/navigation/paths';
@@ -14,7 +15,7 @@ import { Dialog } from '@host/shared/ui/Dialog';
 import { Icon } from '@host/shared/ui/Icon';
 import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
 import type { RemoteProject, WorkspaceMode } from '@host/types/projects/management';
-import { Alert, Button, Input, Pagination, Radio, Skeleton, Tooltip } from 'antd';
+import { Alert, Button, Input, Pagination, Radio, Tooltip } from 'antd';
 import { CircleAlert, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -127,10 +128,9 @@ export function ProjectsPage() {
           {!loading && !loadError && <span className="project-count">{total}</span>}
         </h2>
         <div className="project-collection-controls">
-          <span className="project-sort-label">按最近打开排序</span>
           <Input
             className="project-search"
-            prefix={<Icon name="search" size={16} />}
+            prefix={<Icon name="search" size={14} />}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="搜索项目名称"
@@ -165,9 +165,9 @@ export function ProjectsPage() {
           action={<Button onClick={() => setRevision((v) => v + 1)}>重试</Button>}
         />
       ) : loading ? (
-        <div className="project-skeleton" role="status" aria-label="正在加载项目">
-          {[0, 1, 2].map((item) => (
-            <Skeleton key={item} title paragraph={{ rows: 2 }} />
+        <div className="project-card-grid" role="status" aria-label="正在加载项目">
+          {[0, 1, 2, 3].map((item) => (
+            <ProjectCardSkeleton key={item} />
           ))}
         </div>
       ) : (

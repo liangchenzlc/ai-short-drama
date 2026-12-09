@@ -152,6 +152,7 @@ export interface GenerationSummary extends GenerationReceipt {
   can_resume: boolean;
 }
 export interface MediaAsset {
+  poster?: string | null;
   project_id?: string | null;
   scope_user_id?: string | null;
   native_quality?: {

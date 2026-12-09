@@ -52,7 +52,7 @@
 }
 .assembly-player-controls {
   padding-top: 12px;
-  gap: 6px;
+  gap: 4px;
 }
 .assembly-resize-handle {
   height: 18px;
@@ -64,14 +64,14 @@
   background: var(--surface-hover);
 }
 .assembly-edit-tools {
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 8px 12px;
   background: var(--surface);
   border: 1px solid var(--hair);
   border-radius: var(--radius-md);
 }
 .assembly-edit-tools .ant-btn {
-  padding-inline: 10px;
+  padding-inline: 8px;
 }
 .assembly-timeline {
   border-color: var(--hair);
@@ -81,7 +81,7 @@
 .assembly-timeline-heading {
   background: var(--surface-muted);
   border-color: var(--hair);
-  padding: 10px 12px;
+  padding: 8px 12px;
 }
 .assembly-timeline-lane,
 .assembly-timeline-ruler {

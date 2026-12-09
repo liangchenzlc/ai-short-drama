@@ -31,7 +31,7 @@ export function StoryboardAssetsCell({ bindings, nodes, limit = 4 }: { bindings:
     if (!assets.length) return <span className="text-[length:var(--fs-caption)] text-foreground/35">未关联</span>;
     return (
         <>
-            <div className="flex min-w-0 items-center gap-1.5" aria-label={`已关联 ${assets.length} 个资产`}>
+            <div className="flex min-w-0 items-center gap-2" aria-label={`已关联 ${assets.length} 个资产`}>
                 {visible.map(({ binding, node }) => (
                     <Tooltip key={binding.nodeId} title={`${node?.title || "资产已失效"} · ${ROLE_LABELS[binding.role]}`}>
                         <button

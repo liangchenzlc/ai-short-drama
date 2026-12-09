@@ -344,7 +344,7 @@ function MentionMenu({ candidates, allInputs, activeIndex, theme, onSelect }: { 
                     key={candidate.kind === "skill" ? candidate.reference.id : candidate.input.nodeId}
                     ref={index === activeIndex ? activeItemRef : undefined}
                     type="button"
-                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs studioFeedbackMotion"
+                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-xs studioFeedbackMotion"
                     style={{ background: index === activeIndex ? theme.toolbar.activeBg : "transparent", color: index === activeIndex ? theme.toolbar.activeText : theme.node.text }}
                     onMouseDown={(event) => {
                         event.preventDefault();
@@ -399,7 +399,7 @@ function createReferenceChip(input: NodeGenerationInput, inputs: NodeGenerationI
     wrapper.contentEditable = "false";
     wrapper.dataset.referenceNodeId = input.nodeId;
     wrapper.dataset.referenceToken = `@${generationInputMentionLabel(input, inputs)}`;
-    wrapper.className = "mx-px inline-flex h-7 max-w-40 items-center justify-center overflow-hidden rounded-md border px-1 text-xs leading-none align-middle";
+    wrapper.className = "mx-0 inline-flex h-7 max-w-40 items-center justify-center overflow-hidden rounded-md border px-1 text-xs leading-none align-middle";
     Object.assign(wrapper.style, chipStyle(theme));
     const previewUrl = input.type === "image" && input.image && input.sourceKind !== "drawing" ? input.image.dataUrl : input.type === "video" ? input.previewUrl : "";
     if (previewUrl) {
@@ -407,7 +407,7 @@ function createReferenceChip(input: NodeGenerationInput, inputs: NodeGenerationI
         image.src = previewUrl;
         image.alt = input.title;
         image.className = "size-6 rounded object-cover";
-        wrapper.className = "mx-px inline-flex size-6 items-center justify-center overflow-hidden rounded align-middle";
+        wrapper.className = "mx-0 inline-flex size-6 items-center justify-center overflow-hidden rounded align-middle";
         wrapper.appendChild(image);
         wrapper.addEventListener("click", (event) => {
             event.preventDefault();

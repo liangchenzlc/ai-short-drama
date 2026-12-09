@@ -49,7 +49,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                     <button
                         key={command.id}
                         type="button"
-                        className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] px-1.5 font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/8 [&_svg]:size-3"
+                        className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] px-2 font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/8 [&_svg]:size-3"
                         style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)", "--tw-ring-color": theme.node.muted } as CSSProperties}
                         title={command.label}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -75,7 +75,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
             </header>
 
             {layout === "list" && searchOpen ? (
-                <div className="mt-2 flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-2" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+                <div className="mt-2 flex h-7 items-center gap-2 rounded-[var(--dock-item-radius)] border px-2" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                     <Search className="size-3.5 shrink-0 opacity-50" />
                     <input
                         autoFocus
@@ -112,7 +112,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
 function CanvasCreateCommandList({ commands }: { commands: CanvasCreateCommand[] }) {
     const theme = canvasThemes[useActiveTheme()];
     return (
-        <div className="grid gap-0.5">
+        <div className="grid gap-1">
             {commands.map((command) => (
                     <button
                         key={command.id}
@@ -120,7 +120,7 @@ function CanvasCreateCommandList({ commands }: { commands: CanvasCreateCommand[]
                         disabled={Boolean(command.disabledReason)}
                         aria-disabled={Boolean(command.disabledReason)}
                         aria-description={command.disabledReason}
-                        className={cn("group flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left outline-none studioFeedbackMotion ", command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:bg-white/[.08]")}
+                        className={cn("group flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left outline-none studioFeedbackMotion ", command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:bg-white/[.08]")}
                         style={{ color: theme.node.text, "--tw-ring-color": theme.toolbar.border } as CSSProperties}
                         title={command.disabledReason ? `${command.label}：${command.disabledReason}` : command.label}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -128,7 +128,7 @@ function CanvasCreateCommandList({ commands }: { commands: CanvasCreateCommand[]
                 >
                     <span className="grid size-5 shrink-0 place-items-center opacity-80 [&_svg]:size-4">{command.icon}</span>
                     <span className="min-w-0 flex-1 truncate text-xs font-medium">{command.label}</span>
-                    {command.badge ? <span className="shrink-0 rounded px-1 py-0.5 text-[length:var(--text-small)] font-semibold opacity-70">{command.badge}</span> : null}
+                    {command.badge ? <span className="shrink-0 rounded px-1 py-0 text-[length:var(--text-small)] font-semibold opacity-70">{command.badge}</span> : null}
                 </button>
             ))}
         </div>

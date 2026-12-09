@@ -57,7 +57,7 @@ export function AgentAssetPicker({ disabled, actionError, onSelect, onClose, lay
           tiles={assets.map((asset) => ({
             id: asset.asset_id, title: asset.name, kindLabel: assetPickerKindLabels[asset.media_type === 'document' ? 'text' : asset.media_type],
             cover: asset.url && asset.media_type === 'image' ? <img src={asset.url} alt="" loading="lazy" />
-              : asset.url && asset.media_type === 'video' ? <video src={asset.url} muted playsInline preload="metadata" /> : undefined,
+              : asset.url && asset.media_type === 'video' ? <video src={asset.url} poster={asset.poster ?? undefined} muted playsInline preload="none" /> : undefined,
             hoverVideo: asset.media_type === 'video',
             action: <Button size="small" className="assistantAssetPreview" aria-label={`预览${asset.name}`} title="预览"
               disabled={disabled} icon={<Eye size={14} />} onClick={() => setPreview(asset.asset_id)} />,

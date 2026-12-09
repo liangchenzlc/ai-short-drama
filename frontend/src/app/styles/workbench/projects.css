@@ -21,7 +21,7 @@
   background: var(--surface-hover);
   color: var(--sub);
   border-radius: var(--radius-sm);
-  padding: 2px 6px;
+  padding: 0 4px;
   margin-left: 8px;
 }
 .project-list-heading > span {

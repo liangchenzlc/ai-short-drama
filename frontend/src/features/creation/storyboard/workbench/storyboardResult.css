@@ -46,7 +46,7 @@
 .shotVideoWorkbench .creation-preview-state {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   justify-content: center;
   color: var(--sub);
@@ -58,7 +58,7 @@
   z-index: 1;
   top: 8px;
   left: 8px;
-  padding: 2px 6px;
+  padding: 0 4px;
   border-radius: var(--radius-sm);
   color: var(--sub);
   background: var(--surface);
@@ -75,7 +75,7 @@
 }
 
 .shotReference {
-  padding: 2px 4px;
+  padding: 0 4px;
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--ink);
@@ -92,7 +92,7 @@
 .shotReference button {
   display: grid;
   place-items: center;
-  padding: 2px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--sub);
@@ -109,7 +109,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px;
+  padding: 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -130,13 +130,13 @@
   .shotReference.isStoryboard { order: -1; }
 }
 .workbenchCompose .standard-private-references { margin: 0; flex: 0 0 auto; }
-.workbenchCompose .standard-reference-add-tile.ant-btn { width: auto; height: 28px; flex: 0 0 auto; padding-inline: 6px; border: 0; }
+.workbenchCompose .standard-reference-add-tile.ant-btn { width: auto; height: 28px; flex: 0 0 auto; padding-inline: 4px; border: 0; }
 .workbenchPreview .shotProgress {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   min-height: 28px;
   color: var(--sub);
   font-size: var(--text-label);
@@ -144,11 +144,11 @@
   .ant-btn { margin-left: auto; }
 }
 .shotInfoPanel {
-  .workbenchInfoHeader { display: flex; align-items: center; justify-content: space-between; padding-block: 6px; }
+  .workbenchInfoHeader { display: flex; align-items: center; justify-content: space-between; padding-block: 4px; }
   .workbenchInfoHeader img { width: 30px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
-  .storyboard-shot-information { display: grid; gap: 10px; padding: 0 12px 12px; }
+  .storyboard-shot-information { display: grid; gap: 8px; padding: 0 12px 12px; }
   label { display: grid; min-width: 0; gap: 4px; color: var(--sub); font-size: var(--text-label); }
-  .storyboardFieldRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .storyboardFieldRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .storyboardFieldRow :is(.ant-select, .ant-input-number) { width: 100%; }
   textarea.ant-input { font-size: var(--text-body); line-height: 1.7; }
   .shotScriptReadout.ant-input { height: 74px; resize: none; }
@@ -162,6 +162,6 @@
   > header { min-height: 49px; }
   .shotImageDialogBody { border-top: 1px solid var(--hair); }
   .workbenchPreview { border-inline-start: 1px solid var(--hair); }
-  .shotImageActions { display: flex; justify-content: flex-end; gap: 4px; padding-bottom: 6px; }
+  .shotImageActions { display: flex; justify-content: flex-end; gap: 4px; padding-bottom: 4px; }
 }
 .ui-dialog.shotImageDialog[open] { display: flex; flex-direction: column; }

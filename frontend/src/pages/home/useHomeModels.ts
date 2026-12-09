@@ -1,7 +1,7 @@
 import { errorMessage, http } from '@host/api/http';
 import { useAssistantModels } from '@host/features/assistant/composer/useAssistantModels';
 import type { PromptCanvasKind, WorkspaceMode } from '@host/types/projects/management';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type MediaKind = Exclude<PromptCanvasKind, 'agent'>;
 type MediaModel = {
@@ -40,10 +40,10 @@ export function useHomeModels(mode: WorkspaceMode, kind: PromptCanvasKind) {
     return () => window.removeEventListener('focus', refresh);
   }, [fetchMedia, setModelRevision]);
 
+  const items = useMemo(() => directory?.models.filter((item) => item.service_type === type && item.enabled && item.direct_generation) ?? [], [type, directory]);
   if (type === 'text') return { type, items: text.models, id: text.modelId,
     onChange: text.setModelId, loading: text.modelsLoading, error: text.modelsError,
     retry: () => text.setModelRevision((value) => value + 1) } as const;
-  const items = directory?.models.filter((item) => item.service_type === type && item.enabled && item.direct_generation) ?? [];
   const preferred = directory?.preferences[`${type}Model`];
   const model = items.find((item) => item.id === choices[type])
     ?? items.find((item) => `host-${item.id}::${item.model_key}` === preferred)

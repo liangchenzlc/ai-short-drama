@@ -42,7 +42,7 @@
   flex: 0 0 auto;
   min-height: 44px;
   box-sizing: border-box;
-  padding: 6px var(--sd-inline);
+  padding: 4px var(--sd-inline);
 }
 .sd-doc-head h1 {
   margin: 0;
@@ -61,14 +61,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 32px;
   box-sizing: border-box;
   background: transparent;
   color: var(--ink);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  padding: 4px 8px;
   font: inherit;
   line-height: 1.5;
   cursor: pointer;
@@ -177,7 +177,7 @@
 .sd-task-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -218,9 +218,9 @@
   z-index: 1050;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 34px;
-  padding: 6px 12px;
+  padding: 4px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
@@ -304,14 +304,14 @@
 }
 .sd-rewrite-label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   font-size: var(--text-body);
 }
 .sd-rewrite-form .sd-rewrite-label textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 88px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--canvas);
@@ -372,13 +372,13 @@
   }
   .sd-doc-head {
     padding-inline: var(--sd-inline);
-    gap: 6px;
+    gap: 4px;
   }
   .sd-head-actions {
     gap: 0;
   }
   .sd-head-actions .sd-btn {
-    padding-inline: 6px;
+    padding-inline: 4px;
     gap: 4px;
   }
   .sd-page {
@@ -455,7 +455,7 @@
 }
 .sd-story-field {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   color: var(--sub);
   font-size: var(--text-body);
@@ -463,7 +463,7 @@
 .sd-story-field > span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .web-episode .sd-desk .sd-story-field textarea.ant-input {
   padding: 8px 12px;

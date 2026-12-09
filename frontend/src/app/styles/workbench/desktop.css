@@ -47,7 +47,7 @@
   }
   .ui-dialog[open],
   .asset-editor-drawer[open] {
-    animation: none;
+    animation: studioFade var(--ui-fast) both !important;
   }
   .shot-expand-icon {
     transition: none;

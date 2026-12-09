@@ -4,7 +4,7 @@
 }
 .task-status-filters button {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   font-size: var(--text-label);
   background: transparent;
   border-color: transparent;
@@ -106,7 +106,7 @@
   background: var(--surface-raised);
 }
 .config-actions {
-  gap: 6px;
+  gap: 4px;
 }
 .preview-note {
   background: var(--surface-muted);
@@ -126,7 +126,7 @@
 }
 .status-badge {
   font-size: var(--text-small);
-  padding: 2px 8px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   background: var(--surface-hover);
   color: var(--sub);
@@ -142,7 +142,7 @@
 .service-tabs button {
   min-height: 34px;
   font-size: var(--text-body);
-  padding: 6px 12px;
+  padding: 4px 12px;
 }
 .service-tabs button.active {
   background: var(--pale);
@@ -158,13 +158,13 @@
 .model-config-dialog input:not([type='checkbox']),
 .model-config-dialog select {
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   font-size: var(--text-body);
 }
 .ui-dialog .ant-input-number input.ant-input-number-input {
   min-height: 0;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   background: transparent;
   font-size: var(--text-body);

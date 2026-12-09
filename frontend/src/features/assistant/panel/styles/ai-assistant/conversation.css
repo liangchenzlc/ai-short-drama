@@ -13,7 +13,7 @@
   --assistant-body-size: 13px;
   --assistant-caption-size: 12px;
   --assistant-tiny-size: 11px;
-  --assistant-small-radius: var(--radius-sm, 5px);
+  --assistant-small-radius: var(--radius-sm);
   --assistant-medium-radius: var(--radius-md, 8px);
   --assistant-large-radius: var(--radius-lg, 12px);
 }
@@ -76,7 +76,7 @@
   align-items: center;
   gap: 8px;
   min-height: 54px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--assistant-border);
 }
 .ai-assistant-header h2 {
@@ -142,8 +142,8 @@
   max-width: 88%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 8px 12px;
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
   background: var(--assistant-muted);
   color: var(--assistant-foreground);
@@ -168,7 +168,7 @@
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  padding: 2px 6px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--assistant-small-radius);
   background: transparent;
@@ -190,7 +190,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 2px;
+  margin-top: 0;
   opacity: 0.72;
   transition: opacity var(--ui-fast);
 }
@@ -200,7 +200,7 @@
 }
 .assistantReplyActionBtn.ant-btn {
   height: 24px;
-  padding: 0 6px;
+  padding: 0 4px;
   color: var(--assistant-secondary);
   font-size: var(--text-label);
 }
@@ -211,7 +211,7 @@
 .assistantUserLine {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
 }
 .assistantUserLine > span {
   min-width: 0;
@@ -229,13 +229,13 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  margin: 2px 0 0;
+  margin: 0 0 0;
 
   .assistantReplyDots {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding-top: 2px;
+    padding-top: 0;
 
     > span {
       width: 4px;
@@ -259,7 +259,6 @@
     color: var(--assistant-secondary);
     font-size: var(--text-label);
     font-weight: 500;
-    letter-spacing: 0.02em;
     line-height: 1.5;
     background: linear-gradient(
       100deg,
@@ -311,7 +310,6 @@
   color: var(--assistant-foreground);
   font-size: var(--text-body);
   line-height: 1.75;
-  letter-spacing: 0.01em;
   overflow-wrap: anywhere;
 }
 .ai-assistant-reply p,
@@ -331,7 +329,7 @@
 .ai-assistant-reply blockquote,
 .ai-assistant-reply table,
 .ai-assistant-reply .assistantCodeBlock {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 .ai-assistant-reply ul,
 .ai-assistant-reply ol {
@@ -353,7 +351,6 @@
   font-size: var(--text-large);
   font-weight: 650;
   line-height: 1.4;
-  letter-spacing: -0.01em;
 }
 .ai-assistant-reply h2 {
   margin: 16px 0 8px;
@@ -362,7 +359,7 @@
   line-height: 1.45;
 }
 .ai-assistant-reply h3 {
-  margin: 12px 0 6px;
+  margin: 12px 0 4px;
   font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.5;
@@ -373,7 +370,7 @@
   border-top: 1px solid var(--assistant-border);
 }
 .ai-assistant-reply code {
-  padding: 2px 4px;
+  padding: 0 4px;
   border-radius: var(--assistant-small-radius);
   background: var(--assistant-muted);
   font-size: var(--text-label);
@@ -396,7 +393,7 @@
 }
 .ai-assistant-reply .assistantCodeBlock pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 0;
   background: transparent;
   font-size: var(--text-label);
@@ -404,7 +401,7 @@
   overflow-x: auto;
 }
 .ai-assistant-reply pre {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: var(--assistant-medium-radius);
   background: var(--assistant-muted);
   overflow-x: auto;
@@ -419,7 +416,7 @@
   text-underline-offset: 3px;
 }
 .ai-assistant-reply blockquote {
-  padding: 6px 12px;
+  padding: 4px 12px;
   border-left: 1px solid var(--assistant-border);
   border-radius: 0 var(--assistant-small-radius) var(--assistant-small-radius) 0;
   background: color-mix(in srgb, var(--assistant-muted) 55%, transparent);
@@ -441,7 +438,7 @@
 .ai-assistant-reply th,
 .ai-assistant-reply td {
   border: 1px solid var(--assistant-border);
-  padding: 6px 10px;
+  padding: 4px 8px;
   text-align: left;
 }
 .ai-assistant-reply th {
@@ -477,7 +474,7 @@
   .ai-assistant-sender {
     border-radius: var(--assistant-large-radius);
   }
-  .ai-assistant-sender .ant-sender-content { padding: 12px 12px 2px; }
+  .ai-assistant-sender .ant-sender-content { padding: 12px 12px 0; }
   .ai-assistant-sender .ant-sender-footer { padding: 4px 8px 8px; }
   .ai-assistant-sender-footer .ai-assistant-model { flex-basis: 116px; }
 }
@@ -492,10 +489,9 @@
   .assistantSlate { color: var(--assistant-secondary); }
   h3 {
     margin: 0;
-    font-size: clamp(22px, 5cqi, 28px);
+    font-size: var(--text-page);
     font-weight: 600;
     line-height: 1.4;
-    letter-spacing: -.025em;
     text-wrap: balance;
   }
   p { margin: 0; color: var(--assistant-secondary); line-height: 1.6; }
@@ -505,13 +501,13 @@
   flex: none;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 2px 8px;
-  margin-top: 10px;
+  gap: 4px 8px;
+  margin-top: 8px;
 
   button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     min-height: 36px;
     padding: 0 8px;
     border: none;
@@ -554,7 +550,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   max-height: 110px;
   overflow-y: auto;
 }
@@ -567,7 +563,7 @@
   gap: 4px;
   max-width: 100%;
   min-height: 28px;
-  padding: 2px 6px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--assistant-muted);
@@ -601,7 +597,7 @@
   padding-block: 4px;
 }
 .ai-assistant-reference-details[open] > .ai-assistant-chips {
-  padding-top: 6px;
+  padding-top: 4px;
 }
 .ai-assistant-panel .ai-assistant-sender {
   border-radius: var(--radius-md);
@@ -614,7 +610,7 @@
   box-shadow: none;
 }
 .ai-assistant-panel .ai-assistant-sender .ant-sender-content {
-  padding: 10px 10px 4px;
+  padding: 8px 8px 4px;
 }
 .ai-assistant-panel .ai-assistant-sender .ant-sender-footer {
   padding: 4px 8px 8px;
@@ -653,8 +649,8 @@
 }
 .ai-assistant-model-locked.ant-btn {
   justify-content: flex-start;
-  gap: 6px;
-  padding-inline: 6px;
+  gap: 4px;
+  padding-inline: 4px;
 }
 .ai-assistant-model-locked .ant-btn-icon {
   flex: none;
@@ -668,16 +664,16 @@
 .ai-assistant-composer-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
 }
 .assistantToolLabel { display: none; }
-.isStarting .ai-assistant-composer-tools > .ant-btn { width: auto; gap: 4px; padding: 0 6px; }
+.isStarting .ai-assistant-composer-tools > .ant-btn { width: auto; gap: 4px; padding: 0 4px; }
 .isStarting .assistantToolLabel { display: inline; font-size: var(--assistant-caption-size); }
 .assistantDirectorToggle.ant-btn {
   flex: none;
   gap: 4px;
-  padding-inline: 6px;
+  padding-inline: 4px;
   font-size: var(--assistant-caption-size);
   color: var(--assistant-secondary);
 }
@@ -685,13 +681,13 @@
   background: var(--assistant-muted);
   color: var(--assistant-foreground);
 }
-.assistantDirectorEpisode { width: 100%; margin-bottom: 6px; }
+.assistantDirectorEpisode { width: 100%; margin-bottom: 4px; }
 @container (max-width: 340px) {
   .isStarting .ai-assistant-sender-footer:has(.assistantDirectorToggle) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 32px;
     grid-template-areas: 'tools director director' 'model model send';
-    gap: 2px 4px;
+    gap: 4px 4px;
     .ai-assistant-composer-tools { grid-area: tools; }
     .assistantDirectorToggle { grid-area: director; justify-self: end; max-width: 100%; }
     .ai-assistant-model { grid-area: model; width: 116px; margin: 0; max-width: 100%; }
@@ -701,7 +697,7 @@
 @container (max-width: 310px) {
   .isStarting .ai-assistant-composer-tools > .ant-btn { padding: 0 4px; }
   .assistantStarters { column-gap: 0; }
-  .assistantStarters button { padding-inline: 6px; }
+  .assistantStarters button { padding-inline: 4px; }
 }
 .ai-assistant-composer-tools > .ant-btn {
   flex-shrink: 0;
@@ -735,7 +731,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--hair, #2d2d2d);
   font-size: var(--text-label);
   color: var(--sub, #b4b4bc);
@@ -756,7 +752,7 @@
   flex: 0 0 auto;
   margin-left: auto;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 8px;
   font-size: var(--text-label);
   box-shadow: none;
 }

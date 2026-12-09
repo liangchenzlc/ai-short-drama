@@ -42,7 +42,7 @@
     display: flex;
     width: 100%;
     min-height: calc(var(--canvas-video-control-size) + 8px);
-    padding: 2px 8px 6px;
+    padding: 0 8px 4px;
     margin: 0;
 }
 
@@ -123,7 +123,7 @@
     box-sizing: border-box;
     width: var(--video-volume-panel-width);
     min-width: var(--video-volume-panel-width);
-    padding: 4px 6px;
+    padding: 4px 4px;
 }
 
 /* The popup is intentionally above the button in the canvas player. Preserve
@@ -462,7 +462,7 @@
     box-sizing: border-box;
     width: var(--video-volume-panel-width, 42px);
     min-width: var(--video-volume-panel-width, 42px);
-    padding: 4px 6px;
+    padding: 4px 4px;
 }
 
 /* The center group contains only the play button in the compact layout. */

@@ -48,7 +48,7 @@ export function CanvasActiveTaskPanel({ tasks, align = "right", topInset = "var(
                     <motion.section
                         layout
                         className="pointer-events-auto overflow-hidden rounded-[var(--panel-radius)] border"
-                        style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 24px 72px ${theme.spatial.shadow}` }}
+                        style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: "var(--shadow-overlay)" }}
                         aria-label="当前画布生成任务"
                     >
                         <motion.button
@@ -85,7 +85,7 @@ export function CanvasActiveTaskPanel({ tasks, align = "right", topInset = "var(
                                     animate={{ opacity: 1, height: "auto" }}
                                     exit={{ opacity: 0, height: 0 }}
                                     transition={motionTransition}
-                                    className="thin-scrollbar max-h-[min(70vh,520px)] space-y-2 overflow-y-auto px-2.5 pb-2.5"
+                                    className="thin-scrollbar max-h-[min(70vh,520px)] space-y-2 overflow-y-auto px-2 pb-2"
                                 >
                                     {tasks.map((task) => (
                                         <ActiveTaskCard
@@ -138,7 +138,7 @@ function ActiveTaskCard({
         <motion.article layout layoutId={`canvas-active-task-${task.id}`} className="overflow-hidden rounded-xl border" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
             <button type="button" className="block w-full p-3 text-left focus-visible:outline-offset-[-2px]" onClick={onToggle} aria-expanded={expanded}>
                 <div className="flex min-w-0 items-start gap-2">
-                    <motion.span layout="position" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md" style={{ background: `${statusTone}18`, color: statusTone }}>
+                    <motion.span layout="position" className="mt-1 grid size-7 shrink-0 place-items-center rounded-md" style={{ background: `${statusTone}18`, color: statusTone }}>
                         <ListTodo className="size-3.5" />
                     </motion.span>
                     <span className="min-w-0 flex-1">
@@ -146,7 +146,7 @@ function ActiveTaskCard({
                             <span className="truncate text-xs font-semibold" title={formatTaskKind(task)}>
                                 {formatTaskKind(task)}
                             </span>
-                            <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[length:var(--fs-tiny)] font-medium" style={{ borderColor: `${statusTone}44`, color: statusTone }}>
+                            <span className="shrink-0 rounded-full border px-2 py-0 text-[length:var(--fs-tiny)] font-medium" style={{ borderColor: `${statusTone}44`, color: statusTone }}>
                                 {generationTaskStatusLabel(task)}
                             </span>
                         </span>
@@ -155,7 +155,7 @@ function ActiveTaskCard({
                         </span>
                         {task.delivery?.[0] ? <span className="mt-1 block text-[length:var(--fs-tiny)] tabular-nums" style={{ color: theme.node.muted }}>{generationTaskDeliveryLabel(task.delivery[0])}</span> : null}
                     </span>
-                    {expanded ? <ChevronUp className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} /> : <ChevronDown className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} />}
+                    {expanded ? <ChevronUp className="mt-1 size-3.5 shrink-0" style={{ color: theme.node.muted }} /> : <ChevronDown className="mt-1 size-3.5 shrink-0" style={{ color: theme.node.muted }} />}
                 </div>
 
                 {showsProgress ? (

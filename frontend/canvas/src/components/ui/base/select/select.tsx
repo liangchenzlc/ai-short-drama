@@ -99,7 +99,7 @@ export function Select<V extends string = string>({ value, onChange, options = [
             <AriaButton
                 ref={triggerRef}
                 className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2.5 font-normal text-foreground outline-none studioFeedbackMotion motion-reduce:transition-none",
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-background px-2 font-normal text-foreground outline-none studioFeedbackMotion motion-reduce:transition-none",
                     "hover:border-foreground/40    ",
                     "disabled:cursor-not-allowed disabled:opacity-55",
                     open && "border-foreground/60",
@@ -112,7 +112,7 @@ export function Select<V extends string = string>({ value, onChange, options = [
                         role="button"
                         tabIndex={-1}
                         aria-label="清空选择"
-                        className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                        className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                             event.stopPropagation();
@@ -134,7 +134,7 @@ export function Select<V extends string = string>({ value, onChange, options = [
                             isDisabled={option.disabled}
                             className={({ isFocused, isSelected, isDisabled: itemDisabled }) =>
                                 cn(
-                                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none studioFeedbackMotion motion-reduce:transition-none",
+                                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm outline-none studioFeedbackMotion motion-reduce:transition-none",
                                     "focus-visible:bg-surface-hover",
                                     (isFocused || isSelected) && "bg-surface-hover",
                                     isSelected ? "font-medium text-foreground" : "text-muted-foreground",

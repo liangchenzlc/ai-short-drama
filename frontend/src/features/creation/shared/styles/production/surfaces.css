@@ -62,7 +62,7 @@ body:has(dialog[open]) {
   padding: 12px;
 }
 .library-resource-card .asset-card-content h3 {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-size: var(--text-body);
 }
 .library-resource-card .asset-card-content p {

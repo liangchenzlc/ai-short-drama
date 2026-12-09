@@ -180,7 +180,7 @@ export function ProjectPreview({ project, preferLatestImage = false, emptyVarian
             {buildNodePreviewLayout(project.nodes.slice(0, 8)).map(({ node, style }) => {
                 const presentation = getNodePresentation(node);
                 return (
-                    <span key={node.id} className="canvas-project-preview-node absolute flex min-w-0 items-center gap-1.5 overflow-hidden" style={style}>
+                    <span key={node.id} className="canvas-project-preview-node absolute flex min-w-0 items-center gap-2 overflow-hidden" style={style}>
                         <span className="canvas-project-preview-node-icon">{presentation.icon}</span>
                         <span className="canvas-project-preview-node-label">{node.title || presentation.label}</span>
                     </span>
@@ -194,9 +194,9 @@ export function ProjectPreview({ project, preferLatestImage = false, emptyVarian
             {content}
             {isSyncing && syncProgress ? (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-stone-950/75 p-3 text-center studioFeedbackMotion pointer-events-none select-none" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-1.5 text-white/90">
+                    <div className="flex items-center gap-2 text-white/90">
                         {isLocalSave ? <HardDriveUpload className="size-4 animate-bounce" /> : <CloudUpload className="size-4 animate-bounce" />}
-                        <span className="text-xs font-medium tracking-wide">{isLocalSave ? "本地保存中" : "云端同步中"}</span>
+                        <span className="text-xs font-medium">{isLocalSave ? "本地保存中" : "云端同步中"}</span>
                     </div>
                     <div className="w-full max-w-[150px] space-y-1">
                         {syncProgress.total > 0 ? (

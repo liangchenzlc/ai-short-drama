@@ -335,11 +335,11 @@ export function EditorPreviewMonitor() {
                             <span className="truncate text-xs font-medium text-[var(--director-dock-fg-strong)]" title={clipDisplayTitle(activeClip)}>
                                 {clipDisplayTitle(activeClip)}
                             </span>
-                            <span className="shrink-0 rounded-full bg-[var(--director-dock-active-surface)] px-1.5 py-0.5 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/85 inline-flex">
+                            <span className="shrink-0 rounded-full bg-[var(--director-dock-active-surface)] px-2 py-0 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/85 inline-flex">
                                 {clipKindLabel(activeClip.kind)}
                             </span>
                             {activeTrack && (
-                                <span className="shrink-0 rounded-full border border-[var(--director-sequencer-border)] px-1.5 py-0.5 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/55 inline-flex">
+                                <span className="shrink-0 rounded-full border border-[var(--director-sequencer-border)] px-2 py-0 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/55 inline-flex">
                                     {activeTrack.label}
                                 </span>
                             )}
@@ -351,7 +351,7 @@ export function EditorPreviewMonitor() {
                 {mediaErrorHint && (
                     <span
                         title={mediaErrorHint}
-                        className="flex min-w-0 max-w-[42%] items-center gap-1.5 rounded-md bg-[var(--director-danger)]/10 px-2 py-1 text-[length:var(--text-small)] text-[var(--director-danger)]"
+                        className="flex min-w-0 max-w-[42%] items-center gap-2 rounded-md bg-[var(--director-danger)]/10 px-2 py-1 text-[length:var(--text-small)] text-[var(--director-danger)]"
                     >
                         {playback.loading ? (
                             <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
@@ -427,7 +427,7 @@ export function EditorPreviewMonitor() {
                         <span className="opacity-60"> / {formatTimelineTime(durationMs)}</span>
                     )}
                 </span>
-                <div className="flex shrink-0 items-center gap-0.5">
+                <div className="flex shrink-0 items-center gap-1">
                     <button
                         type="button"
                         aria-label="回到开头"
@@ -488,7 +488,7 @@ export function EditorPreviewMonitor() {
                         aria-label="播放速度"
                         title="播放速度"
                         onClick={() => setSpeedMenuOpen((v) => !v)}
-                        className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
+                        className="flex h-7 items-center gap-1 rounded-md px-2 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
                     >
                         <Gauge className="size-3.5" />
                         {!compact && <span className="tabular-nums">{speed}x</span>}
@@ -508,7 +508,7 @@ export function EditorPreviewMonitor() {
                                             changeSpeed(s);
                                             setSpeedMenuOpen(false);
                                         }}
-                                        className={`flex w-full items-center justify-between px-2.5 py-1.5 text-[length:var(--text-small)] studioFeedbackMotion hover:bg-[var(--director-control-hover)] ${
+                                        className={`flex w-full items-center justify-between px-2 py-2 text-[length:var(--text-small)] studioFeedbackMotion hover:bg-[var(--director-control-hover)] ${
                                             s === speed ? "text-[var(--director-dock-fg-strong)]" : "text-[var(--director-dock-fg)]"
                                         }`}
                                     >

@@ -87,7 +87,7 @@ export function ModelIconPicker({ value, onChange }: { value?: string; onChange?
         <>
             <button
                 type="button"
-                className="flex min-h-9 w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 text-left text-sm studioFeedbackMotion hover:border-border hover:bg-muted/20"
+                className="flex min-h-9 w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2 text-left text-sm studioFeedbackMotion hover:border-border hover:bg-muted/20"
                 aria-label="选择模型 Logo"
                 onClick={() => setOpen(true)}
             >

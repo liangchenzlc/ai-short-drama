@@ -7,20 +7,20 @@
 .storyboard-extraction-actions .ant-btn {
   height: auto;
   min-height: 28px;
-  padding: 4px 6px;
+  padding: 4px 4px;
   font-size: var(--text-label);
   white-space: normal;
 }
 .storyboard-category-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   margin-top: 8px;
 }
 .web-episode .storyboard-category-tabs button {
   flex: 1;
   min-width: 0;
   min-height: 27px;
-  padding: 4px 2px;
+  padding: 4px 0;
   font-size: var(--text-small);
   line-height: normal;
   border: 1px solid transparent;
@@ -70,7 +70,7 @@
 .standard-reference-picker-loading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 120px;
   color: var(--sub);
 }
@@ -89,7 +89,7 @@
   gap: 8px;
 }
 .standard-creation-dialog.storyboard-settings-dialog .writing-control {
-  gap: 6px;
+  gap: 4px;
 }
 .standard-creation-dialog.storyboard-settings-dialog .creation-help {
   margin: 0;
@@ -105,20 +105,20 @@
 }
 .standard-creation-dialog.storyboard-history-dialog .resource-import-row {
   gap: 8px;
-  padding-block: 10px;
+  padding-block: 8px;
 }
 .standard-creation-dialog.storyboard-history-dialog .storyboard-result-heading h3 {
-  margin-block: 10px 8px;
+  margin-block: 8px 8px;
 }
 .standard-creation-dialog.storyboard-history-dialog .storyboard-result-heading p {
-  margin-block: 0 10px;
+  margin-block: 0 8px;
   color: var(--sub);
   font-size: var(--text-label);
   line-height: 1.6;
 }
 .standard-creation-dialog.storyboard-history-dialog .compact-shot-list > li {
   gap: 8px;
-  padding-block: 10px;
+  padding-block: 8px;
 }
 .standard-creation-dialog.storyboard-history-dialog .storyboard-apply-actions {
   padding-block: 12px;
@@ -130,13 +130,13 @@
 .standard-video-options .standard-video-durations {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
   margin-top: 8px;
 }
 .standard-video-options .standard-video-durations button {
   min-width: 0;
   height: 32px;
-  padding: 0 6px;
+  padding: 0 4px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--surface);

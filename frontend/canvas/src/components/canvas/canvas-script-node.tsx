@@ -254,7 +254,7 @@ export function CanvasScriptNodeContent({
             onContextMenu={readOnly ? (event) => event.stopPropagation() : undefined}
             onDoubleClick={(event) => event.stopPropagation()}
         >
-            <div className="relative flex h-10 shrink-0 items-center gap-2 rounded-t-[17px] border-b px-4" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+            <div className="relative flex h-10 shrink-0 items-center gap-2 rounded-t-xl border-b px-4" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
                 <Clapperboard className="size-4" />
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={node.title || "分镜脚本"}>
                     {node.title || "分镜脚本"}
@@ -351,8 +351,8 @@ export function CanvasScriptNodeContent({
                 {rows.length ? (
                     rows.map((row) => (
                         <div key={row.id} className="relative grid border-b" style={{ height: STORYBOARD_ROW_HEIGHT, borderColor: theme.node.stroke, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
-                            <div className="flex flex-col items-center justify-center gap-0.5 border-r tabular-nums" style={{ color: theme.node.muted, borderColor: theme.node.stroke }}>
-                                <div className="flex items-center gap-0.5">
+                            <div className="flex flex-col items-center justify-center gap-1 border-r tabular-nums" style={{ color: theme.node.muted, borderColor: theme.node.stroke }}>
+                                <div className="flex items-center gap-1">
                                     <span className="text-sm">{row.shotNumber}</span>
                                     <Dropdown
                                         trigger={["click"]}
@@ -416,7 +416,7 @@ export function CanvasScriptNodeContent({
                     添加行
                 </button>
             </div> : null}
-            <div className="relative grid shrink-0 grid-rows-[minmax(0,1fr)_28px] gap-1.5 rounded-b-[17px] p-2.5" style={{ height: composerHeight, background: theme.node.panel }}>
+            <div className="relative grid shrink-0 grid-rows-[minmax(0,1fr)_28px] gap-2 rounded-b-xl p-2" style={{ height: composerHeight, background: theme.node.panel }}>
                 <CanvasResourceMentionTextarea
                     rows={1}
                     references={mentionReferences}
@@ -547,9 +547,9 @@ function StoryboardMiniPipeline({ pipeline, theme, rows }: { pipeline: CanvasSto
         >
             {steps.map((step, index) => (
                 <Fragment key={step.key}>
-                    {index > 0 ? <span className="mx-2.5 h-px min-w-3.5 flex-1 max-w-20" style={{ background: theme.node.stroke }} /> : null}
+                    {index > 0 ? <span className="mx-2 h-px min-w-3.5 flex-1 max-w-20" style={{ background: theme.node.stroke }} /> : null}
                     <span
-                        className="flex items-center gap-1.5 whitespace-nowrap text-[length:var(--fs-tiny)]"
+                        className="flex items-center gap-2 whitespace-nowrap text-[length:var(--fs-tiny)]"
                         title={step.hint}
                         style={{
                             color: step.state === "done" ? theme.node.muted : step.state === "current" ? theme.accent.primary : step.state === "error" ? theme.accent.danger : theme.node.faint,
@@ -583,7 +583,7 @@ function GenerationBatchDetails({ batch, rows, readOnly, onRetryItem }: { batch:
                 {batch.items.map((item) => {
                     const requiresPromptChange = isContentModerationError(item.errorDetails);
                     return (
-                        <div key={item.id} className="flex min-h-9 items-center gap-2 border-t border-foreground/10 py-1.5 first:border-t-0">
+                        <div key={item.id} className="flex min-h-9 items-center gap-2 border-t border-foreground/10 py-2 first:border-t-0">
                             <span className="w-14 shrink-0 text-xs font-medium">镜头 {shotByRowId.get(item.rowId) || "--"}</span>
                             <span className="min-w-0 flex-1 truncate text-xs text-foreground/60" title={item.errorDetails ? generationErrorMessage(item.errorDetails) : undefined}>
                                 {generationBatchItemLabel(item)}
@@ -805,7 +805,7 @@ export function CanvasScriptEditor({
 function CompactInput({ value, placeholder, borderColor, readOnly, onChange }: { value: string; placeholder: string; borderColor: string; readOnly: boolean; onChange: (value: string) => void }) {
     return (
         <textarea
-            className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2.5 text-xs leading-5 outline-none studioFeedbackMotion placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
+            className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2 text-xs leading-5 outline-none studioFeedbackMotion placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
             style={{ borderColor }}
             value={value}
             readOnly={readOnly}

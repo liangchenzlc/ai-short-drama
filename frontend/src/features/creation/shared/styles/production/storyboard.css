@@ -13,7 +13,7 @@
 .shot-script-heading .shot-duration {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
   white-space: nowrap;
 }
@@ -51,7 +51,7 @@
 .shot-asset-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   vertical-align: middle;
@@ -88,7 +88,7 @@
 }
 .shot-generation-toolbar > label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   width: 104px;
   font-size: var(--text-label);
 }

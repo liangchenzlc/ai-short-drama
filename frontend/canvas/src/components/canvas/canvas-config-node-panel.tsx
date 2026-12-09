@@ -206,7 +206,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const canGenerate = (hasComposerContent || (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput)) && !capabilityError;
 
     return (
-        <div key={readOnly ? "readonly" : "editable"} className="canvas-config-node-panel thin-scrollbar flex h-full w-full cursor-move flex-col gap-3.5 overflow-y-auto px-4 pb-4 pt-8 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
+        <div key={readOnly ? "readonly" : "editable"} className="canvas-config-node-panel thin-scrollbar flex h-full w-full cursor-move flex-col gap-4 overflow-y-auto px-4 pb-4 pt-8 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
             <div className="flex min-h-9 items-center justify-between gap-3">
                 <div className="shrink-0 text-sm font-semibold">{simpleMode ? "快速生成" : workflowProvider === "model" ? "生成配置" : "工作流生成"}</div>
                 {simpleMode ? (
@@ -218,7 +218,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         <Segmented
                             size="small"
                             disabled={readOnly}
-                            className="canvas-config-mode !rounded-md !p-0.5"
+                            className="canvas-config-mode !rounded-md !p-1"
                             value={mode}
                             onChange={(value) => onConfigChange(node.id, { generationMode: value as CanvasGenerationMode, runningHubWorkflowId: undefined, runningHubWorkflowKind: undefined, runningHubModelId: undefined, workflowParameters: {} })}
                             options={[
@@ -265,7 +265,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
 
             <button
                 type="button"
-                className="canvas-config-prompt-button group flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left"
+                className="canvas-config-prompt-button group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left"
                 style={{ background: theme.node.fill, color: theme.node.text }}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={onComposerToggle}
@@ -326,7 +326,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             ) : null}
 
             {simpleMode ? (
-                <div className="rounded-lg px-3 py-2.5 text-[length:var(--fs-label)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
+                <div className="rounded-lg px-3 py-2 text-[length:var(--fs-label)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
                     将使用当前默认模型与生成参数
                 </div>
             ) : (
@@ -398,7 +398,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             ) : null}
 
             <Button type="primary" className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" disabled={readOnly || isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={() => onGenerate(node.id)}>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-2">
                     {isRunning ? (
                         <>
                             <LoaderCircle className="size-4 animate-spin" />
@@ -453,7 +453,7 @@ export function WorkflowParameterControls({
     return (
         <div className="flex min-w-0 flex-col gap-2 rounded-lg px-2 py-2" style={{ background: theme.node.fill }} data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
             <div className="flex h-7 min-w-0 items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                <div className="flex min-w-0 items-center gap-2 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                     <span className="font-semibold">工作流参数</span>
                     <span>{fields.length} 项</span>
                 </div>
@@ -593,7 +593,7 @@ function workflowParameterOptionLabel(value: unknown) {
 
 function InputChip({ label, value, style }: { label: string; value: string; style: CSSProperties }) {
     return (
-        <div className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[length:var(--fs-label)]" style={style}>
+        <div className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[length:var(--fs-label)]" style={style}>
             <span>{label}</span>
             <span className="font-medium">{value}</span>
         </div>

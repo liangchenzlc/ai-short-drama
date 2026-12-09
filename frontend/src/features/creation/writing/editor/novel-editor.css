@@ -17,7 +17,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 100%;
   padding: 12px;
   background: var(--surface);
@@ -42,9 +42,9 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 10px;
+  padding: 8px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-md);
   color: var(--ink);
@@ -79,7 +79,7 @@
   display: inline-flex;
   align-items: center;
   align-self: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 34px;
   padding: 4px 8px;
   border: 0;
@@ -175,7 +175,7 @@
   gap: 4px;
   width: 100%;
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -236,7 +236,7 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 48px;
-  padding: 8px 10px;
+  padding: 8px 8px;
 }
 .novel-script-heading h2 {
   margin: 0;
@@ -250,7 +250,7 @@
 .novel-script-heading-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
   min-width: 0;
   flex-shrink: 0;
@@ -275,7 +275,7 @@
 }
 .novel-script-heading-actions .status-badge {
   font-size: var(--text-small);
-  padding: 2px 6px;
+  padding: 0 4px;
   border: 1px solid #464646;
   border-radius: var(--radius-sm);
   background: #282828;
@@ -318,7 +318,7 @@
   gap: 8px;
   flex-shrink: 0;
   min-height: 36px;
-  padding: 2px 10px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--hair);
   background: #202020;
   color: var(--sub);
@@ -328,7 +328,7 @@
 .novel-format-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .novel-format-tools .ant-btn {
   width: 28px;
@@ -372,7 +372,7 @@
 .novel-scene-shortcuts {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: 100%;
   overflow-x: auto;
   margin-left: auto;
@@ -380,7 +380,7 @@
 .novel-scene-shortcuts .ant-btn {
   height: 25px;
   flex-shrink: 0;
-  padding: 4px 6px;
+  padding: 4px 4px;
   color: var(--sub);
   font-size: var(--text-small);
 }
@@ -431,7 +431,7 @@
 }
 .novel-quill-host .ql-editor h3 {
   margin: 24px 0 12px;
-  padding: 0 0 10px;
+  padding: 0 0 8px;
   border-bottom: 1px solid #363636;
   color: #f1f1f4;
   font-size: var(--text-large);
@@ -439,7 +439,7 @@
   line-height: 1.8;
 }
 .novel-quill-host .ql-editor h3:first-child {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .novel-quill-host .ql-editor blockquote {
   border-left: 1px solid #646464;
@@ -477,7 +477,7 @@
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-top: 1px solid var(--hair);
 }
 .novel-script-confirm strong,
@@ -504,7 +504,7 @@
 }
 .novel-generation-feedback {
   flex-shrink: 0;
-  margin: 6px 10px;
+  margin: 4px 8px;
 }
 .script-creation-empty > .novel-generation-feedback,
 .script-synopsis-panel > .novel-generation-feedback {
@@ -525,7 +525,7 @@
   flex: 0 0 44px;
   gap: 8px;
   margin: 0;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--hair);
 }
 .novel-adaptation-settings > header h3 {
@@ -536,7 +536,7 @@
 .novel-settings-heading-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .novel-settings-heading-actions .ant-btn {
   width: 32px;
@@ -548,7 +548,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 10px;
+  padding: 8px;
   overscroll-behavior: contain;
 }
 .novel-visual-settings {
@@ -558,8 +558,8 @@
 }
 .novel-adaptation-settings .writing-control {
   min-width: 0;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 4px;
+  margin-bottom: 8px;
 }
 .novel-adaptation-settings .writing-control > span {
   font-size: var(--text-label);
@@ -596,7 +596,7 @@
   margin-top: 0;
 }
 .novel-adaptation-body .generation-composer-label {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   line-height: normal;
 }
 .novel-adaptation-settings .generation-composer {
@@ -633,7 +633,7 @@
 }
 .novel-adaptation-settings .generation-composer-footer {
   flex-wrap: nowrap;
-  padding-top: 6px;
+  padding-top: 4px;
 }
 .novel-adaptation-settings .generation-composer-parameters:empty {
   display: none;
@@ -733,7 +733,7 @@
 }
 .standard-creation-dialog.novel-source-drawer > header {
   flex-shrink: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   margin: 0;
   gap: 8px;
   border-bottom: 1px solid var(--hair);

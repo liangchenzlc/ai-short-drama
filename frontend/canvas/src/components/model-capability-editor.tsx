@@ -196,7 +196,7 @@ export function ModelCapabilityEditor({ value, onChange, protocol, capability = 
             <div className="admin-capability-editor-heading flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <div className="text-sm font-medium">视频能力参数</div>
-                    <div className="mt-0.5 text-[var(--fs-tiny)] text-foreground/48">这些参数会同步到创造页、画布和生成校验</div>
+                    <div className="mt-1 text-[var(--fs-tiny)] text-foreground/48">这些参数会同步到创造页、画布和生成校验</div>
                 </div>
                 <span className="text-[var(--fs-tiny)] text-foreground/40">协议模板可继续调整</span>
             </div>
@@ -392,7 +392,7 @@ function TextCapabilityEditor({ value, onChange, protocol, disabled, section }: 
         <div className="admin-capability-editor space-y-3 rounded-md bg-muted/20 p-3">
             <div>
                 <div className="text-sm font-medium">文本理解能力</div>
-                <div className="mt-0.5 text-[var(--fs-tiny)] text-foreground/48">默认不假设支持图片或视频，只有明确配置后相关请求才会进入该模型。</div>
+                <div className="mt-1 text-[var(--fs-tiny)] text-foreground/48">默认不假设支持图片或视频，只有明确配置后相关请求才会进入该模型。</div>
             </div>
             <CapabilityGroup title="图片" description="文本模型可接收的图片参考范围">
                 <div className="grid gap-3 grid-cols-2">
@@ -513,7 +513,7 @@ function ImageCapabilityEditor({ value, onChange, protocol, model, disabled, sec
             <div className="admin-capability-editor-heading flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <div className="text-sm font-medium">图片能力参数</div>
-                    <div className="mt-0.5 text-[var(--fs-tiny)] text-foreground/48">生成界面和后端请求都会按此处裁剪参数</div>
+                    <div className="mt-1 text-[var(--fs-tiny)] text-foreground/48">生成界面和后端请求都会按此处裁剪参数</div>
                 </div>
                 <span className="text-[var(--fs-tiny)] text-foreground/40">当前模型独立生效</span>
             </div>
@@ -602,7 +602,7 @@ function CapabilityGroup({ title, description, children }: { title: string; desc
         <details open className="admin-capability-group rounded-lg bg-muted/10 p-3">
             <summary className="cursor-pointer list-none pr-5">
                 <span className="admin-capability-group-title block text-xs font-semibold text-foreground/70">{title}</span>
-                {description ? <span className="admin-capability-group-description mt-0.5 block text-[var(--fs-tiny)] font-normal text-foreground/45">{description}</span> : null}
+                {description ? <span className="admin-capability-group-description mt-1 block text-[var(--fs-tiny)] font-normal text-foreground/45">{description}</span> : null}
             </summary>
             <div className="mt-3 space-y-2">{children}</div>
         </details>
@@ -657,7 +657,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function NumberField({ label, value, min, max, disabled, onChange }: { label: string; value?: number; min: number; max?: number; disabled: boolean; onChange: (value: number | null) => void }) {
     return (
         <label className="admin-capability-number-field block min-w-0">
-            <span className="admin-capability-field-label mb-1.5 block text-xs text-foreground/62">{label}</span>
+            <span className="admin-capability-field-label mb-2 block text-xs text-foreground/62">{label}</span>
             <InputNumber className="w-full" disabled={disabled} min={min} max={max} precision={0} value={value} onChange={onChange} />
         </label>
     );
@@ -665,7 +665,7 @@ function NumberField({ label, value, min, max, disabled, onChange }: { label: st
 
 function BooleanField({ label, value, disabled, onChange }: { label: string; value: { supported: boolean; default: boolean }; disabled: boolean; onChange: (value: { supported: boolean; default: boolean }) => void }) {
     return (
-        <div className="admin-capability-boolean-field flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
+        <div className="admin-capability-boolean-field flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2">
             <div className="min-w-0">
                 <div className="text-xs font-medium">{label}</div>
                 <div className="text-[var(--fs-tiny)] text-foreground/45">可发送参数与默认值</div>
@@ -686,10 +686,10 @@ function BooleanField({ label, value, disabled, onChange }: { label: string; val
 
 function ParameterField({ label, description, supported, disabled, onChange }: { label: string; description: string; supported: boolean; disabled: boolean; onChange: (supported: boolean) => void }) {
     return (
-        <div className="admin-capability-parameter-field flex min-h-12 items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
+        <div className="admin-capability-parameter-field flex min-h-12 items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2">
             <div className="min-w-0">
                 <div className="break-all text-xs font-medium">{label}</div>
-                <div className="mt-0.5 text-[var(--fs-tiny)] leading-5 text-foreground/45">{description}</div>
+                <div className="mt-1 text-[var(--fs-tiny)] leading-5 text-foreground/45">{description}</div>
             </div>
             <label className="grid shrink-0 justify-items-center gap-1 text-[var(--fs-tiny)] text-foreground/45">
                 <span>支持</span>

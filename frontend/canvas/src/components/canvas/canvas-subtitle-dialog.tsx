@@ -342,7 +342,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                         {videoError ? <div className="absolute inset-0 grid place-items-center text-xs opacity-70">视频预览加载失败，请检查素材是否仍然可用</div> : null}
                         {activeEntry ? (
                             <div className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 ${activePositionClass}`}>
-                                <span className="rounded-lg px-2 py-0.5 text-center leading-7" style={{ background: "rgba(0,0,0,.62)", color: style.color, fontSize: style.fontSize, borderRadius: style.highlightRadius, maxWidth: "90%" }}>
+                                <span className="rounded-lg px-2 py-0 text-center leading-7" style={{ background: "rgba(0,0,0,.62)", color: style.color, fontSize: style.fontSize, borderRadius: style.highlightRadius, maxWidth: "90%" }}>
                                     <SubtitleHighlightedText text={activeEntry.text} highlight={activeHighlight} style={style} />
                                 </span>
                             </div>
@@ -399,7 +399,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                     <span>关键词高亮</span>
                     <Switch size="sm" checked={style.highlightEnabled} onChange={(highlightEnabled) => setStyle((current) => ({ ...current, highlightEnabled }))} />
                 </div>
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                     <label className="flex items-center justify-between gap-2 text-xs opacity-70">
                         <span>背景色</span>
                         <ColorPicker size="small" value={style.highlightBackgroundColor} onChange={(color) => setStyle((current) => ({ ...current, highlightBackgroundColor: color.toHexString() }))} />
@@ -433,7 +433,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                     return (
                         <div
                             key={`${entry.index}-${idx}`}
-                            className="cursor-pointer rounded-xl border p-2.5 studioFeedbackMotion"
+                            className="cursor-pointer rounded-xl border p-2 studioFeedbackMotion"
                             title="点击跳转到该条字幕时间"
                             style={{ background: theme.node.fill, borderColor: activeEntry?.index === entry.index ? theme.accent.primary : theme.node.stroke }}
                             onClick={(event) => {
@@ -442,7 +442,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                                 seekToEntry(entry);
                             }}
                         >
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-2">
                                 <span className="grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
                                     {idx + 1}
                                 </span>
@@ -472,7 +472,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                             </div>
                             <Input.TextArea disabled={busy} value={entry.text} autoSize={{ minRows: 1, maxRows: 3 }} placeholder="字幕文本" className="mt-2" onChange={(event) => updateEntry(idx, { text: event.target.value })} />
                             {highlight ? (
-                                <div className="mt-1.5 text-xs" style={{ color: theme.accent.primary }}>
+                                <div className="mt-2 text-xs" style={{ color: theme.accent.primary }}>
                                     重点：{highlight.highlightText}
                                 </div>
                             ) : null}
@@ -491,7 +491,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
     );
 
     const title = (
-        <div className="flex min-w-0 items-center gap-2.5 pr-10">
+        <div className="flex min-w-0 items-center gap-2 pr-10">
             <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
                 <Captions className="size-4" />
             </span>

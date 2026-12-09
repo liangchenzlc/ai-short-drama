@@ -99,18 +99,18 @@ export const FloatingDock = forwardRef<HTMLDivElement, FloatingDockProps>(functi
                 showLabels
                     ? embedded
                         ? size === "compact"
-                            ? "h-9 gap-0.5 px-0.5"
-                            : "h-10 gap-0.5 px-0.5"
+                            ? "h-9 gap-1 px-1"
+                            : "h-10 gap-1 px-1"
                         : size === "compact"
-                          ? "h-10 gap-0.5 rounded-[var(--dock-radius-compact)] px-1.5"
-                          : "h-11 gap-0.5 rounded-[var(--dock-radius-tight)] px-2"
+                          ? "h-10 gap-1 rounded-[var(--dock-radius-compact)] px-2"
+                          : "h-11 gap-1 rounded-[var(--dock-radius-tight)] px-2"
                     : embedded
                         ? size === "compact"
-                            ? "h-8 gap-0.5 px-0.5 pb-0.5"
-                            : "h-9 gap-0.5 px-0.5 pb-0.5"
+                            ? "h-8 gap-1 px-1 pb-1"
+                            : "h-9 gap-1 px-1 pb-1"
                         : size === "compact"
-                          ? "h-8 gap-0.5 rounded-[var(--r-lg)] px-1 pb-1"
-                          : "h-10 gap-0.5 rounded-[var(--dock-radius)] px-1.5 pb-1",
+                          ? "h-8 gap-1 rounded-[var(--r-lg)] px-1 pb-1"
+                          : "h-10 gap-1 rounded-[var(--dock-radius)] px-2 pb-1",
                 className,
             )}
             style={style}
@@ -140,7 +140,7 @@ function renderDockItems(items: FloatingDockEntry[], props: DockItemRenderProps)
         if (!dangerGroup.length) return;
         const groupKey = `danger-group-${index}`;
         result.push(
-            <span key={groupKey} className="aceternity-dock-danger-group flex shrink-0 items-end gap-0.5 rounded-[calc(var(--dock-item-radius)+2px)] px-0.5">
+            <span key={groupKey} className="aceternity-dock-danger-group flex shrink-0 items-end gap-1 rounded-[calc(var(--dock-item-radius)+2px)] px-1">
                 {dangerGroup.map((command) => (
                     <DockCommandButton key={command.id} command={command} metrics={props.metrics} motionEnabled={props.motionEnabled} compact={props.compact} showLabel={props.showLabel} />
                 ))}
@@ -192,7 +192,7 @@ function DockCommandButton({ command, metrics, motionEnabled, compact, showLabel
                     aria-pressed={command.expands ? undefined : command.active || undefined}
                     disabled={command.disabled}
                     className={cn(
-                        "aceternity-dock-command is-labeled group inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--dock-item-radius)] border-0 px-2.5 outline-none",
+                        "aceternity-dock-command is-labeled group inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-[var(--dock-item-radius)] border-0 px-2 outline-none",
                         command.active && "is-active",
                         command.danger && "is-danger",
                     )}
@@ -242,7 +242,7 @@ function DockCommandButton({ command, metrics, motionEnabled, compact, showLabel
                             transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                             className={cn(
                                 "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl ",
-                                compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
+                                compact ? "-top-7 rounded-md px-2 py-0 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
                             )}
                         >
                             {command.label}
@@ -324,7 +324,7 @@ function DockSwitch({ entry, compact, showLabel, motionEnabled, metrics }: { ent
                                         transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                                         className={cn(
                                             "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl ",
-                                            compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
+                                            compact ? "-top-7 rounded-md px-2 py-0 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
                                         )}
                                     >
                                         {option.label}
@@ -340,5 +340,5 @@ function DockSwitch({ entry, compact, showLabel, motionEnabled, metrics }: { ent
 }
 
 function DockSeparator({ compact, labeled }: { compact: boolean; labeled: boolean }) {
-    return <span aria-hidden className={cn("aceternity-dock-separator shrink-0 self-center", labeled ? "mx-1.5 h-6 w-px" : compact ? "mx-0.5 mb-0.5 h-3.5 w-px" : "mx-0.5 mb-0.5 h-4 w-px")} />;
+    return <span aria-hidden className={cn("aceternity-dock-separator shrink-0 self-center", labeled ? "mx-2 h-6 w-px" : compact ? "mx-1 mb-1 h-3.5 w-px" : "mx-1 mb-1 h-4 w-px")} />;
 }

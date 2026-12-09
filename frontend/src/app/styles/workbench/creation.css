@@ -17,8 +17,8 @@
 }
 .web-episode .creation-sidebar nav button {
   min-height: 58px;
-  padding: 10px;
-  gap: 10px;
+  padding: 8px;
+  gap: 8px;
   font-size: var(--text-label);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -58,7 +58,6 @@
 }
 .web-episode .creation-main h2 {
   font-size: var(--text-section);
-  letter-spacing: -0.02em;
 }
 .writing-model-panel {
   background: var(--surface);

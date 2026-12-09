@@ -59,7 +59,7 @@
     width: 100%;
     align-items: center;
     gap: 8px;
-    padding: 6px 12px;
+    padding: 4px 12px;
     border: 0;
     background: transparent;
     color: inherit;
@@ -84,7 +84,7 @@
     display: grid;
     width: 12px;
     height: 12px;
-    gap: 2px;
+    gap: 4px;
 }
 
 .canvas-grid-split-mini span {

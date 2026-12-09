@@ -397,8 +397,8 @@
 .canvas-angle-body {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);
-    gap: 10px;
-    padding: 10px;
+    gap: 8px;
+    padding: 8px;
     min-height: 0;
     flex: 1;
 }
@@ -408,7 +408,7 @@
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     gap: 4px;
-    padding: 2px;
+    padding: 0;
     border-radius: var(--r-lg);
     background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
@@ -432,7 +432,7 @@
 .canvas-angle-tab {
     height: 28px;
     flex-shrink: 0;
-    padding: 0 10px;
+    padding: 0 8px;
     border: var(--stroke-1) solid var(--dock-border);
     border-radius: var(--r-md);
     background: transparent;

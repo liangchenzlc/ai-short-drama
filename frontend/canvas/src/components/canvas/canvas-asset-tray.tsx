@@ -181,7 +181,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
             id: "asset-tray-toggle",
             label: open ? "收起素材空间" : `打开素材空间，共 ${(showLibrary ? assetImages.length : 0) + canvasImages.length} 项`,
             displayLabel: libtvReadonlyDense ? "" : "资产管理",
-            icon: libtvReadonlyDense ? <CircleUserRound /> : <span className="relative"><Images /><span className="absolute -right-1.5 -top-1.5 min-w-3 rounded-full px-0.5 text-center text-[length:var(--fs-nano)] font-bold leading-3" style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}>{(showLibrary ? assetImages.length : 0) + canvasImages.length}</span></span>,
+            icon: libtvReadonlyDense ? <CircleUserRound /> : <span className="relative"><Images /><span className="absolute -right-1.5 -top-1.5 min-w-3 rounded-full px-1 text-center text-[length:var(--fs-nano)] font-bold leading-3" style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}>{(showLibrary ? assetImages.length : 0) + canvasImages.length}</span></span>,
             active: open,
             onClick: () => {
                 bringToFront();
@@ -209,7 +209,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                             <span className="h-1 w-12 rounded-full bg-current" />
                         </button>
 
-                        <div className="flex items-center justify-between gap-2 px-1 pb-2.5 pt-1.5">
+                        <div className="flex items-center justify-between gap-2 px-1 pb-2 pt-2">
                             <div className="flex min-w-0 items-center gap-2">
                                 <span className="grid size-8 shrink-0 place-items-center rounded-[var(--dock-item-radius)]" style={{ background: theme.spatial.surface, color: theme.accent.primary }}>
                                     <FolderOpen className="size-3.5" />
@@ -233,7 +233,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                             {keyword ? <button type="button" className="grid size-6 shrink-0 place-items-center rounded-full opacity-55 hover:opacity-100" onClick={() => setKeyword("")} aria-label="清空搜索"><X className="size-3.5" /></button> : null}
                         </label>
 
-                        <div className="thin-scrollbar mt-2.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                        <div className="thin-scrollbar mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
                             {showLibrary && tab === "library" ? (
                                 library.loading ? <TrayEmpty text="正在读取素材…" theme={theme} /> : library.error ? (
                                     <div className="grid min-h-[200px] place-content-center gap-2 text-center" role="alert">
@@ -241,7 +241,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                                         <button type="button" className="rounded-[var(--r-lg)] px-2 py-1 text-xs" style={{ background: theme.node.panel, color: theme.node.text }} onClick={library.reload}>重新读取素材</button>
                                     </div>
                                 ) : filteredAssets.length ? (
-                                    <div className="space-y-1.5">
+                                    <div className="space-y-2">
                                         {filteredAssets.map((asset) => (
                                             <div key={asset.id} className="flex items-center gap-1">
                                                 <AssetTrayRow title={asset.title} projectId={asset.projectId} mediaKind={asset.kind} imageUrl={asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" || asset.kind === "audio" ? asset.data.url : asset.data.content} storageKey={asset.kind === "text" ? undefined : asset.data.storageKey} draggable motionEnabled={motionEnabled} onDragStart={(event) => startAssetDrag(event, asset)} onClick={() => onInsertAssetImage(asset)} icon={<Plus className="size-3.5" />} />
@@ -253,7 +253,7 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                                     <TrayEmpty text="没有匹配的素材" theme={theme} />
                                 )
                             ) : filteredNodes.length ? (
-                                <div className="space-y-1.5">
+                                <div className="space-y-2">
                         {filteredNodes.map((node) => (
                             <AssetTrayRow key={node.id} title={canvasImageTitle(node)} mediaKind={node.type} imageUrl={node.metadata?.content || node.metadata?.previewContent || ""} storageKey={node.metadata?.storageKey} active={activeNodeId === node.id} motionEnabled={motionEnabled} onClick={() => onFocusCanvasImage(node.id)} icon={<Crosshair className="size-3.5" />} />
                                     ))}
@@ -299,8 +299,8 @@ function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "ima
             whileHover={motionEnabled ? { x: 4, scale: 1.008 } : undefined}
             whileTap={motionEnabled ? { scale: 0.985 } : undefined}
             transition={aceternityMotion.spring.dock}
-            className="group grid h-12 w-full grid-cols-[36px_minmax(0,1fr)_24px] items-center gap-1.5 rounded-[var(--r-lg)] px-1.5 text-left outline-none"
-            style={{ background: active ? theme.accent.primarySoft : theme.spatial.surface, color: active ? theme.accent.primary : theme.node.text, boxShadow: active ? `0 6px 18px ${theme.spatial.shadow}` : undefined }}
+            className="group grid h-12 w-full grid-cols-[36px_minmax(0,1fr)_24px] items-center gap-2 rounded-[var(--r-lg)] px-2 text-left outline-none"
+            style={{ background: active ? theme.accent.primarySoft : theme.spatial.surface, color: active ? theme.accent.primary : theme.node.text, boxShadow: active ? "var(--shadow-overlay)" : undefined }}
             onClick={onClick}
             onDragStartCapture={onDragStart}
         >
@@ -309,7 +309,7 @@ function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "ima
             </span>
             <span className="min-w-0">
                 <span className="block truncate text-[length:var(--fs-tiny)] font-semibold">{title}</span>
-                <span className="mt-0.5 block text-[length:var(--fs-micro)] opacity-45">{active ? "当前已选择" : subtitle}</span>
+                <span className="mt-1 block text-[length:var(--fs-micro)] opacity-45">{active ? "当前已选择" : subtitle}</span>
             </span>
             <span className="grid size-6 place-items-center rounded-full opacity-45 studioFeedbackMotion group-hover:opacity-90" style={{ background: theme.node.panel }}>{icon}</span>
         </motion.button>

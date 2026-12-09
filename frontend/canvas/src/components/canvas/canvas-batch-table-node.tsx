@@ -161,11 +161,11 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                 <div data-canvas-batch-drag className="flex h-11 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
                     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" onPointerDown={(event) => event.stopPropagation()}>
                         <BatchChoiceGroup ariaLabel="批量任务类型" theme={theme} disabled={readOnly} options={OPERATION_OPTIONS} value={table.operation} onChange={(operation) => onPatchTable({ operation: operation as CanvasBatchOperation })} />
-                        <div className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2" style={{ background: theme.node.panel }}>
+                        <div className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2" style={{ background: theme.node.panel }}>
                             <span className="font-medium" style={{ color: theme.node.muted }}>并发</span>
                             <BatchChoiceGroup ariaLabel="并发数" theme={theme} disabled={readOnly} compact options={CONCURRENCY_OPTIONS.map((value) => ({ value, label: String(value) }))} value={table.concurrency} onChange={(concurrency) => onPatchTable({ concurrency: Number(concurrency) })} />
                         </div>
-                        <div className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg px-2" style={{ background: theme.node.panel, color: theme.node.muted }}>
+                        <div className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2" style={{ background: theme.node.panel, color: theme.node.muted }}>
                             <span className="pr-1">{referenceColumns.length}/{MAX_BATCH_REFERENCE_COLUMNS} 组参考</span>
                             {!readOnly ? (
                                 <>
@@ -185,7 +185,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         <span className="shrink-0 tabular-nums" style={{ color: theme.node.muted }}>已连 {connectedImageCount} · 完成 {completed}/{table.rows.length}</span>
                     </div>
                     {!readOnly ? (
-                        <div className="ml-auto flex shrink-0 items-center gap-1.5" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                        <div className="ml-auto flex shrink-0 items-center gap-2" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                             <Tooltip title="增量同步画布连线，不会删除已有任务行">
                                 <Button size="small" type="text" icon={<Rows3 className="size-3.5" />} onClick={onFillRows}>同步连线</Button>
                             </Tooltip>
@@ -203,7 +203,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         readOnly={readOnly}
                         placeholder="填写后覆盖各任务提示词，留空则使用每行自己的提示词"
                         aria-label="全局提示词"
-                        className="h-7 min-w-0 flex-1 rounded-md border px-2.5 text-xs outline-none"
+                        className="h-7 min-w-0 flex-1 rounded-md border px-2 text-xs outline-none"
                         style={{ background: inputSurface, borderColor: theme.node.stroke, color: theme.node.text }}
                         onChange={(event) => onPatchTable({ globalPrompt: event.target.value })}
                     />
@@ -245,7 +245,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : table.operation === "try_on" && row.inputNodeIds.filter(Boolean).length < 2 ? "批量换装至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
                         return (
                             <div key={row.id} data-disabled={!row.enabled || undefined} className="canvasBatchRow group grid items-center border-b px-3 py-3" style={{ borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
-                                <div className="flex items-center justify-center gap-1.5">
+                                <div className="flex items-center justify-center gap-2">
                                     {!readOnly ? <Switch size="small" checked={row.enabled} aria-label={`启用任务 ${index + 1}`} onChange={(enabled) => onUpdateRow(row.id, { enabled })} /> : null}
                                     <span className="tabular-nums" style={{ color: theme.node.muted }}>{index + 1}</span>
                                 </div>
@@ -282,7 +282,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                                         onPointerDown={(event) => event.stopPropagation()}
                                         onWheel={(event) => event.stopPropagation()}
                                     />
-                                    <div className="mt-1 truncate px-0.5 text-[length:var(--text-small)]" style={{ color: theme.node.faint }}>
+                                    <div className="mt-1 truncate px-1 text-[length:var(--text-small)]" style={{ color: theme.node.faint }}>
                                         {readOnly ? "输入 @ 插入参考图" : "输入 @ 插入参考图 · ⌘/Ctrl + Enter 生成此行"}
                                     </div>
                                 </div>
@@ -322,10 +322,10 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
 
 function BatchChoiceGroup({ ariaLabel, options, value, onChange, theme, compact = false, disabled = false }: { ariaLabel: string; options: Array<{ value: string | number; label: string }>; value: string | number; onChange: (value: string | number) => void; theme: CanvasTheme; compact?: boolean; disabled?: boolean }) {
     return (
-        <div role="group" aria-label={ariaLabel} className="flex shrink-0 items-center rounded-lg p-0.5" style={{ background: theme.node.panel }}>
+        <div role="group" aria-label={ariaLabel} className="flex shrink-0 items-center rounded-lg p-1" style={{ background: theme.node.panel }}>
             {options.map((option) => {
                 const selected = option.value === value;
-                return <button key={option.value} type="button" aria-pressed={selected} disabled={disabled} className={`rounded-md font-medium studioFeedbackMotion   disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "min-w-7 px-1.5 py-1 text-[length:var(--text-small)]" : "px-2.5 py-1.5 text-[length:var(--text-small)]"}`} style={{ background: selected ? theme.accent.primary : "transparent", color: selected ? theme.accent.onPrimary : theme.node.muted }} onClick={() => onChange(option.value)}>{option.label}</button>;
+                return <button key={option.value} type="button" aria-pressed={selected} disabled={disabled} className={`rounded-md font-medium studioFeedbackMotion   disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "min-w-7 px-2 py-1 text-[length:var(--text-small)]" : "px-2 py-2 text-[length:var(--text-small)]"}`} style={{ background: selected ? theme.accent.primary : "transparent", color: selected ? theme.accent.onPrimary : theme.node.muted }} onClick={() => onChange(option.value)}>{option.label}</button>;
             })}
         </div>
     );
@@ -392,7 +392,7 @@ function ReferenceThumbnail({ node, label, theme, readOnly, rowId, columnIndex, 
                 }}
             >
                 {filled ? <CachedResourceImage eager src={node.metadata?.previewContent || node.metadata?.content} storageKey={node.metadata?.storageKey} alt={node.title || "参考图"} className="size-16 object-cover" fallback={fallback} /> : fallback}
-                <span className="absolute bottom-1 left-1 rounded px-1 py-0.5 text-[length:var(--text-small)] font-medium text-white" style={{ background: "rgba(0,0,0,.58)" }}>{label}</span>
+                <span className="absolute bottom-1 left-1 rounded px-1 py-0 text-[length:var(--text-small)] font-medium text-white" style={{ background: "rgba(0,0,0,.58)" }}>{label}</span>
             </button>
         </Tooltip>
     );
@@ -438,7 +438,7 @@ function EmptyThumbnail({ theme, compact = false }: { theme: CanvasTheme; compac
             style={{ borderColor: theme.node.stroke, color: theme.node.placeholder, background: `color-mix(in srgb, ${theme.node.text} 3%, transparent)` }}
         >
             {compact ? <ImageIcon className="size-4" /> : (
-                <span className="flex flex-col items-center gap-0.5">
+                <span className="flex flex-col items-center gap-1">
                     <Upload className="size-4" />
                     <span className="text-[length:var(--text-small)] leading-none">上传</span>
                 </span>

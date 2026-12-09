@@ -10,14 +10,14 @@
   border-left: 1px solid var(--hair);
   border-radius: 0;
   background: var(--surface);
-  box-shadow: -20px 0 64px rgb(0 0 0 / 40%);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
 .memory-manager-drawer[open] { display: flex; flex-direction: column; }
 .memory-manager-drawer::backdrop { background: rgb(0 0 0 / 60%); }
 .memory-manager-drawer > header { flex: none; min-height: 73px; padding: 20px 24px; }
 .memory-manager-drawer h2 { font-size: var(--text-section); font-weight: 600; }
-.memory-manager-search { flex: none; display: flex; align-items: center; gap: 10px; padding: 20px 24px 6px; }
+.memory-manager-search { flex: none; display: flex; align-items: center; gap: 8px; padding: 20px 24px 4px; }
 .memory-manager-search > .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .memory-manager-list { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 24px; }
 .memory-manager-item { padding: 16px 0; border-bottom: 1px solid var(--hair); }

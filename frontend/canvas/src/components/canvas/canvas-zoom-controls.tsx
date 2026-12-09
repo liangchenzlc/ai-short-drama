@@ -138,7 +138,7 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
             wide: true,
             quiet: true,
             expands: true,
-            icon: <span className="inline-flex h-full items-center justify-center whitespace-nowrap text-[length:var(--text-label)] font-medium leading-none tabular-nums"><span ref={dockLabelRef}>{Math.round(scale * 100)}</span><span className="ml-px text-[length:var(--text-small)] font-normal leading-none opacity-50">%</span></span>,
+            icon: <span className="inline-flex h-full items-center justify-center whitespace-nowrap text-[length:var(--text-label)] font-medium leading-none tabular-nums"><span ref={dockLabelRef}>{Math.round(scale * 100)}</span><span className="ml-0 text-[length:var(--text-small)] font-normal leading-none opacity-50">%</span></span>,
             active: precisionOpen,
             onClick: () => setPrecisionOpen((value) => !value),
         },
@@ -156,7 +156,7 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
                         role="dialog"
                         aria-label="缩放画布"
                         className="canvas-zoom-menu aceternity-floating-panel absolute bottom-[var(--canvas-dock-popover-offset)] left-0 overflow-hidden border"
-                        style={{ left: precisionAnchorX ?? undefined, x: precisionAnchorX === null ? 0 : -ZOOM_MENU_HALF_WIDTH, background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 28px 80px ${theme.spatial.shadow}` }}
+                        style={{ left: precisionAnchorX ?? undefined, x: precisionAnchorX === null ? 0 : -ZOOM_MENU_HALF_WIDTH, background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: "var(--shadow-overlay)" }}
                     >
                         <label className="canvas-zoom-menu-input" style={{ background: theme.spatial.surface }}>
                             <input

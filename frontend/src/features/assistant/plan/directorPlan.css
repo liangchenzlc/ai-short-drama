@@ -3,14 +3,14 @@
   .directorBody[hidden] { display: none; }
   .directorBar, .directorRow, .directorFooter, .directorActions,
   .directorExpand, .directorResultActions, .directorEditActions { display: flex; align-items: center; }
-  .directorBar { justify-content: space-between; gap: 8px; padding: 6px 10px; color: var(--assistant-secondary); }
+  .directorBar { justify-content: space-between; gap: 8px; padding: 4px 8px; color: var(--assistant-secondary); }
   .directorBar :where(.ant-checkbox-wrapper) { font-size: inherit; }
   .directorName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .directorList { list-style: none; margin: 0; padding: 0 10px; max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .directorList { list-style: none; margin: 0; padding: 0 8px; max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .directorShot + .directorShot { border-top: 1px solid var(--assistant-border); }
   .directorRow { gap: 4px; min-height: 34px; }
   .directorExpand {
-    flex: 1; min-width: 0; gap: 4px; padding: 6px 0; border: 0; border-radius: var(--radius-sm);
+    flex: 1; min-width: 0; gap: 4px; padding: 4px 0; border: 0; border-radius: var(--radius-sm);
     text-align: left; background: transparent; font: inherit; color: var(--assistant-foreground); cursor: pointer;
     &:hover { background: var(--assistant-muted); }
     &[aria-expanded='true'] svg { transform: rotate(180deg); }
@@ -22,14 +22,14 @@
   .directorDetails { display: grid; grid-template-rows: 0fr; transition: opacity var(--ui-fast); }
   .directorDetails[data-open='true'] { grid-template-rows: 1fr; }
   .directorClip { min-height: 0; overflow: hidden; }
-  .directorEditor { display: grid; gap: 8px; padding: 2px 2px 12px; }
+  .directorEditor { display: grid; gap: 8px; padding: 0 0 12px; }
   .directorEditor label { display: grid; gap: 4px; min-width: 0; }
   .directorEditor .ant-input-number, .directorEditor .ant-select { width: 100%; min-width: 0; }
   .directorFieldPair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .directorReason { margin: 0; line-height: 1.5; color: var(--assistant-secondary); overflow-wrap: anywhere; }
   .directorEditActions, .directorResultActions { justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
   .directorResults { margin: 0; padding: 0; list-style: none; }
-  .directorResults > li { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--assistant-border); }
+  .directorResults > li { display: grid; gap: 4px; padding: 4px 0; border-top: 1px solid var(--assistant-border); }
   .directorResults > li > div:first-child { display: flex; gap: 8px; justify-content: space-between; }
   .directorResultActions:empty { display: none; }
   .directorResults > li > div:first-child span { color: var(--assistant-secondary); }
@@ -38,12 +38,12 @@
   .directorReferences:empty { display: none; }
   .directorReferences img { width: 34px; height: 24px; object-fit: cover; border-radius: var(--radius-sm); }
   .directorResultError, .directorAlert { overflow-wrap: anywhere; }
-  .directorAlert { color: var(--assistant-danger); margin: 4px 10px; }
-  .directorFooter { padding: 8px 10px; border-top: 1px solid var(--assistant-border); flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+  .directorAlert { color: var(--assistant-danger); margin: 4px 8px; }
+  .directorFooter { padding: 8px 8px; border-top: 1px solid var(--assistant-border); flex-wrap: wrap; gap: 8px; justify-content: space-between; }
   .directorModels { display: grid; grid-template-columns: auto minmax(0, 1fr); flex: 1 1 166px; min-width: 0; align-items: center; gap: 4px; }
-  .directorActions { margin-left: auto; gap: 2px; }
+  .directorActions { margin-left: auto; gap: 4px; }
 }
-.directorReferenceOption { display: inline-flex; align-items: center; gap: 6px; }
+.directorReferenceOption { display: inline-flex; align-items: center; gap: 4px; }
 .directorReferenceOption img { width: 28px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
 .directorLoadError { margin: 0 12px; color: var(--assistant-danger); }
 .directorPreview { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
@@ -54,48 +54,48 @@
 }
 
 .directorPlan {
-  .directorSelectionBar { padding-block: 2px; min-height: 28px; }
-  .directorScene { padding-inline: 10px; border-block: 1px solid var(--assistant-border); }
+  .directorSelectionBar { padding-block: 0; min-height: 28px; }
+  .directorScene { padding-inline: 8px; border-block: 1px solid var(--assistant-border); }
   :is(.directorScene, .directorProposal) summary { padding-block: 4px; cursor: pointer; color: var(--assistant-foreground); }
   .directorScene .directorEditor { max-height: min(24vh, 210px); overflow-y: auto; scrollbar-width: thin; }
   .directorReviewLabel { color: var(--assistant-foreground); font-weight: 650; }
-  .directorProposal { max-height: 160px; overflow-y: auto; scrollbar-width: thin; margin: 0 0 6px 24px; padding: 4px 6px; background: var(--assistant-muted); border-radius: var(--radius-sm); }
-  .directorProposal dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 2px 0 8px; font-size: inherit; }
+  .directorProposal { max-height: 160px; overflow-y: auto; scrollbar-width: thin; margin: 0 0 4px 24px; padding: 4px 4px; background: var(--assistant-muted); border-radius: var(--radius-sm); }
+  .directorProposal dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0 0 8px; font-size: inherit; }
   .directorProposal dl:last-child { margin-bottom: 4px; }
   .directorProposal dt { color: var(--assistant-secondary); }
   .directorProposal dd { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: 4px; margin: 0; }
   .directorProposal :is(del, ins) { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
   .directorProposal del { color: var(--assistant-secondary); }
   .directorProposal ins { font-weight: 600; text-decoration: none; }
-  .directorCurrentTake { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .directorCurrentTake { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
   .directorSteps { list-style: none; margin: 0; padding: 0; color: var(--assistant-secondary); overflow-wrap: anywhere; }
   .directorSteps [data-status='blocked'] { color: var(--assistant-danger); }
   .directorEditor label.ant-checkbox-wrapper { display: inline-flex; align-items: center; }
-  .directorProposal .directorAlert { margin: 2px 0; }
+  .directorProposal .directorAlert { margin: 0 0; }
 }
 .directorConfirm {
   .directorConfirmList { display: flex; flex-wrap: wrap; gap: 12px 24px; }
   .directorConfirmGroup { flex: 1 1 150px; min-width: 0; }
-  .directorConfirmGroup h3 { margin: 0 0 2px; font-size: var(--text-body); }
+  .directorConfirmGroup h3 { margin: 0 0 0; font-size: var(--text-body); }
   .directorConfirmGroup ul { margin: 0; padding: 0; list-style: none; }
   .directorConfirmGroup li { display: grid; overflow-wrap: anywhere; padding-block: 4px; }
   .directorConfirmGroup li + li { border-top: 1px solid var(--hair); }
   .directorConfirmGroup li span + span { color: var(--sub); }
-  .directorDependency { display: grid; gap: 6px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--hair); }
+  .directorDependency { display: grid; gap: 4px; padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--hair); }
   .directorDependency label:not(.ant-checkbox-wrapper) { display: grid; grid-template-columns: 6em minmax(0, 1fr); align-items: center; gap: 8px; }
   .directorDependency fieldset { margin: 0; padding: 0; border: 0; }
   .directorDependency legend { margin-bottom: 4px; }
-  p { margin: 10px 0 0; }
+  p { margin: 8px 0 0; }
   .directorConfirmError { color: var(--assistant-danger, var(--semantic-error, #ad2b2b)); }
 }
 .ui-dialog.directorReviewDialog[open] {
   width: min(1040px, calc(100vw - 64px));
   height: min(760px, calc(100dvh - 80px));
   .directorReviewRail, .directorReviewActions, .directorReviewDecision, .directorCompare { display: flex; align-items: center; gap: 8px; }
-  .directorReviewRail, .directorReviewActions { padding: 10px 24px; border-top: 1px solid var(--hair); background: var(--surface); }
+  .directorReviewRail, .directorReviewActions { padding: 8px 24px; border-top: 1px solid var(--hair); background: var(--surface); }
   .directorReviewRail { overflow-x: auto; border-top: 0; }
   .directorReviewRail button { flex: none; min-width: 36px; font-variant-numeric: tabular-nums; }
-  .directorReviewRail button span span { margin-inline-start: 2px; color: var(--sub); font-size: var(--text-small); }
+  .directorReviewRail button span span { margin-inline-start: 0; color: var(--sub); font-size: var(--text-small); }
   :is(.directorReviewRail, .directorCompare) button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-hover); color: var(--ink); }
   .directorReviewDecision { margin-inline-start: auto; }
   .directorReviewError { padding: 0 24px 8px; }
@@ -105,7 +105,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   background: var(--assistant-muted);

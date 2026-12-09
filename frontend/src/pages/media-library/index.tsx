@@ -1,3 +1,4 @@
+import { mediaInfo } from '@host/features/media/library/mediaInfo';
 import { AssetBatchControls } from '@host/features/media/library/assetBatchControls';
 import { toggleAsset, runAssetBatch } from '@host/features/media/library/assetBatch';
 import { BusyButton } from '@host/shared/ui/busyButton';
@@ -8,9 +9,9 @@ import { projectFilesPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
 import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
-import { App, Button, Empty, Input, Pagination, Skeleton, Tabs, Tooltip } from 'antd';
-import { FileText, Music2 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { App, Button, Empty, Input, Pagination, Segmented, Tabs, Tooltip } from 'antd';
+import { FileText, Image as ImageIcon, Music2, Video } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
 const AssetPreview = lazy(() =>
@@ -18,25 +19,27 @@ const AssetPreview = lazy(() =>
     default: module.AssetPreview,
   })),
 );
-const pageSize = 24;
+const pageSize = 36;
 const mediaKinds = [
-  { key: 'all', label: '全部' },
-  { key: 'image', label: '图片' },
-  { key: 'video', label: '视频' },
-  { key: 'audio', label: '音频' },
+  { value: 'all', label: '全部' },
+  { value: 'image', label: '图片' },
+  { value: 'video', label: '视频' },
+  { value: 'audio', label: '音频' },
 ];
+const mediaIcons = { image: ImageIcon, video: Video, audio: Music2, document: FileText };
 const kindLabel = { image: '图片', video: '视频', audio: '音频', document: '文档' };
 
 function MediaCard({ asset, selected, selecting, busy, onToggle, onSelect }: { asset: MediaAsset; selected: boolean; selecting: boolean; busy: boolean; onToggle: (id: string, range: boolean) => void; onSelect: (id: string) => void }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const available = asset.url && asset.url !== failedUrl;
+  const image = asset.media_type === 'image' ? asset.url : asset.media_type === 'video' ? asset.poster : null;
+  const Glyph = mediaIcons[asset.media_type];
   const scope = asset.project_id ? '项目素材' : asset.scope_user_id ? '个人素材' : null;
   const scopeId = useId();
   return (
     <div className="mediaSelectCard" data-selecting={selecting || undefined} data-selected={selected || undefined}>
     <button
       type="button"
-      className="media-gallery-card"
+      className="media-gallery-card" data-asset-id={asset.asset_id}
       disabled={busy}
       onClick={e => selecting || e.shiftKey ? onToggle(asset.asset_id, e.shiftKey) : onSelect(asset.asset_id)}
       aria-label={`${selecting ? "选择" : "预览"}${asset.name}`}
@@ -44,45 +47,13 @@ function MediaCard({ asset, selected, selecting, busy, onToggle, onSelect }: { a
       aria-describedby={scope ? scopeId : undefined}
       aria-haspopup={selecting ? undefined : "dialog"}
     >
-      {asset.media_type === 'audio' || asset.media_type === 'document' ? (
-        <span className="media-gallery-placeholder" aria-hidden="true">
-          {asset.media_type === 'document' ? <FileText size={24} /> : <Music2 size={24} />}
-        </span>
-      ) : available ? (
-        asset.media_type === 'video' ? (
-          <video
-            src={asset.url!}
-            preload="metadata"
-            muted
-            playsInline
-            aria-hidden="true"
-            onError={() => setFailedUrl(asset.url)}
-          />
-        ) : (
-          <img
-            src={asset.url!}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            width={asset.width ?? undefined}
-            height={asset.height ?? undefined}
-            onError={() => setFailedUrl(asset.url)}
-          />
-        )
-      ) : (
-        <span className="media-gallery-placeholder" aria-hidden="true">
-          <Icon name={asset.media_type === 'video' ? 'film' : 'scene'} size={24} />
-        </span>
-      )}
-      {asset.media_type !== 'image' && (
-        <span className="media-gallery-kind" aria-hidden="true">
-          {kindLabel[asset.media_type]}
-        </span>
-      )}
-      {scope && <span id={scopeId} className="mediaGalleryScope">{scope}</span>}
-      <span className="media-gallery-name" title={asset.name}>
-        {asset.name}
+      <span className="mediaGalleryArt">
+        {image && image !== failedUrl ? <img src={image} alt="" loading="lazy" decoding="async" width={asset.width ?? 320} height={asset.height ?? 240} onError={() => setFailedUrl(image)} />
+          : <span className="media-gallery-placeholder" aria-hidden><Glyph size={24} /></span>}
+        <span className="media-gallery-kind" title={kindLabel[asset.media_type]}><Glyph size={14} aria-hidden /></span>
+        {scope && <span id={scopeId} className="mediaGalleryScope">{scope}</span>}
       </span>
+      <span className="mediaGalleryInfo"><span className="media-gallery-name" title={asset.name}>{asset.name}</span><small>{mediaInfo(asset)}</small></span>
     </button>
     <input type="checkbox" checked={selected} disabled={busy} onChange={() => {}} onClick={event => onToggle(asset.asset_id, event.shiftKey)} aria-label={`选中${asset.name}`} />
     </div>
@@ -111,6 +82,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
   };
   const { data, error, loading, refresh } = useRemotePage(query, mediaLibrary.list);
   const selected = params.get('asset');
+  const edge = useRef<{ id: string; from: number; to: number } | null>(null);
   const [checked, setChecked] = useState(new Set<string>());
   const anchor = useRef<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -171,14 +143,42 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
     const timer = setTimeout(() => updateFilter('name', search.trim(), true), search ? 300 : 0);
     return () => clearTimeout(timer);
   }, [search, name, composing, updateFilter]);
-  function selectAsset(id?: string) {
+  function selectAsset(id?: string, replace = false) {
     setParams((current) => {
       const next = new URLSearchParams(current);
       if (id) next.set('asset', id);
       else next.delete('asset');
       return next;
-    });
+    }, { replace });
   }
+  const index = data?.items.findIndex(asset => asset.asset_id === selected) ?? -1;
+  function step(delta: -1 | 1) {
+    if (!selected || !data || index < 0) return;
+    const neighbor = data.items[index + delta];
+    if (neighbor) return () => selectAsset(neighbor.asset_id, true);
+    const to = offset + delta * pageSize;
+    if (to < 0 || to >= data.total) return;
+    return () => {
+      edge.current = { id: selected, from: offset, to };
+      const page = new URLSearchParams(params); page.set('offset', String(to));
+      setParams(page, { replace: true });
+    };
+  }
+  useEffect(() => {
+    const jump = edge.current;
+    if (!jump) return;
+    if (selected !== jump.id || offset !== jump.to) { edge.current = null; return; }
+    if (!data && !error) return;
+    edge.current = null;
+    const item = jump.from < offset ? data?.items[0] : data?.items.at(-1);
+    if (!item) message.warning(error || '相邻页已无资产');
+    setParams(current => {
+      const page = new URLSearchParams(current);
+      if (item) page.set('asset', item.asset_id);
+      else page.set('offset', String(jump.from));
+      return page;
+    }, { replace: true });
+  }, [data, error, offset, selected, setParams, message]);
   function changeKind(value: string) {
     const next = new URLSearchParams(params);
     next.delete('offset');
@@ -201,13 +201,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
         />
       </div>}
       <div className="media-gallery-toolbar">
-        <div className="media-gallery-filters" role="group" aria-label="按媒体类型筛选">
-          {mediaKinds.map((item) => (
-            <Button key={item.key} aria-pressed={kind === item.key} onClick={() => changeKind(item.key)}>
-              {item.label}
-            </Button>
-          ))}
-        </div>
+        <Segmented className="studioSegmented" aria-label="按媒体类型筛选" value={kind} options={mediaKinds} onChange={changeKind} />
         <Input
           type="search"
           className="media-gallery-search"
@@ -215,7 +209,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
           placeholder="搜索资产名称"
           allowClear
           maxLength={255}
-          prefix={<Icon name="search" size={16} />}
+          prefix={<Icon name="search" size={14} />}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           onCompositionStart={() => setComposing(true)}
@@ -232,11 +226,7 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
         </div>
       </div>
       {(loading || error) && !data ? (
-        <div className="media-gallery-grid media-gallery-loading" style={{ visibility: error ? 'hidden' : undefined }} role="status" aria-label="正在加载资产">
-          {Array.from({ length: 6 }, (_, index) => (
-            <Skeleton.Node key={index} active />
-          ))}
-        </div>
+        <MediaSkeleton hidden={!!error} />
       ) : data?.items.length ? (
         <div className="media-gallery-grid" aria-busy={loading}>
           {data.items.map((asset) => (
@@ -250,9 +240,10 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
             description={
               filtered
                 ? '没有符合条件的资产'
-                : projectFiles ? '还没有项目文件' : '还没有资产，在工作台生成图片、视频或音频后会显示在这里'
+                : projectFiles ? '还没有项目文件' : '还没有资产'
             }
           />
+          {!filtered && !error && <Button onClick={() => navigate('/')}>去画布创作</Button>}
           {filtered && !error && <Button onClick={() => navigate(projectFiles ? projectFilesPath(projectId) : '/media-library/all')}>清除筛选</Button>}
         </div>
       )}
@@ -279,9 +270,30 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
             </p>
           }
         >
-          <AssetPreview key={selected} id={selected} projectId={projectFiles ? projectId : undefined} onClose={() => selectAsset()} />
+          <AssetPreview id={selected} previous={step(-1)} next={step(1)} projectId={projectFiles ? projectId : undefined} onClose={() => selectAsset()} />
         </Suspense>
       )}
     </section>
   );
+}
+
+function MediaSkeleton({ hidden }: { hidden: boolean }) {
+  const grid = useRef<HTMLDivElement>(null);
+  const [count, setCount] = useState(6);
+  useLayoutEffect(() => {
+    const el = grid.current!;
+    function measure() {
+      const card = el.firstElementChild!;
+      const columns = getComputedStyle(el).gridTemplateColumns.split(' ').length;
+      const rows = Math.ceil((window.innerHeight - el.getBoundingClientRect().top) / (card.getBoundingClientRect().height + parseFloat(getComputedStyle(el).rowGap)));
+      setCount(Math.min(pageSize, columns * Math.max(1, rows)));
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el); window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return <div ref={grid} className="media-gallery-grid media-gallery-loading" style={{ visibility: hidden ? 'hidden' : undefined }} role="status" aria-label="正在加载资产">
+    {Array.from({ length: count }, (_, i) => <div key={i} className="media-gallery-card" aria-hidden="true"><span className="mediaGalleryArt" /><span className="mediaGalleryInfo"><i /><i /></span></div>)}
+  </div>;
 }

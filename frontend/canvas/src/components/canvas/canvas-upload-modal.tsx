@@ -87,7 +87,7 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                 <header className="flex h-14 shrink-0 items-center justify-between border-b border-border py-0 pl-5 pr-12">
                     <div className="min-w-0">
                         <div role="heading" aria-level={2} className="text-sm font-semibold leading-5">添加素材</div>
-                        <div className="mt-0.5 text-[length:var(--fs-label)] leading-4 text-foreground/60">导入本地文件或在线素材</div>
+                        <div className="mt-1 text-[length:var(--fs-label)] leading-4 text-foreground/60">导入本地文件或在线素材</div>
                     </div>
                     <span className="shrink-0 text-[length:var(--fs-label)] text-foreground/45">已选 {fileList.length} 项</span>
                 </header>
@@ -139,7 +139,7 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                                             <X className="size-3.5" aria-hidden="true" />
                                         </button>
                                     </div>
-                                    <div className="truncate px-2 py-1.5 text-[length:var(--fs-micro)] text-foreground/70" title={file.name}>{file.name}</div>
+                                    <div className="truncate px-2 py-2 text-[length:var(--fs-micro)] text-foreground/70" title={file.name}>{file.name}</div>
                                 </article>
                             ))}
                         </div>

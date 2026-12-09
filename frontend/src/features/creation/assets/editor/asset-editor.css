@@ -34,8 +34,8 @@
 .resource-image > span {
   display: grid;
   justify-items: center;
-  gap: 10px;
-  padding: 10px 4px;
+  gap: 8px;
+  padding: 8px 4px;
   font-size: var(--text-small);
   color: var(--sub);
 }
@@ -64,7 +64,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
   padding: 8px;
   border-top: 1px solid var(--hair);
 }
@@ -98,7 +98,7 @@
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-lg) 0 0 var(--radius-lg);
-  box-shadow: -18px 0 54px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-overlay);
 }
 html:has(.asset-editor-drawer[open]),
 body:has(.asset-editor-drawer[open]) {
@@ -138,7 +138,7 @@ body:has(.asset-editor-drawer[open]) {
 .asset-editor-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 52px;
   padding-block: 12px;
   border-bottom: 1px solid var(--hair);
@@ -173,7 +173,7 @@ body:has(.asset-editor-drawer[open]) {
 }
 .asset-editor-section-heading p {
   max-width: 54ch;
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: var(--sub);
   font-size: var(--text-body);
   line-height: 1.65;
@@ -220,7 +220,7 @@ body:has(.asset-editor-drawer[open]) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 .asset-editor-media-actions .ant-upload-wrapper {
   display: inline-flex;
@@ -241,7 +241,7 @@ body:has(.asset-editor-drawer[open]) {
 }
 .asset-current-image {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
 }
 .asset-image-frame {
@@ -290,7 +290,7 @@ body:has(.asset-editor-drawer[open]) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: 8px;
 }
 .image-candidate > img {
   display: block;
@@ -308,7 +308,7 @@ body:has(.asset-editor-drawer[open]) {
   display: flex;
   flex: 0 0 auto;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   padding: 16px 24px 16px;
   border-top: 1px solid var(--hair);
   background: var(--surface);

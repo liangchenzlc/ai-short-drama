@@ -52,7 +52,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {showTitle ? <div className="text-sm font-semibold">视频设置</div> : null}
                 {configuredResolutions.length ? (
                     <SettingGroup title="分辨率" color={theme.node.muted}>
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-3 gap-2">
                             {configuredResolutions.map((item) => (
                                 <OptionPill key={item.value} selected={isVideoResolutionMatch(resolution, item.value)} theme={theme} onClick={() => onConfigChange("vquality", item.value)}>
                                     {item.label}
@@ -64,18 +64,18 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {sizeSupported ? (
                     <SettingGroup title="尺寸" color={theme.node.muted}>
                         {dimensions ? (
-                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                                 <DimensionValue prefix="W" value={dimensions.width} theme={theme} />
                                 <span className="text-xs opacity-45">×</span>
                                 <DimensionValue prefix="H" value={dimensions.height} theme={theme} />
                             </div>
                         ) : null}
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-3 gap-2">
                             {profile.ratios.map((value) => (
                                 <button
                                     key={value}
                                     type="button"
-                                    className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:brightness-110"
+                                    className="flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md px-1 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:brightness-110"
                                     style={{ background: ratio === value ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onClick={() => onConfigChange("size", value)}
@@ -110,7 +110,7 @@ function JiMengVideoSettingsPanel({ config, profile, onConfigChange, theme, show
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-sm font-semibold">视频设置</div> : null}
                 <SettingGroup title="比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {profile.ratios.map((value) => (
                             <OptionPill key={value} selected={config.size === value} theme={theme} onClick={() => onConfigChange("size", value)}>
                                 {value}
@@ -148,7 +148,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                     </p>
                 ) : null}
                 <SettingGroup title="分辨率" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {profile.resolutions.map((value) => {
                             const item = { value, label: value.toUpperCase() };
                             return (
@@ -160,7 +160,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                     </div>
                 </SettingGroup>
                 <SettingGroup title="比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-4 gap-2">
                         {(taskConstraints?.ratioLabel ? ["adaptive"] : profile.ratios).map((value) => {
                             const item = { value, label: taskConstraints?.ratioLabel || value };
                             return (
@@ -168,7 +168,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                                     key={item.value}
                                     type="button"
                                     disabled={Boolean(taskConstraints?.ratioLabel)}
-                                    className="flex h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[length:var(--fs-tiny)] font-medium leading-none studioFeedbackMotion hover:brightness-110"
+                                    className="flex h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md px-1 text-[length:var(--fs-tiny)] font-medium leading-none studioFeedbackMotion hover:brightness-110"
                                     style={{ background: ratio === item.value ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onClick={() => onConfigChange("size", item.value)}
@@ -245,7 +245,7 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
 
 function SettingGroup({ title, color, children }: { title: string; color: string; children: ReactNode }) {
     return (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
             <div className="text-[length:var(--fs-tiny)] font-semibold" style={{ color }}>
                 {title}
             </div>
@@ -289,7 +289,7 @@ function DurationInput({ value, min, max, theme, onChange }: { value: number; mi
                 }}
                 onMouseDown={(event) => event.stopPropagation()}
             />
-            <span className="shrink-0 px-1.5" style={{ color: theme.node.muted }}>
+            <span className="shrink-0 px-2" style={{ color: theme.node.muted }}>
                 秒
             </span>
         </label>
@@ -318,7 +318,7 @@ function VideoDurationControl({ profile, value, theme, disabled, onChange }: { p
 
     const options = videoDurationOptions(profile);
     return (
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }}>
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }}>
             {options.map((option) => (
                 <OptionPill key={option} selected={normalizedNumber(value) === option} disabled={disabled?.(option)} theme={theme} onClick={() => onChange(option)}>
                     {option === -1 ? "自动" : `${option}s`}
@@ -330,7 +330,7 @@ function VideoDurationControl({ profile, value, theme, disabled, onChange }: { p
 
 function DurationRangeControl({ value, min, max, step, theme, onChange }: { value: number; min: number; max: number; step: number; theme: CanvasTheme; onChange: (value: number) => void }) {
     return (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
             <div className="flex min-w-0 items-center gap-2">
                 <input
                     type="range"
@@ -346,7 +346,7 @@ function DurationRangeControl({ value, min, max, step, theme, onChange }: { valu
                 />
                 <DurationInput value={value} min={min} max={max} theme={theme} onChange={onChange} />
             </div>
-            <div className="flex justify-between px-0.5 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+            <div className="flex justify-between px-1 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                 <span>{min}s</span>
                 <span>{max}s</span>
             </div>

@@ -10,8 +10,8 @@
 .settings-navigation { border-right: 1px solid var(--hair); padding-right: 16px; }
 .settings-nav-group { display: grid; gap: 4px; padding-block: 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--hair); }
 .settings-nav-group:last-child { border: 0; }
-.settings-nav-group > p { margin: 0 10px 8px; color: var(--sub); font-size: var(--text-label); }
-.settings-nav-item { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--sub); font-size: var(--text-body); text-decoration: none; }
+.settings-nav-group > p { margin: 0 8px 8px; color: var(--sub); font-size: var(--text-label); }
+.settings-nav-item { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 8px; border-radius: var(--radius-sm); color: var(--sub); font-size: var(--text-body); text-decoration: none; }
 .settings-nav-item:hover { background: var(--pale); color: var(--ink); }
 .settings-nav-item.active { background: var(--surface-selected, var(--pale)); color: var(--ink); font-weight: 600; }
 .settings-pending-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--sub); margin-left: auto; }

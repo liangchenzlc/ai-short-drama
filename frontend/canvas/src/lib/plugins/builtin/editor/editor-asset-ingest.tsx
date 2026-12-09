@@ -251,7 +251,7 @@ function AssetDetailSheet({
                 shown ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
             }`}
         >
-            <div className="flex items-center gap-2 border-b border-[var(--director-sequencer-border)] px-2.5 py-2">
+            <div className="flex items-center gap-2 border-b border-[var(--director-sequencer-border)] px-2 py-2">
                 <span className="grid size-5 shrink-0 place-items-center rounded-sm bg-[var(--director-accent)]/15">
                     <AssetIcon mediaType={asset.mediaType} />
                 </span>
@@ -268,9 +268,9 @@ function AssetDetailSheet({
                     <X className="size-3.5" />
                 </button>
             </div>
-            <div className="director-scroll min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+            <div className="director-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2">
                 <MediaPreview asset={asset} />
-                <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[length:var(--text-small)]">
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[length:var(--text-small)]">
                     <dt className="text-[var(--director-dock-fg)]/60">媒体类型</dt>
                     <dd className="truncate text-right capitalize text-[var(--director-dock-fg-strong)]">{asset.mediaType}</dd>
                     <dt className="text-[var(--director-dock-fg)]/60">分类</dt>
@@ -519,7 +519,7 @@ function EditorAssetIngestSession() {
             }}
         >
             {/* 标题行：媒体库 + 导入按钮 */}
-            <div className="flex items-center gap-1.5 p-2 pb-1">
+            <div className="flex items-center gap-2 p-2 pb-1">
                 <input
                     ref={inputRef}
                     type="file"
@@ -532,13 +532,13 @@ function EditorAssetIngestSession() {
                     }}
                 />
                 <span className="text-xs font-semibold text-[var(--director-dock-fg-strong)]">媒体库</span>
-                <span className="rounded-full bg-[var(--director-control-hover)] px-1.5 text-[length:var(--text-small)] tabular-nums text-[var(--director-dock-fg)]/70">{totalCount}</span>
+                <span className="rounded-full bg-[var(--director-control-hover)] px-2 text-[length:var(--text-small)] tabular-nums text-[var(--director-dock-fg)]/70">{totalCount}</span>
                 <div className="flex-1" />
                 <button
                     type="button"
                     disabled={importing}
                     onClick={() => inputRef.current?.click()}
-                    className="flex h-7 items-center gap-1.5 rounded-md border border-dashed border-[var(--director-sequencer-border)] px-2.5 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg-strong)] studioFeedbackMotion hover:border-[var(--director-accent)] hover:bg-[var(--director-control-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex h-7 items-center gap-2 rounded-md border border-dashed border-[var(--director-sequencer-border)] px-2 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg-strong)] studioFeedbackMotion hover:border-[var(--director-accent)] hover:bg-[var(--director-control-hover)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     {importing ? <Loader2 className="size-3.5 animate-spin" /> : <FolderOpen className="size-3.5" />}
                     {importing ? "导入中…" : "导入媒体"}
@@ -546,7 +546,7 @@ function EditorAssetIngestSession() {
             </div>
 
             {/* 来源筛选：全部 / 画布素材 / 本地上传 */}
-            <div className="flex items-center gap-0.5 px-2 pb-1">
+            <div className="flex items-center gap-1 px-2 pb-1">
                 {FILTER_TABS.map((tab) => (
                     <button
                         key={tab.id}
@@ -568,7 +568,7 @@ function EditorAssetIngestSession() {
             {importNote ? <p className="px-2 pb-1 text-[length:var(--text-small)] text-[var(--director-success)]">{importNote}</p> : null}
 
             <div className="relative min-h-0 flex-1">
-                <div className="director-scroll h-full overflow-y-auto p-1.5">
+                <div className="director-scroll h-full overflow-y-auto p-2">
                 {assets.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
                         <p className="text-xs text-[var(--director-dock-fg)]/60">项目暂无资产</p>
@@ -592,7 +592,7 @@ function EditorAssetIngestSession() {
                                         type="button"
                                         aria-expanded={open}
                                         onClick={() => setOpenGroups((s) => ({ ...s, [group.id]: !open }))}
-                                        className="group flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left studioFeedbackMotion hover:bg-[var(--director-control-hover)]"
+                                        className="group flex h-7 w-full items-center gap-2 rounded-md px-1 text-left studioFeedbackMotion hover:bg-[var(--director-control-hover)]"
                                     >
                                         <span
                                             className={`grid size-4 shrink-0 place-items-center rounded-sm studioFeedbackMotion ${
@@ -603,7 +603,7 @@ function EditorAssetIngestSession() {
                                         </span>
                                         <group.icon className={`size-3.5 shrink-0 studioFeedbackMotion ${open ? "text-[var(--director-accent)]" : "text-[var(--director-dock-fg)]/60"}`} />
                                         <span className="truncate text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg-strong)]">{group.label}</span>
-                                        <span className="ml-auto rounded-full bg-[var(--director-control-hover)] px-1.5 text-[length:var(--text-small)] tabular-nums text-[var(--director-dock-fg)]/70">{group.items.length}</span>
+                                        <span className="ml-auto rounded-full bg-[var(--director-control-hover)] px-2 text-[length:var(--text-small)] tabular-nums text-[var(--director-dock-fg)]/70">{group.items.length}</span>
                                     </button>
                                     {open ? (
                                         <ul className="flex flex-col">
@@ -616,14 +616,14 @@ function EditorAssetIngestSession() {
                                                             aria-expanded={expanded}
                                                             onClick={() => setExpandedId(expanded ? null : asset.id)}
                                                             title={asset.title || asset.storageKey}
-                                                            className={`group flex w-full items-center gap-2 rounded-md px-1 py-[3px] text-left studioFeedbackMotion ${
+                                                            className={`group flex w-full items-center gap-2 rounded-md px-1 py-1 text-left studioFeedbackMotion ${
                                                                 added === asset.id ? "bg-[var(--director-accent)]/15" : "hover:bg-[var(--director-control-hover)]"
                                                             }`}
                                                         >
                                                             <AssetThumb asset={asset} />
                                                             <span className="min-w-0 flex-1">
                                                                 <span className="block truncate text-[length:var(--text-small)] text-[var(--director-dock-fg-strong)]">{asset.title || asset.storageKey}</span>
-                                                                <span className="mt-0.5 flex items-center gap-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/60">
+                                                                <span className="mt-1 flex items-center gap-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/60">
                                                                     <span className="uppercase">{asset.mediaType}</span>
                                                                     {asset.durationMs ? <span className="tabular-nums opacity-80">{formatDurationMs(asset.durationMs)}</span> : null}
                                                                 </span>

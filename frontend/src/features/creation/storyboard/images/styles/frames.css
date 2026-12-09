@@ -32,7 +32,7 @@
 .creation-stage-heading h2 {
   font-size: var(--text-page);
   color: var(--ink);
-  margin: 0 0 6px;
+  margin: 0 0 4px;
 }
 .creation-stage-heading p {
   color: var(--sub);

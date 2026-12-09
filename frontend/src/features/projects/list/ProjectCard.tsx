@@ -22,8 +22,9 @@ export function ProjectCard({
       <Link
         className="project-tile-link"
         to={projectPath(project.projectId)}
-        target={onDelete ? '_blank' : undefined}
-        rel={onDelete ? 'noopener noreferrer' : undefined}
+        onClick={() => {
+          void import('@host/pages/projects/workspace').then(route => { if (!isCanvas) return route.preloadProjectView(); }).catch(() => { /* Optional; navigation owns load errors. */ });
+        }}
         aria-label={`打开项目 ${project.name}`}
       >
         <div className="project-tile-media">
@@ -78,4 +79,9 @@ export function ProjectCard({
       )}
     </article>
   );
+}
+
+export function ProjectCardSkeleton() {
+  return <div className="project-tile projectSkeleton" aria-hidden="true"><div className="project-tile-media" />
+    <div className="project-tile-copy"><i /><i /></div></div>;
 }

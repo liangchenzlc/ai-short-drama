@@ -178,7 +178,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
                                 <div className="min-w-0">
                                     <div className="truncate text-sm font-semibold text-white">{node.title || "全景环视"}</div>
-                                    <div className="mt-0.5 text-white/45" style={{ fontSize: "var(--fs-tiny)" }}>{projectionLabel} · 拖拽环视 · 方向键旋转 · 滚轮缩放</div>
+                                    <div className="mt-1 text-white/45" style={{ fontSize: "var(--fs-tiny)" }}>{projectionLabel} · 拖拽环视 · 方向键旋转 · 滚轮缩放</div>
                                 </div>
                                 <button
                                     type="button"
@@ -225,7 +225,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                 onClose={() => setActive(false)}
                 closeLabel="退出环视"
             />
-            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 text-[length:var(--text-small)] text-white/70">
+            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0 text-[length:var(--text-small)] text-white/70">
                 {projectionLabel} · 拖拽环视 · 方向键旋转
             </div>
         </div>
@@ -242,7 +242,7 @@ function PanoramaViewerToolbar({ canCapture, onScreenshot, onQuadExport, onReset
     closeLabel: string;
 }) {
     return (
-        <div className="absolute right-2.5 top-2.5 flex gap-1.5" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="absolute right-2.5 top-2.5 flex gap-2" onMouseDown={(event) => event.stopPropagation()}>
             {onExpand ? (
                 <ViewerToolbarButton title="全屏环视" onClick={onExpand}><Maximize2 className="size-4" /></ViewerToolbarButton>
             ) : null}

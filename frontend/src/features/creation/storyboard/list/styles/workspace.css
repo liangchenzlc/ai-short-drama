@@ -27,7 +27,7 @@
   border-radius: var(--radius-lg);
 }
 .storyboard-empty h3 {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   font-size: var(--text-large);
 }
 .storyboard-empty p {
@@ -38,7 +38,7 @@
 }
 .storyboard-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .storyboard-item {
   min-width: 0;
@@ -63,7 +63,7 @@
   background: var(--surface);
 }
 .storyboard-number {
-  padding-top: 2px;
+  padding-top: 0;
   color: var(--sub);
   font-size: var(--text-large);
   font-variant-numeric: tabular-nums;
@@ -89,11 +89,11 @@
 .storyboard-chevron {
   width: 20px;
   height: 20px;
-  margin-top: 2px;
+  margin-top: 0;
   flex-shrink: 0;
   fill: none;
   stroke: var(--sub);
-  stroke-width: 1.7;
+  stroke-width: 1.5;
   transition: transform var(--ui-spring);
 }
 .storyboard-item[open] > .storyboard-summary .storyboard-chevron {
@@ -111,7 +111,7 @@
 }
 .storyboard-script > label {
   display: block;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   font-size: var(--text-body);
   font-weight: 600;
 }
@@ -135,7 +135,7 @@
   color: var(--accent);
 }
 .shot-settings-summary {
-  margin-left: 10px;
+  margin-left: 8px;
   color: var(--storyboard-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
@@ -152,7 +152,7 @@
 }
 .shot-settings-fields > label {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   font-size: var(--text-body);
 }
@@ -195,8 +195,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 10px 4px;
+  gap: 4px;
+  padding: 8px 4px;
   border: 1px solid var(--storyboard-border);
   border-radius: var(--radius-sm);
   font-size: var(--text-label);
@@ -215,7 +215,7 @@
 }
 .shot-layout-options label:has(input:focus-visible) {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 .shot-layout-options:disabled label {
   cursor: default;
@@ -228,7 +228,7 @@
   display: grid;
   width: 36px;
   height: 24px;
-  gap: 2px;
+  gap: 4px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .shot-layout-diagram i {
@@ -253,7 +253,7 @@
 .storyboard-expanded h3,
 .storyboard-prompt > label {
   display: block;
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   color: var(--ink);
   font-size: var(--text-body);
   font-weight: 600;
@@ -303,7 +303,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .storyboard-generation-actions > button {
   flex-shrink: 0;
@@ -359,7 +359,7 @@
 }
 .storyboard-asset-thumbnail .creation-image-empty,
 .storyboard-thumbnail-empty {
-  padding: 2px;
+  padding: 0;
   color: var(--storyboard-muted);
   font-size: var(--text-small);
   line-height: 1.4;
@@ -367,7 +367,7 @@
 }
 .storyboard-asset-name {
   display: block;
-  margin-top: 6px;
+  margin-top: 4px;
   overflow-wrap: anywhere;
   color: var(--ink);
   font-size: var(--text-label);
@@ -382,7 +382,7 @@
   width: 24px;
   height: 24px;
   min-height: 24px;
-  padding: 2px;
+  padding: 0;
   border: 1px solid var(--hair);
   border-radius: 50%;
   background: var(--surface);
@@ -428,7 +428,7 @@
 }
 .storyboard-asset-options {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   max-height: 240px;
   margin-top: 8px;
   overflow-y: auto;
@@ -438,7 +438,7 @@
 .storyboard-asset-option {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--storyboard-border);

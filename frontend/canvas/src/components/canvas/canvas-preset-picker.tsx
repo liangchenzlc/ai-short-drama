@@ -94,12 +94,12 @@ export function CanvasPresetPicker({
                 onChange={(event) => setQuery(event.target.value)}
             />
             {currentPrompt.trim() ? (
-                <button type="button" aria-label="保存当前提示词为预设" className="mt-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }} onClick={saveCurrent}>
+                <button type="button" aria-label="保存当前提示词为预设" className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs font-medium" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }} onClick={saveCurrent}>
                     <Plus className="size-3.5 shrink-0" />保存当前提示词为预设
                 </button>
             ) : null}
             <CanvasCreationFeedback />
-            <div className="thin-scrollbar mt-1 max-h-72 space-y-0.5 overflow-y-auto">
+            <div className="thin-scrollbar mt-1 max-h-72 space-y-1 overflow-y-auto">
                 {presets.length ? (
                     presets.map((preset) => (
                         <div key={preset.id} className="flex items-center">
@@ -115,13 +115,13 @@ export function CanvasPresetPicker({
                                 <WandSparkles className="size-3.5" />
                             </span>
                             <span className="min-w-0 flex-1">
-                                <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: theme.node.text }}>
+                                <span className="flex items-center gap-2 text-xs font-semibold" style={{ color: theme.node.text }}>
                                     <span className="truncate">{preset.name}</span>
                                     <span className="shrink-0 text-[length:var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
                                         {preset.source === "skill" ? "技能" : preset.source === "personal" ? "我的预设" : "预设"}
                                     </span>
                                 </span>
-                                <span className="mt-0.5 block truncate text-[length:var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
+                                <span className="mt-1 block truncate text-[length:var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
                                     {preset.description}
                                 </span>
                             </span>
@@ -154,7 +154,7 @@ export function CanvasPresetPicker({
         >
             <button
                 type="button"
-                className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg studioFeedbackMotion  ${compact ? "size-6" : dense ? "h-6 px-1.5" : "h-7 px-2"}`}
+                className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg studioFeedbackMotion  ${compact ? "size-6" : dense ? "h-6 px-2" : "h-7 px-2"}`}
                 style={appearance === "quiet" ? undefined : { background: theme.accent.primarySoft, color: theme.accent.primary }}
                 title={appearance === "quiet" ? "预设" : "打开提示词预设"}
                 aria-label={appearance === "quiet" ? "预设" : "打开提示词预设"}

@@ -339,7 +339,7 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await button(page, '载入小说').click();
   await (await chooser).setFiles([tempFile('第一章.md'), tempFile('reject.txt')]);
   await expect(button(page, '移除 第一章.md')).toBeVisible();
-  await expect(card(page).getByText('未发送 · 无效的原文文件')).toBeVisible();
+  await expect(card(page).getByLabel('未发送：无效的原文文件')).toBeVisible();
   const beforeIssue = await layoutRects(page, homeGeometry);
   await send(page).click();
   await expect(button(page, '仅发送已就绪项')).toBeVisible();
@@ -471,6 +471,8 @@ test('drop and paste deduplicate the file and enforce the twelve slots across bo
   await expect.poll(uploaded).toBe(12);
   await input(page).press('@');
   await expect(option(page, /^第二章/)).toHaveCount(0);
+  await expect(option(page, /^资料0\.txt$/)).toBeVisible();
+  await option(page, /^资料0\.txt$/).scrollIntoViewIfNeeded();
   const beforeLimit = await layoutRects(page, homeGeometry);
   await option(page, /^资料0\.txt$/).click();
   await expect(card(page).getByRole('textbox', { name: '创作要求' })).toHaveValue('@');
@@ -622,11 +624,21 @@ test('short-drama idea stays plain text and is sent as typed', async ({ page }) 
 });
 
 
-test('missing model feedback stays inside the composer without moving the following projects', async ({ page }) => {
+test('composer has no empty footer and missing model feedback does not move the following projects', async ({ page }, info) => {
   await homeFixture(page);
   await page.goto('/');
+  const composer = card(page);
+  const toolbar = composer.getByRole('group', { name: '创作工具' });
+  await expect(toolbar).toBeVisible();
+  const bottomGap = await toolbar.evaluate(el => el.closest('.homeComposerCard')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+  expect(bottomGap).toBeLessThanOrEqual(13); // 12px inset plus the card border.
+  await composer.screenshot({ path: info.outputPath('compact-composer.png'), animations: 'disabled' });
   await chooseMenu(page, /^创作类型：/, '音频生成');
   await expect(page.getByRole('link', { name: '去配置模型' })).toBeVisible();
+  const feedback = (await composer.getByRole('alert').boundingBox())!;
+  const box = (await composer.boundingBox())!;
+  expect(feedback.y).toBeGreaterThanOrEqual(box.y + box.height);
+  expect(feedback.y + feedback.height).toBeLessThanOrEqual((await page.locator('.homeProjects').boundingBox())!.y);
   const before = await layoutRects(page, homeGeometry);
   await page.route('**/api/v1/canvas-runtime/workspace/model-config', route => route.fulfill({ json: { models: [model('95', '朗读', 'audio')], preferences: {} } }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -654,4 +666,29 @@ test('recent projects failure and retry do not move the heading or reserved grid
   expect(await layoutRects(page, fields)).toEqual(before);
   await button(page, '重试').click();
   await expect(page.locator('.homeProjects .project-tile').first()).toBeVisible();
+});
+
+test('ten long names wrap twice, expand, and upload only three files at once', async ({ page }) => {
+  await homeFixture(page);
+  let active = 0, peak = 0, done = 0, release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`${PROMPT_ROUTE}/uploads`, async route => {
+    active++; peak = Math.max(peak, active); await gate; active--;
+    await route.fulfill({ json: { upload_id: String(++done), kind: 'text' } });
+  });
+  await page.goto('/');
+  await input(page).focus();
+  await expect.poll(() => input(page).evaluate(el => getComputedStyle(el).caretColor === getComputedStyle(el).color)).toBe(true);
+  await expect.poll(() => card(page).evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none');
+  await expect(input(page)).toHaveCSS('outline-style', 'none');
+  const names = Array.from({ length: 10 }, (_, i) => tempFile(`故事分镜第${i}章-雨夜里的长镜头和场景参考资料.txt`));
+  await page.locator('.homeComposerBody > input[type=file]').first().setInputFiles(names);
+  await expect.poll(() => active).toBe(3);
+  await expect(page.getByText('上传进度 0 / 10')).toBeVisible();
+  const row = page.getByLabel('已添加的技能和素材');
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 68)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('home-upload.png'), animations: 'disabled' });
+  await row.getByRole('button', { name: /展开剩余/ }).click();
+  await expect(row.getByRole('button', { name: /^移除/ })).toHaveCount(10);
+  release(); await expect.poll(() => done).toBe(10); expect(peak).toBe(3);
 });

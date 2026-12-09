@@ -217,7 +217,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                 ) : (
                     <>
                 <div data-canvas-frame-header
-                    className="pointer-events-auto absolute inset-x-0 top-0 z-10 flex items-center gap-1.5 px-1.5"
+                    className="pointer-events-auto absolute inset-x-0 top-0 z-10 flex items-center gap-2 px-2"
                     style={{
                         height: FRAME_HEADER_HEIGHT,
                         width: scale < 0.5 ? data.width * scale : undefined,
@@ -242,7 +242,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                     {editing ? (
                         <input
                             autoFocus
-                            className="h-7 min-w-0 flex-1 rounded border bg-transparent px-1.5 text-sm font-semibold outline-none"
+                            className="h-7 min-w-0 flex-1 rounded border bg-transparent px-2 text-sm font-semibold outline-none"
                             style={{ borderColor: theme.frame.activeStroke, color: theme.node.text }}
                             value={title}
                             onChange={(event) => setTitle(event.target.value)}
@@ -272,7 +272,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                     )}
                     {workflowLabel ? (
                         <span
-                            className="shrink-0 rounded-full border px-1.5 py-0.5 text-[length:var(--text-small)] font-medium leading-none"
+                            className="shrink-0 rounded-full border px-2 py-0 text-[length:var(--text-small)] font-medium leading-none"
                             style={{ borderColor: `${theme.frame.activeStroke}55`, color: theme.node.muted, background: `${theme.frame.activeStroke}12` }}
                             title={data.metadata?.workflowTitle || workflowLabel}
                         >

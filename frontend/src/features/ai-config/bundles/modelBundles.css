@@ -5,18 +5,18 @@
 .modelBundleColumns { grid-template-columns: minmax(0, 1.85fr) minmax(220px, 1fr); gap: 20px; }
 .modelBundleSelection { min-width: 0; }
 .modelBundleBody input:not([type='checkbox']):not([type='radio']) { min-height: 34px; width: 100%; min-width: 0; }
-.modelBundleSelectionBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+.modelBundleSelectionBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
 .modelBundleSelectionBar > span, .modelBundleHint { color: var(--sub); font-size: var(--text-label); }
 .modelBundleHint { margin: 0; }
-.modelBundleTree { display: grid; overflow-y: auto; max-height: min(368px, 46vh); padding-inline: 2px 6px; }
+.modelBundleTree { display: grid; overflow-y: auto; max-height: min(368px, 46vh); padding-inline: 0 4px; }
 .modelBundleGroup { border-top: 1px solid var(--hair); padding-block: 8px; }
-.modelBundleGroup > div { padding-left: 24px; padding-top: 2px; display: grid; gap: 2px; }
-.modelBundleRow { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.modelBundleGroup > div { padding-left: 24px; padding-top: 0; display: grid; gap: 4px; }
+.modelBundleRow { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
 .modelBundleRow > span { color: var(--sub); font-size: var(--text-label); }
 .modelBundleMode { display: grid; align-content: start; gap: 12px; margin: 0; padding: 0 0 0 16px; border: 0; border-left: 1px solid var(--hair); min-width: 0; }
 .modelBundleMode legend { font-weight: 650; margin-bottom: 8px; }
 .modelBundleMode .ant-radio-group { display: grid; gap: 8px; }
-.modelBundleMode > label, .modelBundleUpload > label, .modelBundleProvider > label, .modelBundleKeys > label { display: grid; gap: 6px; font-size: var(--text-body); }
+.modelBundleMode > label, .modelBundleUpload > label, .modelBundleProvider > label, .modelBundleKeys > label { display: grid; gap: 4px; font-size: var(--text-body); }
 .modelBundleUpload { display: grid; gap: 12px; min-width: 0; }
 .modelBundleUpload .modelBundleFileTarget { display: grid; justify-items: center; align-content: center; gap: 4px; min-width: 0; min-height: 150px; padding: 20px; border: 1px dashed var(--border-hover); border-radius: var(--radius-panel); background: var(--surface); }
 .modelBundleUpload .modelBundleFileTarget:hover:not(:disabled) { border-color: var(--accent-border); background: var(--surface-muted); }
@@ -27,14 +27,14 @@
 .modelBundleSchema:hover { color: var(--ink); }
 .modelBundleFileSummary { display: flex; align-items: center; gap: 12px; }
 .modelBundleFileSummary > div { display: grid; flex: 1; min-width: 0; }
-.modelBundleProviders { display: grid; gap: 10px; max-height: min(400px, 46vh); overflow-y: auto; scrollbar-gutter: stable; }
-.modelBundleProvider { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--radius-panel); display: grid; gap: 8px; }
-.modelBundleProviderHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.modelBundleProviderHead h3 { margin: 0 0 2px; font-size: var(--text-body); font-weight: 650; }
+.modelBundleProviders { display: grid; gap: 8px; max-height: min(400px, 46vh); overflow-y: auto; scrollbar-gutter: stable; }
+.modelBundleProvider { min-width: 0; margin: 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-panel); display: grid; gap: 8px; }
+.modelBundleProviderHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modelBundleProviderHead h3 { margin: 0 0 0; font-size: var(--text-body); font-weight: 650; }
 .modelBundleProvider code { color: var(--sub); font-size: var(--text-label); overflow-wrap: anywhere; }
 .modelBundleProviderHead select { max-width: 55%; }
 .modelBundleKeys summary { cursor: pointer; width: fit-content; color: var(--sub); }
 .modelBundleKeys > label { margin-top: 8px; }
-.modelBundlePreviewRows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 12px; padding-block: 6px; border-top: 1px solid var(--hair); }
+.modelBundlePreviewRows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding-block: 4px; border-top: 1px solid var(--hair); }
 .modelBundlePreviewRows > div:last-child { padding-bottom: 0; }
 .modelBundlePreviewRows > div > input, .modelBundleEffective { grid-column: 1 / -1; }

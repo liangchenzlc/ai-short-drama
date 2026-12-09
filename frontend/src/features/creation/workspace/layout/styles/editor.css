@@ -20,7 +20,7 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .standard-object-heading > nav .ant-btn {
@@ -34,7 +34,7 @@
 .standard-object-heading .ant-tag {
   margin: 0;
   font-size: var(--text-small);
-  padding: 2px 6px;
+  padding: 0 4px;
   line-height: 1.2;
   border-radius: var(--radius-sm);
 }
@@ -42,7 +42,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 0 12px;
   min-height: 41px;
   flex-shrink: 0;
@@ -105,8 +105,8 @@
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 0;
   border: 1px solid #4b4b4b;
   background: #202020;
   border-radius: var(--radius-sm);
@@ -172,7 +172,7 @@
 }
 .generation-composer-label {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   color: #d3d3d8;
   font-size: var(--text-label);
 }

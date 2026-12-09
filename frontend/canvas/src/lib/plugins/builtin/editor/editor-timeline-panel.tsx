@@ -151,7 +151,7 @@ export function EditorTimelinePanel() {
             {/* 工具条：左侧编辑工具，右侧缩放/时码（撤销/重做在宿主顶栏） */}
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3">
                 {/* 工具模式：选择 / 剃刀 */}
-                <div className="flex items-center gap-0.5 rounded-md bg-[var(--director-control-hover)] p-0.5">
+                <div className="flex items-center gap-1 rounded-md bg-[var(--director-control-hover)] p-1">
                     <button
                         type="button"
                         aria-label="选择工具"
@@ -233,7 +233,7 @@ export function EditorTimelinePanel() {
                                 <button
                                     type="button"
                                     onClick={() => handleAddTrack("video")}
-                                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${TOOL_FG_IDLE}`}
+                                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${TOOL_FG_IDLE}`}
                                 >
                                     <Film className="size-3.5" />
                                     视频轨道
@@ -241,7 +241,7 @@ export function EditorTimelinePanel() {
                                 <button
                                     type="button"
                                     onClick={() => handleAddTrack("audio")}
-                                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${TOOL_FG_IDLE}`}
+                                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${TOOL_FG_IDLE}`}
                                 >
                                     <Music2 className="size-3.5" />
                                     音频轨道
@@ -249,7 +249,7 @@ export function EditorTimelinePanel() {
                                 <button
                                     type="button"
                                     onClick={() => handleAddTrack("subtitle")}
-                                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${TOOL_FG_IDLE}`}
+                                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${TOOL_FG_IDLE}`}
                                 >
                                     <Subtitles className="size-3.5" />
                                     字幕轨道
@@ -362,7 +362,7 @@ export function EditorTimelinePanel() {
                     key={removeBlockedHint.id}
                     role="status"
                     aria-live="polite"
-                    className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3 py-1.5 text-xs text-[var(--director-dock-fg-strong)] shadow-lg"
+                    className="pointer-events-none absolute left-1/2 top-12 z-50 -translate-x-1/2 whitespace-nowrap rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3 py-2 text-xs text-[var(--director-dock-fg-strong)] shadow-lg"
                 >
                     {removeBlockedHint.text}
                 </div>

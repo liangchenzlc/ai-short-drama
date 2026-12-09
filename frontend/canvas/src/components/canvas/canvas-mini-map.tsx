@@ -198,7 +198,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
                             <span
                                 title={nodeLabel}
                                 aria-label={nodeLabel}
-                                className="pointer-events-none absolute left-0 top-0 z-[1] max-w-[7.5rem] -translate-y-1/2 truncate whitespace-nowrap rounded-sm border px-1 py-px text-[length:var(--text-small)] font-medium leading-[1.15] shadow-sm"
+                                className="pointer-events-none absolute left-0 top-0 z-[1] max-w-[7.5rem] -translate-y-1/2 truncate whitespace-nowrap rounded-sm border px-1 py-0 text-[length:var(--text-small)] font-medium leading-[1.15] shadow-sm"
                                 style={{ color: theme.node.text, background: theme.toolbar.panel, borderColor: theme.toolbar.border }}
                             >
                                 {nodeLabel}

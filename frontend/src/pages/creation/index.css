@@ -24,7 +24,7 @@
   display: block;
   color: var(--sub);
   font-size: var(--text-small);
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 .creation-top h1 {
   margin: 0;
@@ -39,7 +39,7 @@
   color: var(--blue);
   background: var(--surface-muted);
   border-radius: var(--radius-xl);
-  padding: 6px 12px;
+  padding: 4px 12px;
   font-size: var(--text-label);
   white-space: nowrap;
 }
@@ -61,10 +61,10 @@
   top: var(--creation-header-height);
   max-height: calc(100vh - var(--creation-header-height));
   overflow-y: auto;
-  padding: 16px 10px;
+  padding: 16px 8px;
 }
 .creation-sidebar p {
-  margin: 0 12px 10px;
+  margin: 0 12px 8px;
   color: var(--sub);
   font-size: var(--text-label);
   font-weight: 600;
@@ -84,7 +84,7 @@
   align-items: center;
   gap: 12px;
   font-size: var(--text-body);
-  padding: 10px 12px;
+  padding: 8px 12px;
   transition:
     opacity var(--ui-fast);
 }
@@ -103,7 +103,7 @@
   color: var(--blue);
 }
 .creation-sidebar nav button.creation-stage-link {
-  gap: 10px;
+  gap: 8px;
 }
 .creation-stage-name {
   flex: 1;

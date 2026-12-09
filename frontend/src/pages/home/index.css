@@ -12,7 +12,6 @@
     font-size: var(--text-page);
     font-weight: 500;
     line-height: 1.2;
-    letter-spacing: -.025em;
     text-align: center;
   }
 
@@ -22,54 +21,29 @@
     margin: 24px 0 16px;
   }
 
-  .homeModes.ant-segmented {
-    padding: 0;
-    background: transparent;
-
-    .ant-segmented-group { gap: 6px; }
-    .ant-segmented-item { color: var(--sub); }
-    .ant-segmented-item-label {
-      min-width: 82px;
-      line-height: 34px;
-      font-weight: 500;
-    }
-    .ant-segmented-item-selected,
-    .ant-segmented-thumb {
-      background: var(--accent-fill);
-      box-shadow: none;
-    }
-    .ant-segmented-item-selected { color: var(--on-accent); }
-    .ant-segmented-item-selected.ant-segmented-item-disabled {
-      background: var(--surface-muted);
-      color: var(--sub);
-    }
-  }
-
   .homeComposerCard {
     position: relative;
-    padding-bottom: 32px;
     display: flex;
     flex-direction: column;
     min-height: 120px;
     border: 1px solid var(--hair);
     border-radius: var(--radius-panel);
     background: var(--surface-raised);
-    transition: opacity var(--ui-fast);
+    transition: border-color var(--ui-fast), box-shadow var(--ui-fast);
+    &:hover { border-color: var(--border-hover); }
 
     &:focus-within,
     &.isDragging {
       border-color: var(--accent-border);
+      box-shadow: 0 0 8px color-mix(in srgb, var(--ink) 9%, transparent);
     }
-    &.isDragging {
-      outline: 2px solid var(--accent-border);
-      outline-offset: 2px;
-    }
+    @media (forced-colors: active) { &:focus-within { border-color: Highlight; } }
     .homeComposerBody {
       display: flex;
       flex: 1;
       flex-direction: column;
       gap: 4px;
-      padding: 12px 12px 8px;
+      padding: 16px 16px 12px;
     }
     .ai-assistant-field { --assistant-ring: var(--accent); }
     .homePromptInput.ant-input {
@@ -79,10 +53,13 @@
       resize: none;
       background: transparent;
       font-size: var(--text-large);
-      line-height: 23px;
+      caret-color: var(--ink);
+      line-height: 24px;
       box-shadow: none;
       outline: none;
 
+      /* The composer border is the focus indicator for its writing area. */
+      &:focus-visible { outline: none !important; }
       &::placeholder { color: var(--placeholder); }
     }
   }
@@ -91,30 +68,21 @@
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    gap: 6px;
-    margin: 0 2px 2px;
-    padding: 2px 2px 2px;
-    overflow-x: auto;
-    scrollbar-width: thin;
-
+    position: relative;
+    flex-wrap: wrap;
+    gap: 4px;
+    [data-folded] { display: inline-flex; max-width: min(320px, 100%); }
     .homeDraftTag {
-      display: inline-flex;
-      align-items: center;
-      flex-shrink: 0;
-      gap: 4px;
-      max-width: 320px;
-      padding-left: 6px;
-      border-radius: var(--radius-control);
-      background: var(--pale);
-      color: var(--ink);
-      font-size: var(--text-label);
+      display: inline-flex; align-items: center; gap: 4px; height: 32px;
+      min-width: 0; max-width: 100%; padding-left: 8px;
+      background: var(--pale); color: var(--ink);
+      border-radius: var(--radius-sm); font-size: var(--text-body);
     }
-    .homeDraftTag img {
-      width: 22px;
-      height: 22px;
-      object-fit: cover;
-      border-radius: var(--radius-control);
-    }
+    [data-folded='true'] { position: absolute; visibility: hidden; pointer-events: none; }
+    .homeTagMore.ant-btn { width: 48px; padding-inline: 0; }
+    .homeDraftTag img { width: 24px; height: 24px; object-fit: cover; border-radius: var(--radius-sm); }
+    .homeDraftTag .ant-btn { opacity: 0; transition: opacity var(--ui-fast); }
+    .homeDraftTag:is(:hover, :focus-within) .ant-btn { opacity: 1; }
     .homeDraftTag.isFailed { background: var(--danger-bg); color: var(--danger); }
     .homeDraftTagStatus { flex-shrink: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .homeDraftTagName {
@@ -124,8 +92,8 @@
     }
     .ant-btn {
       flex-shrink: 0;
-      width: 24px;
-      height: 24px;
+      width: 28px;
+      height: 28px;
       color: var(--sub);
     }
   }
@@ -143,8 +111,8 @@
     margin-top: auto;
   }
   .homeComposerActions { gap: var(--space-action); }
-  .homeModelPicker.ant-btn { max-width: 220px; }
-  .homeTool.ant-btn { gap: 4px; }
+  .homeModelPicker.ant-btn { max-width: 264px; }
+  .homeTool.ant-btn, .homeModelPicker.ant-btn { height: 32px; gap: 4px; }
   .homeTool.ant-btn:not(:disabled) {
     color: var(--sub);
     &:hover, &[aria-expanded='true'] { color: var(--ink); }
@@ -165,14 +133,14 @@
     }
     .ant-segmented-item-selected .ant-segmented-item-label { font-weight: 500; }
   }
-  .homeSourceCount { grid-column: 1 / -1; color: var(--sub); font-size: var(--text-label); }
+  .homeSourceCount { grid-column: 1 / -1; justify-self: end; color: var(--sub); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
   .homeSourceDrop {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
-    gap: var(--space-field);
+    gap: 8px;
     padding: var(--space-action);
-    border: 1px dashed var(--border-control);
+    border: 1px solid var(--hair);
     border-radius: var(--radius-control);
     cursor: pointer;
     &:focus-within, &:hover { border-color: var(--accent-border); }
@@ -183,10 +151,10 @@
     }
     .homePromptInput.ant-input { padding-block: 4px; }
   }
-  .homeSkillError { color: var(--danger); }
+
   .homeSubmitIssue {
     position: absolute;
-    inset: auto 12px 4px;
+    inset: calc(100% + var(--space-field)) var(--space-group) auto;
     height: 28px;
     display: flex;
     align-items: center;
@@ -195,10 +163,14 @@
     color: var(--danger);
     .ant-btn { flex: none; }
   }
+  .homeUploadProgress { color: var(--sub); }
+  .homeComposerToolbar { view-transition-name: homeTools; }
+  .ai-assistant-field { view-transition-name: homePrompt; }
   .homeSend.ant-btn {
     width: 32px;
     height: 32px;
-    min-width: 32px;
+    flex: none; border-radius: 50%;
+    &:disabled { color: var(--on-accent); background: var(--accent-fill); opacity: .45; border-color: transparent; }
     padding: 0;
   }
   .homeListIssue {
@@ -217,36 +189,17 @@
 
     h2 {
       line-height: 28px;
-      margin: 0 0 12px;
-      color: var(--sub);
-      font-size: var(--text-body);
+      margin: 0 0 16px;
+      color: var(--ink);
+      font-size: var(--text-section);
       font-weight: 500;
     }
     .homeProjectGrid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
+      gap: 16px;
     }
-    .homeProjectSkeleton.ant-skeleton,
-    .homeProjectSkeleton .ant-skeleton-image { width: 100%; }
-    .project-tile {
-      border-color: transparent;
-      &:hover { border-color: var(--hair); }
-    }
-    .project-tile-media {
-      aspect-ratio: 16 / 9;
-      margin: 0;
-      border-radius: 0;
-    }
-    .project-tile-placeholder { padding: 0; }
-    .project-tile-mode { inset: 8px auto auto 8px; }
-    .project-tile-copy {
-      min-height: 41px;
-      gap: 6px;
-      padding: 8px 10px;
-    }
-    .project-tile-copy h3 { font-size: var(--text-body); font-weight: 500; }
-    .project-tile-recent { font-size: var(--text-small); }
+
   }
 
 }
@@ -316,3 +269,8 @@
     audio { display: block; width: 146px; height: 32px; }
   }
 }
+
+html:has(.homePage):active-view-transition { view-transition-name: none; }
+::view-transition-group(homeTools), ::view-transition-group(homePrompt) { animation-duration: 0s; }
+::view-transition-old(homeTools), ::view-transition-old(homePrompt) { animation: studioFade var(--ui-fast) reverse both !important; }
+::view-transition-new(homeTools), ::view-transition-new(homePrompt) { animation: studioFade var(--ui-fast) both !important; }

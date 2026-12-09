@@ -80,7 +80,7 @@ export function HomeAssetPicker({ kinds, existingIds, remaining, accept, onUploa
         tiles={Array.from(new Map(assets.map((asset) => [asset.media_id, asset])).values()).map((asset) => ({
           id: asset.media_id, title: asset.name, kindLabel: assetPickerKindLabels[asset.media_type === 'document' ? 'text' : asset.media_type],
           cover: asset.url && asset.media_type === 'image' ? <img src={asset.url} alt="" loading="lazy" />
-            : asset.url && asset.media_type === 'video' ? <video src={asset.url} muted playsInline preload="metadata" /> : undefined,
+            : asset.url && asset.media_type === 'video' ? <video src={asset.url} poster={asset.poster ?? undefined} muted playsInline preload="none" /> : undefined,
           hoverVideo: asset.media_type === 'video',
           copy: <span>{asset.project_id ? '项目素材' : '个人素材'}</span>,
           action: asset.media_type === 'audio' && asset.url && (

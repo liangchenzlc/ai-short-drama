@@ -297,7 +297,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
             flush
         >
             <div className="flex h-[min(820px,calc(100dvh-32px))] max-h-[calc(100dvh-32px)] min-h-0 flex-col overflow-hidden rounded-[var(--r-lg)]" style={{ background: theme.canvas.background, color: theme.node.text }}>
-                <header className="flex shrink-0 items-center gap-3 border-b px-5 py-3.5" style={{ borderColor: theme.node.edge }}>
+                <header className="flex shrink-0 items-center gap-3 border-b px-5 py-4" style={{ borderColor: theme.node.edge }}>
                     <span className="grid size-9 shrink-0 place-items-center rounded-[var(--r-md)]" style={{ background: theme.accent.primarySoft, color: theme.accent.primary }}>
                         <Sparkles className="size-4" aria-hidden="true" />
                     </span>
@@ -305,12 +305,12 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                         <div className="flex min-w-0 items-center gap-2">
                             <h2 className="truncate text-base font-semibold">AI 审美批改</h2>
                             {visibleState.report ? (
-                                <span className="shrink-0 rounded-full px-2 py-0.5 text-[length:var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--status-success) 12%, transparent)", color: "var(--status-success)" }}>
+                                <span className="shrink-0 rounded-full px-2 py-0 text-[length:var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--status-success) 12%, transparent)", color: "var(--status-success)" }}>
                                     {visibleState.report.issues.length ? `${visibleState.report.issues.length} 个问题` : reportOptions.length ? `${reportOptions.length} 个可选方向` : "本轮未发现重点问题"}
                                 </span>
                             ) : null}
                         </div>
-                        <div className="mt-0.5 truncate text-xs" style={{ color: theme.node.muted }}>
+                        <div className="mt-1 truncate text-xs" style={{ color: theme.node.muted }}>
                             {input?.title || "等待图片输入"} · 输入图片，输出批改报告，不修改原图
                         </div>
                     </div>
@@ -410,7 +410,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                                             className="flex items-start gap-3 rounded-[var(--r-lg)] border px-3 py-3 text-sm"
                                             style={{ borderColor: "color-mix(in oklch, var(--status-success) 35%, transparent)", background: "color-mix(in oklch, var(--status-success) 8%, transparent)" }}
                                         >
-                                            <CheckCircle2 className="mt-0.5 size-4 shrink-0" style={{ color: "var(--status-success)" }} aria-hidden="true" />
+                                            <CheckCircle2 className="mt-1 size-4 shrink-0" style={{ color: "var(--status-success)" }} aria-hidden="true" />
                                             <div>
                                                 <div className="font-semibold">本轮未发现需要优先修改的问题</div>
                                                 <div className="mt-1 text-xs leading-5" style={{ color: theme.node.muted }}>
@@ -562,7 +562,7 @@ function ReportSummary({ report, theme, isDraft }: { report: NonNullable<ArtCrit
                 </details>
             ) : null}
             {report.pipelineWarnings?.length ? (
-                <details className="group rounded-[var(--r-md)] px-2.5 py-2 text-xs" style={{ background: "color-mix(in oklch, var(--status-warning) 8%, transparent)", color: "var(--status-warning)" }}>
+                <details className="group rounded-[var(--r-md)] px-2 py-2 text-xs" style={{ background: "color-mix(in oklch, var(--status-warning) 8%, transparent)", color: "var(--status-warning)" }}>
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium outline-none focus-visible:underline [&::-webkit-details-marker]:hidden">
                         本次分析有部分步骤降级
                         <ChevronDown className="size-3.5 studioFeedbackMotion group-open:rotate-180" aria-hidden="true" />
@@ -604,7 +604,7 @@ function IssueCard({ issue, index, selected, theme, onClick, onHover }: { issue:
     return (
         <button
             type="button"
-            className="group flex w-full items-start gap-3 border-b px-3.5 py-3.5 text-left outline-none studioFeedbackMotion last:border-b-0 hover:bg-black/[.03] focus-visible:outline-offset-[-2px] dark:hover:bg-white/[.04]"
+            className="group flex w-full items-start gap-3 border-b px-4 py-4 text-left outline-none studioFeedbackMotion last:border-b-0 hover:bg-black/[.03] focus-visible:outline-offset-[-2px] dark:hover:bg-white/[.04]"
             style={{ borderColor: theme.node.edge, background: selected ? `color-mix(in oklch, ${color} 8%, ${theme.node.panel})` : "transparent", outlineColor: color }}
             onClick={onClick}
             onMouseEnter={() => onHover(issue.id)}
@@ -617,7 +617,7 @@ function IssueCard({ issue, index, selected, theme, onClick, onHover }: { issue:
             </span>
             <span className="min-w-0 flex-1">
                 <span className="block line-clamp-2 text-sm font-semibold leading-5">{issue.title}</span>
-                <span className="mt-1.5 flex min-w-0 items-center gap-2 text-xs" style={{ color: theme.node.muted }}>
+                <span className="mt-2 flex min-w-0 items-center gap-2 text-xs" style={{ color: theme.node.muted }}>
                     <span style={{ color: ART_CRITIQUE_CATEGORY_COLORS[issue.category] }}>{artCritiqueCategoryLabel(issue.category)}</span>
                     <span className="size-1 shrink-0 rounded-full bg-current opacity-40" aria-hidden="true" />
                     <span style={{ color }}>{artCritiqueSeverityLabel(issue.severity)}</span>
@@ -684,7 +684,7 @@ function IssueDetailView({
                     <span className="size-1 rounded-full bg-current opacity-40" aria-hidden="true" />
                     <span>{Math.round(issue.confidence * 100)}% 把握</span>
                     {issue.verification && issue.verification.verdict !== "confirmed" ? (
-                        <span className="rounded-full px-1.5 py-0.5" style={{ background: "color-mix(in oklch, var(--status-warning) 12%, transparent)", color: "var(--status-warning)" }}>
+                        <span className="rounded-full px-2 py-0" style={{ background: "color-mix(in oklch, var(--status-warning) 12%, transparent)", color: "var(--status-warning)" }}>
                             待复核
                         </span>
                     ) : null}
@@ -699,7 +699,7 @@ function IssueDetailView({
                     <div className="text-xs leading-5" style={{ color: theme.node.muted }}>
                         <span className="font-semibold">定位参考：</span>
                         {issue.targetDescription}
-                        <span className="ml-1 rounded-full px-1.5 py-0.5" style={{ background: "color-mix(in oklch, var(--workspace-accent) 8%, transparent)" }}>
+                        <span className="ml-1 rounded-full px-2 py-0" style={{ background: "color-mix(in oklch, var(--workspace-accent) 8%, transparent)" }}>
                             {targetSourceLabel}
                         </span>
                     </div>
@@ -738,14 +738,14 @@ function IssueDetailView({
                 </div>
                 {issue.suggestion.actions.length ? (
                     <div>
-                        <div className="mb-1.5 text-xs font-semibold" style={{ color: theme.node.muted }}>
+                        <div className="mb-2 text-xs font-semibold" style={{ color: theme.node.muted }}>
                             建议动作
                         </div>
                         <ol className="m-0 flex list-none flex-col gap-2 p-0 text-sm leading-6">
                             {issue.suggestion.actions.map((item, index) => (
                                 <li key={item} className="flex items-start gap-2">
                                     <span
-                                        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[length:var(--fs-micro)] font-bold"
+                                        className="mt-1 grid size-5 shrink-0 place-items-center rounded-full text-[length:var(--fs-micro)] font-bold"
                                         style={{ background: "color-mix(in oklch, var(--workspace-accent) 10%, transparent)", color: "var(--workspace-accent)" }}
                                     >
                                         {index + 1}
@@ -757,7 +757,7 @@ function IssueDetailView({
                     </div>
                 ) : null}
                 {issue.suggestion.preserve.length ? (
-                    <div className="rounded-[var(--r-md)] px-3 py-2.5" style={{ background: "color-mix(in oklch, var(--status-success) 6%, transparent)" }}>
+                    <div className="rounded-[var(--r-md)] px-3 py-2" style={{ background: "color-mix(in oklch, var(--status-success) 6%, transparent)" }}>
                         <div className="mb-1 text-xs font-semibold" style={{ color: "var(--status-success)" }}>
                             需要保留
                         </div>
@@ -768,7 +768,7 @@ function IssueDetailView({
                         </ul>
                     </div>
                 ) : null}
-                <div className="rounded-[var(--r-md)] border px-3 py-2.5 text-xs leading-5" style={{ borderColor: theme.node.edge, background: theme.node.panel }}>
+                <div className="rounded-[var(--r-md)] border px-3 py-2 text-xs leading-5" style={{ borderColor: theme.node.edge, background: theme.node.panel }}>
                     <span className="font-semibold">预期效果：</span>
                     {issue.suggestion.expectedEffect}
                 </div>
@@ -814,7 +814,7 @@ function FilterChip({ label, active, color, onClick }: { label: string; active: 
     return (
         <button
             type="button"
-            className="rounded-full border px-2.5 py-1 text-xs font-medium outline-none studioFeedbackMotion hover:shadow-sm"
+            className="rounded-full border px-2 py-1 text-xs font-medium outline-none studioFeedbackMotion hover:shadow-sm"
             style={{
                 borderColor: active ? color || "var(--workspace-accent)" : "var(--border-subtle)",
                 background: active ? `color-mix(in oklch, ${color || "var(--workspace-accent)"} 12%, transparent)` : "transparent",

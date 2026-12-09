@@ -2956,7 +2956,7 @@ function InfiniteCanvasPage() {
 
                         {connectionReplaceHover ? (
                             <div
-                                className="pointer-events-none fixed z-[var(--z-dialog-popover)] flex select-none items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[length:var(--text-small)] font-medium text-white/90 shadow-[0_8px_24px_rgba(0,0,0,0.4)] studioFeedbackMotion"
+                                className="pointer-events-none fixed z-[var(--z-dialog-popover)] flex select-none items-center gap-2 rounded-full border border-white/15 bg-black/60 px-2 py-1 text-[length:var(--text-small)] font-medium text-white/90 shadow-[0_8px_24px_rgba(0,0,0,0.4)] studioFeedbackMotion"
                                 style={{
                                     left: connectionReplaceHover.clientX + 14,
                                     top: connectionReplaceHover.clientY + 14,
@@ -2965,7 +2965,7 @@ function InfiniteCanvasPage() {
                             >
                                 <ArrowLeftRight className="size-3.5 text-blue-400" />
                                 <span>松开替换</span>
-                                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[length:var(--text-small)] font-semibold text-blue-200">@{connectionReplaceHover.referenceLabel}</span>
+                                <span className="rounded bg-white/15 px-2 py-0 text-[length:var(--text-small)] font-semibold text-blue-200">@{connectionReplaceHover.referenceLabel}</span>
                             </div>
                         ) : null}
 
@@ -3175,10 +3175,10 @@ function InfiniteCanvasPage() {
                             <ul aria-label="自动下载失败项" className="thin-scrollbar mt-3 max-h-40 space-y-2 overflow-y-auto text-xs">
                                 {autoDownloadErrors.map((failure) => <li key={`${failure.taskId}:${failure.outputIndex ?? "unknown"}`} className="flex items-center justify-between gap-2">
                                     <span className="min-w-0 break-all" style={{ color: theme.node.muted }}>任务 {failure.taskId}{failure.outputIndex === undefined ? "" : ` · 输出 ${failure.outputIndex + 1}`}{failure.message ? `：${failure.message}` : !failure.storageKey ? "：原始素材尚不可用" : ""}</span>
-                                    {failure.storageKey && failure.fileName ? <button type="button" className="shrink-0 rounded-lg px-2 py-1.5" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} aria-label={`手动下载任务 ${failure.taskId} 输出 ${(failure.outputIndex ?? 0) + 1}`} onClick={() => retryAutoDownload(failure)}>下载</button> : null}
+                                    {failure.storageKey && failure.fileName ? <button type="button" className="shrink-0 rounded-lg px-2 py-2" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} aria-label={`手动下载任务 ${failure.taskId} 输出 ${(failure.outputIndex ?? 0) + 1}`} onClick={() => retryAutoDownload(failure)}>下载</button> : null}
                                 </li>)}
                             </ul>
-                            <button type="button" className="mt-3 rounded-lg px-3 py-1.5 text-xs" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={clearAutoDownloadErrors}>关闭</button>
+                            <button type="button" className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: theme.toolbar.itemHover, color: theme.node.text }} onClick={clearAutoDownloadErrors}>关闭</button>
                         </CanvasUploadStatusToast> : null}
 
                         <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav,.txt,.md,.markdown" multiple className="hidden" onChange={handleImageInputChange} />

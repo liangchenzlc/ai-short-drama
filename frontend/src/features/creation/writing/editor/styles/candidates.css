@@ -65,7 +65,7 @@
   width: 100%;
   min-height: 0;
   gap: 4px;
-  padding: 12px 10px;
+  padding: 12px 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -152,7 +152,7 @@
   background: var(--canvas);
 }
 .version-media figcaption {
-  margin-top: 6px;
+  margin-top: 4px;
   color: var(--muted);
   font-size: var(--text-label);
 }
