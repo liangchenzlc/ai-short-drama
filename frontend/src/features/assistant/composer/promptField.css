@@ -19,7 +19,7 @@
   --token-bg: rgb(127 127 127 / 18%);
   background: var(--token-bg);
   box-shadow: 0 0 0 3px var(--token-bg);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }

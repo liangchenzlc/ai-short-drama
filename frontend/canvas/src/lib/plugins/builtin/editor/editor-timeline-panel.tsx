@@ -158,7 +158,7 @@ export function EditorTimelinePanel() {
                         aria-pressed={activeTool === "select"}
                         title="选择工具"
                         onClick={() => setActiveTool("select")}
-                        className={`grid size-6 place-items-center rounded-[6px] transition-colors ${
+                        className={`grid size-6 place-items-center rounded-sm studioFeedbackMotion ${
                             activeTool === "select" ? TOOL_FG_ACTIVE : TOOL_FG_IDLE
                         }`}
                     >
@@ -170,7 +170,7 @@ export function EditorTimelinePanel() {
                         aria-pressed={activeTool === "razor"}
                         title="剃刀工具：点击片段在光标处分割"
                         onClick={() => setActiveTool((tool) => (tool === "razor" ? "select" : "razor"))}
-                        className={`grid size-6 place-items-center rounded-[6px] transition-colors ${
+                        className={`grid size-6 place-items-center rounded-sm studioFeedbackMotion ${
                             activeTool === "razor" ? TOOL_FG_ACTIVE : TOOL_FG_IDLE
                         }`}
                     >
@@ -208,7 +208,7 @@ export function EditorTimelinePanel() {
                     aria-pressed={snapEnabled}
                     title="吸附（拖动与时间刻度对齐）"
                     onClick={() => setSnapEnabled((v) => !v)}
-                    className={`grid size-7 place-items-center rounded-md transition-colors ${
+                    className={`grid size-7 place-items-center rounded-md studioFeedbackMotion ${
                         snapEnabled ? TOOL_FG_ACTIVE : TOOL_FG_IDLE
                     }`}
                 >
@@ -298,7 +298,7 @@ export function EditorTimelinePanel() {
             <div ref={containerRef} className="director-scroll min-h-0 flex-1 overflow-auto bg-[var(--director-sequencer-surface)]" data-canvas-no-zoom>
                 {project.clips.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--director-dock-fg)]">
-                        <Scissors className="size-8" />
+                        <Scissors className="size-6" />
                         <p className="text-sm">从素材库加入素材后即可开始剪辑</p>
                     </div>
                 ) : (
@@ -351,7 +351,7 @@ export function EditorTimelinePanel() {
                             className="pointer-events-none absolute inset-y-0 z-[14] w-px bg-[var(--director-danger)]"
                             style={{ left: LABEL_COLUMN_PX + playheadMs * pxPerMs }}
                         >
-                            <div className="absolute -left-[5px] top-0 size-2.5 rotate-45 rounded-[2px] bg-[var(--director-danger)]" />
+                            <div className="absolute -left-[5px] top-0 size-2.5 rotate-45 rounded-sm bg-[var(--director-danger)]" />
                         </div>
                     </div>
                 )}
@@ -401,7 +401,7 @@ function TimelineRuler({
             {/* 左侧空白列与轨道标签列同宽，保证 0ms 刻度和片段绘制区域使用同一坐标原点。 */}
             <div className="sticky left-0 z-10 w-48 shrink-0 self-stretch border-r border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)]">
                 {/* 当前播放头时码，跟随拖动实时刷新 */}
-                <span className="absolute bottom-1 right-2 text-[10px] tabular-nums text-[var(--director-danger)]">{formatTimelineTime(playheadMs)}</span>
+                <span className="absolute bottom-1 right-2 text-[length:var(--text-small)] tabular-nums text-[var(--director-danger)]">{formatTimelineTime(playheadMs)}</span>
             </div>
             <div
                 ref={areaRef}
@@ -431,7 +431,7 @@ function TimelineRuler({
                 {ticks.map((t) => (
                     <div key={t} className="absolute bottom-0" style={{ left: t * pxPerMs - 1 }}>
                         <div className="h-2 w-px bg-[var(--director-sequencer-muted)]" />
-                        <span className="absolute bottom-2.5 left-1 whitespace-nowrap text-[10px] tabular-nums text-[var(--director-dock-fg)]">{formatTimelineTime(t)}</span>
+                        <span className="absolute bottom-2.5 left-1 whitespace-nowrap text-[length:var(--text-small)] tabular-nums text-[var(--director-dock-fg)]">{formatTimelineTime(t)}</span>
                     </div>
                 ))}
             </div>
@@ -489,7 +489,7 @@ function TrackRow({
                     >
                         {track.label}
                     </div>
-                    <div className="text-[10px] text-[var(--director-dock-fg)]">{clips.length} 个片段</div>
+                    <div className="text-[length:var(--text-small)] text-[var(--director-dock-fg)]">{clips.length} 个片段</div>
                 </div>
                 <button
                     type="button"
@@ -497,7 +497,7 @@ function TrackRow({
                     title={track.visible === false ? "显示轨道" : "隐藏轨道"}
                     aria-pressed={track.visible === false}
                     onClick={() => onToggleTrackFlag(track.id, "visible", track.visible === false)}
-                    className={`grid size-6 shrink-0 place-items-center rounded-md transition-colors ${
+                    className={`grid size-6 shrink-0 place-items-center rounded-md studioFeedbackMotion ${
                         track.visible === false
                             ? "bg-[var(--director-control-hover)] text-[var(--director-dock-fg-strong)]"
                             : "text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
@@ -511,7 +511,7 @@ function TrackRow({
                     title={track.muted ? "取消静音" : "静音轨道"}
                     aria-pressed={track.muted === true}
                     onClick={() => onToggleTrackFlag(track.id, "muted", !track.muted)}
-                    className={`grid size-6 shrink-0 place-items-center rounded-md transition-colors ${
+                    className={`grid size-6 shrink-0 place-items-center rounded-md studioFeedbackMotion ${
                         track.muted === true
                             ? "bg-[var(--director-control-hover)] text-[var(--director-dock-fg-strong)]"
                             : "text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
@@ -524,7 +524,7 @@ function TrackRow({
                     aria-label={`移除轨道 ${track.label}`}
                     title={removable ? "移除轨道" : trackRemoveBlockedReason(track.kind)}
                     onClick={() => (removable ? onRemoveTrack(track.id) : onRemoveBlocked(track.kind))}
-                    className={`grid size-6 shrink-0 place-items-center rounded-md transition-opacity ${
+                    className={`grid size-6 shrink-0 place-items-center rounded-md studioFeedbackMotion ${
                         removable
                             ? "text-[var(--director-dock-fg)] opacity-0 hover:bg-[var(--director-control-hover)] hover:text-[var(--director-danger)] focus-visible:opacity-100 group-hover:opacity-100"
                             : "cursor-not-allowed text-[var(--director-dock-fg)] opacity-40 hover:bg-[var(--director-control-hover)] hover:opacity-100 focus-visible:opacity-100"
@@ -534,7 +534,7 @@ function TrackRow({
                 </button>
             </div>
             <div
-                className={`relative flex-1 overflow-hidden bg-[var(--director-sequencer-grid)] transition-opacity ${
+                className={`relative flex-1 overflow-hidden bg-[var(--director-sequencer-grid)] studioFeedbackMotion ${
                     razorActive ? "cursor-crosshair" : ""
                 } ${track.visible === false ? "opacity-40" : ""}`}
                 onPointerDown={(e) => {

@@ -35,7 +35,7 @@ function EpisodeOutlineList({ workspace, onAdd, onManage, onFocus }: {
   }
   const planned = workspace.settings?.planned_episode_count;
   return <div className="writingDocumentScroll"><div className="writingEpisodeOutlineContent">
-    <div className="writingEpisodeOutlineToolbar"><span>{workspace.episodes.length} 集{planned ? ` / 计划 ${planned} 集` : ''}</span><div><Button icon={<ListPlus size={15} aria-hidden="true" />} onClick={onAdd} disabled={workspace.busy}>手动添加</Button><Button type="text" onClick={onManage}>管理剧集</Button></div></div>
+    <div className="writingEpisodeOutlineToolbar"><span>{workspace.episodes.length} 集{planned ? ` / 计划 ${planned} 集` : ''}</span><div><Button icon={<ListPlus size={16} aria-hidden="true" />} onClick={onAdd} disabled={workspace.busy}>手动添加</Button><Button type="text" onClick={onManage}>管理剧集</Button></div></div>
     {workspace.episodes.length ? <div className="writingEpisodeOutlineList">{workspace.episodes.map((episode, index) => {
       const open = expanded.has(episode.id), number = String(episode.position).padStart(2, '0');
       return <section key={episode.id} className={`writingEpisodeOutline${open ? '' : ' isCollapsed'}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragged.current) move(dragged.current, index); dragged.current = null; }}>
@@ -43,7 +43,7 @@ function EpisodeOutlineList({ workspace, onAdd, onManage, onFocus }: {
           onDragStart={() => { dragged.current = episode.id; }} onDragEnd={() => { dragged.current = null; }}
           onToggle={() => { if (open) onFocus?.('episodes'); setExpanded((previous) => { const next = new Set(previous); if (open) next.delete(episode.id); else next.add(episode.id); return next; }); }} />
       </section>;
-    })}</div> : <div className="writingEmpty"><ListPlus size={25} aria-hidden="true" /><p>还没有分集</p><Button onClick={onAdd}>手动添加</Button></div>}
+    })}</div> : <div className="writingEmpty"><ListPlus size={24} aria-hidden="true" /><p>还没有分集</p><Button onClick={onAdd}>手动添加</Button></div>}
   </div></div>;
 }
 
@@ -57,7 +57,7 @@ function EpisodeOutlineEditor({ workspace, episode, open, number, onToggle, onDr
     <div className="writingEpisodeOutlineHead"><h2><span className="writingEpisodeOutlineNumber" draggable={!workspace.busy} title="拖动排序" onDragStart={onDragStart} onDragEnd={onDragEnd}>第 {number} 集：</span>
       <input aria-label={`第 ${number} 集标题`} className="writingEpisodeOutlineTitle" placeholder="未命名" value={state.value?.title ?? episode.title} readOnly={!state.loaded}
         onFocus={() => { onFocus(); if (!state.loaded) void session.load(); }} onChange={(event) => workspace.editEpisode(episode.id, { title: event.target.value })} /></h2>
-      <div className="writingEpisodeOutlineActions"><Button type="text" className="writingEpisodeOutlineToggle" icon={<ChevronDown size={15} aria-hidden="true" />} aria-expanded={open}
+      <div className="writingEpisodeOutlineActions"><Button type="text" className="writingEpisodeOutlineToggle" icon={<ChevronDown size={16} aria-hidden="true" />} aria-expanded={open}
         aria-controls={`writingEpisodeOutline-${episode.id}`} aria-label={`${open ? '收起' : '展开'}第 ${number} 集大纲`} title={open ? '收起' : '展开'} onClick={onToggle} /></div>
     </div>
     <div id={`writingEpisodeOutline-${episode.id}`} className="writingEpisodeOutlineBody" aria-hidden={!open} inert={!open}><div>{open && (state.value

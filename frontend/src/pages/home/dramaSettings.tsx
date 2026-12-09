@@ -52,10 +52,10 @@ export function DramaTools({ value, disabled, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const cards = useRef<HTMLDivElement>(null);
   return <>
-    <Button type="text" className="homeTool" disabled={disabled} icon={<Clapperboard size={15} aria-hidden />}
+    <Button type="text" className="homeTool" disabled={disabled} icon={<Clapperboard size={16} aria-hidden />}
       aria-label={value.visual_style ? `风格：${value.visual_style}` : '风格'} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{value.visual_style || '风格'}<ChevronDown size={14} aria-hidden /></Button>
-    <HomeToolMenu label={`画幅：${value.aspect_ratio}`} disabled={disabled} icon={<Ratio size={15} aria-hidden />}
+    <HomeToolMenu label={`画幅：${value.aspect_ratio}`} disabled={disabled} icon={<Ratio size={16} aria-hidden />}
       options={Object.entries(dramaAspects).map(([key, label]) => ({ key, label }))} value={value.aspect_ratio}
       onChoose={(aspect) => onChange({ aspect_ratio: aspect as DramaSettingsDraft['aspect_ratio'] })}>{value.aspect_ratio}</HomeToolMenu>
     <Modal title="风格" open={open && !disabled} centered width={648} footer={null} onCancel={() => setOpen(false)}
@@ -67,7 +67,7 @@ export function DramaTools({ value, disabled, onChange }: Props) {
             setOpen(false);
           }}>
           <span className="homeStyleCover" aria-hidden>{style || <Ban size={24} />}</span>
-          <span className="homeStyleName">{style || '无风格'}{style === value.visual_style && <Check size={15} aria-hidden />}</span>
+          <span className="homeStyleName">{style || '无风格'}{style === value.visual_style && <Check size={16} aria-hidden />}</span>
         </button>)}
       </div>
     </Modal>

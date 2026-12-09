@@ -228,7 +228,7 @@ export function AssemblyInspector({
   const linkControl = link && (
     <AssemblyAction
       label={link.anchor_clip_id ? '解除镜头关联' : '关联当前位置镜头'}
-      icon={link.anchor_clip_id ? <Link2 size={15} /> : <Link2Off size={15} />}
+      icon={link.anchor_clip_id ? <Link2 size={16} /> : <Link2Off size={16} />}
       disabled={audio ? isTrackLocked(audio.kind) : isTrackLocked('subtitles')}
       aria-pressed={!!link.anchor_clip_id}
       onClick={() => {
@@ -248,7 +248,7 @@ export function AssemblyInspector({
     <aside className="assembly-inspector" aria-label="成片编辑设置">
       <div className="assembly-inspector-heading">
         <strong>编辑设置</strong>
-        <AssemblyAction label="收起编辑设置" icon={<X size={15} />} onClick={onClose} />
+        <AssemblyAction label="收起编辑设置" icon={<X size={16} />} onClick={onClose} />
       </div>
       <Tabs
         size="small"
@@ -302,25 +302,25 @@ export function AssemblyInspector({
                   </Checkbox>
                   <AssemblyAction
                     label="语音识别字幕"
-                    icon={<AudioLines size={15} />}
+                    icon={<AudioLines size={16} />}
                     disabled={disabled}
                     onClick={onTranscribe}
                   />
                   <AssemblyAction
                     label="添加字幕"
-                    icon={<Plus size={15} />}
+                    icon={<Plus size={16} />}
                     disabled={isTrackLocked('subtitles')}
                     onClick={addSubtitle}
                   />
                   <AssemblyAction
                     label="导入 SRT"
-                    icon={<Upload size={15} />}
+                    icon={<Upload size={16} />}
                     disabled={isTrackLocked('subtitles')}
                     onClick={() => file.current?.click()}
                   />
                   <AssemblyAction
                     label="导出 SRT"
-                    icon={<Download size={15} />}
+                    icon={<Download size={16} />}
                     disabled={!doc.subtitles.length}
                     onClick={() => downloadText(exportSrt(doc.subtitles), 'subtitles.srt')}
                   />
@@ -403,11 +403,11 @@ export function AssemblyInspector({
                 {subtitle && (
                   <fieldset disabled={isTrackLocked('subtitles')} className="assembly-inspector-fields">
                     <div className="assembly-inspector-row">
-                      <Captions size={15} />
+                      <Captions size={16} />
                       {linkControl}
                       <AssemblyAction
                         label="分割字幕"
-                        icon={<Scissors size={15} />}
+                        icon={<Scissors size={16} />}
                         disabled={
                           toMs(frame) <= subtitle.start_ms || toMs(frame) >= subtitle.end_ms || subtitle.text.length < 2
                         }
@@ -420,7 +420,7 @@ export function AssemblyInspector({
                       />
                       <AssemblyAction
                         label="合并下一条字幕"
-                        icon={<Merge size={15} />}
+                        icon={<Merge size={16} />}
                         disabled={!following}
                         onClick={() => {
                           if (following) {
@@ -446,7 +446,7 @@ export function AssemblyInspector({
                       />
                       <AssemblyAction
                         label="删除字幕"
-                        icon={<Trash2 size={15} />}
+                        icon={<Trash2 size={16} />}
                         onClick={() => {
                           change({
                             ...doc,
@@ -535,7 +535,7 @@ export function AssemblyInspector({
                   </Button>
                   <AssemblyAction
                     label="按标点自动断句"
-                    icon={<WandSparkles size={15} />}
+                    icon={<WandSparkles size={16} />}
                     disabled={isTrackLocked('subtitles') || !doc.subtitles.length}
                     onClick={() =>
                       change({

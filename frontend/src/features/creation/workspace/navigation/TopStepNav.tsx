@@ -24,7 +24,7 @@ export function TopStepNav({
             onClick={() => onStageChange(id)}
             aria-label={label}
           >
-            <StageIcon size={18} aria-hidden="true" />
+            <StageIcon size={16} aria-hidden="true" />
           </button>
         </Tooltip>
       ))}

@@ -137,7 +137,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
             data-canvas-minimap
             role="dialog"
             aria-label="画布小地图"
-            className="absolute left-6 z-[var(--z-panel)] overflow-hidden rounded-[var(--panel-radius)] border shadow-2xl backdrop-blur-sm bottom-[calc(var(--canvas-inset-y)+var(--space-12))]"
+            className="absolute left-6 z-[var(--z-panel)] overflow-hidden rounded-[var(--panel-radius)] border shadow-2xl bottom-[calc(var(--canvas-inset-y)+var(--space-12))]"
             style={{ width, height, background: theme.toolbar.panel, borderColor: theme.toolbar.border }}
         >
             <div
@@ -164,13 +164,13 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
                 {displayNodes.map((node) => {
                     const pos = toMinimap(node.position.x, node.position.y);
                     const frame = isFrameNode(node);
-                    const color = node.type === CanvasNodeType.Image ? "#10b981" : node.type === CanvasNodeType.Video ? "#f97316" : node.type === CanvasNodeType.Audio ? "#a855f7" : node.type === CanvasNodeType.Config ? "#60a5fa" : node.type === CanvasNodeType.Skill ? "#818cf8" : frame ? theme.frame.stroke : theme.node.muted;
+                    const color = frame ? theme.frame.stroke : theme.node.muted;
                     const imagePreviewSource = showImagePreviews && node.type === CanvasNodeType.Image ? getImagePreviewSource(node) : "";
                     const nodeLabel = node.title?.trim() || getNodeLabel(node.type);
                     return (
                         <div
                             key={node.id}
-                            className="absolute rounded-[1px]"
+                            className="absolute rounded-sm"
                             style={{
                                 left: pos.x,
                                 top: pos.y,
@@ -181,7 +181,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
                                 opacity: frame ? 0.95 : 0.8,
                             }}
                         >
-                            <div className="absolute inset-0 overflow-hidden rounded-[1px]">
+                            <div className="absolute inset-0 overflow-hidden rounded-sm">
                                 {imagePreviewSource || (showImagePreviews && node.type === CanvasNodeType.Image && node.metadata?.storageKey) ? (
                                     <CachedResourceImage
                                         storageKey={node.metadata?.storageKey}
@@ -198,7 +198,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
                             <span
                                 title={nodeLabel}
                                 aria-label={nodeLabel}
-                                className="pointer-events-none absolute left-0 top-0 z-[1] max-w-[7.5rem] -translate-y-1/2 truncate whitespace-nowrap rounded-[2px] border px-1 py-px text-[9px] font-medium leading-[1.15] shadow-sm"
+                                className="pointer-events-none absolute left-0 top-0 z-[1] max-w-[7.5rem] -translate-y-1/2 truncate whitespace-nowrap rounded-sm border px-1 py-px text-[length:var(--text-small)] font-medium leading-[1.15] shadow-sm"
                                 style={{ color: theme.node.text, background: theme.toolbar.panel, borderColor: theme.toolbar.border }}
                             >
                                 {nodeLabel}

@@ -7,7 +7,7 @@
   height: 100%;
   min-height: 0;
   min-width: 0;
-  transition: grid-template-columns 180ms var(--ease-out);
+  transition: opacity var(--ui-fast);
 }
 .wb.isCollapsed {
   grid-template-columns: 48px minmax(0, 1fr);
@@ -30,18 +30,17 @@
   margin-bottom: 16px;
   padding: 6px 10px;
   border: 1px solid var(--hair);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   white-space: nowrap;
   transition:
-    color 140ms ease-out,
-    border-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbNavBrief:hover {
   border-color: var(--border-control);
@@ -59,26 +58,25 @@
 .wbNavGroup {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  margin-bottom: 18px;
+  gap: 2px;
+  margin-bottom: 16px;
 }
 .wbNavItem {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
   text-align: left;
   cursor: pointer;
   transition:
-    color 140ms ease-out,
-    background-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbNavItem:hover {
   background: var(--surface-hover);
@@ -115,7 +113,7 @@
   margin-top: auto;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -145,7 +143,7 @@
   min-height: 0;
   background: var(--surface);
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 .wbMain > [hidden] {
@@ -156,12 +154,12 @@
   align-items: center;
   gap: 12px;
   margin: 10px 12px 0;
-  padding: 7px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--warning-border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--warning-bg);
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .wbNotice button {
   margin-left: auto;
@@ -195,16 +193,16 @@
 .wbDocHead h1 {
   margin: 0;
   margin-right: auto;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
 }
 .wbDocTag {
   flex: 0 0 auto;
   padding: 2px 6px;
   border: 1px solid var(--hair);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .wbDocScroll {
@@ -220,17 +218,17 @@
 /* 故事设定：一份文档，五个区块，只有标签和内容 */
 .wbStory {
   display: grid;
-  gap: 28px;
+  gap: 24px;
   padding-top: 6px;
 }
 .wbStoryField {
   display: grid;
-  gap: 7px;
+  gap: 6px;
 }
 .wbStoryLabel {
   color: var(--sub);
-  font-size: 12px;
-  transition: color 140ms ease-out;
+  font-size: var(--text-label);
+  transition: opacity var(--ui-fast);
 }
 .wbStoryField:has(:focus-visible) .wbStoryLabel {
   color: var(--ink);
@@ -244,7 +242,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-large);
   line-height: 1.95;
   resize: none;
   outline: none;
@@ -253,11 +251,8 @@
 .wbStoryText::placeholder {
   color: var(--placeholder);
 }
-.wbStoryText:focus-visible {
-  outline: none;
-}
 .wbStoryField.isLead .wbStoryText {
-  font-size: 17px;
+  font-size: var(--text-section);
   line-height: 1.75;
 }
 .wbStoryField.isBody .wbStoryText {
@@ -275,17 +270,16 @@
   flex-direction: column;
   gap: 6px;
   min-height: 124px;
-  padding: 12px 14px;
+  padding: 12px 12px;
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 140ms ease-out,
-    background-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbEpisodeCard:hover {
   border-color: var(--border-control);
@@ -296,11 +290,11 @@
 }
 .wbEpisodeCardNo {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .wbEpisodeCardTitle {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -312,7 +306,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.7;
 }
 .wbEpisodeCardHook {
@@ -320,12 +314,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--placeholder);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .wbEpisodeCardStats {
   margin-top: auto;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -347,7 +341,7 @@
   margin-left: -6px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -359,7 +353,7 @@
 .wbEpisodeBarNo {
   flex: 0 0 auto;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -371,7 +365,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
   outline: none;
 }
@@ -385,17 +379,16 @@
   gap: 4px;
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   cursor: pointer;
   transition:
-    color 140ms ease-out,
-    background-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbRhythm:hover,
 .wbRhythm[aria-expanded='true'] {
@@ -403,7 +396,7 @@
   color: var(--ink);
 }
 .wbRhythmIcon {
-  transition: transform 160ms var(--ease-out);
+  transition: transform var(--ui-spring);
 }
 .wbRhythm[aria-expanded='true'] .wbRhythmIcon {
   transform: rotate(180deg);
@@ -422,7 +415,7 @@
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.8;
   resize: none;
   outline: none;
@@ -438,19 +431,19 @@
 .wbEpisodeHook > span {
   flex: 0 0 auto;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .wbEpisodeHook input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  padding: 3px 0;
+  padding: 2px 0;
   border: 0;
   border-bottom: 1px dashed var(--sd-line);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
   outline: none;
 }
 .wbEpisodeHook input::placeholder {
@@ -471,11 +464,11 @@
   margin-left: -6px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-small);
   cursor: pointer;
 }
 .wbStatusAction:hover {
@@ -485,27 +478,26 @@
 .wbScriptMeta {
   margin-left: auto;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .wbAi {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 3px 10px;
+  padding: 2px 10px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   cursor: pointer;
   transition:
-    color 140ms ease-out,
-    border-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbAi:hover:not(:disabled) {
   border-color: var(--border-control);
@@ -519,7 +511,7 @@
   margin: 0;
   padding: 0 var(--sd-inline) 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .wbPlot {
   display: flex;
@@ -543,30 +535,29 @@
   margin-left: -6px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 600;
   cursor: pointer;
   transition:
-    color 140ms ease-out,
-    background-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbPlotToggle:hover {
   background: var(--surface-hover);
   color: var(--ink);
 }
 .wbPlotIcon {
-  transition: transform 160ms var(--ease-out);
+  transition: transform var(--ui-spring);
 }
 .wbPlotToggle[aria-expanded='false'] .wbPlotIcon {
   transform: rotate(-90deg);
 }
 .wbPlotCount {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .wbPlot .wbAi {
@@ -599,7 +590,7 @@
 .wbRhythmGroup h2 {
   margin: 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 600;
 }
 .wbBeatList {
@@ -624,7 +615,7 @@
 }
 .wbBeatNo {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .wbBeat input {
@@ -633,11 +624,11 @@
   min-width: 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .wbBeat input::placeholder {
   color: var(--placeholder);
@@ -655,11 +646,11 @@
   width: 100%;
   padding: 6px 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   text-align: center;
   text-align-last: center;
   appearance: none;
@@ -675,17 +666,17 @@
 }
 .wbBeatLevels {
   display: flex;
-  gap: 3px;
+  gap: 2px;
 }
 .wbBeatLevel {
   width: 10px;
   height: 10px;
   padding: 0;
   border: 1px solid var(--hair);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: transparent;
   cursor: pointer;
-  transition: background-color 120ms ease-out;
+  transition: opacity var(--ui-fast);
 }
 .wbBeatLevel.isOn {
   border-color: var(--ink);
@@ -698,17 +689,16 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   cursor: pointer;
   transition:
-    color 140ms ease-out,
-    background-color 140ms ease-out;
+    opacity var(--ui-fast);
 }
 .wbAdd:hover {
   background: var(--surface-hover);
@@ -723,12 +713,12 @@
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 140ms ease-out;
+  transition: opacity var(--ui-fast);
 }
 .wbBeat:hover .wbRemove,
 .wbRemove:focus-visible {
@@ -750,7 +740,7 @@
 }
 .wbActName {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   white-space: nowrap;
 }
 .wbActRange {
@@ -758,19 +748,19 @@
   align-items: center;
   gap: 2px;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .wbActBreak {
   width: 26px;
-  padding: 1px 0;
+  padding: 2px 0;
   border: 0;
   border-bottom: 1px dashed var(--border-control);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-small);
   text-align: center;
   outline: none;
 }
@@ -783,12 +773,12 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 22px;
-  padding: 1px 0;
+  padding: 2px 0;
   border: 0;
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.7;
   resize: none;
   outline: none;
@@ -844,17 +834,17 @@
 .wbPayoffLabel {
   flex: 0 0 auto;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .wbPayoffCells {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
 .wbPayoffCell {
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: var(--surface-muted);
 }
 .wbPayoffCell.isOn {
@@ -863,10 +853,10 @@
 .wbEmpty {
   display: grid;
   place-items: center;
-  gap: 14px;
+  gap: 12px;
   padding: 88px 0;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .wbEmpty p {
   margin: 0;
@@ -874,11 +864,7 @@
 .wbEmptyNote {
   margin: 0;
   color: var(--placeholder);
-  font-size: 12px;
-}
-.wb :where(button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
+  font-size: var(--text-label);
 }
 @media (prefers-reduced-motion: reduce) {
   .wb,

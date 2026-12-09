@@ -68,7 +68,7 @@ export function StoryboardShotActions({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={selectionDisabled}
-        icon={<Ellipsis size={18} />}
+        icon={<Ellipsis size={16} />}
         onClick={(event) => {
           if (event.currentTarget instanceof HTMLButtonElement) triggerRef.current = event.currentTarget;
         }}

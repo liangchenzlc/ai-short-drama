@@ -2,7 +2,7 @@
   min-width: 0;
 }
 .remote-asset-library > .overview-heading p {
-  font-size: 13px;
+  font-size: var(--text-body);
   margin: 8px 0 0;
 }
 .remote-asset-library .resource-toolbar .ant-input-search {
@@ -16,12 +16,12 @@
 }
 .library-resource-card .resource-image {
   align-self: start;
-  margin: 18px 0 0 16px;
+  margin: 16px 0 0 16px;
   width: 80px;
   height: 100px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
   overflow: hidden;
 }
@@ -36,11 +36,11 @@
   justify-items: center;
   gap: 10px;
   padding: 10px 4px;
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
 }
 .library-resource-card .asset-card-content {
-  padding: 18px 16px;
+  padding: 16px 16px;
 }
 .library-resource-card .asset-card-content p {
   display: -webkit-box;
@@ -57,7 +57,7 @@
 }
 .resource-meta small {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .resource-card-actions {
   grid-column: 1 / -1;
@@ -69,7 +69,7 @@
   border-top: 1px solid var(--hair);
 }
 .resource-card-actions .ant-btn {
-  font-size: 12px;
+  font-size: var(--text-label);
   padding-inline: 8px;
 }
 .resource-card-actions .ant-btn:last-child {
@@ -83,7 +83,7 @@
 .legacy-tools summary,
 .legacy-tools p {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .ui-dialog.asset-editor-drawer {
   position: fixed;
@@ -97,7 +97,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 14px 0 0 14px;
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
   box-shadow: -18px 0 54px rgb(0 0 0 / 45%);
 }
 html:has(.asset-editor-drawer[open]),
@@ -118,7 +118,7 @@ body:has(.asset-editor-drawer[open]) {
 }
 .asset-editor-drawer > header {
   flex: 0 0 auto;
-  padding: 18px 24px;
+  padding: 16px 24px;
 }
 .asset-editor-drawer > header h2 {
   min-width: 0;
@@ -131,7 +131,7 @@ body:has(.asset-editor-drawer[open]) {
   flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 28px 36px;
+  padding: 0 24px 32px;
   scrollbar-color: var(--border-hover) transparent;
   scrollbar-width: thin;
 }
@@ -150,10 +150,10 @@ body:has(.asset-editor-drawer[open]) {
 }
 .asset-editor-meta small {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .asset-editor-section {
-  padding-block: 28px;
+  padding-block: 24px;
 }
 .asset-editor-section + .asset-editor-section {
   border-top: 1px solid var(--hair);
@@ -168,20 +168,20 @@ body:has(.asset-editor-drawer[open]) {
 .asset-editor-section-heading h3 {
   margin: 0;
   color: var(--ink);
-  font-size: 17px;
+  font-size: var(--text-section);
   line-height: 1.35;
 }
 .asset-editor-section-heading p {
   max-width: 54ch;
   margin: 6px 0 0;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.65;
 }
 .asset-editor-fields.studio-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(170px, 0.58fr);
-  gap: 18px 14px;
+  gap: 16px 12px;
   max-height: none;
   padding: 0;
   overflow: visible;
@@ -192,25 +192,25 @@ body:has(.asset-editor-drawer[open]) {
   gap: 8px;
   min-width: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
 }
 .asset-editor-fields > :is(.asset-field-description, .asset-field-prompt, .asset-field-tags, .asset-field-scene-time) {
   grid-column: 1 / -1;
 }
 .asset-editor-fields textarea {
-  resize: vertical;
+  resize: none;
   line-height: 1.7;
 }
 .asset-editor-fields + .ant-alert {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .asset-editor-model-select {
   display: grid;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
 }
 .asset-editor-model-select .ant-select {
@@ -228,7 +228,7 @@ body:has(.asset-editor-drawer[open]) {
 .asset-generation-note {
   margin: 12px 0 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
 }
 .asset-editor-media > .ant-alert {
@@ -236,7 +236,7 @@ body:has(.asset-editor-drawer[open]) {
 }
 .asset-image-gallery {
   display: grid;
-  gap: 28px;
+  gap: 24px;
   margin-top: 24px;
 }
 .asset-current-image {
@@ -248,38 +248,38 @@ body:has(.asset-editor-drawer[open]) {
   position: relative;
   min-height: 240px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface-muted);
 }
 .asset-image-frame > span {
   position: absolute;
   top: 12px;
   left: 12px;
-  padding: 5px 9px;
-  border-radius: 999px;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
   background: var(--canvas);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 600;
 }
 .asset-current-image figcaption {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .asset-image-alternatives {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 .asset-image-alternatives h4 {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .image-candidate-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: 16px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .asset-editor-drawer .image-candidate-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -298,7 +298,7 @@ body:has(.asset-editor-drawer[open]) {
   height: 180px;
   object-fit: contain;
   background: var(--surface-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .asset-editor-drawer .image-candidate > img {
   height: 168px;
@@ -324,11 +324,11 @@ body:has(.asset-editor-drawer[open]) {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-image-controls small {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .shot-image-controls .ant-input-number {
   width: 100%;
@@ -340,7 +340,7 @@ body:has(.asset-editor-drawer[open]) {
   padding: 0 24px 24px;
 }
 .media-picker-body > p {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .media-picker-body > .ant-alert,
 .media-picker-body > .ant-skeleton {
@@ -357,7 +357,7 @@ body:has(.asset-editor-drawer[open]) {
   overflow: hidden;
   min-width: 0;
   text-align: left;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .media-picker-item img,
 .media-picker-unavailable {
@@ -370,7 +370,7 @@ body:has(.asset-editor-drawer[open]) {
 .media-picker-item strong {
   display: block;
   padding: 12px;
-  font-size: 13px;
+  font-size: var(--text-body);
   overflow-wrap: anywhere;
 }
 .media-preview-dialog {

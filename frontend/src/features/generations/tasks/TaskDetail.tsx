@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { generations } from '@host/api/generations/tasks/requests';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import {
@@ -203,9 +204,9 @@ export function TaskDetail({
           <span className="generation-id" title={id}>
             任务编号 {id}
           </span>
-          <Button onClick={refresh} disabled={busy} loading={loading}>
+          <BusyButton onClick={refresh} disabled={busy} loading={loading}>
             刷新
-          </Button>
+          </BusyButton>
         </div>
         {error && (
           <Alert

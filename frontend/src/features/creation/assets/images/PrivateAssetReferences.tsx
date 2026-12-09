@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { creationDraftsApi } from '@host/api/creation/drafts/requests';
 import { uploadTaskReference } from '@host/api/generations/references/requests';
 import { errorMessage } from '@host/api/http';
@@ -177,15 +178,15 @@ export function PrivateAssetReferences({
       }}
       disabled={!canAdd}
     >
-      <Button
+      <BusyButton
         type="text"
         className={presentation === 'composer' ? 'assetReferenceTrigger' : 'standard-reference-add-tile'}
         aria-label="添加个人参考图片"
         title="添加参考图片"
-        icon={presentation === 'composer' ? <ImagePlus size={15} /> : <Plus size={16} />}
+        icon={presentation === 'composer' ? <ImagePlus size={16} /> : <Plus size={16} />}
         loading={busy}
         disabled={!canAdd}
-      >{presentation === 'composer' && <><span>参考图</span>{count > 0 && <small>{count}</small>}</>}</Button>
+      >{presentation === 'composer' && <><span>参考图</span>{count > 0 && <small>{count}</small>}</>}</BusyButton>
     </Dropdown>
   );
   return (
@@ -232,7 +233,7 @@ export function PrivateAssetReferences({
                   type="text"
                   aria-label={`移除个人参考图片 ${item.media_id}`}
                   disabled={disabled || busy}
-                  icon={<X size={12} />}
+                  icon={<X size={14} />}
                   onClick={() => updateReferences(ids.current.filter((value) => value !== item.media_id))}
                 />
               )}

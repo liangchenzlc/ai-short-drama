@@ -195,7 +195,6 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                     borderWidth: folder && collapsed ? 0 : 1 / Math.max(scale, 0.05),
                     // 原版公开画布的分组更接近“空间分区”而不是浮起的卡片：
                     // 默认只保留很轻的环境阴影，选中时再用描边承担反馈，避免密集节点被大面积阴影吞掉。
-                    boxShadow: folder && collapsed ? "none" : isSelected ? `0 0 0 ${1 / Math.max(scale, 0.05)}px ${theme.frame.activeStroke}33, 0 10px 28px color-mix(in srgb, ${theme.spatial.shadow} 52%, transparent)` : `0 8px 24px color-mix(in srgb, ${theme.spatial.shadow} 40%, transparent)`,
                 }}
             >
                 {folder && collapsed ? (
@@ -225,7 +224,7 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                 >
                     <button
                         type="button"
-                        className="grid size-8 shrink-0 place-items-center rounded-md transition-colors hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 dark:hover:bg-white/10"
+                        className="grid size-8 shrink-0 place-items-center rounded-md studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ outlineColor: theme.frame.activeStroke }}
                         aria-label={collapsed ? "展开背板" : "折叠背板"}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -269,14 +268,14 @@ export const CanvasFrameNode = React.memo(function CanvasFrameNode({
                     )}
                     {workflowLabel ? (
                         <span
-                            className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                            className="shrink-0 rounded-full border px-1.5 py-0.5 text-[length:var(--text-small)] font-medium leading-none"
                             style={{ borderColor: `${theme.frame.activeStroke}55`, color: theme.node.muted, background: `${theme.frame.activeStroke}12` }}
                             title={data.metadata?.workflowTitle || workflowLabel}
                         >
                             {workflowLabel}
                         </span>
                     ) : null}
-                    <span data-canvas-frame-count className="ml-auto shrink-0 pr-1 text-[var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
+                    <span data-canvas-frame-count className="ml-auto shrink-0 pr-1 text-[length:var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
                         {childNodes.length}
                     </span>
                 </div>
@@ -338,12 +337,12 @@ function FramePreview({ nodes, frame, theme }: { nodes: CanvasNodeData[]; frame:
                         {node.type === CanvasNodeType.Image && node.metadata?.content ? <img src={node.metadata.content} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" draggable={false} /> : null}
                         {videoPreview ? <img src={videoPreview} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" draggable={false} /> : null}
                         {node.type === CanvasNodeType.Video && !videoPreview ? <Video className="m-auto size-4 h-full opacity-40" /> : null}
-                        {node.type === CanvasNodeType.Text ? <div className="line-clamp-3 p-1 text-[var(--fs-nano)] leading-[9px]" style={{ color: theme.node.text }}>{node.metadata?.content || node.title}</div> : null}
-                        {node.type === CanvasNodeType.Script ? <div className="p-1 text-[var(--fs-nano)] leading-[9px]" style={{ color: theme.node.text }}>分镜脚本 · {node.metadata?.storyboard?.rows.length || 0} 镜</div> : null}
+                        {node.type === CanvasNodeType.Text ? <div className="line-clamp-3 p-1 text-[length:var(--fs-nano)] leading-[9px]" style={{ color: theme.node.text }}>{node.metadata?.content || node.title}</div> : null}
+                        {node.type === CanvasNodeType.Script ? <div className="p-1 text-[length:var(--fs-nano)] leading-[9px]" style={{ color: theme.node.text }}>分镜脚本 · {node.metadata?.storyboard?.rows.length || 0} 镜</div> : null}
                     </div>;
                 })
             ) : (
-                <div className="grid h-full place-items-center text-[var(--fs-label)]" style={{ color: theme.node.faint }}>空背板</div>
+                <div className="grid h-full place-items-center text-[length:var(--fs-label)]" style={{ color: theme.node.faint }}>空背板</div>
             )}
         </div>
     );

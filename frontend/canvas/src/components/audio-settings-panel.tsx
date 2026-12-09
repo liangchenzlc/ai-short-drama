@@ -53,12 +53,12 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                             aria-busy={preview.status === "loading"}
                             disabled={!previewAvailable}
                             title={previewAvailable ? "试听使用当前模型，可能收费；停止仅结束播放或观察。刷新后请在任务中心核对已受理任务。" : "当前模型或音色暂不支持试听"}
-                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
+                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs studioFeedbackMotion hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
                             style={{ borderColor: previewing ? theme.node.text : theme.node.stroke, color: theme.node.text }}
                             onMouseDown={(event) => event.stopPropagation()}
                             onClick={() => { if (previewing) session.current?.stop(); else void session.current?.start(config); }}
                         >
-                            {preview.status === "loading" ? <LoaderCircle className="size-3 animate-spin" aria-hidden="true" /> : previewing ? <Square className="size-3" aria-hidden="true" /> : <Volume2 className="size-3.5" aria-hidden="true" />}
+                            {preview.status === "loading" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : previewing ? <Square className="size-3.5" aria-hidden="true" /> : <Volume2 className="size-3.5" aria-hidden="true" />}
                             <span>{previewing ? "停止试听" : "试听（可能收费）"}</span>
                         </button>
                     }>
@@ -141,7 +141,7 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
+            className="h-9 cursor-pointer rounded-full border px-2 text-sm studioFeedbackMotion hover:opacity-80"
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             aria-pressed={selected}
             onMouseDown={(event) => event.stopPropagation()}

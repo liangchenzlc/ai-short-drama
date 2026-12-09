@@ -2,9 +2,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 5px;
+  margin-top: 4px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .web-episode .storyboard-workspace .storyboard-editor {
   border: 0;
@@ -18,7 +18,7 @@
   flex-wrap: wrap;
   gap: 10px;
   padding: 0 0 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   border: 0;
   border-bottom: 1px solid var(--hair);
   background: transparent;
@@ -31,13 +31,13 @@
 }
 .storyboard-workspace .storyboard-editor-heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
   color: var(--sub);
 }
 .storyboard-workspace .storyboard-editor-heading span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-workspace .storyboard-editor-heading .storyboard-selected-caption {
   padding-left: 10px;
@@ -72,52 +72,52 @@
 }
 .storyboard-workspace .storyboard-card-placeholder {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   padding: 16px;
   color: var(--sub);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-workspace .storyboard-card-placeholder small {
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .storyboard-workspace .storyboard-card-copy {
   display: block;
-  padding: 11px 12px 12px;
+  padding: 10px 12px 12px;
 }
 .storyboard-workspace .storyboard-card-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 7px;
+  margin-bottom: 6px;
 }
 .storyboard-workspace .storyboard-card-heading strong {
   width: auto;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .storyboard-workspace .storyboard-card-states {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 10px;
+  gap: 4px 10px;
   padding-top: 8px;
   margin-top: 10px;
   border-top: 1px solid var(--hair);
 }
 .storyboard-workspace .storyboard-card-states .shot-summary-state {
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .storyboard-workspace .storyboard-editor > .batch-toolbar {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   padding: 10px 0;
   border-top: 0;
   border-bottom: 1px solid var(--hair);
 }
 .storyboard-workspace .storyboard-card-skeleton {
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--surface);
 }
@@ -129,11 +129,11 @@
 .storyboard-workspace .storyboard-card-skeleton > div {
   display: grid;
   gap: 10px;
-  padding: 14px;
+  padding: 12px;
 }
 .storyboard-workspace .storyboard-card-skeleton i {
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
 }
 .storyboard-workspace .storyboard-card-skeleton i:last-child {
@@ -164,11 +164,11 @@
 }
 .storyboard-selection-heading h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-large);
 }
 .storyboard-selection-heading span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-selection-heading nav {
   display: flex;
@@ -206,18 +206,18 @@
 }
 .storyboard-shot-information .shot-script-heading strong {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 400;
 }
 .storyboard-shot-information .shot-script-heading span {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .storyboard-shot-information .storyboard-duration-field {
   display: grid;
   gap: 6px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-shot-information .storyboard-duration-field .ant-input-number {
   width: 100%;
@@ -236,7 +236,7 @@
 }
 .storyboard-shot-information .shot-asset-row > span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   padding-top: 6px;
 }
 .storyboard-shot-information .shot-asset-row .ant-select {
@@ -256,11 +256,11 @@
 }
 .storyboard-prompt-empty strong {
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .storyboard-prompt-empty p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-shot-dialog {
   width: min(560px, calc(100vw - 32px));
@@ -277,12 +277,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 16px 22px 20px;
+  padding: 16px 20px 20px;
   border-top: 1px solid var(--hair);
 }
 .storyboard-shot-dialog .storyboard-shot-dialog-footer span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-media-switch {
   display: inline-flex;
@@ -292,7 +292,7 @@
   min-width: 0;
   padding: 2px;
   border: 1px solid var(--hair);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--navigation);
 }
 .storyboard-media-switch > button {
@@ -302,11 +302,11 @@
   min-height: 26px;
   padding: 2px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
@@ -319,10 +319,6 @@
   background: #353535;
   color: var(--ink);
   font-weight: 550;
-}
-.storyboard-media-switch > button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
 }
 .storyboard-media-switch > button:disabled {
   color: var(--sub);
@@ -342,7 +338,7 @@
 }
 .web-episode .shot-settings-heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 550;
 }
 .web-episode .shot-settings-heading > .ant-btn {
@@ -363,17 +359,17 @@
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 10px;
+  font-size: var(--text-small);
   color: var(--sub);
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .web-episode .standard-video-reference-row {
   display: flex;
   align-items: center;
   gap: 10px;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .web-episode .standard-video-reference {
   flex: 0 0 68px;
@@ -382,13 +378,13 @@
   margin: 0;
   border: 0;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .web-episode .standard-video-reference img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .web-episode .standard-video-reference-row p {
   margin: 0;
@@ -397,5 +393,5 @@
 .standard-video-options .standard-video-default {
   margin-top: 8px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }

@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { Button, Tag } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -304,7 +305,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                         <div className="flex min-w-0 items-center gap-2">
                             <h2 className="truncate text-base font-semibold">AI 审美批改</h2>
                             {visibleState.report ? (
-                                <span className="shrink-0 rounded-full px-2 py-0.5 text-[var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--status-success) 12%, transparent)", color: "var(--status-success)" }}>
+                                <span className="shrink-0 rounded-full px-2 py-0.5 text-[length:var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--status-success) 12%, transparent)", color: "var(--status-success)" }}>
                                     {visibleState.report.issues.length ? `${visibleState.report.issues.length} 个问题` : reportOptions.length ? `${reportOptions.length} 个可选方向` : "本轮未发现重点问题"}
                                 </span>
                             ) : null}
@@ -353,7 +354,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                                 </div>
                             </div>
                             {visibleState.report?.issues.length ? (
-                                <span className="shrink-0 rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--workspace-accent) 12%, transparent)", color: "var(--workspace-accent)" }}>
+                                <span className="shrink-0 rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ background: "color-mix(in oklch, var(--workspace-accent) 12%, transparent)", color: "var(--workspace-accent)" }}>
                                     {view === "detail" && detailIssue && detailIndex >= 0 ? `问题 ${detailIndex + 1} / ${repairedIssues.length}` : `${visibleState.report.issues.length} 个问题`}
                                 </span>
                             ) : null}
@@ -466,7 +467,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                             )}
 
                             <div className="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-wrap items-center gap-2 border-t px-4 py-2" style={{ borderColor: theme.node.edge, background: theme.canvas.background }}>
-                                <div className="min-w-0 flex-1 truncate text-[var(--fs-micro)] basis-auto" title={modelInlineLabel} style={{ color: modelStatusColor }}>
+                                <div className="min-w-0 flex-1 truncate text-[length:var(--fs-micro)] basis-auto" title={modelInlineLabel} style={{ color: modelStatusColor }}>
                                     {modelInlineLabel}
                                 </div>
                                 <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -476,7 +477,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                                         </Button>
                                     ) : null}
                                     {!running && state.executionRunId && state.status !== "completed" && !stale && state.lastRunModel === selectedCritiqueModel ? <Button size="small" disabled={!input || !enabled} onClick={() => void runReview(true)}>继续上次分析</Button> : null}
-                                    <Button
+                                    <BusyButton
                                         type="primary"
                                         size="small"
                                         className="shrink-0"
@@ -486,7 +487,7 @@ export function AiArtCritiqueModal({ projectId, node, upstreamNodes, open, onClo
                                         onClick={() => void runReview()}
                                     >
                                         {visibleState.report ? "重新批改" : "开始批改"}
-                                    </Button>
+                                    </BusyButton>
                                 </div>
                             </div>
                         </div>
@@ -513,7 +514,7 @@ function ArtCritiqueProgress({ stage, theme }: { stage: ArtCritiquePipelineStage
             </div>
             <div className="h-2 overflow-hidden rounded-full" style={{ background: "color-mix(in oklch, var(--workspace-accent) 14%, transparent)" }}>
                 <div
-                    className="h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
+                    className="h-full rounded-full studioFeedbackMotion motion-reduce:transition-none"
                     role="progressbar"
                     aria-label="AI 审美批改阶段进度"
                     aria-valuemin={0}
@@ -523,7 +524,7 @@ function ArtCritiqueProgress({ stage, theme }: { stage: ArtCritiquePipelineStage
                     style={{ width: `${percent}%`, background: theme.accent.primary }}
                 />
             </div>
-            <div className="text-[var(--fs-micro)]" style={{ color: theme.node.muted }}>
+            <div className="text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                 {detail}
             </div>
         </section>
@@ -543,7 +544,7 @@ function ReportSummary({ report, theme, isDraft }: { report: NonNullable<ArtCrit
                 )}
                 <span>{isDraft ? "整体判断（初稿）" : "整体判断"}</span>
                 {report.rubricVersion ? (
-                    <span className="ml-auto text-[11px] font-normal" style={{ color: theme.node.muted }}>
+                    <span className="ml-auto text-[length:var(--text-small)] font-normal" style={{ color: theme.node.muted }}>
                         标准 {report.rubricVersion}
                     </span>
                 ) : null}
@@ -553,7 +554,7 @@ function ReportSummary({ report, theme, isDraft }: { report: NonNullable<ArtCrit
                 <details className="group">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium outline-none focus-visible:underline [&::-webkit-details-marker]:hidden" style={{ color: "var(--workspace-accent)" }}>
                         查看完整判断
-                        <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                        <ChevronDown className="size-3.5 studioFeedbackMotion group-open:rotate-180" aria-hidden="true" />
                     </summary>
                     <p className="mt-2 mb-0 text-xs leading-5" style={{ color: theme.node.muted }}>
                         {summary}
@@ -564,7 +565,7 @@ function ReportSummary({ report, theme, isDraft }: { report: NonNullable<ArtCrit
                 <details className="group rounded-[var(--r-md)] px-2.5 py-2 text-xs" style={{ background: "color-mix(in oklch, var(--status-warning) 8%, transparent)", color: "var(--status-warning)" }}>
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium outline-none focus-visible:underline [&::-webkit-details-marker]:hidden">
                         本次分析有部分步骤降级
-                        <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                        <ChevronDown className="size-3.5 studioFeedbackMotion group-open:rotate-180" aria-hidden="true" />
                     </summary>
                     <ul className="mt-2 mb-0 list-disc space-y-1 pl-5 leading-5">
                         {report.pipelineWarnings.map((warning) => (
@@ -579,7 +580,7 @@ function ReportSummary({ report, theme, isDraft }: { report: NonNullable<ArtCrit
                         画面已有的优点
                         <span className="inline-flex items-center gap-1 font-medium">
                             {report.strengths.length} 项
-                            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                            <ChevronDown className="size-3.5 studioFeedbackMotion group-open:rotate-180" aria-hidden="true" />
                         </span>
                     </summary>
                     <ul className="mt-2 mb-0 list-disc space-y-1 pl-5 text-xs leading-5">
@@ -603,7 +604,7 @@ function IssueCard({ issue, index, selected, theme, onClick, onHover }: { issue:
     return (
         <button
             type="button"
-            className="group flex w-full items-start gap-3 border-b px-3.5 py-3.5 text-left outline-none transition last:border-b-0 hover:bg-black/[.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] dark:hover:bg-white/[.04]"
+            className="group flex w-full items-start gap-3 border-b px-3.5 py-3.5 text-left outline-none studioFeedbackMotion last:border-b-0 hover:bg-black/[.03] focus-visible:outline-offset-[-2px] dark:hover:bg-white/[.04]"
             style={{ borderColor: theme.node.edge, background: selected ? `color-mix(in oklch, ${color} 8%, ${theme.node.panel})` : "transparent", outlineColor: color }}
             onClick={onClick}
             onMouseEnter={() => onHover(issue.id)}
@@ -629,7 +630,7 @@ function IssueCard({ issue, index, selected, theme, onClick, onHover }: { issue:
                     <span className="ml-auto shrink-0 tabular-nums">{Math.round(issue.confidence * 100)}%</span>
                 </span>
             </span>
-            <ChevronRight className="mt-1 size-4 shrink-0 opacity-35 transition-transform group-hover:translate-x-0.5 group-hover:opacity-70" aria-hidden="true" />
+            <ChevronRight className="mt-1 size-4 shrink-0 opacity-35 studioFeedbackMotion group-hover:translate-x-0.5 group-hover:opacity-70" aria-hidden="true" />
         </button>
     );
 }
@@ -673,7 +674,7 @@ function IssueDetailView({
                 <div className="flex items-center gap-2 text-sm font-semibold">
                     <span className="size-2 rounded-full" style={{ background: severityColor }} aria-hidden="true" />
                     <span>具体问题</span>
-                    <Tag bordered={false} className="ml-auto text-[11px]" style={{ color: severityColor }}>
+                    <Tag bordered={false} className="ml-auto text-[length:var(--text-small)]" style={{ color: severityColor }}>
                         {artCritiqueSeverityLabel(issue.severity)}
                     </Tag>
                 </div>
@@ -744,7 +745,7 @@ function IssueDetailView({
                             {issue.suggestion.actions.map((item, index) => (
                                 <li key={item} className="flex items-start gap-2">
                                     <span
-                                        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[var(--fs-micro)] font-bold"
+                                        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[length:var(--fs-micro)] font-bold"
                                         style={{ background: "color-mix(in oklch, var(--workspace-accent) 10%, transparent)", color: "var(--workspace-accent)" }}
                                     >
                                         {index + 1}
@@ -791,7 +792,7 @@ function OptionCard({ option, theme }: { option: ArtCritiqueOption; theme: Canva
             <div className="flex items-center gap-2 text-sm font-semibold">
                 <Sparkles className="size-4" style={{ color: ART_CRITIQUE_CATEGORY_COLORS[option.category] }} aria-hidden="true" />
                 <span className="min-w-0 flex-1">{option.title}</span>
-                <span className="shrink-0 text-[11px] font-normal" style={{ color: theme.node.muted }}>
+                <span className="shrink-0 text-[length:var(--text-small)] font-normal" style={{ color: theme.node.muted }}>
                     {Math.round(option.confidence * 100)}% 参考把握
                 </span>
             </div>
@@ -813,7 +814,7 @@ function FilterChip({ label, active, color, onClick }: { label: string; active: 
     return (
         <button
             type="button"
-            className="rounded-full border px-2.5 py-1 text-xs font-medium outline-none transition-[background-color,border-color,box-shadow,color] hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="rounded-full border px-2.5 py-1 text-xs font-medium outline-none studioFeedbackMotion hover:shadow-sm"
             style={{
                 borderColor: active ? color || "var(--workspace-accent)" : "var(--border-subtle)",
                 background: active ? `color-mix(in oklch, ${color || "var(--workspace-accent)"} 12%, transparent)` : "transparent",

@@ -27,7 +27,7 @@ export function DirectorWorkbenchRail({ active, onChange, onHelp }: { active: Di
                     aria-pressed={active === id}
                     title={label}
                     onClick={() => onChange(id)}
-                    className="flex size-8 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2"
+                    className="flex size-8 items-center justify-center rounded-lg outline-none studioFeedbackMotion"
                     style={{ background: active === id ? theme.toolbar.itemHover : "transparent", color: active === id ? theme.node.text : theme.node.muted }}
                 >
                     <Icon className="size-4" aria-hidden />
@@ -42,7 +42,7 @@ export function DirectorWorkbenchRail({ active, onChange, onHelp }: { active: Di
                 style={{ marginTop: "auto", color: theme.node.muted }}
                 title="帮助与快捷键"
                 onClick={onHelp}
-                className="mt-auto flex size-8 items-center justify-center rounded-lg outline-none transition-colors hover:bg-white/10 focus-visible:ring-2"
+                className="mt-auto flex size-8 items-center justify-center rounded-lg outline-none studioFeedbackMotion hover:bg-white/10"
             >
                 <CircleHelp className="size-4" aria-hidden />
             </button>

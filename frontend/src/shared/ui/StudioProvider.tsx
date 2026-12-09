@@ -8,10 +8,10 @@ import { useMemo, type ReactNode } from 'react';
 export function StudioProvider({ children }: { children: ReactNode }) {
   const reducedMotion = useReducedMotion();
   const theme = useMemo(
-    () => ({
-      ...studioTheme,
-      token: { ...studioTheme.token, motion: !reducedMotion },
-    }),
+    () => {
+      const base = studioTheme(true);
+      return { ...base, token: { ...base.token, motion: !reducedMotion } };
+    },
     [reducedMotion],
   );
   return (

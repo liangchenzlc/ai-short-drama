@@ -1,18 +1,18 @@
 .story-structure,
 .content-workbench {
-  margin-top: 28px;
+  margin-top: 24px;
   border-top: 1px solid var(--line);
-  padding-top: 25px;
+  padding-top: 24px;
 }
 .story-structure > section,
 .content-fields > section {
-  margin-top: 26px;
+  margin-top: 24px;
 }
 .story-structure h4,
 .content-fields h4,
 .coverage-panel h3 {
-  font-size: 16px;
-  margin: 0 0 14px;
+  font-size: var(--text-large);
+  margin: 0 0 12px;
 }
 .workbench-line {
   display: flex;
@@ -27,7 +27,7 @@
   min-width: 0;
 }
 .workbench-entry {
-  padding: 18px 0;
+  padding: 16px 0;
   border-top: 1px solid var(--line);
   display: grid;
   gap: 10px;
@@ -39,7 +39,7 @@
 .content-fields label,
 .reference-review label {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 .story-structure input:not([type='checkbox']),
@@ -54,7 +54,7 @@
   min-height: 44px;
   padding: 10px 12px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--canvas);
   color: var(--ink);
   color-scheme: dark;
@@ -64,7 +64,7 @@
 }
 .story-structure textarea,
 .content-fields textarea {
-  resize: vertical;
+  resize: none;
   min-height: 82px;
 }
 .story-structure input::placeholder,
@@ -77,12 +77,12 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 16px;
-  margin-block: 14px;
+  margin-block: 12px;
   align-items: start;
 }
 .story-structure > label,
 .content-fields > label {
-  margin-block: 14px 18px;
+  margin-block: 12px 16px;
 }
 .story-structure label:has(> input[type='checkbox']),
 .content-fields .check-option {
@@ -94,8 +94,8 @@
 .story-structure fieldset,
 .content-fields fieldset {
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
   margin: 12px 0;
 }
 .story-structure fieldset legend,
@@ -105,7 +105,7 @@
 .workbench-layout {
   display: grid;
   grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  gap: 28px;
+  gap: 24px;
   margin-top: 20px;
 }
 .workbench-index {
@@ -114,7 +114,7 @@
 }
 .workbench-index h3 {
   margin: 16px 0 10px;
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .workbench-index > button {
   display: block;
@@ -129,8 +129,8 @@
 }
 .shot-order-row {
   display: flex;
-  gap: 5px;
-  margin-bottom: 7px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 .shot-order-row button:first-child {
   flex: 1;
@@ -163,7 +163,7 @@
 .coverage-panel,
 .prompt-preview {
   border-top: 1px solid var(--line);
-  margin-top: 26px;
+  margin-top: 24px;
   padding-top: 20px;
 }
 .coverage-panel dl {

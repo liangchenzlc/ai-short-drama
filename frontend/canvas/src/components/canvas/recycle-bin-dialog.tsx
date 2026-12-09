@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -174,9 +175,9 @@ export function RecycleBinDialog({ open, onClose }: { open: boolean; onClose: ()
                         <Button danger disabled={restoring || deleting || refreshing || !selectedDeleted.length} icon={<Trash2 className="size-4" />} onClick={() => setDeleteConfirmationOpen(true)}>
                             彻底删除
                         </Button>
-                        <Button loading={restoring} disabled={deleting || refreshing || !selectedDeleted.length} icon={<RotateCcw className="size-4" />} onClick={() => void restoreSelectedProjects()} aria-label="恢复到项目列表">
+                        <BusyButton loading={restoring} disabled={deleting || refreshing || !selectedDeleted.length} icon={<RotateCcw className="size-4" />} onClick={() => void restoreSelectedProjects()} aria-label="恢复到项目列表">
                             恢复
-                        </Button>
+                        </BusyButton>
                     </div>
                 </footer>
 
@@ -192,14 +193,14 @@ export function RecycleBinDialog({ open, onClose }: { open: boolean; onClose: ()
                             <p id="recycle-delete-description">将永久删除已选择的 {selectedDeleted.length} 个项目，删除后无法恢复。</p>
                             <div className="recycle-delete-confirm-actions">
                                 <Button disabled={deleting} onClick={() => setDeleteConfirmationOpen(false)}>取消</Button>
-                                <Button
+                                <BusyButton
                                     danger
                                     type="primary"
                                     loading={deleting}
                                     onClick={() => void permanentlyDeleteProjects(selectedDeleted)}
                                 >
                                     确认删除
-                                </Button>
+                                </BusyButton>
                             </div>
                         </div>
                     </div>

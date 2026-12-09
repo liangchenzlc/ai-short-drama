@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
 import { modeChoice, modeLabel, modeOptions, modeValues } from '@host/features/skills/library/skill-model';
@@ -100,7 +101,7 @@ export function SkillDetailDialog({
             {!current.compatible && (
               <Tooltip title={current.issues.join('；') || '此 Skill 暂不可用'}>
                 <span className="skillStatusPill isWarning">
-                  <AlertTriangle size={13} />
+                  <AlertTriangle size={14} />
                   暂不可用
                 </span>
               </Tooltip>
@@ -115,9 +116,9 @@ export function SkillDetailDialog({
               onChange={(value) => onEnabled(current, value)}
             />
             {item.builtin ? (
-              <Button disabled={!ready} loading={exporting} onClick={() => onExport(current)}>
+              <BusyButton disabled={!ready} loading={exporting} onClick={() => onExport(current)}>
                 导出 ZIP
-              </Button>
+              </BusyButton>
             ) : (
               <>
                 <Button

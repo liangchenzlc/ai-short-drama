@@ -102,7 +102,7 @@ export function CanvasVersionPreview({ preview, busy = false, onReturn, onShowVe
                     <p className="mt-1 text-xs text-muted-foreground">{new Date(preview.date).toLocaleString("zh-CN")}</p>
                 </div>
 
-                <Button className="col-span-3" icon={<ArrowLeft size={15} />} disabled={busy} onClick={onReturn}>
+                <Button className="col-span-3" icon={<ArrowLeft size={16} />} disabled={busy} onClick={onReturn}>
                     返回当前画布
                 </Button>
             </header>
@@ -192,12 +192,12 @@ export function CanvasVersionPreview({ preview, busy = false, onReturn, onShowVe
                         </p>
                     ) : null}
                     <div data-canvas-no-zoom className="absolute bottom-5 left-5 flex items-center gap-1 rounded-lg border border-border bg-sidebar p-1 text-foreground shadow-sm">
-                        <Button type="text" aria-label="缩小预览" icon={<Minus size={15} />} onClick={() => zoom(viewport.k / 1.2)} />
+                        <Button type="text" aria-label="缩小预览" icon={<Minus size={16} />} onClick={() => zoom(viewport.k / 1.2)} />
                         <span className="w-12 text-center text-xs tabular-nums" aria-label="预览缩放比例">
                             {Math.round(viewport.k * 100)}%
                         </span>
-                        <Button type="text" aria-label="放大预览" icon={<Plus size={15} />} onClick={() => zoom(viewport.k * 1.2)} />
-                        <Button type="text" aria-label="适应预览内容" icon={<Maximize size={15} />} onClick={fit} />
+                        <Button type="text" aria-label="放大预览" icon={<Plus size={16} />} onClick={() => zoom(viewport.k * 1.2)} />
+                        <Button type="text" aria-label="适应预览内容" icon={<Maximize size={16} />} onClick={fit} />
                     </div>
                 </div>
             )}

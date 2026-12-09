@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { soundApi } from '@host/api/creation/sound/tracks';
 import { generations } from '@host/api/generations/tasks/requests';
 import { errorMessage } from '@host/api/http';
@@ -494,9 +495,9 @@ export function SoundPanel({
           noticeKey={`${scope}:audio`}
           message={audioError}
           actions={
-            <Button loading={busy} disabled={busy} onClick={() => void action(refreshAudio)}>
+            <BusyButton loading={busy} disabled={busy} onClick={() => void action(refreshAudio)}>
               刷新试听地址
-            </Button>
+            </BusyButton>
           }
         />
       )}
@@ -832,7 +833,7 @@ export function SoundPanel({
   );
   const trigger = (
     <Tooltip title={inline && open ? '收起声音编辑' : '声音、字幕和配乐'} trigger={['hover', 'focus']}>
-      <Button
+      <BusyButton
         ref={entry}
         type="text"
         className="assembly-icon-action"

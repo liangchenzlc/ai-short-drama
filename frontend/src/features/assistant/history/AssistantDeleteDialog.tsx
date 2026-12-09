@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { AssistantDeletionInput, ProjectAssistantConversation } from '@host/types/assistant/api';
@@ -62,7 +63,7 @@ export function AssistantDeleteDialog({
         <Button disabled={busy} onClick={onClose}>
           取消
         </Button>
-        <Button
+        <BusyButton
           danger
           type="primary"
           aria-label="永久删除"
@@ -76,7 +77,7 @@ export function AssistantDeleteDialog({
           }
         >
           永久删除
-        </Button>
+        </BusyButton>
       </footer>
     </Dialog>
   );

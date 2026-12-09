@@ -88,7 +88,7 @@ export function Dialog({
             <h2 id={titleId}>{title}</h2>
             <StudioFeedbackIndicator />
             <button type="button" className="icon-button" onClick={onClose} disabled={!canClose} aria-label="关闭弹窗">
-              <Icon name="close" size={18} />
+              <Icon name="close" size={16} />
             </button>
           </header>
           {children}

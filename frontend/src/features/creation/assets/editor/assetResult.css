@@ -13,16 +13,16 @@
   gap: 4px;
 }
 .productionAssetView .standard-asset-object-actions > .assetHeaderButton { width: auto; padding-inline: 8px; color: var(--sub); }
-.productionAssetView .workbenchDetailHeader > span { color: var(--sub); font-size: 12px; white-space: nowrap; }
+.productionAssetView .workbenchDetailHeader > span { color: var(--sub); font-size: var(--text-label); white-space: nowrap; }
 .productionAssetView .assetFormButton.ant-btn {
   flex: 0 0 auto;
   height: 28px;
-  gap: 5px;
-  padding-inline: 7px;
+  gap: 4px;
+  padding-inline: 6px;
   border-color: var(--hair);
   border-radius: var(--radius-control);
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .productionAssetView .assetFormButton.ant-btn:not(:disabled):is(:hover, .ant-dropdown-open) {
   border-color: var(--border-hover);
@@ -35,7 +35,7 @@
 .productionAssetView .workbenchCompose .generation-composer-footer { flex-wrap: nowrap; }
 .productionAssetView .workbenchCompose .generation-composer-model { min-width: 0; }
 .productionAssetView .workbenchCompose .generation-composer-send { width: 104px; }
-.assetInfoPanel .assetInfoContent { display: grid; gap: 12px; padding: 0 14px 14px; }
+.assetInfoPanel .assetInfoContent { display: grid; gap: 12px; padding: 0 12px 12px; }
 .assetInfoPanel .assetSubjectSelect { width: 100%; }
 .assetInfoPanel .assetInfoEmpty {
   display: flex;
@@ -44,5 +44,5 @@
   gap: 8px;
   padding: 12px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }

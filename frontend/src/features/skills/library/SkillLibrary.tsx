@@ -422,11 +422,11 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
             ) : (
               <>
                 {canBatchDelete && (
-                  <Button icon={<Trash2 size={15} />} onClick={() => setSelectionMode(true)}>
+                  <Button icon={<Trash2 size={16} />} onClick={() => setSelectionMode(true)}>
                     批量删除
                   </Button>
                 )}
-                <Button type="primary" icon={<Upload size={15} />} onClick={openImport}>
+                <Button type="primary" icon={<Upload size={16} />} onClick={openImport}>
                   导入 Skill
                 </Button>
               </>
@@ -465,7 +465,7 @@ function SkillLibraryBody({ accountId }: { accountId: string }) {
         <div className="skillToolbar">
           <Input
             aria-label="搜索 Skill"
-            prefix={<Search size={15} />}
+            prefix={<Search size={16} />}
             placeholder="搜索名称或用途"
             value={query}
             maxLength={120}

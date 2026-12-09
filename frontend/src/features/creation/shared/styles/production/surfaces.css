@@ -19,17 +19,6 @@
 :where(.remote-asset-library, .storyboard-workspace, .asset-editor-drawer) textarea {
   caret-color: var(--accent);
 }
-:where(
-    .remote-asset-library,
-    .storyboard-workspace,
-    .asset-editor-drawer,
-    .asset-extraction-dialog,
-    .storyboard-history-dialog
-  )
-  :is(button, summary):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
 html:has(dialog[open]),
 body:has(dialog[open]) {
   overflow: hidden;
@@ -43,7 +32,7 @@ body:has(dialog[open]) {
   margin-bottom: 0;
 }
 .remote-asset-library > .overview-heading h2 {
-  font-size: 18px;
+  font-size: var(--text-section);
 }
 .remote-asset-library > .overview-heading p {
   margin-top: 4px;
@@ -53,7 +42,7 @@ body:has(dialog[open]) {
   gap: 12px;
 }
 .asset-library-count {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   margin-right: auto;
   white-space: nowrap;
@@ -74,7 +63,7 @@ body:has(dialog[open]) {
 }
 .library-resource-card .asset-card-content h3 {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .library-resource-card .asset-card-content p {
   margin: 0 0 8px;
@@ -83,7 +72,7 @@ body:has(dialog[open]) {
 .asset-name-button {
   padding: 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   min-height: 24px;
   background: transparent;
   color: var(--ink);

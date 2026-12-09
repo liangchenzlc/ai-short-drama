@@ -1,3 +1,4 @@
+import { layoutRects } from '../support/layoutRects';
 import { expect, test } from '@playwright/test';
 import { fixture } from '../support/studio-fixture';
 
@@ -72,8 +73,12 @@ test('项目删除409保留确认，重新核对后需要再次明确删除', as
   await page.getByRole('button', { name: '项目 雨夜来信 的更多操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '删除项目' }).click();
   const dialog = page.getByRole('dialog', { name: '删除项目' });
+  const fields = ['.project-delete-dialog', '.project-delete-dialog .dialog-actions', '.project-delete-dialog .dialog-actions button'];
+  await page.locator(fields[0]).evaluate(async dialog => { await Promise.all(dialog.getAnimations().map(animation => animation.finished)); });
+  const before = await layoutRects(page, fields);
   await dialog.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '重新核对项目', exact: true })).toBeVisible();
+  expect(await layoutRects(page, fields)).toEqual(before);
   await expect(page.locator('.project-tile')).toHaveCount(4);
   await dialog.getByRole('button', { name: '重新核对项目', exact: true }).click();
   await expect(dialog).toContainText('另一标签页修改后的项目');
@@ -304,4 +309,17 @@ test('旧分集、项目素材库、全局素材库与协作链接均为退役�
   }
   expect(state.requests.some(item => /episodes|libraries|invitations/.test(item.path))).toBe(false);
   expect(state.errors).toEqual([]);
+});
+
+test('空项目名称标记不移动弹窗、输入或操作区', async ({ page }) => {
+  await fixture(page, true);
+  await page.goto('/projects');
+  await page.getByRole('button', { name: '新建项目', exact: true }).click();
+  const fields = ['.project-start-dialog', '#project-name', '.project-mode-field', '.project-create-form .dialog-actions'];
+  await page.locator(fields[0]).evaluate(async dialog => { await Promise.all(dialog.getAnimations().map(animation => animation.finished)); });
+  const before = await layoutRects(page, fields);
+  await page.getByRole('button', { name: '创建项目', exact: true }).click();
+  await expect(page.locator('#project-name')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#project-name')).toHaveAccessibleDescription('请输入项目名称。');
+  expect(await layoutRects(page, fields)).toEqual(before);
 });

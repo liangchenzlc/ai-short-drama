@@ -54,19 +54,18 @@ type DockMetrics = {
     base: number;
     magnified: number;
     icon: number;
-    iconMagnified: number;
     distance: number;
 };
 
 // magnification 收敛：base 略增以适配圆角方块，magnified 幅度从 +14 降到 +8，
 // 避免 dock 整体跳动，同时保留 Aceternity 接近放大身份。
 const DOCK_METRICS: Record<NonNullable<FloatingDockProps["size"]>, DockMetrics> = {
-    default: { base: 30, magnified: 38, icon: 15, iconMagnified: 18, distance: 100 },
-    compact: { base: 26, magnified: 32, icon: 13, iconMagnified: 16, distance: 84 },
+    default: { base: 30, magnified: 38, icon: 16, distance: 100 },
+    compact: { base: 26, magnified: 32, icon: 14, distance: 84 },
     // LibTV uses a calm, fixed-size rail rather than macOS-style proximity
     // magnification. Keeping every slot equal also prevents the mixed visual
     // weights that previously made the local dock look pieced together.
-    libtv: { base: 32, magnified: 32, icon: 18, iconMagnified: 18, distance: 0 },
+    libtv: { base: 32, magnified: 32, icon: 16, distance: 0 },
 };
 
 function useSafeReducedMotion() {
@@ -106,7 +105,7 @@ export const FloatingDock = forwardRef<HTMLDivElement, FloatingDockProps>(functi
                 "aceternity-floating-dock flex",
                 "overflow-visible",
                 showLabels ? "items-center" : "items-end",
-                embedded ? "shadow-none" : "border backdrop-blur-2xl",
+                embedded ? "shadow-none" : "border ",
                 showLabels
                     ? embedded
                         ? size === "compact"
@@ -201,9 +200,8 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
         return value - bounds.left - bounds.width / 2;
     });
     const itemTarget = useTransform(distance, (value) => proximitySize(value, metrics.base, metrics.magnified, metrics.distance, motionEnabled));
-    const iconTarget = useTransform(distance, (value) => proximitySize(value, metrics.icon, metrics.iconMagnified, metrics.distance, motionEnabled));
     const itemSize = useSpring(itemTarget, aceternityMotion.spring.dock);
-    const iconSize = useSpring(iconTarget, aceternityMotion.spring.dock);
+    const itemScale = useTransform(itemSize, size => size / metrics.base);
     // 鼠标点击产生的 focus 不能阻塞提示收起，只有键盘可见焦点才持续显示提示。
     const showTooltip = !showLabel && (hovered || focused) && !command.disabled && !(command.expands && command.active);
     // scrollable 场景自定义 tooltip 会被 overflow 裁剪，用原生 title 兜底
@@ -223,7 +221,7 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
                         command.active && "is-active",
                         command.danger && "is-danger",
                     )}
-                    whileTap={!command.disabled ? { scale: 0.96 } : undefined}
+                    whileTap={motionEnabled && !command.disabled ? { scale: 0.98 } : undefined}
                     transition={aceternityMotion.spring.dock}
                     onMouseEnter={() => setHovered(true)}
                     onMouseLeave={() => setHovered(false)}
@@ -232,15 +230,14 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
                     onClick={command.onClick}
                 >
                     <span className="grid size-3.5 shrink-0 place-items-center">{command.icon}</span>
-                    <span className="inline-flex h-4 items-center text-[var(--fs-label)] font-medium leading-none">{command.displayLabel || command.label}</span>
+                    <span className="inline-flex h-4 items-center text-[length:var(--fs-label)] font-medium leading-none">{command.displayLabel || command.label}</span>
                 </motion.button>
             </motion.span>
         );
     }
 
     return (
-        <motion.span ref={ref} className={cn("relative block shrink-0", command.wide && "min-w-[var(--dock-precision-width)]")} style={{ width: itemSize, height: itemSize }}>
-            {/* 放大项留在 Flex 流内，由布局推开邻项，保持 Aceternity Floating Dock 的空间关系。 */}
+        <motion.span ref={ref} className={cn("relative block shrink-0", command.wide && "min-w-[var(--dock-precision-width)]")} style={{ width: metrics.base, height: metrics.base, scale: itemScale }}>
             <motion.button
                 type="button"
                 aria-label={command.label}
@@ -249,7 +246,7 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
                 aria-pressed={command.expands ? undefined : command.active || undefined}
                 disabled={command.disabled}
                     className={cn("aceternity-dock-command group relative grid size-full place-items-center rounded-[var(--dock-item-radius)] border outline-none", command.quiet && "is-quiet", command.active && "is-active", command.prominent && "is-prominent", command.danger && "is-danger")}
-                whileTap={motionEnabled && !command.disabled ? { scale: 0.92 } : undefined}
+                whileTap={motionEnabled && !command.disabled ? { scale: 0.98 } : undefined}
                 transition={aceternityMotion.spring.dock}
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
@@ -258,19 +255,19 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
                 onMouseDown={() => setFocused(false)}
                 onClick={command.onClick}
             >
-                <motion.span className={cn("grid place-items-center", command.wide && "w-full")} style={command.wide ? { height: iconSize } : { width: iconSize, height: iconSize }}>
+                <motion.span className={cn("grid place-items-center", command.wide && "w-full")} style={command.wide ? { height: metrics.icon } : { width: metrics.icon, height: metrics.icon }}>
                     {command.icon}
                 </motion.span>
                 <AnimatePresence>
                     {showTooltip ? (
                         <motion.span
-                            initial={{ opacity: 0, y: 7, scale: 0.94 }}
+                            initial={motionEnabled ? { opacity: 0, y: 2, scale: 0.985 } : { opacity: 0 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 4, scale: 0.96, transition: { duration: 0 } }}
+                            exit={{ opacity: 0, transition: { duration: aceternityMotion.duration.instant } }}
                             transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                             className={cn(
-                                "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl backdrop-blur-xl",
-                                compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[var(--fs-tiny)]",
+                                "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl ",
+                                compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
                             )}
                         >
                             {command.label}
@@ -341,18 +338,18 @@ function DockSwitch({ entry, compact, showLabel, motionEnabled, metrics }: { ent
                                     if (!checked) entry.onChange(option.value);
                                 }}
                             >
-                                <span className={cn("grid place-items-center", touch ? "[&_svg]:size-4" : "[&_svg]:size-[15px]")}>{option.icon}</span>
+                                <span className="grid place-items-center [&_svg]:size-4">{option.icon}</span>
                             </button>
                             <AnimatePresence>
                                 {showTooltip ? (
                                     <motion.span
-                                        initial={{ opacity: 0, y: 7, scale: 0.94 }}
+                                        initial={motionEnabled ? { opacity: 0, y: 2, scale: 0.985 } : { opacity: 0 }}
                                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        exit={{ opacity: 0, y: 4, scale: 0.96, transition: { duration: 0 } }}
+                                        exit={{ opacity: 0, transition: { duration: aceternityMotion.duration.instant } }}
                                         transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                                         className={cn(
-                                            "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl backdrop-blur-xl",
-                                            compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[var(--fs-tiny)]",
+                                            "aceternity-dock-tooltip pointer-events-none absolute left-1/2 z-[var(--dock-tooltip-z)] -translate-x-1/2 whitespace-nowrap border font-medium shadow-xl ",
+                                            compact ? "-top-7 rounded-md px-1.5 py-0.5 text-[length:var(--fs-micro)]" : "-top-8 rounded-md px-2 py-1 text-[length:var(--fs-tiny)]",
                                         )}
                                     >
                                         {option.label}

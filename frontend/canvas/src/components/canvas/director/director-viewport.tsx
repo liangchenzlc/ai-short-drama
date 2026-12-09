@@ -866,7 +866,7 @@ function DirectorCameraAid({ item, scene, playhead, stage, active, selected, lab
                 {showBody ? <Html center position={[0, 0.3, 0]} style={{ pointerEvents: "none" }}>
                     <div className="flex flex-col items-center gap-0.5 whitespace-nowrap" style={{ color: "#fff", textShadow: "0 1px 3px #000, 0 0 5px #000" }}>
                         {labelsVisible || selected ? <span data-director-camera-label={item.id} data-director-camera-gizmo-target={selected ? item.id : undefined} data-director-camera-look-at-mode={item.lookAtMode === "rotation" ? "rotation" : item.lookAtMode === "object" && item.lookAtObjectId ? "object" : "coordinates"} style={{ fontSize: 12, fontWeight: 600 }}>{item.name}</span> : null}
-                        <VideoIcon size={25} color={selected ? "#f7a815" : active ? "#f7a815" : "#8ba5b6"} strokeWidth={2.8} aria-hidden />
+                        <VideoIcon size={24} color={selected ? "#f7a815" : active ? "#f7a815" : "#8ba5b6"} strokeWidth={1.5} aria-hidden />
                     </div>
                 </Html> : null}
             </group> : null}

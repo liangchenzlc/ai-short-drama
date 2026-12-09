@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { memoryDirty, memoryUpdatedLabel, memoryValidation } from '@host/features/assistant/settings/memory-manager-state';
 import { useMemoryManager } from '@host/features/assistant/settings/useMemoryManager';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -13,7 +14,7 @@ function MemoryEditor({ state }: { state: MemoryManagerController }) {
   return <div className="memory-manager-editor">
     <Button type="text" className="memory-manager-back" icon={<ArrowLeft size={14} />} onClick={state.back}>返回记忆</Button>
     {edit.issue && <StudioFeedback persistent type="error" noticeKey={`memory-edit-${edit.saved.id}`} message={edit.issue}
-      actions={!edit.conflict && <Button loading={state.saving} onClick={() => void state.retry()}>重新核对</Button>} />}
+      actions={!edit.conflict && <BusyButton loading={state.saving} onClick={() => void state.retry()}>重新核对</BusyButton>} />}
     <label><span>标题</span><Input autoFocus aria-label="记忆标题" maxLength={200} value={edit.value.title}
       onChange={event => state.edit('title', event.target.value)} /></label>
     <label><span>内容</span><Input.TextArea aria-label="记忆内容" maxLength={12000} value={edit.value.content}
@@ -46,7 +47,7 @@ function MemoryCreator({ state }: { state: MemoryManagerController }) {
       </Tooltip>
       <div className="memory-manager-create-actions">
         <span>{draft.value.content.length} / 12000</span>
-        <Button type="primary" loading={state.saving} disabled={!!validation} onClick={() => void state.submitCreate()}>保存</Button>
+        <BusyButton type="primary" loading={state.saving} disabled={!!validation} onClick={() => void state.submitCreate()}>保存</BusyButton>
       </div>
     </div>
   </div>;
@@ -55,7 +56,7 @@ function MemoryCreator({ state }: { state: MemoryManagerController }) {
 function MemoryList({ state }: { state: MemoryManagerController }) {
   return <>
     <div className="memory-manager-search">
-      <Input autoFocus aria-label="搜索记忆" placeholder="搜索记忆" maxLength={120} prefix={<Search size={15} />}
+      <Input autoFocus aria-label="搜索记忆" placeholder="搜索记忆" maxLength={120} prefix={<Search size={16} />}
         allowClear value={state.query} onChange={event => state.setQuery(event.target.value)} />
       <Button type="primary" icon={<Plus size={14} />} onClick={state.startCreate}>新建</Button>
     </div>
@@ -66,15 +67,15 @@ function MemoryList({ state }: { state: MemoryManagerController }) {
           state.page.items.map(item => <article className="memory-manager-item" key={item.id}>
             <div><h3>{item.title}</h3><div className="memory-manager-actions">
               <Tooltip title={item.pinned ? '取消置顶' : '置顶优先注入'}>
-                <Button type="text" className={item.pinned ? 'memory-manager-pin-active' : undefined}
+                <BusyButton type="text" className={item.pinned ? 'memory-manager-pin-active' : undefined}
                   loading={state.pinningId === item.id}
                   disabled={state.saving || (!!state.pinningId && state.pinningId !== item.id)}
                   aria-label={item.pinned ? `取消置顶：${item.title}` : `置顶记忆：${item.title}`}
                   aria-pressed={item.pinned}
-                  icon={<Pin size={15} />} onClick={() => void state.togglePin(item)} />
+                  icon={<Pin size={16} />} onClick={() => void state.togglePin(item)} />
               </Tooltip>
-              <Tooltip title="编辑"><Button type="text" aria-label={`编辑记忆：${item.title}`} icon={<Pencil size={15} />} onClick={() => state.select(item)} /></Tooltip>
-              <Tooltip title="删除"><Button type="text" disabled={state.saving} aria-label={`删除记忆：${item.title}`} icon={<Trash2 size={15} />} onClick={() => state.requestDelete(item)} /></Tooltip>
+              <Tooltip title="编辑"><Button type="text" aria-label={`编辑记忆：${item.title}`} icon={<Pencil size={16} />} onClick={() => state.select(item)} /></Tooltip>
+              <Tooltip title="删除"><Button type="text" disabled={state.saving} aria-label={`删除记忆：${item.title}`} icon={<Trash2 size={16} />} onClick={() => state.requestDelete(item)} /></Tooltip>
             </div></div><p>{item.content}</p><time dateTime={item.updated_at}>{memoryUpdatedLabel(item.updated_at)}</time>
           </article>)}
     </div>
@@ -98,7 +99,7 @@ export function MemoryManager({ open, onClose }: MemoryManagerProps) {
       <p>删除「{state.deleting.item.title}」后，助手将不再使用这条记忆。</p>
       <p className="memory-delete-content">{state.deleting.item.content}</p>
       <div className="dialog-actions"><Button disabled={state.deletingBusy} onClick={state.cancelDelete}>取消</Button>
-        <Button danger loading={state.deletingBusy} disabled={!!deleteBlocked} onClick={() => void state.confirmDelete()}>{state.deleting.unknown ? '核对删除结果' : '删除'}</Button></div>
+        <BusyButton danger loading={state.deletingBusy} disabled={!!deleteBlocked} onClick={() => void state.confirmDelete()}>{state.deleting.unknown ? '核对删除结果' : '删除'}</BusyButton></div>
     </Dialog>}
   </>;
 }

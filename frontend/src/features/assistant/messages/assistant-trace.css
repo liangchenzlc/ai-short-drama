@@ -24,19 +24,14 @@
     background: transparent;
     color: var(--assistant-secondary, var(--sub));
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-label);
     line-height: 20px;
     text-align: left;
     cursor: pointer;
-    transition: color 140ms ease;
+    transition: opacity var(--ui-fast);
 
     &:hover {
       color: var(--assistant-foreground, var(--ink));
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--assistant-ring, var(--accent-border));
-      outline-offset: 2px;
     }
   }
 
@@ -55,7 +50,7 @@
   .traceSummaryMeta {
     flex: none;
     color: var(--assistant-secondary, var(--sub));
-    font-size: 11.5px;
+    font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
     opacity: 0.8;
   }
@@ -64,8 +59,8 @@
     flex: none;
     width: 7px;
     height: 7px;
-    margin-inline: 3px;
-    border-radius: 999px;
+    margin-inline: 2px;
+    border-radius: var(--radius-pill);
     background: var(--accent, var(--assistant-foreground, #f3f3f5));
     animation: tracePulse 1.4s ease-in-out infinite;
   }
@@ -79,7 +74,7 @@
   flex: none;
   color: var(--assistant-secondary, var(--sub));
   opacity: 0.72;
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--ui-spring);
 }
 
 .traceDisclosure {
@@ -87,8 +82,7 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 180ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 160ms ease;
+    opacity var(--ui-fast);
 
   &[data-expanded='true'] {
     grid-template-rows: 1fr;
@@ -107,7 +101,7 @@
   gap: 2px;
   min-width: 0;
   margin: 4px 0 2px 6px;
-  padding-inline-start: 14px;
+  padding-inline-start: 12px;
   border-left: 1px solid var(--assistant-border, var(--hair));
 }
 
@@ -130,22 +124,17 @@
   background: transparent;
   color: var(--assistant-secondary, var(--sub));
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
   text-align: left;
 
   &.isExpandable {
     cursor: pointer;
-    transition: background-color 140ms ease, color 140ms ease;
+    transition: opacity var(--ui-fast);
 
     &:hover {
       background: var(--assistant-muted, var(--surface));
       color: var(--assistant-foreground, var(--ink));
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--assistant-ring, var(--accent-border));
-      outline-offset: -2px;
     }
   }
 }
@@ -182,27 +171,27 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11.5px;
+  font-size: var(--text-small);
   opacity: 0.85;
 }
 
 .traceStepCount {
   flex: none;
-  padding: 0 5px;
-  border-radius: 999px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
   background: var(--assistant-muted, var(--surface));
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
 .traceStepBadge {
   flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
   background: var(--assistant-muted, var(--surface));
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 18px;
 
   &[data-status='failed'],
@@ -215,7 +204,7 @@
   flex: none;
   margin-inline-start: auto;
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
 }
@@ -248,9 +237,9 @@
 }
 
 .traceStepError {
-  margin: 1px 0 4px 24px;
+  margin: 2px 0 4px 24px;
   color: var(--assistant-danger, #f87171);
-  font-size: 11.5px;
+  font-size: var(--text-small);
   line-height: 1.55;
   overflow-wrap: anywhere;
   opacity: 0.92;
@@ -260,7 +249,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 4px 0 6px 22px;
+  padding: 4px 0 6px 20px;
 }
 
 .traceNestedList {
@@ -280,19 +269,14 @@
   border-radius: var(--assistant-medium-radius, 8px);
   background: var(--assistant-muted, var(--surface));
   color: var(--assistant-foreground, var(--ink));
-  font-size: 11.5px;
+  font-size: var(--text-small);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 200px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-
-  &:focus-visible {
-    outline: 2px solid var(--assistant-ring, var(--accent-border));
-    outline-offset: 2px;
-  }
+  scrollbar-width: thin
 }
 
 .traceReasoning {
@@ -309,19 +293,14 @@
     background: transparent;
     color: var(--assistant-secondary, var(--sub));
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-label);
     line-height: 1.5;
     cursor: pointer;
-    transition: color 140ms ease, background-color 140ms ease;
+    transition: opacity var(--ui-fast);
 
     &:hover {
       background: var(--assistant-muted, var(--surface));
       color: var(--assistant-foreground, var(--ink));
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--assistant-ring, var(--accent-border));
-      outline-offset: 2px;
     }
   }
 
@@ -337,12 +316,12 @@
   .traceReasoningBody {
     margin: 4px 0 6px 20px;
     padding: 8px 10px;
-    border-left: 2px solid var(--assistant-border, var(--hair));
+    border-left: 1px solid var(--assistant-border, var(--hair));
     border-radius: 0 var(--assistant-small-radius, 5px) var(--assistant-small-radius, 5px) 0;
     background: color-mix(in srgb, var(--assistant-muted, #202020) 55%, transparent);
     color: var(--assistant-secondary, var(--sub));
     font-family: inherit;
-    font-size: 12px;
+    font-size: var(--text-label);
     line-height: 1.65;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -403,27 +382,27 @@
 }
 
 /* Pending question dock & task media limit dialog */
-.assistant-question-dock { min-width: 0; border-radius: 12px; padding: 10px; background: var(--assistant-card, var(--surface)); color: var(--assistant-foreground, var(--ink)); }
+.assistant-question-dock { min-width: 0; border-radius: var(--radius-lg); padding: 10px; background: var(--assistant-card, var(--surface)); color: var(--assistant-foreground, var(--ink)); }
 .assistant-question-groups { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 8px; }
 .assistant-question-groups [aria-pressed='true'] { background: var(--assistant-muted, var(--surface)); }
 .assistant-question-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
-.assistant-question-head strong { flex: 1; min-width: 0; padding-block: 3px; font-size: 13px; overflow-wrap: anywhere; }
-.assistant-question-head nav { flex: none; display: flex; align-items: center; gap: 2px; color: var(--assistant-secondary, var(--sub)); font-size: 12px; }
-.assistant-question-context { margin: 0 0 4px; color: var(--assistant-secondary, var(--sub)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.assistant-question-head strong { flex: 1; min-width: 0; padding-block: 2px; font-size: var(--text-body); overflow-wrap: anywhere; }
+.assistant-question-head nav { flex: none; display: flex; align-items: center; gap: 2px; color: var(--assistant-secondary, var(--sub)); font-size: var(--text-label); }
+.assistant-question-context { margin: 0 0 4px; color: var(--assistant-secondary, var(--sub)); font-size: var(--text-label); line-height: 1.5; overflow-wrap: anywhere; }
 .assistant-question-content { max-height: min(30dvh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .assistant-question-options { min-width: 0; margin: 0; padding: 0; border: 0; }
-.assistant-question-mode { margin-bottom: 4px; padding: 0; color: var(--assistant-secondary, var(--sub)); font-size: 12px; }
-.assistant-question-choice { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+.assistant-question-mode { margin-bottom: 4px; padding: 0; color: var(--assistant-secondary, var(--sub)); font-size: var(--text-label); }
+.assistant-question-choice { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 6px; border-radius: var(--radius-sm); cursor: pointer; }
 .assistant-question-choice:hover, .assistant-question-choice[data-selected='true'] { background: var(--assistant-muted, var(--surface)); }
 .assistant-question-choice:focus-within { outline: 2px solid var(--assistant-ring, var(--accent-border)); outline-offset: -2px; }
 .assistant-question-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.assistant-question-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: var(--assistant-background, var(--bg)); font-size: 12px; }
+.assistant-question-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-sm); background: var(--assistant-background, var(--bg)); font-size: var(--text-label); }
 .assistant-question-option-copy { min-width: 0; overflow-wrap: anywhere; }
-.assistant-question-option-copy small { display: block; margin-top: 2px; font-size: 12px; color: var(--assistant-secondary, var(--sub)); }
-.assistant-question-recommended { margin-left: 6px; font-size: 11px; color: var(--assistant-secondary, var(--sub)); white-space: nowrap; }
+.assistant-question-option-copy small { display: block; margin-top: 2px; font-size: var(--text-label); color: var(--assistant-secondary, var(--sub)); }
+.assistant-question-recommended { margin-left: 6px; font-size: var(--text-small); color: var(--assistant-secondary, var(--sub)); white-space: nowrap; }
 .assistant-question-other { color: var(--assistant-secondary, var(--sub)); }
 .assistant-question-options:disabled .assistant-question-choice { cursor: not-allowed; opacity: 0.6; }
-.assistant-question-issue { margin: 6px 0; font-size: 12px; color: var(--assistant-danger, var(--ink)); }
+.assistant-question-issue { margin: 6px 0; font-size: var(--text-label); color: var(--assistant-danger, var(--ink)); }
 .assistant-question-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .assistant-task-media-limits { width: 320px; max-width: 100%; }
 .assistant-task-media-limits .assistant-media-limit-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }

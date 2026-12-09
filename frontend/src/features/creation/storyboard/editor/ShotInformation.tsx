@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { StudioFeedback as Alert } from '@host/shared/ui/StudioFeedback';
 import type { ShotInformationProps } from '@host/types/creation/storyboard/editor/information';
 import type { ShotSize } from '@host/types/creation/storyboard/shots';
@@ -70,13 +71,13 @@ export function ShotInformation({
               </Button>
               {status === 'error' && <Button onClick={() => void onRetry()}>重试保存镜头</Button>}
               {status === 'conflict' && (
-                <Button loading={reloading} onClick={() => void onReload(true)}>
+                <BusyButton loading={reloading} onClick={() => void onReload(true)}>
                   以当前版本保留本机修改
-                </Button>
+                </BusyButton>
               )}
-              <Button loading={reloading} onClick={() => void onReload()}>
+              <BusyButton loading={reloading} onClick={() => void onReload()}>
                 载入服务端镜头
-              </Button>
+              </BusyButton>
             </>
           }
         />

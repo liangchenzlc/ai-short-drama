@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 18px 0 16px;
+  margin: 16px 0 16px;
 }
 
 .media-gallery-filters {
@@ -39,7 +39,7 @@
   padding-inline: 16px;
   color: var(--sub);
   border-color: var(--hair);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
 }
 
@@ -49,10 +49,28 @@
   background: var(--pale);
 }
 
+.mediaGalleryStatus {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  text-align: end;
+}
+.mediaGalleryIssue {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--danger);
+  .ant-btn { flex: none; }
+}
 .media-gallery-count {
-  margin-inline-start: auto;
+  flex: none;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -71,7 +89,7 @@
   aspect-ratio: 4 / 3;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
   text-align: left;
 }
@@ -99,7 +117,7 @@
   z-index: 1;
   overflow: hidden;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
@@ -121,8 +139,8 @@
   padding: 2px 6px;
   color: var(--ink);
   background: var(--media-canvas);
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-label);
 }
 
 .media-gallery-kind {
@@ -132,22 +150,14 @@
   left: 8px;
 }
 
-.media-gallery-card:hover,
-.media-gallery-card:focus-visible {
-  border-color: var(--accent);
-}
-
-.media-gallery-card:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
+.media-gallery-card:hover { background: var(--surface-hover); }
 
 .media-gallery-loading .ant-skeleton,
 .media-gallery-loading .ant-skeleton-node {
   width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .media-asset-preview .ant-modal-body > video {
@@ -175,11 +185,6 @@
   color: var(--dim);
 }
 
-.media-asset-image-preview .ant-image-preview-close:focus-visible,
-.media-asset-image-preview .ant-image-preview-operations-operation:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
 
 .media-asset-preview .ant-modal-body > audio {
   display: block;
@@ -206,13 +211,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .media-gallery-card {
     transition:
-      transform 180ms var(--ease-out),
-      border-color 160ms;
+      transform var(--ui-spring);
   }
 
   .media-gallery-card > img,
   .media-gallery-card > video {
-    transition: transform 240ms var(--ease-out);
+    transition: transform var(--ui-spring);
   }
 
   .media-gallery-card:hover {

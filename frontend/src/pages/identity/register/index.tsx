@@ -1,7 +1,8 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage, http } from '@host/api/http';
 import { AccountFrame } from '@host/app/layouts/account/index';
 import { safeReturn } from '@host/features/identity/session/AuthSession';
-import { Alert, Button, Input } from 'antd';
+import { Alert, Input } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
@@ -89,9 +90,9 @@ export function RegisterPage() {
           <small>至少 12 位，请使用独立密码</small>
         </label>
         {error && <Alert type="error" message={error} />}
-        <Button type="primary" block htmlType="submit" loading={busy}>
+        <BusyButton type="primary" block htmlType="submit" loading={busy}>
           注册并发送验证码
-        </Button>
+        </BusyButton>
       </form>
       <Link to={`/login?next=${encodeURIComponent(safeReturn(params.get('next')))}`}>已有账号，返回登录</Link>
     </AccountFrame>

@@ -1,3 +1,4 @@
+import { CanvasNotice } from "./canvasNotice";
 import { Button, Image as AntImage, InputNumber, Modal } from "antd";
 import { AppPopover as Popover } from "@/components/ui/product/app-popover";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -280,7 +281,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                     <span className="grid size-3.5 shrink-0 place-items-center" style={{ color: monochromeAccent }}>
                         <GenerationModeIcon mode={mode} />
                     </span>
-                    <span className="truncate text-[var(--fs-tiny)] font-medium">{modeDisplayName(mode)}生成</span>
+                    <span className="truncate text-[length:var(--fs-tiny)] font-medium">{modeDisplayName(mode)}生成</span>
                     {activeReferenceCount > 0 ? <span className="canvas-node-composer-reference-heading">{referenceShelfHeading(activeReferences)}</span> : null}
                 </div>
             )}
@@ -294,8 +295,8 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                         onClick={() => setPromptOptimizerOpen(true)}
                         aria-label="润色提示词"
                     >
-                        <WandSparkles className="size-3" />
-                        <span className="text-[var(--fs-tiny)] font-medium">润色</span>
+                        <WandSparkles className="size-3.5" />
+                        <span className="text-[length:var(--fs-tiny)] font-medium">润色</span>
                     </button>
                 </Tooltip>
             ) : null}
@@ -307,7 +308,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                             onClick={() => setExpandedPromptOpen(true)}
                             aria-label="放大编辑提示词"
                         >
-                            <Maximize2 className="size-3" />
+                            <Maximize2 className="size-3.5" />
                         </button>
                     </Tooltip>
                 ) : null}
@@ -319,7 +320,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                             onClick={onClose}
                             aria-label="关闭创作面板"
                         >
-                            <X className="size-3" />
+                            <X className="size-3.5" />
                         </button>
                     </Tooltip>
                 ) : null}
@@ -346,7 +347,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                 title={actionLabel}
             >
                 <span className="canvas-node-composer-submit-action" aria-hidden>
-                    {isRunning ? <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" /> : <ArrowUp className="size-3.5" strokeWidth={2.4} />}
+                    {isRunning ? <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" /> : <ArrowUp className="size-3.5" strokeWidth={1.5} />}
                 </span>
             </Button>
         );
@@ -355,14 +356,14 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const renderCompactPromptActions = () => (
         <>
             <CanvasPresetPicker mode={mode} skillReferences={skillReferences} currentPrompt={prompt} open={presetOpen} onOpenChange={setPresetOpen} onSelect={applyPreset} appearance="quiet" compact />
-            {canExpandPrompt ? <Tooltip title="放大编辑"><button type="button" className="canvas-node-composer-header-action grid size-6 shrink-0 place-items-center rounded-md" onClick={() => setExpandedPromptOpen(true)} aria-label="放大编辑提示词"><Maximize2 className="size-3" /></button></Tooltip> : null}
+            {canExpandPrompt ? <Tooltip title="放大编辑"><button type="button" className="canvas-node-composer-header-action grid size-6 shrink-0 place-items-center rounded-md" onClick={() => setExpandedPromptOpen(true)} aria-label="放大编辑提示词"><Maximize2 className="size-3.5" /></button></Tooltip> : null}
         </>
     );
 
     const renderComposerControls = (expanded: boolean) =>
         simpleMode ? (
             <div className="canvas-node-composer-footer" inert={readOnly} key={readOnly ? "readonly" : "editable"}>
-                <span className="min-w-0 truncate px-2 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                <span className="min-w-0 truncate px-2 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                     {activeReferenceCount ? `已连接 ${activeReferenceCount} 个素材` : "将使用默认模型与参数"}
                 </span>
                 {!expanded && !readOnly ? renderCompactPromptActions() : null}
@@ -384,7 +385,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                 <div className={expanded ? "min-w-0 flex-1" : "canvas-node-composer-model"}>
                     {availableModels.length ? (
                         <ModelPicker
-                            className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
+                            className="!h-7 !w-full !min-w-0 !text-[length:var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
                             fullWidth
                             config={config}
                             value={config.model}
@@ -406,7 +407,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                     ) : (
                         <button
                             type="button"
-                            className="canvas-composer-model-picker flex !h-7 w-full min-w-0 items-center px-2 text-left !text-[var(--fs-tiny)] !font-normal"
+                            className="canvas-composer-model-picker flex !h-7 w-full min-w-0 items-center px-2 text-left !text-[length:var(--fs-tiny)] !font-normal"
                             aria-label="暂无模型可用，连接内置算力"
                             title="暂无模型可用，连接内置算力"
                             onClick={() => navigateToSettings({ section: "channels", continueCreation: true })}
@@ -437,7 +438,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                                 value={Math.max(1, Math.min(15, Math.floor(Math.abs(Number(node.metadata?.textCount) || 1))))}
                                 onChange={(value) => updateNodeConfig(node.id, { textCount: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(value)) || 1))) })}
                                 aria-label="文本生成份数"
-                                className="!w-14 !h-7 [&_.ant-input-number-input]:!text-[var(--fs-tiny)]"
+                                className="!w-14 !h-7 [&_.ant-input-number-input]:!text-[length:var(--fs-tiny)]"
                             />
                         </Tooltip>
                     ) : mode === "image" ? (
@@ -512,6 +513,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                         onReplaceReference={!readOnly && onReplaceReference ? (oldReference, sourceNodeId) => onReplaceReference(node.id, oldReference, sourceNodeId) : undefined}
                         onReplaceReferenceFiles={!readOnly && onReplaceReferenceFiles ? (oldReference, files) => onReplaceReferenceFiles(node.id, oldReference, files) : undefined}
                     />
+                    {node.metadata?.errorDetails && !isRunning && <CanvasNotice text={node.metadata.errorDetails} />}
                     <CanvasResourceMentionTextarea
                         value={prompt}
                         readOnly={readOnly}
@@ -524,18 +526,13 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                         onContentSizeChange={expanded ? setExpandedPromptContentHeight : setPromptContentHeight}
                         containerClassName="min-h-0 flex-1"
                         className={expanded
-                            ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-2.5 text-[var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
-                            : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-2.5 py-1.5 text-[var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"}
+                            ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-2.5 text-[length:var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
+                            : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent px-2.5 py-1.5 text-[length:var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"}
                         style={{ color: theme.node.text, outline: "none", boxShadow: "none" }}
                         placeholder={promptPlaceholder(mode, hasImageContent, hasTextContent)}
                         aria-label={`${modeDisplayName(mode)}提示词`}
                     />
                 </div>
-                {node.metadata?.errorDetails && !isRunning ? (
-                    <p role="alert" className="mx-2.5 my-1 max-h-24 overflow-y-auto break-words text-[var(--fs-body)] leading-5" style={{ color: theme.accent.danger }}>
-                        {node.metadata.errorDetails}
-                    </p>
-                ) : null}
                 {!expanded && <PromptResizeHandle
                     height={height}
                     min={bounds.min}
@@ -549,7 +546,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
     const renderVideoToolStrip = () => {
         if (mode === "audio") {
             return (
-                <div className="canvas-node-video-tool-strip" data-canvas-audio-tool-strip inert={readOnly} key={readOnly ? "readonly" : "editable"}>
+                <div className="canvas-node-video-tool-strip" data-canvas-audio-tool-strip inert={readOnly} key={`audio-${readOnly}`}>
                     <ReferenceToolsPopover
                         canAutoMention={canAutoMention}
                         autoLinkEnabled={autoLinkEnabled}
@@ -598,18 +595,18 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
 
             {/* B区 参数区（对应 #98 决策2：默认折叠，手风琴展开）*/}
             {hasVideoPromptTools ? (
-                <div className="canvas-node-composer-parameters overflow-hidden" inert={readOnly} key={readOnly ? "readonly" : "editable"}>
+                <div className="canvas-node-composer-parameters overflow-hidden" inert={readOnly} key={`parameters-${readOnly}`}>
                     <button
                         type="button"
-                        className="canvas-node-composer-parameters-toggle flex w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 py-1 text-[var(--fs-micro)] font-medium transition-colors"
+                        className="canvas-node-composer-parameters-toggle flex w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 py-1 text-[length:var(--fs-micro)] font-medium studioFeedbackMotion"
                         style={{ color: theme.node.muted }}
                         onClick={() => setParamsExpanded(!paramsExpanded)}
                         aria-expanded={paramsExpanded}
                         aria-label={paramsExpanded ? "收起参数" : "展开参数"}
                     >
-                        <SlidersHorizontal className="size-3" strokeWidth={1.8} />
+                        <SlidersHorizontal className="size-3.5" strokeWidth={1.5} />
                         <span className="flex-1 text-left">参数</span>
-                        <ChevronDown className={`size-3 transition-transform duration-200 ${paramsExpanded ? "rotate-180" : ""}`} strokeWidth={1.8} />
+                        <ChevronDown className={`size-3.5 studioFeedbackMotion ${paramsExpanded ? "rotate-180" : ""}`} strokeWidth={1.5} />
                     </button>
                     {paramsExpanded ? (
                         <div className="pt-1">
@@ -645,7 +642,7 @@ export function CanvasNodePromptPanel({ projectId, node, isRunning, onPromptChan
                         {renderPromptEditor(true, Boolean(expandedModalSize))}
                         <CanvasCreationFeedback readOnly={readOnly} />
                         {hasVideoPromptTools ? (
-                            <div className="canvas-node-composer-parameters shrink-0" inert={readOnly} key={readOnly ? "readonly" : "editable"}>
+                            <div className="canvas-node-composer-parameters shrink-0" inert={readOnly} key={`parameters-${readOnly}`}>
                                 <CanvasVideoPromptTools metadata={node.metadata} frameOptions={videoFrameOptions} onMetadataChange={(patch) => updateNodeConfig(node.id, patch)} />
                             </div>
                         ) : null}
@@ -682,11 +679,11 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
                             role="switch"
                             aria-checked={autoLinkEnabled}
                             aria-label={autoLinkEnabled ? "关闭 AutoLink" : "开启 AutoLink"}
-                            className="canvas-reference-autolink-switch relative inline-flex h-5 w-9 items-center rounded-full border transition-colors"
+                            className="canvas-reference-autolink-switch relative inline-flex h-5 w-9 items-center rounded-full border studioFeedbackMotion"
                             style={{ background: autoLinkEnabled ? `${accent}14` : "transparent", borderColor: autoLinkEnabled ? accent : "color-mix(in srgb, currentColor 22%, transparent)", color: accent }}
                             onClick={() => onAutoLinkEnabledChange(!autoLinkEnabled)}
                         >
-                            <span className={`size-3.5 rounded-full shadow-sm transition-transform ${autoLinkEnabled ? "translate-x-[18px]" : "translate-x-0.5"}`} style={{ background: autoLinkEnabled ? accent : "currentColor" }} />
+                            <span className={`size-3.5 rounded-full shadow-sm studioFeedbackMotion ${autoLinkEnabled ? "translate-x-[18px]" : "translate-x-0.5"}`} style={{ background: autoLinkEnabled ? accent : "currentColor" }} />
                         </button>
                     </div>
                     {onTogglePickConnect ? (
@@ -694,7 +691,7 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
                             type="button"
                             aria-pressed={pickConnectActive}
                             aria-label={pickConnectActive ? "退出点选连线引用" : "点选连线引用"}
-                            className="canvas-reference-tools-pick-connect-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors"
+                            className="canvas-reference-tools-pick-connect-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm studioFeedbackMotion"
                             style={{ borderColor: accent, color: pickConnectActive ? "#fff" : accent, background: pickConnectActive ? accent : "transparent" }}
                             onClick={onTogglePickConnect}
                         >
@@ -704,7 +701,7 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
                     ) : null}
                     <button
                         type="button"
-                        className="canvas-reference-tools-mention-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                        className="canvas-reference-tools-mention-button flex h-7 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-45"
                         style={{ borderColor: accent, color: accent, background: "transparent" }}
                         disabled={!canAutoMention}
                         onClick={onAutoMention}
@@ -728,10 +725,10 @@ function ReferenceToolsPopover({ canAutoMention, autoLinkEnabled, onAutoMention,
 }
 
 function GenerationModeIcon({ mode }: { mode: CanvasNodeGenerationMode }) {
-    if (mode === "image") return <ImagePlus className="size-3" />;
-    if (mode === "video") return <Video className="size-3" />;
-    if (mode === "audio") return <Music2 className="size-3" />;
-    return <FileText className="size-3" />;
+    if (mode === "image") return <ImagePlus className="size-3.5" />;
+    if (mode === "video") return <Video className="size-3.5" />;
+    if (mode === "audio") return <Music2 className="size-3.5" />;
+    return <FileText className="size-3.5" />;
 }
 
 function modeDisplayName(mode: CanvasNodeGenerationMode) {
@@ -888,7 +885,7 @@ function ConnectedReferenceShelf({
                                         }}
                                         onPointerDown={(event) => event.stopPropagation()}
                                     >
-                                        <GripVertical className="size-3" />
+                                        <GripVertical className="size-3.5" />
                                     </button>
                                 ) : null}
                                 <span className="canvas-node-reference-order" aria-hidden>{index + 1}</span>
@@ -919,7 +916,7 @@ function ConnectedReferenceShelf({
                                     <ReferenceThumbnail reference={reference} />
                                     {canPreview ? (
                                         <span className="canvas-node-reference-preview-hint" aria-hidden="true">
-                                            <Maximize2 className="size-3" />
+                                            <Maximize2 className="size-3.5" />
                                         </span>
                                     ) : null}
                                 </button>
@@ -948,7 +945,7 @@ function ConnectedReferenceShelf({
                                         }}
                                         onPointerDown={(event) => event.stopPropagation()}
                                     >
-                                        <X className="size-3" />
+                                        <X className="size-3.5" />
                                     </button>
                                 ) : null}
                             </span>
@@ -1082,7 +1079,7 @@ function PromptModalResizeHandle({ size, measure, onResize, accent }: { size: { 
     return (
         <button
             type="button"
-            className="absolute bottom-1.5 right-1.5 z-10 grid size-5 cursor-nwse-resize touch-none place-items-center opacity-60 transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-2"
+            className="absolute bottom-1.5 right-1.5 z-10 grid size-5 cursor-nwse-resize touch-none place-items-center opacity-60 studioFeedbackMotion hover:opacity-100"
             aria-label="拖动调整窗口大小"
             title="拖动调整窗口宽高，也可用方向键调整"
             onKeyDown={handleKeyDown}

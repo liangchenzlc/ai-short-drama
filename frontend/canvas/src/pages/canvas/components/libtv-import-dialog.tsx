@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Input, Modal, Tag } from "antd";
 import { CircleAlert, ExternalLink, Import, LoaderCircle } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -111,14 +112,14 @@ export function LibTVImportDialog({ open, projectId, viewport, viewportSize, onC
                         <Button key="close" onClick={close}>
                             关闭
                         </Button>,
-                        <Button key="apply" type="primary" icon={<Import className="size-4" />} loading={loading} onClick={() => void apply()}>
+                        <BusyButton key="apply" type="primary" icon={<Import className="size-4" />} loading={loading} onClick={() => void apply()}>
                             确认导入
-                        </Button>,
+                        </BusyButton>,
                     ]
                 ) : (
-                    <Button type="primary" loading={loading} onClick={() => void load()}>
+                    <BusyButton type="primary" loading={loading} onClick={() => void load()}>
                         读取画布
-                    </Button>
+                    </BusyButton>
                 )
             }
         >

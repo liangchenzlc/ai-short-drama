@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { Button, Dropdown, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -258,23 +259,23 @@ export function CanvasScriptNodeContent({
                     {node.title || "分镜脚本"}
                 </span>
                 {taskFeedback && (node.metadata?.status === "error" || !batchSummary) ? (
-                    <span className="min-w-0 max-w-[28%] truncate text-[var(--fs-label)] font-medium" title={taskFeedback} style={{ color: node.metadata?.status === "error" ? theme.accent.danger : theme.node.muted }}>
+                    <span className="min-w-0 max-w-[28%] truncate text-[length:var(--fs-label)] font-medium" title={taskFeedback} style={{ color: node.metadata?.status === "error" ? theme.accent.danger : theme.node.muted }}>
                         {taskFeedback}
                     </span>
                 ) : null}
                 {batchSummary ? (
-                    <span className="min-w-0 max-w-[42%] truncate text-[var(--fs-label)] font-medium" title={batchSummary} style={{ color: batch?.status === "partial_failed" ? theme.accent.danger : theme.node.muted }}>
+                    <span className="min-w-0 max-w-[42%] truncate text-[length:var(--fs-label)] font-medium" title={batchSummary} style={{ color: batch?.status === "partial_failed" ? theme.accent.danger : theme.node.muted }}>
                         {batchSummary}
                     </span>
                 ) : null}
-                <span className="text-[var(--fs-caption)] font-semibold tabular-nums" style={{ color: theme.node.muted }}>
+                <span className="text-[length:var(--fs-caption)] font-semibold tabular-nums" style={{ color: theme.node.muted }}>
                     {rows.length} 镜 · {totalDuration}s
                 </span>
                 <Tooltip title="导入剧本 (.docx/.txt/.md)">
                     <button
                         type="button"
                         disabled={readOnly}
-                        className="grid size-7 place-items-center rounded outline-none transition hover:bg-black/5 focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+                        className="grid size-7 place-items-center rounded outline-none studioFeedbackMotion hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
                         style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
@@ -287,7 +288,7 @@ export function CanvasScriptNodeContent({
                 <Tooltip title={readOnly ? "全屏查看" : "全屏编辑"}>
                     <button
                         type="button"
-                        className="grid size-7 place-items-center rounded outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                        className="grid size-7 place-items-center rounded outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
@@ -303,7 +304,7 @@ export function CanvasScriptNodeContent({
                 <Dropdown open={moreMenuOpen} onOpenChange={setMoreMenuOpen} menu={{ items: moreMenuItems, onClick: () => setMoreMenuOpen(false) }} trigger={["click"]} placement="bottomRight">
                     <button
                         type="button"
-                        className="grid size-7 place-items-center rounded outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                        className="grid size-7 place-items-center rounded outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
@@ -337,7 +338,7 @@ export function CanvasScriptNodeContent({
                 tabIndex={0}
                 role="region"
                 aria-label="分镜镜头列表"
-                className="storyboard-scrollbar min-h-0 flex-1 overflow-y-scroll overflow-x-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset"
+                className="storyboard-scrollbar min-h-0 flex-1 overflow-y-scroll overflow-x-hidden outline-none focus-visible:ring-inset"
                 style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                 onScroll={(event) => {
                     const next = event.currentTarget.scrollTop;
@@ -359,18 +360,18 @@ export function CanvasScriptNodeContent({
                                         <button
                                             type="button"
                                             disabled={readOnly}
-                                            className="grid size-5 place-items-center rounded outline-none opacity-45 transition hover:bg-black/5 hover:opacity-100 focus-visible:ring-2 dark:hover:bg-white/10"
+                                            className="grid size-5 place-items-center rounded outline-none opacity-45 studioFeedbackMotion hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
                                             aria-label={`镜头 ${row.shotNumber} 操作`}
                                             onMouseDown={(event) => event.stopPropagation()}
                                             onPointerDown={(event) => event.stopPropagation()}
                                             onClick={(event) => event.stopPropagation()}
                                         >
-                                            <MoreHorizontal className="size-3" />
+                                            <MoreHorizontal className="size-3.5" />
                                         </button>
                                     </Dropdown>
                                 </div>
                                 {batchItemByRowId.get(row.id) ? (
-                                    <span className="max-w-14 truncate text-[var(--fs-micro)] leading-3" title={generationBatchItemLabel(batchItemByRowId.get(row.id)!)}>
+                                    <span className="max-w-14 truncate text-[length:var(--fs-micro)] leading-3" title={generationBatchItemLabel(batchItemByRowId.get(row.id)!)}>
                                         {generationBatchItemLabel(batchItemByRowId.get(row.id)!)}
                                     </span>
                                 ) : null}
@@ -402,7 +403,7 @@ export function CanvasScriptNodeContent({
                 <button
                     type="button"
                     disabled={readOnly}
-                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
+                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium outline-none studioFeedbackMotion hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35 dark:hover:bg-white/10"
                     style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -420,7 +421,7 @@ export function CanvasScriptNodeContent({
                     references={mentionReferences}
                     aria-label="分镜剧情与项目设定"
                     containerClassName="h-full min-h-0 overflow-hidden"
-                    className="thin-scrollbar h-full min-h-0 w-full touch-pan-y resize-none overflow-y-auto overflow-x-hidden overscroll-contain rounded-md border bg-transparent px-3 py-2 text-sm leading-5 outline-none transition placeholder:opacity-45 focus:ring-1"
+                    className="thin-scrollbar h-full min-h-0 w-full touch-pan-y resize-none overflow-y-auto overflow-x-hidden overscroll-contain rounded-md border bg-transparent px-3 py-2 text-sm leading-5 outline-none studioFeedbackMotion placeholder:opacity-45 focus:ring-1"
                     style={{ borderColor: theme.node.stroke, color: theme.node.text, "--tw-ring-color": theme.node.muted } as CSSProperties}
                     value={prompt}
                     readOnly={readOnly}
@@ -447,7 +448,7 @@ export function CanvasScriptNodeContent({
                         <fieldset disabled={readOnly} className={`mr-auto min-w-36 max-w-56 flex-1 ${readOnly ? "opacity-45" : ""}`}>
                             <ModelPicker
                                 key={readOnly ? "readonly" : "editable"}
-                                className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
+                                className="!h-7 !w-full !min-w-0 !text-[length:var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
                                 fullWidth
                                 config={generationConfig}
                                 value={generationConfig.model}
@@ -460,7 +461,7 @@ export function CanvasScriptNodeContent({
                         </fieldset>
                     </Tooltip>
                     {simpleMode ? (
-                        <span className="text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                        <span className="text-[length:var(--fs-label)]" style={{ color: theme.node.muted }}>
                             自动拆分 · 时长自动
                         </span>
                     ) : (
@@ -491,7 +492,7 @@ export function CanvasScriptNodeContent({
                             onChange={onShotDurationChange}
                         />
                     )}
-                    <Button
+                    <BusyButton
                         shape="circle"
                         icon={<Send className="size-4" />}
                         disabled={readOnly || !prompt.trim() || node.metadata?.status === "loading"}
@@ -547,7 +548,7 @@ function StoryboardMiniPipeline({ pipeline, theme, rows }: { pipeline: CanvasSto
                 <Fragment key={step.key}>
                     {index > 0 ? <span className="mx-2.5 h-px min-w-3.5 flex-1 max-w-20" style={{ background: theme.node.stroke }} /> : null}
                     <span
-                        className="flex items-center gap-1.5 whitespace-nowrap text-[var(--fs-tiny)]"
+                        className="flex items-center gap-1.5 whitespace-nowrap text-[length:var(--fs-tiny)]"
                         title={step.hint}
                         style={{
                             color: step.state === "done" ? theme.node.muted : step.state === "current" ? theme.accent.primary : step.state === "error" ? theme.accent.danger : theme.node.faint,
@@ -592,7 +593,7 @@ function GenerationBatchDetails({ batch, rows, readOnly, onRetryItem }: { batch:
                                     <button
                                         type="button"
                                         disabled={readOnly}
-                                        className="grid size-7 shrink-0 place-items-center rounded outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                                        className="grid size-7 shrink-0 place-items-center rounded outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                                         onClick={() => onRetryItem(item.id)}
                                         aria-label={`重试镜头 ${shotByRowId.get(item.rowId) || ""}`}
                                     >
@@ -801,7 +802,7 @@ export function CanvasScriptEditor({
 function CompactInput({ value, placeholder, borderColor, readOnly, onChange }: { value: string; placeholder: string; borderColor: string; readOnly: boolean; onChange: (value: string) => void }) {
     return (
         <textarea
-            className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2.5 text-xs leading-5 outline-none transition placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
+            className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2.5 text-xs leading-5 outline-none studioFeedbackMotion placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
             style={{ borderColor }}
             value={value}
             readOnly={readOnly}
@@ -822,7 +823,7 @@ function CompactDurationInput({ value, borderColor, readOnly, onChange }: { valu
                 max={60}
                 value={value}
                 readOnly={readOnly}
-                className="w-9 bg-transparent text-right outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                className="w-9 bg-transparent text-right outline-none"
                 aria-label="镜头时长（秒）"
                 onChange={(event) => onChange(Math.max(1, Math.min(60, Number(event.target.value) || 1)))}
                 onMouseDown={(event) => event.stopPropagation()}
@@ -846,7 +847,7 @@ function SmallButton({ title, children, onClick, disabled }: { title: string; ch
         <button
             type="button"
             disabled={disabled}
-            className="grid size-7 shrink-0 place-items-center rounded opacity-65 transition enabled:hover:bg-black/5 enabled:hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-25 dark:enabled:hover:bg-white/10"
+            className="grid size-7 shrink-0 place-items-center rounded opacity-65 studioFeedbackMotion enabled:hover:bg-black/5 enabled:hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-25 dark:enabled:hover:bg-white/10"
             title={title}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -915,11 +916,11 @@ function RowHandle({
             disabled={disabled}
             aria-label={title || `${side === "left" ? "输入" : "输出"}连接点`}
             title={title || `${side === "left" ? "引入参考" : "连接到图片、视频或生成节点"}`}
-            className={`canvas-connection-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 disabled:cursor-default ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}
+            className={`canvas-connection-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none  disabled:cursor-default ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}
             style={{ top, width: 32 * inverseHitScale, height: 32 * inverseHitScale, "--tw-ring-color": theme.accent.primary } as CSSProperties}
             onPointerDown={disabled ? undefined : onPointerDown}
         >
-            <span className="block size-2.5 rounded-full border-2 shadow-sm transition-transform hover:scale-110" style={{ boxSizing: "border-box", borderColor: theme.node.panel, background: color }} />
+            <span className="block size-2.5 rounded-full border-2 shadow-sm studioFeedbackMotion hover:scale-110" style={{ boxSizing: "border-box", borderColor: theme.node.panel, background: color }} />
         </button>
     );
 }

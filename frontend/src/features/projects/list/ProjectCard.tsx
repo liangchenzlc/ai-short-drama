@@ -31,7 +31,7 @@ export function ProjectCard({
             <img src={coverUrl} alt="" loading="lazy" decoding="async" onError={() => setFailedCover(coverUrl)} />
           ) : (
             <div className="project-tile-placeholder">
-              <Icon name={isCanvas ? 'scene' : 'film'} size={onDelete ? 36 : 24} />
+              <Icon name={isCanvas ? 'scene' : 'film'} size={24} />
               {onDelete && <span>{project.coverUrl ? '封面暂不可用' : '暂无封面'}</span>}
             </div>
           )}
@@ -70,7 +70,7 @@ export function ProjectCard({
             ref={moreTrigger}
             type="text"
             className="project-tile-more"
-            icon={<Icon name="more" size={18} />}
+            icon={<Icon name="more" size={16} />}
             aria-label={`项目 ${project.name} 的更多操作`}
             title="更多操作"
           />

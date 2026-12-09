@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, isCancelled } from '@host/api/http';
 import { projectError, projectsApi } from '@host/api/projects/management';
 import { useAuth } from '@host/features/identity/session/AuthSession';
@@ -14,7 +15,7 @@ import { Icon } from '@host/shared/ui/Icon';
 import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
 import type { RemoteProject, WorkspaceMode } from '@host/types/projects/management';
 import { Alert, Button, Input, Pagination, Radio, Skeleton, Tooltip } from 'antd';
-import { Trash2 } from 'lucide-react';
+import { CircleAlert, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import '../../../features/projects/list/index.css';
@@ -50,17 +51,19 @@ export function ProjectsPage() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('standard');
-  const [error, setError] = useState('');
+  const [invalidName, setInvalidName] = useState(false);
+  const [createNotice, setCreateNotice] = useState<{ type: 'error' | 'warning'; message: string } | null>(null);
   function openCreation() {
+    setInvalidName(false);
+    setCreateNotice(null);
     try {
       const pending = readProjectCreation(sessionStorage, user?.id ?? 'anonymous');
       setName(pending?.body.name ?? '');
       setWorkspaceMode(pending?.body.workspace_mode ?? 'standard');
-      setError(pending ? '上次创建结果尚未确认。保留原内容重试会核对同一次创建，不会重复创建项目。' : '');
+      if (pending) setCreateNotice({ type: 'warning', message: '上次创建结果尚未确认。保留原内容重试会核对同一次创建，不会重复创建项目。' });
     } catch {
       setName('');
       setWorkspaceMode('standard');
-      setError('');
     }
     setCreating(true);
   }
@@ -91,15 +94,16 @@ export function ProjectsPage() {
     event.preventDefault();
     if (busy) return;
     if (!name.trim()) {
-      setError('请输入项目名称。');
+      setInvalidName(true);
+      document.getElementById('project-name')?.focus();
       return;
     }
     if (workspaceMode === 'infinite_canvas' && !user) {
-      setError('登录后才能创建画布项目。');
+      setCreateNotice({ type: 'error', message: '登录后才能创建画布项目。' });
       return;
     }
+    setCreateNotice(null);
     setBusy(true);
-    setError('');
     try {
       const body = { name: name.trim(), workspace_mode: workspaceMode };
       const attempt = prepareProjectCreation(sessionStorage, user?.id ?? 'anonymous', body, () => crypto.randomUUID());
@@ -107,11 +111,9 @@ export function ProjectsPage() {
       clearProjectCreation(sessionStorage, user?.id ?? 'anonymous', attempt.key);
       navigate(workspaceMode === 'standard' ? `${projectPath(project.projectId, 'source')}?setup=open` : projectPath(project.projectId));
     } catch (cause) {
-      setError(
-        workspaceMode === 'infinite_canvas'
+      setCreateNotice({ type: 'error', message: workspaceMode === 'infinite_canvas'
           ? `${projectError(cause)} 保留原内容重试会核对同一次创建。`
-          : projectError(cause, 'create'),
-      );
+          : projectError(cause, 'create') });
     } finally {
       setBusy(false);
     }
@@ -215,19 +217,26 @@ export function ProjectsPage() {
           canClose={!busy}
           onClose={() => setCreating(false)}
         >
-          <form className="project-create-form" onSubmit={create}>
+          {createNotice && <StudioFeedback {...createNotice} persistent={false} />}
+          <form noValidate className="project-create-form" onSubmit={create}>
             <label className="project-name-field" htmlFor="project-name">
               项目名称
               <Input
                 id="project-name"
+                status={invalidName ? 'error' : undefined}
+                aria-invalid={invalidName}
+                aria-describedby={invalidName ? 'projectNameError' : undefined}
                 autoFocus
                 required
                 maxLength={120}
                 placeholder="例如：雨夜借光"
                 value={name}
                 disabled={busy}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => { setName(e.target.value); setInvalidName(false); }}
               />
+              {invalidName && <Tooltip title="请输入项目名称。" trigger={['hover', 'focus']}>
+                <span className="projectNameError" tabIndex={0}><CircleAlert size={14} /><span id="projectNameError" role="alert" className="sr-only">请输入项目名称。</span></span>
+              </Tooltip>}
             </label>
             <fieldset className="project-mode-field">
               <legend>项目类型</legend>
@@ -240,32 +249,27 @@ export function ProjectsPage() {
               >
                 <Radio className="project-mode-option" value="standard" aria-label="短剧">
                   <span className="project-mode-copy">
-                    <Icon name="film" size={22} />
+                    <Icon name="film" size={24} />
                     <strong>短剧</strong>
                     <span>剧本、素材、分镜，分步制作。</span>
                   </span>
                 </Radio>
                 <Radio className="project-mode-option" value="infinite_canvas" aria-label="画布">
                   <span className="project-mode-copy">
-                    <Icon name="scene" size={22} />
+                    <Icon name="scene" size={24} />
                     <strong>画布</strong>
                     <span>在主画布自由编排节点与素材。</span>
                   </span>
                 </Radio>
               </Radio.Group>
             </fieldset>
-            {error && (
-              <p role="alert" className="notice">
-                {error}
-              </p>
-            )}
             <div className="dialog-actions">
               <Button disabled={busy} onClick={() => setCreating(false)}>
                 取消
               </Button>
-              <Button loading={busy} type="primary" htmlType="submit">
+              <BusyButton loading={busy} type="primary" htmlType="submit">
                 创建项目
-              </Button>
+              </BusyButton>
             </div>
           </form>
         </Dialog>
@@ -335,7 +339,7 @@ function ProjectDeleteDialog({
     <Dialog title="删除项目" className="studio-confirm-dialog project-delete-dialog" canClose={!busy} onClose={onClose}>
       <div className="studio-confirm-content is-danger">
         <span className="studio-confirm-icon">
-          <Icon name="warning" size={22} />
+          <Icon name="warning" size={24} />
         </span>
         <p>「{target.name}」将移入回收站。</p>
       </div>
@@ -357,7 +361,7 @@ function ProjectDeleteDialog({
           取消
         </Button>
         {failure?.conflict ? (
-          <Button
+          <BusyButton
             key="recheck"
             type="primary"
             aria-label="重新核对项目"
@@ -367,9 +371,9 @@ function ProjectDeleteDialog({
             onClick={() => void recheck()}
           >
             重新核对项目
-          </Button>
+          </BusyButton>
         ) : (
-          <Button
+          <BusyButton
             key="delete"
             type="primary"
             danger
@@ -380,7 +384,7 @@ function ProjectDeleteDialog({
             onClick={() => void remove()}
           >
             移入回收站
-          </Button>
+          </BusyButton>
         )}
       </div>
     </Dialog>

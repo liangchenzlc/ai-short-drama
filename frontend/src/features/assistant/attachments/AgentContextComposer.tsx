@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
@@ -333,7 +334,7 @@ export const AgentContextComposer = forwardRef<
                 type="text"
                 size="small"
                 aria-label={`移除素材${item.name}`}
-                icon={<X size={12} />}
+                icon={<X size={14} />}
                 disabled={contextDisabled}
                 onClick={item.onRemove}
               />
@@ -363,7 +364,7 @@ export const AgentContextComposer = forwardRef<
                   type="text"
                   size="small"
                   aria-label={`移除附件${item.name}`}
-                  icon={<X size={12} />}
+                  icon={<X size={14} />}
                   disabled={contextDisabled}
                   onClick={() => void remove(item)}
                 />
@@ -495,12 +496,12 @@ export const AgentContextComposer = forwardRef<
           disabled={addingDisabled}
         >
           <Tooltip title="添加图片、文本、视频或音频">
-            <Button
+            <BusyButton
               type="text"
               aria-label="添加附件"
               loading={busy}
               disabled={addingDisabled}
-              icon={<Icon name="plus" size={18} />}
+              icon={<Icon name="plus" size={16} />}
             />
           </Tooltip>
         </Dropdown>
@@ -509,7 +510,7 @@ export const AgentContextComposer = forwardRef<
             type="text"
             aria-label="添加资产库"
             disabled={addingDisabled}
-            icon={<Icon name="folder" size={18} />}
+            icon={<Icon name="folder" size={16} />}
             onClick={openAssets}
           />
         </Tooltip>
@@ -519,7 +520,7 @@ export const AgentContextComposer = forwardRef<
             type="text"
             aria-label="加载 Skill"
             disabled={contextDisabled}
-            icon={<Icon name="library" size={18} />}
+            icon={<Icon name="library" size={16} />}
             onClick={() => setShowSkills(true)}
           />
         </Tooltip>

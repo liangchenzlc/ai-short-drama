@@ -187,13 +187,13 @@ export function AssemblyTimeline({
               type="text"
               size="small"
               className="assembly-icon-action"
-              icon={<CircleHelp size={15} />}
+              icon={<CircleHelp size={16} />}
               aria-label="剪辑快捷键"
             />
           </Tooltip>
           <AssemblyAction
             label="上一段"
-            icon={<SkipBack size={15} />}
+            icon={<SkipBack size={16} />}
             disabled={previous === undefined}
             onClick={() => {
               setSnapAt(null);
@@ -202,7 +202,7 @@ export function AssemblyTimeline({
           />
           <AssemblyAction
             label="下一段"
-            icon={<SkipForward size={15} />}
+            icon={<SkipForward size={16} />}
             disabled={next === undefined}
             onClick={() => {
               setSnapAt(null);
@@ -211,7 +211,7 @@ export function AssemblyTimeline({
           />
           <AssemblyAction
             label={snapping ? '吸附已开启' : '吸附已关闭'}
-            icon={<Magnet size={15} />}
+            icon={<Magnet size={16} />}
             aria-pressed={snapping}
             onClick={() => {
               setSnapping(!snapping);
@@ -220,12 +220,12 @@ export function AssemblyTimeline({
           />
           <AssemblyAction
             label="适应全部"
-            icon={<Maximize2 size={15} />}
+            icon={<Maximize2 size={16} />}
             onClick={() => zoom((viewport.width - 60) / Math.max(1, total / FPS), true)}
           />
           <AssemblyAction
             label="缩小时间轴"
-            icon={<Minus size={15} />}
+            icon={<Minus size={16} />}
             onClick={() => zoom(scaleWidth / 1.5)}
             disabled={scaleWidth <= MIN_ZOOM}
           />
@@ -239,7 +239,7 @@ export function AssemblyTimeline({
           />
           <AssemblyAction
             label="放大时间轴"
-            icon={<Plus size={15} />}
+            icon={<Plus size={16} />}
             onClick={() => zoom(scaleWidth * 1.5)}
             disabled={scaleWidth >= MAX_ZOOM}
           />

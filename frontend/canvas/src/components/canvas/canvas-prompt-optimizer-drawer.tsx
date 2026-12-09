@@ -606,11 +606,11 @@ export function CanvasPromptOptimizerDrawer({ open, children, prompt, generation
                                             onClick={() => setSelectedPrompt(variant.prompt)}
                                             aria-pressed={selected}
                                         >
-                                            <span className="mb-1 flex items-center gap-1.5 text-[var(--fs-micro)] font-medium text-foreground/72">
+                                            <span className="mb-1 flex items-center gap-1.5 text-[length:var(--fs-micro)] font-medium text-foreground/72">
                                                 {selected ? <Check className="size-3.5 text-primary" /> : null}
                                                 {variant.label}
                                             </span>
-                                            <span className="line-clamp-3 text-[var(--fs-body)] leading-5 text-foreground/70">{variant.prompt}</span>
+                                            <span className="line-clamp-3 text-[length:var(--fs-body)] leading-5 text-foreground/70">{variant.prompt}</span>
                                         </button>
                                     );
                                 })}
@@ -709,7 +709,7 @@ export function CanvasPromptOptimizerDrawer({ open, children, prompt, generation
                                 >
                                     <button type="button" className="canvas-prompt-optimizer-mode-trigger" aria-label="选择优化方式" aria-haspopup="menu">
                                         <span>{modeOptions.find((option) => option.value === mode)?.label}</span>
-                                        <ChevronDown className="size-3" aria-hidden="true" />
+                                        <ChevronDown className="size-3.5" aria-hidden="true" />
                                     </button>
                                 </Dropdown>
                             </div>
@@ -732,7 +732,7 @@ export function CanvasPromptOptimizerDrawer({ open, children, prompt, generation
                                     disabled={!provider || working || !draftPrompt.trim() || (mode === "reference" && !selectedReferences.length)}
                                     aria-label={working ? "正在优化" : "发送优化请求"}
                                 >
-                                    {working ? <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" /> : <ArrowUp className="size-4" strokeWidth={2.35} aria-hidden="true" />}
+                                    {working ? <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" /> : <ArrowUp className="size-4" strokeWidth={1.5} aria-hidden="true" />}
                                 </button>
                             </div>
                         </div>

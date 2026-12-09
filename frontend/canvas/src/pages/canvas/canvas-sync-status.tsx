@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Dropdown, Popover } from "antd";
 import { CheckCircle2, CloudCheck, CloudOff, LoaderCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -44,7 +45,7 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
     return (
         <>
             {externalConflict ? (
-                <Button
+                <BusyButton
                     size="small"
                     type="text"
                     data-canvas-external-revision={externalRevision}
@@ -60,7 +61,7 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
                     }}
                 >
                     <span className="canvas-sync-status-label text-xs">画布已在别处更新 · 使用最新版本</span>
-                </Button>
+                </BusyButton>
             ) : null}
             <Popover
                 trigger="click"
@@ -74,7 +75,7 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
                         </p>
                         {!localOnly && conflict ? <p className="text-xs text-muted-foreground">此画布的自动提交已暂停。加载最新版前会保留本地草稿，可下载后从画布列表导入为副本。</p> : null}
                         <div className="flex flex-wrap gap-2">
-                            {personalSaveError ? <Button size="small" onClick={() => window.location.reload()}>重新加载</Button> : !localOnly && !personalSavePending ? <Button size="small" loading={busy} onClick={() => void run(onLoadLatest)}>加载云端最新版本</Button> : null}
+                            {personalSaveError ? <Button size="small" onClick={() => window.location.reload()}>重新加载</Button> : !localOnly && !personalSavePending ? <BusyButton size="small" loading={busy} onClick={() => void run(onLoadLatest)}>加载云端最新版本</BusyButton> : null}
                             <Button
                                 size="small"
                                 disabled={busy}
@@ -164,9 +165,9 @@ export function CanvasSyncDraftMenu({ projectId }: { projectId?: string }) {
                     : [{ key: "empty", label: loading ? "正在读取草稿…" : "暂无本地草稿", disabled: true }],
             }}
         >
-            <Button size={projectId ? "small" : "middle"} loading={exporting}>
+            <BusyButton size={projectId ? "small" : "middle"} loading={exporting}>
                 本地草稿
-            </Button>
+            </BusyButton>
         </Dropdown>
     );
 }

@@ -12,7 +12,7 @@
   justify-content: center;
   height: clamp(180px, 29vh, 310px);
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #0c0c0d;
 }
 
@@ -66,7 +66,7 @@
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--sub);
   cursor: pointer;
@@ -92,7 +92,7 @@
   left: 0;
   background: #111c;
   color: #fff;
-  font-size: 10px;
+  font-size: var(--text-small);
   font-style: normal;
 }
 
@@ -121,7 +121,7 @@
   max-height: 65vh;
   overflow: auto;
   box-sizing: border-box;
-  padding: 20px 22px 24px;
+  padding: 20px 20px 24px;
 }
 
 .imageGalleryCompare button {
@@ -130,7 +130,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--ink);
   text-align: left;
@@ -148,11 +148,11 @@
   position: absolute;
   top: 8px;
   left: 8px;
-  padding: 3px 6px;
-  border-radius: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
   background: #111c;
   color: #fff;
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 @keyframes imageGalleryEnter {
   from { opacity: 0.65; }

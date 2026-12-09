@@ -55,7 +55,7 @@ export function AssistantLocalMessage({
           </div>
         ) : (
           <span className="ai-assistant-local-indicator" title="尚未确认送达">
-            <Clock3 size={12} aria-hidden="true" />
+            <Clock3 size={14} aria-hidden="true" />
             <span className="sr-only">尚未确认送达</span>
           </span>
         )}
@@ -184,7 +184,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 return (
                   <figure key={`subject:${String(reference.id ?? index)}`} title={name}>
                     <figcaption className="ai-assistant-message-material">
-                      <FileText size={13} aria-hidden="true" />
+                      <FileText size={14} aria-hidden="true" />
                       <span>{name}</span>
                     </figcaption>
                   </figure>
@@ -264,7 +264,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               className="assistantReplyActionBtn"
               disabled={historyDisabled}
               aria-label="查看讨论修订记录"
-              icon={<History size={13} />}
+              icon={<History size={14} />}
               onClick={() => onHistory?.('history')}
             >
               修订记录

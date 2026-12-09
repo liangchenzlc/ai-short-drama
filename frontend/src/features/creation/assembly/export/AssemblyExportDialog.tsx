@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { assemblyOutputAspect } from '@host/features/creation/assembly/sessions/assembly-document';
 import { timecode } from '@host/features/creation/assembly/sessions/assembly-editing';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -95,7 +96,7 @@ export function AssemblyExportDialog({
         <Button onClick={onClose} disabled={busy}>
           返回编辑
         </Button>
-        <Button
+        <BusyButton
           type="primary"
           icon={<Upload size={16} />}
           loading={busy}
@@ -103,7 +104,7 @@ export function AssemblyExportDialog({
           onClick={() => void onSubmit(acknowledge)}
         >
           开始导出
-        </Button>
+        </BusyButton>
       </div>
     </Dialog>
   );

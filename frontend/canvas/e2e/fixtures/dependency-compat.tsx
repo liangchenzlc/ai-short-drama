@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@ant-design/v5-patch-for-react-19";
-import "@fontsource-variable/inter";
+
 import "@fontsource-variable/jetbrains-mono";
 import "@/styles/globals.css";
 import { App, ConfigProvider } from "antd";

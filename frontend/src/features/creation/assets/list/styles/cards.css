@@ -2,7 +2,7 @@
 .studio-project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 17px;
+  gap: 16px;
 }
 .asset-card,
 .studio-project-card {
@@ -10,7 +10,7 @@
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--hair);
-  border-radius: 13px;
+  border-radius: var(--radius-lg);
   box-shadow: none;
 }
 .asset-card .ant-card-body,
@@ -34,8 +34,8 @@
   width: 66px;
   height: 66px;
   border: 1px solid var(--hair);
-  border-radius: 17px;
-  font-size: 25px;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-page);
   font-weight: 600;
 }
 .asset-cover-scene {
@@ -47,16 +47,16 @@
   color: var(--sub);
 }
 .asset-card-content {
-  padding: 16px 18px 46px;
+  padding: 16px 16px 48px;
 }
 .asset-card h3 {
-  font-size: 16px;
+  font-size: var(--text-large);
   color: var(--ink);
   margin: 0 0 8px;
 }
 .asset-card p {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.55;
   margin: 0;
   min-height: 42px;
@@ -66,15 +66,15 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 13px;
+  margin-top: 12px;
 }
 .asset-card-meta span,
 .service-tag {
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .asset-remove {
   position: absolute;
@@ -82,8 +82,8 @@
   right: 11px;
   border: 0;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--text-label);
   min-height: 32px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   color: var(--sub);
 }

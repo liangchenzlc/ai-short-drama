@@ -92,7 +92,7 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                 <header className="flex justify-between gap-3 border-b border-border py-3 items-center px-5">
                     <div className="min-w-0">
                         <h2 className="text-sm font-semibold">风格执行资产</h2>
-                        <p className="mt-0.5 text-[var(--fs-label)] text-foreground/45">绑定模型资产、兼容范围、执行参数和许可快照</p>
+                        <p className="mt-0.5 text-[length:var(--fs-label)] text-foreground/45">绑定模型资产、兼容范围、执行参数和许可快照</p>
                     </div>
                     <Button className="shrink-0" icon={<Plus className="size-3.5" />} disabled={draft.assets.length >= MAX_STYLE_ASSETS} title={draft.assets.length >= MAX_STYLE_ASSETS ? `最多绑定 ${MAX_STYLE_ASSETS} 个资产` : undefined} onClick={addAsset}>添加资产</Button>
                 </header>
@@ -103,7 +103,7 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                             <label className="flex items-center justify-between gap-3 text-xs">
                                 <span className="min-w-0">
                                     <span className="block font-medium">执行策略</span>
-                                    <span className="mt-0.5 block text-[var(--fs-tiny)] text-foreground/42">不兼容、未验证资产如何处理</span>
+                                    <span className="mt-0.5 block text-[length:var(--fs-tiny)] text-foreground/42">不兼容、未验证资产如何处理</span>
                                 </span>
                                 <Select<NonNullable<StyleProfileSnapshot["executionPolicy"]>>
                                     className="shrink-0"
@@ -123,13 +123,13 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                                         <button
                                             key={asset.id}
                                             type="button"
-                                            className={`flex w-full items-start gap-3 px-4 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset ${editingId === asset.id ? "bg-foreground/10" : "hover:bg-foreground/5"}`}
+                                            className={`flex w-full items-start gap-3 px-4 py-3 text-left outline-none studioFeedbackMotion  focus-visible:ring-inset ${editingId === asset.id ? "bg-foreground/10" : "hover:bg-foreground/5"}`}
                                             onClick={() => setEditingId(asset.id)}
                                         >
                                             <AssetKindIcon kind={asset.kind} />
                                             <span className="min-w-0 flex-1">
                                                 <span className="block truncate text-xs font-medium">{asset.title || "未命名资产"}</span>
-                                                <span className="mt-1 block truncate text-[var(--fs-tiny)] text-foreground/42">{assetKindLabel(asset.kind)} · {assetStatusLabel(asset.status)}</span>
+                                                <span className="mt-1 block truncate text-[length:var(--fs-tiny)] text-foreground/42">{assetKindLabel(asset.kind)} · {assetStatusLabel(asset.status)}</span>
                                             </span>
                                             <span className={`mt-1 size-1.5 shrink-0 rounded-full ${issue ? "bg-red-500" : asset.enabled ? asset.status === "validated" ? "bg-emerald-500" : "bg-amber-500" : "bg-foreground/20"}`} />
                                         </button>
@@ -146,14 +146,14 @@ export function StyleAssetBindingModal({ open, profile, onClose, onApply }: Styl
                             <AssetEditor asset={editing} onChange={updateAsset} onDelete={() => deleteAsset(editing.id)} />
                         ) : (
                             <div className="grid min-h-72 place-items-center text-center">
-                                <div><Plus className="mx-auto size-5 text-foreground/25" /><p className="mt-2 text-xs text-foreground/50">添加或选择一个执行资产</p></div>
+                                <div><Plus className="mx-auto size-4 text-foreground/25" /><p className="mt-2 text-xs text-foreground/50">添加或选择一个执行资产</p></div>
                             </div>
                         )}
                     </main>
                 </div>
 
                 <footer className="flex gap-3 border-t border-border py-3 flex-row items-center justify-between px-5">
-                    <div className="flex min-w-0 items-start gap-2 text-[var(--fs-tiny)] text-foreground/45">
+                    <div className="flex min-w-0 items-start gap-2 text-[length:var(--fs-tiny)] text-foreground/45">
                         {issues.length ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-500" /> : <Check className="mt-0.5 size-3.5 shrink-0" />}
                         <span className="min-w-0 leading-5">{issues.length ? `${issues.length} 个资产需要处理：${issues[0].message}` : `${draft.assets.length} 个资产，${draft.assets.filter((asset) => asset.enabled).length} 个已启用`}</span>
                     </div>
@@ -181,13 +181,13 @@ function AssetEditor({ asset, onChange, onDelete }: { asset: StyleAssetBinding; 
             <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
                 <div>
                     <h3 className="text-sm font-semibold">资产配置</h3>
-                    <p className="mt-1 text-[var(--fs-label)] text-foreground/45">已验证且启用的资产才会进入执行计划</p>
+                    <p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">已验证且启用的资产才会进入执行计划</p>
                 </div>
                 <Button danger type="text" icon={<Trash2 className="size-3.5" />} onClick={onDelete}>删除</Button>
             </div>
 
             {validationMessage ? (
-                <div className="flex gap-2 border-l-2 border-red-500 bg-red-500/5 px-3 py-2 text-[var(--fs-label)] leading-5 text-foreground/65">
+                <div className="flex gap-2 border-l-2 border-red-500 bg-red-500/5 px-3 py-2 text-[length:var(--fs-label)] leading-5 text-foreground/65">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-500" />
                     <span>{validationMessage}</span>
                 </div>
@@ -237,7 +237,7 @@ function AssetEditor({ asset, onChange, onDelete }: { asset: StyleAssetBinding; 
             <LicenseFields asset={asset} onChange={onChange} />
 
             {asset.enabled !== false && (asset.kind === "lora" || asset.kind === "reference") ? (
-                <div className="flex gap-2 border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-[var(--fs-label)] leading-5 text-foreground/60">
+                <div className="flex gap-2 border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 text-[length:var(--fs-label)] leading-5 text-foreground/60">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
                     <span>当前通用生成协议尚未启用{asset.kind === "lora" ? " LoRA" : "参考图组自动注入"}适配器。兼容降级会继续执行项目 Prompt；严格策略会在生成前阻止任务。</span>
                 </div>
@@ -333,7 +333,7 @@ function AssetKindIcon({ kind }: { kind: StyleAssetKind }) {
 function EmptyAssetList() {
     return (
         <div className="grid min-h-52 place-items-center px-6 text-center">
-            <div><Box className="mx-auto size-5 text-foreground/25" /><p className="mt-2 text-xs font-medium">尚未绑定执行资产</p><p className="mt-1 text-[var(--fs-tiny)] leading-5 text-foreground/42">当前画风只通过项目 Prompt 执行</p></div>
+            <div><Box className="mx-auto size-4 text-foreground/25" /><p className="mt-2 text-xs font-medium">尚未绑定执行资产</p><p className="mt-1 text-[length:var(--fs-tiny)] leading-5 text-foreground/42">当前画风只通过项目 Prompt 执行</p></div>
         </div>
     );
 }

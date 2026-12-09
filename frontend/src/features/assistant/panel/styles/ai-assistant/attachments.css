@@ -17,10 +17,10 @@
   gap: 6px;
   max-width: 220px;
   height: 30px;
-  padding: 3px 4px;
+  padding: 2px 4px;
   overflow: hidden;
   border: 1px solid var(--assistant-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--assistant-muted);
 }
 .ai-assistant-panel .agent-attached-items .ai-assistant-attachment-thumb {
@@ -30,7 +30,7 @@
   width: 22px;
   height: 22px;
   overflow: hidden;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--assistant-secondary);
   background: var(--assistant-card);
 }
@@ -55,7 +55,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--assistant-foreground);
 }
 .ai-assistant-panel .agent-attached-items .ai-assistant-attachment-remove.ant-btn {
@@ -67,7 +67,7 @@
   border-radius: 50%;
   color: var(--assistant-secondary);
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--ui-fast);
 }
 .ai-assistant-panel .agent-attached-items .ai-assistant-attachment:hover .ai-assistant-attachment-remove.ant-btn,
 .ai-assistant-panel
@@ -97,7 +97,7 @@
   height: 56px;
   overflow: hidden;
   border: 1px solid var(--assistant-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--assistant-muted);
 }
 .ai-assistant-message-attachments .ai-assistant-message-thumb .image-preview-trigger {
@@ -120,10 +120,10 @@
   min-height: 56px;
   padding: 6px 8px;
   border: 1px solid var(--assistant-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--assistant-muted);
   color: var(--assistant-secondary);
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 1.5;
   overflow: hidden;
   -webkit-line-clamp: 3;
@@ -136,22 +136,22 @@
   width: 56px;
   height: 56px;
   border: 1px solid var(--assistant-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--assistant-muted);
   color: var(--assistant-secondary);
 }
 .ai-assistant-message-attachments .ai-assistant-message-material {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
   max-width: 180px;
   padding: 0 8px;
   border: 1px solid var(--assistant-border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--assistant-muted);
   color: var(--assistant-foreground);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .ai-assistant-message-attachments .ai-assistant-message-material span {
   min-width: 0;
@@ -177,10 +177,10 @@
   width: fit-content;
   padding: 2px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--assistant-secondary, var(--sub));
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 20px;
   cursor: pointer;
 }
@@ -188,15 +188,11 @@
   color: var(--assistant-foreground, var(--ink));
   background: var(--assistant-muted, var(--muted));
 }
-.ai-assistant-think-head:focus-visible {
-  outline: 2px solid var(--assistant-ring);
-  outline-offset: 2px;
-}
 .ai-assistant-think[data-state='error'] .ai-assistant-think-head {
   color: var(--assistant-danger, #f87171);
 }
 .ai-assistant-think-chevron {
-  transition: transform 0.15s ease;
+  transition: transform var(--ui-spring);
 }
 .ai-assistant-think-chevron[data-expanded='true'] {
   transform: rotate(90deg);
@@ -227,7 +223,7 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--assistant-secondary, var(--sub));
 }
 .ai-assistant-think-dot {

@@ -10,7 +10,7 @@ export function AssistantStarters({ onPick }: { onPick: (prompt: string) => void
   return <div className="assistantStarters" role="group" aria-label="创作起点">
     {starters.map(({ label, icon: Icon, prompt }) => (
       <button key={label} type="button" onClick={() => onPick(prompt)}>
-        <Icon size={15} aria-hidden="true" />{label}
+        <Icon size={14} aria-hidden="true" />{label}
       </button>
     ))}
   </div>;

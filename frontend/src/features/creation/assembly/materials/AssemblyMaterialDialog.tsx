@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { mediaLibrary } from '@host/api/media/library';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
@@ -134,13 +135,13 @@ export function AssemblyMaterialDialog({
         )}
         <AssemblyAction
           label="刷新素材"
-          icon={<RefreshCw size={15} />}
+          icon={<RefreshCw size={16} />}
           disabled={busy || loading}
           onClick={() => setEpoch((v) => v + 1)}
         />
-        <Button icon={<Upload size={15} />} loading={busy} onClick={() => upload.current?.click()}>
+        <BusyButton icon={<Upload size={16} />} loading={busy} onClick={() => upload.current?.click()}>
           本地导入
-        </Button>
+        </BusyButton>
         <input
           ref={upload}
           type="file"
@@ -187,13 +188,13 @@ export function AssemblyMaterialDialog({
               >
                 <div>
                   {item.kind === 'audio' ? (
-                    <FileAudio size={28} />
+                    <FileAudio size={24} />
                   ) : item.kind === 'image' || item.poster ? (
                     <img src={item.poster || item.url} alt="" loading="lazy" />
                   ) : (
                     <video src={item.url} muted preload="metadata" />
                   )}
-                  <Plus size={17} />
+                  <Plus size={16} />
                 </div>
                 <strong title={item.name}>{item.name}</strong>
                 <small>

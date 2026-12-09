@@ -1,10 +1,11 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { storyboardResultsApi } from '@host/api/creation/storyboard/shots';
 import { errorMessage } from '@host/api/http';
 import { shotSizeLabels } from '@host/features/creation/storyboard/editor/ShotInformation';
 import { LazyLoadMore } from '@host/shared/ui/LazyLoadMore';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import type { StoryboardResultPage } from '@host/types/creation/storyboard/shots';
-import { Button, Skeleton } from 'antd';
+import { Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 export function StoryboardResultPreview({
   projectId,
@@ -98,17 +99,17 @@ export function StoryboardResultPreview({
         <StudioFeedback type="error" title="采用分镜" noticeKey={`storyboard-apply:${generationId}`} message={error} />
       )}
       <div className="dialog-actions storyboard-apply-actions">
-        <Button
+        <BusyButton
           type="primary"
           loading={busy}
           disabled={disabled || !page || !!page.applied}
           onClick={() => onApply('append')}
         >
           追加到本集
-        </Button>
-        <Button danger loading={busy} disabled={disabled || !page || !!page.applied} onClick={() => onApply('replace')}>
+        </BusyButton>
+        <BusyButton danger loading={busy} disabled={disabled || !page || !!page.applied} onClick={() => onApply('replace')}>
           替换本集分镜
-        </Button>
+        </BusyButton>
       </div>
     </section>
   );

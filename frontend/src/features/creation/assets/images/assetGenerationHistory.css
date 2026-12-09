@@ -15,7 +15,7 @@
     gap: 12px;
     padding: 20px 24px 12px;
     border: 0;
-    h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; }
+    h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--text-section); font-weight: 600; }
   }
 
   .assetHistoryTabs {
@@ -23,12 +23,12 @@
     flex: 1;
     min-height: 0;
     > .ant-tabs-nav { flex: 0 0 auto; margin: 0; padding: 0 24px; }
-    .ant-tabs-tab { padding-block: 12px; font-size: 13px; }
+    .ant-tabs-tab { padding-block: 12px; font-size: var(--text-body); }
     .ant-tabs-content-holder { display: flex; flex: 1; min-height: 0; }
     .ant-tabs-content { flex: 1; min-height: 0; }
     .ant-tabs-tabpane { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
-    .ant-tabs-tab-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
-    .ant-tabs-extra-content .ant-btn { color: var(--sub); font-size: 12px; }
+    .ant-tabs-tab-btn:focus-visible { border-radius: var(--radius-sm); }
+    .ant-tabs-extra-content .ant-btn { color: var(--sub); font-size: var(--text-label); }
   }
 
   .assetHistoryEmpty {
@@ -39,7 +39,7 @@
     justify-content: center;
     gap: 16px;
     color: var(--sub);
-    font-size: 13px;
+    font-size: var(--text-body);
     > svg { color: var(--placeholder); }
   }
 
@@ -57,31 +57,31 @@
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     column-gap: 20px;
-    padding-block: 18px;
+    padding-block: 16px;
     border-bottom: 1px solid var(--hair);
     &:first-child { padding-top: 0; }
     &:last-child { border-bottom: 0; }
-    .generation-status { margin: 0; font-size: 12px; }
+    .generation-status { margin: 0; font-size: var(--text-label); }
     .assetHistoryTaskInfo {
       display: grid;
       grid-template-columns: 1fr;
       gap: 6px;
       min-width: 0;
-      strong { overflow-wrap: anywhere; color: var(--ink); font-size: 14px; font-weight: 500; }
-      time { overflow-wrap: anywhere; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+      strong { overflow-wrap: anywhere; color: var(--ink); font-size: var(--text-body); font-weight: 500; }
+      time { overflow-wrap: anywhere; color: var(--sub); font-size: var(--text-label); font-variant-numeric: tabular-nums; }
     }
     .assetHistoryTaskActions {
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      .ant-btn { padding-inline: 0; font-size: 12px; }
+      .ant-btn { padding-inline: 0; font-size: var(--text-label); }
       &:empty { display: none; }
     }
     .assetHistoryTaskError {
       grid-column: 1 / -1;
       margin: 12px 0 0;
       color: var(--danger);
-      font-size: 12px;
+      font-size: var(--text-label);
       line-height: 1.7;
       overflow-wrap: anywhere;
     }
@@ -92,7 +92,7 @@
     flex: 0 0 auto;
     justify-content: space-between;
     margin: 0;
-    padding: 14px 24px;
+    padding: 12px 24px;
     border-top: 1px solid var(--hair);
     .standard-asset-history-actions { margin-right: auto; }
     .standard-asset-history-actions .ant-btn { color: var(--sub); }

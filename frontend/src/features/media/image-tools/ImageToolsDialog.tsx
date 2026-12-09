@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { generations } from '@host/api/generations/tasks/requests';
 import { ApiError, errorMessage } from '@host/api/http';
@@ -859,9 +860,9 @@ export function ImageToolsDialog({
                 : '原处理请求待核对。'
           }
           actions={
-            <Button loading={busy} onClick={() => void reconcile()}>
+            <BusyButton loading={busy} onClick={() => void reconcile()}>
               核对原处理
-            </Button>
+            </BusyButton>
           }
         />
       )}
@@ -902,7 +903,7 @@ export function ImageToolsDialog({
         <Button disabled={busy} onClick={onClose}>
           关闭
         </Button>
-        <Button
+        <BusyButton
           type="primary"
           loading={busy}
           disabled={
@@ -917,7 +918,7 @@ export function ImageToolsDialog({
           onClick={() => void submit()}
         >
           {ai ? '开始处理' : tool === 'split' ? '切分并保存' : '保存图片'}
-        </Button>
+        </BusyButton>
       </div>
     </Dialog>
   );

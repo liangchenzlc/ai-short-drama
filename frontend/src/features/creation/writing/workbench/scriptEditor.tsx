@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import CodeMirror, { Decoration, EditorView, ViewPlugin, keymap, type ViewUpdate } from '@uiw/react-codemirror';
 import type { SubjectRead } from '@host/types/creation/subjects/subjects';
 import type { AssistantMentionReference } from '@host/types/assistant/api';
@@ -101,7 +102,7 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier, on
 
   return <div className="writingDocument writingScript">
     <header className="writingPageHeader">
-      {series && <Button type="text" className="writingScriptBack" icon={<ArrowLeft size={15} aria-hidden="true" />} onClick={onBack}>返回列表</Button>}
+      {series && <Button type="text" className="writingScriptBack" icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack}>返回列表</Button>}
       <div className="writingScriptHeading">
         {series && <span>第 {String(number).padStart(2, '0')} 集</span>}
         <input aria-label={series ? '本集标题' : '剧本标题'} value={episode.title} placeholder="剧本正文" onChange={(event) => edit({ title: event.target.value })} />
@@ -125,11 +126,11 @@ export function ScriptEditor({ workspace, episodeId, onBack, registerBarrier, on
     </div>, document.body)}
     {selection && rewrite && createPortal(<div className="writingRewritePanel" role="dialog" aria-label={`${rewrite}选区`}
       style={{ left: selection.left, top: Math.max(12, Math.min(selection.top, window.innerHeight - 220)) }}>
-      <div><strong>{rewrite}</strong><button type="button" aria-label="关闭" onClick={() => setRewrite(null)}><X size={15} aria-hidden="true" /></button></div>
+      <div><strong>{rewrite}</strong><button type="button" aria-label="关闭" onClick={() => setRewrite(null)}><X size={16} aria-hidden="true" /></button></div>
       <textarea aria-label="改写要求" placeholder="输入补充要求（选填）" value={instruction} onChange={(event) => setInstruction(event.target.value)} />
-      <footer><CreationModelSelect kind="text" value={model} onChange={setModel} onResolvedChange={setResolvedModel} disabled={busy} label="选区改写" /><Button type="primary" size="small" loading={generation.submitting} disabled={busy || generation.uncertain || generation.blocked || !resolvedModel} onClick={() => void applyRewrite()}>改写</Button></footer>
+      <footer><CreationModelSelect kind="text" value={model} onChange={setModel} onResolvedChange={setResolvedModel} disabled={busy} label="选区改写" /><BusyButton type="primary" size="small" loading={generation.submitting} disabled={busy || generation.uncertain || generation.blocked || !resolvedModel} onClick={() => void applyRewrite()}>改写</BusyButton></footer>
     </div>, document.body)}
-    {detail && createPortal(<div className="writingSubjectPopover" role="dialog" aria-label="主体资料"><button type="button" aria-label="关闭" onClick={() => setDetail(null)}><X size={15} aria-hidden="true" /></button>
+    {detail && createPortal(<div className="writingSubjectPopover" role="dialog" aria-label="主体资料"><button type="button" aria-label="关闭" onClick={() => setDetail(null)}><X size={16} aria-hidden="true" /></button>
       <strong>{detail.name}</strong><p>{detail.profile.identity || detail.description || detail.profile.purpose || '暂无描述'}</p></div>, document.body)}
   </div>;
 }

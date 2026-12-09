@@ -1,3 +1,4 @@
+import { layoutRects } from '../support/layoutRects';
 import { test, expect, type Page } from '@playwright/test';
 import type { MediaAsset } from '../../src/types/generations/api';
 import { fixture } from '../support/studio-fixture';
@@ -228,10 +229,13 @@ test('loading, empty and failed lists keep filters and provide a retry', async (
   });
   await page.goto('/media-library/all');
   await expect(page.getByRole('status', { name: '正在加载资产', exact: true })).toBeVisible();
+  const fields = ['.media-gallery-toolbar', '.media-gallery-search', '.media-gallery-grid'];
+  const before = await layoutRects(page, fields);
   mode = 'empty'; release!();
   await expect(page.getByText('还没有资产，在工作台生成图片、视频或音频后会显示在这里', { exact: true })).toBeVisible();
   mode = 'error'; await page.reload();
   await expect(page.getByText('服务暂时不可用，请稍后重试。', { exact: true })).toBeVisible();
+  expect(await layoutRects(page, fields)).toEqual(before);
   mode = 'ready'; await page.getByRole('button', { name: '重新加载', exact: true }).click();
   await expect(page.locator('.media-gallery-card')).toHaveCount(24);
   expect(state.errors).toEqual([]);

@@ -4,11 +4,11 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-script-heading > span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .shot-script-heading .shot-duration {
   display: flex;
@@ -37,7 +37,7 @@
 }
 .shot-asset-row > span {
   padding-top: 12px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-asset-row .ant-select {
   width: 100%;
@@ -64,10 +64,10 @@
   width: 28px;
   height: 28px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--sub);
-  font-size: 10px;
+  font-size: var(--text-small);
 }
 .shot-asset-thumbnail img {
   width: 100%;
@@ -90,7 +90,7 @@
   display: grid;
   gap: 6px;
   width: 104px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .shot-generation-toolbar > label:nth-child(2) {
   width: 148px;

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { errorMessage } from '@host/api/http';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
@@ -228,7 +229,7 @@ export function AssetGenerationParameters({
           onClick={(event) => {
             trigger.current = event.currentTarget;
           }}
-          icon={<SlidersHorizontal size={11} />}
+          icon={<SlidersHorizontal size={14} />}
         >
           <span>{settings.aspect || '比例'}</span>
           <span className="standard-image-output-separator" aria-hidden="true" />
@@ -248,7 +249,7 @@ export function AssetGenerationParameters({
           aria-label="生成张数"
           value={settings.count}
           disabled={disabled || !supports('count')}
-          suffixIcon={<ChevronDown size={9} />}
+          suffixIcon={<ChevronDown size={14} />}
           options={[1, 2, 4].map((value) => ({ value, label: `${value} 张` }))}
           onChange={(count) => set({ count })}
         />
@@ -520,13 +521,13 @@ export function StandardAssetGeneration({
           message={generationError}
           actions={
             generation.uncertain ? (
-              <Button
+              <BusyButton
                 size="small"
                 loading={generation.reconciling}
                 onClick={() => void generation.reconcileSubmission()}
               >
                 核对原生成请求
-              </Button>
+              </BusyButton>
             ) : refreshError ? (
               <Button size="small" onClick={() => void generation.load()}>
                 重新读取生成记录
@@ -543,8 +544,8 @@ export function StandardAssetGeneration({
           onClose={onCloseHistory}
         >
           <Tabs className="assetHistoryTabs" defaultActiveKey="images" tabBarExtraContent={
-            <Button type="text" size="small" icon={<RefreshCw size={14} />} loading={historyLoading}
-              onClick={() => { setHistoryRevision((value) => value + 1); void generation.load(); }}>刷新</Button>
+            <BusyButton type="text" size="small" icon={<RefreshCw size={14} />} loading={historyLoading}
+              onClick={() => { setHistoryRevision((value) => value + 1); void generation.load(); }}>刷新</BusyButton>
           } items={[
             { key: 'images', label: '图片历史', children: <div key={historyRevision}>{candidateHistory}</div> },
             { key: 'tasks', label: '生成任务', children: <>
@@ -555,7 +556,7 @@ export function StandardAssetGeneration({
               <Skeleton active paragraph={{ rows: 4 }} />
             </div>
           ) : !tasks.length && !refreshError ? (
-            <div className="assetHistoryEmpty"><History size={30} strokeWidth={1.4} aria-hidden="true" /><span>暂无生成任务</span></div>
+            <div className="assetHistoryEmpty"><History size={24} strokeWidth={1.5} aria-hidden="true" /><span>暂无生成任务</span></div>
           ) : (
             <div className="asset-generation-tasks">
               {tasks.map((task) => (
@@ -567,7 +568,7 @@ export function StandardAssetGeneration({
                     <Tag className={'generation-status status-' + task.status}>{taskLabel(task)}</Tag>
                   <div className="assetHistoryTaskActions">
                     {task.can_cancel && !readOnly && (
-                      <Button
+                      <BusyButton
                         type="link"
                         loading={actionTaskId === task.generation_id}
                         disabled={!!actionTaskId}
@@ -581,10 +582,10 @@ export function StandardAssetGeneration({
                         }}
                       >
                         请求取消
-                      </Button>
+                      </BusyButton>
                     )}
                     {task.can_resume && !readOnly && (
-                      <Button
+                      <BusyButton
                         type="link"
                         loading={actionTaskId === task.generation_id}
                         disabled={!!actionTaskId}
@@ -598,17 +599,17 @@ export function StandardAssetGeneration({
                         }}
                       >
                         安全恢复
-                      </Button>
+                      </BusyButton>
                     )}
                     {task.can_retry && !readOnly && (
-                      <Button
+                      <BusyButton
                         type="link"
                         loading={actionTaskId === task.generation_id}
                         disabled={!!actionTaskId}
                         onClick={() => void retry(task)}
                       >
                         按旧输入重新生成
-                      </Button>
+                      </BusyButton>
                     )}
                   </div>
                   {task.error && <p className="assetHistoryTaskError">{task.error.message}</p>}
@@ -617,14 +618,14 @@ export function StandardAssetGeneration({
             </div>
           )}
           {generation.hasMore && (
-            <Button
+            <BusyButton
               className="assetHistoryLoadMore"
               loading={generation.loadingMore}
               disabled={historyLoading}
               onClick={() => void generation.loadMore()}
             >
               加载更多生成记录
-            </Button>
+            </BusyButton>
           )}
           </> },
           ]} />

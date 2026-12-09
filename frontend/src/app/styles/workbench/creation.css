@@ -1,27 +1,27 @@
 /* Four-stage editor, with compact navigation and readable long-form text. */
 .web-episode .creation-top h1 {
-  font-size: 18px;
+  font-size: var(--text-section);
 }
 .web-episode .creation-top-status {
   background: var(--success-bg);
   color: var(--success);
   border: 1px solid var(--success-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .web-episode .creation-sidebar {
   background: var(--navigation);
 }
 .web-episode .creation-sidebar-inner {
-  padding: 22px 12px;
+  padding: 20px 12px;
   top: 62px;
 }
 .web-episode .creation-sidebar nav button {
   min-height: 58px;
   padding: 10px;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--sub);
 }
@@ -36,10 +36,10 @@
 .web-episode .creation-sidebar nav button > span:first-child {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-hover);
   color: var(--sub);
-  font-size: 10px;
+  font-size: var(--text-small);
 }
 .web-episode .creation-sidebar nav button.active > span:first-child {
   background: var(--accent-fill);
@@ -50,48 +50,48 @@
 }
 .creation-stage-name small {
   color: var(--sub);
-  font-size: 10px;
+  font-size: var(--text-small);
 }
 .web-episode .creation-main {
-  padding: 24px 26px 32px;
+  padding: 24px 24px 32px;
   background: var(--canvas);
 }
 .web-episode .creation-main h2 {
-  font-size: 21px;
+  font-size: var(--text-section);
   letter-spacing: -0.02em;
 }
 .writing-model-panel {
   background: var(--surface);
   border-color: var(--hair);
-  padding: 18px;
-  border-radius: 12px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
 }
 .writing-model-panel h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .writing-control > span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .writing-model-panel p {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .writing-editor-panel {
   background: var(--surface);
   border-color: var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .web-episode .creation-script-textarea,
 .web-episode .creation-novel-textarea {
   background: var(--surface);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 2;
 }
 .web-episode .creation-novel-text {
   background: var(--surface);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 2;
 }
 .writing-editor-header,
@@ -101,7 +101,7 @@
 }
 .creation-step-footer {
   padding-top: 16px;
-  margin-top: 22px;
+  margin-top: 20px;
 }
 .creation-step-footer > span {
   font-variant-numeric: tabular-nums;

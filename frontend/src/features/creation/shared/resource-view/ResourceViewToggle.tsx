@@ -43,7 +43,7 @@ export function ResourceViewToggle({ value, onChange }: {
         const { label, icon: ViewIcon } = views[key];
         return <Tooltip key={key} title={label} trigger={['hover', 'focus']}>
           <Button type="text" aria-label={label} aria-pressed={value === key}
-            icon={<ViewIcon size={15} aria-hidden="true" />} onClick={() => onChange(key)} />
+            icon={<ViewIcon size={14} aria-hidden="true" />} onClick={() => onChange(key)} />
         </Tooltip>;
       })}
     </div>

@@ -1,7 +1,8 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import type { useCreationDraft } from '@host/features/creation/shared/sessions/useCreationDraft';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
-import { Button } from 'antd';
+
 import { useRef, useState } from 'react';
 export function CreationDraftFeedback({ draft }: { draft: ReturnType<typeof useCreationDraft> }) {
   const [busy, setBusy] = useState<'retry' | 'reload' | ''>('');
@@ -31,7 +32,7 @@ export function CreationDraftFeedback({ draft }: { draft: ReturnType<typeof useC
       action={
         <>
           {draft.status !== 'conflict' && (
-            <Button
+            <BusyButton
               size="small"
               aria-label="重试保存设置"
               loading={busy === 'retry'}
@@ -39,9 +40,9 @@ export function CreationDraftFeedback({ draft }: { draft: ReturnType<typeof useC
               onClick={() => void perform('retry', draft.retry)}
             >
               重试保存设置
-            </Button>
+            </BusyButton>
           )}
-          <Button
+          <BusyButton
             size="small"
             aria-label="载入服务端设置"
             loading={busy === 'reload'}
@@ -49,7 +50,7 @@ export function CreationDraftFeedback({ draft }: { draft: ReturnType<typeof useC
             onClick={() => void perform('reload', draft.reload)}
           >
             载入服务端设置
-          </Button>
+          </BusyButton>
         </>
       }
     />

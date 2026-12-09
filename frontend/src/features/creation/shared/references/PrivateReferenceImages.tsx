@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { uploadTaskReference } from '@host/api/generations/references/requests';
 import { errorMessage } from '@host/api/http';
 import { remapAssetPromptReferences } from '@host/features/creation/assets/images/asset-prompt-references';
@@ -73,15 +74,15 @@ export function PrivateReferenceImages({ projectId, assets, draft, disabled, ref
           <span className="standard-reference-unavailable">待刷新</span>}
         <figcaption>图片{index + 1}</figcaption>
         <Button type="text" size="small" className="standard-reference-remove" disabled={unavailable}
-          aria-label={`移除参考图片 ${index + 1}`} icon={<X size={12} />}
+          aria-label={`移除参考图片 ${index + 1}`} icon={<X size={14} />}
           onClick={() => update(draft.session.getSnapshot().value.reference_media_ids.filter((id) => id !== image.media_id))} />
       </figure>)}
       <Dropdown trigger={['click']} overlayClassName="standard-creation-popup" menu={{ items: [
         { key: 'asset', label: '从作品素材选择', onClick: () => setPicker('asset') },
         { key: 'library', label: '从素材库选择', onClick: () => setPicker('library') },
         { key: 'upload', label: '上传本地图片', onClick: () => fileInput.current?.click() },
-      ] }}><Button type="text" className="standard-reference-add-tile" aria-label="添加参考图片"
-        title="添加参考图片" loading={busy} disabled={unavailable || images.length >= 16} icon={<Plus size={16} />}>参考图</Button></Dropdown>
+      ] }}><BusyButton type="text" className="standard-reference-add-tile" aria-label="添加参考图片"
+        title="添加参考图片" loading={busy} disabled={unavailable || images.length >= 16} icon={<Plus size={16} />}>参考图</BusyButton></Dropdown>
       <input ref={fileInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(event) => {
         const file = event.target.files?.[0]; event.target.value = ''; if (file) void upload(file);
       }} />

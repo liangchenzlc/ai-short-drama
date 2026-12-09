@@ -1,0 +1,80 @@
+/* One keyboard indicator across native controls, AntD portals and the canvas. */
+:focus-visible {
+  outline: 2px solid var(--ui-focus) !important;
+  outline-offset: 1px !important;
+}
+:where(button, input, textarea, select) { font-variant-numeric: inherit; }
+:where(input, textarea, [contenteditable]) { caret-color: var(--ui-ink); }
+:where(input, textarea)::placeholder { color: var(--ui-placeholder); opacity: 1; }
+textarea { resize: none; scrollbar-width: thin; }
+.lucide { stroke-width: 1.5; }
+.noticeText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studioFeedbackMotion, :where(button, a[href], [role='button']) { transition: transform var(--ui-spring), translate var(--ui-spring), scale var(--ui-instant), opacity var(--ui-fast); }
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[href], [role='button']):not(:disabled, [aria-disabled='true'], .ant-btn-disabled):active { scale: .98; }
+}
+:where(button:disabled, [aria-disabled='true']) { cursor: not-allowed; }
+:is(.ant-select-dropdown, .ant-dropdown .ant-dropdown-menu, .ant-popover .ant-popover-inner) {
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+}
+:is(.ant-dropdown .ant-dropdown-menu, .ant-select-dropdown) :is(.ant-dropdown-menu-item, .ant-select-item-option) {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  .lucide { width: 14px; height: 14px; color: var(--ui-sub); }
+  &:hover .lucide { color: currentColor; }
+}
+:is(.ant-dropdown-menu-item-selected, .ant-select-item-option-selected) { position: relative; }
+:is(.ant-dropdown-menu-item-selected, .ant-select-item-option-selected)::before {
+  content: ''; position: absolute; inset: 8px auto 8px 2px; width: 2px; border-radius: var(--radius-sm); background: var(--ui-focus);
+}
+.ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled):hover { background: var(--ui-danger-bg) !important; }
+:is(.ant-select-item-option-disabled, .ant-dropdown-menu-item-disabled):hover { background: transparent !important; }
+.ant-btn-primary:not(.ant-btn-dangerous) { border-color: transparent; }
+:is(.ant-dropdown, .ant-select-dropdown) :is(.ant-dropdown-menu-item-divider, .ant-select-item-group) { border-color: var(--ui-line); }
+:where(.ant-dropdown-menu-item, .ant-select-item-option):is([aria-disabled=true], .ant-dropdown-menu-item-disabled, .ant-select-item-option-disabled) { color: var(--ui-placeholder); }
+.ant-segmented, .ant-segmented .ant-segmented-item, .ant-segmented .ant-segmented-thumb { border-radius: var(--radius-pill); }
+@keyframes studioEnter { from { opacity: 0; transform: translateY(-2px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes studioFade { from { opacity: 0; } to { opacity: 1; } }
+:is(.ant-dropdown, .ant-select-dropdown, .ant-popover):is([class*='-enter-active'], [class*='-appear-active']) { animation: studioEnter var(--ui-spring) both; }
+:is(.ant-dropdown, .ant-select-dropdown, .ant-popover)[class*='-leave-active'] { animation: studioFade var(--ui-fast) reverse both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-property: opacity !important; animation-duration: 0s !important; animation-iteration-count: 1 !important; }
+  :is(.ant-dropdown, .ant-select-dropdown, .ant-popover):is([class*='-enter-active'], [class*='-appear-active']) { animation: studioFade var(--ui-fast) both !important; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  *, *::before, *::after { backdrop-filter: none !important; }
+  :is(.canvas-floating-dock, .canvas-node-toolbar, [data-canvas-topbar], .canvas-libtv-readonly-bar, .ant-image-preview-mask) { background: var(--ui-raised) !important; border: 1px solid var(--ui-control); }
+}
+@media (prefers-contrast: more) {
+  :root { --ui-line: var(--ui-focus); --ui-control: var(--ui-focus); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.studioFeedbackMotion, button, a[href]):is(:active, :hover) { scale: none; }
+}
+@keyframes studioSpin { to { transform: rotate(1turn); } }
+.studioSpinner { animation: studioSpin 800ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .studioSpinner { animation: none; } }
+
+:where(small, .ant-form-item-extra, .ant-tag) { letter-spacing: .015em; }
+:where(input:not([type]), input[type='text'], input[type='search'], input[type='password'], input[type='email']):where(:not(.ant-input)) {
+  height: var(--control-height);
+  padding-inline: 12px;
+  border: 1px solid var(--ui-control);
+  border-radius: var(--radius-md);
+  background: var(--ui-inset);
+  &:hover { border-color: var(--ui-hover-line); }
+  &:focus { border-color: var(--ui-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-ink) 9%, transparent); }
+}
+
+.busyButtonIcon { display: inline-grid; width: 14px; height: 14px; place-items: center; vertical-align: middle; }
+.busyButtonIcon > svg { width: 14px; height: 14px; }

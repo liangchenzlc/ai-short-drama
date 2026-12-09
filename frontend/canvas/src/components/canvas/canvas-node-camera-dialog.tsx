@@ -204,9 +204,9 @@ const HoverTip = memo(({ title, description, useCase, children }: HoverTipProps)
                             color: theme.node.text,
                         }}
                     >
-                        <div className="text-[12px] font-semibold">{title}</div>
-                        {description && <div className="mt-1 text-[11px] leading-5" style={{ color: theme.node.muted }}>{description}</div>}
-                        {useCase && <div className="mt-2 rounded px-2 py-1 text-[10px]" style={{ background: theme.toolbar.itemHover, color: theme.node.muted }}>使用场景：{useCase}</div>}
+                        <div className="text-[length:var(--text-label)] font-semibold">{title}</div>
+                        {description && <div className="mt-1 text-[length:var(--text-small)] leading-5" style={{ color: theme.node.muted }}>{description}</div>}
+                        {useCase && <div className="mt-2 rounded px-2 py-1 text-[length:var(--text-small)]" style={{ background: theme.toolbar.itemHover, color: theme.node.muted }}>使用场景：{useCase}</div>}
                     </div>,
                     document.body,
                 )}
@@ -236,7 +236,7 @@ const CardColumn = memo(({ label, tooltipTitle, tooltipDesc, tooltipUseCase, vis
             <button
                 type="button"
                 onClick={onPrev}
-                className="flex h-5 w-full items-center justify-center rounded-md transition-colors"
+                className="flex h-5 w-full items-center justify-center rounded-md studioFeedbackMotion"
                 style={{ color: theme.node.faint }}
                 title="上一项"
             >
@@ -244,13 +244,13 @@ const CardColumn = memo(({ label, tooltipTitle, tooltipDesc, tooltipUseCase, vis
             </button>
             <HoverTip title={tooltipTitle} description={tooltipDesc} useCase={tooltipUseCase}>
                 <div
-                    className="relative flex h-[clamp(116px,14vw,140px)] w-full min-w-0 cursor-help flex-col items-center justify-between rounded-xl border px-2.5 pt-2 pb-2 transition-colors"
+                    className="relative flex h-[clamp(116px,14vw,140px)] w-full min-w-0 cursor-help flex-col items-center justify-between rounded-xl border px-2.5 pt-2 pb-2 studioFeedbackMotion"
                     style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover }}
                 >
-                    <span className="text-[11px] font-medium tracking-wide" style={{ color: theme.node.muted }}>{label}</span>
+                    <span className="text-[length:var(--text-small)] font-medium tracking-wide" style={{ color: theme.node.muted }}>{label}</span>
                     <div className="flex w-full flex-1 items-center justify-center">{visual}</div>
                     {cornerBadge && (
-                        <div className="absolute right-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium" style={{ background: "rgba(0,0,0,.5)", color: "rgba(255,255,255,.8)" }}>
+                        <div className="absolute right-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[length:var(--text-small)] font-medium" style={{ background: "rgba(0,0,0,.5)", color: "rgba(255,255,255,.8)" }}>
                             {cornerBadge}
                         </div>
                     )}
@@ -259,13 +259,13 @@ const CardColumn = memo(({ label, tooltipTitle, tooltipDesc, tooltipUseCase, vis
             <button
                 type="button"
                 onClick={onNext}
-                className="flex h-5 w-full items-center justify-center rounded-md transition-colors"
+                className="flex h-5 w-full items-center justify-center rounded-md studioFeedbackMotion"
                 style={{ color: theme.node.faint }}
                 title="下一项"
             >
                 <ChevronDown className="size-3.5" />
             </button>
-            <span className="max-w-full truncate text-center text-[11px] leading-4" style={{ color: theme.node.muted }}>{captionBelow}</span>
+            <span className="max-w-full truncate text-center text-[length:var(--text-small)] leading-4" style={{ color: theme.node.muted }}>{captionBelow}</span>
         </div>
     );
 });
@@ -341,7 +341,7 @@ export function CanvasNodeCameraPanel({
         setAperture(defaultCameraControl.aperture);
     };
 
-    const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[var(--fs-label)] font-medium transition hover:bg-black/5 dark:hover:bg-white/10";
+    const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10";
 
     return (
         <SpotlightSurface
@@ -350,7 +350,7 @@ export function CanvasNodeCameraPanel({
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel}
-            className="w-full overflow-hidden rounded-[var(--r-xl)] border backdrop-blur-2xl"
+            className="w-full overflow-hidden rounded-[var(--r-xl)] border"
             style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 28px 80px ${theme.spatial.shadow}` }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -358,11 +358,11 @@ export function CanvasNodeCameraPanel({
             <div className="flex items-center justify-between gap-3 border-b px-4 py-3" style={{ borderColor: theme.toolbar.border }}>
                 <div className="min-w-0">
                     <div className="text-sm font-semibold tracking-tight">摄像机控制</div>
-                    <div className="mt-0.5 truncate text-[11px]" style={{ color: theme.node.muted }}>为当前图片生成设置镜头、焦距与光圈</div>
+                    <div className="mt-0.5 truncate text-[length:var(--text-small)]" style={{ color: theme.node.muted }}>为当前图片生成设置镜头、焦距与光圈</div>
                 </div>
                 <button
                     type="button"
-                    className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/10"
+                    className="grid size-7 shrink-0 place-items-center rounded-md studioFeedbackMotion hover:bg-white/10"
                     style={{ color: theme.node.muted }}
                     onClick={onClose}
                     aria-label="关闭摄像机控制"
@@ -403,8 +403,8 @@ export function CanvasNodeCameraPanel({
                     tooltipUseCase={focalMeta?.useCase}
                     visual={
                         <div className="flex flex-col items-center">
-                            <div className="text-[40px] font-light leading-none">{focal}</div>
-                            <div className="mt-1 text-[10px] tracking-wider" style={{ color: theme.node.faint }}>mm</div>
+                            <div className="text-[length:var(--text-page)] font-light leading-none">{focal}</div>
+                            <div className="mt-1 text-[length:var(--text-small)] tracking-wider" style={{ color: theme.node.faint }}>mm</div>
                         </div>
                     }
                     cornerBadge={focalMeta?.zhName}
@@ -420,10 +420,10 @@ export function CanvasNodeCameraPanel({
                     tooltipUseCase={apertureMeta?.useCase}
                     visual={
                         <div className="flex flex-col items-center">
-                            <div className="text-[30px] font-light leading-none">
-                                <span className="text-[18px]" style={{ color: theme.node.faint }}>f/</span>{aperture}
+                            <div className="text-[length:var(--text-page)] font-light leading-none">
+                                <span className="text-[length:var(--text-section)]" style={{ color: theme.node.faint }}>f/</span>{aperture}
                             </div>
-                            <div className="mt-1 text-[10px] tracking-wider" style={{ color: theme.node.faint }}>aperture</div>
+                            <div className="mt-1 text-[length:var(--text-small)] tracking-wider" style={{ color: theme.node.faint }}>aperture</div>
                         </div>
                     }
                     cornerBadge={apertureMeta?.zhName}
@@ -436,7 +436,7 @@ export function CanvasNodeCameraPanel({
 
             {/* 当前有效配置摘要。 */}
             <div className="mx-4 mb-3 rounded-lg border px-3.5 py-2.5" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover }}>
-                <div className="text-[10px] uppercase tracking-wide" style={{ color: theme.node.faint }}>当前配置</div>
+                <div className="text-[length:var(--text-small)] uppercase tracking-wide" style={{ color: theme.node.faint }}>当前配置</div>
                 <div className="mt-0.5 text-xs">{summary}</div>
             </div>
 
@@ -451,7 +451,7 @@ export function CanvasNodeCameraPanel({
                 </Tooltip>
                 {/* 关闭后仍保留参数选择，但提交空提示词，便于用户无损恢复。 */}
                 <div className="flex items-center gap-2" title={enabled ? "当前启用摄像机控制" : "当前关闭摄像机控制"}>
-                    <span className="text-xs transition-colors" style={{ color: enabled ? theme.accent.primary : theme.node.muted, fontWeight: enabled ? 600 : 400 }}>
+                    <span className="text-xs studioFeedbackMotion" style={{ color: enabled ? theme.accent.primary : theme.node.muted, fontWeight: enabled ? 600 : 400 }}>
                         {enabled ? "开启" : "关闭"}
                     </span>
                     <button
@@ -459,14 +459,14 @@ export function CanvasNodeCameraPanel({
                         role="switch"
                         aria-checked={enabled}
                         onClick={() => setEnabled((v) => !v)}
-                        className="canvas-node-camera-switch relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border transition-colors"
+                        className="canvas-node-camera-switch relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border studioFeedbackMotion"
                         style={{
                             background: enabled ? `${theme.node.activeStroke}22` : theme.toolbar.itemHover,
                             borderColor: enabled ? theme.node.activeStroke : theme.toolbar.border,
                         }}
                     >
                         <span
-                            className={`inline-block size-3.5 transform rounded-full shadow-sm transition-transform ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
+                            className={`inline-block size-3.5 transform rounded-full shadow-sm studioFeedbackMotion ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
                             style={{ background: enabled ? theme.node.activeStroke : theme.node.muted }}
                         />
                     </button>
@@ -475,7 +475,7 @@ export function CanvasNodeCameraPanel({
                     type="button"
                     whileHover={reducedMotion ? undefined : { y: -1 }}
                     whileTap={reducedMotion ? undefined : { scale: 0.97 }}
-                    className="canvas-node-camera-apply flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-3.5 text-[var(--fs-label)] font-semibold transition-colors"
+                    className="canvas-node-camera-apply flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-3.5 text-[length:var(--fs-label)] font-semibold studioFeedbackMotion"
                     style={{ borderColor: theme.node.activeStroke, color: theme.node.activeStroke, background: "transparent" }}
                     onClick={handleApply}
                 >

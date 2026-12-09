@@ -76,7 +76,7 @@ export function PictureInspector({
           <span>构图</span>
           <AssemblyAction
             label="重置构图"
-            icon={<RotateCcw size={15} />}
+            icon={<RotateCcw size={16} />}
             disabled={pictureLocked}
             onClick={() =>
               frameChange({

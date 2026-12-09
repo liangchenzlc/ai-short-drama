@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import { AssemblyPlaybackControls } from '@host/features/creation/assembly/player/AssemblyPlaybackControls';
 import { aspectRatio } from '@host/features/creation/assembly/sessions/assembly-document';
@@ -226,7 +227,7 @@ export function AssemblyResultPlayer<T extends RenderJob | AssemblyCurrentWork>(
         {error && (
           <div className="assembly-player-message" role="alert">
             <p>{error}</p>
-            <Button
+            <BusyButton
               aria-label="刷新成片并重试"
               loading={busy}
               onClick={() => {
@@ -234,7 +235,7 @@ export function AssemblyResultPlayer<T extends RenderJob | AssemblyCurrentWork>(
               }}
             >
               刷新成片并重试
-            </Button>
+            </BusyButton>
           </div>
         )}
       </div>

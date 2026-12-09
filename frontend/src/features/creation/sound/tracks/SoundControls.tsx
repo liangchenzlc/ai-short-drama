@@ -6,7 +6,7 @@ import type { SoundHelpProps, SoundVolumeProps } from '@host/types/creation/soun
 export function SoundHelp({ title, label = '声音编辑说明' }: SoundHelpProps) {
   return (
     <Tooltip title={title} trigger={['hover', 'focus']}>
-      <Button className="sound-help" type="text" size="small" icon={<CircleHelp size={15} />} aria-label={label} />
+      <Button className="sound-help" type="text" size="small" icon={<CircleHelp size={16} />} aria-label={label} />
     </Tooltip>
   );
 }

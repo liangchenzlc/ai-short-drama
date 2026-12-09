@@ -335,11 +335,11 @@ export function EditorPreviewMonitor() {
                             <span className="truncate text-xs font-medium text-[var(--director-dock-fg-strong)]" title={clipDisplayTitle(activeClip)}>
                                 {clipDisplayTitle(activeClip)}
                             </span>
-                            <span className="shrink-0 rounded-full bg-[var(--director-dock-active-surface)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--director-dock-fg)]/85 inline-flex">
+                            <span className="shrink-0 rounded-full bg-[var(--director-dock-active-surface)] px-1.5 py-0.5 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/85 inline-flex">
                                 {clipKindLabel(activeClip.kind)}
                             </span>
                             {activeTrack && (
-                                <span className="shrink-0 rounded-full border border-[var(--director-sequencer-border)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--director-dock-fg)]/55 inline-flex">
+                                <span className="shrink-0 rounded-full border border-[var(--director-sequencer-border)] px-1.5 py-0.5 text-[length:var(--text-small)] leading-none text-[var(--director-dock-fg)]/55 inline-flex">
                                     {activeTrack.label}
                                 </span>
                             )}
@@ -351,15 +351,15 @@ export function EditorPreviewMonitor() {
                 {mediaErrorHint && (
                     <span
                         title={mediaErrorHint}
-                        className="flex min-w-0 max-w-[42%] items-center gap-1.5 rounded-md bg-[var(--director-danger)]/10 px-2 py-1 text-[11px] text-[var(--director-danger)]"
+                        className="flex min-w-0 max-w-[42%] items-center gap-1.5 rounded-md bg-[var(--director-danger)]/10 px-2 py-1 text-[length:var(--text-small)] text-[var(--director-danger)]"
                     >
                         {playback.loading ? (
-                            <LoaderCircle className="size-3 shrink-0 animate-spin" />
+                            <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
                         ) : (
-                            <AlertTriangle className="size-3 shrink-0" />
+                            <AlertTriangle className="size-3.5 shrink-0" />
                         )}
                         <span className="truncate">{mediaErrorHint}</span>
-                        {playback.error && <button type="button" onClick={playback.retry} aria-label="重新读取视频预览" title="重新读取视频预览" className="grid size-5 shrink-0 place-items-center rounded hover:bg-[var(--director-danger)]/15"><RotateCw className="size-3" /></button>}
+                        {playback.error && <button type="button" onClick={playback.retry} aria-label="重新读取视频预览" title="重新读取视频预览" className="grid size-5 shrink-0 place-items-center rounded hover:bg-[var(--director-danger)]/15"><RotateCw className="size-3.5" /></button>}
                         {mediaResourceId && (
                             <a
                                 href={resourceFileUrl(mediaResourceId)}
@@ -367,7 +367,7 @@ export function EditorPreviewMonitor() {
                                 title="下载原片，用本地播放器观看"
                                 className="grid size-4 shrink-0 place-items-center rounded hover:bg-[var(--director-danger)]/15"
                             >
-                                <Download className="size-3" />
+                                <Download className="size-3.5" />
                             </a>
                         )}
                     </span>
@@ -453,7 +453,7 @@ export function EditorPreviewMonitor() {
                         aria-label={playing ? "暂停" : "播放"}
                         onClick={toggle}
                         disabled={durationMs <= 0}
-                        className={`grid size-7 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                        className={`grid size-7 place-items-center rounded-md studioFeedbackMotion disabled:pointer-events-none disabled:opacity-40 ${
                             playing
                                 ? "bg-[var(--director-dock-active-surface)] text-[var(--director-dock-fg-strong)]"
                                 : "text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
@@ -488,12 +488,12 @@ export function EditorPreviewMonitor() {
                         aria-label="播放速度"
                         title="播放速度"
                         onClick={() => setSpeedMenuOpen((v) => !v)}
-                        className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
+                        className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"
                     >
                         <Gauge className="size-3.5" />
                         {!compact && <span className="tabular-nums">{speed}x</span>}
                         {!compact && (
-                            <ChevronDown className={`size-3 transition-transform ${speedMenuOpen ? "rotate-180" : ""}`} />
+                            <ChevronDown className={`size-3.5 studioFeedbackMotion ${speedMenuOpen ? "rotate-180" : ""}`} />
                         )}
                     </button>
                     {speedMenuOpen && (
@@ -508,7 +508,7 @@ export function EditorPreviewMonitor() {
                                             changeSpeed(s);
                                             setSpeedMenuOpen(false);
                                         }}
-                                        className={`flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] transition-colors hover:bg-[var(--director-control-hover)] ${
+                                        className={`flex w-full items-center justify-between px-2.5 py-1.5 text-[length:var(--text-small)] studioFeedbackMotion hover:bg-[var(--director-control-hover)] ${
                                             s === speed ? "text-[var(--director-dock-fg-strong)]" : "text-[var(--director-dock-fg)]"
                                         }`}
                                     >

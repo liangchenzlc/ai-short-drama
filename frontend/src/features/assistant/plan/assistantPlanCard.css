@@ -25,13 +25,12 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background 160ms ease;
+    transition: opacity var(--ui-fast);
 
     &:hover { background: var(--assistant-muted); }
-    &:focus-visible { outline: 2px solid var(--assistant-ring); outline-offset: -3px; }
     .planTitle { flex: 1; font-weight: 550; }
     .planCount { color: var(--assistant-secondary); font-variant-numeric: tabular-nums; }
-    .planChevron { color: var(--assistant-secondary); transition: transform 160ms ease; }
+    .planChevron { color: var(--assistant-secondary); transition: transform var(--ui-spring); }
     &[aria-expanded='true'] .planChevron { transform: rotate(180deg); }
   }
 
@@ -44,14 +43,14 @@
       height: 100%;
       background: var(--success);
       transform-origin: left;
-      transition: transform 160ms ease;
+      transition: transform var(--ui-spring);
     }
   }
 
   .planDisclosure {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: opacity var(--ui-fast);
 
     &[data-expanded='true'] { grid-template-rows: 1fr; }
     .planClip { min-height: 0; overflow: hidden; }
@@ -63,20 +62,18 @@
       overscroll-behavior: contain;
       scrollbar-width: thin;
       scrollbar-color: var(--assistant-border) transparent;
-      list-style: none;
-
-      &:focus-visible { outline: 2px solid var(--assistant-ring); outline-offset: -3px; }
+      list-style: none
     }
     .planStep {
       display: flex;
       align-items: baseline;
       gap: 8px;
-      padding-block: 5px;
+      padding-block: 4px;
       color: var(--assistant-secondary);
       line-height: 1.6;
       overflow-wrap: anywhere;
 
-      .planStepIcon { flex: 0 0 auto; align-self: flex-start; margin-top: 3px; }
+      .planStepIcon { flex: 0 0 auto; align-self: flex-start; margin-top: 2px; }
       &[data-status='in_progress'] {
         color: var(--assistant-foreground);
         .planStepIcon { animation: assistantPlanSpin 1s linear infinite; }

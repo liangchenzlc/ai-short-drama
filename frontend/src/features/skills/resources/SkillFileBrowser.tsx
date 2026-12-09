@@ -155,7 +155,7 @@ function FileBrowser({
             {!node.isLeaf ? (
               <>
                 <span className="skillTreeChevron" aria-hidden="true">
-                  {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </span>
                 <span className="skillTreeIcon isFolder" aria-hidden="true">
                   {isOpen ? <FolderOpen size={14} /> : <Folder size={14} />}

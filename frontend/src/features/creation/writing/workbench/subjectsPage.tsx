@@ -66,7 +66,7 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
 
   return <div className="writingDocument writingSubjects">
     <header className="writingPageHeader"><h1>主体设定</h1>
-      <Button icon={<Plus size={15} aria-hidden="true" />} disabled={busy} onClick={() => setEditor({ subject: null })}>新建主体</Button>
+      <Button icon={<Plus size={16} aria-hidden="true" />} disabled={busy} onClick={() => setEditor({ subject: null })}>新建主体</Button>
     </header>
     {notice && <div className="writingConfirm" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice('')}>关闭</button></div>}
     <div className="writingSubjectToolbar"><Button type="text" onClick={() => { setShowArchived(!showArchived); selectSubject(null); }}>{showArchived ? '返回主体' : '已归档'}</Button><div className="writingSubjectTabs" role="tablist" aria-label="主体分类">{subjectKinds.map((id) => <button key={id} type="button"
@@ -89,11 +89,11 @@ export function SubjectsPage({ workspace }: { workspace: WritingWorkspace }) {
           onClick={(event) => { opener.current = event.currentTarget; selectSubject(item.id); }}>
           <div className="writingSubjectCardTop"><div className="writingSubjectAvatar" aria-hidden="true">
             {kind === 'character' && <span>{item.name.trim().slice(0, 1)}</span>}
-            {kind === 'scene' && <MapPin size={28} strokeWidth={1.4} />}{kind === 'prop' && <Package size={28} strokeWidth={1.4} />}
+            {kind === 'scene' && <MapPin size={24} strokeWidth={1.5} />}{kind === 'prop' && <Package size={24} strokeWidth={1.5} />}
           </div><div className="writingSubjectCardIdentity"><span className="writingSubjectRole">{item.profile.role || subjectSchema[kind].label}</span>
             <strong>{item.name}</strong><span className="writingSubjectCardMeta">{subjectSchema[kind].fields.filter((field) => field.key !== 'role')
               .map((field) => subjectFieldValue(field.key, item.profile[field.key])).filter(Boolean).join(' · ')}</span>
-          </div><ChevronRight size={15} aria-hidden="true" /></div>
+          </div><ChevronRight size={16} aria-hidden="true" /></div>
           <p>{item.summary || '尚未填写一句话设定'}</p>
         </button>)}</div> : <div className="writingSubjectEmpty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`还没有${subjectSchema[kind].label}`} /></div>}
       </div>

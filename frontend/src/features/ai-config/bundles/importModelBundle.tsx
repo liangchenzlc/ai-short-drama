@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { modelBundles } from '@host/api/ai-config/bundles';
 import { ApiError, errorMessage } from '@host/api/http';
 import { notifyAiConfigsChanged } from '@host/features/ai-config/catalog/config-events';
@@ -84,7 +85,7 @@ export function ImportModelBundle({ onClose, onImported }: { onClose: () => void
           if (!busy) chooseFile(event.dataTransfer.files[0]);
         }}>
           <button type="button" className="modelBundleFileTarget" data-dialog-autofocus disabled={busy} onClick={() => input.current?.click()}>
-            <span className="modelBundleFileIcon"><FileJson size={21} aria-hidden="true" /></span>
+            <span className="modelBundleFileIcon"><FileJson size={24} aria-hidden="true" /></span>
             <strong title={file?.name}>{file?.name ?? '选择 JSON 文件'}</strong>
             <span className="modelBundleHint">{file ? '点击更换文件' : '或将文件拖到这里'}</span>
           </button>
@@ -92,7 +93,7 @@ export function ImportModelBundle({ onClose, onImported }: { onClose: () => void
         </div>}
         {preview && <>
           <div className="modelBundleFileSummary">
-            <span className="modelBundleFileIcon"><FileJson size={20} aria-hidden="true" /></span>
+            <span className="modelBundleFileIcon"><FileJson size={16} aria-hidden="true" /></span>
             <div><strong title={file?.name}>{file?.name}</strong><span className="modelBundleHint">{preview.providers.length} 个供应商 · {modelCount} 个模型</span></div>
             <Button size="small" disabled={busy} onClick={() => input.current?.click()}>更换文件</Button>
           </div>
@@ -108,7 +109,7 @@ export function ImportModelBundle({ onClose, onImported }: { onClose: () => void
       <div className="dialog-actions modelDialogActions">
         {!preview && <a className="modelBundleSchema" href="/api/v1/ai-model-configs/bundles/schema" download="model-bundle-v1.schema.json">下载 JSON 结构定义</a>}
         <Button disabled={busy} onClick={onClose}>取消</Button>
-        <Button htmlType="submit" type="primary" loading={busy} disabled={!file}>{stale ? '重新预览' : preview ? '确认导入' : '预览配置'}</Button>
+        <BusyButton htmlType="submit" type="primary" loading={busy} disabled={!file}>{stale ? '重新预览' : preview ? '确认导入' : '预览配置'}</BusyButton>
       </div>
     </form>
   </Dialog>;

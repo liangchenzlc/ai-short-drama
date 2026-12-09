@@ -65,7 +65,7 @@ export function StoryboardPreviewDialog({ projectId, workspaceId, episodeId, epi
       player.current?.toggle();
     }}>
       <AssemblyPlayer ref={player} clips={clips} aspect="16:9" ariaLabel="分镜视频预览"
-        emptyContent={<><Clapperboard size={40} strokeWidth={1.25} /><span>本集暂无可预览的视频</span></>}
+        emptyContent={<><Clapperboard size={24} strokeWidth={1.5} /><span>本集暂无可预览的视频</span></>}
         onFrame={setFrame} onPlaying={() => {}} onRefresh={refreshVideos} />
       {entries.length ? <StoryboardPreviewTrack entries={entries} frame={frame} disabled={!clips.length}
         onSeek={(at) => player.current?.seek(at)} /> : <div className="storyboardPreviewTrack isEmpty" aria-label="分镜视频轨道">暂无分镜</div>}

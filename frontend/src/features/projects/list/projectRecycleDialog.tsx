@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError } from '@host/api/http';
 import { projectError, projectsApi } from '@host/api/projects/management';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
@@ -82,7 +83,7 @@ export function ProjectRecycleDialog({ onClose, onRestored }: ProjectRecycleDial
                 <li key={project.id}>
                   <div className="projectRecycleInfo">
                     <span className="projectRecycleIcon">
-                      <Icon name={isCanvas ? 'scene' : 'film'} size={18} />
+                      <Icon name={isCanvas ? 'scene' : 'film'} size={16} />
                     </span>
                     <div>
                       <h3 title={project.name}>{project.name}</h3>
@@ -91,14 +92,14 @@ export function ProjectRecycleDialog({ onClose, onRestored }: ProjectRecycleDial
                   </div>
                   <div className="projectRecycleCardFooter">
                     <time dateTime={project.archived_at} title="移入时间">{archiveDate.format(new Date(project.archived_at))}</time>
-                    <Button
+                    <BusyButton
                       aria-label={`恢复 ${project.name}`}
                       disabled={Boolean(failure?.refreshRequired || (restoring && restoring !== project.id))}
                       loading={restoring === project.id}
                       onClick={() => void restore(project)}
                     >
                       恢复
-                    </Button>
+                    </BusyButton>
                   </div>
                 </li>
               );

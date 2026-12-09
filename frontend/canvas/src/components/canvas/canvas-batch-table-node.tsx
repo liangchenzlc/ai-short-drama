@@ -166,12 +166,12 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                             {!readOnly ? (
                                 <>
                                     <Tooltip title={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS ? "至少保留 1 组参考图" : "减少一组参考图"}>
-                                        <button type="button" aria-label="减少一组参考图" className="grid size-5 place-items-center rounded-md transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 dark:hover:bg-white/10" style={{ color: theme.node.text }} disabled={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS} onClick={onRemoveReferenceColumn}>
+                                        <button type="button" aria-label="减少一组参考图" className="grid size-5 place-items-center rounded-md studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }} disabled={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS} onClick={onRemoveReferenceColumn}>
                                             <Minus className="size-3.5" />
                                         </button>
                                     </Tooltip>
                                     <Tooltip title={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS ? "最多支持 6 组参考图" : `新增参考图 ${referenceColumns.length + 1}`}>
-                                        <button type="button" aria-label={`新增参考图 ${referenceColumns.length + 1}`} className="grid size-5 place-items-center rounded-md transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 dark:hover:bg-white/10" style={{ color: theme.node.text }} disabled={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS} onClick={onAddReferenceColumn}>
+                                        <button type="button" aria-label={`新增参考图 ${referenceColumns.length + 1}`} className="grid size-5 place-items-center rounded-md studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text }} disabled={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS} onClick={onAddReferenceColumn}>
                                             <Plus className="size-3.5" />
                                         </button>
                                     </Tooltip>
@@ -207,7 +207,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
             </div>
 
             <div className="thin-scrollbar min-h-0 flex-1 overflow-auto rounded-b-[inherit]" onPointerDown={(event) => event.stopPropagation()}>
-                <div className="sticky top-0 z-10 grid h-9 items-center border-b px-3 text-center text-[11px] font-medium" style={{ borderColor: theme.node.stroke, background: theme.node.panel, color: theme.node.muted, gridTemplateColumns }}>
+                <div className="sticky top-0 z-10 grid h-9 items-center border-b px-3 text-center text-[length:var(--text-small)] font-medium" style={{ borderColor: theme.node.stroke, background: theme.node.panel, color: theme.node.muted, gridTemplateColumns }}>
                     <span className="min-w-0 truncate px-1">任务</span>
                     {referenceColumns.map((column) => (
                         <span
@@ -240,7 +240,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         const effectivePrompt = batchPromptForRow(table, row);
                         const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : table.operation === "try_on" && row.inputNodeIds.filter(Boolean).length < 2 ? "批量换装至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
                         return (
-                            <div key={row.id} className="group grid items-center border-b px-3 py-3 transition-colors hover:bg-black/[.025] dark:hover:bg-white/[.025]" style={{ borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
+                            <div key={row.id} className="group grid items-center border-b px-3 py-3 studioFeedbackMotion hover:bg-black/[.025] dark:hover:bg-white/[.025]" style={{ borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
                                 <div className="flex items-center justify-center gap-1.5">
                                     {!readOnly ? <Switch size="small" checked={row.enabled} aria-label={`启用任务 ${index + 1}`} onChange={(enabled) => onUpdateRow(row.id, { enabled })} /> : null}
                                     <span className="tabular-nums" style={{ color: theme.node.muted }}>{index + 1}</span>
@@ -271,14 +271,14 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                                         aria-label={`任务 ${index + 1} 提示词`}
                                         placeholder={hasGlobalPrompt ? "已使用全局提示词，可在此填写行级覆盖" : "描述生成目标，输入 @ 引用本行参考图"}
                                         containerClassName="h-[108px]"
-                                        className="thin-scrollbar h-full w-full overflow-y-auto rounded-lg border px-3 py-2 text-xs leading-5 outline-none transition-shadow focus-visible:ring-2"
+                                        className="thin-scrollbar h-full w-full overflow-y-auto rounded-lg border px-3 py-2 text-xs leading-5 outline-none studioFeedbackMotion"
                                         style={{ background: inputSurface, borderColor: theme.node.stroke, color: theme.node.text }}
                                         onChange={(prompt) => onUpdateRow(row.id, { prompt })}
                                         onSubmit={!readOnly && ready && !status.loading ? () => onGenerate([row.id]) : undefined}
                                         onPointerDown={(event) => event.stopPropagation()}
                                         onWheel={(event) => event.stopPropagation()}
                                     />
-                                    <div className="mt-1 truncate px-0.5 text-[10px]" style={{ color: theme.node.faint }}>
+                                    <div className="mt-1 truncate px-0.5 text-[length:var(--text-small)]" style={{ color: theme.node.faint }}>
                                         {readOnly ? "输入 @ 插入参考图" : "输入 @ 插入参考图 · ⌘/Ctrl + Enter 生成此行"}
                                     </div>
                                 </div>
@@ -295,7 +295,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                                         <Tooltip title={disabledReason || (completedRow ? "重新生成这一行" : "只生成这一行")}>
                                             <Button type={completedRow ? "text" : "primary"} size="small" className="w-8 px-0" disabled={Boolean(disabledReason)} icon={status.loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} onClick={() => onGenerate([row.id])} />
                                         </Tooltip>
-                                        <Tooltip title="删除这一行"><Button type="text" size="small" className="w-7 px-0 opacity-60 transition-opacity group-hover:opacity-100" danger icon={<Trash2 className="size-3.5" />} onClick={() => onRemoveRow(row.id)} /></Tooltip>
+                                        <Tooltip title="删除这一行"><Button type="text" size="small" className="w-7 px-0 opacity-60 studioFeedbackMotion group-hover:opacity-100" danger icon={<Trash2 className="size-3.5" />} onClick={() => onRemoveRow(row.id)} /></Tooltip>
                                     </div>
                                 ) : <span />}
                             </div>
@@ -304,7 +304,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                 ) : (
                     <div className="grid min-h-44 place-items-center px-5 text-center">
                         <div className="flex max-w-sm flex-col items-center gap-2">
-                            <div className="grid size-10 place-items-center rounded-xl" style={{ background: theme.accent.primarySoft, color: theme.node.text }}><Rows3 className="size-5" /></div>
+                            <div className="grid size-10 place-items-center rounded-xl" style={{ background: theme.accent.primarySoft, color: theme.node.text }}><Rows3 className="size-4" /></div>
                             <div className="font-medium">还没有批量任务</div>
                             <p className="m-0 leading-5" style={{ color: theme.node.muted }}>把图片连接到左侧参考图端口后同步连线，或先添加一行手工配置。</p>
                             {!readOnly ? <Button size="small" icon={<Plus className="size-3.5" />} onClick={onAddRow}>添加第一条任务</Button> : null}
@@ -321,7 +321,7 @@ function BatchChoiceGroup({ ariaLabel, options, value, onChange, theme, compact 
         <div role="group" aria-label={ariaLabel} className="flex shrink-0 items-center rounded-lg p-0.5" style={{ background: theme.node.panel }}>
             {options.map((option) => {
                 const selected = option.value === value;
-                return <button key={option.value} type="button" aria-pressed={selected} disabled={disabled} className={`rounded-md font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "min-w-7 px-1.5 py-1 text-[10px]" : "px-2.5 py-1.5 text-[11px]"}`} style={{ background: selected ? theme.accent.primary : "transparent", color: selected ? theme.accent.onPrimary : theme.node.muted }} onClick={() => onChange(option.value)}>{option.label}</button>;
+                return <button key={option.value} type="button" aria-pressed={selected} disabled={disabled} className={`rounded-md font-medium studioFeedbackMotion   disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "min-w-7 px-1.5 py-1 text-[length:var(--text-small)]" : "px-2.5 py-1.5 text-[length:var(--text-small)]"}`} style={{ background: selected ? theme.accent.primary : "transparent", color: selected ? theme.accent.onPrimary : theme.node.muted }} onClick={() => onChange(option.value)}>{option.label}</button>;
             })}
         </div>
     );
@@ -347,7 +347,7 @@ function BatchReferenceHandle({ column, index, theme, commonStyle, onConnectStar
     return (
         <Tooltip title={`连接到${column.label}`} placement="left">
             <button type="button" aria-label={`${column.label}连线点`} className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none" style={{ ...commonStyle, top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP, cursor: "crosshair" }} onPointerEnter={(event) => { setHovered(true); update(event); }} onPointerMove={update} onPointerLeave={reset} onPointerDown={(event) => { event.stopPropagation(); onConnectStart(event, handleId); }} onPointerUp={(event) => { event.stopPropagation(); onConnectDrop?.(event, handleId); }}>
-                <span className="grid size-[18px] place-items-center rounded-full border text-[8px] font-semibold shadow-sm transition-transform duration-100 group-hover:scale-125 group-focus-visible:scale-125" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${hovered ? 1.06 : 1})`, background: theme.node.panel, borderColor: theme.accent.primary, color: theme.accent.primary }}>{index + 1}</span>
+                <span className="grid size-[18px] place-items-center rounded-full border text-[length:var(--text-small)] font-semibold shadow-sm studioFeedbackMotion group-hover:scale-125 group-focus-visible:scale-125" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${hovered ? 1.06 : 1})`, background: theme.node.panel, borderColor: theme.accent.primary, color: theme.accent.primary }}>{index + 1}</span>
             </button>
         </Tooltip>
     );
@@ -388,7 +388,7 @@ function ReferenceThumbnail({ node, label, theme, readOnly, rowId, columnIndex, 
                 }}
             >
                 {filled ? <CachedResourceImage eager src={node.metadata?.previewContent || node.metadata?.content} storageKey={node.metadata?.storageKey} alt={node.title || "参考图"} className="size-16 object-cover" fallback={fallback} /> : fallback}
-                <span className="absolute bottom-1 left-1 rounded px-1 py-0.5 text-[8px] font-medium text-white" style={{ background: "rgba(0,0,0,.58)" }}>{label}</span>
+                <span className="absolute bottom-1 left-1 rounded px-1 py-0.5 text-[length:var(--text-small)] font-medium text-white" style={{ background: "rgba(0,0,0,.58)" }}>{label}</span>
             </button>
         </Tooltip>
     );
@@ -436,7 +436,7 @@ function EmptyThumbnail({ theme, compact = false }: { theme: CanvasTheme; compac
             {compact ? <ImageIcon className="size-4" /> : (
                 <span className="flex flex-col items-center gap-0.5">
                     <Upload className="size-4" />
-                    <span className="text-[9px] leading-none">上传</span>
+                    <span className="text-[length:var(--text-small)] leading-none">上传</span>
                 </span>
             )}
         </div>

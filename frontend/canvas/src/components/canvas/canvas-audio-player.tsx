@@ -57,7 +57,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                 <button
                     type="button"
                     aria-label={isPlaying ? `暂停${label}` : `播放${label}`}
-                    className="grid size-10 shrink-0 place-items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                    className="grid size-10 shrink-0 place-items-center rounded-full border studioFeedbackMotion disabled:cursor-not-allowed disabled:opacity-45"
                     style={{ borderColor: `${theme.node.activeStroke}80`, background: `${theme.node.activeStroke}18`, color: theme.node.activeStroke }}
                     disabled={isLoading || (!source.content && !source.storageKey)}
                     onPointerDown={stopCanvasEvent}
@@ -70,7 +70,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                     {isLoading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : isPlaying ? <Pause className="size-4" aria-hidden="true" /> : <Play className="ml-0.5 size-4" aria-hidden="true" />}
                 </button>
                 <div className="relative min-w-0 flex-1">
-                    <div className="relative mb-1 flex items-center gap-2 text-[var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
+                    <div className="relative mb-1 flex items-center gap-2 text-[length:var(--fs-label)] tabular-nums" style={{ color: theme.node.muted }}>
                         <span>{formatAudioTime(snapshot.currentTimeMs)}/{durationMs ? formatAudioTime(durationMs) : "--:--"}</span>
                     </div>
                     <input
@@ -96,14 +96,14 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                 {waveform.map((height, index) => (
                     <span
                         key={`${node.id}-${index}`}
-                        className="min-w-0 flex-1 rounded-full transition-opacity duration-150"
+                        className="min-w-0 flex-1 rounded-full studioFeedbackMotion"
                         style={{ height: `${Math.max(18, Math.round(height * 100))}%`, background: theme.node.activeStroke, opacity: index / waveform.length <= progress ? 0.9 : 0.22 }}
                     />
                 ))}
             </div>
 
             {isError ? (
-                <div role="status" className="flex min-w-0 items-center gap-1.5 truncate text-[var(--fs-tiny)]" style={{ color: theme.accent.danger || theme.node.muted }}>
+                <div role="status" className="flex min-w-0 items-center gap-1.5 truncate text-[length:var(--fs-tiny)]" style={{ color: theme.accent.danger || theme.node.muted }}>
                     <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{snapshot.error || "音频播放失败"}</span>
                 </div>

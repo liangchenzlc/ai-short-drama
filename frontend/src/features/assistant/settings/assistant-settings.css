@@ -1,10 +1,10 @@
 .assistant-settings-content { width: min(100%, 800px); }
-.assistant-instructions { display: grid; gap: 14px; padding-top: 8px; }
-.assistant-instructions > label { font-size: 14px; color: var(--ink); }
-.assistant-instructions textarea { min-height: 280px; resize: vertical; line-height: 1.8; padding: 16px; }
-.assistant-instructions-footer { display: flex; align-items: center; gap: 14px; color: var(--sub); font-size: 12px; }
+.assistant-instructions { display: grid; gap: 12px; padding-top: 8px; }
+.assistant-instructions > label { font-size: var(--text-body); color: var(--ink); }
+.assistant-instructions textarea { min-height: 280px; resize: none; line-height: 1.8; padding: 16px; }
+.assistant-instructions-footer { display: flex; align-items: center; gap: 12px; color: var(--sub); font-size: var(--text-label); }
 .assistant-instructions-footer > span:first-child { margin-right: auto; }
 .settings-conflicts { max-height: 60vh; overflow: auto; }
-.settings-conflicts section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 14px; border-bottom: 1px solid var(--hair); }
+.settings-conflicts section { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 12px; border-bottom: 1px solid var(--hair); }
 .settings-conflicts strong { grid-column: 1 / -1; }
 .settings-conflicts p { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -54,7 +54,7 @@ export function CopyButton({ text, label = '复制', showLabel = false, classNam
       title={copied ? '已复制' : label}
       onClick={() => void handleCopy()}
     >
-      {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+      {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
       {showLabel ? <span>{copied ? '已复制' : label}</span> : null}
     </button>
   );

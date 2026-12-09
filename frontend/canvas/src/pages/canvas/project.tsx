@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { CreativeAssistantSidebar } from "./creative-assistant-sidebar";
 import { useCreativeAssistantLayout } from "./use-creative-assistant-layout";
@@ -2532,7 +2533,7 @@ function InfiniteCanvasPage() {
                 <p role="alert">{accessError || loadError}</p>
                 <Button onClick={accessError ? () => window.location.reload() : retryLoad}>重新加载</Button>
                 {settingsNavigation.projectId === projectId && settingsNavigation.error ? <p role="alert">{settingsNavigation.error}</p> : null}
-                <Button loading={settingsNavigation.projectId === projectId && settingsNavigation.pending} onClick={() => void navigateToHostProjects()}>返回工作台</Button>
+                <BusyButton loading={settingsNavigation.projectId === projectId && settingsNavigation.pending} onClick={() => void navigateToHostProjects()}>返回工作台</BusyButton>
             </main>
         );
     if (!projectLoaded) return <CanvasRefreshShell />;
@@ -2929,16 +2930,16 @@ function InfiniteCanvasPage() {
 
                         {connectionReplaceHover ? (
                             <div
-                                className="pointer-events-none fixed z-[var(--z-dialog-popover)] flex select-none items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white/90 shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-md transition-all"
+                                className="pointer-events-none fixed z-[var(--z-dialog-popover)] flex select-none items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[length:var(--text-small)] font-medium text-white/90 shadow-[0_8px_24px_rgba(0,0,0,0.4)] studioFeedbackMotion"
                                 style={{
                                     left: connectionReplaceHover.clientX + 14,
                                     top: connectionReplaceHover.clientY + 14,
                                     transform: "translateY(-50%)",
                                 }}
                             >
-                                <ArrowLeftRight className="size-3 text-blue-400" />
+                                <ArrowLeftRight className="size-3.5 text-blue-400" />
                                 <span>松开替换</span>
-                                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-200">@{connectionReplaceHover.referenceLabel}</span>
+                                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[length:var(--text-small)] font-semibold text-blue-200">@{connectionReplaceHover.referenceLabel}</span>
                             </div>
                         ) : null}
 

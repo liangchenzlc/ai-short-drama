@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Conversations } from '@ant-design/x';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
@@ -339,9 +340,9 @@ export function AssistantHistory({
                 />
               </label>
               <div>
-                <Button htmlType="submit" type="primary" loading={busy} disabled={!title.trim()}>
+                <BusyButton htmlType="submit" type="primary" loading={busy} disabled={!title.trim()}>
                   保存
-                </Button>
+                </BusyButton>
                 <Button disabled={busy} onClick={() => setRenaming(null)}>
                   取消
                 </Button>
@@ -369,7 +370,7 @@ export function AssistantHistory({
           ) : null}
         </div>
         <footer className="ai-assistant-history-footer">
-          <Button
+          <BusyButton
             disabled={busy}
             loading={busy}
             onClick={() =>
@@ -380,7 +381,7 @@ export function AssistantHistory({
             }
           >
             新对话
-          </Button>
+          </BusyButton>
           <Button disabled={busy} onClick={onClose}>
             关闭
           </Button>

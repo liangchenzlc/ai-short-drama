@@ -1,3 +1,4 @@
+import { MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useLayoutEffect } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -41,17 +42,19 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
     return (
         <ConfigProvider locale={zhCN} theme={getAntThemeConfig(dark, appearance.activeSkin)}>
-            <App message={{ duration: 3, maxCount: 3 }} notification={{ duration: 4.5, maxCount: 3, placement: "topRight" }}>
-                <QueryClientProvider client={appQueryClient}>
-                    {isolateDevRepro ? (
-                        children
-                    ) : (
-                        <WorkspaceBootstrapHydrator>
-                            <ClientRootBoundary>{children}</ClientRootBoundary>
-                        </WorkspaceBootstrapHydrator>
-                    )}
-                </QueryClientProvider>
-            </App>
+            <MotionConfig reducedMotion="user">
+                <App message={{ duration: 3, maxCount: 3 }} notification={{ duration: 4.5, maxCount: 3, placement: "topRight" }}>
+                    <QueryClientProvider client={appQueryClient}>
+                        {isolateDevRepro ? (
+                            children
+                        ) : (
+                            <WorkspaceBootstrapHydrator>
+                                <ClientRootBoundary>{children}</ClientRootBoundary>
+                            </WorkspaceBootstrapHydrator>
+                        )}
+                    </QueryClientProvider>
+                </App>
+            </MotionConfig>
         </ConfigProvider>
     );
 }

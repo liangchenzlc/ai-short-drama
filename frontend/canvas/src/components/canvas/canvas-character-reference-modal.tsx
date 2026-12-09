@@ -31,7 +31,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
             <div className="grid h-[min(720px,calc(100dvh-48px))] min-h-0 overflow-hidden bg-background text-foreground grid-cols-[minmax(0,1.55fr)_minmax(360px,.85fr)] grid-rows-1">
                 <section className="relative min-h-0 overflow-hidden border-border bg-foreground/[.035] border-b-0 border-r" aria-label="角色三视图">
                     <div className="absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-between px-5 pr-14">
-                        <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border/80 bg-background/80 px-2.5 text-[var(--fs-label)] font-medium shadow-sm backdrop-blur-xl">
+                        <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border/80 bg-background/80 px-2.5 text-[length:var(--fs-label)] font-medium shadow-sm">
                             <ImageIcon className="size-3.5" />
                             人物三视图
                         </span>
@@ -54,7 +54,7 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
                     ) : (
                         <div className="grid h-full place-items-center px-8 text-center text-foreground/35">
                             <div>
-                                <UserRound className="mx-auto size-14 stroke-[1.25]" />
+                                <UserRound className="mx-auto size-6 stroke-[1.25]" />
                                 <p className="mt-3 text-xs">尚未绑定人物三视图</p>
                             </div>
                         </div>
@@ -65,11 +65,11 @@ export function CanvasCharacterReferenceModal({ node, open, onClose, loading = f
                     <header className="border-b border-border px-6 pb-5 pt-7 pr-14">
                         <div className="flex items-start gap-3">
                             <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-md bg-foreground/[.07]">
-                                <UserRound className="size-4.5" />
+                                <UserRound className="size-4" />
                             </span>
                             <div className="min-w-0">
                                 <h2 className="truncate text-xl font-semibold leading-7">{name}</h2>
-                                <p className="mt-1 text-[var(--fs-label)] text-foreground/45">画布角色</p>
+                                <p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">画布角色</p>
                             </div>
                         </div>
                         <div className="mt-4 flex flex-wrap gap-1.5">
@@ -118,7 +118,7 @@ function DetailSection({ icon, title, children }: { icon: ReactNode; title: stri
 
 function DetailRow({ label, value, emphasis = false }: { label: string; value?: string; emphasis?: boolean }) {
     return (
-        <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 py-3 text-[var(--fs-caption)] leading-5">
+        <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 py-3 text-[length:var(--fs-caption)] leading-5">
             <dt className="text-foreground/42">{label}</dt>
             <dd className={value ? (emphasis ? "font-medium text-emerald-600 dark:text-emerald-300" : "text-foreground/78") : "text-foreground/28"}>{value || "未设置"}</dd>
         </div>
@@ -127,7 +127,7 @@ function DetailRow({ label, value, emphasis = false }: { label: string; value?: 
 
 function StatusDot({ icon, ready, readyLabel, emptyLabel }: { icon: ReactNode; ready: boolean; readyLabel: string; emptyLabel: string }) {
     return (
-        <span className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[var(--fs-tiny)] font-medium ${ready ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-background/65 text-foreground/42"}`}>
+        <span className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[length:var(--fs-tiny)] font-medium ${ready ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-background/65 text-foreground/42"}`}>
             <span className="[&_svg]:size-3">{icon}</span>
             {ready ? readyLabel : emptyLabel}
         </span>

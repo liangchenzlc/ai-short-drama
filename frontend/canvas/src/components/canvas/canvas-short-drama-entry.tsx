@@ -27,7 +27,7 @@ export function CanvasShortDramaEmptyState({ onCreatePipeline, onStartFreeform, 
                 </div>
                 <div className="grid gap-3 grid-cols-2">
                     <PathCard
-                        icon={<Clapperboard className="size-5" />}
+                        icon={<Clapperboard className="size-4" />}
                         title="自己创作"
                         description="搭好短剧骨架，再逐镜头编辑和生成。"
                         action="创建短剧流水线"
@@ -37,7 +37,7 @@ export function CanvasShortDramaEmptyState({ onCreatePipeline, onStartFreeform, 
                         onClick={onCreatePipeline}
                     />
                     <PathCard
-                        icon={<Plus className="size-5" />}
+                        icon={<Plus className="size-4" />}
                         title="自由空白画布"
                         description="不预设流程，自由添加文本、图片、音频和视频。"
                         action="从空白画布开始"
@@ -58,8 +58,8 @@ export function CanvasShortDramaEmptyState({ onCreatePipeline, onStartFreeform, 
                             ],
                         }}
                     >
-                        <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10" style={{ color: theme.node.muted, ...focusStyle }}>
-                            <MoreHorizontal className="size-4" />其他起点<ChevronDown className="size-3" />
+                        <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.muted, ...focusStyle }}>
+                            <MoreHorizontal className="size-4" />其他起点<ChevronDown className="size-3.5" />
                         </button>
                     </Dropdown>
                 </div>
@@ -105,7 +105,7 @@ export function CanvasFreeformEmptyState({ commands, onOpenAssistant }: { comman
                 {onOpenAssistant ? (
                     <button
                         type="button"
-                        className="mt-1.5 rounded-md px-2.5 py-1 text-xs opacity-70 transition-opacity hover:opacity-100"
+                        className="mt-1.5 rounded-md px-2.5 py-1 text-xs opacity-70 studioFeedbackMotion hover:opacity-100"
                         style={{ color: theme.node.muted }}
                         onDoubleClick={(event) => event.stopPropagation()}
                         onClick={onOpenAssistant}
@@ -127,13 +127,13 @@ export function CanvasFreeformEmptyState({ commands, onOpenAssistant }: { comman
                                 aria-label={item.label}
                                 onDoubleClick={(event) => event.stopPropagation()}
                                 onClick={() => { if (!command.disabledReason) command.onClick(); }}
-                                className={`group flex min-h-[56px] min-w-0 flex-row items-center gap-3 rounded-lg border px-3 py-2 text-left shadow-sm outline-none transition focus-visible:ring-2 motion-reduce:transition-none ${command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:-translate-y-0.5 hover:brightness-105 motion-reduce:hover:translate-y-0"}`}
+                                className={`group flex min-h-[56px] min-w-0 flex-row items-center gap-3 rounded-lg border px-3 py-2 text-left shadow-sm outline-none studioFeedbackMotion  motion-reduce:transition-none ${command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:-translate-y-0.5 hover:brightness-105 motion-reduce:hover:translate-y-0"}`}
                                 style={{ background: theme.node.fill, borderColor: theme.node.stroke, boxShadow: theme.node.shadow, "--tw-ring-color": theme.accent.primary } as CSSProperties}
                             >
                                 <span className="grid size-9 shrink-0 place-items-center rounded-md" style={{ color: "#fff", background: item.accent, boxShadow: `0 6px 16px ${item.accent}33` }}>{item.icon}</span>
                                 <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                                     <span className="min-w-0 text-xs font-medium leading-4 truncate">{item.label}</span>
-                                    {(command.disabledReason ? "正在开发" : item.badge) ? <span className="shrink-0 rounded bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium max-[480px]:hidden" style={{ color: theme.node.muted }}>{command.disabledReason ? "正在开发" : item.badge}</span> : null}
+                                    {(command.disabledReason ? "正在开发" : item.badge) ? <span className="shrink-0 rounded bg-cyan-500/10 px-1.5 py-0.5 text-[length:var(--text-small)] font-medium max-[480px]:hidden" style={{ color: theme.node.muted }}>{command.disabledReason ? "正在开发" : item.badge}</span> : null}
                                 </span>
                             </button>
                         );
@@ -159,11 +159,11 @@ function PathCard({ icon, title, description, action, accent, theme, focusStyle,
     onClick: () => void;
 }) {
     return (
-        <section className="flex min-h-[176px] flex-col rounded-lg border p-4 shadow-sm backdrop-blur" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+        <section className="flex min-h-[176px] flex-col rounded-lg border p-4 shadow-sm" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
             <span className="grid size-9 place-items-center rounded-md" style={{ background: `${accent}16`, color: accent }}>{icon}</span>
             <div className="mt-3 text-base font-semibold">{title}</div>
             <p className="mt-1 min-h-10 text-sm leading-5" style={{ color: theme.node.muted }}>{description}</p>
-            <button type="button" className="mt-auto inline-flex h-9 w-full items-center justify-between rounded-md border px-3 text-sm font-semibold outline-none transition hover:brightness-105 focus-visible:ring-2" style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text, ...focusStyle }} onClick={onClick}>
+            <button type="button" className="mt-auto inline-flex h-9 w-full items-center justify-between rounded-md border px-3 text-sm font-semibold outline-none studioFeedbackMotion hover:brightness-105" style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text, ...focusStyle }} onClick={onClick}>
                 <span>{action}</span><ArrowRight className="size-4" />
             </button>
         </section>
@@ -180,7 +180,7 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
     const theme = canvasThemes[useActiveTheme()];
     if (!progress.active || collapsed) return null;
     return (
-        <div data-canvas-no-zoom className="absolute left-1/2 top-[var(--canvas-topbar-offset)] z-[var(--z-toolbar)] flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1 rounded-lg border p-1 shadow-sm backdrop-blur" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+        <div data-canvas-no-zoom className="absolute left-1/2 top-[var(--canvas-topbar-offset)] z-[var(--z-toolbar)] flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1 rounded-lg border p-1 shadow-sm" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
             <div className="hide-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto">
                 <div className="flex shrink-0 items-center px-[var(--space-1)]">
                     {progress.steps.map((step, index) => (
@@ -188,19 +188,19 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
                             {index ? (
                                 <span
                                     aria-hidden
-                                    className="shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none"
+                                    className="shrink-0 rounded-full studioFeedbackMotion motion-reduce:transition-none"
                                     style={{ width: "var(--flow-step-track-width)", height: "var(--flow-step-track-height)", background: step.status === "pending" ? theme.node.stroke : theme.accent.primary }}
                                 />
                             ) : null}
                             <button
                                 type="button"
                                 aria-current={step.status === "current" ? "step" : undefined}
-                                className="flex h-8 shrink-0 items-center gap-[var(--flow-step-gap)] rounded-md px-[var(--space-1-half)] outline-none transition-colors motion-reduce:transition-none hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-inset dark:hover:bg-white/10"
+                                className="flex h-8 shrink-0 items-center gap-[var(--flow-step-gap)] rounded-md px-[var(--space-1-half)] outline-none studioFeedbackMotion motion-reduce:transition-none hover:bg-black/5 focus-visible:ring-inset dark:hover:bg-white/10"
                                 style={{ "--tw-ring-color": theme.accent.primary } as CSSProperties}
                                 onClick={() => onStepClick(step.id)}
                             >
                                 <span
-                                    className="grid shrink-0 place-items-center rounded-full font-semibold transition-all duration-150 motion-reduce:transition-none"
+                                    className="grid shrink-0 place-items-center rounded-full font-semibold studioFeedbackMotion motion-reduce:transition-none"
                                     style={{
                                         width: step.status === "current" ? "var(--flow-step-node-current)" : "var(--flow-step-node)",
                                         height: step.status === "current" ? "var(--flow-step-node-current)" : "var(--flow-step-node)",
@@ -214,7 +214,7 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
                                     {step.status === "completed" ? <Check className="size-3.5" /> : index + 1}
                                 </span>
                                 <span
-                                    className="whitespace-nowrap text-[var(--fs-caption)] font-semibold transition-colors duration-150 motion-reduce:transition-none"
+                                    className="whitespace-nowrap text-[length:var(--fs-caption)] font-semibold studioFeedbackMotion motion-reduce:transition-none"
                                     style={{ color: step.status === "current" ? theme.accent.primary : step.status === "completed" ? theme.node.text : theme.node.muted }}
                                 >
                                     {step.label}
@@ -225,8 +225,8 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
                 </div>
             </div>
             <span className="mx-1 h-4 w-px shrink-0" style={{ background: theme.toolbar.border }} />
-            {!progress.completed ? <button type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--fs-label)] outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10" style={{ color: theme.node.muted, "--tw-ring-color": theme.accent.primary } as CSSProperties} onClick={onSkip}><X className="size-3" />跳过导引</button> : null}
-            <button type="button" className="grid size-8 shrink-0 place-items-center rounded-md outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10" style={{ color: theme.node.muted, "--tw-ring-color": theme.accent.primary } as CSSProperties} onClick={onToggle} aria-label="折叠短剧流程"><ChevronUp className="size-3.5" /></button>
+            {!progress.completed ? <button type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[length:var(--fs-label)] outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.muted, "--tw-ring-color": theme.accent.primary } as CSSProperties} onClick={onSkip}><X className="size-3.5" />跳过导引</button> : null}
+            <button type="button" className="grid size-8 shrink-0 place-items-center rounded-md outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.muted, "--tw-ring-color": theme.accent.primary } as CSSProperties} onClick={onToggle} aria-label="折叠短剧流程"><ChevronUp className="size-3.5" /></button>
         </div>
     );
 }
@@ -235,10 +235,10 @@ export function CanvasStylePlaceholderNodeContent({ onChoose }: { onChoose: () =
     const theme = canvasThemes[useActiveTheme()];
     return (
         <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center" style={{ color: theme.node.text }}>
-            <span className="grid size-10 place-items-center rounded-md" style={{ background: `${theme.accent.primary}16`, color: theme.accent.primary }}><Palette className="size-5" /></span>
+            <span className="grid size-10 place-items-center rounded-md" style={{ background: `${theme.accent.primary}16`, color: theme.accent.primary }}><Palette className="size-4" /></span>
             <div className="mt-3 text-sm font-semibold">项目画风</div>
             <div className="mt-1 text-xs" style={{ color: theme.node.muted }}>待选择</div>
-            <button type="button" className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium outline-none transition hover:brightness-105 focus-visible:ring-2" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke, "--tw-ring-color": theme.accent.primary } as CSSProperties} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onChoose(); }}><Sparkles className="size-3.5" />选择画风</button>
+            <button type="button" className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium outline-none studioFeedbackMotion hover:brightness-105" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke, "--tw-ring-color": theme.accent.primary } as CSSProperties} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onChoose(); }}><Sparkles className="size-3.5" />选择画风</button>
         </div>
     );
 }
@@ -252,7 +252,7 @@ export function CanvasStoryInputNodeContent({ node, onEdit }: { node: CanvasNode
                 <div className="flex min-w-0 items-center gap-2"><span className="grid size-8 shrink-0 place-items-center rounded-md" style={{ background: theme.toolbar.itemHover, color: theme.node.muted }}><AlignLeft className="size-4" /></span><span className="truncate text-sm font-semibold">故事梗概</span></div>
             </div>
             <div className="mt-4 min-h-0 flex-1 overflow-hidden border-t pt-3 text-xs leading-6" style={{ borderColor: theme.node.stroke, color: content ? theme.node.muted : theme.node.placeholder }}>{content || "写下题材、角色、冲突和结局方向…"}</div>
-            <button type="button" className="mt-3 inline-flex h-8 w-fit items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10" style={{ color: theme.node.text, "--tw-ring-color": theme.accent.primary } as CSSProperties} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" />编辑故事</button>
+            <button type="button" className="mt-3 inline-flex h-8 w-fit items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.text, "--tw-ring-color": theme.accent.primary } as CSSProperties} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" />编辑故事</button>
         </div>
     );
 }

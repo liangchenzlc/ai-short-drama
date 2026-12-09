@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useWorkbenchRefresh } from '@host/features/creation/workspace/sync/workbenchSync';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { generations } from '@host/api/generations/tasks/requests';
@@ -45,7 +46,7 @@ import './storyboardResult.css';
 
 /** 保存、切镜头、采用与离页共享版本围栏和锁；子视图只接收事件，不另建编辑状态。 */
 export function StoryboardWorkspace(props: StoryboardWorkspaceProps) {
-  if (!props.episodeId || !props.writingSession) return <div className="storyboard-workspace"><div className="storyboardEmpty"><Clapperboard size={36} strokeWidth={1.3} /><span>请先添加分集</span></div></div>;
+  if (!props.episodeId || !props.writingSession) return <div className="storyboard-workspace"><div className="storyboardEmpty"><Clapperboard size={24} strokeWidth={1.5} /><span>请先添加分集</span></div></div>;
   return <EpisodeStoryboard {...props} episodeId={props.episodeId} writingSession={props.writingSession} />;
 }
 
@@ -607,7 +608,7 @@ function EpisodeStoryboard({
       const file = event.target.files?.[0]; event.target.value = ''; if (file) void pendingUpload.current?.(file);
     }} />
     {generation.error && <Alert type="warning" message={generation.error} action={<>
-      {generation.uncertain && <><Button loading={generation.busy} onClick={() => void generation.resolve()}>核对原拆分请求</Button><Button disabled={generation.busy} onClick={() => void generation.resolve(true)}>按原请求重试</Button></>}
+      {generation.uncertain && <><BusyButton loading={generation.busy} onClick={() => void generation.resolve()}>核对原拆分请求</BusyButton><Button disabled={generation.busy} onClick={() => void generation.resolve(true)}>按原请求重试</Button></>}
       <Button onClick={generation.download}>下载原请求记录</Button>
       {generation.blocked && <><Button onClick={generation.reread}>重新读取记录</Button><Button onClick={() => void generation.clearBlocked()}>清理损坏记录</Button></>}
     </>} />}
@@ -637,10 +638,10 @@ function EpisodeStoryboard({
       </>} detail={
         <div className="storyboardProduction">
           <StoryboardEditorHeader key={`header:${selectedShotId}`} selectedShot={selectedShot} disabled={selectedDisabled}
-            back={<Button type="text" data-workbench-back aria-label="返回分镜" icon={<ArrowLeft size={18} />} onClick={() => void closeDetail()} />}
+            back={<Button type="text" data-workbench-back aria-label="返回分镜" icon={<ArrowLeft size={16} />} onClick={() => void closeDetail()} />}
             onTitleChange={title => { if (selectedShot) { updateLocal(selectedShot.id, { title }); void saveShot(selectedShot.id); } }}>
             {selectedShot && <div className="storyboardEditorActions">
-              <Button type="text" icon={<History size={15} />} onClick={() => setMediaHistoryOpen(true)}>生成记录</Button>
+              <Button type="text" icon={<History size={16} />} onClick={() => setMediaHistoryOpen(true)}>生成记录</Button>
               {renderShotActions('main')}
             </div>}
           </StoryboardEditorHeader>
@@ -711,6 +712,6 @@ function ShotAssetsDialog({ shot, assets, loading, error, onRetry, onSave, onClo
       {message && <Alert type="error" message={message} />}
     </div>
     <div className="production-dialog-footer"><Button disabled={busy} onClick={onClose}>取消</Button>
-      <Button type="primary" loading={busy} disabled={loading || !!error} onClick={() => void save()}>保存关联</Button></div>
+      <BusyButton type="primary" loading={busy} disabled={loading || !!error} onClick={() => void save()}>保存关联</BusyButton></div>
   </Dialog>;
 }

@@ -7,8 +7,8 @@ import { settingsPath, skillsPath } from '@host/shared/navigation/paths';
 import type { AgentSkill } from '@host/types/assistant/engine';
 import type { MediaAsset } from '@host/types/generations/api';
 import type { PromptCanvasKind, PromptProjectFields, PromptUploadKind } from '@host/types/projects/management';
-import { Alert, Button, Input, type GetRef } from 'antd';
-import { ArrowUp, CircleAlert, Check, FileText, FolderOpen, Image, Music2, Plus, Slash, Upload, Video, X } from 'lucide-react';
+import { Button, Input, Tooltip, type GetRef } from 'antd';
+import { ArrowUp, CircleAlert, Check, FileText, FolderOpen, Image, LoaderCircle, Music2, Plus, Slash, Upload, Video, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject, type ReactNode } from 'react';
 import { documentOrigin, validSeriesCount } from '@host/features/creation/writing/brief/dramaSettings';
 import { scriptCharacterCount } from '@host/features/creation/writing/editor/script-selection';
@@ -86,7 +86,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const inlineOptions = slash ? skillItems : candidates.map((item) => {
     const Icon = materialIcons[item.kind];
     return { value: item.key, label: <span className="homeMentionName" title={item.name}>{item.name}</span>,
-      icon: item.kind === 'image' && item.preview ? <img className="homeMentionThumb" src={item.preview} alt="" /> : <Icon size={15} aria-hidden /> };
+      icon: item.kind === 'image' && item.preview ? <img className="homeMentionThumb" src={item.preview} alt="" /> : <Icon size={14} aria-hidden /> };
   });
   const canSuggest = !busy && !assetPicker && !skills.loading && !skills.error;
   const inlineOpen = !!mention && !skillMenu && canSuggest && inlineOptions.length > 0;
@@ -94,6 +94,8 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
   const modelLabel = { text: '文本模型', image: '图片模型', video: '视频模型', audio: '音频模型' }[models.type];
   const noModels = !models.loading && !models.error && !models.id;
   const modelURL = `${settingsPath}/models?type=${models.type}`;
+
+  const notice = error?.message || issue || models.error || (noModels ? `尚未配置${modelLabel}` : '');
 
   function nameFor(key: string, name: string) {
     const known = aliases.current.get(key);
@@ -264,7 +266,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
           {draft.materials.map((item) => <DraftTag key={item.id} name={item.name} kind={item.kind} preview={item.url} busy={busy}
             onRemove={() => { onChange({ materials: draft.materials.filter((material) => material.id !== item.id) }); setIssue(''); }} />)}
           {files.filter((item) => !item.source).map(fileTag)}
-          {draft.skill && <DraftTag icon={<Slash size={13} />} name={draft.skill.name ?? '技能'} busy={busy} onRemove={() => onChange({ skill: null })} />}
+          {draft.skill && <DraftTag icon={<Slash size={14} />} name={draft.skill.name ?? '技能'} busy={busy} onRemove={() => onChange({ skill: null })} />}
         </div>}
         {source && <div className="homeSourceDrop" onClick={(event) => {
           if (!busy && event.target === event.currentTarget) sourceInput.current?.click();
@@ -308,7 +310,7 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
               options={Object.entries(canvasTypes).map(([key, [label]]) => ({ key, label: <span className="homeMenuOption">{label}{key === kind && <Check size={14} aria-hidden />}</span> }))}
               onChoose={(next) => { setIssue(''); onChange({ canvasKind: next as PromptCanvasKind }); }}>{canvasTypes[kind][0]}</HomeToolMenu>}
             <HomeToolMenu label="素材" triggerRef={materialsTrigger} disabled={busy} icon={<Plus size={16} />}
-              options={[{ key: 'local', label: '本地上传', icon: <Upload size={15} /> }, { key: 'assets', label: '从资产库选择', icon: <FolderOpen size={15} /> }]}
+              options={[{ key: 'local', label: '本地上传', icon: <Upload size={16} /> }, { key: 'assets', label: '从资产库选择', icon: <FolderOpen size={16} /> }]}
               onChoose={(key) => { if (key === 'local') filesInput.current?.click(); else setAssetPicker(true); }}>素材</HomeToolMenu>
             <ComposerSuggestions block={false} open={skillMenuOpen} items={skillItems} rootClassName="homeSuggestionMenu"
               onOpenChange={(open) => { if (!open) setSkillMenu(false); }} onSelect={selectSkill}>
@@ -322,24 +324,24 @@ export function HomeComposer({ draft, input, busy, error, onCheck, onClearError,
             {drama && <DramaEpisodePicker {...settings} />}
           </div>
           <div className="homeComposerActions">
-            {noModels ? <Button type="text" className="homeTool" disabled={busy} href={busy ? undefined : modelURL} target="_blank" rel="noopener noreferrer">去配置模型</Button>
+            {noModels ? null
               : models.error ? <Button type="text" className="homeTool" disabled={busy} onClick={models.retry}>重新读取模型</Button>
               : <ProviderModelPicker quiet compact className="homeModelPicker" items={models.items.map((item) => ({
                 value: item.id, label: item.name, detail: item.model_key, providerId: item.connection_id, providerName: item.connection_name,
               }))} value={models.id} onChange={(id) => { if (id) models.onChange(id); onClearError(); }} label={modelLabel}
                 placeholder={modelLabel} loading={models.loading && !models.id} disabled={busy || !models.id} />}
             <Button type="primary" className="homeSend" aria-label="发送" title={!source ? 'Enter 发送 · Shift + Enter 换行' : 'Ctrl + Enter 发送'}
-              loading={busy} disabled={busy || pending || (!noModels && !models.error && (!hasContent || models.loading))} icon={<ArrowUp size={18} />} onClick={() => send()} />
+              aria-busy={busy} disabled={busy || pending || (!noModels && !models.error && (!hasContent || models.loading))} icon={busy ? <LoaderCircle size={16} className="studioSpinner" /> : <ArrowUp size={16} />} onClick={() => send()} />
           </div>
         </div>
       </div>
+      {notice && <div className="homeSubmitIssue" role="alert">
+        <Tooltip title={notice} trigger={['hover', 'focus']}><span className="noticeText" tabIndex={0}>{notice}</span></Tooltip>
+        {error?.action === 'check' ? <Button size="small" disabled={busy} onClick={onCheck}>核对结果</Button>
+          : error?.action === 'models' || noModels ? <Button size="small" type="link" href={busy ? undefined : modelURL} disabled={busy} target="_blank" rel="noopener noreferrer">去配置模型</Button>
+          : issue === '有文件未发送' && failed && <Button size="small" disabled={busy || pending} onClick={() => send(true)}>仅发送已就绪项</Button>}
+      </div>}
     </div>
-    {(error || issue || models.error) && <Alert className="homeSubmitIssue" type="error" message={error?.message || issue || models.error} action={<>
-      {error?.action === 'check' && <Button size="small" disabled={busy} onClick={onCheck}>核对结果</Button>}
-      {error?.action === 'models' && !noModels && <Button size="small" type="link" href={busy ? undefined : modelURL} disabled={busy}
-        target="_blank" rel="noopener noreferrer">去配置模型</Button>}
-      {issue === '有文件未发送' && failed && <Button size="small" disabled={busy || pending} onClick={() => send(true)}>仅发送已就绪项</Button>}
-    </>} />}
     {assetPicker && !busy && <HomeAssetPicker kinds={mediaKinds} remaining={homeMaterialLimit - slots}
       existingIds={new Set(draft.materials.map((item) => item.id))}
       accept={homeMaterialAccept} onUpload={addFiles} onConfirm={pickAssets} onClose={closeAssetPicker} />}
@@ -352,10 +354,10 @@ function DraftTag({ icon, kind = 'text', name, preview, busy, error, pending, on
 }) {
   const Icon = materialIcons[kind];
   return <span className={`homeDraftTag${error ? ' isFailed' : ''}`} aria-busy={pending}>
-    {error ? <CircleAlert size={13} aria-hidden /> : icon ?? (kind === 'image' && preview ? <img src={preview} alt="" /> : <Icon size={13} aria-hidden />)}
+    {error ? <CircleAlert size={14} aria-hidden /> : icon ?? (kind === 'image' && preview ? <img src={preview} alt="" /> : <Icon size={14} aria-hidden />)}
     <span className="homeDraftTagName" title={name}>{name}</span>
     {error && <span className="homeDraftTagStatus" role="status">未发送 · {error}</span>}
     {pending && <span className="homeDraftTagStatus" role="status">上传中</span>}
-    <Button size="small" type="text" icon={<X size={13} />} aria-label={`移除 ${name}`} disabled={busy} onClick={onRemove} />
+    <Button size="small" type="text" icon={<X size={14} />} aria-label={`移除 ${name}`} disabled={busy} onClick={onRemove} />
   </span>;
 }

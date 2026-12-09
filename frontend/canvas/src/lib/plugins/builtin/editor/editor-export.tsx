@@ -221,28 +221,28 @@ export function EditorExport() {
                 <div className="mb-3 rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] p-2.5">
                     <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-[var(--director-dock-fg-strong)]">渲染计划</span>
-                        <span className="text-[10px] text-[var(--director-dock-fg)]/60">{plan ? `${plan.steps.length} 步` : "—"}</span>
+                        <span className="text-[length:var(--text-small)] text-[var(--director-dock-fg)]/60">{plan ? `${plan.steps.length} 步` : "—"}</span>
                     </div>
                     {plan && plan.steps.length > 0 ? (
                         <ul className="mt-2 space-y-1">
                             {plan.steps.slice(0, 8).map((step, index) => (
-                                <li key={index} className="flex items-center gap-2 text-[11px] text-[var(--director-dock-fg)]/70">
-                                    <span className="shrink-0 rounded bg-[var(--director-dock-active-surface)] px-1 py-0.5 font-mono text-[9px] uppercase text-[var(--director-dock-fg)]/80">
+                                <li key={index} className="flex items-center gap-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
+                                    <span className="shrink-0 rounded bg-[var(--director-dock-active-surface)] px-1 py-0.5 font-mono text-[length:var(--text-small)] uppercase text-[var(--director-dock-fg)]/80">
                                         {step.kind}
                                     </span>
                                     <span className="truncate">{step.description}</span>
                                 </li>
                             ))}
                             {plan.steps.length > 8 && (
-                                <li className="pt-0.5 text-[10px] text-[var(--director-dock-fg)]/50">…共 {plan.steps.length} 步</li>
+                                <li className="pt-0.5 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/50">…共 {plan.steps.length} 步</li>
                             )}
                         </ul>
                     ) : (
-                        <p className="mt-2 text-[11px] text-[var(--director-dock-fg)]/55">{planError || (preview.loading ? "正在生成渲染计划" : "时间线没有可渲染的媒体片段。")}</p>
+                        <p className="mt-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/55">{planError || (preview.loading ? "正在生成渲染计划" : "时间线没有可渲染的媒体片段。")}</p>
                     )}
                 </div>
 
-                <div className="mb-3 flex items-center justify-between rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] px-2.5 py-2 text-[11px] text-[var(--director-dock-fg)]/70">
+                <div className="mb-3 flex items-center justify-between rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)] px-2.5 py-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
                     <span className="flex items-center gap-1.5">
                         <PackageOpen className="size-3.5 text-[var(--director-dock-fg)]/60" />
                         渲染源
@@ -281,13 +281,13 @@ export function EditorExport() {
                 {state.phase === "running" && (
                     <div className="mt-3">
                         {state.mode === "local" && <button type="button" onClick={() => localControllerRef.current?.abort()}>取消导出</button>}
-                        <div className="mb-1 flex justify-between text-[10px] text-[var(--director-dock-fg)]/70">
+                        <div className="mb-1 flex justify-between text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">
                             <span>{state.detail}</span>
                             <span className="tabular-nums">{state.percent}%</span>
                         </div>
                         <div className="h-1.5 overflow-hidden rounded-full bg-[var(--director-control-hover)]">
                             <div
-                                className="h-full rounded-full bg-[var(--director-accent)] transition-all"
+                                className="h-full rounded-full bg-[var(--director-accent)] studioFeedbackMotion"
                                 style={{ width: `${state.percent}%` }}
                             />
                         </div>
@@ -297,29 +297,29 @@ export function EditorExport() {
                 {state.phase === "done" && state.result && state.mode === "remote" && (
                     <div className="mt-2 overflow-hidden rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-control-hover)]">
                         <video src={resourceFileUrl(state.result.resourceId)} controls className="aspect-video w-full bg-black" />
-                        <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[11px] text-[var(--director-dock-fg)]/80">
+                        <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/80">
                             <span className="truncate">{state.result.fileName ?? "timeline.mp4"}</span>
                             <a
                                 href={resourceFileUrl(state.result.resourceId)}
                                 download={state.result.fileName ?? "timeline.mp4"}
                                 className="flex shrink-0 items-center gap-1 text-[var(--director-accent)] hover:underline"
                             >
-                                <Download className="size-3" />
+                                <Download className="size-3.5" />
                                 下载
                             </a>
                         </div>
                     </div>
                 )}
                 {state.phase === "done" && (!state.result || state.mode !== "remote") && (
-                    <p className="mt-2 text-[11px] text-[var(--director-success)]">{state.detail}</p>
+                    <p className="mt-2 text-[length:var(--text-small)] text-[var(--director-success)]">{state.detail}</p>
                 )}
-                {state.phase === "error" && <p className="mt-2 text-[11px] text-[var(--director-danger)]">{state.detail}</p>}
+                {state.phase === "error" && <p className="mt-2 text-[length:var(--text-small)] text-[var(--director-danger)]">{state.detail}</p>}
 
-                <p className="mt-3 text-[11px] leading-relaxed text-[var(--director-dock-fg)]/55">
+                <p className="mt-3 text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/55">
                     默认提交服务端渲染任务（异步，产物可直接预览/下载）；本地 ffmpeg.wasm 导出保留为离线兜底。
                 </p>
                 {sources.length === 0 && (
-                    <p className="mt-1 text-[11px] text-[var(--director-dock-fg)]/55">请补齐缺失媒体后再导出完整成片。</p>
+                    <p className="mt-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/55">请补齐缺失媒体后再导出完整成片。</p>
                 )}
             </div>
         </div>

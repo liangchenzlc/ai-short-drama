@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Loader2, type LucideIcon } from "lucide-react";
+import { LoaderCircle, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
  * 明暗：全部颜色走 token；active 按压底用 bg-surface-active，明暗自动适配。
  */
 export const iconButtonVariants = cva(
-    ["inline-flex shrink-0 items-center justify-center rounded-md", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", "disabled:pointer-events-none disabled:opacity-45", "motion-safe:active:scale-[0.96]"],
+    ["inline-flex shrink-0 items-center justify-center rounded-md", "disabled:pointer-events-none disabled:opacity-45", "motion-safe:active:scale-[0.98]"],
     {
         variants: {
             variant: {
@@ -38,7 +38,7 @@ export const iconButtonVariants = cva(
                 xs: "size-6 [&_svg]:size-3.5",
                 sm: "size-7 [&_svg]:size-4",
                 default: "size-8 [&_svg]:size-4",
-                lg: "size-9 [&_svg]:size-[18px]",
+                lg: "size-9 [&_svg]:size-4",
             },
         },
         defaultVariants: {
@@ -61,7 +61,7 @@ export type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
 export function IconButton({ variant, size, icon: Icon, loading = false, active = false, className, type = "button", disabled, ...props }: IconButtonProps) {
     return (
         <button data-slot="icon-button" type={type} disabled={disabled || loading} aria-busy={loading || undefined} data-active={active || undefined} className={cn(iconButtonVariants({ variant, size }), className)} {...props}>
-            {loading ? <Loader2 aria-hidden className="animate-spin" /> : <Icon aria-hidden />}
+            {loading ? <LoaderCircle aria-hidden className="studioSpinner" /> : <Icon aria-hidden />}
         </button>
     );
 }

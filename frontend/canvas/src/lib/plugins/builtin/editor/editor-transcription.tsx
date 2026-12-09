@@ -166,14 +166,14 @@ export function EditorTranscription() {
             <div className="director-scroll min-h-0 flex-1 overflow-y-auto p-3">
                 {transcribableAssets.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
-                        <AudioLines className="size-5 text-[var(--director-dock-fg)]/40" />
+                        <AudioLines className="size-4 text-[var(--director-dock-fg)]/40" />
                         <p className="text-xs text-[var(--director-dock-fg)]/60">项目暂无音视频素材</p>
-                        <p className="max-w-[200px] text-[11px] leading-relaxed text-[var(--director-dock-fg)]/45">素材库加入音频或视频后可转写自动字幕</p>
+                        <p className="max-w-[200px] text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/45">素材库加入音频或视频后可转写自动字幕</p>
                     </div>
                 ) : (
                     <>
                         <label className="mb-2 block">
-                            <span className="mb-1 block text-[11px] text-[var(--director-dock-fg)]/70">音视频素材</span>
+                            <span className="mb-1 block text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">音视频素材</span>
                             <select
                                 value={selectedId ?? ""}
                                 onChange={(e) => setSelectedId(e.target.value)}
@@ -198,14 +198,14 @@ export function EditorTranscription() {
                         </button>
 
                         {running && progressLabel && (
-                            <p className="mt-2 text-[11px] text-[var(--director-dock-fg)]/60">{progressLabel}</p>
+                            <p className="mt-2 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/60">{progressLabel}</p>
                         )}
                         {message && (
-                            <p className={`mt-2 text-[11px] ${failed ? "text-[var(--director-danger)]" : "text-[var(--director-dock-fg)]/70"}`}>
+                            <p className={`mt-2 text-[length:var(--text-small)] ${failed ? "text-[var(--director-danger)]" : "text-[var(--director-dock-fg)]/70"}`}>
                                 {message}
                             </p>
                         )}
-                        <p className="mt-2 text-[11px] leading-relaxed text-[var(--director-dock-fg)]/45">
+                        <p className="mt-2 text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/45">
                             由本地 whisper.cpp 识别，音视频不出本机；识别结果写入字幕轨道，可再编辑。
                         </p>
                     </>

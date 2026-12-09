@@ -52,7 +52,7 @@
   width: 100%;
   max-height: 360px;
   background: var(--canvas);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   object-fit: contain;
 }
 .shot-video-prompt-actions {

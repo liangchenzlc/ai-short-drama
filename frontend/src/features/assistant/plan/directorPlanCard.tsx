@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { directorApi } from '@host/api/assistant/conversations/director';
 import { ApiError, errorMessage } from '@host/api/http';
 import { accountStorage } from '@host/features/identity/storage/account-storage';
@@ -208,13 +209,13 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
   return <section className="assistantPlanCard directorPlan" aria-label="拍摄计划" data-testid="director-plan">
     <header className="planTop">
       <button ref={heading} className="planHeader" type="button" aria-expanded={!collapsed} aria-controls={listId} onClick={() => setCollapsed(!collapsed)}>
-        <Clapperboard size={15} aria-hidden /><span className="planTitle">{episodeLabel ? `${episodeLabel} · ` : ''}拍摄计划 <span className="planCount">· {plan.shots.length} 镜</span></span>
+        <Clapperboard size={16} aria-hidden /><span className="planTitle">{episodeLabel ? `${episodeLabel} · ` : ''}拍摄计划 <span className="planCount">· {plan.shots.length} 镜</span></span>
         <ChevronDown size={14} className="planChevron" aria-hidden />
       </button>
-      {plan.pending ? <Button size="small" type="text" disabled={disabled} loading={busy === 'stop-pending'}
-        onClick={() => void perform('stop-pending', () => directorApi.stopPending(task.id))}>停止未提交</Button>
+      {plan.pending ? <BusyButton size="small" type="text" disabled={disabled} loading={busy === 'stop-pending'}
+        onClick={() => void perform('stop-pending', () => directorApi.stopPending(task.id))}>停止未提交</BusyButton>
         : plan.draft_undo && !proposal && <Button size="small" type="text" disabled={disabled || !!drafts.size}
-          icon={<RotateCcw size={13} aria-hidden="true" />} onClick={() => void perform('undo',
+          icon={<RotateCcw size={14} aria-hidden="true" />} onClick={() => void perform('undo',
             () => directorApi.decideProposal(task.id, plan.draft_undo!.id, 'undo'), () => heading.current?.focus())}>撤销改镜</Button>}
     </header>
     <div id={listId} className="directorBody" hidden={collapsed}>
@@ -222,13 +223,13 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
         {plan.skill && <Tooltip title={`导演方法版本 ${plan.skill.content_version}`}><span className="directorName">{plan.skill.name}</span></Tooltip>}
         <div className="directorActions">
           {onPick && inCurrentTarget && plan.shots.some(shot => shot.target_id) && <Tooltip title={picking ? '退出工作区选镜' : '从工作区选镜'}>
-            <Button size="small" type={picking ? 'default' : 'text'} aria-pressed={picking} aria-label="从工作区选镜" icon={<ListChecks size={15} />}
+            <Button size="small" type={picking ? 'default' : 'text'} aria-pressed={picking} aria-label="从工作区选镜" icon={<ListChecks size={16} />}
               disabled={disabled} onClick={async () => {
                 if (picking) { setPicking(false); return; }
                 if (await onPick(plan.shots.flatMap(shot => shot.target_id ? [shot.target_id] : []))) setPicking(true);
               }} />
           </Tooltip>}
-          <Button size="small" type="text" disabled={!inCurrentTarget} onClick={() => setReview({})} icon={<Play size={13} />}>连播</Button>
+          <Button size="small" type="text" disabled={!inCurrentTarget} onClick={() => setReview({})} icon={<Play size={14} />}>连播</Button>
         </div>
       </div>
       <DirectorSceneFields scene={plan.scene} draft={sceneDraft} setDraft={setSceneDraft} references={plan.references} disabled={disabled}
@@ -271,8 +272,8 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
         {pendingApproval ? <Button type="primary" size="small" disabled={readOnly || !inCurrentTarget || !!busy}
           onClick={() => setShowRecovery(true)}>核对原确认</Button> : proposal ? <div className="directorActions">
           <Button size="small" disabled={disabled} onClick={() => void decide('dismiss')}>取消建议</Button>
-          <Button type="primary" size="small" loading={busy === 'proposal'}
-            disabled={disabled || proposal.edits.some(item => drafts.has(item.shot_id))} onClick={() => void decide('apply')}>应用 {proposal.edits.length} 镜</Button>
+          <BusyButton type="primary" size="small" loading={busy === 'proposal'}
+            disabled={disabled || proposal.edits.some(item => drafts.has(item.shot_id))} onClick={() => void decide('apply')}>应用 {proposal.edits.length} 镜</BusyButton>
         </div> : <>
           <div className="directorModels">
             <Select<DirectorKind> size="small" aria-label="生成类型" value={kind} disabled={disabled}
@@ -286,10 +287,10 @@ export function DirectorPlanCard({ accountId, task, active, visible, readOnly, i
               { key: 'edit', label: '用助手修改所选镜头', disabled: !canEdit(shots) },
               { key: 'prompts', label: '仅优化所选提示词', disabled: !canEdit(shots) },
             ], onClick: ({ key }) => edit(shots, key === 'prompts') }}>
-              <Button size="small" type="text" aria-label="镜头操作" disabled={disabled} icon={<Ellipsis size={17} />} />
+              <Button size="small" type="text" aria-label="镜头操作" disabled={disabled} icon={<Ellipsis size={16} />} />
             </Dropdown>
-            <Button type={model ? 'text' : 'primary'} size="small" loading={busy === 'build'} disabled={disabled || !canBuild}
-              onClick={() => void build()}>只建分镜</Button>
+            <BusyButton type={model ? 'text' : 'primary'} size="small" loading={busy === 'build'} disabled={disabled || !canBuild}
+              onClick={() => void build()}>只建分镜</BusyButton>
             {model && <Button type="primary" size="small" disabled={disabled || plan.pending || !!sceneDraft || hasDrafts || !shots.length || shots.length > 16 || !shots.every(canGenerate)}
               onClick={() => confirm(shots)}>{shots.length ? `生成 ${shots.length} ${unit[kind]}` : '选择镜头生成'}</Button>}
           </div>
@@ -409,7 +410,7 @@ function DirectorShotRow({ shot, index, plan, kind, expanded, closing, toggle, o
         <span className="directorIndex">{shotNumber(index)}</span>
         <span className="directorTitle" title={shot.title}>{shot.shot_size ? `${sizes[shot.shot_size]} · ` : ''}{shot.title}</span>
         <span className="directorSeconds">{shot.duration_seconds} 秒</span>
-        <span className="directorStatus">{proposal ? '待审' : status}</span><ChevronDown size={13} aria-hidden />
+        <span className="directorStatus">{proposal ? '待审' : status}</span><ChevronDown size={14} aria-hidden />
       </button>
     </div>
     {proposal && plan.proposal && <DirectorShotDiff plan={plan} before={plan.proposal.before[shot.id]} after={proposal.values}
@@ -421,8 +422,8 @@ function DirectorShotRow({ shot, index, plan, kind, expanded, closing, toggle, o
         {shot.adopted_video && <div className="directorCurrentTake">
           <strong>当前采用 · A</strong>
           <div className="directorResultActions">
-            {shot.adopted_video.preview_url && onReview && <Button size="small" type="text" onClick={onReview} icon={<Play size={13} />}>预览</Button>}
-            {onLocate && <Button size="small" type="text" onClick={() => onLocate(shot.adopted_video!.destination_id)} icon={<MapPin size={13} />}>定位</Button>}
+            {shot.adopted_video.preview_url && onReview && <Button size="small" type="text" onClick={onReview} icon={<Play size={14} />}>预览</Button>}
+            {onLocate && <Button size="small" type="text" onClick={() => onLocate(shot.adopted_video!.destination_id)} icon={<MapPin size={14} />}>定位</Button>}
           </div>
         </div>}
         {!!shot.steps.length && <ul className="directorSteps" aria-label="本批步骤">{shot.steps.map(item =>
@@ -432,10 +433,10 @@ function DirectorShotRow({ shot, index, plan, kind, expanded, closing, toggle, o
             <div><strong>{kindLabel[result.kind]} · 第 {result.version} 版</strong><span>{statusLabel[result.status]}{result.adopted ? ' · 已采用' : result.status === 'succeeded' ? ' · 候选' : ''}</span></div>
             {result.error && result.error !== '生成失败' && <span className="directorResultError">{result.error}{result.status === 'unknown' ? ` · ${result.generation_id}` : ''}</span>}
             <div className="directorResultActions">
-              {result.preview_url && <Button size="small" type="text" onClick={() => onPreview(result)} icon={<Play size={13} />}>预览</Button>}
-              {onLocate && <Button size="small" type="text" onClick={() => onLocate(result.destination_id, result.adopted ? undefined : { kind: result.kind, mediaId: result.media_id })} icon={<MapPin size={13} />}>定位</Button>}
+              {result.preview_url && <Button size="small" type="text" onClick={() => onPreview(result)} icon={<Play size={14} />}>预览</Button>}
+              {onLocate && <Button size="small" type="text" onClick={() => onLocate(result.destination_id, result.adopted ? undefined : { kind: result.kind, mediaId: result.media_id })} icon={<MapPin size={14} />}>定位</Button>}
               {result.status === 'unknown' && <Button size="small" type="text" onClick={onCheckStatus}>核对原任务</Button>}
-              {result.can_redo && <Button size="small" type="text" disabled={disabled || generationBlocked || !!draft || !!plan.proposal || plan.pending || (!shot.built && plan.mode === 'manual')} onClick={() => onRedo(result)} icon={<RotateCcw size={13} />}>{result.status === 'failed' ? '重试' : '重做'}</Button>}
+              {result.can_redo && <Button size="small" type="text" disabled={disabled || generationBlocked || !!draft || !!plan.proposal || plan.pending || (!shot.built && plan.mode === 'manual')} onClick={() => onRedo(result)} icon={<RotateCcw size={14} />}>{result.status === 'failed' ? '重试' : '重做'}</Button>}
               {result.status === 'succeeded' && result.media_id && !result.adopted && <Button size="small" disabled={disabled} onClick={() => onAdopt(result)}>采用</Button>}
             </div>
           </li>)}</ul>}
@@ -466,7 +467,7 @@ function DirectorShotRow({ shot, index, plan, kind, expanded, closing, toggle, o
         <label>视频提示词<Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} disabled={disabled} value={values.video_prompt} maxLength={4000} onChange={event => update({ video_prompt: event.target.value })} /></label>
         {draft && <div className="directorEditActions"><Button size="small" onClick={closeEdit}>取消</Button><Button size="small" type="primary"
           disabled={disabled || !values.title.trim() || !values.action.trim()} onClick={() => onSave(draft.revision, values, closeEdit)}>保存此镜</Button></div>}
-        {shot.target_id && onLocate && !shot.results.length && <Button size="small" type="link" onClick={() => onLocate(shot.target_id!)} icon={<MapPin size={13} />}>定位分镜</Button>}
+        {shot.target_id && onLocate && !shot.results.length && <Button size="small" type="link" onClick={() => onLocate(shot.target_id!)} icon={<MapPin size={14} />}>定位分镜</Button>}
 
       </div>}
       </div>

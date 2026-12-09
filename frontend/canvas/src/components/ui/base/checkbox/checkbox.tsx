@@ -31,7 +31,7 @@ export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement
 }
 
 const BOX_SIZE: Record<"sm" | "md", string> = {
-    sm: "size-3.5 rounded-[3px]",
+    sm: "size-3.5 rounded-sm",
     md: "size-4 rounded",
 };
 
@@ -51,7 +51,7 @@ export function Checkbox({ size = "md", indeterminate = false, children, bare = 
                 aria-hidden="true"
                 data-indeterminate={indeterminate || undefined}
                 className={cn(
-                    "flex shrink-0 items-center justify-center border transition-colors motion-reduce:transition-none",
+                    "flex shrink-0 items-center justify-center border studioFeedbackMotion motion-reduce:transition-none",
                     "border-border text-background",
                     "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background",
                     "peer-checked:border-foreground peer-checked:bg-foreground",

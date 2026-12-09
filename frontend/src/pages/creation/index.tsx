@@ -1,6 +1,6 @@
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
 import { useWorkbenchGenerationObserver, WorkbenchGenerationsContext } from '@host/features/creation/workspace/sync/workbenchGenerations';
-import { StarOutlined } from '@ant-design/icons';
+import { Star } from 'lucide-react';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError } from '@host/api/http';
 import { workspacesApi } from '@host/api/creation/workspaces/lifecycle';
@@ -302,7 +302,7 @@ function CreationPageBody({
             onClick={() => void returnToProjects()}
           />
           <span className="creation-brand-mark" aria-hidden="true">
-            <Icon name="film" size={22} />
+            <Icon name="film" size={24} />
           </span>
           <ProjectNameEditor
             project={project}
@@ -327,7 +327,7 @@ function CreationPageBody({
           <Button
             className="creation-assistant-entry"
             aria-label="AI 创作助手"
-            icon={<StarOutlined aria-hidden="true" />}
+            icon={<Star size={14} aria-hidden="true" />}
             aria-expanded={assistantOpen}
             aria-controls="agent-conversation-pane"
             onClick={() =>

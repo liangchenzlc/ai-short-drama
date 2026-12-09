@@ -48,7 +48,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                     <button
                         key={command.id}
                         type="button"
-                        className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] px-1.5 font-medium outline-none transition-colors hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/8 [&_svg]:size-3"
+                        className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] px-1.5 font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/8 [&_svg]:size-3"
                         style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)", "--tw-ring-color": theme.node.muted } as CSSProperties}
                         title={command.label}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -61,7 +61,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                 {layout === "list" && showSearch ? (
                     <button
                         type="button"
-                        className="ml-auto grid size-6 shrink-0 place-items-center rounded-[var(--dock-item-radius)] opacity-65 transition-opacity hover:opacity-100 focus-visible:ring-2"
+                        className="ml-auto grid size-6 shrink-0 place-items-center rounded-[var(--dock-item-radius)] opacity-65 studioFeedbackMotion hover:opacity-100"
                         style={{ color: theme.node.muted, "--tw-ring-color": theme.node.muted } as CSSProperties}
                         aria-label={searchOpen ? "关闭节点搜索" : "搜索节点"}
                         title={searchOpen ? "关闭节点搜索" : "搜索节点"}
@@ -81,7 +81,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         onKeyDown={(event) => { if (event.key === "Escape") { setQuery(""); setSearchOpen(false); } }}
-                        className="min-w-0 flex-1 bg-transparent text-[var(--fs-tiny)] outline-none placeholder:opacity-45"
+                        className="min-w-0 flex-1 bg-transparent text-[length:var(--fs-tiny)] outline-none placeholder:opacity-45"
                         style={{ color: theme.node.text }}
                         placeholder="搜索节点"
                         aria-label="搜索节点"
@@ -118,7 +118,7 @@ function CanvasCreateCommandList({ commands }: { commands: CanvasCreateCommand[]
                         disabled={Boolean(command.disabledReason)}
                         aria-disabled={Boolean(command.disabledReason)}
                         aria-description={command.disabledReason}
-                        className={cn("group flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left outline-none transition-colors focus-visible:ring-2", command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:bg-white/[.08]")}
+                        className={cn("group flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left outline-none studioFeedbackMotion ", command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:bg-white/[.08]")}
                         style={{ color: theme.node.text, "--tw-ring-color": theme.toolbar.border } as CSSProperties}
                         title={command.disabledReason ? `${command.label}：${command.disabledReason}` : command.label}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -126,7 +126,7 @@ function CanvasCreateCommandList({ commands }: { commands: CanvasCreateCommand[]
                 >
                     <span className="grid size-5 shrink-0 place-items-center opacity-80 [&_svg]:size-4">{command.icon}</span>
                     <span className="min-w-0 flex-1 truncate text-xs font-medium">{command.label}</span>
-                    {command.badge ? <span className="shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold opacity-70">{command.badge}</span> : null}
+                    {command.badge ? <span className="shrink-0 rounded px-1 py-0.5 text-[length:var(--text-small)] font-semibold opacity-70">{command.badge}</span> : null}
                 </button>
             ))}
         </div>
@@ -150,7 +150,7 @@ function CanvasCreateCommandGrid({ commands, variant }: { commands: CanvasCreate
                     whileTap={reducedMotion ? undefined : { scale: 0.98 }}
                     transition={aceternityMotion.spring.dock}
                     className={cn(
-                        "group min-w-0 overflow-hidden border border-black/10 bg-white/70 outline-none transition-colors focus-visible:ring-2 dark:border-white/10 dark:bg-white/[.04]",
+                        "group min-w-0 overflow-hidden border border-black/10 bg-white/70 outline-none studioFeedbackMotion  dark:border-white/10 dark:bg-white/[.04]",
                         command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:border-black/20 hover:bg-black/5 dark:hover:border-white/20 dark:hover:bg-white/8",
                         variant === "node"
                             ? "flex h-[var(--canvas-create-node-height)] flex-col items-start justify-between rounded-[var(--dock-item-radius)] px-2 py-2 text-left"
@@ -166,14 +166,14 @@ function CanvasCreateCommandGrid({ commands, variant }: { commands: CanvasCreate
                     {variant === "node" ? (
                         <>
                             <span className="flex w-full min-w-0 items-center justify-between gap-1">
-                                <span className="grid size-6 shrink-0 place-items-center opacity-65 transition-opacity group-hover:opacity-100 [&_svg]:size-5">{command.icon}</span>
+                                <span className="grid size-6 shrink-0 place-items-center opacity-65 studioFeedbackMotion group-hover:opacity-100 [&_svg]:size-5">{command.icon}</span>
                                 {command.badge ? <span className="shrink-0 font-medium leading-none" style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)" }}>{command.badge}</span> : null}
                             </span>
                             <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
                         </>
                     ) : (
                         <>
-                            <span className="grid size-4 shrink-0 place-items-center opacity-65 transition-opacity group-hover:opacity-100 [&_svg]:size-3.5">{command.icon}</span>
+                            <span className="grid size-4 shrink-0 place-items-center opacity-65 studioFeedbackMotion group-hover:opacity-100 [&_svg]:size-3.5">{command.icon}</span>
                             <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
                         </>
                     )}

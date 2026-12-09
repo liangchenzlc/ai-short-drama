@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import { AssemblyInspector } from '@host/features/creation/assembly/inspector/AssemblyInspector';
 import { AssemblyMaterialDialog } from '@host/features/creation/assembly/materials/AssemblyMaterialDialog';
@@ -483,14 +484,14 @@ export function AssemblyWorkbench({
               {
                 key: 'previous',
                 label: '前移片段',
-                icon: <ArrowLeft size={15} />,
+                icon: <ArrowLeft size={16} />,
                 disabled: selectionLocked || !!selectedAux || !selection || clips.indexOf(selection) <= 0,
                 onClick: () => selection && update(moveClip(clips, selection.id, clips.indexOf(selection) - 1)),
               },
               {
                 key: 'next',
                 label: '后移片段',
-                icon: <ArrowRight size={15} />,
+                icon: <ArrowRight size={16} />,
                 disabled:
                   selectionLocked || !!selectedAux || !selection || clips.indexOf(selection) >= clips.length - 1,
                 onClick: () => selection && update(moveClip(clips, selection.id, clips.indexOf(selection) + 1)),
@@ -498,7 +499,7 @@ export function AssemblyWorkbench({
               {
                 key: 'restore',
                 label: '恢复完整',
-                icon: <RotateCcw size={15} />,
+                icon: <RotateCcw size={16} />,
                 disabled:
                   selectionLocked ||
                   !!selectedAux ||
@@ -515,7 +516,7 @@ export function AssemblyWorkbench({
             type="text"
             size="small"
             className="assembly-icon-action"
-            icon={<Ellipsis size={17} />}
+            icon={<Ellipsis size={16} />}
             aria-label="更多片段操作"
             title="更多片段操作"
           />
@@ -641,7 +642,7 @@ export function AssemblyWorkbench({
                 previewBusy ? `合成预览${previewProgress === undefined ? '' : ` ${previewProgress}%`}` : '合成预览'
               }
             >
-              <Button
+              <BusyButton
                 className="assembly-preview-action"
                 type="text"
                 aria-label="合成预览"
@@ -651,7 +652,7 @@ export function AssemblyWorkbench({
                 onClick={onPreview}
               >
                 {previewBusy && previewProgress !== undefined ? `${previewProgress}%` : null}
-              </Button>
+              </BusyButton>
             </Tooltip>
           </div>
           {result ? (

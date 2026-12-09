@@ -89,7 +89,7 @@ export function ReadActivityGroup({
         <span className="traceStepAction">查看工作区</span>
         <span className="traceStepTarget">{items.length} 项内容</span>
         {duration ? <span className="traceDuration">{duration}</span> : null}
-        <ChevronRight className="traceChevron" size={13} aria-hidden="true" />
+        <ChevronRight className="traceChevron" size={14} aria-hidden="true" />
       </button>
       <div className="traceDisclosure" data-expanded={open} aria-hidden={!open}>
         <div className="traceDisclosureClip">
@@ -201,7 +201,7 @@ function Activity(props: TraceBlockProps & { blocks?: readonly Block[] }) {
         </span>
       ) : null}
       {duration ? <span className="traceDuration">{duration}</span> : null}
-      {expandable ? <ChevronRight className="traceChevron" size={13} aria-hidden="true" /> : null}
+      {expandable ? <ChevronRight className="traceChevron" size={14} aria-hidden="true" /> : null}
     </>
   );
 

@@ -246,7 +246,7 @@ export function EditorAiAssistant() {
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--director-sequencer-surface)]">
             <div className="flex shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] px-3 py-2">
-                <span className="shrink-0 text-[10px] uppercase tracking-wider text-[var(--director-dock-fg)]/50">
+                <span className="shrink-0 text-[length:var(--text-small)] uppercase tracking-wider text-[var(--director-dock-fg)]/50">
                     对话模型
                 </span>
                 {textModels.length > 0 ? (
@@ -265,7 +265,7 @@ export function EditorAiAssistant() {
                         ))}
                     </select>
                 ) : (
-                    <span className="text-[11px] text-[var(--director-warning)]">
+                    <span className="text-[length:var(--text-small)] text-[var(--director-warning)]">
                         未检测到可用文本模型，请先配置渠道
                     </span>
                 )}
@@ -280,7 +280,7 @@ export function EditorAiAssistant() {
                             <Bot className="size-4 text-[var(--director-dock-fg)]/80" />
                         </div>
                         <p className="text-xs text-[var(--director-dock-fg)]/70">AI 剪辑助手</p>
-                        <p className="max-w-[240px] text-[11px] leading-relaxed text-[var(--director-dock-fg)]/50">
+                        <p className="max-w-[240px] text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/50">
                             基于当前时间线提问，或描述编辑意图（如"把第二段素材换成封面图"）。
                             修改指令会先在宿主侧校验，数量超过 3 条时需你确认后才执行。
                         </p>
@@ -291,7 +291,7 @@ export function EditorAiAssistant() {
                                     type="button"
                                     disabled={!ready || busy}
                                     onClick={() => void send(s)}
-                                    className="rounded-full border border-[var(--director-sequencer-border)] px-2 py-1 text-[10px] text-[var(--director-dock-fg)]/70 transition-colors hover:border-[var(--director-accent)] hover:text-[var(--director-accent)] disabled:opacity-40"
+                                    className="rounded-full border border-[var(--director-sequencer-border)] px-2 py-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70 studioFeedbackMotion hover:border-[var(--director-accent)] hover:text-[var(--director-accent)] disabled:opacity-40"
                                 >
                                     {s}
                                 </button>
@@ -314,11 +314,11 @@ export function EditorAiAssistant() {
                         return (
                             <div
                                 key={entry.id}
-                                className="max-w-[92%] self-start whitespace-pre-wrap break-words rounded-xl rounded-bl-sm border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--director-dock-fg)]"
+                                className="max-w-[92%] self-start whitespace-pre-wrap break-words rounded-xl rounded-bl-sm border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2.5 py-1.5 text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]"
                             >
                                 {entry.text || (
                                     <span className="inline-flex items-center gap-1.5 text-[var(--director-dock-fg)]/60">
-                                        <Loader2 className="size-3 animate-spin" />
+                                        <Loader2 className="size-3.5 animate-spin" />
                                         思考中…
                                     </span>
                                 )}
@@ -332,9 +332,9 @@ export function EditorAiAssistant() {
                                 className="max-w-[92%] self-start overflow-hidden rounded-xl rounded-bl-sm border border-[var(--director-danger)]/40 bg-[var(--director-danger)]/10 px-2.5 py-1.5"
                             >
                                 <div className="flex items-start gap-1.5">
-                                    <ShieldAlert className="mt-0.5 size-3 shrink-0 text-[var(--director-danger)]" />
+                                    <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-[var(--director-danger)]" />
                                     <div className="min-w-0">
-                                        <p className="text-[11px] leading-relaxed text-[var(--director-danger)]">
+                                        <p className="text-[length:var(--text-small)] leading-relaxed text-[var(--director-danger)]">
                                             {entry.text}
                                         </p>
                                         {entry.retry && (
@@ -342,9 +342,9 @@ export function EditorAiAssistant() {
                                                 type="button"
                                                 onClick={() => retry(entry.id)}
                                                 disabled={busy}
-                                                className="mt-1 inline-flex items-center gap-1 rounded border border-[var(--director-sequencer-border)] px-1.5 py-0.5 text-[10px] text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
+                                                className="mt-1 inline-flex items-center gap-1 rounded border border-[var(--director-sequencer-border)] px-1.5 py-0.5 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
                                             >
-                                                <RotateCcw className="size-2.5" />
+                                                <RotateCcw className="size-3.5" />
                                                 修正后重试
                                             </button>
                                         )}
@@ -358,14 +358,14 @@ export function EditorAiAssistant() {
                             key={entry.id}
                             className="max-w-[92%] self-start overflow-hidden rounded-xl rounded-bl-sm border border-[var(--director-warning)]/40 bg-[var(--director-warning)]/10"
                         >
-                            <p className="border-b border-[var(--director-warning)]/25 px-2.5 py-1.5 text-[11px] font-medium text-[var(--director-dock-fg)]">
+                            <p className="border-b border-[var(--director-warning)]/25 px-2.5 py-1.5 text-[length:var(--text-small)] font-medium text-[var(--director-dock-fg)]">
                                 {PREVIEW_HEAD}
                             </p>
                             <div className="max-h-44 overflow-y-auto px-2.5 py-1.5">
                                 {entry.plan.commands.map((cmd, i) => (
                                     <p
                                         key={i}
-                                        className="py-0.5 font-mono text-[10px] leading-relaxed text-[var(--director-dock-fg)]/80"
+                                        className="py-0.5 font-mono text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/80"
                                     >
                                         {commandLine(cmd, i)}
                                     </p>
@@ -376,7 +376,7 @@ export function EditorAiAssistant() {
                                     type="button"
                                     onClick={() => dropPreview(entry.id)}
                                     disabled={busy}
-                                    className="rounded-md border border-[var(--director-sequencer-border)] px-2 py-1 text-[10px] text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
+                                    className="rounded-md border border-[var(--director-sequencer-border)] px-2 py-1 text-[length:var(--text-small)] text-[var(--director-dock-fg)]/80 hover:bg-[var(--director-control-hover)] disabled:opacity-40"
                                 >
                                     放弃
                                 </button>
@@ -384,7 +384,7 @@ export function EditorAiAssistant() {
                                     type="button"
                                     onClick={() => confirmPreview(entry.id)}
                                     disabled={busy}
-                                    className="flex items-center gap-1 rounded-md bg-[var(--director-accent)] px-2 py-1 text-[10px] font-medium text-[var(--director-on-accent)] hover:bg-[var(--director-accent-hover)] disabled:opacity-40"
+                                    className="flex items-center gap-1 rounded-md bg-[var(--director-accent)] px-2 py-1 text-[length:var(--text-small)] font-medium text-[var(--director-on-accent)] hover:bg-[var(--director-accent-hover)] disabled:opacity-40"
                                 >
                                     确认执行（{entry.plan.commands.length}）
                                 </button>

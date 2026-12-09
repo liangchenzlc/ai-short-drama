@@ -19,8 +19,10 @@
     border: 0;
     padding: 0;
 }
-.canvas-assistant-resize:hover,
-.canvas-assistant-resize:focus-visible {
+.canvas-assistant-resize:hover {
     background: color-mix(in srgb, var(--ring) 45%, transparent);
     outline: none;
+}
+.canvas-assistant-resize:focus-visible {
+    background: color-mix(in srgb, var(--ring) 45%, transparent);
 }

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useBatchSelectionState } from '@host/features/generations/batches/useBatchSelectionState';
 import { findSubmission, notifyBatchSubmissionChanged, readSubmission, writeSubmission } from '@host/features/generations/batches/batchSubmission';
 import type { BatchSubmission, SavedBatchSubmission } from '@host/features/generations/batches/batchSubmission';
@@ -441,16 +442,16 @@ function BatchCreatePanel({
             ))}
             {submission.parts.some((part) => part.rejected) ? (
               <>
-                {!reviewRemaining && <Button loading={busy} onClick={() => void preflightRemaining(submission)}>重新预检未提交项</Button>}
+                {!reviewRemaining && <BusyButton loading={busy} onClick={() => void preflightRemaining(submission)}>重新预检未提交项</BusyButton>}
                 {reviewRemaining && <>
                   <BatchPreviewTable previews={previews} accepted={accepted} setAccepted={setAccepted} busy={busy} />
-                  <Button type="primary" loading={busy} disabled={!accepted.length} onClick={() => void submitRemaining(submission)}>
+                  <BusyButton type="primary" loading={busy} disabled={!accepted.length} onClick={() => void submitRemaining(submission)}>
                     确认并继续提交 {accepted.length} 项
-                  </Button>
+                  </BusyButton>
                 </>}
                 <Button disabled={busy} onClick={() => void finishRemaining(submission)}>结束未提交项</Button>
               </>
-            ) : <Button type="primary" loading={busy} onClick={() => void submitParts(submission)}>继续提交</Button>}
+            ) : <BusyButton type="primary" loading={busy} onClick={() => void submitParts(submission)}>继续提交</BusyButton>}
           </>
         ) : (<>
         <p>
@@ -560,9 +561,9 @@ function BatchCreatePanel({
           </div>
         )}
         {!assets && <p>使用各分镜已保存的画幅、清晰度、布局及视频时长。预检会等待本页编辑保存。</p>}
-        <Button loading={busy} disabled={!config} onClick={() => void preflight()}>
+        <BusyButton loading={busy} disabled={!config} onClick={() => void preflight()}>
           检查可执行项
-        </Button>
+        </BusyButton>
         {error &&
           (presentation ? (
             <StudioFeedback
@@ -587,9 +588,9 @@ function BatchCreatePanel({
               将创建 {accepted.length} 个任务，最多请求 {accepted.length * (scene === 'shot_video' ? 1 : count)}{' '}
               个结果。此模型批次并发上限 {previews[0].preview.concurrency}，不含手动单任务。
             </p>
-            <Button type="primary" loading={busy} disabled={!accepted.length} onClick={() => void submit()}>
+            <BusyButton type="primary" loading={busy} disabled={!accepted.length} onClick={() => void submit()}>
               确认并启动 {accepted.length} 项生成
-            </Button>
+            </BusyButton>
           </>
         )}
         </>)}

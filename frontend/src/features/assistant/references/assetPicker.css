@@ -3,13 +3,13 @@
   width: min(720px, 94vw);
 }
 .agent-context-dialog-body {
-  padding: 18px 22px;
+  padding: 16px 20px;
   max-height: 75dvh;
   overflow-y: auto;
 }
 .agent-context-empty {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.8;
 }
 .agent-context-empty {
@@ -20,7 +20,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .assistantAssetLibrary .assistantAssetPreview {
   position: absolute;

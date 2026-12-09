@@ -4,7 +4,7 @@
   gap: 12px;
 }
 .web-episode .storyboard-heading h2 {
-  font-size: 20px;
+  font-size: var(--text-section);
 }
 .web-episode .storyboard-heading p {
   margin-bottom: 0;
@@ -55,14 +55,14 @@
 }
 .storyboard-tools > p.creation-help {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
 }
 .storyboard-editor-heading {
   padding: 12px 16px;
 }
 .storyboard-editor-heading h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .storyboard-editor .storyboard-list {
   max-height: 70dvh;
@@ -78,13 +78,13 @@
 }
 .shot-summary-duration {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
 .shot-summary-state {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   white-space: nowrap;
 }
 .shot-summary-state.is-ready {
@@ -95,7 +95,7 @@
 }
 .shot-expand-icon {
   flex-shrink: 0;
-  transition: transform 160ms ease-out;
+  transition: transform var(--ui-spring);
 }
 .storyboard-summary[aria-expanded='true'] .shot-expand-icon {
   transform: rotate(180deg);
@@ -120,7 +120,7 @@
   display: grid;
   gap: 6px;
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-script-panel textarea {
   line-height: 1.7;
@@ -133,7 +133,7 @@
 .shot-edit-actions > label {
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-asset-fields .ant-select {
   width: 100%;
@@ -159,14 +159,14 @@
 }
 .shot-image-heading h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .shot-image-candidates .shot-current-preview {
   width: 100%;
   height: 144px;
   margin: 6px 0 12px;
   background: var(--surface-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .shot-current-preview img {
   width: 100%;
@@ -198,7 +198,7 @@
   margin-bottom: 12px;
 }
 .shot-image-candidates .creation-help {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
   margin: 6px 0 8px;
 }
@@ -219,7 +219,7 @@
 }
 .shot-image-candidates .generation-form-grid label {
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-label);
   min-width: 0;
 }
 .shot-image-candidates .shot-image-controls {

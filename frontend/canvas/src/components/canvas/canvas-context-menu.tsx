@@ -1,5 +1,5 @@
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
     ArrowLeft,
     AtSign,
@@ -189,14 +189,14 @@ export function CanvasNodeContextMenu({
                 animate={{ opacity: 1 }}
                 transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
                 className={cn(
-                    "aceternity-floating-panel fixed z-[var(--z-popover)] flex w-[224px] max-h-[calc(100vh-84px)] origin-top-left flex-col overflow-hidden rounded-xl border p-1.5 backdrop-blur-2xl",
+                    "aceternity-floating-panel fixed z-[var(--z-popover)] flex w-[224px] max-h-[calc(100vh-84px)] origin-top-left flex-col overflow-hidden rounded-xl border p-1.5 ",
                     menu.type === "canvas" && addOpen && "pointer-events-none invisible",
                 )}
                 style={{ left: position.left, top: position.top, background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text }}
                 onContextMenu={(event) => event.preventDefault()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
-                <div className="absolute inset-x-8 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${theme.toolbar.border}, transparent)` }} />
+                <div className="absolute inset-x-8 top-0 h-px" style={{ background: theme.toolbar.border }} />
                 <div className="thin-scrollbar min-h-0 overflow-y-auto">
                     {menu.type === "node" && isMedia && categoryOpen ? (
                         <>
@@ -390,7 +390,7 @@ function AddNodeContextMenu({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: aceternityMotion.duration.instant, ease: aceternityMotion.easing.enter }}
-            className="canvas-create-menu-surface aceternity-floating-panel fixed z-[var(--z-popover)] w-[232px] origin-top overflow-hidden rounded-xl border p-2 backdrop-blur-2xl"
+            className="canvas-create-menu-surface aceternity-floating-panel fixed z-[var(--z-popover)] w-[232px] origin-top overflow-hidden rounded-xl border p-2"
             style={{ left: getListMenuLeft(parentPosition.left), top: getListMenuTop(parentPosition.top), background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text }}
             onContextMenu={(event) => event.preventDefault()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -405,14 +405,14 @@ function MenuHeader({ title, description, onBack }: { title: string; description
     return (
         <div className="mb-0.5 flex items-start gap-1 px-1.5 py-1.5">
             {onBack ? (
-                <button type="button" onClick={onBack} className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/8" aria-label="返回媒体操作">
+                <button type="button" onClick={onBack} className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-black/5 dark:hover:bg-white/8" aria-label="返回媒体操作">
                     <ArrowLeft className="size-3.5" />
                 </button>
             ) : null}
             <span className="min-w-0">
                 <span className="block truncate text-xs font-semibold">{title}</span>
                 {description && description !== title ? (
-                    <span className="mt-0.5 block truncate text-[var(--fs-micro)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-0.5 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                         {description}
                     </span>
                 ) : null}
@@ -422,7 +422,7 @@ function MenuHeader({ title, description, onBack }: { title: string; description
 }
 
 function MenuSection({ label }: { label: string }) {
-    return <div className="px-2 pb-1 pt-1.5 text-[var(--fs-micro)] font-medium opacity-45">{label}</div>;
+    return <div className="px-2 pb-1 pt-1.5 text-[length:var(--fs-micro)] font-medium opacity-45">{label}</div>;
 }
 
 function MenuButton({
@@ -453,41 +453,38 @@ function MenuButton({
     return (
         <button
             type="button"
-            className="canvas-menu-item group flex min-h-9 w-full items-center gap-2 rounded-lg border border-transparent px-1.5 py-1 text-left outline-none enabled:hover:border-black/10 enabled:hover:bg-black/5 focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-35 dark:enabled:hover:border-white/10 dark:enabled:hover:bg-white/8"
-            style={{ color, background: active ? theme.toolbar.activeBg : undefined, "--tw-ring-color": theme.node.muted } as CSSProperties}
+            className={`canvas-menu-item${active ? " isSelected" : ""}${danger ? " isDanger" : ""}`}
+            style={{ color: disabled ? theme.node.placeholder : color }}
             disabled={disabled}
             onClick={onClick}
         >
-            <span
-                className="canvas-menu-item-icon grid size-7 shrink-0 place-items-center rounded-md border opacity-75 group-hover:opacity-100 [&_svg]:size-3.5"
-                style={{ background: danger ? `${theme.accent.danger}12` : theme.spatial.surface, borderColor: danger ? `${theme.accent.danger}33` : theme.toolbar.border, color: danger ? theme.accent.danger : theme.node.text }}
-            >
+            <span className="canvas-menu-item-icon">
                 {icon}
             </span>
             <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1 text-xs font-medium">
                     <span className="truncate">{label}</span>
                     {badge ? (
-                        <span className="rounded-full border px-1 py-0.5 text-[var(--fs-nano)] font-bold" style={{ background: theme.toolbar.activeBg, borderColor: theme.toolbar.border, color: theme.node.muted }}>
+                        <span className="rounded-full border px-1 py-0.5 text-[length:var(--fs-nano)] font-bold" style={{ background: theme.toolbar.activeBg, borderColor: theme.toolbar.border, color: theme.node.muted }}>
                             {badge}
                         </span>
                     ) : null}
                 </span>
                 {detail ? (
-                    <span className="mt-0.5 block truncate text-[var(--fs-micro)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-0.5 block truncate text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                         {detail}
                     </span>
                 ) : null}
             </span>
-            {shortcut ? <span className="shrink-0 text-[var(--fs-micro)] opacity-38">{shortcut}</span> : null}
-            {chevron ? <ChevronRight className="size-3 shrink-0 opacity-45" /> : null}
+            {shortcut ? <span className="shrink-0 text-[length:var(--fs-micro)] opacity-38">{shortcut}</span> : null}
+            {chevron ? <ChevronRight className="size-3.5 shrink-0 opacity-45" /> : null}
         </button>
     );
 }
 
 function MenuDivider() {
     const theme = canvasThemes[useActiveTheme()];
-    return <div className="mx-1.5 my-1 h-px" style={{ background: `linear-gradient(90deg, transparent, ${theme.toolbar.border}, transparent)` }} />;
+    return <div className="mx-1.5 my-1 h-px" style={{ background: theme.toolbar.border }} />;
 }
 
 function getContextMenuPosition(menu: ContextMenuState, hasMultiSelection = false) {

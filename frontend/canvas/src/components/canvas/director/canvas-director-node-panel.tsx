@@ -45,7 +45,7 @@ export function CanvasDirectorNodePanel({ node, scene, readNodeContent, readNode
                 <button
                     type="button"
                     data-canvas-no-zoom
-                    className="absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl px-6 py-4 text-base font-semibold shadow-lg transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-default disabled:opacity-60"
+                    className="absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl px-6 py-4 text-base font-semibold shadow-lg studioFeedbackMotion hover:brightness-110 disabled:cursor-default disabled:opacity-60"
                     style={{ background: theme.accent.primary, color: theme.accent.onPrimary, border: `1px solid ${theme.toolbar.border}` }}
                     aria-label={disabledReason ? `导演台${disabledReason}` : professional ? "打开导演台" : "切换到专业模式后编辑导演台"}
                     title={disabledReason ? `导演台${disabledReason}，暂未开放` : undefined}
@@ -54,7 +54,7 @@ export function CanvasDirectorNodePanel({ node, scene, readNodeContent, readNode
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => { event.stopPropagation(); onOpen(); }}
                 >
-                    <Clapperboard className="size-8" aria-hidden />
+                    <Clapperboard className="size-6" aria-hidden />
                     {disabledReason || (professional ? "打开导演台" : "专业模式可编辑")}
                 </button>
             </div>
@@ -70,7 +70,7 @@ function DirectorPreviewState({ kind, theme }: { kind: "loading" | "empty"; them
     const loading = kind === "loading";
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-3 text-center">
-            <Move3d className="size-7" style={{ color: theme.node.muted }} aria-hidden />
+            <Move3d className="size-6" style={{ color: theme.node.muted }} aria-hidden />
             <span className="text-xs leading-5" style={{ color: theme.node.muted }}>{loading ? "正在准备场景" : "在3D空间中搭建场景并进行多视角截图"}</span>
         </div>
     );

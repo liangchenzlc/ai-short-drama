@@ -202,7 +202,7 @@ export function SoundSubtitlesEditor({
             </label>
             <AssemblyAction
               label={`删除字幕 ${i + 1}`}
-              icon={<Trash2 size={15} />}
+              icon={<Trash2 size={16} />}
               danger
               disabled={busy || disabled}
               onClick={() =>

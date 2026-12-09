@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, errorMessage } from '@host/api/http';
 import { DramaFields } from '@host/features/creation/writing/brief/dramaFields';
 import { documentOrigin, dramaFormValues, dramaOrigins, validSeriesCount, type DramaForm } from '@host/features/creation/writing/brief/dramaSettings';
@@ -86,10 +87,10 @@ export function SetupPage({ settings, active, save, read, onDirtyChange, onSaved
       <DramaFields value={values} disabled={busy} onChange={change => update({ ...values, ...change, ...(change.origin && change.origin !== values.origin ? {
         source_text: documentOrigin(change.origin) && change.origin !== base.origin ? '' : base.source_text,
       } : {}) })}>
-        {source && <div className="dramaSourceAction"><Button disabled={busy} icon={<Upload size={15} />} onClick={() => setSourceOpen(true)}>载入{source}</Button>
+        {source && <div className="dramaSourceAction"><Button disabled={busy} icon={<Upload size={16} />} onClick={() => setSourceOpen(true)}>载入{source}</Button>
           <span>已载入 {scriptCharacterCount(values.source_text).toLocaleString()} 字</span></div>}
       </DramaFields>
-      <div className="writingSetupFooter"><Button type="primary" disabled={!canSave || busy} aria-label="保存" loading={operation === 'save'} onClick={() => void submit()}>保存</Button></div>
+      <div className="writingSetupFooter"><BusyButton type="primary" disabled={!canSave || busy} aria-label="保存" loading={operation === 'save'} onClick={() => void submit()}>保存</BusyButton></div>
     </div></div>
     {active && sourceOpen && source && <SourceTextDialog presentation="drawer" title={`载入${source}`} fieldLabel={`${source}正文`} placeholder={`粘贴${source}正文`}
       notice={notice} disabled={busy} value={values.source_text} editor={{ text: edit?.pendingText ?? sourceSeed, change: text => update(values, text === sourceSeed ? undefined : text) }}

@@ -17,7 +17,7 @@
   }
   .studio-brand {
     gap: 8px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .project-dashboard {
     grid-template-columns: minmax(0, 1fr) 235px;

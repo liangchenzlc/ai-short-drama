@@ -41,7 +41,7 @@ export function ScriptDesk({
   const progress = task ? (
     <>
       <span className="sd-task-status" role="status">
-        <LoaderCircle size={13} className="sd-spinner" />
+        <LoaderCircle size={14} className="sd-spinner" />
         {task.operation === 'script_rewrite' ? '正在改写选区' : '正在更新剧本'}
       </span>
       <button

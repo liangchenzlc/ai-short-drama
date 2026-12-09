@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { assistantModelsApi } from '@host/api/ai-config/assistant/models';
 import { ApiError, errorMessage } from '@host/api/http';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
@@ -223,8 +224,8 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
               <select aria-label="待获取模型类型" value={sourceKind} onChange={event => { setSourceKind(event.target.value as ServiceType); setCatalog(undefined); }}>
                 {modelKinds.map(type => <option key={type} value={type}>{serviceLabels[type]}</option>)}
               </select>
-              <Button htmlType="button" icon={<ListChecks size={15} />} disabled={!address.trim()} loading={discovering} onClick={() => void fetchModels()}>获取模型</Button>
-              <Button htmlType="button" icon={<Plus size={15} />} onClick={() => append([''])}>手动添加</Button>
+              <BusyButton htmlType="button" icon={<ListChecks size={16} />} disabled={!address.trim()} loading={discovering} onClick={() => void fetchModels()}>获取模型</BusyButton>
+              <Button htmlType="button" icon={<Plus size={16} />} onClick={() => append([''])}>手动添加</Button>
             </div></div>
             {discoveryError && <p role="alert" className="form-error">{discoveryError}。也可以手动添加。</p>}
             {catalog && <div className="modelCandidates">
@@ -289,9 +290,9 @@ export function ConfigureModels({ kind, saved, existing, onClose, onSaved }: {
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
       <div className="dialog-actions modelDialogActions"><Button htmlType="button" disabled={pending} onClick={onClose}>取消</Button>
-        <Button htmlType="submit" type="primary" aria-label={saveLabel} loading={pending} disabled={locked || (!rows.length && !connectionChanged)}>
+        <BusyButton htmlType="submit" type="primary" aria-label={saveLabel} loading={pending} disabled={locked || (!rows.length && !connectionChanged)}>
           {saveLabel}
-        </Button></div>
+        </BusyButton></div>
     </form>
   </Dialog>;
 }

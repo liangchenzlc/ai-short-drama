@@ -83,10 +83,9 @@ export function Switch({ size = "md", checked: checkedProp, defaultChecked = fal
             disabled={disabled}
             onClick={handleClick}
             className={cn(
-                "relative inline-flex shrink-0 select-none items-center align-middle transition-colors motion-reduce:transition-none",
+                "relative inline-flex shrink-0 select-none items-center align-middle studioFeedbackMotion motion-reduce:transition-none",
                 "data-[state=on]:bg-foreground",
                 "data-[state=off]:bg-surface-tertiary data-[state=off]:ring-1 data-[state=off]:ring-inset data-[state=off]:ring-foreground/15",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                 "disabled:cursor-not-allowed disabled:opacity-45",
                 geometry.root,
                 hasText && size === "md" && geometry.hasTextRoot,
@@ -98,14 +97,14 @@ export function Switch({ size = "md", checked: checkedProp, defaultChecked = fal
             {unCheckedChildren !== undefined ? (
                 <span
                     aria-hidden="true"
-                    className={cn("absolute top-1/2 right-1.5 -translate-y-1/2 text-xs leading-none font-medium transition-opacity motion-reduce:transition-none", checked ? "text-foreground/55 opacity-0" : "text-foreground/55 opacity-100")}
+                    className={cn("absolute top-1/2 right-1.5 -translate-y-1/2 text-xs leading-none font-medium studioFeedbackMotion motion-reduce:transition-none", checked ? "text-foreground/55 opacity-0" : "text-foreground/55 opacity-100")}
                 >
                     {unCheckedChildren}
                 </span>
             ) : null}
             {/* 开态文案（左侧，反色） */}
             {checkedChildren !== undefined ? (
-                <span aria-hidden="true" className={cn("absolute top-1/2 left-1.5 -translate-y-1/2 text-xs leading-none font-medium transition-opacity motion-reduce:transition-none", checked ? "text-background opacity-100" : "text-background opacity-0")}>
+                <span aria-hidden="true" className={cn("absolute top-1/2 left-1.5 -translate-y-1/2 text-xs leading-none font-medium studioFeedbackMotion motion-reduce:transition-none", checked ? "text-background opacity-100" : "text-background opacity-0")}>
                     {checkedChildren}
                 </span>
             ) : null}
@@ -116,7 +115,7 @@ export function Switch({ size = "md", checked: checkedProp, defaultChecked = fal
                 <span
                     aria-hidden="true"
                     data-state={checked ? "on" : "off"}
-                    className={cn("sc-switch-thumb absolute left-0.5 top-1/2 -translate-y-1/2 rounded-full border border-border/80 bg-surface-strong transition-transform duration-200 ease-out motion-reduce:transition-none", thumbClass)}
+                    className={cn("sc-switch-thumb absolute left-0.5 top-1/2 -translate-y-1/2 rounded-full border border-border/80 bg-surface-strong studioFeedbackMotion ease-out motion-reduce:transition-none", thumbClass)}
                 />
             )}
         </button>

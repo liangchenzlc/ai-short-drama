@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import { anchorAt, normalizeSound } from '@host/features/creation/assembly/sessions/assembly-document';
@@ -269,8 +270,8 @@ export function AssemblyTranscriptionDialog({
             { value: 'ja', label: '日文' },
           ]}
         />
-        <Button
-          icon={<AudioLines size={15} />}
+        <BusyButton
+          icon={<AudioLines size={16} />}
           loading={busy || active}
           disabled={
             disabled ||
@@ -285,11 +286,11 @@ export function AssemblyTranscriptionDialog({
           }}
         >
           {active ? `识别中 ${job.progress}%` : '开始识别'}
-        </Button>
+        </BusyButton>
         {active && (
           <AssemblyAction
             label="取消识别"
-            icon={<X size={15} />}
+            icon={<X size={16} />}
             onClick={() => {
               void editor.api
                 .cancelMediaJob(job.id)
@@ -302,14 +303,14 @@ export function AssemblyTranscriptionDialog({
       {pending && (
         <div className="assembly-task-recovery">
           <span>识别提交结果待核实，原请求已保留。</span>
-          <Button
+          <BusyButton
             loading={busy}
             onClick={() => {
               void start(true);
             }}
           >
             核实原请求
-          </Button>
+          </BusyButton>
         </div>
       )}
       {damaged && (
@@ -317,7 +318,7 @@ export function AssemblyTranscriptionDialog({
           <span>恢复记录损坏，请保留原文并核对任务。</span>
           <AssemblyAction
             label="下载原请求记录"
-            icon={<Download size={15} />}
+            icon={<Download size={16} />}
             onClick={() => downloadText(readRecoveryText(scope) ?? '', 'recognition-recovery.json')}
           />
           <Button
@@ -393,7 +394,7 @@ export function AssemblyTranscriptionDialog({
               .catch((cause) => setError(cause instanceof Error ? cause.message : errorMessage(cause)));
           }}
         />
-        <AssemblyAction label="刷新识别记录" icon={<RefreshCw size={15} />} onClick={() => setEpoch((v) => v + 1)} />
+        <AssemblyAction label="刷新识别记录" icon={<RefreshCw size={16} />} onClick={() => setEpoch((v) => v + 1)} />
       </div>
       <div className="assembly-transcript-results">
         {job?.result?.subtitles?.length ? (
@@ -414,14 +415,14 @@ export function AssemblyTranscriptionDialog({
       <footer>
         <AssemblyAction
           label="导出识别结果 SRT"
-          icon={<Download size={15} />}
+          icon={<Download size={16} />}
           disabled={!job?.result?.subtitles?.length}
           onClick={() => downloadText(exportSrt(job!.result!.subtitles!), 'recognition.srt')}
         />
         <Button onClick={onClose}>关闭</Button>
-        <Button
+        <BusyButton
           type="primary"
-          icon={<Check size={15} />}
+          icon={<Check size={16} />}
           loading={busy}
           disabled={disabled || !job?.result?.subtitles?.length}
           onClick={() => {
@@ -429,7 +430,7 @@ export function AssemblyTranscriptionDialog({
           }}
         >
           应用字幕
-        </Button>
+        </BusyButton>
       </footer>
     </Dialog>
   );

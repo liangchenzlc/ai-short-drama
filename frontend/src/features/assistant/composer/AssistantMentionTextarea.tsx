@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Sender } from '@ant-design/x';
 import { ComposerAttachmentsContext } from '@host/features/assistant/attachments/agent-composer-context';
 import { AssistantPromptInput, PromptTokenProvider } from '@host/features/assistant/composer/AssistantPromptField';
@@ -240,7 +241,7 @@ export function AssistantMentionTextarea({
                       补充要求
                     </Button>
                   ) : null}
-                  <Button
+                  <BusyButton
                     type="primary"
                     className="ai-assistant-send"
                     aria-label={action.generating ? '停止当前回复' : '发送'}
@@ -251,7 +252,7 @@ export function AssistantMentionTextarea({
                       ? '停止当前回复 · 已提交的生成会继续保存'
                       : 'Enter 发送 · Shift + Enter 换行'}
                     onClick={action.generating ? action.onStop : onSubmit}
-                    icon={action.generating ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />}
+                    icon={action.generating ? <Square size={14} fill="currentColor" /> : <ArrowUp size={16} />}
                   />
                 </div>
               )}

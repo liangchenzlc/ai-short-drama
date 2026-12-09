@@ -45,14 +45,14 @@ export function CanvasActiveTaskPanel({ tasks, align = "right", topInset = "var(
                 <LayoutGroup id="canvas-active-tasks">
                     <motion.section
                         layout
-                        className="pointer-events-auto overflow-hidden rounded-[var(--panel-radius)] border backdrop-blur-2xl"
+                        className="pointer-events-auto overflow-hidden rounded-[var(--panel-radius)] border"
                         style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 24px 72px ${theme.spatial.shadow}` }}
                         aria-label="当前画布生成任务"
                     >
                         <motion.button
                             type="button"
                             layout
-                            className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+                            className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left studioFeedbackMotion hover:bg-white/[0.04] focus-visible:outline-offset-[-2px]"
                             onClick={() => setOpen((value) => !value)}
                             aria-expanded={open}
                             aria-controls="canvas-active-task-list"
@@ -63,7 +63,7 @@ export function CanvasActiveTaskPanel({ tasks, align = "right", topInset = "var(
                                 </span>
                                 <span className="min-w-0">
                                     <span className="block text-sm font-semibold leading-5">生成任务</span>
-                                    <span className="block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }} aria-live="polite">
+                                    <span className="block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }} aria-live="polite">
                                         当前画布 · {tasks.length} 个进行中
                                     </span>
                                 </span>
@@ -134,7 +134,7 @@ function ActiveTaskCard({
 
     return (
         <motion.article layout layoutId={`canvas-active-task-${task.id}`} className="overflow-hidden rounded-xl border" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
-            <button type="button" className="block w-full p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]" onClick={onToggle} aria-expanded={expanded}>
+            <button type="button" className="block w-full p-3 text-left focus-visible:outline-offset-[-2px]" onClick={onToggle} aria-expanded={expanded}>
                 <div className="flex min-w-0 items-start gap-2">
                     <motion.span layout="position" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md" style={{ background: `${statusTone}18`, color: statusTone }}>
                         <ListTodo className="size-3.5" />
@@ -144,14 +144,14 @@ function ActiveTaskCard({
                             <span className="truncate text-xs font-semibold" title={formatTaskKind(task)}>
                                 {formatTaskKind(task)}
                             </span>
-                            <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[var(--fs-tiny)] font-medium" style={{ borderColor: `${statusTone}44`, color: statusTone }}>
+                            <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[length:var(--fs-tiny)] font-medium" style={{ borderColor: `${statusTone}44`, color: statusTone }}>
                                 {generationTaskStatusLabel(task)}
                             </span>
                         </span>
-                        <span className="mt-1 block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }} title={generationTaskStageLabel(task)}>
+                        <span className="mt-1 block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }} title={generationTaskStageLabel(task)}>
                             {generationTaskStageLabel(task)}
                         </span>
-                        {task.delivery?.[0] ? <span className="mt-1 block text-[var(--fs-tiny)] tabular-nums" style={{ color: theme.node.muted }}>{generationTaskDeliveryLabel(task.delivery[0])}</span> : null}
+                        {task.delivery?.[0] ? <span className="mt-1 block text-[length:var(--fs-tiny)] tabular-nums" style={{ color: theme.node.muted }}>{generationTaskDeliveryLabel(task.delivery[0])}</span> : null}
                     </span>
                     {expanded ? <ChevronUp className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} /> : <ChevronDown className="mt-0.5 size-3.5 shrink-0" style={{ color: theme.node.muted }} />}
                 </div>
@@ -180,16 +180,16 @@ function ActiveTaskCard({
 
                 {/* 进度百分比显示（对应 #98 决策3：列表视图）*/}
                 {progress !== undefined && task.status === "running" ? (
-                    <div className="mt-1 flex items-center justify-between text-[var(--fs-micro)]" style={{ color: theme.node.muted }}>
+                    <div className="mt-1 flex items-center justify-between text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
                         <span>{durationLabel}</span>
                         <span className="font-medium tabular-nums" style={{ color: statusTone }}>
                             {progress}%
                         </span>
                     </div>
                 ) : (
-                    <div className="mt-3 grid grid-cols-1 gap-2 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                    <div className="mt-3 grid grid-cols-1 gap-2 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                         <span className="inline-flex min-w-0 items-center gap-1 truncate" title={durationLabel}>
-                            <Clock3 className="size-3 shrink-0" />
+                            <Clock3 className="size-3.5 shrink-0" />
                             {durationLabel}
                         </span>
                     </div>
@@ -203,7 +203,7 @@ function ActiveTaskCard({
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={transition}
-                        className="border-t px-3 pb-3 pt-2 text-[var(--fs-label)]"
+                        className="border-t px-3 pb-3 pt-2 text-[length:var(--fs-label)]"
                         style={{ borderColor: theme.toolbar.border, color: theme.node.muted }}
                     >
                         <div className="flex items-center justify-between gap-2">
@@ -215,7 +215,7 @@ function ActiveTaskCard({
                         {onCancelTask && (task.status === "queued" || task.status === "running") ? (
                             <button
                                 type="button"
-                                className="mt-3 inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] px-2 text-[var(--fs-tiny)] font-medium transition-colors"
+                                className="mt-3 inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] px-2 text-[length:var(--fs-tiny)] font-medium studioFeedbackMotion"
                                 style={{ background: `${theme.accent.danger}16`, color: theme.accent.danger }}
                                 onClick={(event) => {
                                     event.stopPropagation();
@@ -223,7 +223,7 @@ function ActiveTaskCard({
                                 }}
                                 onMouseDown={(event) => event.stopPropagation()}
                             >
-                                <XCircle className="size-3" />
+                                <XCircle className="size-3.5" />
                                 取消任务
                             </button>
                         ) : null}

@@ -162,7 +162,7 @@ export function CanvasTopBar({
                     <button type="button" className="canvas-libtv-readonly-copy" onClick={() => void onDuplicateProject?.()}>
                         <CopyPlus className="size-4" />复制项目
                     </button>
-                    <button type="button" onClick={() => void navigateToHostProjects()} className="canvas-libtv-readonly-close" aria-label="关闭只读画布"><X className="size-5" /></button>
+                    <button type="button" onClick={() => void navigateToHostProjects()} className="canvas-libtv-readonly-close" aria-label="关闭只读画布"><X className="size-4" /></button>
                 </div>
             </div>
         );
@@ -191,9 +191,9 @@ export function CanvasTopBar({
                                 {libtvChrome ? (
                                     <span className="canvas-topbar-libtv-brand-mark" aria-hidden="true" />
                                 ) : (
-                                    <LayoutGrid className="size-5" aria-hidden="true" />
+                                    <LayoutGrid className="size-4" aria-hidden="true" />
                                 )}
-                                <ChevronDown className="size-2.5 opacity-55" aria-hidden="true" />
+                                <ChevronDown className="size-3.5 opacity-55" aria-hidden="true" />
                             </button>
                     </Dropdown>
 
@@ -209,19 +209,19 @@ export function CanvasTopBar({
                                     if (event.key === "Enter") onFinishTitleEditing();
                                     if (event.key === "Escape") onCancelTitleEditing();
                                 }}
-                                className="h-8 w-auto min-w-12 max-w-[min(280px,42vw)] appearance-none border-0 bg-transparent p-0 text-left text-base font-semibold tracking-normal outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                                className="h-8 w-auto min-w-12 max-w-[min(280px,42vw)] appearance-none border-0 bg-transparent p-0 text-left text-base font-semibold tracking-normal outline-none ring-0 focus:outline-none focus:ring-0"
                                 style={{ color: theme.node.text, caretColor: theme.accent.primary, border: 0, boxShadow: "none", outline: "none" }}
                                 aria-label="画布名称"
                             />
                         ) : (
                             <div className="canvas-topbar-title-row flex min-w-0 items-center gap-0.5">
-                                <button type="button" className="min-w-0 flex-1 truncate text-left text-base font-semibold tracking-normal transition-opacity hover:opacity-75" onClick={onStartTitleEditing} title="点击修改画布名称">
+                                <button type="button" className="min-w-0 flex-1 truncate text-left text-base font-semibold tracking-normal studioFeedbackMotion hover:opacity-75" onClick={onStartTitleEditing} title="点击修改画布名称">
                                     {title}
                                 </button>
                                 <CanvasTopBarTooltip label="重命名画布">
                                     <button
                                         type="button"
-                                        className="canvas-topbar-rename-button canvas-topbar-action grid size-7 shrink-0 place-items-center rounded-md opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2"
+                                        className="canvas-topbar-rename-button canvas-topbar-action grid size-7 shrink-0 place-items-center rounded-md opacity-60 studioFeedbackMotion hover:opacity-100"
                                         style={{ color: theme.node.text }}
                                         onClick={onStartTitleEditing}
                                         aria-label="重命名画布"
@@ -232,9 +232,9 @@ export function CanvasTopBar({
                             </div>
                         )}
                         {projectContext && !isTitleEditing ? (
-                            <div className="canvas-topbar-project-context mt-0.5 flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                            <div className="canvas-topbar-project-context mt-0.5 flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                                 <button type="button" onClick={() => void navigateToHostProjects()} className="inline-flex min-w-0 items-center gap-1 hover:underline" title={`返回工作台：${projectContext.projectName}`}>
-                                    <FolderKanban className="size-3 shrink-0" />
+                                    <FolderKanban className="size-3.5 shrink-0" />
                                     <span className="max-w-[120px] truncate">{projectContext.projectName}</span>
                                 </button>
                                 <span aria-hidden>·</span>
@@ -297,7 +297,7 @@ export function CanvasTopBar({
                                                     </button>
                                                 )}
                                                 <span className="canvas-topbar-canvas-menu-end">
-                                                    {selected ? <Check className="canvas-topbar-canvas-menu-check size-5" aria-label="当前画布" /> : null}
+                                                    {selected ? <Check className="canvas-topbar-canvas-menu-check size-4" aria-label="当前画布" /> : null}
                                                     <Dropdown
                                                         trigger={["hover", "click"]}
                                                         placement="bottomLeft"
@@ -315,7 +315,7 @@ export function CanvasTopBar({
                                                         }}
                                                     >
                                                         <button type="button" className="canvas-topbar-canvas-menu-more" aria-label={`画布操作：${canvasLabel}`} onClick={(event) => event.stopPropagation()}>
-                                                            <MoreHorizontal className="size-5" />
+                                                            <MoreHorizontal className="size-4" />
                                                         </button>
                                                     </Dropdown>
                                                 </span>
@@ -327,7 +327,7 @@ export function CanvasTopBar({
                         )}
                     >
                         <button type="button" className="canvas-topbar-canvas-switch canvas-topbar-action inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs opacity-75 hover:opacity-100" style={{ color: theme.node.text }} aria-label="切换画布">
-                            <span>{currentCanvasLabel}</span>{canvasMenuOpen ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                            <span>{currentCanvasLabel}</span>{canvasMenuOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                         </button>
                     </Dropdown>
                     <span className="canvas-topbar-sync-status">{syncStatus}</span>

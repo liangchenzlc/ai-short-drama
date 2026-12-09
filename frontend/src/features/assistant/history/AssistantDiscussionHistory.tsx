@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
 import { AssistantReply } from '@host/features/assistant/messages/AssistantMessage';
@@ -368,7 +369,7 @@ export function AssistantDiscussionHistory({
               </Button>
             )}
             {target.mode !== 'history' && draft && (
-              <Button
+              <BusyButton
                 type="primary"
                 aria-label={
                   draft.pending ? '使用原请求核对' : draft.body.kind === 'edit' ? '保存并重新回答' : '重新回答这段讨论'
@@ -385,7 +386,7 @@ export function AssistantDiscussionHistory({
                 onClick={() => void submit()}
               >
                 {draft.pending ? '使用原请求核对' : draft.body.kind === 'edit' ? '保存并重新回答' : '重新回答这段讨论'}
-              </Button>
+              </BusyButton>
             )}
           </footer>
         </Dialog>

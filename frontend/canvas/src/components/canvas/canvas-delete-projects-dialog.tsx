@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Modal } from "antd";
 import { useState } from "react";
 
@@ -38,9 +39,9 @@ export function CanvasDeleteProjectsDialog() {
             footer={
                 <>
                     <Button onClick={() => setDeleteIds([])}>取消</Button>
-                    <Button danger type="primary" loading={deleting} onClick={() => void confirm()}>
+                    <BusyButton danger type="primary" loading={deleting} onClick={() => void confirm()}>
                         删除
-                    </Button>
+                    </BusyButton>
                 </>
             }
         >

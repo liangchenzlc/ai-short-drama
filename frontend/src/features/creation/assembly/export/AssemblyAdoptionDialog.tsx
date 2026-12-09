@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { Button } from 'antd';
 
@@ -19,9 +20,9 @@ export function AssemblyAdoptionDialog({ applying, busy, feedback, onClose, onSu
         <Button disabled={busy} onClick={onClose}>
           取消
         </Button>
-        <Button type="primary" loading={busy} onClick={() => void onSubmit()}>
+        <BusyButton type="primary" loading={busy} onClick={() => void onSubmit()}>
           确认采用
-        </Button>
+        </BusyButton>
       </div>
     </Dialog>
   );

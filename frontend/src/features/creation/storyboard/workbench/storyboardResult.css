@@ -50,7 +50,7 @@
   align-items: center;
   justify-content: center;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   > svg { color: var(--placeholder); }
 }
 .shotVideoWorkbench .shotStale {
@@ -58,11 +58,11 @@
   z-index: 1;
   top: 8px;
   left: 8px;
-  padding: 3px 6px;
-  border-radius: 5px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
   color: var(--sub);
   background: var(--surface);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .shotVideoReferences,
 .shotReference {
@@ -71,12 +71,12 @@
   align-items: center;
   gap: 4px;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .shotReference {
-  padding: 3px 5px;
-  border-radius: 5px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--ink);
 }
@@ -85,14 +85,14 @@
 .shotReferenceMenu img {
   width: 24px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
 }
 
 .shotReference button {
   display: grid;
   place-items: center;
-  padding: 1px;
+  padding: 2px;
   border: 0;
   background: transparent;
   color: var(--sub);
@@ -111,7 +111,7 @@
   gap: 8px;
   padding: 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -130,30 +130,30 @@
   .shotReference.isStoryboard { order: -1; }
 }
 .workbenchCompose .standard-private-references { margin: 0; flex: 0 0 auto; }
-.workbenchCompose .standard-reference-add-tile.ant-btn { width: auto; height: 28px; flex: 0 0 auto; padding-inline: 7px; border: 0; }
+.workbenchCompose .standard-reference-add-tile.ant-btn { width: auto; height: 28px; flex: 0 0 auto; padding-inline: 6px; border: 0; }
 .workbenchPreview .shotProgress {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
   min-height: 28px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   .ant-btn { margin-left: auto; }
 }
 .shotInfoPanel {
   .workbenchInfoHeader { display: flex; align-items: center; justify-content: space-between; padding-block: 6px; }
-  .workbenchInfoHeader img { width: 30px; height: 20px; object-fit: cover; border-radius: 4px; }
-  .storyboard-shot-information { display: grid; gap: 11px; padding: 0 14px 14px; }
-  label { display: grid; min-width: 0; gap: 5px; color: var(--sub); font-size: 12px; }
+  .workbenchInfoHeader img { width: 30px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
+  .storyboard-shot-information { display: grid; gap: 10px; padding: 0 12px 12px; }
+  label { display: grid; min-width: 0; gap: 4px; color: var(--sub); font-size: var(--text-label); }
   .storyboardFieldRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .storyboardFieldRow :is(.ant-select, .ant-input-number) { width: 100%; }
-  textarea.ant-input { font-size: 13px; line-height: 1.7; }
-  .shotScriptReadout.ant-input { height: 74px; resize: vertical; }
+  textarea.ant-input { font-size: var(--text-body); line-height: 1.7; }
+  .shotScriptReadout.ant-input { height: 74px; resize: none; }
 }
-.shotReferenceMenu { max-height: 300px; overflow-y: auto; .shotReferenceEmpty { padding: 12px; color: var(--sub); font-size: 12px; } }
+.shotReferenceMenu { max-height: 300px; overflow-y: auto; .shotReferenceEmpty { padding: 12px; color: var(--sub); font-size: var(--text-label); } }
 .shotAssetsDialog .shotAssetsOptions { display: grid; gap: 12px; }
 .ui-dialog.shotImageDialog {
   box-sizing: border-box;

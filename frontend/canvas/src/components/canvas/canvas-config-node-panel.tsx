@@ -210,7 +210,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             <div className="flex min-h-9 items-center justify-between gap-3">
                 <div className="shrink-0 text-sm font-semibold">{simpleMode ? "快速生成" : workflowProvider === "model" ? "生成配置" : "工作流生成"}</div>
                 {simpleMode ? (
-                    <span className="rounded-md px-2 py-1 text-[var(--fs-tiny)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
+                    <span className="rounded-md px-2 py-1 text-[length:var(--fs-tiny)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
                         自动配置
                     </span>
                 ) : (
@@ -274,12 +274,12 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     {simpleMode ? <MessageSquare className="size-3.5" /> : <Sparkles className="size-3.5" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                    <span className="block text-[var(--fs-label)] font-semibold">{simpleMode ? "编辑生成内容" : "组装提示词"}</span>
-                    <span className="block truncate text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                    <span className="block text-[length:var(--fs-label)] font-semibold">{simpleMode ? "编辑生成内容" : "组装提示词"}</span>
+                    <span className="block truncate text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                         {readOnly ? (hasComposerContent ? "已填写，点击查看" : "暂无提示词") : hasComposerContent ? "已填写，可继续编辑或引用素材" : "输入提示词，或用 @ 引用连接素材"}
                     </span>
                 </span>
-                <ChevronDown className="size-3.5 -rotate-90 opacity-45 transition-transform group-hover:translate-x-0.5" />
+                <ChevronDown className="size-3.5 -rotate-90 opacity-45 studioFeedbackMotion group-hover:translate-x-0.5" />
             </button>
 
             {mode === "video" && !simpleMode ? (
@@ -313,7 +313,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         />
                     ) : (
                         <div
-                            className="flex h-9 min-w-0 items-center gap-2 rounded-lg border px-2 text-[var(--fs-label)]"
+                            className="flex h-9 min-w-0 items-center gap-2 rounded-lg border px-2 text-[length:var(--fs-label)]"
                             style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
                             title="已连接的图片、视频和音频会按当前工作流字段映射自动传入"
                         >
@@ -326,13 +326,13 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             ) : null}
 
             {simpleMode ? (
-                <div className="rounded-lg px-3 py-2.5 text-[var(--fs-label)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
+                <div className="rounded-lg px-3 py-2.5 text-[length:var(--fs-label)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
                     将使用当前默认模型与生成参数
                 </div>
             ) : (
                 <div className="flex min-w-0 flex-col gap-3">
                     <div className="flex items-center gap-3" data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-                        <span className="shrink-0 text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>
+                        <span className="shrink-0 text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>
                             生成来源
                         </span>
                         <Segmented
@@ -392,7 +392,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             {dynamicWorkflowFields.length ? <WorkflowParameterControls fields={dynamicWorkflowFields} node={node} theme={theme} onConfigChange={onConfigChange} readOnly={readOnly} /> : null}
 
             {capabilityError ? (
-                <div className="rounded-lg px-3 py-2 text-[var(--fs-tiny)]" style={{ background: theme.accent.danger + "18", color: theme.accent.danger }}>
+                <div className="rounded-lg px-3 py-2 text-[length:var(--fs-tiny)]" style={{ background: theme.accent.danger + "18", color: theme.accent.danger }}>
                     {capabilityError}
                 </div>
             ) : null}
@@ -453,7 +453,7 @@ export function WorkflowParameterControls({
     return (
         <div className="flex min-w-0 flex-col gap-2 rounded-lg px-2 py-2" style={{ background: theme.node.fill }} data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
             <div className="flex h-7 min-w-0 items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+                <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                     <span className="font-semibold">工作流参数</span>
                     <span>{fields.length} 项</span>
                 </div>
@@ -462,7 +462,7 @@ export function WorkflowParameterControls({
                         type="text"
                         size="small"
                         className="!size-7 !shrink-0 !p-0"
-                        icon={<ChevronDown className={`size-3.5 transition-transform ${expanded ? "" : "-rotate-90"}`} />}
+                        icon={<ChevronDown className={`size-3.5 studioFeedbackMotion ${expanded ? "" : "-rotate-90"}`} />}
                         aria-expanded={expanded}
                         aria-label={expanded ? "折叠工作流参数" : "展开工作流参数"}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -530,7 +530,7 @@ export function WorkflowParameterControls({
                       return (
                           <label
                               key={key}
-                              className="grid min-w-0 grid-cols-[minmax(72px,0.8fr)_minmax(0,1.2fr)] items-center gap-2 text-[var(--fs-label)]"
+                              className="grid min-w-0 grid-cols-[minmax(72px,0.8fr)_minmax(0,1.2fr)] items-center gap-2 text-[length:var(--fs-label)]"
                               title={valueError || `${field.nodeId}.${field.fieldName}${bounds.min !== undefined || bounds.max !== undefined ? ` · ${bounds.min ?? ""}-${bounds.max ?? ""}${bounds.step !== undefined ? ` / step ${bounds.step}` : ""}` : ""}`}
                           >
                               <span className="min-w-0 truncate" style={{ color: theme.node.muted }}>
@@ -593,7 +593,7 @@ function workflowParameterOptionLabel(value: unknown) {
 
 function InputChip({ label, value, style }: { label: string; value: string; style: CSSProperties }) {
     return (
-        <div className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[var(--fs-label)]" style={style}>
+        <div className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[length:var(--fs-label)]" style={style}>
             <span>{label}</span>
             <span className="font-medium">{value}</span>
         </div>

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { modelBundles } from '@host/api/ai-config/bundles';
 import { errorMessage } from '@host/api/http';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
@@ -102,7 +103,7 @@ export function ExportModelBundle({ onClose }: { onClose: () => void }) {
         </fieldset>
       </div>
       <div className="dialog-actions modelDialogActions"><Button disabled={pending} onClick={onClose}>取消</Button>
-        <Button htmlType="submit" type="primary" disabled={!selected.size} loading={pending}>导出 JSON</Button></div>
+        <BusyButton htmlType="submit" type="primary" disabled={!selected.size} loading={pending}>导出 JSON</BusyButton></div>
     </form>
   </Dialog>;
 }

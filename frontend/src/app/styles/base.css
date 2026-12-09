@@ -15,32 +15,11 @@ a,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-:where(button:not(.ant-btn)) {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  border: 1px solid var(--hair);
-  background: var(--surface-raised);
-  border-radius: 6px;
-  padding: 10px 16px;
-  min-height: 42px;
-}
-:where(button:not(.ant-btn)):hover:not(:disabled) {
-  background: var(--surface-raised);
-}
-:where(button:not(.ant-btn)):disabled {
-  cursor: default;
-  opacity: 0.48;
-}
-:focus-visible {
-  outline: 3px solid var(--accent-border);
-  outline-offset: 4px;
-}
 .connection {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .connection i {
   width: 7px;
@@ -57,7 +36,7 @@ summary {
   background: var(--danger-bg);
 }
 main {
-  padding: 28px 42px 40px;
+  padding: 24px 40px 40px;
   max-width: 1320px;
   width: 100%;
   margin: 0 auto;
@@ -69,20 +48,20 @@ p {
   margin-top: 0;
 }
 h1 {
-  font-family: 'DengXian', 'Microsoft YaHei UI', sans-serif;
-  font-size: 32px;
+  font-family: inherit;
+  font-size: var(--text-page);
   font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.45;
+  letter-spacing: -.025em;
+  line-height: 1.2;
   margin-bottom: 16px;
 }
 h2 {
-  font-size: 17px;
+  font-size: var(--text-section);
   font-weight: 600;
 }
 p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.9;
 }
 p:last-child {
@@ -99,15 +78,15 @@ p:last-child {
 }
 .section-heading > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .text-button {
-  padding: 5px 0;
+  padding: 4px 0;
   background: transparent;
   border: 0;
   color: var(--accent);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .text-button:hover:not(:disabled) {
   background: transparent;
@@ -117,7 +96,7 @@ dl {
   display: grid;
   grid-template-columns: 180px 1fr;
   gap: 16px;
-  font-size: 14px;
+  font-size: var(--text-body);
   margin: 20px 0 0;
 }
 dt {
@@ -128,7 +107,7 @@ dd {
 }
 summary {
   cursor: pointer;
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 details p {
   margin-top: 20px;
@@ -137,7 +116,7 @@ details p {
 .notice {
   margin-top: 16px;
   padding: 12px 16px;
-  border-left: 3px solid var(--warning-border);
+  border-left: 1px solid var(--warning-border);
   background: var(--warning-bg);
   color: var(--warning);
 }

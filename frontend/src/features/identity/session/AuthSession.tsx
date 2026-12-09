@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, errorMessage, http } from '@host/api/http';
 import { setStandardSessionAccount } from '@host/features/creation/shared/sessions/registry';
 import { setAttemptAccount } from '@host/features/shared/async/request-receipt';
@@ -174,9 +175,9 @@ function ExpiredSession({ presentation }: { presentation?: 'standard-creation' }
           />
         </label>
         {error && <Alert type="error" message={error} />}
-        <Button type="primary" htmlType="submit" loading={busy}>
+        <BusyButton type="primary" htmlType="submit" loading={busy}>
           登录并返回编辑
-        </Button>
+        </BusyButton>
       </form>
     </Dialog>
   );

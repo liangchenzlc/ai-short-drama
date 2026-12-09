@@ -11,7 +11,7 @@ export function ScriptList({ episodes, onOpen, onAdd, busy }: {
 }) {
   return <div className="writingDocument writingScriptList">
     <header className="writingPageHeader"><h1>剧本列表</h1>
-      <Button icon={<Plus size={15} aria-hidden="true" />} disabled={busy} onClick={onAdd}>新增一集</Button>
+      <Button icon={<Plus size={16} aria-hidden="true" />} disabled={busy} onClick={onAdd}>新增一集</Button>
     </header>
     <div className="writingScriptListScroll">
       {episodes.length ? <div className="writingScriptGrid">{episodes.map((episode, index) => {
@@ -25,7 +25,7 @@ export function ScriptList({ episodes, onOpen, onAdd, busy }: {
           </div>
         </button>;
       })}</div> : <div className="writingEmpty writingEmptyDocument"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有剧集" />
-        <Button type="primary" icon={<Plus size={15} aria-hidden="true" />} onClick={onAdd}>新增一集</Button></div>}
+        <Button type="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={onAdd}>新增一集</Button></div>}
     </div>
   </div>;
 }

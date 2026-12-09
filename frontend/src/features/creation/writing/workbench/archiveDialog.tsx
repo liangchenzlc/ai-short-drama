@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { workspacesApi } from '@host/api/creation/workspaces/lifecycle';
 import { errorMessage } from '@host/api/http';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -66,7 +67,7 @@ export function ArchiveDialog({ projectId, onRestoreWorkspace, onClose }: Archiv
     </div>}
     <footer className="writingArchiveFooter">
       <span>回溯后，当前工作台也会归档。</span>
-      <Button type="primary" loading={restoring} disabled={!selected || loading} onClick={() => void restore()}>回溯</Button>
+      <BusyButton type="primary" loading={restoring} disabled={!selected || loading} onClick={() => void restore()}>回溯</BusyButton>
     </footer>
   </Dialog>;
 }

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { SettingRow } from '@host/shared/ui/SettingRow';
 import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
@@ -59,7 +60,7 @@ export function McpTokenDialogs(props: McpTokenDialogsProps) {
         { value: '30', label: '30 天' }, { value: '90', label: '90 天' }, { value: '180', label: '180 天' }, { value: 'never', label: '长期有效' },
       ]} /></label>
       <details className="mcp-source-limit"><summary>来源限制</summary><label className="mcp-field"><span>允许的 IP / CIDR</span><Input.TextArea aria-label="允许的 IP / CIDR" rows={3} placeholder="留空不限来源，每行一项" value={draft.ips} disabled={locked} onChange={event => edit({ ips: event.target.value })} /></label></details>
-      <div className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><Button type="primary" htmlType="submit" loading={busy} disabled={locked}>创建令牌</Button></div>
+      <div className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><BusyButton type="primary" htmlType="submit" loading={busy} disabled={locked}>创建令牌</BusyButton></div>
     </form> : dialog.kind === 'created' ? <TokenSecret secret={dialog.secret} address={options?.connection_url ?? ''} close={close} /> : dialog.kind === 'details' ? <>
       <TokenDetails token={dialog.token} tools={options} /><div className="dialog-actions"><Button onClick={close}>关闭</Button></div>
     </> : dialog.kind === 'lost' ? <>
@@ -69,7 +70,7 @@ export function McpTokenDialogs(props: McpTokenDialogsProps) {
     </> : <>
       <p>撤销「{dialog.token.name}」后，使用此令牌的客户端将无法继续访问。</p>
       <p className="muted">已经外发的生成任务继续完成。</p>
-      <div className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><Button danger loading={busy} disabled={recovery === 'revoke'} onClick={() => void remove()}>撤销令牌</Button></div>
+      <div className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><BusyButton danger loading={busy} disabled={recovery === 'revoke'} onClick={() => void remove()}>撤销令牌</BusyButton></div>
     </>}
   </Dialog>;
 }

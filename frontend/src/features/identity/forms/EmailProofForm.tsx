@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage, http } from '@host/api/http';
 import { Alert, Button, Input, type InputRef } from 'antd';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -128,7 +129,7 @@ export function EmailProofForm({
         </label>
       )}
       {error && <Alert type="error" message={error} />}
-      <Button
+      <BusyButton
         type="primary"
         block
         htmlType="submit"
@@ -137,7 +138,7 @@ export function EmailProofForm({
         disabled={!challenge || busy}
       >
         {reset ? '验证并更新密码' : '验证邮箱'}
-      </Button>
+      </BusyButton>
     </form>
   );
 }

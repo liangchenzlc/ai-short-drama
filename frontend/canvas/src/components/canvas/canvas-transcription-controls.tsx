@@ -1,5 +1,6 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { useEffect, useRef, useState } from "react";
-import { Button, Select } from "antd";
+import { Select } from "antd";
 import { getTranscriptionModels } from "@/services/api/timeline-tasks";
 import { captureUserScope, isUserScopeAbandonedError } from "@/lib/user-scope-guard";
 import {
@@ -123,12 +124,12 @@ export function CanvasTranscriptionControls({
         <div className="media-editor-transcription flex flex-col gap-2" style={{ borderColor: "var(--workspace-border)" }}>
             <div className="flex flex-wrap items-center gap-2">
                 <Select aria-label="转写模型" size="small" className="min-w-[200px] flex-1" value={model} onChange={setModel} disabled={disabled || running || loading} options={[{ value: "", label: "宿主 Whisper 服务" }, ...models]} />
-                <Button size="small" disabled={disabled || running} loading={loading} onClick={() => void refresh()}>
+                <BusyButton size="small" disabled={disabled || running} loading={loading} onClick={() => void refresh()}>
                     刷新转写模型
-                </Button>
-                <Button size="small" disabled={disabled || !resourceId || loading} loading={running} onClick={() => void transcribe()}>
+                </BusyButton>
+                <BusyButton size="small" disabled={disabled || !resourceId || loading} loading={running} onClick={() => void transcribe()}>
                     自动转写字幕
-                </Button>
+                </BusyButton>
             </div>
             <p className="text-xs opacity-60">{!resourceId ? "素材上传完成后即可自动转写。" : model ? "音频将上传到所选云端渠道识别，并按该渠道计费；结果会替换当前字幕草稿。" : "音视频由宿主服务端交给已配置的 Whisper 服务识别；结果会替换当前字幕草稿。"}</p>
             {status && (

@@ -10,7 +10,7 @@
   gap: 6px 8px;
   padding: 10px 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .agent-runtime-status > span:first-child {
   color: var(--accent);
@@ -28,12 +28,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 8px 4px 14px 0;
+  padding: 8px 4px 12px 0;
   overflow-anchor: none;
-}
-.agent-transcript:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
 }
 .agent-message {
   padding: 16px 0;
@@ -44,10 +40,10 @@
   margin-block: 12px 4px;
   background: var(--surface-muted);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .agent-message-author {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   margin-bottom: 6px;
 }
@@ -61,7 +57,7 @@
 .agent-message-result-note,
 .agent-plan li > span {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   margin-top: 8px;
 }
@@ -69,13 +65,13 @@
   color: var(--accent);
 }
 .agent-runtime-empty {
-  padding: 36px 10px;
+  padding: 32px 10px;
   color: var(--sub);
   text-align: center;
 }
 .agent-runtime-empty h3 {
   margin: 0 0 12px;
-  font-size: 15px;
+  font-size: var(--text-large);
   color: var(--ink);
 }
 .agent-runtime-empty p {
@@ -94,14 +90,14 @@
 .agent-plan h3 {
   margin: 0 0 8px;
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .agent-plan ol {
   margin: 16px 0;
   padding-left: 20px;
 }
 .agent-plan li {
-  padding: 0 0 14px 4px;
+  padding: 0 0 12px 4px;
 }
 .agent-plan li:last-child {
   padding-bottom: 0;
@@ -111,8 +107,8 @@
   margin-bottom: 4px;
 }
 .agent-plan .agent-plan-fee {
-  margin-bottom: 14px;
-  font-size: 12px;
+  margin-bottom: 12px;
+  font-size: var(--text-label);
   color: var(--warning);
 }
 .agent-plan > div {
@@ -122,7 +118,7 @@
 }
 .agent-run-failed {
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.8;
 }
 .agent-new-content {
@@ -140,7 +136,7 @@
 .agent-model-settings {
   margin-bottom: 10px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .agent-model-settings summary {
   cursor: pointer;
@@ -164,7 +160,7 @@
 .agent-composer textarea {
   display: block;
   width: 100%;
-  resize: vertical;
+  resize: none;
   min-height: 84px;
   max-height: 240px;
   padding: 10px 12px;
@@ -179,8 +175,6 @@
 }
 .agent-composer textarea:focus-visible {
   border-color: var(--accent);
-  outline: 2px solid var(--accent-border);
-  outline-offset: 1px;
 }
 .agent-send-row {
   display: flex;
@@ -192,7 +186,7 @@
   flex: 1;
   min-width: 0;
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 1.7;
 }
 .agent-task-kind {
@@ -203,7 +197,7 @@
   display: grid;
   gap: 6px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   min-width: 0;
 }
 .agent-task-kind .ant-select,
@@ -224,7 +218,7 @@
   margin-bottom: 10px;
 }
 .agent-media-task-heading strong {
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--ink);
 }
 .agent-media-task-fields {
@@ -237,7 +231,7 @@
 }
 .agent-media-task-help {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.8;
   margin: 10px 0;
 }
@@ -248,7 +242,7 @@
 }
 .agent-send-uncertain {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--warning);
 }
 .agent-send-uncertain p {
@@ -259,7 +253,7 @@
   margin-left: 6px;
 }
 .agent-usage {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
   margin: 8px 0 0;
 }

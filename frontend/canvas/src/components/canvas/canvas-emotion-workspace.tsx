@@ -319,7 +319,7 @@ function FaceSelectionOverlay({
                             width: `${(face.width / imageWidth) * 100}%`,
                             height: `${(face.height / imageHeight) * 100}%`,
                             borderColor: active ? theme.accent.primary : "rgba(255,255,255,.94)",
-                            boxShadow: active ? `0 0 0 3px ${theme.accent.primarySoft}, 0 8px 24px rgba(0,0,0,.24)` : "0 8px 20px rgba(0,0,0,.18)",
+                            boxShadow: active ? `0 0 0 1px ${theme.node.activeStroke}` : "none",
                         }}
                         whileHover={{ scale: 1.025 }}
                         whileTap={{ scale: 0.985 }}
@@ -332,7 +332,7 @@ function FaceSelectionOverlay({
                     >
                         {selected ? (
                             <span
-                                className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[var(--fs-micro)] font-semibold"
+                                className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[length:var(--fs-micro)] font-semibold"
                                 style={{ background: active ? theme.accent.primary : "rgba(20,20,22,.82)", color: active ? theme.accent.onPrimary : "#ffffff" }}
                             >
                                 {selected.name}
@@ -390,7 +390,7 @@ function SelectionToolbar({
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -5, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel}
-            className="aceternity-floating-panel absolute z-[var(--z-modal-overlay)] flex h-12 w-[420px] max-w-[calc(100%_-_24px)] items-center rounded-[var(--dock-radius-tight)] border px-2 backdrop-blur-2xl"
+            className="aceternity-floating-panel absolute z-[var(--z-modal-overlay)] flex h-12 w-[420px] max-w-[calc(100%_-_24px)] items-center rounded-[var(--dock-radius-tight)] border px-2"
             style={{ left: 12, top: 76, background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 22px 60px ${theme.spatial.shadow}` }}
             onPointerDown={(event) => event.stopPropagation()}
         >
@@ -402,11 +402,11 @@ function SelectionToolbar({
                 <span className="grid size-8 shrink-0 place-items-center rounded-full" style={{ background: theme.toolbar.itemHover }}>
                     {status === "detecting" ? <LoaderCircle className="size-4 animate-spin" /> : <ScanFace className="size-4" />}
                 </span>
-                <span className="min-w-0 flex-1 truncate px-2 text-[var(--fs-label)] font-medium leading-none">{label}</span>
+                <span className="min-w-0 flex-1 truncate px-2 text-[length:var(--fs-label)] font-medium leading-none">{label}</span>
                 {status !== "detecting" ? (
                     <button
                         type="button"
-                        className="flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-[var(--fs-label)] font-medium leading-none transition hover:bg-black/5 dark:hover:bg-white/10"
+                        className="flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-[length:var(--fs-label)] font-medium leading-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         onClick={onManualSelect}
                     >
                         <SquareDashedMousePointer className="size-3.5" />

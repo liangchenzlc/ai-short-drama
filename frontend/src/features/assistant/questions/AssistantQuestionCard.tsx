@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useAssistantQuestion } from '@host/features/assistant/questions/useAssistantQuestion';
 import type { AssistantQuestionCardProps } from '@host/types/assistant/questions/state';
 import { Button, Input } from 'antd';
@@ -40,7 +41,7 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
           <span aria-live="polite">{index + 1} / {fields.length}</span>
           <Button type="text" size="small" aria-label="下一题" disabled={index === fields.length - 1 || state.busy} icon={<ChevronRight size={14} />} onClick={() => move(index + 1)} />
         </nav>}
-        <Button type="text" size="small" aria-label="关闭问题"
+        <BusyButton type="text" size="small" aria-label="关闭问题"
           icon={<X size={14} aria-hidden="true" />} loading={declining} disabled={!state.editable} onClick={() => void state.submit('skipped')} />
       </div>
       {questionContext && <p className="assistant-question-context">{questionContext}</p>}
@@ -51,13 +52,13 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
             const checked = multiple ? Array.isArray(value) && value.includes(option.value) : !other && value === option.value;
             return <label className="assistant-question-choice" data-selected={checked} key={option.value}>
               <input type={multiple ? 'checkbox' : 'radio'} name={`${question.operation_id}:${field.key}`} aria-label={option.label} checked={checked} onChange={() => select(option.value)} />
-              <span className="assistant-question-number" aria-hidden="true">{checked ? <Check size={13} /> : optionIndex + 1}</span>
+              <span className="assistant-question-number" aria-hidden="true">{checked ? <Check size={14} /> : optionIndex + 1}</span>
               <span className="assistant-question-option-copy"><span>{option.label}{option.recommended && <span className="assistant-question-recommended">推荐</span>}</span>{option.description && <small>{option.description}</small>}</span>
             </label>;
           })}
           <label className="assistant-question-choice assistant-question-other" data-selected={other}>
             <input type={multiple ? 'checkbox' : 'radio'} name={`${question.operation_id}:${field.key}`} aria-label="其他" checked={other} onChange={selectOther} />
-            <span className="assistant-question-number" aria-hidden="true">{other ? <Check size={13} /> : <Pencil size={13} />}</span>
+            <span className="assistant-question-number" aria-hidden="true">{other ? <Check size={14} /> : <Pencil size={14} />}</span>
             <span>其他…</span>
           </label>
           {other && <Input.TextArea aria-label={`${field.label}：其他回答`} autoSize={{ minRows: 2, maxRows: 3 }} maxLength={8000} value={state.draft.otherValues[field.key] ?? ''} placeholder={field.placeholder ?? '填写你的想法'} onChange={event => state.edit({ otherValues: { ...state.draft.otherValues, [field.key]: event.target.value } })} />}
@@ -67,7 +68,7 @@ export function AssistantQuestionCard(props: AssistantQuestionCardProps) {
       <div className="assistant-question-actions">
         {(state.draft.pending || state.blocked) && <Button size="small" disabled={state.busy} onClick={() => void state.check()}>核对回答状态</Button>}
         {state.draft.pending && !state.blocked && <Button size="small" disabled={state.busy || props.disabled || !question.can_answer} onClick={() => void state.submit(state.draft.pending!.body.outcome, true)}>重试原回答</Button>}
-        <Button size="small" type="primary" htmlType="submit" loading={state.busy && !declining} disabled={!state.editable}>{index < fields.length - 1 ? '继续下一题' : '提交回答'}</Button>
+        <BusyButton size="small" type="primary" htmlType="submit" loading={state.busy && !declining} disabled={!state.editable}>{index < fields.length - 1 ? '继续下一题' : '提交回答'}</BusyButton>
       </div>
     </form>
   </section>;

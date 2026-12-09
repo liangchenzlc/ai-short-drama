@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .web-episode .creation-top {
   flex: 0 0 60px;
@@ -58,7 +58,7 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -79,11 +79,7 @@
   width: 2px;
   height: 14px;
   background: var(--ink);
-  border-radius: 1px;
-}
-.creation-stage-link:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: -2px;
+  border-radius: var(--radius-sm);
 }
 .resource-view-toggle {
   display: flex;
@@ -115,7 +111,7 @@
   border-radius: 0;
   background: var(--surface-raised);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   box-shadow: none;
 }
 .web-episode .resource-create-button.ant-btn:not(:disabled):hover {
@@ -125,10 +121,6 @@
 .web-episode .resource-create-button.ant-btn:disabled {
   color: var(--disabled-ink);
 }
-.web-episode .resource-create-button.ant-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: -3px;
-}
 .web-episode .creation-top > .creation-project-location,
 .web-episode .creation-top > .creation-project-actions {
   display: flex;
@@ -137,7 +129,7 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  gap: 13px;
+  gap: 12px;
 }
 .web-episode .creation-top > .creation-project-location {
   overflow: hidden;
@@ -158,7 +150,7 @@
   color: var(--ink);
 }
 .web-episode .creation-top .creation-project-name {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 650;
   color: var(--ink);
   white-space: nowrap;
@@ -170,9 +162,9 @@
 }
 .web-episode .creation-top .creation-mode-label {
   border: 1px solid var(--hair);
-  padding: 3px 6px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-small);
   white-space: nowrap;
 }
 .web-episode .creation-top .creation-switch {
@@ -185,7 +177,7 @@
   border: 0;
   padding: 6px 0;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .creation-switch > span:first-child {
   overflow: hidden;
@@ -193,7 +185,7 @@
   white-space: nowrap;
 }
 .creation-switch .anticon {
-  font-size: 10px;
+  font-size: var(--text-small);
 }
 .creation-switch-list {
   min-width: 230px;
@@ -206,10 +198,10 @@
 .creation-switch-list > button {
   padding: 8px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   text-align: left;
   cursor: pointer;
 }
@@ -221,7 +213,7 @@
 .web-episode .creation-top .creation-save-state {
   margin: 0;
   padding: 0;
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
   background: transparent;
   white-space: nowrap;
@@ -251,7 +243,7 @@
   margin: 0;
   flex-shrink: 0;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: var(--text-label);
   background: transparent;
   border-color: var(--border-control);
 }
@@ -298,7 +290,7 @@
   bottom: 12px;
   left: 5px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: transparent;
 }
 .creation-assistant-resize:hover::before,
@@ -306,9 +298,7 @@
   background: var(--accent-border);
 }
 .creation-assistant-resize:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: -2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .standard-creation-layout.is-assistant-open {
   grid-template-columns: minmax(0, 1fr) var(--creation-assistant-width);
@@ -354,7 +344,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 .creation-assistant-sidebar > div,

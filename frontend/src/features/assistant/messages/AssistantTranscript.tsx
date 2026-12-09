@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AgentTimeline } from '@host/features/assistant/messages/AgentTimeline';
 import { AssistantLoading } from '@host/features/assistant/messages/AssistantLoading';
 import { AssistantLocalMessage, hasDiscussionHistory } from '@host/features/assistant/messages/AssistantMessage';
@@ -154,7 +155,7 @@ export function AssistantTranscript({
         }}
       >
         {runtime.messages.length < runtime.total || runtime.hasMoreTasks || runtime.hasMoreTrace ? (
-          <Button
+          <BusyButton
             size="small"
             loading={runtime.olderLoading}
             onClick={() => {
@@ -170,7 +171,7 @@ export function AssistantTranscript({
             }}
           >
             载入更早
-          </Button>
+          </BusyButton>
         ) : null}
         {runtime.loading && !localMessage ? (
           <Skeleton active title={false} paragraph={{ rows: 5 }} />

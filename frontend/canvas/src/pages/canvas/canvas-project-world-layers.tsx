@@ -303,13 +303,13 @@ function BatchConnectionHandle({ scale, count, active, onPointerDown }: { scale:
         <button
             type="button"
             data-canvas-no-zoom
-            className="pointer-events-auto absolute grid -translate-y-1/2 translate-x-1/2 place-items-center rounded-full border shadow-md transition hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="pointer-events-auto absolute grid -translate-y-1/2 translate-x-1/2 place-items-center rounded-full border shadow-md studioFeedbackMotion hover:scale-110"
             style={buttonStyle}
             title={`批量连接 ${count} 个节点`}
             aria-label={`批量连接 ${count} 个节点`}
             onPointerDown={onPointerDown}
         >
-            <Link2 style={{ width: 14 * inverseScale, height: 14 * inverseScale }} strokeWidth={2} />
+            <Link2 style={{ width: 14 * inverseScale, height: 14 * inverseScale }} strokeWidth={1.5} />
             <span className="sr-only">连接 {count} 个节点</span>
         </button>
     );

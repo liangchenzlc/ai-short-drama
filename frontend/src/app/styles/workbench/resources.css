@@ -6,17 +6,17 @@
 }
 .detail-header-inner {
   max-width: 1680px;
-  padding: 12px 30px;
+  padding: 12px 32px;
 }
 .detail-title h1 {
-  font-size: 18px;
+  font-size: var(--text-section);
 }
 .detail-back {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .project-overview {
   max-width: 1560px;
-  padding: 26px 30px;
+  padding: 24px 32px;
   gap: 20px;
 }
 .project-overview > :is(.remote-asset-library, .project-collaboration) {
@@ -25,26 +25,26 @@
 .overview-card {
   background: var(--surface);
   border-color: var(--hair);
-  padding: 22px;
-  border-radius: 12px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
 }
 .overview-heading {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .overview-heading h2 {
-  font-size: 17px;
+  font-size: var(--text-section);
 }
 .overview-top-row {
-  gap: 22px;
+  gap: 20px;
 }
 .overview-top-row h3 {
-  font-size: 21px;
+  font-size: var(--text-section);
 }
 .overview-card label,
 .studio-form label,
 .ai-config-form label {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .overview-card input,
 .overview-card textarea,
@@ -52,18 +52,18 @@
 .ai-config-form input:not([type='checkbox']),
 .ai-config-form select {
   min-height: 34px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   background: var(--canvas);
   border-color: var(--border-control);
-  border-radius: 7px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-body);
   color: var(--ink);
 }
 .overview-card textarea {
   line-height: 1.8;
 }
 .creation-actions {
-  gap: 7px;
+  gap: 6px;
 }
 .resource-toolbar {
   gap: 10px;

@@ -408,7 +408,7 @@ export function CanvasNodeToolbar({
                 if (!event.currentTarget.contains(event.relatedTarget) && !openMenuId) onLeave();
             }}
         >
-            <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] px-1.5 backdrop-blur-2xl" style={{ ...dockStyle, border: 0 }}>
+            <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] px-1.5 backdrop-blur-2xl" style={{ ...dockStyle, border: "1px solid var(--ui-line)" }}>
                 {upscaleTool ? <NodeDockToolButton tool={upscaleTool} showTooltip={false} /> : null}
                 {isVideo ? (
                     <>
@@ -476,7 +476,7 @@ function NodeDockToolButton({ tool, iconOnly = false, showTooltip = true }: { to
             onClick={tool.onClick}
         >
             <span className="grid size-3.5 shrink-0 place-items-center">{tool.icon}</span>
-            {!iconOnly ? <span className="inline-flex h-4 items-center whitespace-nowrap text-[var(--fs-label)] font-medium leading-none">{tool.label}</span> : null}
+            {!iconOnly ? <span className="inline-flex h-4 items-center whitespace-nowrap text-[length:var(--fs-label)] font-medium leading-none">{tool.label}</span> : null}
         </button>
     );
     return showTooltip ? <Tooltip title={tool.description ? `${tool.label}：${tool.description}` : tool.label}>{button}</Tooltip> : button;
@@ -542,7 +542,7 @@ function NodeDockMenuButton({
                     <div>
                         <span className="inline-flex items-center gap-2">{tool.label}</span>
                     </div>
-                    {isSplit ? <ChevronRight className="canvas-grid-split-chevron" strokeWidth={2} /> : null}
+                    {isSplit ? <ChevronRight className="canvas-grid-split-chevron" strokeWidth={1.5} /> : null}
                 </div>
             ),
             disabled: tool.disabled,
@@ -631,8 +631,8 @@ function NodeDockMenuButton({
                 {icon ? <span className="grid size-3.5 shrink-0 place-items-center">{icon}</span> : null}
                 {!iconOnly ? (
                     <>
-                        <span className="inline-flex h-4 items-center whitespace-nowrap text-[var(--fs-label)] font-medium leading-none">{label}</span>
-                        <ChevronDown className="size-3 shrink-0 opacity-55" />
+                        <span className="inline-flex h-4 items-center whitespace-nowrap text-[length:var(--fs-label)] font-medium leading-none">{label}</span>
+                        <ChevronDown className="size-3.5 shrink-0 opacity-55" />
                     </>
                 ) : null}
             </button>
@@ -715,7 +715,7 @@ export function CanvasNodeInfoModal({
     const title = (
         <div className="canvas-node-inspector-title">
             <div className="min-w-0">
-                <div className="text-[var(--fs-heading-lg)] font-semibold">节点信息</div>
+                <div className="text-[length:var(--fs-heading-lg)] font-semibold">节点信息</div>
                 {node ? <div className="canvas-node-inspector-id">{node.id}</div> : null}
             </div>
         </div>

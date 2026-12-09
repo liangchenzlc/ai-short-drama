@@ -240,13 +240,13 @@ export const ImageEditingSurface = forwardRef<
           </label>
           <Button
             aria-label="撤销标注"
-            icon={<Undo2 size={15} />}
+            icon={<Undo2 size={16} />}
             disabled={disabled || !history.items.length}
             onClick={() => setHistory(annotationHistory.undo)}
           />
           <Button
             aria-label="重做标注"
-            icon={<Redo2 size={15} />}
+            icon={<Redo2 size={16} />}
             disabled={disabled || !history.redo.length}
             onClick={() => setHistory(annotationHistory.redo)}
           />

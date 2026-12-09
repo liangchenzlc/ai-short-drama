@@ -24,7 +24,7 @@
   min-width: 0;
   padding: 4px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
   background: var(--surface);
   text-align: left;
@@ -46,7 +46,7 @@
   height: 78px;
   overflow: hidden;
   background: var(--canvas);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 .assembly-material-grid img,
 .assembly-material-grid video {
@@ -58,9 +58,9 @@
   position: absolute;
   right: 4px;
   bottom: 4px;
-  padding: 1px;
+  padding: 2px;
   background: var(--surface);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 .assembly-material-grid strong {
   display: block;
@@ -68,11 +68,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-material-grid small {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .assembly-material-empty {
   grid-column: 1 / -1;
@@ -82,7 +82,7 @@
   padding: 12px;
   color: var(--sub);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-transcription-dialog {
   width: min(680px, calc(100vw - 24px));
@@ -101,7 +101,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
   padding-block: 8px;
 }
 .assembly-transcript-results {
@@ -139,11 +139,4 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
-}
-.assembly-material-grid button:focus-visible,
-.assembly-lane-clip:focus-visible,
-.assembly-caption-list button:focus-visible,
-.assembly-subtitle-style summary:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 1px;
 }

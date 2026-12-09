@@ -13,13 +13,13 @@
   .batchActionSelection {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
   }
 
   .batchActionCount {
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
   }
 
@@ -32,6 +32,6 @@
   .ant-btn {
     height: 26px;
     padding-inline: 10px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 }

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, errorMessage } from '@host/api/http';
 import { aiConfigTools } from '@host/features/ai-config/editor/config-api';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -139,7 +140,7 @@ export function ModelConfigTest({ config, onClose }: { config: AiConfig; onClose
           {result ? '关闭观察' : '取消'}
         </Button>
         {!result && (
-          <Button
+          <BusyButton
             type="primary"
             onClick={() => void submit()}
             aria-label={uncertain ? '核对原测试' : '开始模型测试'}
@@ -148,12 +149,12 @@ export function ModelConfigTest({ config, onClose }: { config: AiConfig; onClose
             disabled={!config.enabled}
           >
             {uncertain ? '核对原测试' : '开始模型测试'}
-          </Button>
+          </BusyButton>
         )}
         {result && error && (
-          <Button onClick={() => void read()} aria-label="重新读取测试" aria-busy={busy} loading={busy}>
+          <BusyButton onClick={() => void read()} aria-label="重新读取测试" aria-busy={busy} loading={busy}>
             重新读取测试
-          </Button>
+          </BusyButton>
         )}
         {result?.canCancel && (
           <Button onClick={() => void cancel()} disabled={busy}>

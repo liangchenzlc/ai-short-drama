@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { imageGroups } from '@host/api/media/image-groups';
 import { ImageToolsDialog, imageToolLabels } from '@host/features/media/image-tools/ImageToolsDialog';
@@ -286,7 +287,7 @@ export function ImageGroupPreview({
       <div className={`image-subject-grid image-subject-grid-${count > 4 ? 'many' : count}`} data-image-count={count}>
         {showCurrent && currentImage ? (
           <article className="image-subject is-primary" aria-label="当前主图">
-            <div className="image-subject-label"><span className="image-primary-badge"><Check size={12} />主图</span></div>
+            <div className="image-subject-label"><span className="image-primary-badge"><Check size={14} />主图</span></div>
             <img src={currentImage.url ?? undefined} alt="当前主图" />
             <button type="button" className="image-subject-open" aria-label="放大当前主图"
               onClick={() => setPreview({ src: currentImage.url!, alt: '当前主图' })} />
@@ -307,7 +308,7 @@ export function ImageGroupPreview({
                     type="text"
                     title="全屏预览"
                     aria-label={`预览第 ${item.output_index} 张图片`}
-                    icon={<Expand size={15} />}
+                    icon={<Expand size={16} />}
                     onClick={() => {
                       if (item.url)
                         setPreview({
@@ -317,12 +318,12 @@ export function ImageGroupPreview({
                     }}
                   />
                   {(primaryStale || !isCurrentPrimary(item)) && (
-                    <Button
+                    <BusyButton
                       type="text"
                       disabled={disabled || !!busyItem}
                       title="设为主图"
                       aria-label={`将第 ${item.output_index} 张设为主图`}
-                      icon={<Check size={15} />}
+                      icon={<Check size={16} />}
                       loading={busyItem === item.id}
                       onClick={() => void primary(item)}
                     />
@@ -337,7 +338,7 @@ export function ImageGroupPreview({
                         type="text"
                         aria-label={`编辑第 ${item.output_index} 张图片`}
                         title="编辑图片"
-                        icon={<Pencil size={15} />}
+                        icon={<Pencil size={16} />}
                         aria-haspopup="menu"
                       />
                     </Dropdown>
@@ -347,7 +348,7 @@ export function ImageGroupPreview({
                       type="text"
                       aria-label={`第 ${item.output_index} 张图片更多工具`}
                       title="更多图片操作"
-                      icon={<MoreHorizontal size={17} />}
+                      icon={<MoreHorizontal size={16} />}
                       aria-haspopup="menu"
                     />
                   </Dropdown>
@@ -389,10 +390,10 @@ export function ImageGroupPreview({
                 ) : (
                   <div className="image-subject-state">
                     {assetCreation ? (
-                      <><ImageIcon size={30} strokeWidth={1.25} /><span>暂无图片</span>{emptyAction}</>
+                      <><ImageIcon size={24} strokeWidth={1.5} /><span>暂无图片</span>{emptyAction}</>
                     ) : (
                       <>
-                        <ImageIcon size={28} />
+                        <ImageIcon size={24} />
                         <strong>还没有图片</strong>
                         <p>
                           {`第 ${index + 1} 张图片将在生成后显示。`}
@@ -462,7 +463,7 @@ export function ImageGroupPreview({
             size="small"
             aria-label="刷新图片组"
             title="刷新图片组"
-            icon={<RefreshCw size={13} />}
+            icon={<RefreshCw size={14} />}
             onClick={onRefresh}
           />}
         </div>
@@ -565,7 +566,7 @@ function ImageSubject({
         <span>{item.output_index}</span>
         {primary && (
           <span className="image-primary-badge">
-            <Check size={12} />
+            <Check size={14} />
             主图
           </span>
         )}

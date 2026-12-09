@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { McpTokenDialogs } from '@host/features/assistant/settings/McpTokenDialogs';
 import { useMcpAccessTokens } from '@host/features/assistant/settings/useMcpAccessTokens';
 import { StudioFeedback, useStudioMessage } from '@host/shared/ui/StudioFeedback';
@@ -41,7 +42,7 @@ export function McpAccessTokens({ active = true }: { active?: boolean }) {
     <div className="mcp-toolbar">
       <span>{loaded ? `共 ${tokens.length} 个令牌` : 'MCP 令牌'}</span>
       <div>
-        <Tooltip title="刷新令牌"><Button type="text" aria-label="刷新令牌" loading={loading} disabled={busy} icon={<RefreshCw size={16} />} onClick={() => void read()} /></Tooltip>
+        <Tooltip title="刷新令牌"><BusyButton type="text" aria-label="刷新令牌" loading={loading} disabled={busy} icon={<RefreshCw size={16} />} onClick={() => void read()} /></Tooltip>
         <Button type={pending ? 'default' : 'primary'} disabled={!options || busy || loading} icon={pending ? undefined : <Plus size={16} />} onClick={openCreate}>
           {pending ? '核对创建结果' : '创建令牌'}
         </Button>

@@ -1,7 +1,8 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { AccountFrame } from '@host/app/layouts/account/index';
 import { safeReturn, useAuth } from '@host/features/identity/session/AuthSession';
-import { Alert, Button, Input } from 'antd';
+import { Alert, Input } from 'antd';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import './index.css';
@@ -57,9 +58,9 @@ export function LoginPage() {
           />
         </label>
         {error && <Alert type="error" message={error} />}
-        <Button type="primary" block htmlType="submit" loading={busy}>
+        <BusyButton type="primary" block htmlType="submit" loading={busy}>
           登录
-        </Button>
+        </BusyButton>
       </form>
       <nav className="identity-links">
         <Link to={`/register?next=${encodeURIComponent(safeReturn(params.get('next')))}`}>创建账号</Link>

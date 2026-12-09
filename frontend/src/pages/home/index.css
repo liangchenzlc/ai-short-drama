@@ -9,10 +9,10 @@
   h1 {
     margin: 0;
     color: var(--ink);
-    font-size: 30px;
+    font-size: var(--text-page);
     font-weight: 500;
-    line-height: 1.4;
-    letter-spacing: 0;
+    line-height: 1.2;
+    letter-spacing: -.025em;
     text-align: center;
   }
 
@@ -46,13 +46,15 @@
   }
 
   .homeComposerCard {
+    position: relative;
+    padding-bottom: 32px;
     display: flex;
     flex-direction: column;
     min-height: 120px;
     border: 1px solid var(--hair);
     border-radius: var(--radius-panel);
     background: var(--surface-raised);
-    transition: border-color 160ms;
+    transition: opacity var(--ui-fast);
 
     &:focus-within,
     &.isDragging {
@@ -66,17 +68,17 @@
       display: flex;
       flex: 1;
       flex-direction: column;
-      gap: 5px;
-      padding: 12px 12px 9px;
+      gap: 4px;
+      padding: 12px 12px 8px;
     }
     .ai-assistant-field { --assistant-ring: var(--accent); }
     .homePromptInput.ant-input {
       display: block;
       width: 100%;
-      padding: 0 5px;
+      padding: 0 4px;
       resize: none;
       background: transparent;
-      font-size: 15px;
+      font-size: var(--text-large);
       line-height: 23px;
       box-shadow: none;
       outline: none;
@@ -90,8 +92,8 @@
     align-items: center;
     flex-shrink: 0;
     gap: 6px;
-    margin: 0 2px 1px;
-    padding: 1px 2px 3px;
+    margin: 0 2px 2px;
+    padding: 2px 2px 2px;
     overflow-x: auto;
     scrollbar-width: thin;
 
@@ -99,13 +101,13 @@
       display: inline-flex;
       align-items: center;
       flex-shrink: 0;
-      gap: 5px;
+      gap: 4px;
       max-width: 320px;
-      padding-left: 7px;
+      padding-left: 6px;
       border-radius: var(--radius-control);
       background: var(--pale);
       color: var(--ink);
-      font-size: 12px;
+      font-size: var(--text-label);
     }
     .homeDraftTag img {
       width: 22px;
@@ -142,7 +144,7 @@
   }
   .homeComposerActions { gap: var(--space-action); }
   .homeModelPicker.ant-btn { max-width: 220px; }
-  .homeTool.ant-btn { gap: 5px; }
+  .homeTool.ant-btn { gap: 4px; }
   .homeTool.ant-btn:not(:disabled) {
     color: var(--sub);
     &:hover, &[aria-expanded='true'] { color: var(--ink); }
@@ -154,7 +156,7 @@
     background: var(--surface-muted);
 
     .ant-segmented-item { border-radius: var(--radius-control) var(--radius-control) 0 0; }
-    .ant-segmented-item-label { line-height: 36px; }
+    .ant-segmented-item-label { line-height: 32px; }
     .ant-segmented-item-selected,
     .ant-segmented-thumb {
       color: var(--ink);
@@ -163,7 +165,7 @@
     }
     .ant-segmented-item-selected .ant-segmented-item-label { font-weight: 500; }
   }
-  .homeSourceCount { grid-column: 1 / -1; color: var(--sub); font-size: 12px; }
+  .homeSourceCount { grid-column: 1 / -1; color: var(--sub); font-size: var(--text-label); }
   .homeSourceDrop {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -182,14 +184,27 @@
     .homePromptInput.ant-input { padding-block: 4px; }
   }
   .homeSkillError { color: var(--danger); }
-  .homeSubmitIssue { margin-top: var(--space-action); }
+  .homeSubmitIssue {
+    position: absolute;
+    inset: auto 12px 4px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--danger);
+    .ant-btn { flex: none; }
+  }
   .homeSend.ant-btn {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
     padding: 0;
   }
   .homeListIssue {
+    position: absolute;
+    inset: 0 0 auto auto;
+    height: 28px;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -197,12 +212,14 @@
   }
 
   .homeProjects {
+    position: relative;
     margin-top: calc(var(--space-section) + var(--space-group));
 
     h2 {
+      line-height: 28px;
       margin: 0 0 12px;
       color: var(--sub);
-      font-size: 13px;
+      font-size: var(--text-body);
       font-weight: 500;
     }
     .homeProjectGrid {
@@ -226,10 +243,10 @@
     .project-tile-copy {
       min-height: 41px;
       gap: 6px;
-      padding: 9px 11px;
+      padding: 8px 10px;
     }
-    .project-tile-copy h3 { font-size: 13px; font-weight: 500; }
-    .project-tile-recent { font-size: 11px; }
+    .project-tile-copy h3 { font-size: var(--text-body); font-weight: 500; }
+    .project-tile-recent { font-size: var(--text-small); }
   }
 
 }

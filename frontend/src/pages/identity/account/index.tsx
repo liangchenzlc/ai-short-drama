@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { EmailProofForm } from '@host/features/identity/forms/EmailProofForm';
 import { safeReturn, useAuth } from '@host/features/identity/session/AuthSession';
@@ -68,7 +69,7 @@ export function AccountCenterPage() {
       </header>
       <div className="account-page-profile">
         <span className="account-profile-avatar" aria-hidden="true">
-          <Icon name="person" size={26} />
+          <Icon name="person" size={24} />
         </span>
         <strong>{user.display_name || user.username}</strong>
       </div>
@@ -137,9 +138,9 @@ export function AccountCenterPage() {
         />
       ) : null}
       <footer className="account-page-footer">
-        <Button danger loading={logoutBusy} disabled={passwordBusy} onClick={() => void logout()}>
+        <BusyButton danger loading={logoutBusy} disabled={passwordBusy} onClick={() => void logout()}>
           退出登录
-        </Button>
+        </BusyButton>
       </footer>
     </section>
   );

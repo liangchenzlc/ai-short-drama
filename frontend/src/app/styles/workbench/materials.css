@@ -1,6 +1,6 @@
 /* Materials and candidates share the same media well and selection language. */
 .asset-grid {
-  gap: 14px;
+  gap: 12px;
 }
 .asset-cover {
   background: var(--pale);
@@ -15,7 +15,7 @@
 .asset-card {
   border: 1px solid var(--hair);
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .library-resource-card:hover {
   border-color: var(--border-hover);
@@ -71,7 +71,7 @@
 .service-tag {
   background: var(--surface-hover);
   color: var(--sub);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .asset-card-content p {
   color: var(--sub);
@@ -79,7 +79,7 @@
 .asset-image-generation {
   background: var(--surface-muted);
   border-color: var(--hair);
-  padding: 14px;
+  padding: 12px;
 }
 .asset-generation-task {
   background: var(--surface);
@@ -89,7 +89,7 @@
 .image-candidate,
 .shot-video-candidate {
   border-color: var(--hair);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 .asset-candidate-preview,
 .shot-current-preview,
@@ -123,7 +123,7 @@
   background: transparent;
   color: var(--accent);
   border-color: var(--accent-border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 .extraction-item,
 .extraction-prompt {

@@ -1,6 +1,8 @@
+import { layoutRects } from '../support/layoutRects';
 import { expect, test, type Page } from '@playwright/test';
 import { fixture, image } from '../support/studio-fixture';
 
+const homeGeometry = ['.homeComposerCard', '.homeComposerToolbar', '.homePromptInput', '.homeSend', '.homeProjects'];
 const PROMPT_ROUTE = '**/api/v1/projects/from-prompt';
 const input = (page: Page) => page.getByRole('textbox', { name: /创作提示词|创作要求/ });
 const sourceText = (page: Page) => page.getByRole('textbox', { name: '创作原文' });
@@ -338,6 +340,11 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await (await chooser).setFiles([tempFile('第一章.md'), tempFile('reject.txt')]);
   await expect(button(page, '移除 第一章.md')).toBeVisible();
   await expect(card(page).getByText('未发送 · 无效的原文文件')).toBeVisible();
+  const beforeIssue = await layoutRects(page, homeGeometry);
+  await send(page).click();
+  await expect(button(page, '仅发送已就绪项')).toBeVisible();
+  expect(await layoutRects(page, homeGeometry)).toEqual(beforeIssue);
+  await page.screenshot({ path: info.outputPath('home-file-notice.png'), animations: 'disabled' });
   await tabs(page, '想法');
   await expect(button(page, '移除 第一章.md')).toHaveCount(0);
   for (const item of ['故事大纲', '车辆驶过']) await expect(button(page, `移除 ${item}`)).toBeVisible();
@@ -363,8 +370,10 @@ test('drama tabs preserve the draft and a failed send keeps attachments, source,
   await send(page).click();
   await expect(button(page, '仅发送已就绪项')).toBeVisible();
   expect(submissions).toBe(0);
+  const beforeLoading = await layoutRects(page, homeGeometry);
   await button(page, '仅发送已就绪项').click();
   await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+  expect(await layoutRects(page, homeGeometry)).toEqual(beforeLoading);
   await expect(input(page)).toBeDisabled();
   await expect(sourceText(page)).toBeDisabled();
   await expect(button(page, '素材')).toBeDisabled();
@@ -462,9 +471,11 @@ test('drop and paste deduplicate the file and enforce the twelve slots across bo
   await expect.poll(uploaded).toBe(12);
   await input(page).press('@');
   await expect(option(page, /^第二章/)).toHaveCount(0);
+  const beforeLimit = await layoutRects(page, homeGeometry);
   await option(page, /^资料0\.txt$/).click();
   await expect(card(page).getByRole('textbox', { name: '创作要求' })).toHaveValue('@');
   await expect(page.getByRole('alert')).toContainText('素材和引用合计最多 12 项');
+  expect(await layoutRects(page, homeGeometry)).toEqual(beforeLimit);
 });
 
 test('a ready local upload can be referenced without another upload or the library', async ({ page }) => {
@@ -608,4 +619,39 @@ test('short-drama idea stays plain text and is sent as typed', async ({ page }) 
     format_explicit: false, count_explicit: false,
   });
   expect(body).not.toHaveProperty('source_text');
+});
+
+
+test('missing model feedback stays inside the composer without moving the following projects', async ({ page }) => {
+  await homeFixture(page);
+  await page.goto('/');
+  await chooseMenu(page, /^创作类型：/, '音频生成');
+  await expect(page.getByRole('link', { name: '去配置模型' })).toBeVisible();
+  const before = await layoutRects(page, homeGeometry);
+  await page.route('**/api/v1/canvas-runtime/workspace/model-config', route => route.fulfill({ json: { models: [model('95', '朗读', 'audio')], preferences: {} } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(button(page, '音频模型')).toHaveText('朗读');
+  expect(await layoutRects(page, homeGeometry)).toEqual(before);
+});
+
+test('recent projects failure and retry do not move the heading or reserved grid', async ({ page }) => {
+  await homeFixture(page);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let first = true;
+  await page.route('**/api/v1/projects?*', async route => {
+    if (!first) return route.fallback();
+    first = false;
+    await hold;
+    return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('status', { name: '正在加载最近项目' })).toBeVisible();
+  const fields = ['.homeProjects', '#homeProjectsTitle', '.homeProjectGrid'];
+  const before = await layoutRects(page, fields);
+  release();
+  await expect(page.getByText('最近项目加载失败。')).toBeVisible();
+  expect(await layoutRects(page, fields)).toEqual(before);
+  await button(page, '重试').click();
+  await expect(page.locator('.homeProjects .project-tile').first()).toBeVisible();
 });

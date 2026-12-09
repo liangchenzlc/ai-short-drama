@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { Button } from 'antd';
 
@@ -38,9 +39,9 @@ export function AssemblySyncDialog({ changes, busy, feedback, onClose, onSubmit 
         <Button disabled={busy} onClick={onClose}>
           取消
         </Button>
-        <Button type="primary" loading={busy} onClick={() => void onSubmit()}>
+        <BusyButton type="primary" loading={busy} onClick={() => void onSubmit()}>
           确认同步
-        </Button>
+        </BusyButton>
       </div>
     </Dialog>
   );

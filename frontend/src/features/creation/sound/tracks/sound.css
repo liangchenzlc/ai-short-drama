@@ -31,7 +31,7 @@
   text-align: left;
   background: transparent;
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 12px;
   margin-bottom: 8px;
   cursor: pointer;
@@ -113,7 +113,7 @@
 }
 .sound-inline h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .sound-header-actions {
   display: flex;

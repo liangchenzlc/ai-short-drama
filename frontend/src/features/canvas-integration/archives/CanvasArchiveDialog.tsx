@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { loadCanvasArchiveBridge } from '@host/api/canvas/archives';
 import { projectError, projectsApi } from '@host/api/projects/management';
 import { useAuth } from '@host/features/identity/session/AuthSession';
@@ -191,9 +192,9 @@ export function CanvasArchiveDialog({ onClose, onImported }: { onClose: () => vo
               />
             </label>
             <p className="muted">打包这个项目的全部已保存画布、节点设置、绘图和引用媒体。</p>
-            <Button loading={busy} disabled={!projectId} onClick={() => void run('export')}>
+            <BusyButton loading={busy} disabled={!projectId} onClick={() => void run('export')}>
               导出 ZIP
-            </Button>
+            </BusyButton>
           </>
         ) : (
           <p className="muted">还没有可导出的画布项目。</p>

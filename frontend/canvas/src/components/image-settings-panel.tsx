@@ -90,7 +90,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {showTransparent && profile.transparentBackground.supported ? <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                         <SettingTitle color={theme.node.muted}>透明背景</SettingTitle>
-                        <div className="mt-1 text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                        <div className="mt-1 text-[length:var(--fs-label)]" style={{ color: theme.node.muted }}>
                             请求模型输出保留 Alpha 通道的 PNG
                         </div>
                     </div>
@@ -157,7 +157,7 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
     return (
         <button
             type="button"
-			className="h-8 cursor-pointer rounded-full px-2 text-xs transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-40"
+			className="h-8 cursor-pointer rounded-full px-2 text-xs studioFeedbackMotion hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
 			style={{ background: selected ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
 			disabled={disabled}
             onMouseDown={(event) => event.stopPropagation()}

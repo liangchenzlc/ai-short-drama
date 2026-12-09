@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { Button, Modal } from "antd";
 import { XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -68,7 +69,7 @@ export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading,
                         {onRetrieveTask && canRetrieveVideoResult(task) ? (
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <p>查询原任务并取回视频，不会重新生成。</p>
-                                <Button loading={retrievingTaskId === task.id} onClick={() => onRetrieveTask(task)}>取回结果</Button>
+                                <BusyButton loading={retrievingTaskId === task.id} onClick={() => onRetrieveTask(task)}>取回结果</BusyButton>
                             </div>
                         ) : null}
                         {onResumeTask && task.canResume && (task.operation === "upscale" || task.operation === "draft_to_final") && (
@@ -85,7 +86,7 @@ export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading,
                             <div className="mb-2 text-xs font-semibold" style={{ color: theme.node.muted }}>
                                 任务日志
                             </div>
-                            <pre className="max-h-64 overflow-auto rounded-lg bg-neutral-950 p-3 text-[var(--fs-label)] leading-5 text-neutral-100">
+                            <pre className="max-h-64 overflow-auto rounded-lg bg-neutral-950 p-3 text-[length:var(--fs-label)] leading-5 text-neutral-100">
                                 {taskLoading ? "加载中..." : taskLogs.length ? taskLogs.map((log) => `[${new Date(log.createdAt).toLocaleString()}] ${log.level.toUpperCase()} ${formatTaskLog(log)}`).join("\n") : "暂无日志"}
                             </pre>
                         </div>

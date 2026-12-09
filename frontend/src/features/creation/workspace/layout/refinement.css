@@ -15,7 +15,7 @@
   background: var(--surface-raised);
 }
 .creation-asset-card .asset-card-content {
-  padding-right: 42px;
+  padding-right: 40px;
 }
 .creation-asset-card .asset-name-button {
   position: static;
@@ -24,16 +24,13 @@
   position: absolute;
   inset: 0;
   content: '';
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .creation-asset-card .resource-image,
 .creation-asset-card .batch-item-select,
 .creation-asset-more {
   position: relative;
   z-index: 1;
-}
-.creation-asset-card .asset-name-button:focus-visible {
-  outline: 0;
 }
 .creation-asset-card:has(.asset-name-button:focus-visible) {
   outline: 2px solid var(--accent);
@@ -83,16 +80,16 @@
 }
 .web-episode .storyboard-editor .storyboard-item {
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .web-episode .storyboard-editor .storyboard-summary {
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
 }
 .web-episode .storyboard-editor .storyboard-item.is-selected > .storyboard-summary {
-  border-radius: 11px 11px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 .web-episode .storyboard-editor .storyboard-expanded {
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 .web-episode .storyboard-editor .storyboard-item.is-selected {
   border-color: var(--accent-border);
@@ -101,7 +98,7 @@
   width: min(620px, calc(100vw - 32px));
 }
 .storyboard-settings-body {
-  padding: 20px 22px;
+  padding: 20px 20px;
   display: grid;
   gap: 16px;
   overflow-y: auto;
@@ -117,6 +114,6 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 16px 22px 20px;
+  padding: 16px 20px 20px;
   border-top: 1px solid var(--hair);
 }

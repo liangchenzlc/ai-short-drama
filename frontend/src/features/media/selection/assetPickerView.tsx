@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Button, Spin } from 'antd';
 import { Check, FileText, FolderOpen, Image, LoaderCircle, Music2, Search, Upload, Video } from 'lucide-react';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
@@ -100,8 +101,8 @@ export function AssetPickerView({ heading, keyword, onSearch, searchRef, filters
         <div className="asset-picker-actions">
           {extraAction}
           <Button type="text" onClick={onCancel} disabled={working}>取消</Button>
-          <Button type="primary" icon={<Check />} disabled={confirmationDisabled || working || !selected.size}
-            loading={working && !uploading} onClick={onConfirm}>{confirmLabel}</Button>
+          <BusyButton type="primary" icon={<Check />} disabled={confirmationDisabled || working || !selected.size}
+            loading={working && !uploading} onClick={onConfirm}>{confirmLabel}</BusyButton>
         </div>
       </footer>
     </div>

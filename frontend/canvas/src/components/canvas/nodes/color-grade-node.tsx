@@ -38,7 +38,7 @@ export function ColorGradeNodeContent({ node, theme }: ColorGradeNodeContentProp
     if (!url) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center" style={{ color: theme.node.muted }}>
-                <Palette className="size-5 opacity-60" />
+                <Palette className="size-4 opacity-60" />
                 <span style={{ fontSize: "var(--fs-label)" }}>连接一张图片即可调色</span>
             </div>
         );
@@ -80,11 +80,11 @@ export function ColorGradeNodeContent({ node, theme }: ColorGradeNodeContentProp
                     ))}
                     <button
                         type="button"
-                        className="mt-1 inline-flex items-center gap-1 rounded px-1 outline-none transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                        className="mt-1 inline-flex items-center gap-1 rounded px-1 outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ fontSize: "var(--fs-tiny)", color: theme.node.muted }}
                         onClick={() => updateMetadata?.(node.id, { colorGrade: DEFAULT_COLOR_GRADE })}
                     >
-                        <RotateCcw className="size-3" />复位
+                        <RotateCcw className="size-3.5" />复位
                     </button>
                 </div>
             ) : null}

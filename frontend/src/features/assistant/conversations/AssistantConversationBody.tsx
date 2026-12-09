@@ -125,7 +125,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
         size="small"
         className="ai-assistant-model ai-assistant-model-locked"
         aria-label={`助手模型：${taskModelName}，当前任务已锁定`}
-        icon={<LockKeyhole size={12} aria-hidden="true" />}
+        icon={<LockKeyhole size={14} aria-hidden="true" />}
       >
         <span className="ai-assistant-model-name">{taskModelName}</span>
       </Button>
@@ -210,7 +210,7 @@ export function AssistantConversationBody(props: AssistantConversationProps) {
       }}
     />
     {executionTarget && layout !== 'standard' && <Button type="text" size="small" className="assistantDirectorToggle"
-      icon={<Clapperboard size={15} aria-hidden="true" />} aria-pressed={directing}
+      icon={<Clapperboard size={16} aria-hidden="true" />} aria-pressed={directing}
       title={directing ? '切回普通聊天' : undefined} disabled={toolsDisabled || active || !!runtime.queuedRuns.length || (executionTarget.mode === 'standard' && !props.directorEpisodes)}
       onClick={() => {
         if (directorStart) setDirectorStart(undefined);

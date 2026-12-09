@@ -194,7 +194,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
     return (
         <div
             data-canvas-no-zoom
-            className="canvas-config-composer aceternity-floating-panel rounded-xl p-4 backdrop-blur-2xl"
+            className="canvas-config-composer aceternity-floating-panel rounded-xl p-4"
             style={{ background: theme.spatial.elevated, color: theme.node.text }}
             onPointerDownCapture={(event) => { if ((event.target as Element).closest(".canvas-preset-picker-trigger")) rememberPresetRange(); }}
             onMouseDown={stopCanvasInteraction}
@@ -204,7 +204,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
             <div className="mb-3 flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-baseline gap-2">
                     <div className="shrink-0 text-xs font-semibold">{simpleMode ? "快速生成" : "组装提示词"}</div>
-                    <div className="truncate text-[var(--fs-label)] opacity-55">{simpleMode ? "已连接素材会自动带入" : workflowVideoReferenceMode ? "已连接媒体会按工作流字段顺序自动带入" : "@ 引用已连接素材或已激活技能，发送前自动组装"}</div>
+                    <div className="truncate text-[length:var(--fs-label)] opacity-55">{simpleMode ? "已连接素材会自动带入" : workflowVideoReferenceMode ? "已连接媒体会按工作流字段顺序自动带入" : "@ 引用已连接素材或已激活技能，发送前自动组装"}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     {!readOnly ? <CanvasPresetPicker mode={generationMode || "image"} skillReferences={skillReferences} currentPrompt={value} open={presetOpen} onOpenChange={setPresetOpen} onSelect={insertPreset} appearance="quiet" dense /> : null}
@@ -341,7 +341,7 @@ function MentionMenu({ candidates, allInputs, activeIndex, theme, onSelect }: { 
                     key={candidate.kind === "skill" ? candidate.reference.id : candidate.input.nodeId}
                     ref={index === activeIndex ? activeItemRef : undefined}
                     type="button"
-                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition"
+                    className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs studioFeedbackMotion"
                     style={{ background: index === activeIndex ? theme.toolbar.activeBg : "transparent", color: index === activeIndex ? theme.toolbar.activeText : theme.node.text }}
                     onMouseDown={(event) => {
                         event.preventDefault();

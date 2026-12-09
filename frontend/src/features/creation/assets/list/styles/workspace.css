@@ -2,12 +2,12 @@
   min-height: 44px;
   padding: 10px 20px;
   border: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: transparent;
   color: var(--sub);
   cursor: pointer;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -23,12 +23,8 @@
   overflow-x: auto;
   border: 1px solid var(--hair);
   border-top: 0;
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: var(--surface);
-}
-.creation-asset-panel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 .creation-library-grid {
   display: flex;
@@ -47,7 +43,7 @@
   padding: 16px;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 .creation-library-card-copy {
@@ -60,7 +56,7 @@
 .creation-library-card-copy h3 {
   margin: 0;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--text-large);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -70,14 +66,14 @@
   margin: 0;
   overflow-y: auto;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .creation-library-sample-note {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
 }
 .creation-library-card-copy button {
@@ -91,7 +87,7 @@
   height: 128px;
   overflow: hidden;
   border: 1px solid var(--surface-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--sub);
   text-align: center;
@@ -125,7 +121,7 @@
   width: 400px;
   height: 216px;
   border: 1px dashed var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--accent);
   font: inherit;
@@ -145,7 +141,7 @@
   left: 50%;
   width: 14px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-sm);
   background: currentColor;
   transform: translate(-50%, -50%);
 }
@@ -174,7 +170,7 @@
   display: grid;
   gap: 8px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .creation-asset-edit-form input,
@@ -184,18 +180,18 @@
   box-sizing: border-box;
 }
 .creation-asset-edit-form textarea {
-  resize: vertical;
+  resize: none;
 }
 .creation-asset-image-editor {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   padding-top: 16px;
   border-top: 1px solid var(--hair);
 }
 .creation-asset-image-editor h3 {
   margin: 0;
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .creation-asset-image-editor .creation-asset-preview {
   min-height: 180px;
@@ -219,7 +215,7 @@
   min-height: 92px;
   padding: 6px;
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
@@ -230,7 +226,7 @@
 .creation-asset-save-note {
   margin: 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .creation-asset-dialog-actions {
   display: flex;
@@ -257,7 +253,7 @@
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--sub);
 }
@@ -283,7 +279,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
 }

@@ -1,5 +1,5 @@
 .config-credential-input { position: relative; display: flex; align-items: center; }
-.config-credential-input input { padding-right: 42px; }
+.config-credential-input input { padding-right: 40px; }
 .config-credential-input > button { position: absolute; right: 4px; }
 .config-test-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .config-test-media { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }

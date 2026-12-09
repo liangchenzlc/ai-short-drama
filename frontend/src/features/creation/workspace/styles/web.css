@@ -7,13 +7,13 @@
   min-height: 100dvh;
 }
 .web-episode .creation-top h1 {
-  font-size: 19px;
+  font-size: var(--text-section);
 }
 .web-episode .creation-top-status {
   background: var(--pale);
   color: var(--accent);
-  padding: 5px 10px;
-  font-size: 11px;
+  padding: 4px 10px;
+  font-size: var(--text-small);
 }
 .web-episode .creation-layout {
   grid-template-columns: 210px minmax(0, 1fr);
@@ -30,13 +30,13 @@
 }
 .web-episode .creation-sidebar-inner {
   top: 65px;
-  padding: 23px 12px;
+  padding: 24px 12px;
 }
 .web-episode .creation-sidebar nav button {
   min-height: 44px;
   gap: 10px;
   padding: 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .web-episode .creation-sidebar nav button.active {
   background: var(--pale);
@@ -50,35 +50,35 @@
   flex-direction: column;
   gap: 6px;
   margin: 24px 10px 0;
-  padding-top: 18px;
+  padding-top: 16px;
   border-top: 1px solid var(--hair);
 }
 .creation-context-summary strong {
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 500;
 }
 .creation-context-summary > span {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
 }
 .web-episode .creation-context-summary p {
-  margin: 5px 0 0;
-  font-size: 11px;
+  margin: 4px 0 0;
+  font-size: var(--text-small);
   line-height: 1.7;
   font-weight: 400;
 }
 .web-episode .creation-content {
   display: block;
-  padding: 20px 28px 28px;
+  padding: 20px 24px 24px;
 }
 .web-episode .creation-demo-banner {
   padding: 8px 12px;
-  margin: 0 0 18px;
+  margin: 0 0 16px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--pale);
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   gap: 12px;
 }
 .web-episode .creation-stage {
@@ -91,11 +91,11 @@
   margin-bottom: 16px;
 }
 .web-episode .creation-stage-heading h2 {
-  font-size: 20px;
-  margin-bottom: 5px;
+  font-size: var(--text-section);
+  margin-bottom: 4px;
 }
 .web-episode .creation-stage-heading p {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .web-episode .creation-editor-label textarea,
 .web-episode .creation-script-textarea,
@@ -104,7 +104,7 @@
   height: 30vh;
   max-height: none;
   line-height: 1.85;
-  font-size: 14px;
+  font-size: var(--text-body);
   background: var(--surface);
 }
 .web-episode .creation-editor-label {
@@ -112,7 +112,7 @@
 }
 .web-episode .creation-script-settings {
   margin: 16px 0;
-  gap: 14px;
+  gap: 12px;
 }
 .web-episode .creation-stage-controls select {
   min-height: 36px;
@@ -149,7 +149,7 @@
   flex-direction: row;
   gap: 10px;
   align-self: start;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .web-episode .creation-library-add-icon {
   width: 26px;
@@ -169,7 +169,7 @@
   margin-top: 24px;
 }
 .creation-step-footer > span {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }
 .creation-step-next {
@@ -183,7 +183,7 @@
   min-height: 115px;
 }
 .storyboard-summary {
-  padding: 12px 14px;
+  padding: 12px 12px;
 }
 .storyboard-summary-copy > span {
   line-height: 1.6;
@@ -206,7 +206,7 @@
 .storyboard-shot-layout .storyboard-output {
   padding: 16px;
   border-left: 1px solid var(--hair);
-  border-radius: 0 0 12px 0;
+  border-radius: 0 0 var(--radius-lg) 0;
 }
 .storyboard-shot-layout .storyboard-materials {
   padding: 0 16px 16px;
@@ -237,7 +237,7 @@
   height: 180px;
   background: var(--pale);
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 .storyboard-preview-area > div {
@@ -257,7 +257,7 @@
   justify-content: center;
   gap: 10px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   text-align: center;
   padding: 12px;
 }
@@ -267,7 +267,7 @@
 }
 .storyboard-generation-actions p {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .storyboard-shot-layout .shot-settings-fields {
   grid-template-columns: 1fr;
@@ -338,7 +338,7 @@
 }
 .ai-config-form .config-conflict {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .model-discovery-field {
   display: grid;
@@ -389,6 +389,6 @@
 .model-discovery-hint {
   margin: 0;
   color: var(--text-muted, var(--sub));
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
 }

@@ -8,7 +8,7 @@
   .skillTabCount {
     margin-left: 8px;
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
   }
 
@@ -41,7 +41,7 @@
     .skillResultCount {
       margin-left: auto;
       color: var(--sub);
-      font-size: 12px;
+      font-size: var(--text-label);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -57,12 +57,10 @@
     position: relative;
     min-width: 0;
     border: 1px solid var(--hair);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--surface);
     transition:
-      border-color 160ms var(--ease-out),
-      background-color 160ms var(--ease-out),
-      opacity 160ms var(--ease-out);
+      opacity var(--ui-fast);
 
     &:hover {
       border-color: var(--border-hover);
@@ -82,7 +80,7 @@
 
     &.isSelecting {
       .skillCardHeader {
-        padding-right: 28px;
+        padding-right: 24px;
       }
 
       &:hover {
@@ -117,11 +115,6 @@
       &:hover {
         background: transparent;
       }
-
-      &:focus-visible {
-        outline: 2px solid var(--accent-border);
-        outline-offset: 2px;
-      }
     }
 
     .skillCardHeader {
@@ -133,7 +126,7 @@
 
       h3 {
         margin: 0;
-        font-size: 14px;
+        font-size: var(--text-body);
         font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
@@ -153,7 +146,7 @@
       -webkit-box-orient: vertical;
       overflow: hidden;
       margin: 0;
-      font-size: 13px;
+      font-size: var(--text-body);
       line-height: 1.7;
       color: var(--sub);
       overflow-wrap: anywhere;
@@ -161,9 +154,9 @@
 
     .skillCardMode {
       margin-top: auto;
-      padding: 18px 64px 0 0;
+      padding: 16px 64px 0 0;
       color: var(--placeholder);
-      font-size: 12px;
+      font-size: var(--text-label);
     }
 
     .skillCardSwitch {
@@ -182,7 +175,7 @@
 
   .skillCardSkeleton {
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--surface);
   }
 
@@ -224,7 +217,7 @@
 
     h3 {
       margin: 0;
-      font-size: 15px;
+      font-size: var(--text-large);
       font-weight: 600;
       color: var(--ink);
       min-width: 0;
@@ -252,7 +245,7 @@
   .skillPreviewPurpose {
     margin: 0;
     max-width: 75ch;
-    font-size: 13px;
+    font-size: var(--text-body);
     line-height: 1.7;
     color: var(--sub);
     overflow-wrap: anywhere;
@@ -278,7 +271,7 @@
     align-items: center;
     gap: 10px;
     margin-top: 12px;
-    font-size: 12px;
+    font-size: var(--text-label);
     color: var(--sub);
 
     .skillModeReadonly {
@@ -293,14 +286,14 @@
   .skillStatusPill {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     min-height: 24px;
-    padding: 2px 9px;
+    padding: 2px 8px;
     border: 1px solid var(--hair);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--surface-muted);
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
     cursor: pointer;
 
     &:hover {
@@ -320,7 +313,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 24px;
+    padding: 12px 24px;
     border-top: 1px solid var(--hair);
     background: var(--surface);
   }
@@ -331,7 +324,7 @@
 
   .skillImportCount {
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
     margin-right: 4px;
   }
@@ -351,17 +344,16 @@
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 14px;
+  gap: 12px;
   min-height: 300px;
   margin: 24px;
-  padding: 36px;
+  padding: 32px;
   border: 1px dashed var(--border-control);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   text-align: center;
   transition:
-    border-color 160ms var(--ease-out),
-    background-color 160ms var(--ease-out);
+    opacity var(--ui-fast);
 
   &.isDragOver {
     border-color: var(--accent-border);
@@ -373,14 +365,14 @@
     place-items: center;
     width: 48px;
     height: 48px;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--surface-muted);
     color: var(--ink);
   }
 
   .skillImportDropTitle {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-body);
     color: var(--ink);
   }
 
@@ -393,14 +385,14 @@
   .skillFormatTrigger {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     min-height: 0;
     padding: 4px 8px;
     margin-top: 6px;
     border: 0;
     background: transparent;
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
     cursor: pointer;
 
     &:hover {
@@ -415,7 +407,7 @@
 
   p {
     margin: 0 0 8px;
-    font-size: 12px;
+    font-size: var(--text-label);
     line-height: 1.65;
     color: var(--sub);
 
@@ -430,7 +422,7 @@
 
   p {
     margin: 0 0 6px;
-    font-size: 12px;
+    font-size: var(--text-label);
     line-height: 1.6;
     color: var(--sub);
     overflow-wrap: anywhere;
@@ -449,9 +441,9 @@
   max-width: 360px;
   max-height: 220px;
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.75;
   color: var(--sub);
   overflow-wrap: anywhere;
@@ -477,10 +469,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 14px;
+    padding: 12px 12px;
     border-bottom: 1px solid var(--hair);
     color: var(--sub);
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 
   .skillUnitRows {
@@ -496,8 +488,8 @@
     align-items: flex-start;
     gap: 10px;
     padding: 10px;
-    border-radius: 8px;
-    transition: background-color 140ms var(--ease-out);
+    border-radius: var(--radius-md);
+    transition: opacity var(--ui-fast);
 
     &:hover {
       background: var(--surface);
@@ -530,11 +522,6 @@
     &:hover {
       background: transparent;
     }
-
-    &:focus-visible {
-      outline: 2px solid var(--accent-border);
-      outline-offset: 4px;
-    }
   }
 
   .skillUnitName,
@@ -546,14 +533,14 @@
   }
 
   .skillUnitName {
-    font-size: 13px;
+    font-size: var(--text-body);
     font-weight: 600;
   }
 
   .skillUnitPath,
   .skillUnitStatus {
     color: var(--sub);
-    font-size: 11px;
+    font-size: var(--text-small);
   }
 
   .skillUnitStatus {
@@ -603,17 +590,16 @@
     gap: 6px;
     width: 100%;
     min-height: 30px;
-    padding: 5px 10px;
+    padding: 4px 10px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--sub);
-    font-size: 12.5px;
+    font-size: var(--text-label);
     text-align: left;
     cursor: pointer;
     transition:
-      background-color 130ms var(--ease-out),
-      color 130ms var(--ease-out);
+      opacity var(--ui-fast);
 
     &:hover {
       background: var(--surface-hover);
@@ -624,11 +610,6 @@
       background: var(--pale);
       color: var(--ink);
       font-weight: 500;
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--accent-border);
-      outline-offset: -2px;
     }
   }
 
@@ -679,7 +660,7 @@
     gap: 10px;
     height: 42px;
     min-height: 42px;
-    padding: 0 14px;
+    padding: 0 12px;
     border-bottom: 1px solid var(--hair);
     background: #161616;
 
@@ -691,14 +672,14 @@
       min-height: 22px;
       line-height: 22px;
       padding: 0 10px;
-      font-size: 12px;
+      font-size: var(--text-label);
     }
   }
 
   .skillFilePath {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     flex: 1;
     min-width: 0;
     color: var(--sub);
@@ -736,13 +717,13 @@
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
-      border-radius: 8px;
+      border-radius: var(--radius-md);
     }
   }
 }
 
 .skillFileState {
-  padding: 28px 24px;
+  padding: 24px 24px;
   overflow-wrap: anywhere;
   color: var(--sub);
 
@@ -754,13 +735,13 @@
 .skillMarkdownPreview {
   height: 100%;
   overflow: auto;
-  padding: 22px 28px;
+  padding: 20px 24px;
   background: #141414;
 
   .skillMarkdownArticle {
     max-width: 72ch;
     color: var(--ink);
-    font-size: 13.5px;
+    font-size: var(--text-body);
     line-height: 1.8;
     overflow-wrap: anywhere;
 
@@ -779,30 +760,30 @@
     }
 
     h1 {
-      font-size: 18px;
+      font-size: var(--text-section);
       padding-bottom: 8px;
       border-bottom: 1px solid var(--hair);
     }
 
     h2 {
-      font-size: 15.5px;
+      font-size: var(--text-large);
     }
 
     h3 {
-      font-size: 14px;
+      font-size: var(--text-body);
     }
 
     p {
       margin: 0 0 12px;
       color: #d4d4dc;
-      font-size: 13.5px;
+      font-size: var(--text-body);
       line-height: 1.8;
     }
 
     ul,
     ol {
       margin: 0 0 12px;
-      padding-left: 22px;
+      padding-left: 20px;
       color: #d4d4dc;
     }
 
@@ -811,34 +792,34 @@
     }
 
     code {
-      padding: 1px 6px;
-      border-radius: 4px;
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
       background: #222226;
       color: #e4e4e7;
       font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
-      font-size: 12px;
+      font-size: var(--text-label);
     }
 
     pre {
-      margin: 0 0 14px;
-      padding: 12px 14px;
+      margin: 0 0 12px;
+      padding: 12px 12px;
       border: 1px solid var(--hair);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
       background: #101012;
       overflow-x: auto;
 
       code {
         padding: 0;
         background: transparent;
-        font-size: 12.5px;
+        font-size: var(--text-label);
         line-height: 1.65;
       }
     }
 
     blockquote {
-      margin: 0 0 14px;
-      padding: 8px 14px;
-      border-left: 2px solid var(--border-control);
+      margin: 0 0 12px;
+      padding: 8px 12px;
+      border-left: 1px solid var(--border-control);
       background: rgba(255, 255, 255, 0.02);
       color: var(--sub);
 
@@ -849,13 +830,13 @@
 
     table {
       width: 100%;
-      margin: 0 0 14px;
+      margin: 0 0 12px;
       border-collapse: collapse;
-      font-size: 12.5px;
+      font-size: var(--text-label);
 
       th,
       td {
-        padding: 7px 10px;
+        padding: 6px 10px;
         border: 1px solid var(--hair);
         text-align: left;
       }
@@ -872,7 +853,7 @@
     }
 
     hr {
-      margin: 18px 0;
+      margin: 16px 0;
       border: 0;
       border-top: 1px solid var(--hair);
     }

@@ -4,19 +4,19 @@
 }
 .ai-assistant-suggestions .ai-assistant-skill-option {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  padding-block: 1px;
+  padding-block: 2px;
 }
 .ai-assistant-suggestions .ai-assistant-skill-option-name {
   color: var(--assistant-foreground, var(--ink));
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.5;
 }
 .ai-assistant-suggestions .ai-assistant-skill-option-desc {
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -25,7 +25,7 @@
 .ai-assistant-suggestions .ant-suggestion-item-extra {
   flex: none;
   color: var(--assistant-secondary, var(--sub));
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 
 .assistant-skill-group-name { color: var(--sub); font-size: var(--text-label); }

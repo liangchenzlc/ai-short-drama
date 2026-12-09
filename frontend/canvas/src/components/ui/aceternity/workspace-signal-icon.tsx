@@ -54,7 +54,7 @@ export function WorkspaceSignalIcon({ variant, size = "md", className }: { varia
                     initial={reducedMotion ? false : { pathLength: 0, opacity: 0 }}
                     animate={{ pathLength: 1, opacity: 1 }}
                     transition={{ duration: 0.48, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-                    className="origin-center transition-transform duration-200 ease-out group-hover/signal:scale-[1.04]"
+                    className="origin-center studioFeedbackMotion ease-out group-hover/signal:scale-[1.04]"
                 />
                 <motion.circle
                     cx={signalDot(variant)[0]}
@@ -64,7 +64,7 @@ export function WorkspaceSignalIcon({ variant, size = "md", className }: { varia
                     initial={reducedMotion ? false : { scale: 0, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ duration: 0.24, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                    className="origin-center transition-transform duration-150 group-hover/signal:scale-125"
+                    className="origin-center studioFeedbackMotion group-hover/signal:scale-125"
                 />
             </svg>
         </motion.span>

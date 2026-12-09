@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { storyboardApi } from '@host/api/creation/storyboard/shots';
 import { generations } from '@host/api/generations/tasks/requests';
@@ -426,7 +427,7 @@ export function ShotImageCandidates({
         {privateCapsError && <Alert type="error" message={privateCapsError}
           action={<Button onClick={() => { setPrivateCapsRevision((value) => value + 1); onRefreshCapabilities(); }}>重新读取</Button>} />}
         {uncertain && !busy && <Alert type="warning" message="上次图片请求仍待核对，已保留原请求。"
-          action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原图片请求</Button>} />}
+          action={<BusyButton loading={busy} onClick={() => void resolveUnknown()}>核对原图片请求</BusyButton>} />}
         {message && <Alert type={feedbackType(message)} message={message} />}
 
       </section>

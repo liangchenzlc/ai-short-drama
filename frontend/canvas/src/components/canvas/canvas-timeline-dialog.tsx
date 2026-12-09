@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Dropdown, Input, InputNumber, Progress } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
@@ -653,7 +654,7 @@ export function CanvasTimelineDialog({
                 <Clapperboard className="size-4" />
             </span>
             <div className="min-w-0">
-                <div className="truncate text-[var(--fs-heading-lg)] font-semibold leading-6 tracking-[-0.02em]">多轨时间线</div>
+                <div className="truncate text-[length:var(--fs-heading-lg)] font-semibold leading-6 tracking-[-0.02em]">多轨时间线</div>
                 <div className="truncate text-xs opacity-45">轨道编辑与素材编排</div>
             </div>
         </div>
@@ -797,21 +798,21 @@ export function CanvasTimelineDialog({
                         分割
                     </Button>
                     <div className="ml-auto flex items-center gap-2">
-                        <Button size="small" type="primary" icon={<Clapperboard className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleExport()}>
+                        <BusyButton size="small" type="primary" icon={<Clapperboard className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleExport()}>
                             导出成片
-                        </Button>
-                        <Button size="small" icon={<Wand2 className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleCreateAssembledNode()}>
+                        </BusyButton>
+                        <BusyButton size="small" icon={<Wand2 className="size-3.5" />} loading={exporting} disabled={!hasVideoClips} onClick={() => void handleCreateAssembledNode()}>
                             生成新片段
-                        </Button>
+                        </BusyButton>
                         <Button size="small" danger icon={<Trash2 className="size-3.5" />} disabled={!selectedClipId} onClick={deleteSelectedClip}>
                             删除片段
                         </Button>
                         <Button size="small" disabled={saving || !draft.clips.length} onClick={onClose}>
                             取消
                         </Button>
-                        <Button size="small" type="primary" loading={saving} disabled={saving || !draft.clips.length} onClick={() => void handleSave()}>
+                        <BusyButton size="small" type="primary" loading={saving} disabled={saving || !draft.clips.length} onClick={() => void handleSave()}>
                             保存
-                        </Button>
+                        </BusyButton>
                     </div>
                 </div>
 
@@ -829,7 +830,7 @@ export function CanvasTimelineDialog({
                                         {track.kind === "video" ? "V" : track.kind === "audio" ? "A" : "S"}
                                     </span>
                                     <span className="min-w-0 flex-1 truncate text-xs">{track.label}</span>
-                                    {track.locked ? <Lock className="size-3 opacity-40" /> : <LockOpen className="size-3 opacity-40" />}
+                                    {track.locked ? <Lock className="size-3.5 opacity-40" /> : <LockOpen className="size-3.5 opacity-40" />}
                                 </div>
                             ))}
                     </div>

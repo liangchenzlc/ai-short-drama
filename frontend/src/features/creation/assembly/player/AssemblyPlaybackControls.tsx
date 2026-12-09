@@ -30,7 +30,7 @@ export function AssemblyPlaybackControls({
       <AssemblyAction label="上一帧" icon={<StepBack size={16} />} disabled={disabled} onClick={() => onStep(-1)} />
       <AssemblyAction
         label={playing ? '暂停' : '播放'}
-        icon={playing ? <Pause size={17} /> : <Play size={17} />}
+        icon={playing ? <Pause size={16} /> : <Play size={16} />}
         type="primary"
         disabled={disabled}
         onClick={onToggle}

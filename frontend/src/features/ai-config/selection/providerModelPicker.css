@@ -1,30 +1,28 @@
-.providerModelControl.ant-btn { display: inline-flex; justify-content: space-between; width: 100%; min-width: 0; gap: 7px; }
+.providerModelControl.ant-btn { display: inline-flex; justify-content: space-between; width: 100%; min-width: 0; gap: 6px; }
 .providerModelControl > span:not(.ant-btn-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.providerModelControl > svg { flex: none; opacity: .75; transition: transform 160ms ease; }
+.providerModelControl > svg { flex: none; opacity: .75; transition: transform var(--ui-spring); }
 .providerModelControl[aria-expanded='true'] > svg { transform: rotate(180deg); }
 .providerModelControl[data-placeholder] { color: var(--sub); }
 .providerModelControl.providerModelQuiet { width: auto; }
-.providerModelPopover .ant-popover-inner { padding: 5px; }
+.providerModelPopover .ant-popover-inner { padding: 4px; }
 .providerModelPanel { position: relative; width: min(285px, calc(100vw - 40px)); color: var(--provider-menu-fg, var(--ink)); }
-.providerModelSearch { display: flex; align-items: center; gap: 7px; padding: 3px 8px 5px; border-bottom: 1px solid var(--provider-menu-border, var(--hair)); }
+.providerModelSearch { display: flex; align-items: center; gap: 6px; padding: 2px 8px 4px; border-bottom: 1px solid var(--provider-menu-border, var(--hair)); }
 .providerModelSearch svg { flex: none; color: var(--provider-menu-muted, var(--sub)); }
 .providerModelSearch input { min-width: 0; width: 100%; padding: 6px 2px; background: transparent; color: inherit; border: 0; font: inherit; }
-.providerModelSearch input:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
 .providerModelSearch input::placeholder { color: var(--provider-menu-muted, var(--sub)); }
 .providerModelMenu { max-height: min(275px, 50vh); overflow-y: auto; overscroll-behavior: contain; color: var(--provider-menu-fg, var(--ink)); }
 .providerModelMenu:focus { outline: none; }
 .providerModelLevel { display: grid; gap: 2px; animation: providerMenuIn 140ms ease-out both; }
-.providerModelButton { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 10px; min-height: 34px; min-width: 0; border: 0; border-radius: 6px; color: inherit; background: none; text-align: left; cursor: pointer; font: inherit; transition: background 150ms ease; }
+.providerModelButton { display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 10px; min-height: 34px; min-width: 0; border: 0; border-radius: var(--radius-sm); color: inherit; background: none; text-align: left; cursor: pointer; font: inherit; transition: opacity var(--ui-fast); }
 .providerModelButton > svg { flex: none; }
 .providerModelButton:hover:not(:disabled), .providerModelButton[aria-expanded='true'], .providerModelButton[aria-checked='true'] { background: var(--provider-menu-hover, var(--pale)); }
-.providerModelButton:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
 .providerModelButton:disabled { opacity: .45; cursor: not-allowed; }
 .providerModelIdentity { flex: 1; display: grid; gap: 4px; min-width: 0; }
 .providerModelIdentity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .providerModelIdentity > strong { font-weight: 600; }
-.providerModelHeading, .providerModelIdentity > span, .providerModelCount, .providerModelEmpty { font-size: 12px; color: var(--provider-menu-muted, var(--sub)); }
+.providerModelHeading, .providerModelIdentity > span, .providerModelCount, .providerModelEmpty { font-size: var(--text-label); color: var(--provider-menu-muted, var(--sub)); }
 .providerModelCount { font-variant-numeric: tabular-nums; }
-.providerModelHeading, .providerModelEmpty { padding: 7px 10px; }
-.providerModelClear { opacity: .8; margin-top: 3px; }
+.providerModelHeading, .providerModelEmpty { padding: 6px 10px; }
+.providerModelClear { opacity: .8; margin-top: 2px; }
 @keyframes providerMenuIn { from { opacity: .82; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .providerModelLevel { animation: none; } .providerModelButton, .providerModelControl > svg { transition: none; } }

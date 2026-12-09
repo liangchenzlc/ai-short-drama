@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { VOLC_VOICE_DESIGN_INTERFACE } from '@host/features/ai-config/editor/config-model';
 import { ConfigSelect } from '@host/features/ai-config/selection/ModelSelect';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
@@ -56,7 +57,7 @@ export function SoundDialogueEditor({
           onChange={setTextConfig}
           disabled={busy || disabled}
         />
-        <Button
+        <BusyButton
           className="assembly-icon-action"
           icon={<Captions size={16} />}
           aria-label="从已保存分镜提取台词"

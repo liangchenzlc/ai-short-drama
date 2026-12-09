@@ -55,7 +55,7 @@ export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitP
                 >
                     <span className="canvas-grid-split-icon"><MiniGridIcon n={3} /></span>
                     <span className="canvas-grid-split-item-label">自定义</span>
-                    <ChevronRight className="canvas-grid-split-chevron" strokeWidth={2} />
+                    <ChevronRight className="canvas-grid-split-chevron" strokeWidth={1.5} />
                 </button>
             </div>
             {customOpen ? (

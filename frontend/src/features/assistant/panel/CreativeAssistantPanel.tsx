@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { XProvider } from '@ant-design/x';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
 import { ApiError, errorMessage } from '@host/api/http';
@@ -164,13 +165,13 @@ export function CreativeAssistantPanel(props: CreativeAssistantPanelProps) {
             </div>
             <StudioFeedbackIndicator />
             <Tooltip title="新对话">
-            <Button
+            <BusyButton
               type="text"
               size="small"
               aria-label="新对话"
               disabled={busy || sending || loading || !conversation || readOnly}
               loading={busy}
-              icon={layout === 'standard' ? <Plus size={18} /> : <MessageSquarePlus size={16} />}
+              icon={layout === 'standard' ? <Plus size={16} /> : <MessageSquarePlus size={16} />}
               onClick={() => {
                 void create().catch(() => {});
               }}

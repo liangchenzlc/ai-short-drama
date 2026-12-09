@@ -96,8 +96,8 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
                     ))}
                 </div>
             </div>
-            <div data-canvas-no-zoom className="absolute left-1/2 flex h-11 items-center gap-2 rounded-2xl border border-white/12 bg-[#202020]/94 p-1.5 pl-2.5 text-white shadow-xl backdrop-blur-xl" style={{ top: "calc(100% + 12px * var(--canvas-live-inverse-scale, 1))", transform: `translateX(-50%) ${screenScale}`, transformOrigin: "center top" }}>
-                <button type="button" aria-label="取消裁切" title="取消裁切" onClick={onCancel} className="grid size-8 place-items-center rounded-xl text-white/72 transition hover:bg-white/10 hover:text-white">
+            <div data-canvas-no-zoom className="absolute left-1/2 flex h-11 items-center gap-2 rounded-2xl border border-white/12 bg-[#202020]/94 p-1.5 pl-2.5 text-white shadow-xl" style={{ top: "calc(100% + 12px * var(--canvas-live-inverse-scale, 1))", transform: `translateX(-50%) ${screenScale}`, transformOrigin: "center top" }}>
+                <button type="button" aria-label="取消裁切" title="取消裁切" onClick={onCancel} className="grid size-8 place-items-center rounded-xl text-white/72 studioFeedbackMotion hover:bg-white/10 hover:text-white">
                     <X className="size-4" />
                 </button>
                 <span className="border-l border-white/12 pl-3 pr-1 text-xs font-medium tabular-nums text-white/88">{sizeLabel}</span>
@@ -107,9 +107,9 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
                     title={isSubmitting ? "正在裁切" : "确认裁切"}
                     disabled={isSubmitting}
                     onClick={() => void confirmCrop()}
-                    className="grid size-8 place-items-center rounded-xl bg-white text-black transition hover:bg-white/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-wait disabled:opacity-80"
+                    className="grid size-8 place-items-center rounded-xl bg-white text-black studioFeedbackMotion hover:bg-white/90 focus-visible:outline-white disabled:cursor-wait disabled:opacity-80"
                 >
-                    {isSubmitting ? <LoaderCircle className="size-4 animate-spin" stroke="#111111" strokeWidth={2.25} /> : <ArrowUp className="size-4" stroke="#111111" strokeWidth={2.25} />}
+                    {isSubmitting ? <LoaderCircle className="size-4 animate-spin" stroke="#111111" strokeWidth={1.5} /> : <ArrowUp className="size-4" stroke="#111111" strokeWidth={1.5} />}
                 </button>
             </div>
         </div>

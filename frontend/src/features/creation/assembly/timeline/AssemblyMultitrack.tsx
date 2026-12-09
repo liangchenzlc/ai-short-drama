@@ -259,19 +259,19 @@ export function AssemblyMultitrack({
         <div>
           <AssemblyAction
             label={hideEmpty ? '显示空轨道' : '隐藏空轨道'}
-            icon={<Layers size={15} />}
+            icon={<Layers size={16} />}
             aria-pressed={hideEmpty}
             onClick={() => setHideEmpty(!hideEmpty)}
           />
           <AssemblyAction
             label={snapping ? '关闭吸附' : '开启吸附'}
-            icon={<Magnet size={15} />}
+            icon={<Magnet size={16} />}
             aria-pressed={snapping}
             onClick={() => setSnapping(!snapping)}
           />
           <AssemblyAction
             label="适应全部轨道"
-            icon={<Maximize2 size={15} />}
+            icon={<Maximize2 size={16} />}
             onClick={() => {
               setZoom(
                 Math.max(4, Math.min(500, ((viewport.current?.clientWidth ?? 600) - 150) / Math.max(1, total / FPS))),
@@ -281,13 +281,13 @@ export function AssemblyMultitrack({
           />
           <AssemblyAction
             label="缩小轨道"
-            icon={<Minus size={15} />}
+            icon={<Minus size={16} />}
             onClick={() => setZoom(Math.max(4, zoom / 1.5))}
           />
           <Slider aria-label="分轨时间轴缩放" min={4} max={500} value={zoom} onChange={setZoom} />
           <AssemblyAction
             label="放大轨道"
-            icon={<Plus size={15} />}
+            icon={<Plus size={16} />}
             onClick={() => setZoom(Math.min(500, zoom * 1.5))}
           />
         </div>
@@ -454,7 +454,7 @@ export function AssemblyMultitrack({
                     duration={media[item.media_id]?.duration_ms}
                   />
                 ) : (
-                  <Captions size={13} />
+                  <Captions size={14} />
                 )}
                 <span>
                   {entry
@@ -472,7 +472,7 @@ export function AssemblyMultitrack({
             <span>画面</span>
             <AssemblyAction
               label={sound.picture_locked ? '解锁画面轨' : '锁定画面轨'}
-              icon={sound.picture_locked ? <LockKeyhole size={12} /> : <UnlockKeyhole size={12} />}
+              icon={sound.picture_locked ? <LockKeyhole size={14} /> : <UnlockKeyhole size={14} />}
               disabled={disabled}
               onClick={() =>
                 onSoundChange({
@@ -487,13 +487,13 @@ export function AssemblyMultitrack({
               <span>{names[kind]}</span>
               <AssemblyAction
                 label={`${track(kind).muted ? '恢复' : '静音'}${names[kind]}轨`}
-                icon={track(kind).muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                icon={track(kind).muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
                 disabled={disabled}
                 onClick={() => setFlag(kind, 'muted')}
               />
               <AssemblyAction
                 label={`${track(kind).locked ? '解锁' : '锁定'}${names[kind]}轨`}
-                icon={track(kind).locked ? <LockKeyhole size={12} /> : <UnlockKeyhole size={12} />}
+                icon={track(kind).locked ? <LockKeyhole size={14} /> : <UnlockKeyhole size={14} />}
                 disabled={disabled}
                 onClick={() => setFlag(kind, 'locked')}
               />

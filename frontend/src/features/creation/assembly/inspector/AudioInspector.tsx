@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import {
   anchorAt,
@@ -78,7 +79,7 @@ export function AudioInspector({
           {linkControl}
           <AssemblyAction
             label="删除声音"
-            icon={<Trash2 size={15} />}
+            icon={<Trash2 size={16} />}
             onClick={() => {
               change({
                 ...doc,
@@ -222,7 +223,7 @@ export function AudioInspector({
           </Checkbox>
         )}
         <div className="assembly-inspector-row">
-          <Button
+          <BusyButton
             size="small"
             icon={<WandSparkles size={14} />}
             loading={busy}
@@ -231,7 +232,7 @@ export function AudioInspector({
             }}
           >
             统一响度
-          </Button>
+          </BusyButton>
           <span>{audio.gain_db.toFixed(1)} dB</span>
           <AssemblyAction
             label="重置响度增益"

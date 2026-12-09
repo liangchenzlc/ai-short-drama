@@ -11,13 +11,11 @@
 .web-episode :is(.ant-btn, .creation-step-button, .creation-switch),
 .standard-creation-dialog .ant-btn {
   transition:
-    color 140ms,
-    background-color 140ms,
-    border-color 140ms;
+    opacity var(--ui-fast);
 }
 
 .standard-creation-dialog.ui-dialog {
-  font-size: 13px;
+  font-size: var(--text-body);
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
 }
@@ -27,7 +25,7 @@
   flex-shrink: 0;
 }
 .standard-creation-dialog.ui-dialog > header h2 {
-  font-size: 16px;
+  font-size: var(--text-large);
 }
 .standard-creation-dialog.ui-dialog > header .icon-button {
   flex-shrink: 0;
@@ -66,7 +64,7 @@
 }
 .standard-creation-dialog .media-picker-body > p {
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   line-height: 1.6;
 }
@@ -107,7 +105,7 @@
 }
 .standard-creation-popup .ant-popover-title {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .standard-creation-popup :is(.ant-dropdown-menu, .ant-select-dropdown) {
   padding: 4px;
@@ -115,7 +113,7 @@
 .standard-creation-popup :is(.ant-dropdown-menu-item, .ant-select-item-option) {
   min-height: 32px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .standard-creation-popup .ant-dropdown-menu-item-divider {
   margin: 4px 6px;
@@ -136,7 +134,7 @@
   overflow-y: auto;
   padding: 12px;
   border: 1px solid #565656;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: #252525;
   box-shadow: 0 12px 32px rgb(0 0 0 / 32%);
 }
@@ -149,7 +147,7 @@
   justify-content: space-between;
   margin-bottom: 12px;
   color: var(--sub, #b4b4bc);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .standard-output-options-heading h4 {
   margin: 0;
@@ -178,15 +176,15 @@
   padding: 0;
   margin-bottom: 8px;
   color: var(--sub, #b4b4bc);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .standard-image-ratios,
 .standard-image-resolutions {
   display: grid;
-  gap: 3px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
   background: #171717;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 .standard-image-ratios {
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -205,26 +203,21 @@
   justify-content: center;
   gap: 4px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--sub, #b4b4bc);
-  font-size: 10px;
+  font-size: var(--text-small);
   cursor: pointer;
 }
 .standard-image-resolutions button {
   height: 34px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .standard-image-ratios button[aria-pressed='true'],
 .standard-image-resolutions button[aria-pressed='true'] {
   color: var(--ink, #f3f3f5);
   border-color: #777;
   background: #393939;
-}
-.standard-image-ratios button:focus-visible,
-.standard-image-resolutions button:focus-visible {
-  outline: 2px solid #d9d9df;
-  outline-offset: -2px;
 }
 .standard-image-ratios button:disabled,
 .standard-image-resolutions button:disabled {
@@ -234,7 +227,7 @@
 .standard-image-options-help {
   margin: 8px 0 0;
   color: var(--quiet, #9a9aa4);
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 1.6;
 }
 .standard-image-default.ant-btn {
@@ -242,7 +235,7 @@
   height: 24px;
   margin-top: 8px;
   padding: 0;
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub, #b4b4bc);
 }
 .standard-image-default.ant-btn[aria-pressed='true'] {
@@ -257,15 +250,15 @@
   left: 2px;
   bottom: 2px;
   color: #ededf0;
-  font-size: 9px;
-  padding: 1px 3px;
+  font-size: var(--text-small);
+  padding: 2px 2px;
   background: rgb(0 0 0 / 65%);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 .creation-model-popup .ant-select-item-option {
   min-height: 48px;
   height: 48px;
-  padding: 5px 10px;
+  padding: 4px 10px;
 }
 .creation-model-popup.creation-model-popup-compact .ant-select-item-option {
   min-height: 44px;
@@ -279,11 +272,11 @@
   min-width: 0;
 }
 .creation-model-option strong {
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 500;
 }
 .creation-model-option span {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
 }
 .creation-model-option :is(strong, span) {
@@ -312,19 +305,19 @@
 .creation-legacy-dialog > p {
   margin: 12px 16px 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .creation-legacy-dialog > div {
   padding: 16px;
 }
 .creation-legacy-dialog h3 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .creation-legacy-dialog textarea {
   display: block;
   margin-bottom: 8px;
-  resize: vertical;
+  resize: none;
 }
 .standard-creation-dialog .identity-form-embedded {
   padding: 16px;
@@ -332,7 +325,7 @@
 }
 .standard-creation-dialog .identity-form-embedded > p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .standard-creation-dialog .identity-form-embedded label {
   gap: 6px;

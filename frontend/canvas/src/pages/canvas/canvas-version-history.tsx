@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { App, Button, Spin } from "antd";
 import { Check, ChevronDown, Cloud, Download, FileClock, History, RefreshCw, X } from "lucide-react";
@@ -253,10 +254,10 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
     const content = (
         <div className="canvas-version-panel" data-canvas-no-zoom data-canvas-wheel-scroll>
             <header className="canvas-version-header">
-                <History size={17} />
+                <History size={16} />
                 <h2>版本记录</h2>
-                <Button type="text" size="small" aria-label="刷新版本记录" icon={<RefreshCw size={15} />} disabled={restoring || loading} onClick={history.refresh} />
-                <Button type="text" size="small" aria-label="关闭版本记录" icon={<X size={17} />} disabled={restoring} onClick={history.close} />
+                <Button type="text" size="small" aria-label="刷新版本记录" icon={<RefreshCw size={16} />} disabled={restoring || loading} onClick={history.refresh} />
+                <Button type="text" size="small" aria-label="关闭版本记录" icon={<X size={16} />} disabled={restoring} onClick={history.close} />
             </header>
             <div
                 className="canvas-version-tabs"
@@ -304,7 +305,7 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
                     <>
                         <button type="button" className="canvas-version-current" aria-pressed={!preview} disabled={restoring} onClick={history.returnToCurrent}>
                             <span className="canvas-version-dot">
-                                <Check size={12} />
+                                <Check size={14} />
                             </span>
                             <span>
                                 <strong>当前画布</strong>
@@ -366,7 +367,7 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
                         {displayDrafts.map((draft) => (
                             <button type="button" key={draft.id} className="canvas-version-item canvas-version-draft" disabled={restoring} aria-pressed={preview?.key === draft.id} onClick={() => history.selectDraft(draft)}>
                                 <span className="canvas-version-item-title">
-                                    <FileClock size={15} />
+                                    <FileClock size={16} />
                                     <strong>本机备份</strong>
                                     {draft.project.revision !== undefined ? <span className="canvas-version-tag">基于 v{draft.project.revision}</span> : null}
                                 </span>
@@ -395,13 +396,13 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
                         {preview.project?.nodes.some((node) => node.type === "drawing") ? <p className="canvas-version-hint">绘图仅保留已上传的预览，不含本机历史笔画。</p> : null}
                         <div className="canvas-version-actions">
                             {preview.kind === "cloud" ? (
-                                <Button block type="primary" loading={restoring} disabled={!preview.project || currentRevision === undefined || loading} onClick={history.restore}>
+                                <BusyButton block type="primary" loading={restoring} disabled={!preview.project || currentRevision === undefined || loading} onClick={history.restore}>
                                     恢复此版本
-                                </Button>
+                                </BusyButton>
                             ) : null}
-                            <Button block type={preview.kind === "draft" ? "primary" : "default"} icon={<Download size={14} />} loading={exporting} disabled={!preview.project || restoring} onClick={() => void history.download()}>
+                            <BusyButton block type={preview.kind === "draft" ? "primary" : "default"} icon={<Download size={14} />} loading={exporting} disabled={!preview.project || restoring} onClick={() => void history.download()}>
                                 {preview.kind === "draft" ? "下载草稿" : "下载此版本"}
-                            </Button>
+                            </BusyButton>
                         </div>
                     </>
                 ) : null}

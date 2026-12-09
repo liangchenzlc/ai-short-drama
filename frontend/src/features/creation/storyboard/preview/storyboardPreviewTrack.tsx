@@ -61,7 +61,7 @@ export function StoryboardPreviewTrack({ entries, frame, disabled = false, onSee
           aria-label={`预览镜头 ${clip.shot_position}`} aria-current={clip.id === current ? 'true' : undefined}
           disabled={disabled}
           onClick={() => onSeek(start)}>
-          <span className="storyboardPreviewThumbnail">{clip.poster ? <img src={clip.poster} alt="" loading="lazy" draggable={false} /> : <Film size={24} strokeWidth={1.25} />}</span>
+          <span className="storyboardPreviewThumbnail">{clip.poster ? <img src={clip.poster} alt="" loading="lazy" draggable={false} /> : <Film size={24} strokeWidth={1.5} />}</span>
           <span className="storyboardPreviewCardMeta"><strong>镜头 {String(clip.shot_position).padStart(2, '0')}</strong><span>{((end - start) / FPS).toFixed(1)}s</span></span>
         </button>)}
       </div>

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ApiError, errorMessage } from '@host/api/http';
 import { skillsApi } from '@host/api/skills/catalog';
 import { SkillImportDropzone } from '@host/features/skills/imports/skillImportDropzone';
@@ -425,7 +426,7 @@ export function SkillImportDialog({ accountId, target, onCompleted, onClose }: S
                     {changes && (
                       <Popover content={changePopoverContent} title="版本变更摘要" trigger="click" placement="bottomRight">
                         <button type="button" className="skillStatusPill">
-                          <FileDiff size={13} />
+                          <FileDiff size={14} />
                           {changes.unchanged
                             ? '内容无变化'
                             : `变更 ${changes.added.length + changes.changed.length + changes.removed.length} 项`}
@@ -440,7 +441,7 @@ export function SkillImportDialog({ accountId, target, onCompleted, onClose }: S
                         placement="bottomRight"
                       >
                         <button type="button" className="skillStatusPill">
-                          <FileWarning size={13} />
+                          <FileWarning size={14} />
                           跳过 {preview.ignoredPaths.length} 个文件
                         </button>
                       </Popover>
@@ -448,7 +449,7 @@ export function SkillImportDialog({ accountId, target, onCompleted, onClose }: S
                     {(active.error || activeIssues.length > 0) && (
                       <Popover content={issuePopoverContent} title="需要处理的问题" trigger="click" placement="bottomRight">
                         <button type="button" className="skillStatusPill isWarning">
-                          <AlertTriangle size={13} />
+                          <AlertTriangle size={14} />
                           {(active.error ? 1 : 0) + activeIssues.length} 项需处理
                         </button>
                       </Popover>
@@ -521,13 +522,13 @@ export function SkillImportDialog({ accountId, target, onCompleted, onClose }: S
           取消
         </Button>
         {preview && (
-          <Button type="primary" loading={submitting} disabled={checking || !canSubmit} onClick={() => void handleSubmit()}>
+          <BusyButton type="primary" loading={submitting} disabled={checking || !canSubmit} onClick={() => void handleSubmit()}>
             {replacing
               ? '确认更新'
               : selectedUnits.length > 1
                 ? `导入所选 (${selectedUnits.length})`
                 : '确认导入'}
-          </Button>
+          </BusyButton>
         )}
       </footer>
     </Dialog>

@@ -373,8 +373,8 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                     <WandSparkles className="size-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
-                    <div className="truncate text-[var(--fs-label)] font-semibold">{node.title || "转换"}</div>
-                    <div className="truncate text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>{node.title === "智能剪辑" ? "智能剪辑 · 本地处理" : "本地处理 · 单图优先"}</div>
+                    <div className="truncate text-[length:var(--fs-label)] font-semibold">{node.title || "转换"}</div>
+                    <div className="truncate text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>{node.title === "智能剪辑" ? "智能剪辑 · 本地处理" : "本地处理 · 单图优先"}</div>
                 </div>
                 <StatusBadge status={status} />
             </div>
@@ -389,15 +389,15 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                         <video src={sourceUrl} className="absolute inset-0 size-full object-contain" controls preload="metadata" />
                     ) : (
                         <div className="absolute inset-0 grid place-items-center" style={{ color: theme.node.muted }}>
-                            {input?.type === CanvasNodeType.Video ? <Video className="size-8 opacity-35" aria-hidden="true" /> : <ImageIcon className="size-8 opacity-35" aria-hidden="true" />}
+                            {input?.type === CanvasNodeType.Video ? <Video className="size-6 opacity-35" aria-hidden="true" /> : <ImageIcon className="size-6 opacity-35" aria-hidden="true" />}
                         </div>
                     )}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-2.5 pb-2 pt-8 text-white">
                         <div className="min-w-0">
-                            <div className="truncate text-[var(--fs-micro)] font-semibold">{displayResult ? (status === "stale" ? "上次结果 · 待更新" : "转换结果") : input?.title || "等待输入"}</div>
-                            <div className="mt-0.5 truncate text-[var(--fs-micro)] opacity-75">{hasMultipleInputs ? "已连接多个输入" : input ? `${input.type === CanvasNodeType.Video ? "视频" : "图片"} · ${previewStatusText}` : "连接图片或视频节点"}</div>
+                            <div className="truncate text-[length:var(--fs-micro)] font-semibold">{displayResult ? (status === "stale" ? "上次结果 · 待更新" : "转换结果") : input?.title || "等待输入"}</div>
+                            <div className="mt-0.5 truncate text-[length:var(--fs-micro)] opacity-75">{hasMultipleInputs ? "已连接多个输入" : input ? `${input.type === CanvasNodeType.Video ? "视频" : "图片"} · ${previewStatusText}` : "连接图片或视频节点"}</div>
                         </div>
-                        {state.resultWidth && state.resultHeight && displayResult ? <span className="shrink-0 text-[var(--fs-micro)] tabular-nums">{state.resultWidth} × {state.resultHeight}</span> : null}
+                        {state.resultWidth && state.resultHeight && displayResult ? <span className="shrink-0 text-[length:var(--fs-micro)] tabular-nums">{state.resultWidth} × {state.resultHeight}</span> : null}
                     </div>
                 </div>
 
@@ -405,7 +405,7 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                     <div className="flex gap-1" data-canvas-no-zoom>
                         <PreviewToggle theme={theme} pressed={!showResult} label="原素材" onClick={() => setShowResult(false)} />
                         <PreviewToggle theme={theme} pressed={showResult} label="结果" onClick={() => setShowResult(true)} />
-                        <button type="button" aria-label="下载转换结果" title="下载转换结果" className="grid h-6 w-8 shrink-0 place-items-center rounded-[var(--r-sm)] outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10" style={{ color: theme.node.muted, outlineColor: theme.accent.primary }} onClick={(event) => { event.stopPropagation(); downloadResult(); }} onMouseDown={(event) => event.stopPropagation()}>
+                        <button type="button" aria-label="下载转换结果" title="下载转换结果" className="grid h-6 w-8 shrink-0 place-items-center rounded-[var(--r-sm)] outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" style={{ color: theme.node.muted, outlineColor: theme.accent.primary }} onClick={(event) => { event.stopPropagation(); downloadResult(); }} onMouseDown={(event) => event.stopPropagation()}>
                             <Download className="size-3.5" aria-hidden="true" />
                         </button>
                     </div>
@@ -423,7 +423,7 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                 <button
                     type="button"
                     data-canvas-no-zoom
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--r-md)] px-4 text-[var(--fs-label)] font-semibold outline-none transition hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--r-md)] px-4 text-[length:var(--fs-label)] font-semibold outline-none studioFeedbackMotion hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                     style={{ background: theme.accent.primary, color: theme.accent.onPrimary, outlineColor: theme.accent.primary }}
                     disabled={buttonDisabled}
                     onClick={(event) => { event.stopPropagation(); if (videoNeedsEditing) openVideoEditing(); else void run(); }}
@@ -434,12 +434,12 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                 </button>
             </div>
 
-            <div className="flex min-h-4 items-center gap-2 text-[var(--fs-micro)]" style={{ color: status === "unavailable" || status === "skipped" ? "var(--status-warning)" : notice || status === "error" ? "var(--status-error)" : theme.node.muted }}>
+            <div className="flex min-h-4 items-center gap-2 text-[length:var(--fs-micro)]" style={{ color: status === "unavailable" || status === "skipped" ? "var(--status-warning)" : notice || status === "error" ? "var(--status-error)" : theme.node.muted }}>
                 <span className="min-w-0 flex-1 truncate" title={notice || mediaConversionOperationDescription(state.operation)}>{notice || mediaConversionOperationDescription(state.operation)}</span>
                 {showRuntimeRecovery ? (
                     <button
                         type="button"
-                        className="shrink-0 rounded-[var(--r-sm)] px-1.5 py-0.5 font-semibold outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                        className="shrink-0 rounded-[var(--r-sm)] px-1.5 py-0.5 font-semibold outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ color: theme.accent.primary, outlineColor: theme.accent.primary }}
                         disabled={localRuntimeConnecting}
                         onClick={(event) => { event.stopPropagation(); void retryLocalRuntime(); }}
@@ -454,7 +454,7 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
 }
 
 function PreviewToggle({ theme, pressed, label, onClick }: { theme: CanvasTheme; pressed: boolean; label: string; onClick: () => void }) {
-    return <button type="button" aria-pressed={pressed} className="h-7 flex-1 rounded-[var(--r-sm)] px-2 text-[var(--fs-micro)] font-medium outline-none transition focus-visible:ring-2" style={{ background: pressed ? theme.accent.primary : "color-mix(in oklch, var(--foreground-muted) 10%, transparent)", color: pressed ? theme.accent.onPrimary : "var(--foreground-muted)", outlineColor: theme.accent.primary }} onClick={(event) => { event.stopPropagation(); onClick(); }} onMouseDown={(event) => event.stopPropagation()}>{label}</button>;
+    return <button type="button" aria-pressed={pressed} className="h-7 flex-1 rounded-[var(--r-sm)] px-2 text-[length:var(--fs-micro)] font-medium outline-none studioFeedbackMotion" style={{ background: pressed ? theme.accent.primary : "color-mix(in oklch, var(--foreground-muted) 10%, transparent)", color: pressed ? theme.accent.onPrimary : "var(--foreground-muted)", outlineColor: theme.accent.primary }} onClick={(event) => { event.stopPropagation(); onClick(); }} onMouseDown={(event) => event.stopPropagation()}>{label}</button>;
 }
 
 const OPERATION_MENU_GAP = 8;
@@ -521,7 +521,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
               background: theme.node.panel,
               borderColor: theme.node.edge,
               color: theme.node.text,
-              boxShadow: "0 16px 40px rgba(0,0,0,.28), 0 0 0 1px rgba(255,255,255,.06)",
+              boxShadow: "none",
           }
         : undefined;
 
@@ -546,7 +546,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
                       onPointerDown={(event) => event.stopPropagation()}
                       onWheel={(event) => event.stopPropagation()}
                   >
-                      <div className="border-b px-3 py-2 text-[var(--fs-micro)] font-semibold" style={{ borderColor: theme.node.edge, color: theme.node.muted }}>
+                      <div className="border-b px-3 py-2 text-[length:var(--fs-micro)] font-semibold" style={{ borderColor: theme.node.edge, color: theme.node.muted }}>
                           选择转换方式
                       </div>
                       <div className="thin-scrollbar overflow-y-auto p-1" style={{ maxHeight: Math.max(0, position.maxHeight - 36) }}>
@@ -558,7 +558,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
                                       type="button"
                                       role="option"
                                       aria-selected={selected}
-                                      className="flex w-full min-w-0 items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-left transition"
+                                      className="flex w-full min-w-0 items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-left studioFeedbackMotion"
                                       style={{ background: selected ? theme.toolbar.itemHover : "transparent", color: selected ? theme.toolbar.activeText : theme.node.text }}
                                       onMouseEnter={(event) => {
                                           event.currentTarget.style.background = theme.toolbar.itemHover;
@@ -572,8 +572,8 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
                                       }}
                                   >
                                       <span className="min-w-0 flex-1">
-                                          <span className="block text-[var(--fs-tiny)] font-semibold leading-5">{mediaConversionOperationLabel(operation)}</span>
-                                          <span className="mt-0.5 block text-[var(--fs-micro)] leading-relaxed" style={{ color: theme.node.muted }}>{mediaConversionOperationDescription(operation)}</span>
+                                          <span className="block text-[length:var(--fs-tiny)] font-semibold leading-5">{mediaConversionOperationLabel(operation)}</span>
+                                          <span className="mt-0.5 block text-[length:var(--fs-micro)] leading-relaxed" style={{ color: theme.node.muted }}>{mediaConversionOperationDescription(operation)}</span>
                                       </span>
                                       {selected ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
                                   </button>
@@ -588,7 +588,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
 
     return (
         <div className={`relative ${open ? "z-[var(--z-toast)]" : ""}`}>
-            <div className="mb-1.5 px-0.5 text-[var(--fs-micro)] font-medium" style={{ color: theme.node.muted }}>转换方式</div>
+            <div className="mb-1.5 px-0.5 text-[length:var(--fs-micro)] font-medium" style={{ color: theme.node.muted }}>转换方式</div>
             <button
                 ref={triggerRef}
                 id={`${nodeId}-operation`}
@@ -598,7 +598,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
                 aria-controls={open ? `${nodeId}-operation-menu` : undefined}
                 disabled={disabled}
                 data-canvas-no-zoom
-                className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-[var(--r-md)] border px-2.5 text-left outline-none transition hover:brightness-[1.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-[var(--r-md)] border px-2.5 text-left outline-none studioFeedbackMotion hover:brightness-[1.03] disabled:cursor-not-allowed disabled:opacity-50"
                 style={{
                     borderColor: open ? theme.accent.primary : theme.node.edge,
                     background: open ? theme.toolbar.itemHover : theme.node.fill,
@@ -610,7 +610,7 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
-                <span className="min-w-0 flex-1 truncate text-[var(--fs-tiny)] font-semibold">{selectedLabel}</span>
+                <span className="min-w-0 flex-1 truncate text-[length:var(--fs-tiny)] font-semibold">{selectedLabel}</span>
                 <span
                     className="grid size-7 shrink-0 place-items-center rounded-[var(--r-sm)] border"
                     style={{
@@ -629,13 +629,13 @@ function OperationPicker({ theme, nodeId, value, disabled, onSelect }: { theme: 
 }
 
 function StatusBadge({ status }: { status: MediaConversionNodeState["status"] | "stale" }) {
-    if (status === "processing") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-info)", background: "color-mix(in oklch, var(--status-info) 15%, transparent)" }}><LoaderCircle className="size-3 animate-spin" aria-hidden="true" />处理中</span>;
-    if (status === "completed") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-success)", background: "color-mix(in oklch, var(--status-success) 15%, transparent)" }}><CheckCircle2 className="size-3" aria-hidden="true" />已完成</span>;
-    if (status === "stale") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}><RefreshCw className="size-3" aria-hidden="true" />待更新</span>;
-    if (status === "error") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-error)", background: "color-mix(in oklch, var(--status-error) 15%, transparent)" }}><CircleAlert className="size-3" aria-hidden="true" />失败</span>;
-    if (status === "unavailable") return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}>本地不可用</span>;
-    if (status === "skipped") return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}>已跳过</span>;
-    return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[var(--fs-micro)] font-semibold" style={{ color: "var(--foreground-muted)", background: "color-mix(in oklch, var(--foreground-muted) 12%, transparent)" }}>未开始</span>;
+    if (status === "processing") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-info)", background: "color-mix(in oklch, var(--status-info) 15%, transparent)" }}><LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />处理中</span>;
+    if (status === "completed") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-success)", background: "color-mix(in oklch, var(--status-success) 15%, transparent)" }}><CheckCircle2 className="size-3.5" aria-hidden="true" />已完成</span>;
+    if (status === "stale") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}><RefreshCw className="size-3.5" aria-hidden="true" />待更新</span>;
+    if (status === "error") return <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-error)", background: "color-mix(in oklch, var(--status-error) 15%, transparent)" }}><CircleAlert className="size-3.5" aria-hidden="true" />失败</span>;
+    if (status === "unavailable") return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}>本地不可用</span>;
+    if (status === "skipped") return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--status-warning)", background: "color-mix(in oklch, var(--status-warning) 15%, transparent)" }}>已跳过</span>;
+    return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[length:var(--fs-micro)] font-semibold" style={{ color: "var(--foreground-muted)", background: "color-mix(in oklch, var(--foreground-muted) 12%, transparent)" }}>未开始</span>;
 }
 
 function mediaConversionStatusLabel(status: MediaConversionNodeState["status"] | "stale") {

@@ -1804,12 +1804,28 @@ test("视频生成六图参考可提交，准入失败可见且保留已有作�
                 await video.click({ position: { x: Math.min(width - 20, Math.max(20, bounds.x + bounds.width / 2)) - bounds.x, y: Math.max(80, bounds.y + 8) - bounds.y } });
                 const composer = page.locator(".canvas-node-composer");
                 await composer.waitFor();
+                const geometry = () => composer.evaluate(panel => [panel, panel.querySelector('.canvas-node-composer-editor'), panel.querySelector('[role="textbox"]'), panel.querySelector('.canvas-node-composer-footer')].map(el => el.getBoundingClientRect().toJSON()));
+                const before = await geometry();
                 const taskCreated = rejectsReferences ? null : page.waitForResponse(response => response.url().endsWith("/canvas-runtime/tasks") && response.request().method() === "POST");
                 await composer.getByRole("button", { name: "生成", exact: true }).click();
                 const alert = composer.getByRole("alert");
                 if (rejectsReferences) {
                     await alert.waitFor({ timeout: 10000 });
                     assert.match(await alert.innerText(), /不支持全模态参考/);
+                    assert.deepEqual(await geometry(), before);
+                    const nodeBox = await video.boundingBox();
+                    await page.evaluate(async () => {
+                        const { useCanvasStore } = await import("/canvas-app/src/stores/canvas/use-canvas-store.ts");
+                        const store = useCanvasStore.getState(), project = store.projects.find(item => item.id === "parity-canvas");
+                        const { notifyCanvasRefresh } = await import("/canvas-app/src/services/local-workspace-sync.ts");
+                        notifyCanvasRefresh({ ...project, nodes: project.nodes.map(node => node.id === "video-target" ? { ...node, metadata: { ...node.metadata, outputParameterWarning: "实际输出尺寸与请求不一致" } } : node) }, project);
+                    });
+                    const marker = video.locator('.canvasNotice.isWarning');
+                    await marker.waitFor();
+                    const markerBox = await marker.boundingBox();
+                    assert.deepEqual(await video.boundingBox(), nodeBox);
+                    assert.ok(markerBox.y + markerBox.height <= nodeBox.y);
+                    assert.deepEqual(await geometry(), before);
                     assert.equal(await composer.getByRole("textbox", { name: "视频提示词", exact: true }).innerText(), "保留六张参考图生成视频");
                     await waitForSavedDocument(api, doc => Boolean(doc.nodes.find(node => node.id === "video-target")?.metadata.errorDetails));
                     const rejected = api.document().nodes.find(node => node.id === "video-target");
@@ -1817,6 +1833,17 @@ test("视频生成六图参考可提交，准入失败可见且保留已有作�
                     assert.equal(rejected.metadata.status, "success");
                     assert.equal(submitted.length, 0);
                     await page.screenshot({ path: resolve(`.runtime/browser/video-generation-validation-${width}.png`) });
+                    if (width === 1440) {
+                        await page.getByRole("button", { name: "画布外观", exact: true }).click();
+                        await page.getByRole("button", { name: "切换到浅色主题", exact: true }).click();
+                        await page.getByRole("button", { name: "画布外观", exact: true }).click();
+                        await page.waitForFunction(() => document.documentElement.style.colorScheme === "light");
+                        assert.equal(await page.evaluate(async () => {
+                            const { canvasThemes } = await import("/canvas-app/src/lib/canvas-theme.ts");
+                            return canvasThemes.light.node.panel === getComputedStyle(document.documentElement).getPropertyValue("--ui-light-raised").trim() && canvasThemes.light.node.panel !== canvasThemes.dark.node.panel;
+                        }), true);
+                        await page.screenshot({ path: resolve(".runtime/browser/video-generation-light.png") });
+                    }
                 } else {
                     await page.waitForFunction(() => Boolean(document.querySelector('[data-node-id="video-target"] .animate-spin')), undefined, { timeout: 10000 });
                     await waitForSavedDocument(api, doc => doc.nodes.find(node => node.id === "video-target")?.metadata.status === "loading");

@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { App, Button, Input, Segmented, Select } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -71,7 +72,7 @@ export function StyleProfileEditorModal({ open, initialProfile, saving = false, 
                                 <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-foreground/5"><Sparkles className="size-3.5" /></span>
                                 <div>
                                     <h2 className="text-sm font-semibold">风格编辑器</h2>
-                                    <p className="mt-0.5 truncate text-[var(--fs-tiny)] text-foreground/45">{draft.title || "未命名风格"} · 我的风格</p>
+                                    <p className="mt-0.5 truncate text-[length:var(--fs-tiny)] text-foreground/45">{draft.title || "未命名风格"} · 我的风格</p>
                                 </div>
                             </div>
                         </div>
@@ -94,11 +95,11 @@ export function StyleProfileEditorModal({ open, initialProfile, saving = false, 
                     </div>
 
                     <footer className="flex gap-3 border-t border-border py-3 flex-row items-center justify-between px-5">
-                        <p className={`text-[var(--fs-tiny)] ${validationMessage ? "text-red-500" : "text-foreground/45"}`}>{validationMessage || "保存后进入“我的风格”；应用时会把当前版本复制为项目快照"}</p>
+                        <p className={`text-[length:var(--fs-tiny)] ${validationMessage ? "text-red-500" : "text-foreground/45"}`}>{validationMessage || "保存后进入“我的风格”；应用时会把当前版本复制为项目快照"}</p>
                         <div className="flex shrink-0 flex-wrap justify-end gap-2">
                             <Button onClick={requestClose}>取消</Button>
-                            <Button icon={<Save className="size-3.5" />} disabled={Boolean(validationMessage)} loading={saving} onClick={() => submit(false)}>保存到我的风格</Button>
-                            <Button type="primary" icon={<Sparkles className="size-3.5" />} disabled={Boolean(validationMessage)} loading={saving} onClick={() => submit(true)}>保存并应用</Button>
+                            <BusyButton icon={<Save className="size-3.5" />} disabled={Boolean(validationMessage)} loading={saving} onClick={() => submit(false)}>保存到我的风格</BusyButton>
+                            <BusyButton type="primary" icon={<Sparkles className="size-3.5" />} disabled={Boolean(validationMessage)} loading={saving} onClick={() => submit(true)}>保存并应用</BusyButton>
                         </div>
                     </footer>
                 </div>
@@ -120,16 +121,16 @@ function StylePreview({ profile }: { profile: StyleProfileSnapshot }) {
     return (
         <aside className="style-profile-editor-preview thin-scrollbar min-h-0 overflow-y-auto border-border bg-foreground/5 border-b-0 border-r">
             <div className="relative aspect-video overflow-hidden border-b border-border bg-foreground/5">
-                {profile.coverUrl ? <img src={profile.coverUrl} alt={`${profile.title || "未命名风格"}封面`} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-foreground/25"><Image className="size-7" /></div>}
-                <span className="absolute bottom-3 left-3 rounded bg-background/85 px-2 py-1 text-[var(--fs-tiny)] font-medium backdrop-blur">我的风格</span>
+                {profile.coverUrl ? <img src={profile.coverUrl} alt={`${profile.title || "未命名风格"}封面`} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-foreground/25"><Image className="size-6" /></div>}
+                <span className="absolute bottom-3 left-3 rounded bg-background/85 px-2 py-1 text-[length:var(--fs-tiny)] font-medium">我的风格</span>
             </div>
             <div className="p-5">
                 <h3 className="text-base font-semibold">{profile.title || "未命名风格"}</h3>
                 <p className="mt-1.5 text-xs leading-5 text-foreground/48">{profile.description || "填写简介，让风格库中更容易判断它适合什么项目。"}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                    {profile.tags.length ? profile.tags.map((tag) => <span key={tag} className="rounded bg-foreground/10 px-2 py-1 text-[var(--fs-tiny)] text-foreground/58">{tag}</span>) : <span className="text-[var(--fs-tiny)] text-foreground/35">暂无标签</span>}
+                    {profile.tags.length ? profile.tags.map((tag) => <span key={tag} className="rounded bg-foreground/10 px-2 py-1 text-[length:var(--fs-tiny)] text-foreground/58">{tag}</span>) : <span className="text-[length:var(--fs-tiny)] text-foreground/35">暂无标签</span>}
                 </div>
-                <dl className="mt-5 grid grid-cols-2 border-y border-border py-3 text-[var(--fs-tiny)]">
+                <dl className="mt-5 grid grid-cols-2 border-y border-border py-3 text-[length:var(--fs-tiny)]">
                     <Metric label="Prompt" value={`${profile.prompt.length} 字`} />
                     <Metric label="负面约束" value={`${profile.negativePrompt?.length || 0} 字`} />
                     <Metric label="执行资产" value={`${profile.assets.length} 个`} />
@@ -193,12 +194,12 @@ function ExecutionFields({ profile, onChange, onEditAssets }: EditorFieldsProps 
             <div className="flex gap-3 border-y border-border py-4 flex-row items-center justify-between">
                 <div>
                     <h4 className="text-sm font-medium">执行资产</h4>
-                    <p className="mt-1 text-[var(--fs-label)] text-foreground/45">{profile.assets.length} 个已绑定，{enabled.length} 个已启用</p>
+                    <p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">{profile.assets.length} 个已绑定，{enabled.length} 个已启用</p>
                 </div>
                 <Button icon={<Layers3 className="size-3.5" />} onClick={onEditAssets}>配置 LoRA、模板与参考图</Button>
             </div>
             {profile.assets.length ? <div className="divide-y divide-border border-b border-border">{profile.assets.map((asset) => <div key={asset.id} className="flex items-center gap-3 py-3 text-xs"><span className={`size-1.5 shrink-0 rounded-full ${asset.enabled !== false && asset.status === "validated" ? "bg-emerald-500" : asset.status === "unavailable" ? "bg-red-500" : "bg-amber-500"}`} /><span className="min-w-0 flex-1 truncate font-medium">{asset.title}</span><span className="shrink-0 text-foreground/40">{asset.kind.toUpperCase()} · {asset.status === "validated" ? "已验证" : asset.status === "unavailable" ? "不可用" : "待验证"}</span></div>)}</div> : <div className="grid min-h-36 place-items-center border-b border-border text-center text-xs text-foreground/38">尚未绑定执行资产，当前风格将只通过 Prompt 执行</div>}
-            <p className="text-[var(--fs-tiny)] leading-5 text-foreground/42">LoRA 与参考图已支持绑定、验证和兼容判断；具体生成渠道没有原生适配器时，兼容策略会降级到 Prompt，严格策略会阻止生成。</p>
+            <p className="text-[length:var(--fs-tiny)] leading-5 text-foreground/42">LoRA 与参考图已支持绑定、验证和兼容判断；具体生成渠道没有原生适配器时，兼容策略会降级到 Prompt，严格策略会阻止生成。</p>
         </div>
     );
 }
@@ -206,7 +207,7 @@ function ExecutionFields({ profile, onChange, onEditAssets }: EditorFieldsProps 
 type EditorFieldsProps = { profile: StyleProfileSnapshot; onChange: (patch: Partial<StyleProfileSnapshot>) => void };
 
 function SectionHeading({ title, description }: { title: string; description: string }) {
-    return <div className="border-b border-border pb-3"><h3 className="text-sm font-semibold">{title}</h3><p className="mt-1 text-[var(--fs-label)] text-foreground/45">{description}</p></div>;
+    return <div className="border-b border-border pb-3"><h3 className="text-sm font-semibold">{title}</h3><p className="mt-1 text-[length:var(--fs-label)] text-foreground/45">{description}</p></div>;
 }
 
 function Field({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
@@ -225,7 +226,7 @@ function EditorTab({ id, panelId, active, icon, label, onClick }: { id: string; 
             role="tab"
             aria-selected={active}
             aria-controls={panelId}
-            className={`style-profile-editor-tab relative flex h-11 min-w-0 items-center gap-2 px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset justify-start ${active ? "is-active text-foreground" : "text-foreground/45 hover:text-foreground/75"}`}
+            className={`style-profile-editor-tab relative flex h-11 min-w-0 items-center gap-2 px-3 text-xs font-medium outline-none studioFeedbackMotion  focus-visible:ring-inset justify-start ${active ? "is-active text-foreground" : "text-foreground/45 hover:text-foreground/75"}`}
             onClick={onClick}
         >
             {icon}

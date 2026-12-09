@@ -430,7 +430,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                     return (
                         <div
                             key={`${entry.index}-${idx}`}
-                            className="cursor-pointer rounded-xl border p-2.5 transition-colors"
+                            className="cursor-pointer rounded-xl border p-2.5 studioFeedbackMotion"
                             title="点击跳转到该条字幕时间"
                             style={{ background: theme.node.fill, borderColor: activeEntry?.index === entry.index ? theme.accent.primary : theme.node.stroke }}
                             onClick={(event) => {
@@ -449,7 +449,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                                 <button
                                     type="button"
                                     title="切分这条字幕"
-                                    className="ml-auto grid size-7 place-items-center rounded-lg border transition-colors hover:opacity-75"
+                                    className="ml-auto grid size-7 place-items-center rounded-lg border studioFeedbackMotion hover:opacity-75"
                                     style={{ borderColor: theme.toolbar.border }}
                                     disabled={busy}
                                     onClick={() => splitEntry(idx)}
@@ -459,7 +459,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                                 <button
                                     type="button"
                                     title="删除这条字幕"
-                                    className="grid size-7 place-items-center rounded-lg border text-red-500 transition-colors hover:opacity-75"
+                                    className="grid size-7 place-items-center rounded-lg border text-red-500 studioFeedbackMotion hover:opacity-75"
                                     style={{ borderColor: theme.toolbar.border }}
                                     disabled={busy}
                                     onClick={() => deleteEntry(idx)}
@@ -479,7 +479,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
             ) : (
                 <div className="grid h-40 place-items-center text-center">
                     <div className="text-xs opacity-45">
-                        <ListPlus className="mx-auto mb-2 size-8" />
+                        <ListPlus className="mx-auto mb-2 size-6" />
                         还没有字幕：导入 SRT 或文本文件，或点击工具栏“新增字幕”。
                     </div>
                 </div>
@@ -493,7 +493,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                 <Captions className="size-4" />
             </span>
             <div className="min-w-0">
-                <div className="truncate text-[var(--fs-heading-lg)] font-semibold leading-6 tracking-[-0.02em]">字幕编辑</div>
+                <div className="truncate text-[length:var(--fs-heading-lg)] font-semibold leading-6 tracking-[-0.02em]">字幕编辑</div>
                 <div className="truncate text-xs opacity-45">{node.title || "视频节点"}</div>
             </div>
         </div>

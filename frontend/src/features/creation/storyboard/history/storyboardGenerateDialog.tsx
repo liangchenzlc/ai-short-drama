@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { CreationModelSelect } from '@host/features/ai-config/selection/CreationModelSelect';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -41,6 +42,6 @@ export function StoryboardGenerateDialog({ episodePosition, script, existingCoun
         disabled={busy} onChange={(event) => setInstructions(event.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} /></label>
     </div>
     <div className="production-dialog-footer"><span>生成后预览镜头，再选择追加或替换本集。</span><Button disabled={busy} onClick={onClose}>取消</Button>
-      <Button type="primary" loading={busy} disabled={blocked || !modelId || !script.trim()} onClick={() => void generate()}>生成分镜</Button></div>
+      <BusyButton type="primary" loading={busy} disabled={blocked || !modelId || !script.trim()} onClick={() => void generate()}>生成分镜</BusyButton></div>
   </Dialog>;
 }

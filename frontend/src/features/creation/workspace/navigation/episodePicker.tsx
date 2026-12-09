@@ -36,7 +36,7 @@ export function EpisodePicker({
     >
       <button type="button" className="creation-episode-picker" aria-label="切换当前集" aria-haspopup="menu" aria-expanded={open}>
         <span>{episodes.find((item) => item.id === current) ? `第 ${String(episodes.find((item) => item.id === current)!.position).padStart(2, '0')} 集` : '选择剧集'}</span>
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
     </Dropdown>
   );

@@ -59,11 +59,11 @@
   margin-bottom: 12px;
 }
 .asset-editor-section-heading h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .asset-editor-section-heading p {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
 }
 .asset-editor-fields.studio-form {
@@ -91,7 +91,7 @@
 .asset-editor-drawer-footer > span {
   margin-right: auto;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .asset-editor-drawer-footer .ant-btn {
   flex-shrink: 0;
@@ -126,13 +126,13 @@
 .reference-images-heading h4 small {
   color: var(--sub);
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--text-label);
   margin-left: 4px;
   font-variant-numeric: tabular-nums;
 }
 .asset-editor-media .creation-help {
   margin: 6px 0 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .asset-editor-media .reference-image-strip {
   gap: 8px;
@@ -179,7 +179,7 @@
   cursor: pointer;
   padding: 10px 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
   min-height: 40px;
 }
@@ -188,7 +188,7 @@
 .shot-reference-details > summary span,
 .storyboard-generation-options > summary span {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 400;
   color: var(--sub);
 }
@@ -219,7 +219,7 @@
 }
 .asset-editor-media .asset-image-frame {
   min-height: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .asset-editor-media .asset-image-frame .image-preview-trigger {
   height: 200px;
@@ -249,7 +249,7 @@
   gap: 6px;
 }
 .asset-editor-media .image-candidate small {
-  font-size: 12px;
+  font-size: var(--text-label);
   overflow-wrap: anywhere;
   color: var(--sub);
 }

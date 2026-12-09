@@ -75,7 +75,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 <button
                                     key={value}
                                     type="button"
-                                    className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[var(--fs-label)] font-medium transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1"
+                                    className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:brightness-110"
                                     style={{ background: ratio === value ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onClick={() => onConfigChange("size", value)}
@@ -168,7 +168,7 @@ function SeedanceVideoSettingsPanel({ config, profile, onConfigChange, theme, sh
                                     key={item.value}
                                     type="button"
                                     disabled={Boolean(taskConstraints?.ratioLabel)}
-                                    className="flex h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[var(--fs-tiny)] font-medium leading-none transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1"
+                                    className="flex h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[length:var(--fs-tiny)] font-medium leading-none studioFeedbackMotion hover:brightness-110"
                                     style={{ background: ratio === item.value ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onClick={() => onConfigChange("size", item.value)}
@@ -233,7 +233,7 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
             type="button"
             disabled={disabled}
             aria-pressed={selected}
-            className="h-8 cursor-pointer whitespace-nowrap rounded-md px-1 text-[var(--fs-label)] font-medium leading-none transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-35"
+            className="h-8 cursor-pointer whitespace-nowrap rounded-md px-1 text-[length:var(--fs-label)] font-medium leading-none studioFeedbackMotion hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35"
             style={{ background: selected ? theme.toolbar.activeBg : "transparent", color: theme.node.text, outlineColor: theme.node.muted }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
@@ -246,7 +246,7 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
 function SettingGroup({ title, color, children }: { title: string; color: string; children: ReactNode }) {
     return (
         <div className="space-y-1.5">
-            <div className="text-[var(--fs-tiny)] font-semibold" style={{ color }}>
+            <div className="text-[length:var(--fs-tiny)] font-semibold" style={{ color }}>
                 {title}
             </div>
             {children}
@@ -256,7 +256,7 @@ function SettingGroup({ title, color, children }: { title: string; color: string
 
 function DimensionValue({ prefix, value, theme }: { prefix: string; value: number; theme: CanvasTheme }) {
     return (
-        <div className="flex h-8 overflow-hidden rounded-md text-[var(--fs-label)]" style={{ background: theme.toolbar.itemHover, color: theme.node.text }}>
+        <div className="flex h-8 overflow-hidden rounded-md text-[length:var(--fs-label)]" style={{ background: theme.toolbar.itemHover, color: theme.node.text }}>
             <span className="grid w-7 place-items-center" style={{ color: theme.node.muted }}>
                 {prefix}
             </span>
@@ -273,7 +273,7 @@ function DurationInput({ value, min, max, theme, onChange }: { value: number; mi
     };
 
     return (
-        <label className="flex h-8 w-20 shrink-0 items-center overflow-hidden rounded-md border text-[var(--fs-label)]" style={{ background: theme.toolbar.itemHover, borderColor: theme.toolbar.border, color: theme.node.text }}>
+        <label className="flex h-8 w-20 shrink-0 items-center overflow-hidden rounded-md border text-[length:var(--fs-label)]" style={{ background: theme.toolbar.itemHover, borderColor: theme.toolbar.border, color: theme.node.text }}>
             <input
                 key={`${min}-${value}`}
                 type="number"
@@ -346,7 +346,7 @@ function DurationRangeControl({ value, min, max, step, theme, onChange }: { valu
                 />
                 <DurationInput value={value} min={min} max={max} theme={theme} onChange={onChange} />
             </div>
-            <div className="flex justify-between px-0.5 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
+            <div className="flex justify-between px-0.5 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
                 <span>{min}s</span>
                 <span>{max}s</span>
             </div>
@@ -370,7 +370,7 @@ function SizePreview({ width, height, color }: { width: number; height: number; 
     const longSide = Math.max(width, height);
     const previewWidth = Math.max(7, Math.round((width / longSide) * 16));
     const previewHeight = Math.max(7, Math.round((height / longSide) * 16));
-    return <span className="shrink-0 rounded-[2px] border" style={{ width: previewWidth, height: previewHeight, borderColor: color }} />;
+    return <span className="shrink-0 rounded-sm border" style={{ width: previewWidth, height: previewHeight, borderColor: color }} />;
 }
 
 function ratioPreview(ratio: string) {
@@ -386,7 +386,7 @@ function ratioPreview(ratio: string) {
 function SwitchRow({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
     return (
         <div className="flex h-8 items-center justify-between gap-2">
-            <span className="min-w-0 whitespace-nowrap text-[var(--fs-label)]" style={{ color: theme.node.text }}>
+            <span className="min-w-0 whitespace-nowrap text-[length:var(--fs-label)]" style={{ color: theme.node.text }}>
                 {label}
             </span>
             <span className="shrink-0" onMouseDown={(event) => event.stopPropagation()}>

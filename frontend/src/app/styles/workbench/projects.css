@@ -1,6 +1,6 @@
 /* Project library: the slate carries real format information, never a fake cover. */
 .project-search-bar {
-  margin: 0 0 26px;
+  margin: 0 0 24px;
   gap: 16px;
 }
 .project-search {
@@ -8,41 +8,41 @@
 }
 .project-search-hint {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .project-list-heading {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   min-height: 24px;
 }
 .project-list-heading h2 {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .project-list-heading h2 > span {
   background: var(--surface-hover);
   color: var(--sub);
-  border-radius: 5px;
-  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
   margin-left: 8px;
 }
 .project-list-heading > span {
   color: var(--sub);
 }
 .project-row-synopsis {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.75;
 }
 .project-row-tail {
-  gap: 22px;
+  gap: 20px;
   justify-content: space-between;
   min-width: 68px;
 }
 .project-row-enter {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   color: var(--accent);
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .project-row-tail time {
   color: var(--sub);

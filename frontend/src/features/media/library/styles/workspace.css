@@ -1,11 +1,11 @@
 .media-library {
-  margin: 28px 0;
+  margin: 24px 0;
   padding-block: 24px;
   border-block: 1px solid var(--line);
 }
 .media-library h3 {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
 }
 .media-tools,
@@ -19,7 +19,7 @@
   justify-content: space-between;
 }
 .media-tools {
-  margin: 12px 0 22px;
+  margin: 12px 0 20px;
 }
 .media-tools button,
 .media-items button,
@@ -29,19 +29,19 @@
 .media-import {
   justify-content: flex-start;
   flex-wrap: wrap;
-  margin: 18px 0 12px;
+  margin: 16px 0 12px;
 }
 .media-library label {
   display: grid;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .media-library select,
 .media-library input {
   min-height: 44px;
   padding: 10px 12px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
   background: var(--canvas);
   font: inherit;
@@ -52,7 +52,7 @@
   min-width: 120px;
   overflow-wrap: anywhere;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .media-items,
 .media-jobs ul {
@@ -64,7 +64,7 @@
 .media-jobs li {
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .media-items p {
   margin: 6px 0 0;
@@ -80,7 +80,7 @@
   accent-color: var(--accent);
 }
 .media-cancel {
-  margin: 18px 0 28px;
+  margin: 16px 0 24px;
   max-width: 560px;
 }
 .media-cancel button {
@@ -91,7 +91,7 @@
 }
 .media-preview {
   margin-top: 24px;
-  padding: 18px;
+  padding: 16px;
   background: var(--surface);
 }
 .media-preview img,

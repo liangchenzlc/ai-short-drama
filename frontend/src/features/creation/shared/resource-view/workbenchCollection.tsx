@@ -99,7 +99,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
       {loadFailure}
       <div className="workbenchDetail">{detail}</div>
       <nav className="workbenchDock" aria-label={`${title}胶片带`}>
-        <Button type="text" aria-label="向左滚动" icon={<ChevronLeft size={17} />} onClick={() => moveStrip(-1)} />
+        <Button type="text" aria-label="向左滚动" icon={<ChevronLeft size={16} />} onClick={() => moveStrip(-1)} />
         <div ref={strip} className="workbenchStrip">
           {dockItems.map(item => <button key={item.id} type="button" className="workbenchFrame" data-open-item={item.id}
             aria-current={item.id === selected.id ? 'true' : undefined} aria-label={item.label ?? item.title}
@@ -108,7 +108,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
             <span title={item.title}>{item.number ? `${item.number} · ` : ''}{item.title}</span>
           </button>)}
         </div>
-        <Button type="text" aria-label="向右滚动" icon={<ChevronRight size={17} />} onClick={() => moveStrip(1)} />
+        <Button type="text" aria-label="向右滚动" icon={<ChevronRight size={16} />} onClick={() => moveStrip(1)} />
       </nav>
     </section>;
   }
@@ -153,7 +153,7 @@ export function WorkbenchCollection({ title, view, onView, items, selected, load
             if (target) { event.preventDefault(); onReorder(item.id, target.id); }
           }}
           onClick={() => { if (pick) pick.toggle(item.id); else { returnFocus.current = item.id; onOpen(item.id); } }}>
-          {pick?.eligible.includes(item.id) && <span className="workbenchPickMark" aria-hidden>{pick.ids.includes(item.id) && <Check size={13} />}</span>}
+          {pick?.eligible.includes(item.id) && <span className="workbenchPickMark" aria-hidden>{pick.ids.includes(item.id) && <Check size={14} />}</span>}
           <CollectionCover item={item} onCandidateState={onCandidateState} />
           <span className="workbenchCardCopy">
             <strong title={item.title}>{item.title}</strong>
@@ -195,7 +195,7 @@ function CollectionCover({ item, onCandidateState }: { item: WorkbenchItem; onCa
       className={videoReady === video ? 'isReady' : undefined} onLoadedData={() => setVideoReady(video)} onError={() => setVideoFailed(video)} />}
     {image && imageFailed !== image ? <img src={image} alt="" draggable={false} loading="lazy" decoding="async"
       onLoad={() => { if (image === item.candidate) onCandidateState?.(item.id, image, true); }}
-      onError={() => { setImageFailed(image); if (image === item.candidate) onCandidateState?.(item.id, image, false); }} /> : <ImageIcon size={22} aria-hidden="true" />}
+      onError={() => { setImageFailed(image); if (image === item.candidate) onCandidateState?.(item.id, image, false); }} /> : <ImageIcon size={24} aria-hidden="true" />}
     {item.number && <span className="workbenchNumber">{item.number}</span>}
   </span>;
 }

@@ -10,7 +10,7 @@
   margin: 0;
   padding: 0 20px 10px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .image-preview-stage.is-magnifying {
   touch-action: none;
@@ -69,11 +69,11 @@
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
   background: var(--canvas);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -100,7 +100,7 @@
   flex: 0 0 64px;
   padding: 0;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .shot-reference-preview img {
   width: 100%;
@@ -159,7 +159,7 @@
   padding: 20px;
 }
 .creation-workspace .writing-control {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .creation-workspace .writing-control > .ant-select {
   width: 100%;
@@ -172,7 +172,7 @@
 }
 .creation-editor > .ant-tabs > .ant-tabs-nav {
   margin: 0;
-  padding: 0 22px;
+  padding: 0 20px;
 }
 .creation-editor .ant-tabs-tabpane {
   padding: 0;
@@ -182,7 +182,7 @@
   padding: 24px;
 }
 .creation-editor .creation-stage-heading h2 {
-  font-size: 18px;
+  font-size: var(--text-section);
 }
 .creation-editor .script-context {
   display: none;
@@ -203,7 +203,7 @@
   flex: 1;
   flex-direction: column;
   overflow: auto;
-  padding: 12px 28px 24px;
+  padding: 12px 24px 24px;
 }
 .asset-create-drawer .studio-form {
   max-height: none;
@@ -220,7 +220,7 @@
   grid-column: 1 / -1;
 }
 .generation-reference-images {
-  padding: 0 0 22px;
+  padding: 0 0 20px;
   margin-bottom: 20px;
   border-bottom: 1px solid var(--hair);
 }
@@ -261,14 +261,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .extraction-prompt-popover {
   width: min(420px, calc(100vw - 64px));
 }
 .storyboard-editor {
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   overflow: hidden;
 }
@@ -276,16 +276,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 22px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--hair);
 }
 .storyboard-editor-heading h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-large);
 }
 .storyboard-editor-heading > span {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .storyboard-editor .storyboard-list {
   display: block;
@@ -303,9 +303,9 @@
 .storyboard-editor .storyboard-summary {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   width: 100%;
-  padding: 18px 22px;
+  padding: 16px 20px;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -318,7 +318,7 @@
 }
 .storyboard-summary strong {
   flex: 0 0 auto;
-  font-size: 13px;
+  font-size: var(--text-body);
   font-variant-numeric: tabular-nums;
 }
 .storyboard-editor .storyboard-summary-script {
@@ -331,12 +331,12 @@
   color: var(--sub);
 }
 .storyboard-editor .storyboard-expanded {
-  padding: 4px 22px 24px;
+  padding: 4px 20px 24px;
 }
 .shot-asset-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   margin: 20px 0;
 }
 .shot-asset-fields > label,
@@ -355,7 +355,7 @@
 .shot-edit-actions > span {
   margin-left: auto;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-history-dialog.ui-dialog {
   width: min(960px, calc(100vw - 32px));
@@ -381,7 +381,7 @@
 .compact-shot-list > li {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
-  gap: 18px;
+  gap: 16px;
   padding: 16px 0;
   border-bottom: 1px solid var(--hair);
 }
@@ -410,7 +410,7 @@
 
 .asset-library-preview {
   background: var(--surface-muted);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   outline-offset: 4px;
 }
 

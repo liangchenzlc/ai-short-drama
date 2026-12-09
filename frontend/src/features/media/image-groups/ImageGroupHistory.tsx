@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { serverDate } from '@host/shared/dates';
 import { imageGroups } from '@host/api/media/image-groups';
@@ -82,9 +83,9 @@ export function ImageGroupHistory({
     <section className="image-group-history">
       {!presentation && <div className="image-group-history-heading">
         <h4>图片历史</h4>
-        <Button size="small" loading={loading} onClick={refresh}>
+        <BusyButton size="small" loading={loading} onClick={refresh}>
           刷新图片历史
-        </Button>
+        </BusyButton>
       </div>}
       {error && <StudioFeedback type="error" title="图片历史" noticeKey={`image-history:${kind}:${targetId}`}
         message={error} actions={<Button onClick={refresh}>重新读取图片历史</Button>} />}
@@ -94,7 +95,7 @@ export function ImageGroupHistory({
           <span>正在读取图片历史…</span>
         </div>
       ) : !groups.length && !error ? (
-        presentation ? <div className="assetHistoryEmpty"><Images size={30} strokeWidth={1.4} aria-hidden="true" /><span>暂无图片记录</span></div>
+        presentation ? <div className="assetHistoryEmpty"><Images size={24} strokeWidth={1.5} aria-hidden="true" /><span>暂无图片记录</span></div>
           : <p className="creation-help">生成或处理过的图片组会保留在这里。</p>
       ) : (
         groups.map((group) => (
@@ -128,9 +129,9 @@ export function ImageGroupHistory({
         ))
       )}
       {groups.length < total && (
-        <Button loading={loading} onClick={() => void more()}>
+        <BusyButton loading={loading} onClick={() => void more()}>
           加载更多图片组
-        </Button>
+        </BusyButton>
       )}
     </section>
   );

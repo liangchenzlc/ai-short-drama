@@ -35,17 +35,17 @@ export function DirectorSceneInspector({ scene, onChange }: { scene: DirectorSce
             <h2 className="border-b px-4 py-4 text-base font-semibold" style={{ borderColor: "var(--border)" }}>3D场景</h2>
             <section className="space-y-3 border-b px-4 py-4" style={{ borderColor: "var(--border)" }} aria-label="场景变换">
                 <div className="space-y-2">
-                    <div className="text-[13px] opacity-50">场景缩放</div>
+                    <div className="text-[length:var(--text-body)] opacity-50">场景缩放</div>
                     <div className="flex items-center gap-3">
                         <Slider ariaLabelForHandle="场景缩放" className="m-0 min-w-0 flex-1" min={0.1} max={10} step={0.1} value={stage.scale} onChangeComplete={(scale) => onChange({ stageTransform: { ...stage, scale } })} />
                         <InputNumber aria-label="场景缩放百分比" className="w-[72px] shrink-0" size="small" min={10} max={1000} step={10} suffix="%" value={Math.round(stage.scale * 100)} onChange={(percent) => { if (percent !== null) onChange({ stageTransform: { ...stage, scale: percent / 100 } }); }} />
                     </div>
                 </div>
                 {(["position", "rotation"] as const).map((field) => <div key={field} className="space-y-2">
-                    <div className="text-[13px] opacity-50">场景{field === "position" ? "平移" : "旋转"}</div>
+                    <div className="text-[length:var(--text-body)] opacity-50">场景{field === "position" ? "平移" : "旋转"}</div>
                     <div className="grid grid-cols-3 gap-1.5">
                         {(["X", "Y", "Z"] as const).map((axis, index) => <label key={axis} className="flex min-w-0 items-center gap-1 rounded-lg px-2" style={{ background: "var(--director-dock-active-surface)" }}>
-                            <span className="text-[11px] opacity-50">{axis}</span>
+                            <span className="text-[length:var(--text-small)] opacity-50">{axis}</span>
                             <InputNumber aria-label={`场景${field === "position" ? "平移" : "旋转"}${axis}`} className="min-w-0 flex-1" size="small" variant="borderless" controls={false} step={field === "position" ? 0.1 : 1} precision={field === "position" ? 1 : 0} value={stage[field][index]} onChange={(value) => { if (value !== null) updateAxis(field, index, value); }} />
                         </label>)}
                     </div>

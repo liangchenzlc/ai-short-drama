@@ -16,7 +16,7 @@
 :is(.asset-import-dialog, .storyboard-history-dialog, .media-picker-dialog, .asset-extraction-dialog) > header h2 {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 17px;
+  font-size: var(--text-section);
 }
 .storyboard-history-dialog.ui-dialog {
   width: min(1040px, calc(100vw - 32px));
@@ -44,7 +44,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }
 .candidate-history-toolbar .ant-btn {
@@ -78,7 +78,7 @@
 }
 .storyboard-history-dialog .resource-import-row small {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .storyboard-result-preview {
   display: flex;
@@ -88,7 +88,7 @@
 }
 .storyboard-result-heading h3 {
   margin: 12px 0;
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .storyboard-result-scroll {
   flex: 1;
@@ -123,7 +123,7 @@
 .production-dialog-footer > span {
   margin-right: auto;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .asset-import-dialog.ui-dialog {
   width: min(720px, calc(100vw - 32px));
@@ -171,14 +171,14 @@
   gap: 8px 12px;
 }
 .extraction-candidate {
-  padding: 14px 0;
+  padding: 12px 0;
 }
 .extraction-candidate > header {
   gap: 8px;
   margin-bottom: 10px;
 }
 .extraction-candidate > header h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .extraction-story-function {
   padding: 10px 12px;
@@ -206,7 +206,7 @@
 .media-picker-body > p {
   margin-top: 0;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .media-picker-dialog .media-picker-grid {
   gap: 12px;

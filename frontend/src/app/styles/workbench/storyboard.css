@@ -3,10 +3,10 @@
 .storyboard-editor {
   background: var(--surface);
   border-color: var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .storyboard-columns > .storyboard-tools {
-  padding: 14px 16px;
+  padding: 12px 16px;
 }
 .storyboard-editor-heading {
   background: var(--surface-muted);
@@ -59,7 +59,7 @@
 }
 .storyboard-summary > strong {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .storyboard-editor .is-selected > .storyboard-summary > strong {
@@ -67,19 +67,19 @@
 }
 .storyboard-editor .storyboard-expanded {
   background: var(--surface);
-  padding: 18px;
-  gap: 18px;
+  padding: 16px;
+  gap: 16px;
 }
 .shot-script-panel textarea {
   background: var(--canvas);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .shot-asset-fields label > span {
   color: var(--sub);
 }
 .shot-image-heading h4,
 .shot-video-workspace h4 {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .shot-image-heading {
   margin-bottom: 12px;
@@ -87,7 +87,7 @@
 .shot-generation-form,
 .shot-video-generation-form {
   background: var(--surface-muted);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   padding: 12px;
 }
 .storyboard-media-empty {
@@ -97,15 +97,15 @@
 .native-mode {
   background: var(--surface-muted);
   border: 1px solid var(--hair);
-  border-radius: 8px;
-  padding: 9px 12px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  font-size: var(--text-label);
 }
 .native-line,
 .native-candidates li {
   background: var(--surface-muted);
   border-color: var(--hair);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 .native-voice button {
   min-height: 28px;
@@ -123,7 +123,7 @@
 .sound-subtitle {
   background: var(--surface-muted);
   border-color: var(--hair);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 .sound-subtitle {
   padding: 12px;

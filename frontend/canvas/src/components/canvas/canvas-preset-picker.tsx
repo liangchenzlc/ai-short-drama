@@ -117,18 +117,18 @@ export function CanvasPresetPicker({
                             <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: theme.node.text }}>
                                     <span className="truncate">{preset.name}</span>
-                                    <span className="shrink-0 text-[var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
+                                    <span className="shrink-0 text-[length:var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
                                         {preset.source === "skill" ? "技能" : preset.source === "personal" ? "我的预设" : "预设"}
                                     </span>
                                 </span>
-                                <span className="mt-0.5 block truncate text-[var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
+                                <span className="mt-0.5 block truncate text-[length:var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
                                     {preset.description}
                                 </span>
                             </span>
                         </button>
                         {preset.source === "personal" ? (
                             <Popconfirm title="删除这个预设？" description="删除后无法恢复。" okText="确认删除" cancelText="取消" onConfirm={() => removePreset(preset.id)}>
-                                <button type="button" aria-label={`删除预设 ${preset.name}`} title="删除预设" className="mr-1 grid size-7 shrink-0 place-items-center rounded-md opacity-70 hover:opacity-100 focus-visible:outline" style={{ color: theme.node.muted }}><Trash2 className="size-3.5" /></button>
+                                <button type="button" aria-label={`删除预设 ${preset.name}`} title="删除预设" className="mr-1 grid size-7 shrink-0 place-items-center rounded-md opacity-70 hover:opacity-100" style={{ color: theme.node.muted }}><Trash2 className="size-3.5" /></button>
                             </Popconfirm>
                         ) : null}
                         </div>
@@ -154,14 +154,14 @@ export function CanvasPresetPicker({
         >
             <button
                 type="button"
-                className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg transition focus-visible:outline-none ${compact ? "size-6" : dense ? "h-6 px-1.5" : "h-7 px-2"}`}
+                className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg studioFeedbackMotion  ${compact ? "size-6" : dense ? "h-6 px-1.5" : "h-7 px-2"}`}
                 style={appearance === "quiet" ? undefined : { background: theme.accent.primarySoft, color: theme.accent.primary }}
                 title={appearance === "quiet" ? "预设" : "打开提示词预设"}
                 aria-label={appearance === "quiet" ? "预设" : "打开提示词预设"}
                 aria-expanded={actualOpen}
             >
-                {appearance === "quiet" ? <LayoutTemplate className="size-3" /> : <WandSparkles className={dense ? "size-3" : "size-3.5"} />}
-                {compact ? null : <span className="text-[var(--fs-tiny)] font-medium">预设</span>}
+                {appearance === "quiet" ? <LayoutTemplate className="size-3.5" /> : <WandSparkles className={dense ? "size-3.5" : "size-3.5"} />}
+                {compact ? null : <span className="text-[length:var(--fs-tiny)] font-medium">预设</span>}
             </button>
         </Popover>
     );

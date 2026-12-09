@@ -1,4 +1,3 @@
-import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@ant-design/v5-patch-for-react-19";
 import { canvasSignInUrl, establishCanvasSession, isCanvasSignInRequired } from "@/services/host-session";

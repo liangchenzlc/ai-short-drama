@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { nativeVoiceApi as api } from '@host/api/creation/sound/voices';
 import { generations } from '@host/api/generations/tasks/requests';
@@ -83,7 +84,7 @@ export function NativeSoundMode({
         声音制作：
         {mode?.mode === 'native' ? '角色音色驱动视频' : '历史后期配音'}
       </span>
-      <Button
+      <BusyButton
         disabled={disabled || !mode}
         loading={busy}
         onClick={async () => {
@@ -116,7 +117,7 @@ export function NativeSoundMode({
         }}
       >
         切换制作模式
-      </Button>
+      </BusyButton>
       {error && <StudioFeedback type="error" noticeKey={`sound-mode:${projectId}:${workspaceId}`} message={error} />}
     </div>
   );
@@ -286,7 +287,7 @@ export function CharacterVoicePanel({
             />
           </label>
         </Tooltip>
-        <Button
+        <BusyButton
           type="primary"
           disabled={
             disabled || busy || active || !state || !config || !description.trim() ||
@@ -318,7 +319,7 @@ export function CharacterVoicePanel({
           }
         >
           设计一个音色候选
-        </Button>
+        </BusyButton>
       </fieldset>
       {!state ? (
         <Spin />
@@ -747,9 +748,9 @@ export function NativeDialoguePanel({
             >
               已确认对白顺序与角色；空列表表示无对白
             </Checkbox>
-            <Button type="primary" disabled={disabled} loading={busy} onClick={() => void save()}>
+            <BusyButton type="primary" disabled={disabled} loading={busy} onClick={() => void save()}>
               保存分镜对白
-            </Button>
+            </BusyButton>
           </footer>
         </Dialog>
       )}

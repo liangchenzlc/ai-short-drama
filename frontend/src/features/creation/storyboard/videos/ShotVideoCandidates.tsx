@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useWorkbenchGenerations } from '@host/features/creation/workspace/sync/workbenchGenerations';
 import { aiModelConfigs } from '@host/api/ai-config/management';
 import { generations } from '@host/api/generations/tasks/requests';
@@ -220,7 +221,7 @@ function ShotVideoParameters({
         aria-expanded={open && !disabled}
         aria-controls={popupId}
         title="设置比例、分辨率与时长"
-        icon={<SlidersHorizontal size={11} />}
+        icon={<SlidersHorizontal size={14} />}
       >
         <span>{settings.aspect || '比例'}</span>
         <span className="standard-image-output-separator" aria-hidden="true" />
@@ -618,7 +619,7 @@ export function ShotVideoCandidates({
               {image?.url && <img src={image.url} alt="" />}
               <span>{name}{image ? '' : ' · 缺图'}</span>
               <button type="button" aria-label={`移除参考：${name}`} disabled={inputDisabled}
-                onClick={() => updateReferences(references.filter((value) => value !== item))}><X size={12} /></button>
+                onClick={() => updateReferences(references.filter((value) => value !== item))}><X size={14} /></button>
             </div>;
           })}
           <Popover trigger="click" placement="topLeft" overlayClassName="standard-creation-popup" title="视频参考" content={<div className="shotReferenceMenu">
@@ -651,7 +652,7 @@ export function ShotVideoCandidates({
             aria-label="当前分镜视频" onError={() => setPreviewFailed(true)} />
         ) : <div className="creation-video-preview creation-preview-state">
           {previewFailed || shot.video ? <><strong>视频暂时无法播放</strong><Button onClick={() => { setPreviewFailed(false); onChanged(); }}>重新加载</Button></> :
-            history.loading ? <Spin /> : <><Film size={36} strokeWidth={1.2} /><span>{running ? '视频正在生成' : '生成这个镜头的视频'}</span>
+            history.loading ? <Spin /> : <><Film size={24} strokeWidth={1.5} /><span>{running ? '视频正在生成' : '生成这个镜头的视频'}</span>
               {history.error && <Button onClick={() => void history.refresh()}>重新读取</Button>}</>}
         </div>}
       </div>
@@ -659,7 +660,7 @@ export function ShotVideoCandidates({
         <CreationDraftFeedback draft={draft} />
         {capError && <Alert type="error" scope="read" message={capError} action={<Button onClick={() => setRevision((value) => value + 1)}>重新读取模型</Button>} />}
         {uncertain && !busy && <Alert type="warning" message="上次视频请求仍待核对，已保留原请求。"
-          action={<Button loading={busy} onClick={() => void resolveUnknown()}>核对原视频请求</Button>} />}
+          action={<BusyButton loading={busy} onClick={() => void resolveUnknown()}>核对原视频请求</BusyButton>} />}
         {history.error && <Alert type="error" scope="read" message={history.error} action={<Button onClick={() => void history.refresh()}>重新读取</Button>} />}
         {message && <Alert type={feedbackType(message)} message={message} />}
         </section>
@@ -671,17 +672,17 @@ export function ShotVideoCandidates({
         onClose={() => setHistoryOpen(false)} renderMedia={() => <>
           {videoError && <Alert type="error" scope="read" message={videoError} action={<Button onClick={() => void refreshVideos()}>重新读取视频</Button>} />}
           {videoLoading && !videos.length ? <Spin /> : !videos.length ?
-            <div className="storyboardHistoryEmpty"><Film size={30} strokeWidth={1.3} /><span>暂无历史视频</span></div> :
+            <div className="storyboardHistoryEmpty"><Film size={24} strokeWidth={1.5} /><span>暂无历史视频</span></div> :
             <div className="shotVideoHistoryGrid">{videos.map((video) => <article key={video.id}
               tabIndex={video.media.id === locateVideoId ? -1 : undefined} ref={video.media.id === locateVideoId ? locatedVideo : undefined}>
               <HistoryVideo video={video} onRefresh={() => void refreshVideos()} />
               <div className="shotVideoHistoryMeta"><div><strong>{video.record_id ? '生成视频' : '上传视频'}</strong>
                 <span>{video.media.duration_ms == null ? '' : `${video.media.duration_ms / 1000} 秒`}</span></div>
-                <Button size="small" aria-label={`设为当前视频：${video.id}`} loading={busy}
+                <BusyButton size="small" aria-label={`设为当前视频：${video.id}`} loading={busy}
                   disabled={disabled || video.id === shot.video?.id} onClick={() => void adoptVideo(video)}>
-                  {video.id === shot.video?.id ? '当前视频' : '设为当前'}</Button></div>
+                  {video.id === shot.video?.id ? '当前视频' : '设为当前'}</BusyButton></div>
             </article>)}</div>}
-          {videos.length < videoTotal && <Button className="storyboardHistoryMore" loading={videoLoading} onClick={() => void refreshVideos(true)}>加载更多</Button>}
+          {videos.length < videoTotal && <BusyButton className="storyboardHistoryMore" loading={videoLoading} onClick={() => void refreshVideos(true)}>加载更多</BusyButton>}
         </>} />}
 
       {taskId && <TaskDetail presentation="standard-creation" id={taskId} onClose={() => setTaskId(null)}

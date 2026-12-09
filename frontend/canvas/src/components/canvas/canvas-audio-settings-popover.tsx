@@ -93,7 +93,7 @@ function AudioSettingsPortal({
         background: theme.spatial.elevated,
         border: `1px solid ${theme.toolbar.border}`,
         borderRadius: 10,
-        boxShadow: `0 24px 72px ${theme.spatial.shadow}, inset 0 1px 0 rgba(255,255,255,.08)`,
+        boxShadow: "var(--shadow-overlay)",
         padding: 12,
         overflowY: "auto",
         color: theme.node.text,
@@ -102,7 +102,7 @@ function AudioSettingsPortal({
     return createPortal(
         <div
             ref={panelRef}
-            className="canvas-image-settings-popover aceternity-floating-panel backdrop-blur-2xl"
+            className="canvas-image-settings-popover aceternity-floating-panel"
             style={style}
             onPointerDown={(event) => event.stopPropagation()}
             onMouseDown={(event) => event.stopPropagation()}

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage } from '@host/api/http';
 import { getStandardSaveSnapshot, subscribeStandardSaveState } from '@host/features/creation/shared/sessions/registry';
 import { projectPath } from '@host/shared/navigation/paths';
@@ -107,15 +108,15 @@ export function StandardSaveStatus({ children }: { children?: ReactNode }) {
   }
   const icon =
     memoryOnly || conflict || feedbackIssues.length ? (
-      <AlertCircle size={15} />
+      <AlertCircle size={16} />
     ) : issues.length ? (
-      <CloudOff size={15} />
+      <CloudOff size={16} />
     ) : slow ? (
-      <LoaderCircle size={15} />
+      <LoaderCircle size={16} />
     ) : pending ? (
-      <Cloud size={15} />
+      <Cloud size={16} />
     ) : (
-      <Check size={15} />
+      <Check size={16} />
     );
   return (
     <>
@@ -153,14 +154,14 @@ export function StandardSaveStatus({ children }: { children?: ReactNode }) {
                 </div>
                 <div className="standard-save-entry-actions">
                   {entry.status === 'error' && (entry.retry || entry.flush) && (
-                    <Button
+                    <BusyButton
                       size="small"
                       disabled={!!busy}
                       loading={busy === entry.key}
                       onClick={() => void retry(entry)}
                     >
                       重试
-                    </Button>
+                    </BusyButton>
                   )}
                   {entry.projectId && (
                     <Button

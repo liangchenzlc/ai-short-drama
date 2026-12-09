@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { ExportModelBundle } from '@host/features/ai-config/bundles/exportModelBundle';
 import { ImportModelBundle } from '@host/features/ai-config/bundles/importModelBundle';
 import { aiModelConfigs } from '@host/features/ai-config/editor/config-api';
@@ -46,8 +47,8 @@ function ActiveModels({ kind, counts, returnTo, onChanged }: {
         </Link>)}
       </nav>
       <div className="modelSettingsActions">
-        <Button icon={<Upload size={15} />} onClick={() => setBundle('import')}>导入配置</Button>
-        <Button icon={<Download size={15} />} onClick={() => setBundle('export')}>导出配置</Button>
+        <Button icon={<Upload size={16} />} onClick={() => setBundle('import')}>导入配置</Button>
+        <Button icon={<Download size={16} />} onClick={() => setBundle('export')}>导出配置</Button>
         <Button type="primary" icon={<Plus size={16} />} onClick={models.add}>配置模型</Button>
       </div>
     </header>
@@ -56,7 +57,7 @@ function ActiveModels({ kind, counts, returnTo, onChanged }: {
     {!models.loading && !models.error && (models.items.length ? <>
       <ModelCards items={models.items} kind={kind} busyId={models.busyId} onEdit={models.edit} onAdd={models.addToConnection} onDelete={models.confirmDelete}
         onDefault={models.setDefault} onTest={models.setTesting} onEnabled={models.toggleEnabled} />
-      {models.items.length < models.total && <div className="modelMore"><Button loading={models.loadingMore} onClick={() => void models.loadMore()}>加载更多</Button></div>}
+      {models.items.length < models.total && <div className="modelMore"><BusyButton loading={models.loadingMore} onClick={() => void models.loadMore()}>加载更多</BusyButton></div>}
     </> : <div className="modelEmpty"><h3>还没有{labels[kind]}模型</h3></div>)}
     {models.form && <ConfigureModels kind={kind} {...models.form} onClose={models.closeForm} onSaved={() => { models.closeForm(); reload(); }} />}
     {models.deleting && <Dialog title="删除模型" onClose={() => models.setDeleting(null)} canClose={!models.busyId}>
@@ -64,7 +65,7 @@ function ActiveModels({ kind, counts, returnTo, onChanged }: {
       {models.deleteError && <p role="alert" className="form-error">{models.deleteError}</p>}
       <div className="dialog-actions"><Button onClick={() => models.setDeleting(null)} disabled={!!models.busyId}>取消</Button>
         {models.deleteConflict ? <Button onClick={() => { models.setDeleting(null); reload(); }}>重新加载列表</Button>
-          : <Button danger type="primary" loading={!!models.busyId} onClick={() => void models.remove().then(onChanged)}>删除</Button>}
+          : <BusyButton danger type="primary" loading={!!models.busyId} onClick={() => void models.remove().then(onChanged)}>删除</BusyButton>}
       </div>
     </Dialog>}
     {models.testing && <ModelConfigTest config={models.testing} onClose={() => models.setTesting(null)} />}

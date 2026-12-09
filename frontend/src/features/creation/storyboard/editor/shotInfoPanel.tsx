@@ -7,7 +7,7 @@ export function ShotInfoPanel({ shot, information, onImage }: { shot: ShotRead; 
   return <aside className="shotInfoPanel" aria-label="镜头资料">
     <header className="workbenchInfoHeader">
       <h3>镜头资料</h3>
-      <Button type="text" aria-haspopup="dialog" icon={<Image size={15} />} onClick={onImage}>
+      <Button type="text" aria-haspopup="dialog" icon={<Image size={16} />} onClick={onImage}>
         分镜图{shot.image?.url && <img src={shot.image.url} alt="" />}
       </Button>
     </header>

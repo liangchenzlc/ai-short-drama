@@ -160,7 +160,7 @@ export function CanvasTimelinePreview({ clips, nodes, playheadMs, playing, theme
                                 onTogglePlay();
                             }}
                         >
-                            <span className="grid size-10 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:scale-105 hover:bg-black/60">
+                            <span className="grid size-10 place-items-center rounded-full bg-black/45 text-white studioFeedbackMotion hover:scale-105 hover:bg-black/60">
                                 {playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
                             </span>
                         </button>

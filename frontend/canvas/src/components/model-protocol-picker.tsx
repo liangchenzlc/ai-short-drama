@@ -35,7 +35,7 @@ export function CapabilityCardPicker({ value, onChange, density = "comfortable" 
                         role="radio"
                         aria-checked={selected}
                         className={cn(
-                            "relative flex min-w-0 flex-col rounded-md border text-left outline-none focus-visible:ring-1 focus-visible:ring-foreground/40",
+                            "relative flex min-w-0 flex-col rounded-md border text-left outline-none  focus-visible:ring-foreground/40",
                             density === "compact" ? "min-h-16 p-2" : "min-h-24 p-2.5",
                             selected ? "border-foreground/70 bg-foreground/[.04]" : "border-border/75 bg-background hover:border-foreground/25 hover:bg-muted/30",
                         )}
@@ -44,11 +44,11 @@ export function CapabilityCardPicker({ value, onChange, density = "comfortable" 
                         <span className={cn("grid place-items-center rounded-md", density === "compact" ? "size-6" : "size-8", selected ? "bg-foreground text-background" : "bg-muted text-foreground/65")}>{item.icon}</span>
                         {selected ? (
                             <span className={cn("absolute grid place-items-center rounded-full bg-foreground text-background", density === "compact" ? "right-1.5 top-1.5 size-4" : "right-2.5 top-2.5 size-5")}>
-                                <Check className={density === "compact" ? "size-2.5" : "size-3"} />
+                                <Check className={density === "compact" ? "size-3.5" : "size-3.5"} />
                             </span>
                         ) : null}
                         <span className={cn("block font-semibold", density === "compact" ? "mt-1 text-xs" : "mt-2 text-sm")}>{item.label}</span>
-                        <span className={cn("block text-foreground/48", density === "compact" ? "text-[var(--fs-micro)]" : "text-xs")}>{item.description}</span>
+                        <span className={cn("block text-foreground/48", density === "compact" ? "text-[length:var(--fs-micro)]" : "text-xs")}>{item.description}</span>
                         {density === "comfortable" ? <BrandIconRow models={item.brands} className="mt-auto pt-2" /> : null}
                     </button>
                 );
@@ -82,7 +82,7 @@ export function ProtocolCardPicker({
                         role="radio"
                         aria-checked={selected}
                         className={cn(
-                            "relative flex min-w-0 flex-col rounded-md border text-left outline-none focus-visible:ring-1 focus-visible:ring-foreground/40",
+                            "relative flex min-w-0 flex-col rounded-md border text-left outline-none  focus-visible:ring-foreground/40",
                             density === "compact" ? "min-h-16 p-2" : "min-h-24 p-2.5",
                             selected ? "border-foreground/70 bg-foreground/[.04]" : "border-border/75 bg-background hover:border-foreground/25 hover:bg-muted/30",
                         )}
@@ -92,18 +92,18 @@ export function ProtocolCardPicker({
                             <ProtocolBrandMark protocol={protocol} compact={density === "compact"} />
                             <div className="min-w-0 flex-1">
                                 <div className={cn("model-protocol-card-title truncate font-semibold", density === "compact" ? "text-xs" : "text-sm")}>{protocol.label}</div>
-                                <div className={cn("model-protocol-card-endpoint mt-0.5 truncate font-mono text-foreground/48", density === "compact" ? "text-[var(--fs-micro)]" : "text-[var(--fs-tiny)]")}>{protocol.create}</div>
+                                <div className={cn("model-protocol-card-endpoint mt-0.5 truncate font-mono text-foreground/48", density === "compact" ? "text-[length:var(--fs-micro)]" : "text-[length:var(--fs-tiny)]")}>{protocol.create}</div>
                             </div>
                         </div>
                         {selected ? (
                             <span className={cn("absolute grid place-items-center rounded-full bg-foreground text-background", density === "compact" ? "right-1.5 top-1.5 size-4" : "right-2.5 top-2.5 size-5")}>
-                                <Check className={density === "compact" ? "size-2.5" : "size-3"} />
+                                <Check className={density === "compact" ? "size-3.5" : "size-3.5"} />
                             </span>
                         ) : null}
                         {density === "comfortable" ? (
                             <>
                                 <div className="mt-2 line-clamp-2 text-xs leading-5 text-foreground/58">{protocol.media}</div>
-                                <div className="mt-auto flex items-center justify-between gap-2 pt-2 text-[var(--fs-tiny)] text-foreground/42">
+                                <div className="mt-auto flex items-center justify-between gap-2 pt-2 text-[length:var(--fs-tiny)] text-foreground/42">
                                     <span className="truncate">{protocol.contentType}</span>
                                     {protocol.poll ? <span className="shrink-0">异步轮询</span> : <span className="shrink-0">同步响应</span>}
                                 </div>
@@ -187,19 +187,19 @@ function ProtocolBrandMark({ protocol, compact = false }: { protocol: ModelProto
     if (vendor.includes("jimeng") || vendor.includes("即梦"))
         return (
             <span className={cn("grid shrink-0 place-items-center rounded-md bg-muted text-foreground/65", iconSize)}>
-                <Sparkles className={compact ? "size-3" : "size-4"} />
+                <Sparkles className={compact ? "size-3.5" : "size-4"} />
             </span>
         );
     if (vendor.includes("volcengine") || vendor.includes("火山方舟"))
         return (
             <span className={cn("grid shrink-0 place-items-center rounded-md bg-muted text-foreground/65", iconSize)}>
-                <Flame className={compact ? "size-3" : "size-4"} />
+                <Flame className={compact ? "size-3.5" : "size-4"} />
             </span>
         );
     if (vendor.includes("newapi") || vendor.includes("novita"))
         return (
             <span className={cn("grid shrink-0 place-items-center rounded-md bg-muted text-foreground/65", iconSize)}>
-                <Network className={compact ? "size-3" : "size-4"} />
+                <Network className={compact ? "size-3.5" : "size-4"} />
             </span>
         );
     const brand = vendor.includes("gemini") || vendor.includes("google") ? "gemini" : vendor.includes("grok") || vendor.includes("xai") ? "grok" : vendor.includes("openai") ? "openai" : "openai";

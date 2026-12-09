@@ -49,7 +49,7 @@ export function ModuleNav({
         title={collapsed ? item.label : undefined}
         onClick={() => onSelect(item.id)}
       >
-        <item.icon size={15} aria-hidden="true" />
+        <item.icon size={16} aria-hidden="true" />
         <span className="wbNavLabel">{item.label}</span>
         {filled[item.id] && <span className="wbNavDot" aria-hidden="true" />}
       </button>
@@ -65,7 +65,7 @@ export function ModuleNav({
         aria-current={module === 'brief' ? 'page' : undefined}
         onClick={() => onSelect('brief')}
       >
-        <Tag size={15} aria-hidden="true" />
+        <Tag size={16} aria-hidden="true" />
         <span className="wbNavLabel">{briefLabel}</span>
       </button>
       <div className="wbNavGroup">{items.map(renderItem)}</div>
@@ -75,7 +75,7 @@ export function ModuleNav({
         onClick={onToggle}
         aria-label={collapsed ? '展开列表' : '收起列表'}
       >
-        {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
       </button>
     </nav>
   );

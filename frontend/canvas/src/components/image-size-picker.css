@@ -36,10 +36,6 @@
     opacity: 0.3;
     cursor: not-allowed;
 }
-.image-size-picker button:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
-}
 .image-size-ratios {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
@@ -59,11 +55,11 @@
     display: block;
     width: 26px;
     border: 1px solid currentColor;
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
     opacity: 0.6;
 }
 .image-size-output {
-    padding: 9px 10px;
+    padding: 8px 10px;
     border-radius: var(--r-md);
     background: var(--library-surface);
     font-size: var(--fs-label);
@@ -174,7 +170,7 @@
 }
 .image-size-preset-option {
     display: grid;
-    gap: 5px;
+    gap: 4px;
     padding: 10px 8px;
     text-align: left;
     overflow-wrap: anywhere;
@@ -202,10 +198,6 @@
 .image-size-presets-editor button[aria-pressed="true"] {
     background: var(--library-surface-hover);
     box-shadow: inset 0 0 0 1px var(--library-selected-stroke);
-}
-.image-size-presets-editor button:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
 }
 .image-size-presets-editor button:disabled {
     cursor: not-allowed;
@@ -239,7 +231,7 @@
     gap: 6px;
 }
 .image-size-default-options button {
-    padding: 7px 10px;
+    padding: 6px 10px;
     background: var(--library-surface);
     overflow-wrap: anywhere;
 }

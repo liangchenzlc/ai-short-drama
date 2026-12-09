@@ -61,8 +61,8 @@ export function CanvasVideoPromptTools({ metadata, frameOptions, onMetadataChang
                 onPointerDown={(event) => event.stopPropagation()}
             >
                 <ImageIcon className="size-3.5 shrink-0 opacity-80" />
-                <span className="shrink-0 text-[var(--fs-tiny)] font-medium">工作流参考</span>
-                <span className="min-w-0 truncate text-[var(--fs-micro)] opacity-65">{summary || "尚未连接媒体"}</span>
+                <span className="shrink-0 text-[length:var(--fs-tiny)] font-medium">工作流参考</span>
+                <span className="min-w-0 truncate text-[length:var(--fs-micro)] opacity-65">{summary || "尚未连接媒体"}</span>
             </div>
         );
     }
@@ -187,7 +187,7 @@ function CompactMenuButton({
                   <div
                       ref={menuRef}
                       data-canvas-no-zoom
-                      className="fixed z-[var(--z-toast)] overflow-hidden rounded-[var(--r-lg)] border p-1 backdrop-blur-xl"
+                      className="fixed z-[var(--z-toast)] overflow-hidden rounded-[var(--r-lg)] border p-1"
                       style={menuStyle}
                       onMouseDown={(event) => event.stopPropagation()}
                       onPointerDown={(event) => event.stopPropagation()}
@@ -200,7 +200,7 @@ function CompactMenuButton({
                                   <button
                                       key={item.value}
                                       type="button"
-                                      className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-2 text-left transition"
+                                      className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-2 text-left studioFeedbackMotion"
                                       style={{ ...CONTROL_TEXT_STYLE, background: selected ? theme.toolbar.itemHover : "transparent", color: selected ? theme.toolbar.activeText : theme.node.text }}
                                       onMouseEnter={(event) => {
                                           event.currentTarget.style.background = theme.toolbar.itemHover;
@@ -230,7 +230,7 @@ function CompactMenuButton({
             <button
                 ref={triggerRef}
                 type="button"
-                className="inline-flex h-6 w-full min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] border-0 bg-transparent px-1.5 shadow-none transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-1"
+                className="inline-flex h-6 w-full min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] border-0 bg-transparent px-1.5 shadow-none studioFeedbackMotion hover:opacity-80"
                 style={buttonStyle}
                 title={title}
                 onClick={() => setOpen((value) => !value)}
@@ -239,7 +239,7 @@ function CompactMenuButton({
             >
                 {icon}
                 <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-                <ChevronDown className="size-3 shrink-0 opacity-55" />
+                <ChevronDown className="size-3.5 shrink-0 opacity-55" />
             </button>
             {menu}
         </>

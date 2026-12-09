@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { StoryboardResultPreview } from '@host/features/creation/storyboard/history/StoryboardResultPreview';
 import { taskLabel } from '@host/features/generations/presentation/presentation';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -19,11 +20,11 @@ export function StoryboardHistory({ projectId, busy, candidate, setCandidate, re
       <StoryboardResultPreview key={candidate.generation_id} projectId={projectId} generationId={candidate.generation_id}
         busy={busy} disabled={readOnly || loading || !!loadError || !hasPage} error={message} onApply={(mode) => void applyResult(mode)} />
     </> : <>
-      <div className="storyboardHistoryToolbar"><span>{tasksTotal} 条记录</span><Button type="text" loading={tasksLoading}
-        icon={<RefreshCw size={14} />} onClick={() => setTaskRevision((value) => value + 1)}>刷新</Button></div>
+      <div className="storyboardHistoryToolbar"><span>{tasksTotal} 条记录</span><BusyButton type="text" loading={tasksLoading}
+        icon={<RefreshCw size={14} />} onClick={() => setTaskRevision((value) => value + 1)}>刷新</BusyButton></div>
       <div className="storyboardHistoryScroll">
         {tasksLoading && !tasks.length && <Skeleton active paragraph={{ rows: 5 }} />}
-        {tasksLoaded && !tasksLoading && !tasksError && !tasks.length && <div className="storyboardHistoryEmpty"><Clapperboard size={30} strokeWidth={1.3} /><span>暂无拆分记录</span></div>}
+        {tasksLoaded && !tasksLoading && !tasksError && !tasks.length && <div className="storyboardHistoryEmpty"><Clapperboard size={24} strokeWidth={1.5} /><span>暂无拆分记录</span></div>}
         {tasks.map((task) => <article className="storyboardHistoryTask" key={task.generation_id}>
           <div><strong>{task.config?.name || '正文拆分'}</strong><time dateTime={task.created_at}>{new Date(task.created_at).toLocaleString('zh-CN')}</time></div>
           <span className={'shotTaskState is' + task.status}>{taskLabel(task)}</span>

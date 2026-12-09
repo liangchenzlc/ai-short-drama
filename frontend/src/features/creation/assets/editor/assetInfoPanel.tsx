@@ -70,7 +70,7 @@ export function AssetInfoPanel({ asset, scope, disabled = false, pickerOpen, onP
           onChange={(id: string | undefined) => onBind(id ?? null)} />}
         {error && <StudioFeedback type="error" message={error} />}
         {subject ? <SubjectInfo name={subject.name} metadata={metadata} sections={sections} /> :
-          <div className="assetInfoEmpty"><Shapes size={28} strokeWidth={1.4} aria-hidden="true" /><span>未绑定主体</span></div>}
+          <div className="assetInfoEmpty"><Shapes size={24} strokeWidth={1.5} aria-hidden="true" /><span>未绑定主体</span></div>}
       </div>
     </aside>
   );

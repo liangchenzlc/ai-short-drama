@@ -1,4 +1,5 @@
-import { Button } from 'antd';
+import { BusyButton } from '@host/shared/ui/busyButton';
+
 import { useEffect, useRef } from 'react';
 export function LazyLoadMore({
   hasMore,
@@ -30,9 +31,9 @@ export function LazyLoadMore({
   if (!hasMore) return null;
   return (
     <div ref={marker} className="lazy-load-more">
-      <Button loading={loading} disabled={loading} onClick={onLoad}>
+      <BusyButton loading={loading} disabled={loading} onClick={onLoad}>
         {error ? '重试加载' : '加载更多'}
-      </Button>
+      </BusyButton>
       {error && <p role="alert">{error}</p>}
     </div>
   );

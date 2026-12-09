@@ -1,3 +1,4 @@
+import { BusyButton } from "@host/shared/ui/busyButton";
 import { useEffect, useRef, useState } from "react";
 import { Button, Input, Upload, type UploadFile } from "antd";
 import { Select } from "@/components/ui/base/select";
@@ -86,9 +87,9 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                 <header className="flex h-14 shrink-0 items-center justify-between border-b border-border py-0 pl-5 pr-12">
                     <div className="min-w-0">
                         <div role="heading" aria-level={2} className="text-sm font-semibold leading-5">添加素材</div>
-                        <div className="mt-0.5 text-[var(--fs-label)] leading-4 text-foreground/60">导入本地文件或在线素材</div>
+                        <div className="mt-0.5 text-[length:var(--fs-label)] leading-4 text-foreground/60">导入本地文件或在线素材</div>
                     </div>
-                    <span className="shrink-0 text-[var(--fs-label)] text-foreground/45">已选 {fileList.length} 项</span>
+                    <span className="shrink-0 text-[length:var(--fs-label)] text-foreground/45">已选 {fileList.length} 项</span>
                 </header>
 
                 <section className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -112,7 +113,7 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                             </span>
                             <p className="mt-4 text-sm font-medium">拖动文件到这里，或点击选择</p>
                             <p className="mt-1 text-xs text-foreground/45">支持同时选择多个文件</p>
-                            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[var(--fs-label)] text-foreground/45" aria-label="支持的文件类型">
+                            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[length:var(--fs-label)] text-foreground/45" aria-label="支持的文件类型">
                                 <span className="inline-flex items-center gap-1"><FileImage className="size-3.5" aria-hidden="true" />图片</span>
                                 <span className="inline-flex items-center gap-1"><Film className="size-3.5" aria-hidden="true" />视频</span>
                                 <span className="inline-flex items-center gap-1"><Music2 className="size-3.5" aria-hidden="true" />音频</span>
@@ -132,13 +133,13 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                                             title={`移除 ${file.name}`}
                                             aria-label={`移除 ${file.name}`}
                                             disabled={uploading}
-                                            className="absolute right-1 top-1 grid size-6 place-items-center rounded-md bg-black/60 text-white transition-opacity hover:bg-black/75 disabled:cursor-not-allowed disabled:opacity-50"
+                                            className="absolute right-1 top-1 grid size-6 place-items-center rounded-md bg-black/60 text-white studioFeedbackMotion hover:bg-black/75 disabled:cursor-not-allowed disabled:opacity-50"
                                             onClick={() => setFileList((current) => current.filter((item) => item.uid !== file.uid))}
                                         >
                                             <X className="size-3.5" aria-hidden="true" />
                                         </button>
                                     </div>
-                                    <div className="truncate px-2 py-1.5 text-[var(--fs-micro)] text-foreground/70" title={file.name}>{file.name}</div>
+                                    <div className="truncate px-2 py-1.5 text-[length:var(--fs-micro)] text-foreground/70" title={file.name}>{file.name}</div>
                                 </article>
                             ))}
                         </div>
@@ -150,7 +151,7 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                     <div className="flex min-w-0 flex-wrap gap-2">
                         <Select ariaLabel="素材类型" disabled={uploading} value={kind} options={[{value:"image",label:"图片"},{value:"video",label:"视频"},{value:"audio",label:"音频"}]} onChange={value=>setKind(value === "video" ? "video" : value === "audio" ? "audio" : "image")} />
                         <Input id="canvas-media-url" className="min-w-0 flex-1" value={url} onChange={event=>setUrl(event.target.value)} placeholder="https://…" disabled={uploading} autoComplete="off"/>
-                        <Button aria-label="添加链接" aria-busy={uploading} onClick={()=>void submitUrl()} disabled={uploading || !isReferenceHTTPSLink(url)} loading={uploading}>添加链接</Button>
+                        <BusyButton aria-label="添加链接" aria-busy={uploading} onClick={()=>void submitUrl()} disabled={uploading || !isReferenceHTTPSLink(url)} loading={uploading}>添加链接</BusyButton>
                     </div>
                     <p className="text-xs leading-5 text-foreground/60">使用可直接访问的 HTTPS 素材链接，文件将导入项目存储后添加到画布。</p>
                 </section>
@@ -159,9 +160,9 @@ export function CanvasUploadModal({ open, initialFiles, onClose, onUpload, onImp
                     <span className="text-foreground/45 inline">文件将在确认后按顺序添加到画布</span>
                     <div className="ml-auto flex gap-2">
                         <Button disabled={uploading} onClick={onClose}>取消</Button>
-                        <Button type="primary" aria-label={`添加到画布${fileList.length ? `（${fileList.length}）` : ""}`} aria-busy={uploading} icon={<UploadCloud className="size-4" />} disabled={uploading || !fileList.length} loading={uploading} onClick={() => void submit()}>
+                        <BusyButton type="primary" aria-label={`添加到画布${fileList.length ? `（${fileList.length}）` : ""}`} aria-busy={uploading} icon={<UploadCloud className="size-4" />} disabled={uploading || !fileList.length} loading={uploading} onClick={() => void submit()}>
                             添加到画布{fileList.length ? `（${fileList.length}）` : ""}
-                        </Button>
+                        </BusyButton>
                     </div>
                 </footer>
             </div>
@@ -188,7 +189,7 @@ function CanvasUploadFilePreview({ file }: { file: UploadFile }) {
     }
     return (
         <div className="grid size-full place-items-center text-foreground/45">
-            {source && isTextUploadFile(source) ? <FileText className="size-7" aria-hidden="true" /> : source && (source.type.startsWith("audio/") || isAudioFile(source)) ? <Music2 className="size-7" aria-hidden="true" /> : <FileImage className="size-7" aria-hidden="true" />}
+            {source && isTextUploadFile(source) ? <FileText className="size-6" aria-hidden="true" /> : source && (source.type.startsWith("audio/") || isAudioFile(source)) ? <Music2 className="size-6" aria-hidden="true" /> : <FileImage className="size-6" aria-hidden="true" />}
         </div>
     );
 }

@@ -21,35 +21,22 @@ body {
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border-control);
-  border: 2px solid var(--canvas);
-  border-radius: 8px;
+  border: 1px solid var(--canvas);
+  border-radius: var(--radius-md);
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-hover);
 }
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-input,
-textarea {
-  caret-color: var(--accent);
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--placeholder);
-  opacity: 1;
-}
 input[type='file'] {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }
 input[type='file']::file-selector-button {
   background: var(--surface-raised);
   color: var(--ink);
   border: 1px solid var(--border-control);
-  border-radius: 7px;
-  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
   margin-right: 10px;
   font: inherit;
   cursor: pointer;
@@ -78,13 +65,11 @@ textarea {
   min-height: var(--control-height);
   padding: var(--space-field) 12px;
   border-radius: var(--radius-control);
-  border-color: var(--border-control);
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--ink);
-  transition:
-    background-color 160ms,
-    border-color 160ms,
-    color 160ms;
+  cursor: pointer;
+  border: 1px solid var(--border-control);
+  transition: opacity var(--ui-fast), scale var(--ui-spring);
 }
 :where(button:not(.ant-btn)):hover:not(:disabled) {
   background: var(--surface-hover);
@@ -99,19 +84,19 @@ textarea {
   text-underline-offset: 4px;
 }
 summary {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 h1,
 h2,
 h3,
 h4 {
   color: var(--ink);
-  line-height: 1.4;
+  line-height: 1.25;
   text-wrap: balance;
 }
 p {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.75;
 }
 .muted {
@@ -120,15 +105,6 @@ p {
 .ant-btn {
   font-weight: 500;
 }
-.ant-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.ant-select-dropdown,
-.ant-dropdown-menu,
-.ant-popover-inner {
-  border: 1px solid var(--hair);
-}
 .ant-select .ant-select-selection-placeholder {
   color: var(--placeholder);
 }
@@ -136,19 +112,19 @@ p {
   color: var(--placeholder);
 }
 .ant-alert {
-  border-radius: 8px;
-  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
 }
 .ant-alert-description {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.7;
 }
 .ant-tag {
-  font-size: 11px;
-  border-radius: 5px;
+  font-size: var(--text-small);
+  border-radius: var(--radius-sm);
 }
 .ant-tabs .ant-tabs-tab {
-  padding-block: 11px;
+  padding-block: 10px;
 }
 .ant-empty {
   padding: 20px;
@@ -166,7 +142,7 @@ p {
   overflow-wrap: anywhere;
 }
 .ant-segmented {
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--hair);
 }
 .ant-segmented-item-label {
@@ -175,18 +151,18 @@ p {
 }
 .ant-drawer .ant-drawer-header {
   border-color: var(--hair);
-  padding: 18px 24px;
+  padding: 16px 24px;
 }
 .ant-drawer .ant-drawer-title {
-  font-size: 16px;
+  font-size: var(--text-large);
   font-weight: 600;
 }
 .ant-drawer .ant-drawer-body {
-  padding: 22px 24px;
+  padding: 20px 24px;
   scrollbar-gutter: stable;
 }
 .ant-drawer .ant-drawer-footer {
-  padding: 14px 24px;
+  padding: 12px 24px;
   border-color: var(--hair);
   background: var(--surface);
 }
@@ -197,9 +173,9 @@ p {
   color: var(--sub);
 }
 .ant-drawer .ant-form-item {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .ant-form-item .ant-form-item-label > label {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }

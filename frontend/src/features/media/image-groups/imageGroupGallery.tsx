@@ -33,9 +33,9 @@ export function ImageGroupGallery({ group, adoptedImage, previewMediaId, onPrevi
         {selected?.url ? <>
           <img key={selected.media_id ?? selected.url} src={selected.url} alt={'当前查看图片 ' + (selectedIndex + 1 || 1)} />
           {items.length === 1 && isPrimary(selected.media_id) && <span className="imageGalleryPrimary">主图</span>}
-          <Button className="imageGalleryZoom" type="text" aria-label="放大图片" icon={<Expand size={15} />}
+          <Button className="imageGalleryZoom" type="text" aria-label="放大图片" icon={<Expand size={16} />}
             onClick={() => setZoom(true)} />
-        </> : <div className="imageGalleryEmpty"><ImageIcon size={25} /><span>暂无图片</span></div>}
+        </> : <div className="imageGalleryEmpty"><ImageIcon size={24} /><span>暂无图片</span></div>}
       </div>
       {hasControls && <div className="imageGalleryControls">
         <div className="imageGalleryThumbs">

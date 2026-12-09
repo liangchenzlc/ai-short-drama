@@ -131,7 +131,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
     if (!url) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center" style={{ color: theme.node.muted }}>
-                <Globe className="size-5 opacity-60" />
+                <Globe className="size-4 opacity-60" />
                 <span style={{ fontSize: "var(--fs-label)" }}>连接一张 360° 等距柱状全景图</span>
             </div>
         );
@@ -147,8 +147,8 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                 {reduceMediaEffects || expanded ? null : (
                     <button
                         type="button"
-                        className="shrink-0 rounded-[var(--r-md)] px-2 py-1 font-medium text-white outline-none transition-colors"
-                        style={{ fontSize: "var(--fs-label)", background: "rgba(0,0,0,.78)", boxShadow: "0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.32)" }}
+                        className="shrink-0 rounded-[var(--r-md)] px-2 py-1 font-medium text-white outline-none studioFeedbackMotion"
+                        style={{ fontSize: "var(--fs-label)", background: "rgba(0,0,0,.78)", boxShadow: "none" }}
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={() => { setFailed(false); setActive(true); }}
                     >
@@ -166,7 +166,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                 {previewContent}
                 {createPortal(
                     <div
-                        className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/[0.88] p-5 backdrop-blur-sm"
+                        className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/[0.88] p-5"
                         // portal 挂在 body，React 合成事件仍沿 React 树冒泡回画布容器；不标记
                         // data-canvas-no-zoom 会被 handlePointerDown 判为画布空白并 setPointerCapture，
                         // click 被重定向到 body，覆盖层内所有按钮（含关闭）都收不到点击。
@@ -183,7 +183,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                                 <button
                                     type="button"
                                     aria-label="退出全屏"
-                                    className="grid size-8 shrink-0 place-items-center rounded-[var(--r-md)] text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+                                    className="grid size-8 shrink-0 place-items-center rounded-[var(--r-md)] text-white/60 studioFeedbackMotion hover:bg-white/10 hover:text-white"
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onClick={() => { rememberView(); setExpanded(false); }}
                                 >
@@ -225,7 +225,7 @@ export function PanoramaNodeContent({ node, theme, reduceMediaEffects }: Panoram
                 onClose={() => setActive(false)}
                 closeLabel="退出环视"
             />
-            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 text-[10px] text-white/70 backdrop-blur-sm">
+            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 text-[length:var(--text-small)] text-white/70">
                 {projectionLabel} · 拖拽环视 · 方向键旋转
             </div>
         </div>
@@ -264,8 +264,8 @@ function ViewerToolbarButton({ title, danger, onClick, children }: { title: stri
             type="button"
             aria-label={title}
             title={title}
-            className={`grid size-8 place-items-center rounded-[var(--r-md)] text-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40 ${danger ? "bg-black/70 hover:bg-red-500/90" : "bg-black/70 hover:bg-black/90"}`}
-            style={{ boxShadow: "0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.22)" }}
+            className={`grid size-8 place-items-center rounded-[var(--r-md)] text-white outline-none studioFeedbackMotion  focus-visible:ring-white/40 ${danger ? "bg-black/70 hover:bg-red-500/90" : "bg-black/70 hover:bg-black/90"}`}
+            style={{ boxShadow: "none" }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); onClick(); }}
         >
@@ -461,7 +461,7 @@ function PanoramaViewport({ url, controllerRef, initialView, allowWheelZoom, aut
     }, [allowWheelZoom, controllerRef, initialView, url]);
 
     return (
-        <div ref={hostRef} className="relative h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-white/40" tabIndex={0} data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()}>
+        <div ref={hostRef} className="relative h-full w-full outline-none focus-visible:ring-white/40" tabIndex={0} data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()}>
             {loading ? (
                 <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/70 text-xs text-white/85">
                     <Loader2 className="size-4 animate-spin" /> 全景加载中...

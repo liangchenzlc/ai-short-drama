@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import {
   audibleAudio,
@@ -12,7 +13,7 @@ import type { AssemblyClip, FrameTransform } from '@host/types/creation/assembly
 import type { Voice } from '@host/types/creation/assembly/player/AssemblyEditorPlayer';
 import type { AssemblyPlayerHandle } from '@host/types/creation/assembly/player/AssemblyPlayer';
 import type { SoundState } from '@host/types/creation/sound/tracks';
-import { Button } from 'antd';
+
 import { Crop, Scan } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type CSSProperties } from 'react';
 function mediaReady(media: HTMLMediaElement, signal: AbortSignal) {
@@ -468,7 +469,7 @@ export const AssemblyEditorPlayer = forwardRef<
         {error && (
           <div className="assembly-player-message" role="alert">
             <p>{error}</p>
-            <Button
+            <BusyButton
               loading={retrying}
               onClick={() => {
                 setRetrying(true);
@@ -485,7 +486,7 @@ export const AssemblyEditorPlayer = forwardRef<
               }}
             >
               刷新媒体并重试
-            </Button>
+            </BusyButton>
           </div>
         )}
       </div>
@@ -514,14 +515,14 @@ export const AssemblyEditorPlayer = forwardRef<
       >
         <AssemblyAction
           label="构图拖动"
-          icon={<Crop size={15} />}
+          icon={<Crop size={16} />}
           disabled={props.readOnly}
           aria-pressed={cropping}
           onClick={() => setCropping(!cropping)}
         />
         <AssemblyAction
           label="字幕安全区"
-          icon={<Scan size={15} />}
+          icon={<Scan size={16} />}
           aria-pressed={safe}
           onClick={() => setSafe(!safe)}
         />

@@ -148,13 +148,13 @@ export function ToolbarSettingsModal({ open, onClose, toolbar }: ToolbarSettings
         >
             <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-5">
                 <div className="min-w-0">
-                    <h2 className="text-[var(--fs-heading)] font-semibold leading-none">工具栏设置</h2>
-                    <p className="mt-2 text-[var(--fs-caption)] leading-none" style={{ color: theme.node.muted }}>拖动调整顺序，关闭不常用入口</p>
+                    <h2 className="text-[length:var(--fs-heading)] font-semibold leading-none">工具栏设置</h2>
+                    <p className="mt-2 text-[length:var(--fs-caption)] leading-none" style={{ color: theme.node.muted }}>拖动调整顺序，关闭不常用入口</p>
                 </div>
                 <button
                     type="button"
                     onClick={onClose}
-                    className="grid size-8 shrink-0 place-items-center rounded-[var(--dock-item-radius)] outline-none transition-colors hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/8"
+                    className="grid size-8 shrink-0 place-items-center rounded-[var(--dock-item-radius)] outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/8"
                     style={{ color: theme.node.muted, outlineColor: theme.accent.primary }}
                     aria-label="关闭工具栏设置"
                 >
@@ -162,15 +162,15 @@ export function ToolbarSettingsModal({ open, onClose, toolbar }: ToolbarSettings
                 </button>
             </div>
             <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-1">
-                <span className="text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>已显示 {visibleCount}/{items.length}</span>
+                <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>已显示 {visibleCount}/{items.length}</span>
                 <button
                     type="button"
                     onClick={handleReset}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-[var(--fs-tiny)] font-medium outline-none transition-colors hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 dark:hover:bg-white/8"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-[length:var(--fs-tiny)] font-medium outline-none studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/8"
                     style={{ color: theme.node.muted, outlineColor: theme.accent.primary }}
                     aria-label="恢复默认工具栏设置"
                 >
-                    <RotateCcw className="size-3" />
+                    <RotateCcw className="size-3.5" />
                     恢复默认
                 </button>
             </div>
@@ -207,7 +207,7 @@ function ToolbarSettingsItem({ item, reducedMotion, theme, dragging, onToggleVis
                 <button
                     type="button"
                     draggable
-                    className="grid size-6 touch-none cursor-grab place-items-center rounded-[var(--r-sm)] outline-none opacity-35 transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 active:cursor-grabbing"
+                    className="grid size-6 touch-none cursor-grab place-items-center rounded-[var(--r-sm)] outline-none opacity-35 studioFeedbackMotion hover:opacity-70 active:cursor-grabbing"
                     style={{ color: theme.node.muted, outlineColor: theme.accent.primary }}
                     onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = "move";
@@ -224,7 +224,7 @@ function ToolbarSettingsItem({ item, reducedMotion, theme, dragging, onToggleVis
                 <span className="grid size-8 shrink-0 place-items-center rounded-[var(--r-md)]" style={{ background: theme.toolbar.itemHover, color: theme.node.muted }}>
                     <span className="grid size-4 place-items-center [&_svg]:size-4">{item.icon}</span>
                 </span>
-                <span className="max-w-full whitespace-nowrap text-[var(--fs-caption)] font-medium leading-5" title={item.label}>{item.label}</span>
+                <span className="max-w-full whitespace-nowrap text-[length:var(--fs-caption)] font-medium leading-5" title={item.label}>{item.label}</span>
             </div>
         </motion.div>
     );

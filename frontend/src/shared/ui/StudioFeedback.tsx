@@ -281,7 +281,7 @@ export function StudioFeedbackIndicator() {
         className={`studio-feedback-indicator${problems.length ? ' has-issues' : ''}`}
         aria-label={problems.length ? `提示详情：${problems.length} 项需处理` : '任务详情'}
         aria-expanded={open}
-        icon={<AlertCircle size={15} />}
+        icon={<AlertCircle size={16} />}
       />
     </Popover>
   );

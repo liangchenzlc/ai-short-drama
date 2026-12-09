@@ -35,7 +35,7 @@ export function SvgNodeContent({ node, theme }: SvgNodeContentProps) {
     if (!svg) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center" style={{ color: theme.node.muted }}>
-                <Shapes className="size-5 opacity-60" />
+                <Shapes className="size-4 opacity-60" />
                 <span style={{ fontSize: "var(--fs-label)" }}>{raw.trim() ? "上游内容里没有找到 <svg> 源码" : "连接输出 SVG 的文本节点"}</span>
             </div>
         );

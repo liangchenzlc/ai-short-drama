@@ -20,7 +20,7 @@ export function Sidebar({ page }: { page: MainPage }) {
           className={page === 'home' ? 'studio-nav active' : 'studio-nav'}
           aria-current={page === 'home' ? 'page' : undefined}
         >
-          <House size={20} strokeWidth={1.6} aria-hidden="true" />
+          <House size={16} strokeWidth={1.5} aria-hidden="true" />
           首页
         </Link>
         <Link

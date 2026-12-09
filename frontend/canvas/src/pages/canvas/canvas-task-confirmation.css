@@ -2,7 +2,7 @@
 .canvas-task-confirmation .ant-modal-content {
     padding: 24px !important;
     border: 0 !important;
-    border-radius: 16px !important;
+    border-radius: var(--radius-xl) !important;
     background: var(--popover) !important;
     color: var(--foreground);
     box-shadow: 0 20px 64px rgb(0 0 0 / 28%) !important;
@@ -19,7 +19,7 @@
 
 .canvas-task-confirmation .ant-modal-confirm-title {
     color: var(--foreground) !important;
-    font-size: 16px !important;
+    font-size: var(--text-large) !important;
     font-weight: 600 !important;
     line-height: 24px !important;
 }
@@ -43,7 +43,7 @@
     padding-inline: 16px;
     margin: 0 !important;
     border: 0 !important;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--muted) !important;
     color: var(--muted-foreground) !important;
     font-size: var(--fs-body);

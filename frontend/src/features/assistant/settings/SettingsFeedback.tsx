@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useSettingsSession } from '@host/features/assistant/settings/SettingsSession';
 import { Dialog } from '@host/shared/ui/Dialog';
 import { StudioFeedback } from '@host/shared/ui/StudioFeedback';
@@ -13,7 +14,7 @@ export function SettingsFeedback() {
     {settings.issue && <StudioFeedback persistent type="error" title="设置尚未同步" message={settings.issue}
       actions={settings.conflict
         ? <Button onClick={() => setReviewing(true)}>核对变更</Button>
-        : <Button onClick={() => void settings.read()} loading={settings.loading}>重新核对</Button>} />}
+        : <BusyButton onClick={() => void settings.read()} loading={settings.loading}>重新核对</BusyButton>} />}
     {settings.conflict && reviewing && <Dialog title="核对设置变更" onClose={() => setReviewing(false)}>
       <p className="muted">请选择每项要保留的内容，选择后自动同步。</p>
       <div className="settings-conflicts">{settings.conflictFields.map(key => <section key={key}>

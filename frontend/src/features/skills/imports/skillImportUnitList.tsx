@@ -83,14 +83,14 @@ export function SkillImportUnitList({
                 </span>
                 {unit.receipt ? (
                   <span className="skillUnitStatus isSaved">
-                    <Check size={12} />
+                    <Check size={14} />
                     已保存
                   </span>
                 ) : (
                   hasProblem && (
                     <Tooltip title={problemTip || '单元无法导入'}>
                       <span className="skillUnitStatus isIssue">
-                        <AlertTriangle size={12} />
+                        <AlertTriangle size={14} />
                         需要处理
                       </span>
                     </Tooltip>

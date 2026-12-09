@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { mediaLibrary } from '@host/api/media/library';
 import { useRemotePage } from '@host/features/generations/tasks/useRemotePage';
 import { isServerId } from '@host/features/shared/async/request-receipt';
@@ -5,7 +6,7 @@ import { projectFilesPath } from '@host/shared/navigation/paths';
 import { Icon } from '@host/shared/ui/Icon';
 import { AccessiblePageTitle } from '@host/shared/ui/Workspace';
 import type { AssetFilters, MediaAsset } from '@host/types/generations/api';
-import { Alert, Button, Empty, Input, Pagination, Skeleton, Tabs } from 'antd';
+import { Button, Empty, Input, Pagination, Skeleton, Tabs, Tooltip } from 'antd';
 import { FileText, Music2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -40,7 +41,7 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
     >
       {asset.media_type === 'audio' || asset.media_type === 'document' ? (
         <span className="media-gallery-placeholder" aria-hidden="true">
-          {asset.media_type === 'document' ? <FileText size={30} /> : <Music2 size={30} />}
+          {asset.media_type === 'document' ? <FileText size={24} /> : <Music2 size={24} />}
         </span>
       ) : available ? (
         asset.media_type === 'video' ? (
@@ -65,7 +66,7 @@ function MediaCard({ asset, onSelect }: { asset: MediaAsset; onSelect: (id: stri
         )
       ) : (
         <span className="media-gallery-placeholder" aria-hidden="true">
-          <Icon name={asset.media_type === 'video' ? 'film' : 'scene'} size={30} />
+          <Icon name={asset.media_type === 'video' ? 'film' : 'scene'} size={24} />
         </span>
       )}
       {asset.media_type !== 'image' && (
@@ -176,24 +177,18 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
         />
-        <span className="media-gallery-count" role="status">
-          {data ? `共 ${data.total} 个资产` : loading ? '正在加载资产…' : '已保存资产'}
-        </span>
+        <div className="mediaGalleryStatus">
+          {error && <div className="mediaGalleryIssue" role="alert">
+            <Tooltip title={error} trigger={['hover', 'focus']}><span className="noticeText" tabIndex={0}>{error}</span></Tooltip>
+            <BusyButton size="small" onClick={refresh} loading={loading}>重新加载</BusyButton>
+          </div>}
+          <span className="media-gallery-count" role="status">
+            {data ? `共 ${data.total} 个资产` : loading ? '正在加载资产…' : '已保存资产'}
+          </span>
+        </div>
       </div>
-      {error && (
-        <Alert
-          type="error"
-          showIcon
-          message={error}
-          action={
-            <Button onClick={refresh} loading={loading}>
-              重新加载
-            </Button>
-          }
-        />
-      )}
-      {loading && !data ? (
-        <div className="media-gallery-grid media-gallery-loading" role="status" aria-label="正在加载资产">
+      {(loading || error) && !data ? (
+        <div className="media-gallery-grid media-gallery-loading" style={{ visibility: error ? 'hidden' : undefined }} role="status" aria-label="正在加载资产">
           {Array.from({ length: 6 }, (_, index) => (
             <Skeleton.Node key={index} active />
           ))}
@@ -209,11 +204,9 @@ export function MediaLibraryPage({ kind }: { kind: 'all' | MediaAsset['media_typ
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
-              error
-                ? '暂时无法加载资产'
-                : filtered
-                  ? '没有符合条件的资产'
-                  : projectFiles ? '还没有项目文件' : '还没有资产，在工作台生成图片、视频或音频后会显示在这里'
+              filtered
+                ? '没有符合条件的资产'
+                : projectFiles ? '还没有项目文件' : '还没有资产，在工作台生成图片、视频或音频后会显示在这里'
             }
           />
           {filtered && !error && <Button onClick={() => navigate(projectFiles ? projectFilesPath(projectId) : '/media-library/all')}>清除筛选</Button>}

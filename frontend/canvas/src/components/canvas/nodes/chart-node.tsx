@@ -84,7 +84,7 @@ export function ChartNodeContent({ node, theme }: ChartNodeContentProps) {
     if (!parsed) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center" style={{ color: theme.node.muted }}>
-                <ChartColumn className="size-5 opacity-60" />
+                <ChartColumn className="size-4 opacity-60" />
                 <span style={{ fontSize: "var(--fs-label)" }}>{source.trim() ? "无法解析为图表数据（需要 JSON 数组或 CSV）" : "连接输出 JSON 数组或 CSV 的文本节点"}</span>
             </div>
         );

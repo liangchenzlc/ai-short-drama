@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyPlayer } from '@host/features/creation/assembly/player/AssemblyPlayer';
 import { buildTimeline, locateFrame } from '@host/features/creation/assembly/sessions/assembly-editing';
 import { Dialog } from '@host/shared/ui/Dialog';
@@ -81,7 +82,7 @@ export function DirectorReview({ plan, initial, disabled, onRefresh, onClose, on
         </Button>)}
       </div>
       <AssemblyPlayer ref={player} clips={activeClips} aspect="16:9" ariaLabel="导演连播"
-        emptyContent={<><Clapperboard size={28} aria-hidden /><span>{missing ? '此镜未采用视频' : '暂无已采用的视频'}</span></>}
+        emptyContent={<><Clapperboard size={24} aria-hidden /><span>{missing ? '此镜未采用视频' : '暂无已采用的视频'}</span></>}
         onFrame={setFrame} onPlaying={() => {}} onRefresh={onRefresh} />
       <div className="directorReviewActions">
         {current && <div className="directorCompare" role="group" aria-label={`第 ${number} 镜版本`}>
@@ -93,14 +94,14 @@ export function DirectorReview({ plan, initial, disabled, onRefresh, onClose, on
         {confirm ? <div className="directorReviewDecision">
           <span>只替换第 {number} 镜的当前版本，原作仍在历史中。</span>
           <Button size="small" disabled={disabled} onClick={() => { setConfirm(false); setError(''); }}>取消</Button>
-          <Button size="small" type="primary" loading={disabled} onClick={() => void adopt()}>确认采用</Button>
+          <BusyButton size="small" type="primary" loading={disabled} onClick={() => void adopt()}>确认采用</BusyButton>
         </div> : <div className="directorReviewDecision">
-          {onLocate && destination && <Button size="small" type="text" loading={locating} icon={<MapPin size={14} />}
+          {onLocate && destination && <BusyButton size="small" type="text" loading={locating} icon={<MapPin size={14} />}
             onClick={async () => {
               setLocating(true);
               try { if (await onLocate(destination, showingCandidate ? { kind: 'video', mediaId: candidate.media_id } : undefined)) onClose(); else setError('未能定位该镜头。'); }
               finally { setLocating(false); }
-            }}>定位</Button>}
+            }}>定位</BusyButton>}
           {showingCandidate && <Button size="small" type="primary" disabled={disabled || locating} onClick={() => {
             player.current?.pause(); setConfirm(true);
           }}>采用 B</Button>}

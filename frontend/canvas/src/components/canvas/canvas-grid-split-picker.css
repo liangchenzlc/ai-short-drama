@@ -151,11 +151,11 @@
     display: grid;
     width: 12px;
     height: 12px;
-    gap: 1px;
+    gap: 2px;
 }
 
 .canvas-grid-split-mini span {
-    border-radius: 1px;
+    border-radius: var(--radius-sm);
     background: currentColor;
     opacity: 0.72;
 }

@@ -17,25 +17,8 @@ textarea {
   background: var(--pale);
   color: var(--accent);
 }
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-input,
-textarea {
-  caret-color: var(--accent);
-}
 * {
   scrollbar-color: var(--border-hover) transparent;
-}
-:where(button:not(.ant-btn)) {
-  min-height: 36px;
-  border-radius: 7px;
-  padding: 7px 12px;
-}
-:where(button:not(.ant-btn)):hover:not(:disabled) {
-  background: var(--pale);
-  border-color: var(--hair);
 }
 .studio-content,
 .studio-main {
@@ -47,20 +30,20 @@ textarea {
   height: 100dvh;
   width: 208px;
   flex: 0 0 208px;
-  padding: 26px 14px 20px;
+  padding: 24px 12px 20px;
   background: var(--canvas);
   border-right: 0;
 }
 .studio-brand {
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--text-large);
   gap: 10px;
-  padding: 0 10px 34px;
+  padding: 0 10px 32px;
 }
 .studio-brand small {
   color: var(--sub);
-  font-size: 11px;
-  margin-top: 7px;
+  font-size: var(--text-small);
+  margin-top: 6px;
 }
 .studio-brand-mark {
   color: var(--sub);
@@ -71,7 +54,7 @@ textarea {
   align-items: center;
   gap: 12px;
   color: var(--ink);
-  padding: 11px 13px;
+  padding: 10px 12px;
   font-weight: 500;
   min-height: 42px;
 }
@@ -90,22 +73,22 @@ textarea {
 }
 .studio-subnav-item {
   color: var(--ink);
-  padding: 8px 12px 8px 45px;
-  font-size: 13px;
+  padding: 8px 12px 8px 48px;
+  font-size: var(--text-body);
   min-height: 34px;
 }
 .studio-sidebar-foot {
   color: var(--sub);
   border-color: var(--hair);
   margin: auto 10px 0;
-  padding-top: 14px;
-  font-size: 11px;
+  padding-top: 12px;
+  font-size: var(--text-small);
 }
 .studio-topbar {
   height: 56px;
-  padding: 0 28px;
+  padding: 0 24px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }
 .topbar-divider {
@@ -119,12 +102,12 @@ textarea {
   place-items: center;
   background: var(--pale);
   color: var(--sub);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   margin-left: 12px;
 }
 .studio-main {
   max-width: 1500px;
-  padding: 26px 28px 36px;
+  padding: 24px 24px 32px;
 }
 .studio-projects .projects-home {
   margin: 0;
@@ -132,17 +115,17 @@ textarea {
 .studio-page-head {
   align-items: center;
   margin-bottom: 24px;
-  gap: 14px;
+  gap: 12px;
 }
 .studio-page-head h1 {
   color: var(--ink);
-  font-size: 24px;
+  font-size: var(--text-page);
   letter-spacing: -0.025em;
   font-weight: 650;
   margin-bottom: 6px;
 }
 .studio-page-head p {
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.6;
 }
 .studio-projects .studio-page-head .project-actions {
@@ -158,27 +141,27 @@ textarea {
   margin-bottom: 12px;
 }
 .studio-projects .project-list-heading h2 {
-  font-size: 14px;
+  font-size: var(--text-body);
   margin: 0;
   font-weight: 600;
   color: var(--ink);
 }
 .project-list-heading h2 span {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   margin-left: 6px;
   font-weight: 400;
 }
 .project-list-heading > span {
   color: var(--sub);
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .project-row-synopsis {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.7;
   color: var(--sub);
 }
@@ -186,20 +169,20 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 38px;
+  gap: 40px;
   align-self: stretch;
   justify-content: space-between;
   color: var(--sub);
-  font-size: 11px;
-  padding: 3px 0;
+  font-size: var(--text-small);
+  padding: 2px 0;
 }
 .project-row-tail svg {
   color: var(--accent);
 }
 .project-storage-note {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--sub);
-  margin: 14px 0 0;
+  margin: 12px 0 0;
 }
 .studio-toolbar {
   margin: 16px 0;
@@ -210,16 +193,16 @@ textarea {
 }
 .studio-search input {
   min-height: 36px;
-  padding: 7px 11px;
+  padding: 6px 10px;
 }
 .asset-grid {
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 .asset-card {
   display: grid;
   grid-template-columns: 58px minmax(0, 1fr);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .asset-card .ant-card-body {
   display: contents;
@@ -227,7 +210,7 @@ textarea {
 .asset-cover {
   width: 42px;
   height: 46px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   margin: 16px 0 0 16px;
   background: var(--pale);
   color: var(--sub);
@@ -247,77 +230,77 @@ textarea {
   border-radius: 0;
 }
 .asset-card-content {
-  padding: 16px 16px 45px 13px;
+  padding: 16px 16px 48px 12px;
 }
 .asset-card h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
   margin-bottom: 8px;
 }
 .asset-card p {
-  font-size: 12px;
+  font-size: var(--text-label);
   min-height: 0;
   line-height: 1.7;
 }
 .asset-card-meta {
   margin-top: 10px;
-  gap: 5px;
+  gap: 4px;
 }
 .asset-card-meta span,
 .service-tag {
   background: var(--surface-muted);
   color: var(--sub);
-  padding: 3px 7px;
+  padding: 2px 6px;
 }
 .asset-remove {
   bottom: 8px;
 }
 .studio-detail .studio-main {
-  padding-bottom: 30px;
+  padding-bottom: 32px;
 }
 .detail-header-inner {
   max-width: 1440px;
-  padding: 12px 28px;
+  padding: 12px 24px;
   gap: 20px;
 }
 .detail-title > span {
   display: none;
 }
 .detail-title h1 {
-  font-size: 18px;
+  font-size: var(--text-section);
 }
 .project-overview {
   max-width: 1440px;
-  padding: 20px 28px;
+  padding: 20px 24px;
   gap: 16px;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   align-items: start;
 }
 .overview-card {
-  padding: 18px 20px;
+  padding: 16px 20px;
 }
 .overview-info {
   grid-column: 1 / -1;
 }
 .overview-top-row {
   grid-template-columns: minmax(150px, 0.75fr) minmax(220px, 1.5fr) minmax(180px, 0.8fr);
-  gap: 18px;
+  gap: 16px;
   margin-bottom: 16px;
 }
 .overview-top-row h3 {
-  font-size: 20px;
+  font-size: var(--text-section);
   padding-top: 24px;
 }
 .overview-top-row input,
 .overview-synopsis textarea {
   min-height: 36px;
-  padding: 7px 10px;
+  padding: 6px 10px;
 }
 .overview-heading {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   gap: 12px;
 }
 .overview-heading h2 {
-  font-size: 15px;
+  font-size: var(--text-large);
 }
 .project-resource-library .asset-grid {
   grid-template-columns: 1fr;
@@ -332,16 +315,16 @@ textarea {
 .resource-kind-tabs button {
   min-height: 34px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .studio-tabs {
   margin: 16px 0;
-  gap: 5px;
+  gap: 4px;
   overflow-x: auto;
 }
 .studio-tabs button {
   min-height: 38px;
-  padding: 8px 13px;
+  padding: 8px 12px;
   white-space: nowrap;
 }
 .studio-tabs button.active {
@@ -350,29 +333,29 @@ textarea {
   border-color: var(--accent-border);
 }
 .preview-note {
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: var(--pale);
   border-color: var(--hair);
   color: var(--sub);
-  font-size: 12px;
-  border-radius: 7px;
+  font-size: var(--text-label);
+  border-radius: var(--radius-sm);
 }
 .config-table th,
 .config-table td {
-  padding: 12px 14px;
+  padding: 12px 12px;
 }
 .config-table th {
   background: var(--pale);
 }
 .config-table-wrap {
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 .settings-section {
   padding: 20px;
   max-width: none;
 }
 .settings-section h2 {
-  font-size: 16px;
+  font-size: var(--text-large);
   margin-bottom: 8px;
 }
 .settings-section label {
@@ -387,13 +370,13 @@ textarea {
 .studio-form input:not([type='checkbox']),
 .studio-form select {
   min-height: 36px;
-  padding: 7px 10px;
+  padding: 6px 10px;
 }
 .studio-empty {
-  padding: 30px 20px;
+  padding: 32px 20px;
 }
 .ui-dialog {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 16px 60px rgb(0 0 0 / 45%);
 }
 .ui-dialog::backdrop {
@@ -403,15 +386,15 @@ textarea {
   padding: 16px 20px;
 }
 .ui-dialog h2 {
-  font-size: 17px;
+  font-size: var(--text-section);
 }
 .studio-form {
-  padding: 18px 20px;
+  padding: 16px 20px;
   gap: 12px;
 }
 .project-create-form > label {
   display: grid;
-  gap: 7px;
+  gap: 6px;
 }
 .project-create-form .form-row {
   margin-top: 12px;
@@ -425,10 +408,10 @@ textarea {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 15px;
+  gap: 16px;
   text-align: left;
 }
 .web-project-picker span {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }

@@ -27,7 +27,7 @@ export function StoryboardAssetsCell({ bindings, nodes, limit = 4 }: { bindings:
     const visible = assets.slice(0, limit);
     const hiddenCount = Math.max(0, assets.length - visible.length);
 
-    if (!assets.length) return <span className="text-[var(--fs-caption)] text-foreground/35">未关联</span>;
+    if (!assets.length) return <span className="text-[length:var(--fs-caption)] text-foreground/35">未关联</span>;
     return (
         <>
             <div className="flex min-w-0 items-center gap-1.5" aria-label={`已关联 ${assets.length} 个资产`}>
@@ -36,7 +36,7 @@ export function StoryboardAssetsCell({ bindings, nodes, limit = 4 }: { bindings:
                         <button
                             type="button"
                             disabled={!node}
-                            className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-foreground/10 bg-foreground/[0.035] text-foreground/45 outline-none transition enabled:hover:border-foreground/30 enabled:hover:text-foreground/70 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed"
+                            className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-foreground/10 bg-foreground/[0.035] text-foreground/45 outline-none studioFeedbackMotion enabled:hover:border-foreground/30 enabled:hover:text-foreground/70 disabled:cursor-not-allowed"
                             aria-label={`预览${node?.title || "失效资产"}`}
                             onMouseDown={(event) => event.stopPropagation()}
                             onPointerDown={(event) => event.stopPropagation()}
@@ -46,11 +46,11 @@ export function StoryboardAssetsCell({ bindings, nodes, limit = 4 }: { bindings:
                             }}
                         >
                             {node ? <AssetThumbnail node={node} /> : <ImageIcon className="size-4" />}
-                            <span className="absolute bottom-0.5 right-0.5 rounded bg-black/65 px-1 text-[8px] leading-3 text-white">{ROLE_LABELS[binding.role].slice(0, 1)}</span>
+                            <span className="absolute bottom-0.5 right-0.5 rounded bg-black/65 px-1 text-[length:var(--text-small)] leading-3 text-white">{ROLE_LABELS[binding.role].slice(0, 1)}</span>
                         </button>
                     </Tooltip>
                 ))}
-                {hiddenCount ? <span className="shrink-0 text-[var(--fs-caption)] font-medium text-foreground/45">+{hiddenCount}</span> : null}
+                {hiddenCount ? <span className="shrink-0 text-[length:var(--fs-caption)] font-medium text-foreground/45">+{hiddenCount}</span> : null}
             </div>
             <AssetPreviewModal node={previewNode} onClose={() => setPreviewNode(null)} />
         </>

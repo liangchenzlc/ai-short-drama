@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Dialog } from '@host/shared/ui/Dialog';
 import type { SubjectKind, SubjectRead, SubjectValues } from '@host/types/creation/subjects/subjects';
 import { Button } from 'antd';
@@ -32,6 +33,6 @@ export function SubjectDialog({ kind, subject, subjects, mentions, onSave, onClo
       <label className="writingSubjectSummaryField"><span>一句话设定</span><textarea disabled={busy} aria-label="一句话设定" rows={2} value={draft.summary} placeholder={schema.summary} onChange={(event) => setDraft((previous) => ({ ...previous, summary: event.target.value }))} /></label>
       <div className="writingSubjectDescriptionField"><label htmlFor="subjectDescription">描述</label><textarea disabled={busy} id="subjectDescription" aria-label="描述" value={draft.description} placeholder={schema.description} onChange={(event) => setDraft((previous) => ({ ...previous, description: event.target.value }))} /></div>
     </div>
-    <footer className="writingSubjectDialogFooter">{confirm ? <><span>正文中有 {mentions} 集提及「{subject?.name}」，改名后保留正文原文。</span><Button disabled={busy} onClick={() => setConfirm(null)}>返回</Button><Button type="primary" loading={busy} onClick={() => void save(true, confirm === 'assistant')}>确认改名</Button></> : <>{onAssistant && <Button type="text" disabled={busy} onClick={() => dirty ? void save(false, true) : onAssistant()}>{dirty ? '保存并打开助手' : '在助手中继续'}</Button>}<Button onClick={onClose} disabled={busy}>取消</Button><Button type="primary" loading={busy} onClick={() => void save()}>保存</Button></>}</footer>
+    <footer className="writingSubjectDialogFooter">{confirm ? <><span>正文中有 {mentions} 集提及「{subject?.name}」，改名后保留正文原文。</span><Button disabled={busy} onClick={() => setConfirm(null)}>返回</Button><BusyButton type="primary" loading={busy} onClick={() => void save(true, confirm === 'assistant')}>确认改名</BusyButton></> : <>{onAssistant && <Button type="text" disabled={busy} onClick={() => dirty ? void save(false, true) : onAssistant()}>{dirty ? '保存并打开助手' : '在助手中继续'}</Button>}<Button onClick={onClose} disabled={busy}>取消</Button><BusyButton type="primary" loading={busy} onClick={() => void save()}>保存</BusyButton></>}</footer>
   </Dialog>;
 }

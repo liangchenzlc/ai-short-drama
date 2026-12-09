@@ -38,7 +38,7 @@ export function confirmAction(message: string, options: ConfirmationOptions = {}
         >
           <div className={`studio-confirm-content${danger ? ' is-danger' : ''}`}>
             <span className="studio-confirm-icon">
-              <Icon name="warning" size={22} />
+              <Icon name="warning" size={24} />
             </span>
             <p>{message}</p>
           </div>

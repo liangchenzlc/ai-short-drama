@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyAction } from '@host/features/creation/assembly/export/AssemblyAction';
 import { AssemblyAdoptionDialog } from '@host/features/creation/assembly/export/AssemblyAdoptionDialog';
 import { AssemblyExportDialog } from '@host/features/creation/assembly/export/AssemblyExportDialog';
@@ -139,9 +140,9 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
           message="上次合成请求尚未核对"
           description="将使用原参数和原请求编号核对受理结果，避免重复制作。当前编辑仍保留。"
           actions={
-            <Button loading={busy} disabled={disabled} onClick={() => void action(reconcileRender)}>
+            <BusyButton loading={busy} disabled={disabled} onClick={() => void action(reconcileRender)}>
               核对原合成请求
-            </Button>
+            </BusyButton>
           }
         />
       )}
@@ -152,7 +153,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
           message="成片进度暂时无法同步"
           description={`${editor.connectionError} 当前显示上次同步的进度，编辑草稿仍保留。${editor.lastSyncedAt ? `最近同步：${new Date(editor.lastSyncedAt).toLocaleTimeString('zh-CN')}` : ''}`}
           actions={
-            <Button
+            <BusyButton
               loading={busy}
               disabled={disabled}
               onClick={() =>
@@ -162,7 +163,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
               }
             >
               重新连接
-            </Button>
+            </BusyButton>
           }
         />
       )}
@@ -298,7 +299,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
     >
       <header className="assembly-heading">
         <div className="assembly-heading-title">
-          <Video size={17} />
+          <Video size={16} />
           <h2>成片导出</h2>
           {value?.assembly && (
             <span className="assembly-creation-meta">
@@ -377,7 +378,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
                     {
                       key: 'backup',
                       label: '下载本机备份',
-                      icon: <Download size={15} />,
+                      icon: <Download size={16} />,
                       onClick: backupRecovery,
                     },
                   ],
@@ -405,7 +406,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
               trigger={['hover', 'focus']}
             >
               <span className="assembly-export-entry" tabIndex={0}>
-                <Button
+                <BusyButton
                   type="primary"
                   aria-label="导出成片"
                   icon={<Upload size={16} />}
@@ -414,7 +415,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
                   onClick={() => void action(prepareExport)}
                 >
                   {active ? `${active.progress}%` : null}
-                </Button>
+                </BusyButton>
               </span>
             </Tooltip>
           </div>
@@ -430,11 +431,11 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
       {value && !value.assembly && (
         <div className="assembly-empty">
           <div className="assembly-empty-frame">
-            <Icon name="film" size={32} />
+            <Icon name="film" size={24} />
           </div>
           <h3>还没有成片草稿</h3>
           <p>{value.source_count ? '使用本集分镜视频开始剪辑' : '创建草稿后添加视频或图片'}</p>
-          <Button
+          <BusyButton
             type="primary"
             disabled={disabled}
             loading={busy}
@@ -445,7 +446,7 @@ export function AssemblyStageContent({ projectId, workspaceId, readOnly, registe
             }
           >
             创建成片草稿
-          </Button>
+          </BusyButton>
           <Button type="link" onClick={onStoryboard}>
             返回分镜制作
           </Button>

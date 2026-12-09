@@ -4,19 +4,13 @@
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--hair);
-  border-radius: 6px;
-  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
   font: inherit;
   line-height: 1.5;
 }
 .creation-page textarea {
-  resize: vertical;
-}
-.creation-page:is(textarea, input, select):focus-visible,
-.creation-page button:focus-visible,
-.creation-page summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  resize: none;
 }
 .creation-page:is(textarea, input, select):read-only,
 .creation-page :is(textarea, input, select):disabled {
@@ -43,15 +37,15 @@
 .creation-script-settings label,
 .creation-asset-list label {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .creation-primary-action {
   min-height: 40px;
-  padding: 8px 15px;
+  padding: 8px 16px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--on-accent);
   background: var(--accent-fill);
   cursor: pointer;
@@ -69,14 +63,14 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
-  margin: 14px 0;
+  margin: 12px 0;
 }
 .creation-source-controls label {
   width: min(100%, 240px);
 }
 .creation-page .creation-source-controls select {
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .creation-stage-controls.creation-source-controls > button {
   min-height: 34px;
@@ -98,23 +92,23 @@
   flex: 1 1 260px;
   margin: 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
 }
 .creation-help {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.6;
 }
 .creation-candidates {
   margin-top: 16px;
 }
 .creation-candidates h3 {
-  font-size: 15px;
+  font-size: var(--text-large);
   color: var(--ink);
 }
 .creation-candidate {
-  padding: 14px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--hair);
 }
 .creation-candidate pre,

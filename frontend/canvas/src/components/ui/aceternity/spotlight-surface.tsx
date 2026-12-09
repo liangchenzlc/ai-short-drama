@@ -43,7 +43,7 @@ export const SpotlightSurface = forwardRef<HTMLDivElement, SpotlightSurfaceProps
         >
             <motion.span
                 aria-hidden
-                className="pointer-events-none absolute -inset-px z-0 rounded-[inherit] opacity-0 transition-opacity duration-150 group-hover/spotlight:opacity-100"
+                className="pointer-events-none absolute -inset-px z-0 rounded-[inherit] opacity-0 studioFeedbackMotion group-hover/spotlight:opacity-100"
                 style={{ backgroundColor: spotlightColor, maskImage, WebkitMaskImage: maskImage, opacity: reducedMotion ? 0 : undefined }}
             />
             <div className={cn(contentClassName ?? "relative z-[1] flex min-h-0 flex-1 flex-col")}>{children}</div>

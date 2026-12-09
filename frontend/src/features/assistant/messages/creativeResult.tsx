@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { useContext, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Modal, Spin } from 'antd';
 import { assistantApi } from '@host/api/assistant/conversations/requests';
@@ -270,7 +271,7 @@ export function CreativeResult({
                 <Button key="cancel" onClick={() => setView(undefined)}>
                   取消
                 </Button>,
-                <Button
+                <BusyButton
                   key="adopt"
                   type="primary"
                   disabled={!selection.length}
@@ -289,7 +290,7 @@ export function CreativeResult({
                   }
                 >
                   加入主体库（{selection.length}）
-                </Button>,
+                </BusyButton>,
               ]
             : null
         }

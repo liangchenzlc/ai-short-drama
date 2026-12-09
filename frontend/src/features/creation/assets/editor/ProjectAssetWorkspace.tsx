@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { WorkbenchSyncContext, useWorkbenchRefresh } from '@host/features/creation/workspace/sync/workbenchSync';
 import { projectAssetsApi } from '@host/api/creation/assets/management';
 import { ApiError, errorMessage } from '@host/api/http';
@@ -399,7 +400,7 @@ function ScopedProjectAssets({
     ? { kind: 'character', subjectId: currentSubjectId, unknown: true, message: '形态创建结果待核对，请使用原请求恢复。' }
     : null);
   const selected = selectedId ? current?.id === selectedId ? galleryItem(current) : { id: selectedId, title: '资产', status: '' } : null;
-  const back = <Button type="text" data-workbench-back aria-label="返回资产" icon={<ArrowLeft size={18} />} onClick={() => void closeDetail()} />;
+  const back = <Button type="text" data-workbench-back aria-label="返回资产" icon={<ArrowLeft size={16} />} onClick={() => void closeDetail()} />;
   const editor = detail && detail.id === selectedId ?
     <ProjectAssetEditor key={detail.id} back={back} asset={detail} scope={scope} actor={actor} assets={known} readOnly={readOnly || !!removingId}
       registerBarrier={registerEditor} onArtwork={receiveArtwork} onRemove={() => void removeSaved(overrides[detail.id] ?? detail)}
@@ -435,9 +436,9 @@ function ScopedProjectAssets({
       )}
       {pendingCreate && <StudioFeedback type={pendingCreate.unknown ? 'warning' : 'error'}
         title={pendingCreate.subjectId ? '新建形态' : '新增资产'} noticeKey="asset-create" message={pendingCreate.message}
-        actions={!readOnly && <Button loading={!!creatingKind} onClick={() => void createAsset(pendingCreate.kind, pendingCreate.subjectId)}>
+        actions={!readOnly && <BusyButton loading={!!creatingKind} onClick={() => void createAsset(pendingCreate.kind, pendingCreate.subjectId)}>
           {pendingCreate.unknown ? '核对原创建请求' : '重试创建'}
-        </Button>} />}
+        </BusyButton>} />}
     {error && <StudioFeedback type="error" title="资产" noticeKey="asset-list" message={error}
       actions={<Button onClick={refresh}>重新加载素材</Button>} />}
     <WorkbenchCollection title="资产" items={visible.map(galleryItem)} selected={selected} loading={loading} disabled={!!removingId}
@@ -447,8 +448,8 @@ function ScopedProjectAssets({
       onVisibleChange={setVisibleCollectionIds} onCandidateState={onCandidateState}
       onRemove={readOnly ? undefined : id => { const item = known.find(item => item.id === id); if (item) void removeSaved(item); }}
       actions={<>{toolbar}{!readOnly && <Dropdown menu={createMenu} trigger={['click']} disabled={!!creatingKind || !!pendingCreate?.unknown || !!removingId}>
-        <Button type="primary" aria-label="创建资产" icon={<Plus size={16} />} loading={!!creatingKind}
-          disabled={!!pendingCreate?.unknown || !!removingId}>新建资产</Button>
+        <BusyButton type="primary" aria-label="创建资产" icon={<Plus size={16} />} loading={!!creatingKind}
+          disabled={!!pendingCreate?.unknown || !!removingId}>新建资产</BusyButton>
       </Dropdown>}</>} />
   </section>;
 }

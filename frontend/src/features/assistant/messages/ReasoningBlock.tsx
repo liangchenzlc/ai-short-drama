@@ -45,10 +45,10 @@ export function ReasoningBlock({ block, items, autoExpand }: ReasoningBlockProps
         aria-expanded={open}
         onClick={() => setManualOpen(!open)}
       >
-        <Sparkles className="traceReasoningIcon" size={13} aria-hidden="true" />
+        <Sparkles className="traceReasoningIcon" size={14} aria-hidden="true" />
         <span className="traceReasoningLabel">{heading}</span>
         {duration ? <span className="traceDuration">{duration}</span> : null}
-        <ChevronRight className="traceChevron" size={13} aria-hidden="true" />
+        <ChevronRight className="traceChevron" size={14} aria-hidden="true" />
       </button>
       <div className="traceDisclosure" data-expanded={open} aria-hidden={!open}>
         <div className="traceDisclosureClip">

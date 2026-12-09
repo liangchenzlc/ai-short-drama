@@ -12,7 +12,7 @@
 }
 .production-tabs button {
   min-height: 38px;
-  padding: 7px 13px;
+  padding: 6px 12px;
   background: transparent;
 }
 .production-tabs button.selected {
@@ -30,8 +30,8 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 9px;
-  padding-right: 19px;
+  gap: 8px;
+  padding-right: 20px;
   border-right: 1px solid var(--line);
 }
 .production-index h3 {
@@ -47,12 +47,12 @@
 }
 .production-index small {
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
   color: var(--muted);
 }
 .production-index p {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.65;
 }
 .production-main,
@@ -63,7 +63,7 @@
 .production-command,
 .production-delivery {
   display: grid;
-  gap: 15px;
+  gap: 16px;
 }
 .production-command,
 .production-result,
@@ -71,9 +71,9 @@
 .production-track,
 .production-cue,
 .production-issues article {
-  padding: 18px;
+  padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   min-width: 0;
 }
@@ -119,7 +119,7 @@
 }
 .production-clip {
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding-top: 12px;
 }
 .production-preview {
   border-color: var(--hair);
@@ -129,7 +129,7 @@
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 9px;
+  gap: 8px;
 }
 .production-issues article header span {
   color: var(--accent);

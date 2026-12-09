@@ -36,7 +36,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
     };
     const isPositionActive = (position: { azimuth: number; elevation: number }) => position.azimuth === options.azimuth && position.elevation === options.elevation;
 
-    const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[var(--fs-label)] font-medium transition hover:bg-black/5 dark:hover:bg-white/10";
+    const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10";
 
     return (
         <SpotlightSurface
@@ -45,21 +45,21 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel}
-            className="w-full max-w-full overflow-hidden rounded-[var(--r-2xl)] border backdrop-blur-2xl"
+            className="w-full max-w-full overflow-hidden rounded-[var(--r-2xl)] border"
             style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 28px 80px ${theme.spatial.shadow}` }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
             <div className="flex h-14 items-center justify-between border-b px-5" style={{ borderColor: theme.toolbar.border }}>
-                <h2 className="text-[var(--fs-title)] font-semibold leading-none">打光效果</h2>
+                <h2 className="text-[length:var(--fs-title)] font-semibold leading-none">打光效果</h2>
                 <button
                     type="button"
                     aria-label="关闭打光效果"
-                    className="grid size-8 place-items-center rounded-[var(--r-md)] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                    className="grid size-8 place-items-center rounded-[var(--r-md)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                     style={{ color: theme.node.muted }}
                     onClick={onClose}
                 >
-                    <X className="size-5" />
+                    <X className="size-4" />
                 </button>
             </div>
             <div className="grid items-stretch" style={{ gridTemplateColumns: `${LIGHTING_PREVIEW_COLUMN_WIDTH}px minmax(0, 1fr)` }}>
@@ -71,7 +71,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                                 type="button"
                                 aria-pressed={viewMode === mode}
                                 onClick={() => setViewMode(mode)}
-                                className="flex-1 rounded-[var(--r-md)] py-1 text-[11px] font-medium transition-colors"
+                                className="flex-1 rounded-[var(--r-md)] py-1 text-[length:var(--text-small)] font-medium studioFeedbackMotion"
                                 style={viewMode === mode ? { background: theme.toolbar.activeBg, color: theme.toolbar.activeText } : { color: theme.node.muted }}
                             >
                                 {mode === "perspective" ? "透视" : "正面"}
@@ -89,29 +89,29 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
 
                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 px-4 py-3">
                     <div className="flex items-center justify-between">
-                        <span className="text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>全局</span>
+                        <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>全局</span>
                         <PanelToggle label="智能模式" checked={options.smartMode} onChange={(checked) => updateOption("smartMode", checked)} theme={theme} />
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <span className="w-8 shrink-0 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>亮度</span>
+                        <span className="w-8 shrink-0 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>亮度</span>
                         <div className="min-w-0 flex-1"><Slider min={0} max={100} value={options.brightness} onChange={(value) => updateOption("brightness", value)} tooltip={{ formatter: (value) => `${value}%` }} /></div>
-                        <div className="flex h-6 items-center gap-1 rounded-[var(--r-md)] border px-1.5 text-[11px]" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
-                            <Sun className="size-3" />
+                        <div className="flex h-6 items-center gap-1 rounded-[var(--r-md)] border px-1.5 text-[length:var(--text-small)]" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
+                            <Sun className="size-3.5" />
                             <span className="w-7 text-right tabular-nums">{options.brightness}%</span>
                         </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2">
-                            <span className="w-8 shrink-0 text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>颜色</span>
+                            <span className="w-8 shrink-0 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>颜色</span>
                             <LightColorSwatch value={options.lightColor} theme={theme} onChange={(value) => updateOption("lightColor", value)} />
                         </div>
                         <PanelToggle label="轮廓光" checked={options.rimLight} onChange={(checked) => updateOption("rimLight", checked)} theme={theme} />
                     </div>
 
                     <div className="space-y-1.5">
-                        <span className="text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>主光源</span>
+                        <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>主光源</span>
                         <div className="grid grid-cols-3 gap-1">
                             {LIGHT_POSITIONS.map((position) => (
                                 <button
@@ -119,7 +119,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                                     type="button"
                                     aria-pressed={isPositionActive(position)}
                                     onClick={() => setOptions((current) => ({ ...current, azimuth: position.azimuth, elevation: position.elevation }))}
-                                    className="rounded-[var(--r-md)] py-1.5 text-xs font-medium transition-colors"
+                                    className="rounded-[var(--r-md)] py-1.5 text-xs font-medium studioFeedbackMotion"
                                     style={isPositionActive(position) ? { background: theme.node.activeStroke, color: theme.node.panel } : { background: theme.toolbar.itemHover, color: theme.node.text }}
                                 >
                                     {position.label}
@@ -131,16 +131,16 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
             </div>
 
             <div className="flex flex-col gap-3 border-t px-4 py-3" style={{ borderColor: theme.toolbar.border }}>
-                <span className="text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>智能模式</span>
+                <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>智能模式</span>
                 <textarea
                     value={smartDesc}
                     onChange={(event) => setSmartDesc(event.target.value)}
                     placeholder="简单描述你想要实现的打光效果，或者情绪风格"
                     disabled={!options.smartMode}
-                    className="h-16 w-full resize-none rounded-[var(--r-lg)] border px-3 py-2 text-xs outline-none transition-colors"
+                    className="h-16 w-full resize-none rounded-[var(--r-lg)] border px-3 py-2 text-xs outline-none studioFeedbackMotion"
                     style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.text, opacity: options.smartMode ? 1 : 0.55 }}
                 />
-                <span className="text-[var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>预设</span>
+                <span className="text-[length:var(--fs-tiny)] font-medium" style={{ color: theme.node.muted }}>预设</span>
                 <div className="grid grid-cols-4 gap-1.5">
                     {STYLE_PRESETS.map((preset) => (
                         <button
@@ -148,7 +148,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                             type="button"
                             aria-pressed={options.stylePreset === preset.id}
                             onClick={() => updateOption("stylePreset", options.stylePreset === preset.id ? "" : preset.id)}
-                            className={`relative h-[60px] overflow-hidden rounded-[var(--r-lg)] text-left transition-[box-shadow,filter,border-color,background-color] duration-150 ${options.stylePreset === preset.id ? "ring-2 ring-white/60 shadow-[0_0_0_1px_rgba(255,255,255,0.15)]" : "hover:ring-1 hover:ring-white/30"}`}
+                            className={`relative h-[60px] overflow-hidden rounded-[var(--r-lg)] text-left studioFeedbackMotion ${options.stylePreset === preset.id ? "ring-2 ring-white/60 shadow-[0_0_0_1px_rgba(255,255,255,0.15)]" : "hover:ring-1 hover:ring-white/30"}`}
                             style={{
                                 backgroundImage: `linear-gradient(to top, rgba(0,0,0,0.78), rgba(0,0,0,0.08)), url(${preset.image})`,
                                 backgroundSize: "cover",
@@ -157,7 +157,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                             }}
                         >
                             <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(255,255,255,0.22),transparent_36%)]" />
-                            <span className="absolute bottom-1.5 left-2 right-2 text-[11px] font-medium leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">{preset.name}</span>
+                            <span className="absolute bottom-1.5 left-2 right-2 text-[length:var(--text-small)] font-medium leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]">{preset.name}</span>
                         </button>
                     ))}
                 </div>
@@ -174,7 +174,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     type="button"
                     whileHover={reducedMotion ? undefined : { y: -1 }}
                     whileTap={reducedMotion ? undefined : { scale: 0.97 }}
-                    className="flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-3 text-[var(--fs-label)] font-semibold transition-colors"
+                    className="flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] border px-3 text-[length:var(--fs-label)] font-semibold studioFeedbackMotion"
                     style={{ borderColor: theme.node.activeStroke, color: theme.node.activeStroke, background: "transparent" }}
                     onClick={handleApply}
                 >
@@ -226,17 +226,17 @@ function LightColorSwatch({ value, theme, onChange }: { value: string; theme: (t
 function PanelToggle({ label, checked, onChange, theme }: { label: string; checked: boolean; onChange: (checked: boolean) => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     return (
         <div className="flex items-center gap-2">
-            <span className="text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>{label}</span>
+            <span className="text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>{label}</span>
             <button
                 type="button"
                 role="switch"
                 aria-checked={checked}
                 aria-label={label}
                 onClick={() => onChange(!checked)}
-                className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full studioFeedbackMotion"
                 style={{ background: checked ? theme.node.activeStroke : theme.toolbar.itemHover }}
             >
-                <span className={`inline-block size-3.5 transform rounded-full shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} style={{ background: checked ? theme.node.panel : theme.node.muted }} />
+                <span className={`inline-block size-3.5 transform rounded-full shadow studioFeedbackMotion ${checked ? "translate-x-4" : "translate-x-0.5"}`} style={{ background: checked ? theme.node.panel : theme.node.muted }} />
             </button>
         </div>
     );
@@ -252,7 +252,7 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/55 backdrop-blur-[2px]" data-canvas-no-zoom onClick={onClose}>
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/55" data-canvas-no-zoom onClick={onClose}>
             <div
                 className="w-[560px] max-w-[calc(100vw-32px)] rounded-[var(--r-xl)] border shadow-2xl"
                 style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text }}
@@ -262,17 +262,17 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
             >
                 <div className="flex items-center justify-between border-b px-5 py-3.5" style={{ borderColor: theme.toolbar.border }}>
                     <span className="text-sm font-semibold">{title}</span>
-                    <button type="button" aria-label="关闭提示词设置" className="grid size-6 place-items-center rounded-[var(--r-md)] transition hover:bg-black/5 dark:hover:bg-white/10" onClick={onClose}><X className="size-4" /></button>
+                    <button type="button" aria-label="关闭提示词设置" className="grid size-6 place-items-center rounded-[var(--r-md)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10" onClick={onClose}><X className="size-4" /></button>
                 </div>
                 <div className="space-y-3 px-5 py-4">
                     {description ? (
                         <div className="rounded-[var(--r-lg)] border px-3 py-2 text-xs leading-5" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>{description}</div>
                     ) : null}
                     <div className="rounded-[var(--r-lg)] border px-3 py-2" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover }}>
-                        <div className="text-[11px] font-medium" style={{ color: theme.node.muted }}>可用占位符</div>
+                        <div className="text-[length:var(--text-small)] font-medium" style={{ color: theme.node.muted }}>可用占位符</div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                             {placeholders.map((placeholder) => (
-                                <span key={placeholder} className="rounded-[var(--r-md)] px-2 py-1 text-[11px]" style={{ background: theme.toolbar.activeBg, color: theme.node.text }}>{placeholder}</span>
+                                <span key={placeholder} className="rounded-[var(--r-md)] px-2 py-1 text-[length:var(--text-small)]" style={{ background: theme.toolbar.activeBg, color: theme.node.text }}>{placeholder}</span>
                             ))}
                         </div>
                     </div>
@@ -283,29 +283,29 @@ function PromptTemplateDialog({ isOpen, title, description, value, defaultValue,
                             setDraft(nextValue);
                             onChange(nextValue);
                         }}
-                        className="h-48 w-full resize-none rounded-[var(--r-lg)] border px-3 py-2 text-sm leading-6 outline-none transition-colors"
+                        className="h-48 w-full resize-none rounded-[var(--r-lg)] border px-3 py-2 text-sm leading-6 outline-none studioFeedbackMotion"
                         style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.text }}
                     />
-                    <div className="rounded-[var(--r-lg)] border px-3 py-2 text-[11px] leading-5" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
+                    <div className="rounded-[var(--r-lg)] border px-3 py-2 text-[length:var(--text-small)] leading-5" style={{ borderColor: theme.toolbar.border, background: theme.toolbar.itemHover, color: theme.node.muted }}>
                         默认模板：<span style={{ color: theme.node.text }}>{defaultValue}</span>
                     </div>
                 </div>
                 <div className="flex items-center justify-between border-t px-5 py-3" style={{ borderColor: theme.toolbar.border }}>
                     <button
                         type="button"
-                        className="flex items-center gap-1.5 text-xs transition-colors hover:opacity-80"
+                        className="flex items-center gap-1.5 text-xs studioFeedbackMotion hover:opacity-80"
                         style={{ color: theme.node.muted }}
                         onClick={() => {
                             setDraft(defaultValue);
                             onChange(defaultValue);
                         }}
                     >
-                        <RotateCcw className="size-3" />
+                        <RotateCcw className="size-3.5" />
                         恢复默认
                     </button>
                     <div className="flex items-center gap-2">
-                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs transition hover:opacity-80" style={{ background: theme.toolbar.itemHover }} onClick={onClose}>关闭</button>
-                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs font-medium transition hover:opacity-90" style={{ background: theme.node.activeStroke, color: theme.node.panel }} onClick={() => { onChange(draft); onClose(); }}>保存</button>
+                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs studioFeedbackMotion hover:opacity-80" style={{ background: theme.toolbar.itemHover }} onClick={onClose}>关闭</button>
+                        <button type="button" className="rounded-[var(--r-md)] px-3 py-1.5 text-xs font-medium studioFeedbackMotion hover:opacity-90" style={{ background: theme.node.activeStroke, color: theme.node.panel }} onClick={() => { onChange(draft); onClose(); }}>保存</button>
                     </div>
                 </div>
             </div>

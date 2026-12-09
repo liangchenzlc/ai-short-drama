@@ -18,8 +18,8 @@ export function RecentProjects() {
           <Button type="text" size="small" onClick={list.retry}>重试</Button>
         </div>
       )}
-      {list.status === 'loading' && (
-        <div className="homeProjectGrid" role="status" aria-label="正在加载最近项目">
+      {list.status !== 'ready' && (
+        <div className="homeProjectGrid" style={{ visibility: list.status === 'error' ? 'hidden' : undefined }} role="status" aria-label="正在加载最近项目">
           {[0, 1, 2, 3].map((item) => <Skeleton.Image key={item} className="homeProjectSkeleton" />)}
         </div>
       )}

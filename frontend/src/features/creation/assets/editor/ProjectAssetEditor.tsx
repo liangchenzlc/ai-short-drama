@@ -346,7 +346,7 @@ export function ProjectAssetEditor({
         onBusyChange={setToolBusy}
         emptyAction={!readOnly && <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false}
           disabled={busy || generationBusy || blocked} beforeUpload={upload}>
-          <Button type="text" icon={<ImageUp size={15} />} disabled={busy || generationBusy || blocked}>上传图片</Button>
+          <Button type="text" icon={<ImageUp size={16} />} disabled={busy || generationBusy || blocked}>上传图片</Button>
         </Upload>}
       />
       {artworkError && (
@@ -438,7 +438,7 @@ export function ProjectAssetEditor({
               type="text"
               danger
               aria-label="删除素材"
-              icon={<Trash2 size={15} />}
+              icon={<Trash2 size={16} />}
               disabled={busy || generationBusy || blocked}
               onClick={() => {
                 closeHistory();
@@ -456,7 +456,7 @@ export function ProjectAssetEditor({
           title="更多操作"
           aria-haspopup="true"
           aria-expanded={toolsOrigin === origin}
-          icon={origin === 'main' ? <MoreHorizontal size={17} /> : undefined}
+          icon={origin === 'main' ? <MoreHorizontal size={16} /> : undefined}
           onClick={(event) => {
             if (event.currentTarget instanceof HTMLButtonElement) toolsTrigger.current = event.currentTarget;
           }}
@@ -487,10 +487,10 @@ export function ProjectAssetEditor({
           <div className="standard-asset-object-actions">
             {readOnly && <span>只读</span>}
             {voiceEnabled && (
-              <Button type="text" className="assetHeaderButton" aria-label="角色声音" icon={<Mic size={15} />}
+              <Button type="text" className="assetHeaderButton" aria-label="角色声音" icon={<Mic size={16} />}
                 onClick={() => setVoiceOpen(true)}>角色声音</Button>
             )}
-            <Button type="text" className="assetHeaderButton" aria-label="生成记录" icon={<History size={15} />}
+            <Button type="text" className="assetHeaderButton" aria-label="生成记录" icon={<History size={16} />}
               onClick={() => { setToolsOrigin(null); setHistoryOpen(true); }}>生成记录</Button>
             {renderActions('main')}
           </div>
@@ -671,7 +671,7 @@ function CharacterFormMenu({ asset, assets, disabled, onSelect, onCreate, onBind
       disabled={disabled || (!subjectId && !onBind)} menu={{ items, selectable: !!subjectId, selectedKeys: [asset.id] }}>
       <Button className="assetFormButton" type="text" size="small" aria-label="角色形态" aria-haspopup="menu"
         disabled={disabled || (!subjectId && !onBind)} icon={<Layers2 size={14} />}>
-        <span>形态</span><ChevronDown size={12} aria-hidden="true" />
+        <span>形态</span><ChevronDown size={14} aria-hidden="true" />
       </Button>
     </Dropdown>
   );

@@ -18,7 +18,7 @@
   min-width: 0;
   background: var(--sd-paper);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .sd-desk > .sd-doc {
   --sd-inline: 32px;
@@ -46,7 +46,7 @@
 }
 .sd-doc-head h1 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-large);
   line-height: 1.4;
   font-weight: 600;
   white-space: nowrap;
@@ -67,8 +67,8 @@
   background: transparent;
   color: var(--ink);
   border: 1px solid var(--border-control);
-  border-radius: 7px;
-  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
   font: inherit;
   line-height: 1.5;
   cursor: pointer;
@@ -84,12 +84,6 @@
 .sd-btn:disabled {
   opacity: 0.45;
   cursor: default;
-}
-.sd-desk :where(button, [tabindex]):focus-visible,
-.sd-selbar:focus-visible,
-.sd-rewrite-form textarea:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
 }
 .sd-editor {
   display: flex;
@@ -142,7 +136,7 @@
   font: inherit;
   color: inherit;
   background: var(--sd-selection);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
 }
 .sd-desk .sd-body > .sd-input {
   position: absolute;
@@ -157,7 +151,7 @@
   background: transparent;
   overflow: hidden;
   outline: none;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
 }
 .sd-input::placeholder {
   color: var(--placeholder);
@@ -177,13 +171,13 @@
   left: -12px;
   width: 3px;
   height: 14px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: var(--sub);
 }
 .sd-task-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -228,7 +222,7 @@
   min-height: 34px;
   padding: 6px 12px;
   border: 1px solid var(--border-control);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--ink);
   font:
@@ -247,7 +241,7 @@
   margin: 0;
   width: min(360px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: #26282c;
 }
 .sd-rewrite-dialog.ui-dialog[open] {
@@ -271,10 +265,10 @@
 }
 .sd-rewrite-dialog.ui-dialog > header {
   flex-shrink: 0;
-  padding: 14px 16px;
+  padding: 12px 16px;
 }
 .sd-rewrite-dialog.ui-dialog > header h2 {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .sd-rewrite-form {
   display: flex;
@@ -293,7 +287,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
 }
 .sd-selection-preview {
@@ -304,14 +298,14 @@
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.7;
   color: var(--sub);
 }
 .sd-rewrite-label {
   display: grid;
-  gap: 7px;
-  font-size: 13px;
+  gap: 6px;
+  font-size: var(--text-body);
 }
 .sd-rewrite-form .sd-rewrite-label textarea {
   box-sizing: border-box;
@@ -319,12 +313,12 @@
   min-height: 88px;
   padding: 10px 12px;
   border: 1px solid var(--border-control);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--canvas);
   color: var(--ink);
   font: inherit;
   line-height: 1.7;
-  resize: vertical;
+  resize: none;
 }
 .sd-rewrite-form textarea::placeholder {
   color: var(--placeholder);
@@ -342,7 +336,7 @@
 .sd-model-label {
   flex-shrink: 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .sd-model .generation-config-select {
   min-width: 0;
@@ -353,7 +347,7 @@
 }
 .sd-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.7;
   color: var(--sub);
 }
@@ -385,7 +379,7 @@
   }
   .sd-head-actions .sd-btn {
     padding-inline: 6px;
-    gap: 5px;
+    gap: 4px;
   }
   .sd-page {
     padding-block: 20px 32px;
@@ -422,7 +416,7 @@
   height: 44px;
   padding: 0 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 1px solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--sub);
@@ -461,10 +455,10 @@
 }
 .sd-story-field {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .sd-story-field > span {
   display: flex;
@@ -472,9 +466,9 @@
   gap: 6px;
 }
 .web-episode .sd-desk .sd-story-field textarea.ant-input {
-  padding: 9px 12px;
+  padding: 8px 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: #202020;
   color: var(--ink);
   box-shadow: none;

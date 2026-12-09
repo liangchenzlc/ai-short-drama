@@ -49,13 +49,13 @@ export function SkillImportDropzone({
         <Button type="primary" onClick={onSelectFile}>
           选择文件
         </Button>
-        <Button icon={<FolderOpen size={15} />} onClick={onSelectDirectory}>
+        <Button icon={<FolderOpen size={16} />} onClick={onSelectDirectory}>
           选择文件夹
         </Button>
       </div>
       <Popover content={formatRules} title="格式与大小要求" trigger="click">
         <button type="button" className="skillFormatTrigger">
-          <Info size={13} />
+          <Info size={14} />
           格式与大小限制
         </button>
       </Popover>

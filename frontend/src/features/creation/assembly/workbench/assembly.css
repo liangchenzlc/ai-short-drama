@@ -27,13 +27,13 @@
   cursor: row-resize;
   touch-action: none;
   user-select: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .assembly-resize-handle > span {
   width: 48px;
   height: 4px;
   background: var(--surface-muted);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
 }
 .assembly-resize-handle:hover,
 .assembly-resize-handle:focus-visible {
@@ -78,13 +78,13 @@
   min-width: 0;
 }
 .assembly-bin-help {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
-  margin: 0 0 14px;
+  margin: 0 0 12px;
 }
 .assembly-source-list {
   display: grid;
-  gap: 18px;
+  gap: 16px;
   max-height: calc(var(--assembly-player-height, 380px) + 60px);
   overflow-y: auto;
   padding-right: 8px;
@@ -101,7 +101,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .assembly-source-image img {
   width: 100%;
@@ -114,7 +114,7 @@
   bottom: 5px;
   background: var(--canvas);
   color: var(--ink);
-  padding: 2px 5px;
+  padding: 2px 4px;
   font-variant-numeric: tabular-nums;
 }
 .assembly-source-meta {
@@ -123,10 +123,10 @@
   align-items: center;
   margin-top: 6px;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-source-list p {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   margin: 4px 0 0;
   white-space: nowrap;
@@ -150,7 +150,7 @@
 }
 .assembly-editing .assembly-screen {
   position: relative;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   aspect-ratio: auto;
   height: var(--assembly-player-height, clamp(280px, 36vh, 380px));
 }
@@ -180,13 +180,13 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 14px 0;
+  padding: 12px 0;
   flex-wrap: wrap;
 }
 .assembly-player-controls output {
   font-variant-numeric: tabular-nums;
   margin: 0 8px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .assembly-player-controls output span {
   color: var(--sub);
@@ -205,7 +205,7 @@
 }
 .assembly-player:fullscreen .assembly-player-controls {
   background: var(--pale);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   margin-top: 12px;
 }
 .assembly-edit-tools {
@@ -213,8 +213,8 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 22px;
-  padding: 14px 0;
+  margin-top: 20px;
+  padding: 12px 0;
   border-top: 1px solid var(--hair);
 }
 .assembly-tool-divider {
@@ -227,7 +227,7 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-jump .ant-input-number {
   width: 104px;
@@ -250,7 +250,7 @@
 }
 .assembly-timeline-heading span,
 .assembly-zoom label {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--sub);
   font-variant-numeric: tabular-nums;
 }
@@ -284,7 +284,7 @@
 .assembly-timeline-canvas {
   position: relative;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 .assembly-timeline .timeline-editor {
@@ -303,7 +303,7 @@
 }
 .assembly-timeline .timeline-editor-action {
   background: transparent;
-  padding: 4px 1px;
+  padding: 4px 2px;
   box-sizing: border-box;
 }
 .assembly-track-clip {
@@ -316,7 +316,7 @@
   background: var(--pale);
   color: var(--accent);
   border: 1px solid var(--hair);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: grab;
   text-align: left;
   font: inherit;
@@ -363,7 +363,7 @@
   inset: 0;
   border: 3px solid var(--accent-border);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 45%);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   pointer-events: none;
   z-index: 2;
 }
@@ -388,7 +388,7 @@
   min-width: 0;
   margin: 8px 0 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 24px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -404,7 +404,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 20px;
   color: var(--ink);
   background: var(--canvas);
@@ -418,7 +418,7 @@
 .assembly-timeline .timeline-editor-action-right-stretch {
   background: var(--accent-fill);
   width: 8px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   opacity: 0.6;
 }
 .assembly-timeline .timeline-editor-action:has(.is-selected) .timeline-editor-action-left-stretch,
@@ -443,7 +443,7 @@
   left: 24px;
   color: var(--sub);
   pointer-events: none;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .assembly-drop-hint {
   position: absolute;
@@ -452,8 +452,8 @@
   text-align: center;
   background: var(--accent-fill);
   color: var(--on-accent);
-  padding: 5px;
-  font-size: 12px;
+  padding: 4px;
+  font-size: var(--text-label);
   pointer-events: none;
 }
 .assembly-result-caption {
@@ -462,7 +462,7 @@
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 0;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-result-screen video {
   position: static;
@@ -471,10 +471,6 @@
 .assembly-workspace::selection {
   background: var(--pale);
   color: var(--accent);
-}
-.assembly-workspace:focus-visible {
-  outline: 2px solid var(--assembly-accent);
-  outline-offset: 3px;
 }
 .assembly-workspace input {
   caret-color: var(--assembly-accent);
@@ -496,7 +492,7 @@
   gap: 16px;
 }
 .assembly-heading {
-  margin-bottom: 26px;
+  margin-bottom: 24px;
   flex-wrap: wrap;
 }
 .assembly-heading-actions {
@@ -517,7 +513,7 @@
   width: 100%;
   padding: 20px;
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--ink);
 }
@@ -526,7 +522,7 @@
 }
 .assembly-heading h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--text-page);
   font-weight: 650;
   letter-spacing: -0.025em;
 }
@@ -535,15 +531,15 @@
   color: var(--assembly-muted);
 }
 .assembly-save {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--assembly-muted);
 }
 .assembly-save.is-error {
   color: var(--danger);
 }
 .assembly-context {
-  padding-bottom: 14px;
-  font-size: 13px;
+  padding-bottom: 12px;
+  font-size: var(--text-body);
   color: var(--assembly-muted);
 }
 .assembly-desk {
@@ -559,11 +555,11 @@
 .assembly-panel-heading h3,
 .assembly-trim h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
 }
 .assembly-panel-heading > span {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--assembly-muted);
 }
 .assembly-sequence {
@@ -582,7 +578,7 @@
   padding: 12px;
   margin-bottom: 8px;
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 .assembly-clip.is-selected {
@@ -599,7 +595,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-clip-duration {
   margin-left: auto;
@@ -621,7 +617,7 @@
   font: inherit;
 }
 .assembly-clip-select p {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
   margin: 0 0 6px;
   display: -webkit-box;
@@ -631,7 +627,7 @@
   overflow-wrap: anywhere;
 }
 .assembly-clip-select small {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--assembly-muted);
 }
 .assembly-clip-select .assembly-issue {
@@ -640,7 +636,7 @@
 .assembly-thumbnail {
   height: 58px;
   background: var(--pale);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   position: relative;
@@ -657,9 +653,9 @@
   left: 4px;
   background: var(--canvas);
   color: var(--ink);
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 10px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 .assembly-reorder {
@@ -672,7 +668,7 @@
 .assembly-screen {
   background: var(--canvas);
   aspect-ratio: 16 / 9;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -700,10 +696,10 @@
   margin: 0;
 }
 .assembly-trim {
-  padding-top: 22px;
+  padding-top: 20px;
 }
 .assembly-trim-title > span {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--assembly-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -721,7 +717,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-trim-controls .ant-input-number {
   width: 106px;
@@ -734,7 +730,7 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-mute .ant-switch {
   min-height: 22px;
@@ -743,35 +739,35 @@
 }
 .assembly-preview-note {
   color: var(--assembly-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
   margin: 20px 0 0;
 }
 .assembly-export-bar {
   position: relative;
-  margin-top: 28px;
-  padding: 18px 22px;
+  margin-top: 24px;
+  padding: 16px 20px;
   background: var(--surface);
   border: 1px solid var(--hair);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   flex-wrap: wrap;
 }
 .assembly-export-bar > div:first-child {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 .assembly-export-bar strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .assembly-total {
-  margin-left: 14px;
-  font-size: 22px;
+  margin-left: 12px;
+  font-size: var(--text-page);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .assembly-export-bar > div > span {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--assembly-muted);
 }
 .assembly-export-actions {
@@ -781,7 +777,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-export-actions .ant-select {
   width: 96px;
@@ -803,7 +799,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 36px;
+  padding: 32px;
   text-align: center;
 }
 .assembly-empty-frame {
@@ -813,11 +809,11 @@
   color: var(--accent);
   display: grid;
   place-items: center;
-  border-radius: 12px;
-  margin-bottom: 14px;
+  border-radius: var(--radius-lg);
+  margin-bottom: 12px;
 }
 .assembly-empty h3 {
-  font-size: 22px;
+  font-size: var(--text-page);
   margin: 0 0 12px;
 }
 .assembly-empty p {
@@ -827,7 +823,7 @@
   margin: 0 0 24px;
 }
 .assembly-list-empty {
-  padding: 22px;
+  padding: 20px;
   line-height: 1.8;
   color: var(--assembly-muted);
 }
@@ -848,12 +844,12 @@
 }
 .assembly-history article > div:first-child {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 .assembly-history time,
 .assembly-history article span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .assembly-history article p {
   color: var(--danger);

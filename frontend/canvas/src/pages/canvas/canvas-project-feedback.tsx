@@ -28,13 +28,13 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
             initial={{ opacity: 0, x: 22, scale: 0.94 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             transition={aceternityMotion.spring.panel}
-            className={`${children ? "pointer-events-auto" : "pointer-events-none"} absolute right-4 top-20 z-[var(--z-panel-floating)] w-[var(--panel-width-compact)] overflow-hidden rounded-[var(--panel-radius-wide-tight)] border px-4 py-4 backdrop-blur-2xl`}
+            className={`${children ? "pointer-events-auto" : "pointer-events-none"} absolute right-4 top-20 z-[var(--z-panel-floating)] w-[var(--panel-width-compact)] overflow-hidden rounded-[var(--panel-radius-wide-tight)] border px-4 py-4 `}
             onPointerDown={(event) => event.stopPropagation()}
             style={{
                 background: theme.spatial.elevated,
                 borderColor: status.error ? `${theme.accent.danger}66` : status.done ? "rgba(34,197,94,.4)" : theme.spatial.glowStrong,
                 color: theme.node.text,
-                boxShadow: `0 24px 72px ${theme.spatial.shadow}, inset 0 1px 0 rgba(255,255,255,.14)`,
+                boxShadow: "var(--shadow-overlay)",
             }}
         >
             <div className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
@@ -49,11 +49,11 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
                 </motion.span>
                 <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{status.title}</span>
-                    <span className={`mt-1 block text-[var(--fs-label)] ${wrapDetail ? "break-words" : "truncate"}`} style={{ color: theme.node.muted }}>
+                    <span className={`mt-1 block text-[length:var(--fs-label)] ${wrapDetail ? "break-words" : "truncate"}`} style={{ color: theme.node.muted }}>
                         {status.detail}
                     </span>
                 </span>
-                {!hideProgress ? <span className="shrink-0 rounded-full border px-2 py-1 text-[var(--fs-tiny)] font-semibold tabular-nums" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border, color: theme.node.muted }}>
+                {!hideProgress ? <span className="shrink-0 rounded-full border px-2 py-1 text-[length:var(--fs-tiny)] font-semibold tabular-nums" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border, color: theme.node.muted }}>
                     {status.step}/{status.total}
                 </span> : null}
             </div>
@@ -76,7 +76,7 @@ export function CanvasUploadStatusToast({ status, theme, children, wrapDetail = 
 export function TaskDetailItem({ label, value }: { label: string; value: string }) {
     return (
         <div className="min-w-0">
-            <div className="text-[var(--fs-tiny)] opacity-50">{label}</div>
+            <div className="text-[length:var(--fs-tiny)] opacity-50">{label}</div>
             <div className="mt-1 truncate text-xs font-medium" title={value}>
                 {value}
             </div>
@@ -91,7 +91,7 @@ export function CanvasMergeStatusToast({ progress, theme }: { progress: MergeVid
         <div
             data-canvas-no-zoom
             aria-live="polite"
-            className="pointer-events-none absolute right-4 top-[164px] z-[var(--z-panel-floating)] w-[292px] overflow-hidden rounded-2xl border px-3 py-3 shadow-lg backdrop-blur-xl"
+            className="pointer-events-none absolute right-4 top-[164px] z-[var(--z-panel-floating)] w-[292px] overflow-hidden rounded-2xl border px-3 py-3 shadow-lg"
             style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
         >
             <div className="flex items-start gap-2.5">
@@ -100,16 +100,16 @@ export function CanvasMergeStatusToast({ progress, theme }: { progress: MergeVid
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-semibold">合并成片</span>
-                    <span className="mt-0.5 block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                    <span className="mt-0.5 block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }}>
                         {detail}
                     </span>
                 </span>
-                <span className="shrink-0 text-[var(--fs-tiny)] tabular-nums" style={{ color: theme.node.faint }}>
+                <span className="shrink-0 text-[length:var(--fs-tiny)] tabular-nums" style={{ color: theme.node.faint }}>
                     {percent}%
                 </span>
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full" style={{ background: theme.toolbar.itemHover }}>
-                <div className="h-full rounded-full transition-all duration-300" style={{ width: `${percent}%`, background: theme.node.activeStroke }} />
+                <div className="h-full rounded-full studioFeedbackMotion" style={{ width: `${percent}%`, background: theme.node.activeStroke }} />
             </div>
         </div>
     );

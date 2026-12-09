@@ -20,14 +20,14 @@
 .identity-form.identity-form-embedded {
   width: 100%;
   gap: 20px;
-  padding: 22px;
+  padding: 20px;
   background: transparent;
   border: 0;
   border-radius: 0;
 }
 .identity-form h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--text-page);
   line-height: 1.4;
   letter-spacing: -0.02em;
 }
@@ -48,11 +48,11 @@
 .identity-form label {
   min-width: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
 }
 .identity-form input {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .identity-form .ant-btn {
   min-height: 40px;
@@ -61,7 +61,7 @@
   color: var(--sub);
 }
 .identity-form label small {
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 400;
 }
 .identity-form input[autocomplete='one-time-code'] {
@@ -117,11 +117,11 @@
   gap: 8px;
   max-width: 100%;
   min-height: var(--control-height);
-  padding: 3px 8px 3px 4px;
+  padding: 2px 8px 2px 4px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--text-body);
   cursor: pointer;
 }
 .account-trigger:hover:not(:disabled),
@@ -173,16 +173,16 @@
   width: 48px;
   height: 48px;
   flex: 0 0 48px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
   color: var(--ink);
 }
 .account-section + .account-section {
-  margin-top: 28px;
+  margin-top: 24px;
 }
 .account-section h3 {
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .account-details {
@@ -193,9 +193,9 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: 16px;
-  padding: 13px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--hair);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.7;
 }
 .account-details dt {
@@ -215,7 +215,7 @@
   min-width: 0;
 }
 .account-email-status {
-  font-size: 11px;
+  font-size: var(--text-small);
   color: var(--warning);
 }
 .account-email-status.is-verified {
@@ -231,14 +231,14 @@
   min-width: 0;
 }
 .account-security-entry strong {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
 }
 .account-security-entry p,
 .account-password-form > p {
   margin: 4px 0 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.8;
 }
 .account-security-entry > .ant-btn {
@@ -261,11 +261,11 @@
 }
 .email-proof-form label {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .email-proof-form p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.8;
 }
 .email-proof-form > .ant-btn:not(.ant-btn-primary) {
@@ -371,10 +371,6 @@
   border-color: var(--accent-border);
   background: var(--pale);
   color: var(--accent-strong);
-}
-.collaboration-search-result:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
 }
 .collaboration-link {
   display: grid;

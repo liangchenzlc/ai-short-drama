@@ -80,7 +80,7 @@ export function ImageSizePresetsEditor({ profile, disabled, onChange }: { profil
                                         >
                                             <span className="image-size-preset-option-label">
                                                 <span>{ratio}</span>
-                                                {selected ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
+                                                {selected ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
                                             </span>
                                             <small>
                                                 {dimensions.width} × {dimensions.height}

@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { errorMessage, http } from '@host/api/http';
 import { mediaLibrary } from '@host/api/media/library';
 import { useAuth } from '@host/features/identity/session/AuthSession';
@@ -160,14 +161,14 @@ export function ImagePicker({
                 )}
                 <strong>{item.name}</strong>
                 <div className="media-picker-actions">
-                  <Button
+                  <BusyButton
                     block
                     disabled={busy || !!choosing || !item.url}
                     loading={choosing === item.asset_id}
                     onClick={() => void choose(item)}
                   >
                     选择此图片
-                  </Button>
+                  </BusyButton>
                 </div>
               </article>
             ))}

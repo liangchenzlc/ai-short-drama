@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Button, Checkbox, ConfigProvider, type ThemeConfig } from 'antd';
 import { Trash2 } from 'lucide-react';
 import './batchActionBar.css';
@@ -59,7 +60,7 @@ export function BatchActionBar({
         <Button disabled={busy} onClick={onCancel}>
           取消
         </Button>
-        <Button
+        <BusyButton
           type="primary"
           danger
           icon={<Trash2 size={14} />}
@@ -68,7 +69,7 @@ export function BatchActionBar({
           onClick={onConfirm}
         >
           {selectedCount > 0 ? `${confirmText} (${selectedCount})` : confirmText}
-        </Button>
+        </BusyButton>
       </div>
     </div>
   );

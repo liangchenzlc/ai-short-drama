@@ -4,17 +4,17 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--hair);
 }
 .project-collection-toolbar h2 {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .project-count {
@@ -23,10 +23,10 @@
   min-width: 24px;
   min-height: 22px;
   padding-inline: 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -38,7 +38,7 @@
 }
 .project-sort-label {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   white-space: nowrap;
 }
 .project-collection-controls .project-search {
@@ -84,8 +84,7 @@
   border: 1px solid var(--hair);
   border-radius: var(--radius-panel);
   transition:
-    border-color 160ms,
-    background-color 160ms;
+    opacity var(--ui-fast);
 }
 .project-tile:hover {
   color: var(--ink);
@@ -102,13 +101,9 @@
 .project-tile-link:hover {
   color: inherit;
 }
-.project-tile:has(.project-tile-link:focus-visible),
-.creation-media-link:focus-visible {
+.project-tile:has(.project-tile-link:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-}
-.project-tile-link:focus-visible {
-  outline: none;
 }
 .project-tile-media {
   position: relative;
@@ -117,7 +112,7 @@
   aspect-ratio: 16 / 8;
   margin: 8px 8px 0;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--placeholder);
   background: var(--surface-muted);
 }
@@ -132,10 +127,10 @@
   display: grid;
   justify-items: center;
   gap: 10px;
-  padding-top: 18px;
+  padding-top: 16px;
 }
 .project-tile-placeholder > span {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
 }
 .project-tile-mode {
@@ -143,12 +138,12 @@
   top: 10px;
   left: 10px;
   max-width: calc(100% - 20px);
-  padding: 3px 7px;
+  padding: 2px 6px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
   background: var(--navigation);
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 1.5;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -160,7 +155,7 @@
   gap: 10px;
   min-height: 56px;
   margin-top: auto;
-  padding: 12px 52px 12px 16px;
+  padding: 12px 48px 12px 16px;
 }
 .project-tile-copy h3 {
   min-width: 0;
@@ -168,13 +163,13 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
   line-height: 1.5;
 }
 .project-tile-recent {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -204,7 +199,7 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding: 26px 12px;
+  padding: 24px 12px;
   border-right: 1px solid var(--hair);
   background: var(--navigation);
 }
@@ -226,7 +221,7 @@
   flex-direction: column;
   max-width: none;
   gap: 24px;
-  padding: 26px 30px;
+  padding: 24px 32px;
 }
 .project-detail-panel > .project-overview[hidden] {
   display: none;
@@ -236,7 +231,7 @@
   min-width: 0;
 }
 .project-section {
-  padding: 26px 30px;
+  padding: 24px 32px;
   min-width: 0;
 }
 .project-section > .remote-asset-library {
@@ -246,7 +241,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, 240px);
   justify-content: start;
-  gap: 18px;
+  gap: 16px;
 }
 .creation-media-card {
   position: relative;
@@ -254,7 +249,7 @@
   height: 180px;
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
 }
 .creation-media-card.is-portrait {
@@ -297,16 +292,16 @@
   background: var(--surface-muted);
 }
 .creation-default-cover > span {
-  font-size: 11px;
+  font-size: var(--text-small);
 }
 .creation-media-link > strong {
   display: block;
-  padding: 12px 44px 12px 12px;
+  padding: 12px 40px 12px 12px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   line-height: 20px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .creation-media-card > .creation-more {
   position: absolute;
@@ -335,16 +330,16 @@
 }
 .project-invitation-dialog .collaboration-search {
   margin: 0;
-  padding: 20px 22px;
+  padding: 20px 20px;
   border: 0;
 }
 .project-invitation-dialog > .dialog-actions {
   margin: 0;
-  padding: 0 22px 20px;
+  padding: 0 20px 20px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .creation-cover > img {
-    transition: transform 180ms var(--ease-out);
+    transition: transform var(--ui-spring);
   }
   .creation-media-card:hover .creation-cover > img {
     transform: scale(1.03);
@@ -366,14 +361,23 @@
   overflow-y: auto;
 }
 .project-start-dialog .project-create-form > .project-name-field {
+  position: relative;
   display: grid;
   gap: 8px;
   margin: 0 0 24px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
+}
+.projectNameError {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  display: flex;
+  color: var(--danger);
 }
 .project-name-field .ant-input {
-  min-height: 40px;
+  height: 32px;
+  padding-inline-end: 32px;
 }
 .project-start-dialog .project-mode-field {
   margin: 0;
@@ -387,7 +391,7 @@
   margin-bottom: 8px;
   padding: 0;
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .project-mode-options {
   display: grid;
@@ -407,14 +411,13 @@
   color: var(--ink);
   background: var(--surface);
   transition:
-    border-color 160ms,
-    background-color 160ms;
+    opacity var(--ui-fast);
 }
 .project-mode-option > .ant-radio {
   order: 1;
   align-self: flex-start;
   flex-shrink: 0;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .project-mode-option > span:last-child {
   flex: 1;
@@ -429,13 +432,13 @@
   color: var(--sub);
 }
 .project-mode-copy > strong {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.5;
 }
 .project-mode-copy > span {
   color: var(--sub);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.75;
 }
 .project-start-dialog .project-create-form .project-mode-option:hover {
@@ -525,7 +528,7 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   margin: 0 0 2px;
-  font-size: 15px;
+  font-size: var(--text-large);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -564,3 +567,5 @@
   padding: 12px var(--space-section);
   border-top: 1px solid var(--hair);
 }
+
+.project-delete-dialog .dialog-actions .ant-btn-primary { inline-size: 112px; }

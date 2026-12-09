@@ -36,7 +36,7 @@ export function HtmlNodeContent({ node, theme }: HtmlNodeContentProps) {
     if (!source.trim()) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center" style={{ color: theme.node.muted }}>
-                <Code className="size-5 opacity-60" />
+                <Code className="size-4 opacity-60" />
                 <span style={{ fontSize: "var(--fs-label)" }}>连接输出 HTML 的文本节点</span>
                 <span style={{ fontSize: "var(--fs-tiny)" }}>源码里的 {"{{input}}"} 会替换为上游文本</span>
             </div>

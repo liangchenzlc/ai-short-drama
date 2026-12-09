@@ -24,7 +24,7 @@ export function ModelCards({ items, kind, busyId, onEdit, onAdd, onDelete, onDef
     const { display_name: provider, base_url: address } = item.connection;
     return <li className="modelCard" key={item.id} aria-busy={busyId === item.id}>
       <button type="button" className="modelCardTarget" aria-label={`编辑模型：${item.name}`} disabled={!!busyId} onClick={() => onEdit(item)}>
-        <span className="modelKindGlyph"><KindIcon aria-hidden="true" size={17} /></span>
+        <span className="modelKindGlyph"><KindIcon aria-hidden="true" size={16} /></span>
         <span className="modelCardIdentity">
           <span className="modelCardTitle"><strong title={item.name}>{item.name}</strong>
             {status && <span className="modelCardStatus" data-default={item.isDefault || undefined}>{status}</span>}
@@ -45,7 +45,7 @@ export function ModelCards({ items, kind, busyId, onEdit, onAdd, onDelete, onDef
           { key: 'delete', label: '删除配置', danger: true },
         ],
         onClick: ({ key }) => actions[key as keyof typeof actions](item),
-      }}><Button type="text" size="small" className="modelCardMore" aria-label={`更多操作：${item.name}`} icon={<Ellipsis size={18} />} disabled={!!busyId} /></Dropdown>
+      }}><Button type="text" size="small" className="modelCardMore" aria-label={`更多操作：${item.name}`} icon={<Ellipsis size={16} />} disabled={!!busyId} /></Dropdown>
     </li>;
   })}</ul>;
 }

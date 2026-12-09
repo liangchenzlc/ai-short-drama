@@ -99,8 +99,8 @@ export function Select<V extends string = string>({ value, onChange, options = [
             <AriaButton
                 ref={triggerRef}
                 className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2.5 font-normal text-foreground outline-none transition-colors motion-reduce:transition-none",
-                    "hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                    "flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2.5 font-normal text-foreground outline-none studioFeedbackMotion motion-reduce:transition-none",
+                    "hover:border-foreground/40    ",
                     "disabled:cursor-not-allowed disabled:opacity-55",
                     open && "border-foreground/60",
                     TRIGGER_CLASS[size],
@@ -122,7 +122,7 @@ export function Select<V extends string = string>({ value, onChange, options = [
                         <X className="size-3.5" />
                     </span>
                 )}
-                <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />
+                <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground studioFeedbackMotion motion-reduce:transition-none", open && "rotate-180")} />
             </AriaButton>
             <AriaPopover ref={popoverRef} isNonModal placement="bottom" offset={4} style={popoverWidth ? { width: popoverWidth } : undefined} className={cn("z-50 rounded-lg border border-border bg-surface-strong p-1 shadow-lg", "ra-pop-in")}>
                 <AriaListBox aria-label={ariaLabel ?? placeholder ?? "选项"} className="max-h-60 overflow-auto outline-none">
@@ -134,7 +134,7 @@ export function Select<V extends string = string>({ value, onChange, options = [
                             isDisabled={option.disabled}
                             className={({ isFocused, isSelected, isDisabled: itemDisabled }) =>
                                 cn(
-                                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors motion-reduce:transition-none",
+                                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none studioFeedbackMotion motion-reduce:transition-none",
                                     "focus-visible:bg-surface-hover",
                                     (isFocused || isSelected) && "bg-surface-hover",
                                     isSelected ? "font-medium text-foreground" : "text-muted-foreground",

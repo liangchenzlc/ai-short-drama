@@ -1,11 +1,11 @@
 .projects-home {
-  margin: 28px 0 40px;
+  margin: 24px 0 40px;
 }
 .project-actions {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-  margin: 18px 0;
+  margin: 16px 0;
 }
 .primary-button {
   background: var(--accent-fill);
@@ -17,8 +17,8 @@
   color: var(--accent);
 }
 .project-form h3 {
-  margin: 0 0 14px;
-  font-size: 19px;
+  margin: 0 0 12px;
+  font-size: var(--text-section);
 }
 .muted {
   color: var(--sub);
@@ -26,10 +26,10 @@
 }
 .project-form {
   max-width: 680px;
-  margin: 28px 0;
+  margin: 24px 0;
   padding: 24px;
   border: 1px solid var(--hair);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--canvas);
 }
 .project-form fieldset {
@@ -41,8 +41,8 @@
 .project-form label {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  margin-bottom: 18px;
+  gap: 8px;
+  margin-bottom: 16px;
   flex: 1;
 }
 .project-form input,
@@ -51,7 +51,7 @@
   min-height: 44px;
   padding: 10px 12px;
   border: 1px solid var(--hair);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--canvas);
   color: var(--ink);
   font: inherit;

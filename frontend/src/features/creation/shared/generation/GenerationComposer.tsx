@@ -1,3 +1,4 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { Icon } from '@host/shared/ui/Icon';
 import { Button, Input, Popover, Tooltip } from 'antd';
 import { CircleHelp, Square } from 'lucide-react';
@@ -99,7 +100,7 @@ export function GenerationComposer({
               tabIndex={actionDisabled && actionTitle ? 0 : undefined}
               aria-label={actionDisabled ? actionTitle : undefined}
             >
-              <Button
+              <BusyButton
                 type="primary"
                 shape={sendLabel ? undefined : 'circle'}
                 className="generation-composer-send"
@@ -109,11 +110,11 @@ export function GenerationComposer({
                 disabled={actionDisabled}
                 icon={stop ? (
                   <span className="generationStopIcon" aria-hidden="true">
-                    <Square size={11} fill="currentColor" strokeWidth={0} />
+                    <Square size={14} fill="currentColor" strokeWidth={1.5} />
                   </span>
-                ) : <Icon name="arrow" size={18} style={{ transform: 'rotate(-90deg)' }} />}
+                ) : <Icon name="arrow" size={16} style={{ transform: 'rotate(-90deg)' }} />}
                 onClick={stop?.onClick ?? onSend}
-              >{stop && sendLabel ? '停止生成' : sendLabel}</Button>
+              >{stop && sendLabel ? '停止生成' : sendLabel}</BusyButton>
             </span>
           </Tooltip>
         </div>

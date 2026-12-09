@@ -38,7 +38,7 @@ export function WorkbenchTitle({ value, label, fallback, disabled, onCommit }: W
         cancel.current = false;
       }} /> : disabled ? <span title={value}>{value || fallback}</span> :
       <button ref={button} type="button" title={value || fallback} aria-label={`${label}：${value || fallback}`} onClick={() => setDraft(value)}>
-        <span>{value || fallback}</span><Pencil size={13} aria-hidden="true" />
+        <span>{value || fallback}</span><Pencil size={14} aria-hidden="true" />
       </button>}
   </h2>;
 }

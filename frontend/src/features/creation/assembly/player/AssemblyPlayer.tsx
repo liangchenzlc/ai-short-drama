@@ -1,10 +1,11 @@
+import { BusyButton } from '@host/shared/ui/busyButton';
 import { AssemblyPlaybackControls } from '@host/features/creation/assembly/player/AssemblyPlaybackControls';
 import { aspectRatio } from '@host/features/creation/assembly/sessions/assembly-document';
 import { buildTimeline, FPS, locateFrame, toFrame } from '@host/features/creation/assembly/sessions/assembly-editing';
 import type { AssemblyClip } from '@host/types/creation/assembly/document';
 import type { AssemblyPlayerHandle } from '@host/types/creation/assembly/player/AssemblyPlayer';
 import type { TimelineEntry } from '@host/types/creation/assembly/sessions/assembly-editing';
-import { Button } from 'antd';
+
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 function ready(video: HTMLVideoElement, signal: AbortSignal, test: () => boolean) {
   return new Promise<void>((resolve, reject) => {
@@ -294,14 +295,14 @@ export const AssemblyPlayer = forwardRef<
         {error && (
           <div className="assembly-player-message" role="alert">
             <p>{error}</p>
-            <Button
+            <BusyButton
               loading={retrying}
               onClick={() => {
                 void retry();
               }}
             >
               刷新视频并重试
-            </Button>
+            </BusyButton>
           </div>
         )}
       </div>

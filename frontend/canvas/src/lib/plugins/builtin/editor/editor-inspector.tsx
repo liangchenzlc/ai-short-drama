@@ -16,7 +16,7 @@ export function EditorInspector() {
             <div className="flex h-full flex-col bg-[var(--director-sequencer-surface)]">
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
                     <p className="text-xs text-[var(--director-dock-fg)]/60">未选中片段</p>
-                    <p className="max-w-[180px] text-[11px] leading-relaxed text-[var(--director-dock-fg)]/45">在时间线中点击片段后，可在此编辑属性</p>
+                    <p className="max-w-[180px] text-[length:var(--text-small)] leading-relaxed text-[var(--director-dock-fg)]/45">在时间线中点击片段后，可在此编辑属性</p>
                 </div>
             </div>
         );
@@ -93,7 +93,7 @@ export function EditorInspector() {
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
     return (
-        <h3 className="mb-2 mt-4 text-[10px] font-medium uppercase tracking-wider text-[var(--director-dock-fg)]/45 first:mt-0">
+        <h3 className="mb-2 mt-4 text-[length:var(--text-small)] font-medium uppercase tracking-wider text-[var(--director-dock-fg)]/45 first:mt-0">
             {children}
         </h3>
     );
@@ -111,9 +111,9 @@ function ClipSummary({ clip }: { clip: TimelineClip }) {
         <div>
             <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-[var(--director-dock-fg-strong)]">{kindLabel[clip.kind] ?? clip.kind}</span>
-                <span className="font-mono text-[10px] text-[var(--director-dock-fg)]/40">#{clip.id.slice(-6)}</span>
+                <span className="font-mono text-[length:var(--text-small)] text-[var(--director-dock-fg)]/40">#{clip.id.slice(-6)}</span>
             </div>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[length:var(--text-small)]">
                 <div className="flex items-baseline justify-between gap-2">
                     <dt className="shrink-0 text-[var(--director-dock-fg)]/45">起点</dt>
                     <dd className="tabular-nums text-[var(--director-dock-fg)]/80">{formatTimelineTime(clip.startMs)}</dd>
@@ -162,9 +162,9 @@ function PropertyField({
     return (
         <div className="mb-3">
             <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] text-[var(--director-dock-fg)]/70">{label}</span>
+                <span className="text-[length:var(--text-small)] text-[var(--director-dock-fg)]/70">{label}</span>
                 {type === "range" && (
-                    <span className="tabular-nums text-[10px] text-[var(--director-dock-fg)]/50">{displayValue}</span>
+                    <span className="tabular-nums text-[length:var(--text-small)] text-[var(--director-dock-fg)]/50">{displayValue}</span>
                 )}
             </div>
             {type === "range" ? (
@@ -188,7 +188,7 @@ function PropertyField({
                     onBlur={() => {
                         if (localValue !== String(value)) onChange(localValue);
                     }}
-                    className="h-7 w-full rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2 text-xs text-[var(--director-dock-fg-strong)] outline-none transition-colors focus:border-[var(--director-dock-fg-strong)]/40"
+                    className="h-7 w-full rounded-md border border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2 text-xs text-[var(--director-dock-fg-strong)] outline-none studioFeedbackMotion focus:border-[var(--director-dock-fg-strong)]/40"
                 />
             )}
         </div>

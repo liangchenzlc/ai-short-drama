@@ -7,23 +7,23 @@
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--hair);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 
   .workbenchToolbar {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 10px 14px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--hair);
     flex: 0 0 auto;
 
     h2 {
       margin: 0 auto 0 0;
-      font-size: 15px;
+      font-size: var(--text-large);
       font-weight: 650;
       white-space: nowrap;
 
-      span { color: var(--sub); margin-inline-start: 5px; font-weight: 400; }
+      span { color: var(--sub); margin-inline-start: 4px; font-weight: 400; }
     }
 
     .resource-view-toggle {
@@ -31,14 +31,14 @@
       gap: 2px;
       padding: 2px;
       border: 1px solid var(--hair);
-      border-radius: 7px;
+      border-radius: var(--radius-sm);
       button[aria-pressed='true'] { background: var(--surface-hover); }
     }
   }
 
   .workbenchSearch {
     width: 34px;
-    transition: width 180ms ease-out;
+    transition: opacity var(--ui-fast);
     &:hover, &:focus-within, &.hasQuery { width: clamp(130px, 16vw, 206px); }
     .ant-input-affix-wrapper { width: 100%; padding-inline: 8px; overflow: hidden; }
     &:not(:hover, :focus-within, .hasQuery) .ant-input-affix-wrapper { background: transparent; border-color: transparent; }
@@ -48,7 +48,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 14px;
+    padding: 12px;
     scrollbar-gutter: stable;
   }
 
@@ -60,8 +60,8 @@
     grid-auto-rows: max-content;
   }
 
-  .workbenchGallery.isList { display: flex; flex-direction: column; gap: 5px; }
-  .workbenchCollectionEmpty { grid-column: 1 / -1; padding: 36px 12px; text-align: center; color: var(--sub); }
+  .workbenchGallery.isList { display: flex; flex-direction: column; gap: 4px; }
+  .workbenchCollectionEmpty { grid-column: 1 / -1; padding: 32px 12px; text-align: center; color: var(--sub); }
 
   .workbenchCard {
     min-width: 0;
@@ -71,10 +71,10 @@
     align-items: end;
     background: var(--surface-raised);
     border: 1px solid var(--hair);
-    border-radius: 9px;
+    border-radius: var(--radius-md);
     overflow: hidden;
     position: relative;
-    transition: border-color 140ms ease, background-color 140ms ease;
+    transition: opacity var(--ui-fast);
     &:hover, &:focus-within { border-color: var(--border-hover); background: var(--surface-hover); }
     &.isDropTarget { border-color: var(--accent-border); }
     &[draggable='true'] .workbenchCardOpen { cursor: grab; }
@@ -91,24 +91,23 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    &:focus-visible { outline: 2px solid var(--accent-border); outline-offset: -2px; }
     &:disabled { cursor: default; }
   }
 
   .isGrid .workbenchCard { display: block; }
   .isGrid .workbenchCardOpen { width: 100%; }
-  .workbenchCardMenu { margin: 0 5px 5px 0; }
+  .workbenchCardMenu { margin: 0 4px 4px 0; }
   .isGrid .workbenchCardMenu { position: absolute; right: 0; bottom: 0; }
-  .isGrid .workbenchCard:has(.workbenchCardMenu) .workbenchCardStatus { padding-inline-end: 28px; }
+  .isGrid .workbenchCard:has(.workbenchCardMenu) .workbenchCardStatus { padding-inline-end: 24px; }
   .workbenchCardCopy {
     display: grid;
     min-width: 0;
-    gap: 3px;
+    gap: 2px;
     padding: 8px 10px;
-    strong { font-size: 13px; }
+    strong { font-size: var(--text-body); }
     > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   }
-  .workbenchCardDescription, .workbenchCardStatus { font-size: 12px; color: var(--sub); }
+  .workbenchCardDescription, .workbenchCardStatus { font-size: var(--text-label); color: var(--sub); }
   .isGrid .workbenchCardDescription { display: none; }
   .isList .workbenchCard { align-items: center; }
   .isList .workbenchCardOpen { display: flex; align-items: center; }
@@ -132,11 +131,11 @@
       position: absolute;
       z-index: 1;
       inset: 6px auto auto 6px;
-      padding: 2px 5px;
-      border-radius: 4px;
+      padding: 2px 4px;
+      border-radius: var(--radius-sm);
       color: var(--ink);
       background: var(--surface);
-      font-size: 11px;
+      font-size: var(--text-small);
       font-variant-numeric: tabular-nums;
     }
   }
@@ -146,20 +145,20 @@
     display: flex;
     align-items: center;
     padding: 6px 8px;
-    gap: 5px;
+    gap: 4px;
     border-top: 1px solid var(--hair);
   }
-  .workbenchStrip { flex: 1; display: flex; gap: 7px; min-width: 0; padding-block: 1px 2px; overflow-x: auto; scrollbar-width: thin; }
+  .workbenchStrip { flex: 1; display: flex; gap: 6px; min-width: 0; padding-block: 2px 2px; overflow-x: auto; scrollbar-width: thin; }
   .workbenchFrame {
     flex: 0 0 86px;
     border: 1px solid var(--hair);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     overflow: hidden;
     background: var(--surface-raised);
     &:hover { border-color: var(--border-hover); }
     &[aria-current='true'] { border-color: var(--accent-border); background: var(--surface-hover); }
     .workbenchNumber { display: none; }
-    > span:last-child { display: block; padding: 3px 5px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    > span:last-child { display: block; padding: 2px 4px; font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
 }
 
@@ -179,21 +178,21 @@
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 8px 14px;
+  padding: 8px 12px;
   min-height: 49px;
   border-bottom: 1px solid var(--hair);
   .workbenchTitle {
     margin: 0;
     min-width: 0;
     font-weight: 650;
-    font-size: 15px;
+    font-size: var(--text-large);
     input { min-width: 0; width: min(320px, 100%); }
     button {
       color: inherit;
       font: inherit;
       background: transparent;
       border: 0;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       padding: 4px 6px;
       max-width: 100%;
       display: flex;
@@ -227,7 +226,7 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  padding: 14px;
+  padding: 12px;
   .generation-inputs {
     flex: 1;
     display: flex;
@@ -255,7 +254,7 @@
   .asset-prompt-editor, .generation-composer > textarea.ant-input {
     width: 100%;
     padding: 4px;
-    font-size: 14px;
+    font-size: var(--text-body);
     line-height: 1.75;
   }
   .generation-composer-footer {
@@ -286,10 +285,10 @@
     .image-subject { border-color: transparent; background: transparent; }
     .image-subject-toolbar { opacity: 1; pointer-events: auto; }
     .imageGalleryControls { flex: 0 0 auto; }
-    .assetImageProgress { display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 12px; }
+    .assetImageProgress { display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: var(--text-label); }
   }
   .workbenchPreviewFeedback:empty { display: none; }
-  .workbenchTaskLine { display: flex; justify-content: space-between; align-items: center; min-height: 26px; color: var(--sub); font-size: 12px; }
+  .workbenchTaskLine { display: flex; justify-content: space-between; align-items: center; min-height: 26px; color: var(--sub); font-size: var(--text-label); }
 }
 .workbenchInfo {
   min-width: 0;
@@ -299,8 +298,8 @@
   background: var(--surface);
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  .workbenchInfoHeader { padding: 10px 14px; }
-  .workbenchInfoHeader h3 { margin: 0; font-weight: 600; font-size: 13px; }
+  .workbenchInfoHeader { padding: 10px 12px; }
+  .workbenchInfoHeader h3 { margin: 0; font-weight: 600; font-size: var(--text-body); }
 }
 
 .standard-reference-strip {
@@ -308,7 +307,7 @@
   align-items: center;
   gap: 8px;
   overflow-x: auto;
-  padding: 2px 3px 5px 0;
+  padding: 2px 2px 4px 0;
   overscroll-behavior: contain;
 }
 .standard-reference-strip figure {
@@ -321,7 +320,7 @@
 .standard-reference-strip figure > button {
   width: 64px;
   height: 58px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 0;
   overflow: hidden;
 }
@@ -354,7 +353,7 @@
   width: 20px;
   height: 20px;
   border: 1px solid var(--border-control);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
 }

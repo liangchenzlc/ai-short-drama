@@ -244,8 +244,8 @@ export function DirectorSequencer({ scene, shot, camera, objects, selectedObject
                 </span>
             </header> : <header className="flex h-10 shrink-0 items-center gap-2 border-b px-3" style={{ borderColor: "var(--director-sequencer-border)" }}>
                 <button type="button" className="director-sequencer-transport" onClick={onPlayToggle} aria-label={playing ? "暂停" : "播放"} title={playing ? "暂停" : "播放"}>{playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}</button>
-                <span className="w-14 text-right text-[var(--fs-caption)] font-medium tabular-nums text-white/75">{formatTime(playhead)}</span>
-                <span className="text-[var(--fs-micro)] text-white/35">/ {formatTime(duration)} · {fps}fps</span>
+                <span className="w-14 text-right text-[length:var(--fs-caption)] font-medium tabular-nums text-white/75">{formatTime(playhead)}</span>
+                <span className="text-[length:var(--fs-micro)] text-white/35">/ {formatTime(duration)} · {fps}fps</span>
                 <span className="mx-1 h-4 w-px bg-white/10" />
                 <select className="director-sequencer-shot-select" value={shot.id} aria-label="当前镜头" onChange={(event) => onSelectShot(event.target.value)}>
                     {scene.shots.map((item, index) => <option key={item.id} value={item.id}>{index + 1}. {item.name}</option>)}
@@ -318,7 +318,7 @@ export function DirectorSequencer({ scene, shot, camera, objects, selectedObject
                         const boneTrackKeys: TrackKey[] = object.boneTracks?.flatMap((track) => track.keyframes.map((key) => ({ id: `bone-${track.bone}-${key.id}`, time: key.time, color: "#f0b36a", label: `${object.name} ${directorBoneLabel(track.bone)}`, easing: key.easing, target: { track: "object-bone" as const, objectId: object.id, bone: track.bone, keyframeId: key.id } }))) || [];
                         const transformKeys: TrackKey[] = object.keyframes.map((key) => ({ id: `transform-${key.id}`, time: key.time, color: "#61d2ad", label: `${object.name} Transform`, easing: key.easing, target: { track: "object-transform" as const, objectId: object.id, keyframeId: key.id } }));
                         return <div key={object.id} className="contents">
-                            <SequencerRow label={object.name} icon={isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />} selected={selectedObjectId === object.id && !selectedBone} onClick={() => { onSelectObject(object.id); onSelectBone(null); setExpanded((current) => ({ ...current, [object.id]: !isExpanded })); }}>
+                            <SequencerRow label={object.name} icon={isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />} selected={selectedObjectId === object.id && !selectedBone} onClick={() => { onSelectObject(object.id); onSelectBone(null); setExpanded((current) => ({ ...current, [object.id]: !isExpanded })); }}>
                                 {/* 折叠时这是唯一的关键帧入口，必须可删除。 */}
                                 <TrackKeys duration={duration} keys={[...transformKeys, ...boneTrackKeys]} selectedTarget={activeSelectedKey?.target} onSelectKey={selectTrackKey} onDeleteKey={deleteTrackKey} />
                             </SequencerRow>
@@ -365,10 +365,10 @@ function CameraTrackLabel({ label, value, keys, currentTime, onSelect, onSeek, o
     const next = times.find((time) => time > currentTime + DIRECTOR_KEYFRAME_EPSILON);
     const keyed = times.some((time) => Math.abs(time - currentTime) < DIRECTOR_KEYFRAME_EPSILON);
     return <div data-director-object-channel={dataChannel} className="director-sequencer-channel-label grid min-w-0 grid-cols-[minmax(0,1fr)_72px_68px] items-center gap-1 border-t bg-[#18343a] px-2 text-xs text-white/75" style={{ borderColor: "var(--director-sequencer-border)" }}>
-        <button type="button" className="min-w-0 truncate text-left focus-visible:outline focus-visible:outline-2" onClick={(event) => { onSelect?.(); releaseDirectorFocusAfterPointer(event); }}>{label}</button>
+        <button type="button" className="min-w-0 truncate text-left" onClick={(event) => { onSelect?.(); releaseDirectorFocusAfterPointer(event); }}>{label}</button>
         <div className="flex items-center justify-center gap-0.5">
             <button type="button" aria-label="上一关键帧" disabled={previous === undefined} className="size-5 rounded text-white/60 hover:bg-white/10 disabled:opacity-25" onClick={(event) => { if (previous !== undefined) onSeek(previous); releaseDirectorFocusAfterPointer(event); }}>‹</button>
-            {onToggle ? <button type="button" aria-label={keyed ? "当前帧有关键帧" : "当前帧无关键帧"} aria-pressed={keyed} className="grid size-5 place-items-center rounded text-white/80 hover:bg-white/10" onClick={(event) => { onToggle(); releaseDirectorFocusAfterPointer(event); }}><span aria-hidden className={`size-2 rotate-45 rounded-[1px] border ${keyed ? "border-white/80 bg-white/75" : "border-white/50"}`} /></button> : <span aria-hidden className="size-5" />}
+            {onToggle ? <button type="button" aria-label={keyed ? "当前帧有关键帧" : "当前帧无关键帧"} aria-pressed={keyed} className="grid size-5 place-items-center rounded text-white/80 hover:bg-white/10" onClick={(event) => { onToggle(); releaseDirectorFocusAfterPointer(event); }}><span aria-hidden className={`size-2 rotate-45 rounded-sm border ${keyed ? "border-white/80 bg-white/75" : "border-white/50"}`} /></button> : <span aria-hidden className="size-5" />}
             <button type="button" aria-label="下一关键帧" disabled={next === undefined} className="size-5 rounded text-white/60 hover:bg-white/10 disabled:opacity-25" onClick={(event) => { if (next !== undefined) onSeek(next); releaseDirectorFocusAfterPointer(event); }}>›</button>
         </div>
         <span className="truncate text-right tabular-nums text-white/55" title={value}>{value}</span>
