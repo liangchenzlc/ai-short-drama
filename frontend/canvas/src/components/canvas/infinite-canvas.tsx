@@ -1,3 +1,4 @@
+import { CANVAS_IMAGE_ASSET_DND_TYPE } from "./canvas-asset-tray";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { canvasWheelIntent } from "@/lib/canvas/canvas-wheel";
 
@@ -451,12 +452,22 @@ export function InfiniteCanvas({ interactive = true, containerRef, viewport, app
             }}
             onContextMenu={onContextMenu}
             onDragEnter={onFileDragEnter}
-            onDragLeave={onFileDragLeave}
+            onDragLeave={event => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) delete event.currentTarget.dataset.assetDrop;
+                onFileDragLeave?.(event);
+            }}
             onDragOver={(event) => {
                 event.preventDefault();
+                if (onFileDragOver && event.dataTransfer.types.includes(CANVAS_IMAGE_ASSET_DND_TYPE)) {
+                    const surface = event.currentTarget;
+                    const rect = surface.getBoundingClientRect();
+                    surface.dataset.assetDrop = "true";
+                    surface.style.setProperty("--drop-x", `${event.clientX - rect.left}px`);
+                    surface.style.setProperty("--drop-y", `${event.clientY - rect.top}px`);
+                }
                 onFileDragOver?.(event);
             }}
-            onDrop={onDrop}
+            onDrop={event => { delete event.currentTarget.dataset.assetDrop; onDrop?.(event); }}
         >
             <CanvasGrid appearance={appearance} mode={backgroundMode} />
             {graphicsLayer}

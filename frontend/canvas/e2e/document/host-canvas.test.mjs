@@ -1718,7 +1718,7 @@ test("助手来源链接定位远处节点，缺失来源保留画布且不修�
                         await notice.getByRole("button", { name: "返回画布", exact: true }).press("Enter");
                         await notice.waitFor({ state: "hidden" });
                     }
-                    await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor({ timeout: 60000 });
+                    await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor({ timeout: 60000 });
                     if (source === "far-node") {
                         await page.waitForFunction(() => {
                             const node = document.querySelector('[data-node-id="far-node"][data-node-selected="true"]');
@@ -1984,7 +1984,7 @@ test("导演台开发期间隐藏快捷入口，新增菜单和已有节点均�
                     await page.screenshot({ path: resolve(`.runtime/browser/director-developing-load-failure-${size.width}.png`) });
                     throw new Error(`${error.message}\n浏览器错误：${JSON.stringify(errors)}\n未实现接口：${JSON.stringify([...api.unimplemented])}\n页面内容：${(await page.locator("body").innerText()).slice(0, 2000)}`, { cause: error });
                 });
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 const exitFocus = page.getByRole("button", { name: "退出专注模式", exact: true });
                 if (await exitFocus.isVisible()) await exitFocus.click();
                 await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
@@ -2072,7 +2072,7 @@ test("图形视口预览不重复测量容器，窗口缩放后选区与DPR保�
                 await page.goto(`${browserBaseUrl}/canvas-app/canvas/parity-canvas`);
                 const node = page.locator('[data-node-id="text-one"]');
                 await node.waitFor({ state: "visible" });
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
                 await page.waitForFunction(() => {
                     const container = document.querySelector("[data-canvas-viewport]");
@@ -2381,10 +2381,10 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
             await page.mouse.up();
             for (let attempt = 0; api.waitingCommits() === 0 && attempt < 100; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
             assert.equal(api.waitingCommits(), 1);
-            await page.getByRole("button", { name: "打开画布菜单", exact: true }).click();
-            await page.getByRole("menuitem", { name: destination, exact: true }).press("Enter");
+            if (destination === "返回工作台") await page.getByRole("button", { name: destination, exact: true }).press("Enter");
+            else { await page.getByRole("button", { name: "更多画布操作" }).click(); await page.getByRole("menuitem", { name: destination, exact: true }).press("Enter"); }
             assert.equal(new URL(page.url()).pathname, "/canvas-app/canvas/parity-canvas");
-            await page.getByRole("button", { name: "画布保存状态：正在保存", exact: true }).waitFor({ state: "visible" });
+            await page.getByRole("status", { name: "画布保存状态：保存中", exact: true }).waitFor({ state: "visible" });
             if (editDuringSave) {
                 await page.getByRole("button", { name: "编辑节点名称：文字节点", exact: true }).click();
                 const title = page.getByRole("textbox", { name: "节点名称", exact: true });
@@ -2438,7 +2438,7 @@ test("设置与工作台导航等待画布保存，409保留草稿", { timeout: 
             useConfigStore.getState().updateConfig("textModel", "host-92::second");
         });
         await preferencesFailed;
-        await page.getByRole("button", { name: "打开画布菜单", exact: true }).click();
+        await page.getByRole("button", { name: "更多画布操作", exact: true }).click();
         await page.getByRole("menuitem", { name: "模型配置", exact: true }).click();
         await page.getByRole("button", { name: "画布保存状态：离开画布未完成", exact: true }).waitFor({ state: "visible" });
         await page.getByRole("alert").filter({ hasText: "数据已被修改，请重新加载最新内容后再操作。" }).waitFor({ state: "visible" });
@@ -2853,12 +2853,12 @@ test("补齐方案：上传确认、音视频字幕、兼容预览、历史刷�
                 await dialog.locator('input[type="file"]').setInputFiles({ name: "confirmed.txt", mimeType: "text/plain", buffer: Buffer.from("确认后插入文本") });
                 await dialog.getByRole("button", { name: "添加到画布（1）", exact: true }).click();
                 await page.waitForFunction(() => [...document.querySelectorAll('[data-node-id]')].length === 3);
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 await waitForSavedDocument(api, doc => doc.nodes.some(node => node.type === "text" && node.metadata?.content === "确认后插入文本"));
                 assert.equal(api.document().nodes.find(node => node.type === "text").metadata.content, "确认后插入文本");
                 await page.keyboard.press("Delete");
                 await page.waitForFunction(() => document.querySelectorAll('[data-node-id]').length === 2);
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 await waitForSavedDocument(api, doc => doc.nodes.length === 2);
 
                 await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
@@ -2890,7 +2890,7 @@ test("补齐方案：上传确认、音视频字幕、兼容预览、历史刷�
                 assert.equal(transcriptions, 1);
                 await subtitles.getByRole("button", { name: /保\s*存/ }).click();
                 await subtitles.waitFor({ state: "hidden" });
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 await waitForSavedDocument(api, doc => doc.nodes.find(node => node.id === "audio-one")?.metadata?.subtitleEntries?.[0]?.text === "转写字幕");
                 assert.equal(api.document().nodes.find(node => node.id === "audio-one").metadata.subtitleEntries[0].text, "转写字幕");
 
@@ -2948,7 +2948,7 @@ test("补齐方案：上传确认、音视频字幕、兼容预览、历史刷�
                 releaseHistoryCommit();
                 await history.waitFor({ state: "hidden" });
                 assert.equal(detailReads, detailsBeforeSelect + 2, "首次失败和明确重试各只读取一次详情");
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 await waitForSavedDocument(api, doc => doc.nodes.filter(node => node.type === "video").length === 2);
                 assert.equal(api.document().nodes.filter(node => node.type === "video").length, 2);
                 assert.deepEqual([...api.unimplemented], []);
@@ -3051,7 +3051,7 @@ test("多选画布媒体可通过右键菜单按视觉顺序发起批量下载",
                 await page.screenshot({ path: resolve(`.runtime/browser/canvas-batch-download-load-failure-${width}-${theme}.png`) });
                 throw new Error(`${error.message}\n${JSON.stringify({ errors, unimplemented: [...api.unimplemented], body: (await page.locator("body").innerText()).slice(0, 2000) })}`, { cause: error });
             });
-            await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+            await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
             await page.getByRole("button", { name: "适合屏幕", exact: true }).click();
             await image.click({ position: { x: 80, y: 8 } });
             await audio.click({ modifiers: ["Shift"], position: { x: 80, y: 8 } });
@@ -3104,7 +3104,7 @@ test("关联节点视口保持可见并只做必要平移", { timeout: 180000 },
                 await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 60000 });
                 const source = page.locator('[data-node-id="text-one"]');
                 await source.waitFor({ state: "visible", timeout: 60000 });
-                await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+                await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
                 if (scenario.sidebar) {
                     await page.getByRole("button", { name: "AI 创作助手", exact: true }).click();
                     await page.getByRole("textbox", { name: "给助手的消息" }).waitFor({ state: "visible" });

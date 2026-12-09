@@ -1,12 +1,12 @@
+import { Segmented } from "antd";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CircleUserRound, Crosshair, FileText, FolderOpen, ImageIcon, Images, Info, Music2, PanelLeftClose, Plus, Search, X } from "lucide-react";
+import { CircleUserRound, Crosshair, FileText, FolderOpen, ImageIcon, Images, Info, Music2, PanelLeftClose, Plus, Search, Video, X } from "lucide-react";
 
 import { FloatingDock, type FloatingDockEntry } from "@/components/ui/aceternity/floating-dock";
 import { useCanvasAssetLibrary } from "./use-canvas-asset-library";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { CanvasAssetDetailDrawer, type CanvasAssetDetailTarget } from "@/components/canvas/canvasAssetDetailDrawer";
-import { useResourceVideoPlayback } from "@/hooks/use-resource-video-playback";
 import { useCanvasOverlayLayer } from "@/components/canvas/canvas-overlay-layer";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
@@ -202,10 +202,10 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                         transition={aceternityMotion.spring.panel}
                         ref={panelRef}
                         data-canvas-asset-tray
-                        className="canvas-asset-tray-panel aceternity-floating-panel absolute bottom-[var(--canvas-dock-popover-offset)] left-0 flex w-[min(88vw,312px)] origin-bottom-left flex-col overflow-hidden rounded-[var(--r-2xl)] p-2.5"
-                        style={{ background: theme.spatial.elevated, color: theme.node.text, height: safeTrayHeight, minHeight: Math.min(TRAY_MIN_HEIGHT, getMaxTrayHeight()), maxHeight: "calc(100vh - 6rem)", boxShadow: `0 32px 100px ${theme.spatial.shadow}` }}
+                        className="canvas-asset-tray-panel aceternity-floating-panel absolute bottom-[var(--canvas-dock-popover-offset)] left-0 flex w-[min(88vw,312px)] origin-bottom-left flex-col overflow-hidden rounded-[var(--r-2xl)] p-3"
+                        style={{ background: "var(--ui-raised)", color: theme.node.text, height: safeTrayHeight, minHeight: Math.min(TRAY_MIN_HEIGHT, getMaxTrayHeight()), maxHeight: "calc(100vh - 6rem)", boxShadow: "var(--shadow-overlay)" }}
                     >
-                        <button type="button" className="canvas-asset-tray-resize-handle absolute left-1/2 top-1 z-10 flex h-5 w-28 -translate-x-1/2 items-center justify-center rounded-full opacity-35 studioFeedbackMotion hover:opacity-75" onPointerDown={startResize} aria-label="从顶部调整素材托盘高度" title="拖动调整高度">
+                        <button type="button" className="canvas-asset-tray-resize-handle absolute left-1/2 top-1 z-10 flex h-5 w-28 -translate-x-1/2 items-center justify-center rounded-full opacity-70 studioFeedbackMotion hover:opacity-75" onDoubleClick={() => setTrayHeight(clampTrayHeight(TRAY_DEFAULT_HEIGHT))} title="拖动调整高度，双击复位" onPointerDown={startResize} aria-label="从顶部调整素材托盘高度">
                             <span className="h-1 w-12 rounded-full bg-current" />
                         </button>
 
@@ -225,14 +225,11 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
                             </motion.button>
                         </div>
 
-                        <div className={cn("relative grid gap-1 rounded-[var(--r-lg)] p-0.5", showLibrary ? "grid-cols-2" : "grid-cols-1")} style={{ background: theme.spatial.surface }}>
-                            {showLibrary ? <TrayTabButton active={tab === "library"} label={`素材库 ${assetImages.length}`} theme={theme} onClick={() => setTab("library")} /> : null}
-                            <TrayTabButton active={tab === "canvas"} label={`当前画布 ${canvasImages.length}`} theme={theme} onClick={() => setTab("canvas")} />
-                        </div>
+                        <Segmented<TrayTab> block aria-label="素材来源" value={tab} onChange={setTab} options={[...(showLibrary ? [{ value: "library" as const, label: "资产库" }] : []), { value: "canvas", label: "本画布" }]} />
 
-                        <label className="mt-2 flex h-8 items-center gap-1.5 rounded-lg px-2.5 focus-within:ring-2" style={{ background: theme.spatial.surface }}>
+                        <label className="canvasTraySearch">
                             <Search className="size-3.5 shrink-0" style={{ color: theme.node.muted }} />
-                            <input type="search" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索素材..." className="min-w-0 flex-1 bg-transparent text-[length:var(--fs-tiny)] outline-none placeholder:opacity-55" aria-label="搜索素材" />
+                            <input type="search" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索素材" className="min-w-0 flex-1 bg-transparent text-[length:var(--fs-tiny)] outline-none placeholder:opacity-55" aria-label="搜索素材" />
                             {keyword ? <button type="button" className="grid size-6 shrink-0 place-items-center rounded-full opacity-55 hover:opacity-100" onClick={() => setKeyword("")} aria-label="清空搜索"><X className="size-3.5" /></button> : null}
                         </label>
 
@@ -291,15 +288,6 @@ export function CanvasAssetTray({ assetImages, canvasImages, showLibrary = true,
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
-function TrayTabButton({ active, label, theme, onClick }: { active: boolean; label: string; theme: CanvasTheme; onClick: () => void }) {
-    return (
-        <button type="button" className={cn("relative z-10 h-7 rounded-[var(--dock-item-radius)] px-2 text-[length:var(--fs-tiny)] font-semibold outline-none studioFeedbackMotion ", active ? "" : "opacity-55 hover:opacity-90")} style={{ color: active ? theme.node.text : theme.node.muted }} onClick={onClick}>
-            {active ? <motion.span layoutId="canvas-asset-tray-active-tab" className="absolute inset-0 -z-10 rounded-[var(--dock-item-radius)]" style={{ background: theme.node.panel, boxShadow: `0 6px 16px ${theme.spatial.shadow}` }} transition={aceternityMotion.spring.dock} /> : null}
-            {label}
-        </button>
-    );
-}
-
 function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "image", icon, active = false, draggable = false, motionEnabled, onClick, onDragStart }: { title: string; projectId?: string | null; imageUrl: string; storageKey?: string; mediaKind?: string; icon: ReactNode; active?: boolean; draggable?: boolean; motionEnabled: boolean; onClick: () => void; onDragStart?: (event: DragEvent<HTMLElement>) => void }) {
     const theme = canvasThemes[useActiveTheme()];
     const subtitle = projectId ? "项目素材" : projectId === null ? "个人素材" : draggable ? "拖入画布或点击插入" : "点击定位到画布";
@@ -317,7 +305,7 @@ function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "ima
             onDragStartCapture={onDragStart}
         >
             <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[var(--dock-item-radius)]" style={{ background: theme.node.fill }}>
-                {mediaKind === "text" ? <FileText className="size-4 opacity-55" /> : mediaKind === "audio" ? <Music2 className="size-4 opacity-55" /> : mediaKind === "video" ? <TrayVideoPreview storageKey={storageKey || ""} url={imageUrl} /> : imageUrl || storageKey ? <CachedResourceImage storageKey={storageKey} src={imageUrl} alt="" width={36} height={36} className="size-full object-cover" draggable={false} fallback={<ImageIcon className="size-3.5 opacity-55" />} /> : <ImageIcon className="size-3.5 opacity-55" />}
+                {mediaKind === "text" ? <FileText className="size-4 opacity-55" /> : mediaKind === "audio" ? <Music2 className="size-4 opacity-55" /> : mediaKind === "video" ? <Video className="size-4" /> : imageUrl || storageKey ? <CachedResourceImage storageKey={storageKey} src={imageUrl} alt="" width={36} height={36} className="size-full object-cover" draggable={false} fallback={<ImageIcon className="size-3.5 opacity-55" />} /> : <ImageIcon className="size-3.5 opacity-55" />}
             </span>
             <span className="min-w-0">
                 <span className="block truncate text-[length:var(--fs-tiny)] font-semibold">{title}</span>
@@ -328,11 +316,6 @@ function AssetTrayRow({ title, projectId, imageUrl, storageKey, mediaKind = "ima
     );
 }
 
-function TrayVideoPreview({ storageKey, url }: { storageKey: string; url: string }) {
-    const playback = useResourceVideoPlayback(storageKey, url);
-    if (!playback.url || playback.error) return <ImageIcon className="size-3.5 opacity-55" />;
-    return <video src={playback.url} muted playsInline preload="metadata" className="size-full object-cover" onError={() => { if (!playback.requestCompatible()) playback.fail(); }} />;
-}
 
 function TrayEmpty({ text, theme }: { text: string; theme: CanvasTheme }) {
     return (

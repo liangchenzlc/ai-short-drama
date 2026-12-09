@@ -40,6 +40,7 @@ for (const entry of ["autosave", "explicit", "reupload"]) for (const change of [
     const stored = { id: "canvas", nodes: [source, generated], connections: [], chatSessions: [], activeChatId: null, appearance: observed.canvasAppearance, backgroundMode: "dots", showImageInfo: false };
     const writes = [];
     const context = vm.createContext({
+        flushPendingNodeWrites() {},
         projectId: "canvas", projectLoaded: true, localMode: true, editorProjectIdRef: { current: "canvas" }, historyPausedRef: { current: false },
         observedContentRef: { current: observed }, observedAtRender: observed, nodes, connections: [], chatSessions: [], activeChatId: null,
         canvasAppearance: observed.canvasAppearance, backgroundMode: "dots", showImageInfo: false,

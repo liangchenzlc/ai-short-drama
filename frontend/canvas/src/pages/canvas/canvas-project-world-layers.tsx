@@ -1,8 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
+import { isPlainMediaCard } from "@/lib/canvas/mediaNodeRender";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { TriangleAlert, Link2 } from "lucide-react";
 
-import { ConnectionPath, canvasConnectionPath } from "@/components/canvas/canvas-connections";
-import { subscribeCanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
+import { createEdgeHover } from "@/lib/canvas/edgeHover";
+import { ConnectionPath, DraggingConnectionPath, canvasConnectionPath } from "@/components/canvas/canvas-connections";
+import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
 import type { CanvasVideoCropRect } from "@/components/canvas/canvas-video-crop-dialog";
@@ -55,7 +58,7 @@ type CanvasProjectWorldLayersProps = {
     batchMotionById: Map<string, { x: number; y: number; index: number }>;
     showImageInfo: boolean;
     reduceMediaEffects: boolean;
-    resourceReferenceByNodeId: Map<string, CanvasResourceReference>;
+    edgeViewport: CanvasSpatialBounds;
     mentionReferencesByNodeId: Map<string, CanvasResourceReference[]>;
     mediaEffectsDisabledNodeId?: string | null;
     selectedNodeBounds: NodeBounds;
@@ -108,42 +111,14 @@ const EMPTY_CANVAS_NODES: CanvasNodeData[] = [];
 
 export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(props: CanvasProjectWorldLayersProps) {
     const { viewportScale } = props;
-    const connectionLayerRef = useRef<SVGSVGElement>(null);
-    useLayoutEffect(() => {
-        const layer = connectionLayerRef.current;
-        const container = props.containerRef.current || layer?.closest<HTMLDivElement>("[data-canvas-viewport]");
-        if (!container || !layer) return;
-        const groups = new Map<string, SVGGElement>();
-        layer.querySelectorAll<SVGGElement>("g[data-canvas-connection-id]").forEach((group) => {
-            const id = group.dataset.canvasConnectionId;
-            if (id) groups.set(id, group);
-        });
-        return subscribeCanvasNodeDragPreview(container, (preview) => {
-            for (const { connection, from, to } of props.displayConnections) {
-                if (preview && !preview.nodeIds.has(from.id) && !preview.nodeIds.has(to.id)) continue;
-                const group = groups.get(connection.id);
-                if (!group) continue;
-                const movedFrom = preview?.nodeIds.has(from.id) ? { ...from, position: { x: from.position.x + preview.x, y: from.position.y + preview.y } } : from;
-                const movedTo = preview?.nodeIds.has(to.id) ? { ...to, position: { x: to.position.x + preview.x, y: to.position.y + preview.y } } : to;
-                const { pathD, startX, startY, endX, endY } = canvasConnectionPath(connection, movedFrom, movedTo, props.scriptScrollTopById[from.id] || 0, props.scriptScrollTopById[to.id] || 0);
-                group.querySelectorAll<SVGPathElement>("path[d]").forEach((path) => path.setAttribute("d", pathD));
-                const endpoints = group.querySelectorAll<SVGCircleElement>("circle");
-                endpoints[0]?.setAttribute("cx", String(startX));
-                endpoints[0]?.setAttribute("cy", String(startY));
-                endpoints[1]?.setAttribute("cx", String(endX));
-                endpoints[1]?.setAttribute("cy", String(endY));
-                const gradient = group.querySelector<SVGLinearGradientElement>("linearGradient[gradientUnits]");
-                gradient?.setAttribute("x1", String(startX));
-                gradient?.setAttribute("y1", String(startY));
-                gradient?.setAttribute("x2", String(endX));
-                gradient?.setAttribute("y2", String(endY));
-            }
-        });
-    }, [props.containerRef, props.displayConnections, props.scriptScrollTopById]);
-    const [activeMediaNodeId, setActiveMediaNodeId] = useState<string | null>(null);
+    const liveNodes = useRef(props.nodeById);
+    useLayoutEffect(() => { liveNodes.current = props.nodeById; }, [props.nodeById]);
+    const getLiveNode = useCallback((id: string) => liveNodes.current.get(id), []);
+    const [edgeHover] = useState(createEdgeHover);
+    const [activeMediaNodeId, setActiveMediaNodeId] = useCanvasVideoSlot();
     useEffect(() => {
         if (activeMediaNodeId && !props.nodeById.has(activeMediaNodeId)) setActiveMediaNodeId(null);
-    }, [activeMediaNodeId, props.nodeById]);
+    }, [activeMediaNodeId, props.nodeById, setActiveMediaNodeId]);
     const orderedVisibleNodes = useMemo(() => [
         ...props.visibleNodes.filter(isFrameNode).sort((a,b) => frameAncestors(a, props.nodeById).length - frameAncestors(b, props.nodeById).length),
         ...sortCanvasNodesByStackOrder(props.visibleNodes.filter((node) => !isFrameNode(node)), props.nodeStackOrder),
@@ -168,25 +143,21 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
     return (
         <>
             <svg
-                ref={connectionLayerRef}
                 className="absolute overflow-visible"
                 viewBox={`${props.connectionLayerBounds.left} ${props.connectionLayerBounds.top} ${props.connectionLayerBounds.width} ${props.connectionLayerBounds.height}`}
                 style={{ left: props.connectionLayerBounds.left, top: props.connectionLayerBounds.top, width: props.connectionLayerBounds.width, height: props.connectionLayerBounds.height, pointerEvents: "none", zIndex: 0 }}
             >
-                {props.displayConnections.map(({ connection, from, to }) => (
-                    <ConnectionPath
-                        key={connection.id}
-                        connection={connection}
-                        from={from}
-                        to={to}
-                        fromScrollTop={props.scriptScrollTopById[from.id] || 0}
-                        toScrollTop={props.scriptScrollTopById[to.id] || 0}
-                        active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
-                        visualMode="full"
-                        onSelect={() => props.onConnectionSelect(connection.id)}
-                        onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
-                    />
-                ))}
+                {props.displayConnections.map(({ connection, from, to }) => {
+                    const edge = { connection, from, to,
+                        fromScrollTop: props.scriptScrollTopById[from.id] || 0, toScrollTop: props.scriptScrollTopById[to.id] || 0,
+                        active: props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id),
+                        simplified: viewportScale < 0.28, hover: edgeHover, animate: !props.reduceMediaEffects,
+                        onSelect: props.onConnectionSelect, onContextMenu: props.onConnectionContextMenu,
+                    };
+                    return props.dragPreview && (props.dragPreview.nodeIds.has(from.id) || props.dragPreview.nodeIds.has(to.id))
+                        ? <DraggingConnectionPath key={connection.id} {...edge} container={props.containerRef} viewport={props.edgeViewport} />
+                        : <ConnectionPath key={connection.id} {...edge} />;
+                })}
                 {path && <path d={path.pathD} className="canvasRejectedPath" fill="none" vectorEffect="non-scaling-stroke" />}
             </svg>
             {path && rejected && <span className="canvasRejectedReason" role="alert" tabIndex={0} aria-label={rejected.reason} title={rejected.reason} style={{scale: 1 / viewportScale, left: (path.startX + path.endX) / 2, top: (path.startY + path.endY) / 2}}><TriangleAlert size={16} strokeWidth={1.5}/><span role="tooltip">{rejected.reason}</span></span>}
@@ -196,8 +167,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     <CanvasFrameNode
                         key={node.id}
                         data={node}
-                        dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         readOnly={props.readOnly}
+                        dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         groupProgress={props.groupRun.progress?.id === node.id ? props.groupRun.progress.value : undefined}
                         onGroupRun={props.groupRun.toggle}
                         childNodes={framePreviewNodes(node)}
@@ -214,26 +185,28 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     />
                 ) : (
                     <CanvasNode
+                        getLiveNode={getLiveNode}
                         key={node.id}
                         data={node}
+                        readOnly={props.readOnly}
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
                         mediaActive={activeMediaNodeId === node.id}
                         onMediaPlayRequest={setActiveMediaNodeId}
                         imageCropActive={props.imageCropNodeId === node.id}
-                        onCancelImageCrop={props.onCancelImageCrop}
-                        onConfirmImageCrop={props.onConfirmImageCrop}
+                        onCancelImageCrop={props.imageCropNodeId === node.id ? props.onCancelImageCrop : undefined}
+                        onConfirmImageCrop={props.imageCropNodeId === node.id ? props.onConfirmImageCrop : undefined}
                         annotationActive={props.annotationNodeId === node.id}
-                        onCancelAnnotation={props.onCancelAnnotation}
-                        onConfirmAnnotation={props.onConfirmAnnotation}
+                        onCancelAnnotation={props.annotationNodeId === node.id ? props.onCancelAnnotation : undefined}
+                        onConfirmAnnotation={props.annotationNodeId === node.id ? props.onConfirmAnnotation : undefined}
                         maskEditActive={props.maskEditNodeId === node.id}
-                        maskEditConfig={props.maskEditConfig}
-                        onCancelMaskEdit={props.onCancelMaskEdit}
-                        onConfirmMaskEdit={props.onConfirmMaskEdit}
+                        maskEditConfig={props.maskEditNodeId === node.id ? props.maskEditConfig : undefined}
+                        onCancelMaskEdit={props.maskEditNodeId === node.id ? props.onCancelMaskEdit : undefined}
+                        onConfirmMaskEdit={props.maskEditNodeId === node.id ? props.onConfirmMaskEdit : undefined}
                         videoCropActive={props.videoCropNodeId === node.id}
-                        onCancelVideoCrop={props.onCancelVideoCrop}
-                        onConfirmVideoCrop={props.onConfirmVideoCrop}
+                        onCancelVideoCrop={props.videoCropNodeId === node.id ? props.onCancelVideoCrop : undefined}
+                        onConfirmVideoCrop={props.videoCropNodeId === node.id ? props.onConfirmVideoCrop : undefined}
                         isRelated={props.relatedNodeIds.has(node.id)}
                         isFocusRelated={props.activeNodeId === node.id}
                         isConnectionTarget={(props.connectionTargetNodeId === node.id && !props.rejection) || props.batchConnectionPreview?.targetNodeId === node.id}
@@ -253,9 +226,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         batchMotion={props.batchMotionById.get(node.id)}
                         showImageInfo={props.showImageInfo}
                         reduceMediaEffects={props.reduceMediaEffects || props.mediaEffectsDisabledNodeId === node.id}
-                        resourceLabel={props.resourceReferenceByNodeId.get(node.id)}
-                        mentionReferences={props.mentionReferencesByNodeId.get(node.id) || EMPTY_RESOURCE_REFERENCES}
-                        renderNodeContent={props.renderCanvasNodeContent}
+                        mentionReferences={node.type === "text" ? props.mentionReferencesByNodeId.get(node.id) || EMPTY_RESOURCE_REFERENCES : EMPTY_RESOURCE_REFERENCES}
+                        renderNodeContent={isPlainMediaCard(node) ? undefined : props.renderCanvasNodeContent}
                         drawingProjectId={props.projectId}
                         onMouseDown={props.onNodeMouseDown}
                         onHoverStart={props.onNodeHoverStart}

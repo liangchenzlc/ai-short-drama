@@ -16,11 +16,13 @@ export function CanvasActiveTaskPanel({ tasks, align = "right", topInset = "var(
     const [open, setOpen] = useState(false);
     const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
 
+    const ticking = open && tasks.some(task => task.status === "running" || task.status === "queued");
     useEffect(() => {
-        if (!tasks.length) return;
+        if (!ticking) return;
+        setNow(Date.now());
         const timer = window.setInterval(() => setNow(Date.now()), 1_000);
         return () => window.clearInterval(timer);
-    }, [tasks.length]);
+    }, [ticking]);
 
     useEffect(() => {
         if (expandedTaskId && !tasks.some((task) => task.id === expandedTaskId)) setExpandedTaskId(null);
@@ -149,7 +151,7 @@ function ActiveTaskCard({
                             </span>
                         </span>
                         <span className="mt-1 block truncate text-[length:var(--fs-label)]" style={{ color: theme.node.muted }} title={generationTaskStageLabel(task)}>
-                            {generationTaskStageLabel(task)}
+                            {task.clientContext?.nodeId ? `${task.clientContext.nodeId} · ` : ""}{generationTaskStageLabel(task)}
                         </span>
                         {task.delivery?.[0] ? <span className="mt-1 block text-[length:var(--fs-tiny)] tabular-nums" style={{ color: theme.node.muted }}>{generationTaskDeliveryLabel(task.delivery[0])}</span> : null}
                     </span>
@@ -181,14 +183,14 @@ function ActiveTaskCard({
                 {/* 进度百分比显示（对应 #98 决策3：列表视图）*/}
                 {progress !== undefined && task.status === "running" ? (
                     <div className="mt-1 flex items-center justify-between text-[length:var(--fs-micro)]" style={{ color: theme.node.muted }}>
-                        <span>{durationLabel}</span>
+                        <span className="tabular-nums">{durationLabel}</span>
                         <span className="font-medium tabular-nums" style={{ color: statusTone }}>
                             {progress}%
                         </span>
                     </div>
                 ) : (
                     <div className="mt-3 grid grid-cols-1 gap-2 text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
-                        <span className="inline-flex min-w-0 items-center gap-1 truncate" title={durationLabel}>
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate tabular-nums" title={durationLabel}>
                             <Clock3 className="size-3.5 shrink-0" />
                             {durationLabel}
                         </span>

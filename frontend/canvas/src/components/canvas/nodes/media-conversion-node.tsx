@@ -34,11 +34,13 @@ import { useUpstreamNodes } from "../canvas-node-graph-context";
 type MediaConversionNodeContentProps = {
     node: CanvasNodeData;
     theme: CanvasTheme;
+    mediaActive?: boolean;
+    onMediaPlayRequest?: (id: string) => void;
 };
 
 const OPERATIONS = Object.keys(MEDIA_CONVERSION_OPERATION_LABELS) as MediaConversionOperation[];
 
-export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeContentProps) {
+export function MediaConversionNodeContent({ node, theme, mediaActive, onMediaPlayRequest }: MediaConversionNodeContentProps) {
     const { updateMetadata, updateNode, openVideoSegment } = useCanvasNodeActions();
     const upstream = useUpstreamNodes(node.id);
     const localRuntimeConnection = useLocalRuntimeStore((runtime) => runtime.connection);
@@ -386,7 +388,7 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                     ) : input?.type === CanvasNodeType.Image && sourceUrl ? (
                         <img src={sourceUrl} alt="转换输入" className="absolute inset-0 size-full object-contain" draggable={false} />
                     ) : input?.type === CanvasNodeType.Video && sourceUrl ? (
-                        <video src={sourceUrl} className="absolute inset-0 size-full object-contain" controls preload="metadata" />
+                        mediaActive ? <video src={sourceUrl} className="absolute inset-0 size-full object-contain" controls autoPlay preload="metadata" /> : <button type="button" className="absolute inset-0 grid place-items-center" aria-label="播放转换输入视频" onClick={() => onMediaPlayRequest?.(node.id)}><Video size={24} strokeWidth={1.5} /></button>
                     ) : (
                         <div className="absolute inset-0 grid place-items-center" style={{ color: theme.node.muted }}>
                             {input?.type === CanvasNodeType.Video ? <Video className="size-6 opacity-35" aria-hidden="true" /> : <ImageIcon className="size-6 opacity-35" aria-hidden="true" />}

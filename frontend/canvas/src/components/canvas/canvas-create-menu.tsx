@@ -19,6 +19,7 @@ export type CanvasCreateCommand = {
 
 export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节点", showSearch = layout === "list", showSectionTitles = true, showResources = true }: { commands: CanvasCreateCommand[]; layout?: "grid" | "list"; title?: string; showSearch?: boolean; showSectionTitles?: boolean; showResources?: boolean }) {
     const theme = canvasThemes[useActiveTheme()];
+    const [showAdvanced, setShowAdvanced] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [query, setQuery] = useState("");
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -29,12 +30,12 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
         // LibTV's default list keeps the primary creation/import flow compact.
         // Advanced node types remain available through the same search box, so
         // hiding them here changes presentation without removing capability.
-        if (layout === "list" && showSearch && !normalizedQuery) {
+        if (layout === "list" && showSearch && !showAdvanced && !normalizedQuery) {
             const advancedLabels = new Set(["绘图", "文件夹", "批量创作表"]);
             return filtered.filter((command) => !advancedLabels.has(command.label));
         }
         return filtered;
-    }, [commands, layout, normalizedQuery, showSearch]);
+    }, [commands, layout, normalizedQuery, showSearch, showAdvanced]);
     const projectCommands = visibleCommands.filter((command) => command.section === "project");
     const nodeCommands = visibleCommands.filter((command) => command.section === "node");
     const workflowCommands = visibleCommands.filter((command) => command.section === "workflow");
@@ -103,6 +104,7 @@ export function CanvasCreateMenu({ commands, layout = "grid", title = "添加节
                 <MenuSection title="导入资源" color={theme.node.muted} spaced />
                 {layout === "list" ? <CanvasCreateCommandList commands={resourceCommands} /> : <CanvasCreateCommandGrid commands={resourceCommands} variant="compact" />}
             </> : null}
+            {layout === "list" && !showAdvanced && visibleCommands.length < commands.length && !normalizedQuery && <button type="button" className="canvasMoreNodes" onClick={() => setShowAdvanced(true)}>更多节点…</button>}
         </div>
     );
 }
@@ -152,31 +154,15 @@ function CanvasCreateCommandGrid({ commands, variant }: { commands: CanvasCreate
                     className={cn(
                         "group min-w-0 overflow-hidden border border-black/10 bg-white/70 outline-none studioFeedbackMotion  dark:border-white/10 dark:bg-white/[.04]",
                         command.disabledReason ? "cursor-not-allowed opacity-40 grayscale" : "hover:border-black/20 hover:bg-black/5 dark:hover:border-white/20 dark:hover:bg-white/8",
-                        variant === "node"
-                            ? "flex h-[var(--canvas-create-node-height)] flex-col items-start justify-between rounded-[var(--dock-item-radius)] px-2 py-2 text-left"
-                            : variant === "workflow"
-                                ? "flex h-[var(--canvas-create-resource-height)] items-center justify-start gap-2 rounded-[var(--dock-item-radius)] px-2 text-left"
-                                : "flex h-[var(--canvas-create-resource-height)] items-center justify-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-center",
+                        "flex h-16 flex-col items-center justify-center gap-1 rounded-[var(--radius-md)] p-2 text-center",
                     )}
                     style={{ color: theme.node.text, "--tw-ring-color": theme.toolbar.border } as CSSProperties}
                     title={command.disabledReason ? `${command.label}：${command.disabledReason}` : command.label}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={() => { if (!command.disabledReason) command.onClick(); }}
                 >
-                    {variant === "node" ? (
-                        <>
-                            <span className="flex w-full min-w-0 items-center justify-between gap-1">
-                                <span className="grid size-6 shrink-0 place-items-center opacity-65 studioFeedbackMotion group-hover:opacity-100 [&_svg]:size-5">{command.icon}</span>
-                                {command.badge ? <span className="shrink-0 font-medium leading-none" style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)" }}>{command.badge}</span> : null}
-                            </span>
-                            <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
-                        </>
-                    ) : (
-                        <>
-                            <span className="grid size-4 shrink-0 place-items-center opacity-65 studioFeedbackMotion group-hover:opacity-100 [&_svg]:size-3.5">{command.icon}</span>
-                            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
-                        </>
-                    )}
+                    <span className="inline-flex items-center gap-1 [&_svg]:size-4">{command.icon}{command.badge && <small>{command.badge}</small>}</span>
+                    <span className="w-full truncate text-[length:var(--text-label)]">{command.label}</span>
                 </motion.button>
             ))}
         </div>

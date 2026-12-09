@@ -351,8 +351,6 @@ function InfiniteCanvasPage() {
     const [pickConnectNodeId, setPickConnectNodeId] = useState<string | null>(null);
     const [referenceError, setReferenceError] = useState<CanvasUploadStatus | null>(null);
     const [scriptScrollTopById, setScriptScrollTopById] = useState<Record<string, number>>({});
-    const [titleEditing, setTitleEditing] = useState(false);
-    const [titleDraft, setTitleDraft] = useState("");
     const [shortcutRequestNonce, setShortcutRequestNonce] = useState(0);
     const [workspaceView, setWorkspaceView] = useState<"workflow" | "storyboard">("workflow");
 
@@ -438,7 +436,7 @@ function InfiniteCanvasPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const { loadError, personalSaveError, personalSavePending, retryLoad, addedSkills, clearCanvasFiles, createAndOpenCanvas, currentProject, deleteCurrentProject, renameCurrentProject, reloadLatestCanvasProject, restoreCanvasProjectVersion, flushCanvasProject, saveCanvasProject, forceSaveCanvasProject, updateProject } = useCanvasProjectLifecycle({
+    const { loadError, personalSaveError, personalSavePending, retryLoad, addedSkills, clearCanvasFiles, createAndOpenCanvas, currentProject, deleteCurrentProject, reloadLatestCanvasProject, restoreCanvasProjectVersion, flushCanvasProject, saveCanvasProject, forceSaveCanvasProject, updateProject } = useCanvasProjectLifecycle({
         projectId,
         projectLoaded,
         nodes,
@@ -471,6 +469,8 @@ function InfiniteCanvasPage() {
         cleanupCanvasFiles,
     });
 
+    const generatingFixtureTimer = useRef<number | undefined>(undefined);
+    useEffect(() => () => window.clearTimeout(generatingFixtureTimer.current), [projectId]);
     const fixtureAppliedRef = useRef<string | null>(null);
     useEffect(() => {
         if (!projectLoaded || readOnly || searchParams.get("fixture") !== "libtv-storyboard") return;
@@ -622,7 +622,7 @@ function InfiniteCanvasPage() {
         // immediately after a refresh. The fixture intentionally re-enters the
         // running state after that guard so the visual contract can be audited
         // without pretending a real backend task exists.
-        window.setTimeout(() => {
+        generatingFixtureTimer.current = window.setTimeout(() => {
             setNodes((current) => current.map((node) => node.metadata?.fixture === "libtv-generating" ? {
                 ...node,
                 metadata: {
@@ -759,7 +759,7 @@ function InfiniteCanvasPage() {
         })().catch((error) => message.error(error instanceof Error ? `删除画布失败：${error.message}` : "删除画布失败"));
     }, [canvasProjects, deleteCurrentProject, message, modal, projectId]);
 
-    const versions = useCanvasVersionHistory(projectId, restoreCanvasProjectVersion, currentProject);
+    const versions = useCanvasVersionHistory(projectId, restoreCanvasProjectVersion, currentProject, duplicateCanvasFromMenu);
     // 画布右侧只有一个栏位：助手和版本记录互斥，谁被打开另一个就让位。
     const assistant = useCreativeAssistantLayout();
     const canvasMainRef = useRef<HTMLElement>(null);
@@ -1789,7 +1789,7 @@ function InfiniteCanvasPage() {
         previewNode,
         reduceMediaEffects,
         relatedHighlight,
-        resourceReferenceByNodeId,
+        edgeViewport,
         selectedNodeBounds,
         selectedVideoNodes,
         skillMentionReferences,
@@ -1803,6 +1803,7 @@ function InfiniteCanvasPage() {
         assets,
         viewport,
         viewportSize: size,
+        scriptScrollTopById,
         mediaPerformanceMode,
         selectedNodeIds,
         hoveredNodeId,
@@ -2036,17 +2037,21 @@ function InfiniteCanvasPage() {
         beginBatchConnection: () => beginBatchConnectionMode(Array.from(selectedNodeIdsRef.current)),
     });
 
-    const startTitleEditing = useCallback(() => {
-        setTitleDraft(workspaceProject?.title || "未命名工作区");
-        setTitleEditing(true);
-    }, [workspaceProject?.title]);
-
-    const finishTitleEditing = useCallback(() => {
-        const nextTitle = titleDraft.trim();
-        if (nextTitle) renameCurrentProject(nextTitle);
-        setTitleEditing(false);
-    }, [renameCurrentProject, titleDraft]);
-
+    const cancelNodeTask = useCallback((node: CanvasNodeData) => {
+        const task = activeTasks.find(item => item.id === node.metadata?.taskId);
+        if (task) cancelCanvasTask(task);
+    }, [activeTasks, cancelCanvasTask]);
+    const selectEdge = useCallback((id: string) => {
+        setSelectedConnectionId(id);
+        selectedNodeIdsRef.current = new Set();
+        setSelectedNodeIds(selectedNodeIdsRef.current);
+        setContextMenu(null);
+    }, []);
+    const openEdgeMenu = useCallback((event: React.MouseEvent<SVGPathElement>, connectionId: string) => {
+        selectEdge(connectionId);
+        closeConnectionCreateMenu();
+        setContextMenu({ type: "connection", x: event.clientX, y: event.clientY, connectionId });
+    }, [selectEdge, closeConnectionCreateMenu]);
     const pasteAtPosition = useCallback(
         (position: Position) => {
             if (shouldPreferCopiedNodes() && pasteCopiedNodes(position)) return;
@@ -2592,7 +2597,7 @@ function InfiniteCanvasPage() {
             >
                 跳转到画布主内容
             </a>
-            <main ref={canvasMainRef} id="canvas-main" data-canvas-readonly={readOnly ? "true" : "false"} data-libtv-readonly-dense={searchParams.get("fixture") === "libtv-readonly-dense" ? "true" : "false"} tabIndex={-1} className="flex h-full min-h-0 overflow-hidden outline-none" style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}>
+            <main ref={canvasMainRef} id="canvas-main" data-reduced-effects={reduceMediaEffects || undefined} data-canvas-readonly={readOnly ? "true" : "false"} data-libtv-readonly-dense={searchParams.get("fixture") === "libtv-readonly-dense" ? "true" : "false"} tabIndex={-1} className="flex h-full min-h-0 overflow-hidden outline-none" style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}>
 
                 <CanvasOverlayLayerProvider>
                     <div className="canvas-editor-shell relative flex min-w-0 flex-1" data-canvas-editor-panel-open={dialogNode || textEditorNodeId ? "true" : "false"} data-canvas-toolbar-node={toolbarNode?.id || undefined}>
@@ -2622,15 +2627,7 @@ function InfiniteCanvasPage() {
                                 onToggleVersions={toggleVersions}
                                 assistantOpen={rightPanel === "assistant"}
                                 onToggleAssistant={toggleAssistant}
-                                // LibTV 的画布工作区使用“未命名工作区”作为首屏默认标题；
-                                // 项目库仍保留“未命名项目”，因此只在画布顶栏做显示层映射。
-                                title={workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title}
-                                titleDraft={titleDraft}
-                                isTitleEditing={titleEditing}
-                                onTitleDraftChange={setTitleDraft}
-                                onStartTitleEditing={startTitleEditing}
-                                onFinishTitleEditing={finishTitleEditing}
-                                onCancelTitleEditing={() => setTitleEditing(false)}
+                                title={canvasProjects.find(canvas => canvas.id === projectId)?.title || "画布"}
                                 canUndo={historyState.canUndo}
                                 canRedo={historyState.canRedo}
                                 onCreateCanvas={createAndOpenCanvas}
@@ -2642,10 +2639,7 @@ function InfiniteCanvasPage() {
                                 onDuplicateCanvas={duplicateCanvasFromMenu}
                                 onDeleteCanvas={deleteCanvasFromMenu}
                                 onDeleteProject={deleteCurrentProject}
-                                onSave={() => void saveCanvasProject()}
                                 onForceSave={confirmForceSaveCanvas}
-                                localOnly={localOnly}
-                                libtvChrome={searchParams.get("libtvChrome") === "1"}
                                 libtvReadonlyChrome={searchParams.get("fixture") === "libtv-readonly-dense"}
                                 onImportImage={() => handleUploadRequest()}
                                 onImportLibTV={() => setLibTVImportOpen(true)}
@@ -2656,7 +2650,6 @@ function InfiniteCanvasPage() {
                                 mediaPerformanceMode={mediaPerformanceMode}
                                 onMediaPerformanceModeChange={setMediaPerformanceMode}
                                 onOpenSearch={() => setNodeSearchOpen(true)}
-                                projectContext={shortDramaEnabled ? { ...canvasContext, projectId: currentProject?.workspaceProjectId || "", projectName: workspaceProject?.title || currentProject?.title || "画布" } : undefined}
                                 onEnterFocusMode={enterFocusMode}
                                 shortDramaGuide={shortDramaGuide}
                             />
@@ -2742,7 +2735,7 @@ function InfiniteCanvasPage() {
                                                 batchMotionById={batchMotionById}
                                                 showImageInfo={showImageInfo}
                                                 reduceMediaEffects={reduceMediaEffects}
-                                                resourceReferenceByNodeId={resourceReferenceByNodeId}
+                                                edgeViewport={edgeViewport}
                                                 mentionReferencesByNodeId={mentionReferencesByNodeId}
                                                 mediaEffectsDisabledNodeId={emotionNodeId}
                                                 selectedNodeBounds={selectedNodeBounds}
@@ -2750,19 +2743,8 @@ function InfiniteCanvasPage() {
                                                 batchConnectionPreview={batchConnectionPreview}
                                                 selectionBoundsElementRef={selectionBoundsElementRef}
                                                 renderCanvasNodeContent={renderCanvasNodeContent}
-                                                onConnectionSelect={(connectionId) => {
-                                                    setSelectedConnectionId(connectionId);
-                                                    selectedNodeIdsRef.current = new Set();
-                                                    setSelectedNodeIds(new Set());
-                                                    setContextMenu(null);
-                                                }}
-                                                onConnectionContextMenu={(event, connectionId) => {
-                                                    setSelectedConnectionId(connectionId);
-                                                    selectedNodeIdsRef.current = new Set();
-                                                    setSelectedNodeIds(new Set());
-                                                    closeConnectionCreateMenu();
-                                                    setContextMenu({ type: "connection", x: event.clientX, y: event.clientY, connectionId });
-                                                }}
+                                                onConnectionSelect={selectEdge}
+                                                onConnectionContextMenu={openEdgeMenu}
                                                 onNodeMouseDown={handleNodeMouseDown}
                                                 onNodeHoverStart={handleCanvasNodeHoverStart}
                                                 onNodeHoverEnd={handleCanvasNodeHoverEnd}
@@ -2779,10 +2761,7 @@ function InfiniteCanvasPage() {
                                                 onRetry={retryCanvasNode}
                                                 onReloadResource={reloadCanvasNodeResource}
                                                 onOpenTaskDetails={openCanvasNodeTaskDetails}
-                                                onCancelTask={(node) => {
-                                                    const task = activeTasks.find((item) => item.id === node.metadata?.taskId);
-                                                    if (task) cancelCanvasTask(task);
-                                                }}
+                                                onCancelTask={cancelNodeTask}
                                                 onOpenVersions={openCanvasNodeVersions}
                                                 onViewImage={viewCanvasNodeImage}
                                                 onReplaceMedia={replaceCanvasNodeMedia}
@@ -3065,6 +3044,7 @@ function InfiniteCanvasPage() {
                             onRetry={retryCanvasNode}
                             onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
                             onToggleLocked={(node) => toggleNodeLocked(node.id)}
+                            onDuplicate={duplicateNodeFromContent}
                             onDelete={(node) => deleteNodes(new Set([node.id]))}
                         />
 

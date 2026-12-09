@@ -93,6 +93,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
 
     useEffect(() => {
         if (readOnly) return;
+        let clickTimer: number | undefined;
         const handleMove = (event: PointerEvent) => {
             const start = dragStartRef.current;
             if (!start || start.pointerId !== event.pointerId) return;
@@ -114,13 +115,15 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
             clearReferenceDrag();
             if (didDrag) {
                 suppressClickRef.current = true;
-                window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+                window.clearTimeout(clickTimer);
+                clickTimer = window.setTimeout(() => { suppressClickRef.current = false; }, 0);
             }
         };
         window.addEventListener("pointermove", handleMove);
         window.addEventListener("pointerup", handleUp);
         window.addEventListener("pointercancel", handleUp);
         return () => {
+            window.clearTimeout(clickTimer);
             window.removeEventListener("pointermove", handleMove);
             window.removeEventListener("pointerup", handleUp);
             window.removeEventListener("pointercancel", handleUp);
@@ -241,7 +244,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                         const effectivePrompt = batchPromptForRow(table, row);
                         const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : table.operation === "try_on" && row.inputNodeIds.filter(Boolean).length < 2 ? "批量换装至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
                         return (
-                            <div key={row.id} className="group grid items-center border-b px-3 py-3 studioFeedbackMotion hover:bg-black/[.025] dark:hover:bg-white/[.025]" style={{ borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
+                            <div key={row.id} data-disabled={!row.enabled || undefined} className="canvasBatchRow group grid items-center border-b px-3 py-3" style={{ borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
                                 <div className="flex items-center justify-center gap-1.5">
                                     {!readOnly ? <Switch size="small" checked={row.enabled} aria-label={`启用任务 ${index + 1}`} onChange={(enabled) => onUpdateRow(row.id, { enabled })} /> : null}
                                     <span className="tabular-nums" style={{ color: theme.node.muted }}>{index + 1}</span>

@@ -1,3 +1,4 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
 import { Button, Drawer, Spin, Tag } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
@@ -18,6 +19,7 @@ export function CanvasAssetDetailDrawer({ target, onClose }: { target: CanvasAss
     const copyText = useCopyText();
     const current = target && userScopeMatches(target.scope) ? target : null;
     const asset = current?.asset;
+    const [videoSlot] = useCanvasVideoSlot(asset?.kind === "video");
     const source = asset && canvasAssetGenerationSource(asset);
     const { data: info, isPending, isError } = useQuery({
         queryKey: ["canvas-asset-generation", epoch, source],
@@ -27,8 +29,8 @@ export function CanvasAssetDetailDrawer({ target, onClose }: { target: CanvasAss
     });
 
     return (
-        <Drawer title={asset?.title || "素材详情"} width={450} zIndex={1200} open={Boolean(asset)} onClose={onClose} destroyOnHidden>
-            {asset && (asset.kind === "image" || asset.kind === "video") && <AssetMediaPreview asset={asset} alt={asset.title} className="mb-5 max-h-56 w-full rounded-lg object-contain" />}
+        <Drawer title={asset?.title || "素材详情"} width={448} zIndex={1200} open={Boolean(asset)} onClose={onClose} destroyOnHidden>
+            {asset && (asset.kind === "image" || (asset.kind === "video" && videoSlot)) && <AssetMediaPreview asset={asset} alt={asset.title} className="mb-5 max-h-56 w-full rounded-lg object-contain" />}
             {asset && (source && isPending ? <Spin size="small" /> : info ? (
                 <section aria-label="生成信息">
                     <div className="mb-3 flex flex-wrap items-center gap-2">

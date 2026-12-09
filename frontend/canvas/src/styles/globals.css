@@ -340,7 +340,6 @@ html, body, #root { min-width: 1280px; }
 /* infinite 装饰动画在 reduced-motion / no-motion 下降级（对应 #99 三级降级）*/
 @media (prefers-reduced-motion: reduce) {
     .canvas-connection-flow,
-    .canvas-connection-comet,
     .canvas-connection-draft,
     .canvas-task-progress-shimmer,
     .ai-title-aurora,
@@ -352,7 +351,6 @@ html, body, #root { min-width: 1280px; }
     }
 }
 .no-motion .canvas-connection-flow,
-.no-motion .canvas-connection-comet,
 .no-motion .canvas-connection-draft,
 .no-motion .canvas-task-progress-shimmer,
 .no-motion .ai-title-aurora,
@@ -1795,16 +1793,6 @@ html, body, #root { min-width: 1280px; }
         -webkit-backdrop-filter: none;
     }
 
-    .canvas-topbar-cluster {
-        min-height: 32px;
-        border: 0;
-        border-radius: var(--radius-md);
-        background: var(--dock-surface);
-        padding: 2px 6px;
-        box-shadow: var(--elevation-overlay);
-        backdrop-filter: blur(var(--dock-blur)) saturate(var(--glass-saturate));
-    }
-
     /* Public LibTV canvases keep their graph browseable without exposing
        editing affordances.  The readonly route owns this state at the page
        level so node handlers remain intact for normal editable canvases. */
@@ -1813,339 +1801,25 @@ html, body, #root { min-width: 1280px; }
         pointer-events: none !important;
     }
 
-    [data-canvas-readonly="true"] .canvas-topbar-local-cluster {
-        display: none !important;
-    }
-
-    .canvas-topbar-readonly-banner {
-        color: var(--muted-foreground);
-        white-space: nowrap;
-    }
-
     /* 顶部操作区复用底部 FloatingDock 的命令状态，保持两组浮层在不同主题下有同一套反馈。 */
-    .canvas-topbar-action {
-        height: 28px !important;
-        min-height: 28px !important;
-        border-color: transparent;
-        background: transparent;
-        box-shadow: none;
-        transition:
-            opacity var(--ui-fast);
-    }
-
-    .canvas-topbar-action:hover:not(:disabled) {
-        background: var(--dock-command-hover) !important;
-    }
-
-    .canvas-topbar-action:hover:not(:disabled) .app-workspace-credit-gift {
-        transform: translateY(-1px) rotate(-8deg);
-    }
 
     /* 原版顶栏只保留一个轻量同步指示；详细错误、草稿下载和版本恢复仍在点击弹层内。 */
-    .canvas-topbar .canvas-sync-status-label {
-        display: none;
-    }
-
-    .canvas-topbar [aria-label^="画布保存状态"] {
-        width: 28px;
-        min-width: 28px;
-        padding-inline: 0;
-        opacity: 0.72;
-    }
-
-    .canvas-topbar-project-cluster {
-        width: max-content;
-        max-width: min(360px, calc(50vw - 88px));
-    }
-
-    .canvas-topbar-brand-mark { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; overflow: hidden; border-radius: var(--radius-sm); background: #f4f4f4; }
-    .canvas-topbar-brand-mark[data-logo-frame-enabled="false"] { background: #f4f4f4 !important; border-radius: var(--radius-sm) !important; }
-    .canvas-topbar-brand-mark-image { width: 18px; height: 18px; object-fit: contain; filter: invert(1); }
-    .canvas-topbar-brand-mark-fallback { color: #101010; font-size: var(--text-body); font-weight: 700; line-height: 1; }
 
     /* LibTV's project menu is intentionally sparse: four text-only rows at
        the same scale as the compact 32px top bar, with one structural divider. */
-    .canvas-project-primary-menu.ant-dropdown .ant-dropdown-menu {
-        width: 200px;
-        min-width: 200px;
-        padding: 4px !important;
-        border: 1px solid rgba(255, 255, 255, .12) !important;
-        border-radius: var(--radius-xl) !important;
-        background: var(--popover) !important;
-        box-shadow: 0 18px 46px rgba(0, 0, 0, .34) !important;
-    }
-
-    .canvas-project-primary-menu.ant-dropdown .ant-dropdown-menu-item {
-        height: 44px !important;
-        min-height: 44px !important;
-        padding: 0 12px !important;
-        border-radius: var(--radius-md) !important;
-        color: var(--popover-foreground) !important;
-        font-size: var(--text-large) !important;
-        font-weight: 600;
-        line-height: 44px !important;
-    }
-
-    .canvas-project-primary-menu.ant-dropdown .ant-dropdown-menu-item:hover {
-        background: var(--surface-hover) !important;
-    }
-
-    .canvas-project-primary-menu.ant-dropdown .ant-dropdown-menu-item a {
-        display: block;
-        color: inherit;
-    }
-
-    .canvas-project-primary-menu.ant-dropdown .ant-dropdown-menu-item-divider {
-        margin: 4px 4px !important;
-        border-color: rgba(255, 255, 255, .12) !important;
-    }
-    .canvas-topbar-libtv-brand-mark {
-        position: relative;
-        display: block;
-        width: 20px;
-        height: 13px;
-        flex: 0 0 20px;
-        border: 1px solid currentColor;
-        border-radius: var(--radius-sm);
-        transform: skewX(-18deg) rotate(-5deg);
-        opacity: .92;
-    }
-    .canvas-topbar-libtv-brand-mark::after {
-        position: absolute;
-        right: -2px;
-        bottom: 2px;
-        left: 2px;
-        height: 2px;
-        border-radius: var(--radius-pill);
-        background: currentColor;
-        content: "";
-        opacity: .9;
-    }
-        .canvas-topbar-cluster {
-            min-height: 32px;
-            padding-block: 0;
-        }
-
-        .canvas-topbar-action {
-            height: 32px !important;
-            min-height: 32px !important;
-        }
-
-        .canvas-topbar-rename-button {
-            display: none !important;
-        }
-
-        .canvas-topbar-sync-status {
-            display: inline-flex;
-        }
-
-        .canvas-topbar-project-cluster .canvas-topbar-utility-button {
-            width: 32px !important;
-            min-width: 32px !important;
-            height: 32px !important;
-            min-height: 32px !important;
-            padding: 0 !important;
-        }
 
         /* Match LibTV's wider menu slot and tighter canvas-switch slot. */
-        .canvas-topbar-project-menu-button {
-            width: 52px !important;
-            min-width: 52px !important;
-        }
-
-    .canvas-topbar-canvas-switch {
-        width: 59px !important;
-        min-width: 59px !important;
-        justify-content: center;
-        padding-inline: 4px !important;
-    }
-
-    .canvas-topbar-canvas-menu-heading {
-        display: block;
-        color: color-mix(in srgb, currentColor 58%, transparent);
-        font-size: var(--text-large);
-        font-weight: 600;
-    }
-
-    .canvas-topbar-canvas-menu-panel {
-        width: 214px;
-        padding: 12px 8px 10px;
-        border: 1px solid;
-        border-radius: var(--radius-xl);
-        background: var(--ui-raised);
-        box-shadow: var(--shadow-overlay);
-    }
-
-    .canvas-topbar-canvas-menu-header {
-        display: flex;
-        height: 42px;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 6px 2px 10px;
-    }
-
-    .canvas-topbar-canvas-menu-add,
-    .canvas-topbar-canvas-menu-more {
-        display: grid;
-        place-items: center;
-        border: 0;
-        color: inherit;
-        background: transparent;
-        cursor: pointer;
-    }
-
-    .canvas-topbar-canvas-menu-add {
-        width: 34px;
-        height: 34px;
-        border-radius: var(--radius-md);
-    }
-
-    .canvas-topbar-canvas-menu-add:hover,
-    .canvas-topbar-canvas-menu-more:hover {
-        background: color-mix(in srgb, currentColor 10%, transparent);
-    }
-
-    .canvas-topbar-canvas-menu-list {
-        display: grid;
-        gap: 4px;
-    }
-
-    .canvas-topbar-canvas-menu-row {
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        width: 100%;
-        min-width: 150px;
-        min-height: 40px;
-        padding: 0 6px 0 10px;
-        border-radius: var(--radius-md);
-        color: inherit;
-        background: transparent;
-    }
-
-    .canvas-topbar-canvas-menu-row:hover,
-    .canvas-topbar-canvas-menu-row.is-actions-open {
-        background: color-mix(in srgb, currentColor 10%, transparent);
-    }
-
-    .canvas-topbar-canvas-menu-select {
-        min-width: 0;
-        flex: 1;
-        border: 0;
-        padding: 8px 0;
-        overflow: hidden;
-        color: inherit;
-        background: transparent;
-        text-align: left;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        cursor: pointer;
-    }
-
-    .canvas-topbar-canvas-menu-rename-input {
-        min-width: 0;
-        height: 30px;
-        flex: 1;
-        border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
-        border-radius: var(--radius-sm);
-        padding: 0 6px;
-        color: inherit;
-        background: color-mix(in srgb, currentColor 7%, transparent);
-        font: inherit;
-        outline: none;
-    }
-
-    .canvas-topbar-canvas-menu-rename-input:focus {
-        border-color: color-mix(in srgb, currentColor 62%, transparent);
-        box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 10%, transparent);
-    }
-
-    .canvas-topbar-canvas-menu-row.is-renaming .canvas-topbar-canvas-menu-end {
-        visibility: hidden;
-    }
-
-    .canvas-topbar-canvas-menu-end {
-        position: relative;
-        display: grid;
-        width: 28px;
-        height: 28px;
-        place-items: center;
-        flex: 0 0 28px;
-    }
-
-    .canvas-topbar-canvas-menu-check,
-    .canvas-topbar-canvas-menu-more {
-        position: absolute;
-        inset: 0;
-        margin: auto;
-        transition: opacity var(--ui-fast);
-    }
-
-    .canvas-topbar-canvas-menu-more {
-        width: 28px;
-        height: 28px;
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    .canvas-topbar-canvas-menu-row:hover .canvas-topbar-canvas-menu-more,
-    .canvas-topbar-canvas-menu-row.is-actions-open .canvas-topbar-canvas-menu-more {
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    .canvas-topbar-canvas-menu-row:hover .canvas-topbar-canvas-menu-check,
-    .canvas-topbar-canvas-menu-row.is-actions-open .canvas-topbar-canvas-menu-check {
-        opacity: 0;
-        pointer-events: none;
-    }
 
         /* 原版项目簇右侧在画布切换按钮后保留约 12px 呼吸空间。 */
-        .canvas-topbar-project-cluster { padding-right: 12px; }
-        .canvas-topbar-utility-cluster { padding-inline: 2px; }
-        .canvas-topbar-utility-cluster .canvas-topbar-utility-button {
-            width: 28px !important;
-            min-width: 28px !important;
-        }
 
     /* Agent 打开时，顶栏控制组和底部 Dock 共享剩余画布宽度，避免被右侧面板遮住。 */
-    .canvas-topbar[style*="padding-right"] > .canvas-topbar-cluster:last-child {
-        margin-right: 0;
-    }
 
     /* 右侧命令组在桌面窗口内保持可达，不挤压项目标题，也不制造横向溢出。 */
-    .canvas-topbar > .canvas-topbar-cluster:last-child {
-        min-width: 0;
-        max-width: min(52vw, 620px);
-        overflow-x: auto;
-        scrollbar-width: none;
-    }
-
-    .canvas-topbar > .canvas-topbar-cluster:last-child::-webkit-scrollbar {
-        display: none;
-    }
 
     /* Agent 展开后保留核心动作，其他入口仍可从画布菜单访问，避免顶部工具组挤压画布。 */
 
     /* 原版在 Agent 停靠后仍保留右上角核心动作，但会把图标压到 32px 高，
        给画布标题和停靠面板之间留出稳定的呼吸区。 */
-
-    .canvas-topbar-title-block,
-    .canvas-topbar-title-row,
-    .canvas-topbar-project-context {
-        max-width: 100%;
-    }
-
-    .canvas-topbar-title-row > button {
-        font-size: var(--text-body);
-        line-height: 1.2;
-    }
-
-    .canvas-topbar-title-row {
-        width: fit-content;
-    }
 
     /* Agent 停靠态保留节点内容与连接点，收起会遮挡节点内容的内联编辑按钮。 */
     .canvas-editor-shell[data-agent-open="true"] .canvas-node-inline-action,
@@ -7650,7 +7324,6 @@ html:not(.dark) .creation-studio-control:hover,
 
     /* LibTV 的画布浮层表面比工作区底色略亮，保持顶栏与主 Dock 的
        视觉层级可见；只作用于画布浮层，不改变全局 workspace surface。 */
-    .dark .canvas-topbar-cluster,
     .dark .libtv-main-dock {
         background: rgb(34 34 34) !important;
         border-color: rgb(54 54 54) !important;
@@ -10570,7 +10243,7 @@ html:not(.dark) .creation-studio-control:hover,
         will-change: transform;
     }
 
-    [data-canvas-viewport-interacting="true"] :where(.canvas-connection-flow, .canvas-connection-comet, .canvas-connection-draft) {
+    [data-canvas-viewport-interacting="true"] :where(.canvas-connection-flow, .canvas-connection-draft) {
         animation: none !important;
     }
 
@@ -10585,11 +10258,6 @@ html:not(.dark) .creation-studio-control:hover,
     }
 
     /* 节点状态徽章 success 淡出动画（对应 #97 决策2）*/
-    @keyframes canvas-status-success-fade {
-        0% { opacity: 1; transform: scale(1); }
-        70% { opacity: 1; transform: scale(1); }
-        100% { opacity: 0; transform: scale(0.9); }
-    }
 
     /* 任务进度条 shimmer 扫描动画（对应 #98 决策3）*/
     @keyframes canvas-task-progress-shimmer {
@@ -10606,9 +10274,6 @@ html:not(.dark) .creation-studio-control:hover,
 
     /* 流光：一小段高亮沿连线跑。周期与上面的虚线流动刻意错开，两者同频会锁成
        一条整体平移的虚线、看不出「有光在走」。只在悬停/选中态渲染（见 canvas-connections.tsx）。 */
-    .canvas-connection-comet {
-        animation: canvas-connection-comet 2.1s var(--motion-ease-linear) infinite;
-    }
 
     .canvas-connection-draft {
         animation: canvas-connection-flow 0.9s var(--motion-ease-linear) infinite;
@@ -10642,11 +10307,6 @@ html:not(.dark) .creation-studio-control:hover,
     }
 
     /* 位移量必须等于 dasharray 之和（16 + 118），否则循环处会跳一下 */
-    @keyframes canvas-connection-comet {
-        to {
-            stroke-dashoffset: -134;
-        }
-    }
 
 
     .canvas-node-info-modal .ant-modal-header {
@@ -13432,9 +13092,6 @@ html:not(.dark) .creation-history-drawer-root {
 }
 
 /* Modal 关闭后会把焦点还给触发按钮；收窄该按钮的键盘焦点环，避免出现持续的粗灰边。 */
-.canvas-topbar-import-button:focus-visible {
-    box-shadow: none !important;
-}
 
 :where([class*="card"], [class*="Card"]):has(:focus:not(:focus-visible)) {
     outline: none !important;
@@ -19829,3 +19486,59 @@ main[data-libtv-readonly-dense="true"] .canvas-floating-dock {
 [data-left-blocked] [data-row-connection-side=left], [data-right-blocked] [data-row-connection-side=right] { cursor:not-allowed !important; }
 [data-left-blocked] [data-row-connection-side=left] > span, [data-right-blocked] [data-row-connection-side=right] > span { background:var(--ui-disabled) !important; }
 .canvasEmptyReferenceBadge { position:absolute; inset:auto var(--space-action) var(--space-action); z-index:var(--node-z-overlay); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-label); color:var(--ui-sub); background:var(--ui-surface); border-radius:var(--radius-sm); padding-inline:var(--space-action); pointer-events:none; }
+
+.canvasNodeError, .canvasNodeType { position: absolute; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-small); pointer-events: none; z-index: var(--node-z-overlay); }
+.canvasNodeError { bottom: 100%; right: 0; color: var(--ui-danger); }
+.canvasNodeType { top: 4px; left: 8px; color: var(--ui-placeholder); background: var(--ui-surface); border-radius: var(--radius-sm); padding: 0 4px; }
+.canvasNodeProgress { appearance: none; position: absolute; pointer-events: none; z-index: var(--node-z-overlay); inset: auto 0 0; width: 100%; height: 2px; accent-color: var(--ui-sub); }
+.canvasNodeProgress::-webkit-progress-bar { background: var(--ui-line); }
+.canvasNodeProgress::-webkit-progress-value { background: var(--ui-sub); }
+.canvasMoreNodes { width: 100%; padding: 8px; text-align: left; color: var(--ui-sub); }
+.canvasMoreNodes:hover { background: var(--ui-hover); }
+
+.canvasBar { position: absolute; inset: 0 0 auto; height: var(--canvas-topbar-h); padding: 0 8px; z-index: var(--z-toolbar); display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.canvasBarGroup { display: flex; align-items: center; gap: 4px; padding: 4px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--radius-lg); pointer-events: auto; }
+.canvasBarDivider { height: 16px; width: 1px; background: var(--ui-line); }
+.canvasBarButton { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); }
+.canvasBarButton:hover, .canvasBarButton[aria-pressed=true] { background: var(--ui-hover); }
+.canvasBarButton:disabled { color: var(--ui-disabled); }
+.canvasBarButton svg, .canvas-floating-dock .lucide, .canvas-node-toolbar .lucide { width: 16px; height: 16px; stroke-width: 1.5; }
+.canvasBarTitle { padding: 0 8px; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body); }
+.canvasBar .canvas-sync-status-label { font-size: var(--text-label); }
+
+[data-canvas-viewport][data-asset-drop]::after { content: "+"; position: absolute; z-index: var(--z-panel-floating); left: var(--drop-x); top: var(--drop-y); transform: translate(-50%, -50%); pointer-events: none; display: grid; place-items: center; width: 32px; height: 32px; background: var(--ui-raised); border: 1px dashed var(--ui-focus); color: var(--ui-ink); border-radius: var(--radius-md); }
+
+.canvasImagePreview .ant-image-preview-mask { background: color-mix(in srgb, var(--ui-canvas) 92%, transparent); }
+.canvasImagePreview .ant-image-preview-operations { border-radius: var(--radius-lg); background: var(--ui-raised); color: var(--ui-ink); }
+.canvasImagePreview .lucide { width: 16px; height: 16px; stroke-width: 1.5; }
+.canvasImagePreview .ant-image-preview-close { inset: 16px 16px auto auto; }
+.canvasBatchRow:hover { background: var(--ui-hover); } .canvasBatchRow:focus-within { background: var(--ui-selected); }
+.canvasBatchRow :is(textarea,input,[contenteditable=true]):focus-visible { outline: 1px solid var(--ui-focus); }
+.canvasPanelEditor > div:first-child, .canvasDialogEditor .ant-modal-header { min-height: 48px; }
+.canvasEditorFooter { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.canvasEditorCancel { height: 32px; padding: 0 12px; border-radius: var(--radius-md); color: var(--ui-sub); } .canvasEditorCancel:hover { background: var(--ui-hover); }
+
+#canvas-main[data-reduced-effects] :is(.canvas-node-shell, .canvas-node-shell img, .canvas-node-shell video) { filter: none; }
+#canvas-main[data-reduced-effects] :is(.canvas-node-shell, .canvas-node-shell .animate-pulse) { animation: none; }
+
+.canvas-floating-dock { backdrop-filter: blur(12px); }
+@media (prefers-reduced-motion: no-preference) {
+    .aceternity-dock-command > span > svg { transition: transform 140ms ease-out; }
+    .aceternity-dock-command:not(:disabled):hover > span > svg { transform: translateY(-2px); }
+}
+
+.canvasInlineEditorHeader, .canvasInlineEditorFooter {
+    display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+    color: var(--ui-ink); background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--radius-lg);
+}
+.canvasInlineEditorHeader, .canvasInlineEditorFooterCentered { position: absolute; left: 50%; width: max-content; transform: translateX(-50%) scale(var(--canvas-live-inverse-scale, 1)); }
+.canvasInlineEditorHeader { bottom: calc(100% + 8px * var(--canvas-live-inverse-scale, 1)); height: 48px; transform-origin: center bottom; }
+.canvasInlineEditorHeader strong { font-size: var(--text-label); font-weight: 600; }
+.canvasInlineEditorHeader > button:last-child { width: 32px; height: 32px; margin-left: auto; display: grid; place-items: center; border-radius: var(--radius-md); }
+.canvasInlineEditorHeader > button:last-child:hover { background: var(--ui-hover); }
+.canvasInlineEditorFooter { min-height: 44px; }
+.canvasInlineEditorFooterCentered { top: calc(100% + 8px * var(--canvas-live-inverse-scale, 1)); transform-origin: center top; }
+
+.canvasTraySearch { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-top: 8px; background: var(--ui-surface); border: 1px solid var(--ui-control); border-radius: var(--radius-md); }
+.canvasTraySearch:focus-within { border-color: var(--ui-focus); }
+.canvasTraySearch input { font-size: var(--text-label); color: var(--ui-ink); }

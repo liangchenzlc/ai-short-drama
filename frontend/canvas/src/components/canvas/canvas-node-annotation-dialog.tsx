@@ -1,5 +1,7 @@
+import { CanvasInlineEditorHeader } from "./canvasInlineEditorHeader";
+import { useEditorActions } from "@/hooks/useEditorActions";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Brush, LoaderCircle, Redo2, Save, Square, Type, Undo2, X } from "lucide-react";
+import { Brush, LoaderCircle, Redo2, Save, Square, Type, Undo2 } from "lucide-react";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { imageToDataUrl } from "@/services/image-storage";
 import { annotationHistory, normalizeAnnotationRect, type AnnotationHistory, type AnnotationOperation, type AnnotationPoint } from "./canvas-image-annotation-model";
@@ -7,7 +9,7 @@ import { annotationHistory, normalizeAnnotationRect, type AnnotationHistory, typ
 type Tool = "brush" | "rectangle" | "text";
 const colors = ["#ef4444", "#f59e0b", "#22c55e", "#14b8a6", "#3b82f6", "#a855f7", "#ffffff", "#111827"];
 
-export function CanvasImageAnnotationEditor({ image, scale, onCancel, onConfirm }: { image: { url: string; storageKey?: string }; scale: number; onCancel: () => void; onConfirm: (dataUrl: string) => void | Promise<void> }) {
+export function CanvasImageAnnotationEditor({ image, onCancel, onConfirm }: { image: { url: string; storageKey?: string }; onCancel: () => void; onConfirm: (dataUrl: string) => void | Promise<void> }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const sourceImageRef = useRef<HTMLImageElement | null>(null);
     const draftRef = useRef<AnnotationOperation | null>(null);
@@ -32,11 +34,7 @@ export function CanvasImageAnnotationEditor({ image, scale, onCancel, onConfirm 
         return () => { cancelled = true; };
     }, [image.storageKey, image.url]);
     useEffect(() => redraw(canvasRef.current, history.items), [history, size]);
-    useEffect(() => {
-        const keydown = (event: KeyboardEvent) => { if (event.key === "Escape") { if (textDraft) setTextDraft(null); else onCancel(); } };
-        window.addEventListener("keydown", keydown);
-        return () => window.removeEventListener("keydown", keydown);
-    }, [onCancel, textDraft]);
+
 
     const pointFor = (event: ReactPointerEvent<HTMLCanvasElement>) => canvasPoint(event.currentTarget, event.clientX, event.clientY);
     const begin = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -78,15 +76,18 @@ export function CanvasImageAnnotationEditor({ image, scale, onCancel, onConfirm 
     };
     const currentSize = tool === "text" ? textSize : strokeSize;
 
+    const requestClose = useEditorActions({ open: !textDraft, scope: "[data-image-annotation-inline]", dirty: () => history.items.length > 0 || Boolean(textDraft?.value), confirm: () => void save(), close: onCancel, busy: isSubmitting });
     return <div data-image-annotation-inline="true" className="absolute inset-0 z-[calc(var(--node-z-overlay)+3)] overflow-visible rounded-[inherit]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
         <canvas ref={canvasRef} width={size.width || 1} height={size.height || 1} aria-label="图片标注画布" className="absolute inset-0 h-full w-full touch-none cursor-crosshair rounded-[inherit]" onPointerDown={begin} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} />
         {textDraft ? <input autoFocus aria-label="标注文字" value={textDraft.value} onChange={(event) => setTextDraft({ ...textDraft, value: event.target.value })} onBlur={commitText} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") commitText(); if (event.key === "Escape") setTextDraft(null); }} className="absolute z-20 min-w-24 border-b-2 bg-black/55 px-1 py-0.5 text-white outline-none" style={{ left: `${textDraft.point.x / Math.max(1, size.width) * 100}%`, top: `${textDraft.point.y / Math.max(1, size.height) * 100}%`, borderColor: color, fontSize: Math.max(12, textSize * 0.45) }} /> : null}
-        <div data-canvas-no-zoom="true" className="absolute bottom-[calc(100%+14px)] left-1/2 flex h-14 items-center gap-1 rounded-2xl border border-white/10 bg-[#242424]/96 p-1.5 text-white shadow-2xl" style={{ transform: `translateX(-50%) scale(var(--canvas-live-inverse-scale, ${1 / Math.max(scale, 0.01)}))`, transformOrigin: "center bottom" }}>
-            <ToolButton title="关闭标注" onClick={onCancel}><X /></ToolButton><Divider />
+        <CanvasInlineEditorHeader title="标注" close={requestClose}>
             <ToolButton title="画笔" active={tool === "brush"} onClick={() => setTool("brush")}><Brush /></ToolButton><ToolButton title="矩形" active={tool === "rectangle"} onClick={() => setTool("rectangle")}><Square /></ToolButton><ToolButton title="文字" active={tool === "text"} onClick={() => setTool("text")}><Type /></ToolButton><Divider />
             <label className="relative grid size-9 cursor-pointer place-items-center rounded-xl hover:bg-white/10" title="颜色"><span className="size-5 rounded-full border border-white/70" style={{ background: color }} /><input aria-label="标注颜色" type="color" value={color} onChange={(event) => setColor(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0" /></label>
             <input aria-label={tool === "text" ? "文字字号" : "线条粗细"} type="range" min={tool === "text" ? 18 : 3} max={tool === "text" ? 96 : 80} value={currentSize} onChange={(event) => tool === "text" ? setTextSize(Number(event.target.value)) : setStrokeSize(Number(event.target.value))} className="mx-2 w-24 accent-white" /><Divider />
             <ToolButton title="撤销" disabled={!history.items.length} onClick={() => setHistory(annotationHistory.undo)}><Undo2 /></ToolButton><ToolButton title="重做" disabled={!history.redo.length} onClick={() => setHistory(annotationHistory.redo)}><Redo2 /></ToolButton>
+        </CanvasInlineEditorHeader>
+        <div data-canvas-no-zoom className="canvasInlineEditorFooter canvasInlineEditorFooterCentered">
+            <button type="button" className="canvasEditorCancel" onClick={requestClose}>取消</button>
             <button type="button" aria-label={isSubmitting ? "正在保存" : "保存标注"} title={isSubmitting ? "正在保存" : "保存标注"} disabled={!history.items.length || isSubmitting} onClick={() => void save()} className="ml-2 grid size-10 place-items-center rounded-xl bg-white text-neutral-900 studioFeedbackMotion hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40">{isSubmitting ? <LoaderCircle className="size-4 animate-spin text-neutral-900" /> : <Save className="size-4 text-neutral-900" />}</button>
         </div>
     </div>;

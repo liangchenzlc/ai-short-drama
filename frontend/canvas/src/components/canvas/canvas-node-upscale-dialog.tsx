@@ -1,3 +1,4 @@
+import { editorDialogMotion, useEditorActions } from "@/hooks/useEditorActions";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal, Segmented } from "antd";
 import { ImagePlus } from "lucide-react";
@@ -49,11 +50,12 @@ export function CanvasNodeUpscaleDialog({ dataUrl, open, onClose, onConfirm }: {
         setParams((current) => ({ ...current, targetLongEdge: nextTarget }));
     }, [image, sourceLongEdge]);
 
+    const requestClose = useEditorActions({ open: open, scope: ".canvasResizeEditor", dirty: () => params.algorithm !== defaultParams.algorithm || params.targetLongEdge !== (targetOptions.find(option => sourceLongEdge < option.value)?.value || MAX_UPSCALE_LONG_EDGE), confirm: () => canUpscale && onConfirm(params), close: onClose, busy: false });
     return (
-        <Modal title={null} open={open && Boolean(dataUrl)} onCancel={onClose} footer={null} width={820} centered destroyOnHidden>
+        <Modal {...editorDialogMotion()} className="canvasResizeEditor canvasDialogEditor" title="调整尺寸" open={open && Boolean(dataUrl)} onCancel={requestClose} footer={null} width={820} centered destroyOnHidden>
             <div className="space-y-5">
                 <div>
-                    <h2 className="text-xl font-semibold">调整尺寸</h2>
+
                     <p className="mt-2 text-sm opacity-60">通过插值放大像素尺寸，另存为新图片，保留原图。这不是 AI 超分，不会生成新的真实细节。</p>
                 </div>
                 <div className="grid gap-6 grid-cols-[minmax(260px,1fr)_360px]">
@@ -102,7 +104,7 @@ export function CanvasNodeUpscaleDialog({ dataUrl, open, onClose, onConfirm }: {
                         </div>
                     </div>
                 </div>
-                <div className="flex justify-end">
+                <div className="canvasEditorFooter"><Button onClick={requestClose}>取消</Button>
                     <Button type="primary" size="large" icon={<ImagePlus className="size-4" />} disabled={!canUpscale} onClick={() => onConfirm(params)}>
                         生成放大图
                     </Button>

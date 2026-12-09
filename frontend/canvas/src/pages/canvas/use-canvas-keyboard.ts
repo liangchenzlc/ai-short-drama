@@ -108,6 +108,7 @@ export function useCanvasKeyboard({
             if (document.querySelector("[data-director-workbench='true']")) return;
             const target = event.target instanceof Element ? event.target : null;
             if (document.querySelector(".ant-modal-wrap:not([style*='display: none'])")) return;
+            if ((event.key === "Escape" || event.key === "Enter") && (target?.closest("[data-canvas-editor-keys]") || (target === document.body && document.querySelector("[data-canvas-editor-keys]")))) return;
             if (target?.closest(".canvas-node-toolbar, .canvas-node-toolbar-menu")) return;
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;

@@ -1,3 +1,4 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { App, Button, InputNumber, Modal } from "antd";
 import { Check, Image as ImageIcon, SkipBack, SkipForward, Trash2 } from "lucide-react";
@@ -33,6 +34,7 @@ export function CanvasVideoFrameDialog({ node, open, onClose, onConfirm }: Canva
     const { message } = App.useApp();
     const theme = canvasThemes[useActiveTheme()];
     const videoRef = useRef<HTMLVideoElement>(null);
+    const [videoSlot] = useCanvasVideoSlot(open);
     const [videoUrl, setVideoUrl] = useState("");
     const [videoError, setVideoError] = useState(false);
     const [durationMs, setDurationMs] = useState(0);
@@ -113,7 +115,7 @@ export function CanvasVideoFrameDialog({ node, open, onClose, onConfirm }: Canva
         <Modal title={title} open={open} onCancel={onClose} footer={null} width={760} centered destroyOnHidden>
             <div className="space-y-4">
                 <div className="flex min-h-0 items-center justify-center overflow-hidden rounded-xl bg-black">
-                    {videoUrl ? (
+                    {videoSlot && videoUrl ? (
                         <video
                             ref={videoRef}
                             src={videoUrl}

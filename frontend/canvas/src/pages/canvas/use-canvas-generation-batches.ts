@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
@@ -328,20 +328,19 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         [message, modal, nodesRef, updateBatch],
     );
 
+    const hasPendingBatch = useMemo(() => nodes.some(node => node.metadata?.generationBatches?.some(batch => batch.items.some(item => ["waiting", "submitting", "queued", "running"].includes(item.status)))), [nodes]);
     useEffect(() => {
-        if (!projectLoaded) return;
-        reconcileBatches();
-    }, [nodes, projectLoaded, reconcileBatches]);
-
+        if (projectLoaded && hasPendingBatch) reconcileBatches();
+    }, [nodes, projectLoaded, hasPendingBatch, reconcileBatches]);
     useEffect(() => {
-        if (!projectLoaded) return;
+        if (!projectLoaded || !hasPendingBatch) return;
         void scheduleWaitingItems();
         const timer = window.setInterval(() => {
             reconcileBatches();
             void scheduleWaitingItems();
         }, SCHEDULER_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [projectLoaded, reconcileBatches, scheduleWaitingItems]);
+    }, [projectLoaded, hasPendingBatch, reconcileBatches, scheduleWaitingItems]);
 
     return {
         enqueueGenerationBatch,

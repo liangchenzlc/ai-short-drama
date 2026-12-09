@@ -175,7 +175,7 @@ function CanvasUploadFilePreview({ file }: { file: UploadFile }) {
     const [previewUrl, setPreviewUrl] = useState("");
 
     useEffect(() => {
-        if (!source || (!source.type.startsWith("image/") && !source.type.startsWith("video/"))) return;
+        if (!source || !source.type.startsWith("image/")) return;
         const objectUrl = URL.createObjectURL(source);
         setPreviewUrl(objectUrl);
         return () => URL.revokeObjectURL(objectUrl);
@@ -184,12 +184,9 @@ function CanvasUploadFilePreview({ file }: { file: UploadFile }) {
     if (source?.type.startsWith("image/") && previewUrl) {
         return <img src={previewUrl} alt={`预览：${file.name}`} className="size-full object-cover" />;
     }
-    if (source?.type.startsWith("video/") && previewUrl) {
-        return <video src={previewUrl} aria-label={`预览：${file.name}`} muted playsInline preload="metadata" className="size-full object-cover" />;
-    }
     return (
         <div className="grid size-full place-items-center text-foreground/45">
-            {source && isTextUploadFile(source) ? <FileText className="size-6" aria-hidden="true" /> : source && (source.type.startsWith("audio/") || isAudioFile(source)) ? <Music2 className="size-6" aria-hidden="true" /> : <FileImage className="size-6" aria-hidden="true" />}
+            {source?.type.startsWith("video/") ? <Film className="size-6" aria-hidden="true" /> : source && isTextUploadFile(source) ? <FileText className="size-6" aria-hidden="true" /> : source && (source.type.startsWith("audio/") || isAudioFile(source)) ? <Music2 className="size-6" aria-hidden="true" /> : <FileImage className="size-6" aria-hidden="true" />}
         </div>
     );
 }

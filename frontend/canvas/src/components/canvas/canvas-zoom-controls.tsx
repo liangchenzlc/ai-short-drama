@@ -28,7 +28,7 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 const ZOOM_STEP = 0.1;
 const ZOOM_MENU_HALF_WIDTH = 92;
-const QUICK_ZOOM_LEVELS = [0.5, 1, 8] as const;
+const QUICK_ZOOM_LEVELS = [0.5, 1, 2] as const;
 
 export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoArrange, snapToGrid, onSnapToGridChange, showConnections, onToggleConnections, isMiniMapOpen, onToggleMiniMap, containerRef, libtvChrome = false }: CanvasZoomControlsProps) {
     const theme = canvasThemes[useActiveTheme()];

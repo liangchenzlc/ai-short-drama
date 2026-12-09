@@ -1,6 +1,6 @@
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Dropdown, Popover } from "antd";
-import { CheckCircle2, CloudCheck, CloudOff, LoaderCircle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
 import { readAllCanvasSyncDrafts, readCanvasSyncDrafts, type CanvasSyncDraft } from "@/services/canvas-sync-drafts";
@@ -29,7 +29,7 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
     const saving = navigationSavePending || personalSavePending || phase === "pending" || phase === "saving" || phase === "uploading";
     const statusError = (conflict ? progress?.message : "") || navigationSaveError || personalSaveError || operationError || (failed ? progress?.message : "");
     useEffect(() => { if (statusError) setStatusOpen(true); }, [statusError]);
-    const label = navigationSavePending ? "正在保存" : personalSaveError ? "个人设置未保存" : personalSavePending ? "正在保存" : navigationSaveError ? conflict ? "版本冲突 · 未同步" : "离开画布未完成" : localOnly ? "已保存在本地" : conflict ? "版本冲突 · 未同步" : !phase ? "尚未同步" : failed ? "云端未保存" : saving ? "正在保存" : "已保存";
+    const label = navigationSavePending ? "保存中" : personalSaveError ? "个人设置未保存" : personalSavePending ? "保存中" : navigationSaveError ? conflict ? "版本冲突 · 未同步" : "离开画布未完成" : localOnly ? "已保存" : conflict ? "版本冲突 · 未同步" : !phase ? "尚未同步" : failed ? "云端未保存" : saving ? "保存中" : "已保存";
     const run = async (operation: () => Promise<unknown>) => {
         setBusy(true);
         setOperationError("");
@@ -63,7 +63,7 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
                     <span className="canvas-sync-status-label text-xs">画布已在别处更新 · 使用最新版本</span>
                 </BusyButton>
             ) : null}
-            <Popover
+            {!failed || (localOnly && !personalSaveError && !navigationSaveError) ? <span role="status" aria-label={`画布保存状态：${label}`} className="canvas-sync-status-label">{label}</span> : <Popover
                 trigger="click"
                 placement="bottom"
                 open={statusOpen}
@@ -109,13 +109,13 @@ export function CanvasSyncStatus({ projectId, onLoadLatest, onOpenVersions, pers
                 <Button
                     type="text"
                     size="small"
-                    danger={!localOnly && failed}
+                    danger
                     aria-label={`画布保存状态：${label}`}
-                    icon={localOnly || (hosted && !saving && !failed) ? <CheckCircle2 className="size-3.5 text-emerald-500" /> : saving ? <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" /> : failed ? <CloudOff className="size-3.5" /> : <CloudCheck className="size-3.5" />}
+
                 >
                     <span className="canvas-sync-status-label text-xs">{label}</span>
                 </Button>
-            </Popover>
+            </Popover>}
         </>
     );
 }

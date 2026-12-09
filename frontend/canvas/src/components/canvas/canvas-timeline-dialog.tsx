@@ -1,3 +1,4 @@
+import { editorDialogMotion, useEditorActions } from "@/hooks/useEditorActions";
 import { hasCanvasMediaContent } from "@/lib/canvas/canvas-node-semantics";
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { App, Button, Dropdown, Input, InputNumber, Progress } from "antd";
@@ -114,6 +115,7 @@ export function CanvasTimelineDialog({
     const addGroupProbeRef = useRef<HTMLDivElement>(null);
     const moreBtnRef = useRef<HTMLSpanElement>(null);
 
+    const baseline = useRef<TimelineProject | null>(null);
     const initializedRef = useRef(false);
 
     // 打开弹窗：优先复用项目时间线，否则从画布节点自动构建；播放头定位到触发节点片段。
@@ -127,6 +129,7 @@ export function CanvasTimelineDialog({
         initializedRef.current = true;
         const base = timeline ? normalizeTimelineProject(timeline) : buildTimelineFromNodes(nodes);
         const next = timeline ? syncTimelineSubtitleClips(base, nodes) : base;
+        baseline.current = next;
         setDraft(next);
         setPlayheadMs(0);
         setZoomLevel(1);
@@ -661,9 +664,9 @@ export function CanvasTimelineDialog({
         </div>
     );
 
+    const requestClose = useEditorActions({ open: open, scope: ".canvasTimelineEditor", dirty: () => baseline.current !== draft && JSON.stringify(baseline.current) !== JSON.stringify(draft), confirm: () => draft.clips.length && void handleSave(), close: () => { exportControllerRef.current?.abort(); onClose(); }, busy: saving || finalizingExport });
     return (
-        <AppModal
-            className="canvas-timeline-dialog"
+        <AppModal {...editorDialogMotion()} className="canvasTimelineEditor canvasDialogEditor canvas-timeline-dialog"
             title={title}
             open={open}
             centered
@@ -671,12 +674,7 @@ export function CanvasTimelineDialog({
             // Keep the desktop LibTV proportions within the available window.
             width="min(1160px, calc(100vw - 24px))"
             destroyOnHidden
-            onCancel={() => {
-                if (!saving && !finalizingExport) {
-                    exportControllerRef.current?.abort();
-                    onClose();
-                }
-            }}
+            onCancel={requestClose}
             afterOpenChange={(visible) => {
                 if (visible) ensureToolbarObserved();
             }}
@@ -808,7 +806,7 @@ export function CanvasTimelineDialog({
                         <Button size="small" danger icon={<Trash2 className="size-3.5" />} disabled={!selectedClipId} onClick={deleteSelectedClip}>
                             删除片段
                         </Button>
-                        <Button size="small" disabled={saving || !draft.clips.length} onClick={onClose}>
+                        <Button size="small" disabled={saving || finalizingExport} onClick={requestClose}>
                             取消
                         </Button>
                         <BusyButton size="small" type="primary" loading={saving} disabled={saving || !draft.clips.length} onClick={() => void handleSave()}>

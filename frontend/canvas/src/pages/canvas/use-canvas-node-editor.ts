@@ -92,7 +92,7 @@ export function useCanvasNodeEditor({
     }, [nodesRef, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId]);
 
     const handleNodeTitleChange = useCallback((nodeId: string, title: string) => {
-        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, title } : node)));
+        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, title, metadata: node.metadata?.workflowTitle ? { ...node.metadata, workflowTitle: title } : node.metadata } : node)));
     }, [setNodes]);
 
     const handleFolderStyleChange = useCallback((nodeId: string, style: CanvasFolderStyle) => {

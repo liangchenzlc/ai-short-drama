@@ -70,7 +70,8 @@ export function CanvasTextEditorModal({ node, open, onClose, onSave }: CanvasTex
         setTitle(node.title || "文本");
         setDirty(false);
 
-        window.setTimeout(() => editor.commands.focus("start"), 0);
+        const focusTimer = window.setTimeout(() => editor.commands.focus("start"), 0);
+        return () => window.clearTimeout(focusTimer);
     }, [editor, node?.id, open]);
 
     useEffect(() => () => window.clearTimeout(timer.current), []);

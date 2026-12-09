@@ -1,5 +1,5 @@
-import { AnimatePresence, motion, useMotionValue, useSpring, useTransform, type MotionValue } from "motion/react";
-import { forwardRef, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { forwardRef, useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { aceternityMotion } from "@/lib/aceternity-motion";
@@ -52,20 +52,11 @@ type FloatingDockProps = {
 
 type DockMetrics = {
     base: number;
-    magnified: number;
     icon: number;
-    distance: number;
 };
 
-// magnification 收敛：base 略增以适配圆角方块，magnified 幅度从 +14 降到 +8，
-// 避免 dock 整体跳动，同时保留 Aceternity 接近放大身份。
 const DOCK_METRICS: Record<NonNullable<FloatingDockProps["size"]>, DockMetrics> = {
-    default: { base: 30, magnified: 38, icon: 16, distance: 100 },
-    compact: { base: 26, magnified: 32, icon: 14, distance: 84 },
-    // LibTV uses a calm, fixed-size rail rather than macOS-style proximity
-    // magnification. Keeping every slot equal also prevents the mixed visual
-    // weights that previously made the local dock look pieced together.
-    libtv: { base: 32, magnified: 32, icon: 16, distance: 0 },
+    default: { base: 32, icon: 16 }, compact: { base: 28, icon: 16 }, libtv: { base: 32, icon: 16 },
 };
 
 function useSafeReducedMotion() {
@@ -91,7 +82,6 @@ function useSafeReducedMotion() {
 }
 
 export const FloatingDock = forwardRef<HTMLDivElement, FloatingDockProps>(function FloatingDock({ items, size = "default", embedded = false, className, style, ariaLabel = "画布工具", showLabels = false }, forwardedRef) {
-    const mouseX = useMotionValue(Number.POSITIVE_INFINITY);
     const reducedMotion = useSafeReducedMotion();
     const motionEnabled = !reducedMotion;
     const metrics = DOCK_METRICS[size];
@@ -124,18 +114,13 @@ export const FloatingDock = forwardRef<HTMLDivElement, FloatingDockProps>(functi
                 className,
             )}
             style={style}
-            onPointerMove={(event) => {
-                if (motionEnabled) mouseX.set(event.clientX);
-            }}
-            onPointerLeave={() => mouseX.set(Number.POSITIVE_INFINITY)}
         >
-            {renderDockItems(items, { mouseX, metrics, motionEnabled: motionEnabled && !showLabels, compact: size === "compact", showLabel: showLabels })}
+            {renderDockItems(items, { metrics, motionEnabled: motionEnabled && !showLabels, compact: size === "compact", showLabel: showLabels })}
         </motion.div>
     );
 });
 
 type DockItemRenderProps = {
-    mouseX: MotionValue<number>;
     metrics: DockMetrics;
     motionEnabled: boolean;
     compact: boolean;
@@ -157,7 +142,7 @@ function renderDockItems(items: FloatingDockEntry[], props: DockItemRenderProps)
         result.push(
             <span key={groupKey} className="aceternity-dock-danger-group flex shrink-0 items-end gap-0.5 rounded-[calc(var(--dock-item-radius)+2px)] px-0.5">
                 {dangerGroup.map((command) => (
-                    <DockCommandButton key={command.id} command={command} mouseX={props.mouseX} metrics={props.metrics} motionEnabled={props.motionEnabled} compact={props.compact} showLabel={props.showLabel} />
+                    <DockCommandButton key={command.id} command={command} metrics={props.metrics} motionEnabled={props.motionEnabled} compact={props.compact} showLabel={props.showLabel} />
                 ))}
             </span>,
         );
@@ -182,26 +167,16 @@ function renderDockItems(items: FloatingDockEntry[], props: DockItemRenderProps)
             continue;
         }
         flushDangerGroup();
-        result.push(<DockCommandButton key={item.id} command={item} mouseX={props.mouseX} metrics={props.metrics} motionEnabled={props.motionEnabled} compact={props.compact} showLabel={props.showLabel} />);
+        result.push(<DockCommandButton key={item.id} command={item} metrics={props.metrics} motionEnabled={props.motionEnabled} compact={props.compact} showLabel={props.showLabel} />);
         index += 1;
     }
     flushDangerGroup();
     return result;
 }
 
-function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, showLabel }: { command: FloatingDockCommand; mouseX: MotionValue<number>; metrics: DockMetrics; motionEnabled: boolean; compact: boolean; showLabel: boolean }) {
-    const ref = useRef<HTMLSpanElement>(null);
+function DockCommandButton({ command, metrics, motionEnabled, compact, showLabel }: { command: FloatingDockCommand; metrics: DockMetrics; motionEnabled: boolean; compact: boolean; showLabel: boolean }) {
     const [focused, setFocused] = useState(false);
     const [hovered, setHovered] = useState(false);
-    const distance = useTransform(mouseX, (value) => {
-        if (!motionEnabled || !Number.isFinite(value)) return Number.POSITIVE_INFINITY;
-        const bounds = ref.current?.getBoundingClientRect();
-        if (!bounds) return Number.POSITIVE_INFINITY;
-        return value - bounds.left - bounds.width / 2;
-    });
-    const itemTarget = useTransform(distance, (value) => proximitySize(value, metrics.base, metrics.magnified, metrics.distance, motionEnabled));
-    const itemSize = useSpring(itemTarget, aceternityMotion.spring.dock);
-    const itemScale = useTransform(itemSize, size => size / metrics.base);
     // 鼠标点击产生的 focus 不能阻塞提示收起，只有键盘可见焦点才持续显示提示。
     const showTooltip = !showLabel && (hovered || focused) && !command.disabled && !(command.expands && command.active);
     // scrollable 场景自定义 tooltip 会被 overflow 裁剪，用原生 title 兜底
@@ -209,7 +184,7 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
 
     if (showLabel) {
         return (
-            <motion.span ref={ref} className="relative block h-8 shrink-0">
+            <motion.span className="relative block h-8 shrink-0">
                 <motion.button
                     type="button"
                     aria-label={command.label}
@@ -237,7 +212,7 @@ function DockCommandButton({ command, mouseX, metrics, motionEnabled, compact, s
     }
 
     return (
-        <motion.span ref={ref} className={cn("relative block shrink-0", command.wide && "min-w-[var(--dock-precision-width)]")} style={{ width: metrics.base, height: metrics.base, scale: itemScale }}>
+        <motion.span className={cn("relative block shrink-0", command.wide && "min-w-[var(--dock-precision-width)]")} style={{ width: metrics.base, height: metrics.base }}>
             <motion.button
                 type="button"
                 aria-label={command.label}
@@ -366,10 +341,4 @@ function DockSwitch({ entry, compact, showLabel, motionEnabled, metrics }: { ent
 
 function DockSeparator({ compact, labeled }: { compact: boolean; labeled: boolean }) {
     return <span aria-hidden className={cn("aceternity-dock-separator shrink-0 self-center", labeled ? "mx-1.5 h-6 w-px" : compact ? "mx-0.5 mb-0.5 h-3.5 w-px" : "mx-0.5 mb-0.5 h-4 w-px")} />;
-}
-
-function proximitySize(distance: number, base: number, magnified: number, range: number, enabled: boolean) {
-    if (!enabled || !Number.isFinite(distance)) return base;
-    const proximity = 1 - Math.min(Math.abs(distance) / range, 1);
-    return base + (magnified - base) * proximity * proximity;
 }

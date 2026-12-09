@@ -1,3 +1,5 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
+import { editorDialogMotion, useEditorActions } from "@/hooks/useEditorActions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, ColorPicker, Dropdown, Input, InputNumber, Progress, Segmented } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -41,7 +43,8 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
     const busy = running || transcribing;
     const [progress, setProgress] = useState<SubtitleHighlightProgress | null>(null);
     const playback = useResourceVideoPlayback(node.metadata?.storageKey || "", node.metadata?.content || "", open);
-    const videoUrl = playback.url;
+    const [videoSlot] = useCanvasVideoSlot(open);
+    const videoUrl = videoSlot ? playback.url : "";
     const [currentTimeMs, setCurrentTimeMs] = useState(0);
     const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
     const [previewBoxWidth, setPreviewBoxWidth] = useState(0);
@@ -499,8 +502,9 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
         </div>
     );
 
+    const requestClose = useEditorActions({ open: open, scope: ".canvas-subtitle-dialog", dirty: () => JSON.stringify([entries, highlights, style]) !== JSON.stringify([node.metadata?.subtitleEntries || [], node.metadata?.subtitleHighlights || [], node.metadata?.subtitleStyle || createDefaultSubtitleStyle()]), confirm: () => handleSave(), close: onClose, busy: busy });
     return (
-        <AppModal className="canvas-subtitle-dialog" title={title} open={open} centered footer={null} width={1120} destroyOnHidden onCancel={onClose} flush>
+        <AppModal {...editorDialogMotion()} className="canvas-subtitle-dialog canvasDialogEditor" title={title} open={open} centered footer={null} width={1120} destroyOnHidden onCancel={requestClose} flush>
             <div className="flex h-[min(72vh,680px)] min-h-[420px] flex-col text-sm" style={{ color: theme.node.text }}>
                 {open && <div className="border-b px-4 py-3" style={{ borderColor: theme.toolbar.border }}>
                     <CanvasTranscriptionControls
@@ -614,7 +618,7 @@ export function CanvasSubtitleDialog({ node, open, projectId, config, onClose, o
                         {entries.length} 条字幕 · 单条上限 {style.maxCharsPerEntry || DEFAULT_MAX_CHARS_PER_ENTRY} 字
                     </div>
                     <div className="flex items-center gap-2">
-                        <Button disabled={running} onClick={onClose}>
+                        <Button disabled={running} onClick={requestClose}>
                             取消
                         </Button>
                         <Button type="primary" disabled={busy} onClick={handleSave}>

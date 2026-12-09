@@ -1,3 +1,5 @@
+import { CanvasInlineEditorHeader } from "./canvasInlineEditorHeader";
+import { useEditorActions } from "@/hooks/useEditorActions";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUp, LoaderCircle, X } from "lucide-react";
 
@@ -21,13 +23,7 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     useEffect(() => setCrop(defaultCrop), [imageDimensions.height, imageDimensions.width, imageUrl]);
-    useEffect(() => {
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onCancel();
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
-    }, [onCancel]);
+
 
     const beginDrag = (event: ReactPointerEvent, handle?: ResizeHandle) => {
         const frame = frameRef.current?.getBoundingClientRect();
@@ -61,6 +57,7 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
         }
     };
 
+    const requestClose = useEditorActions({ open: true, scope: "[data-image-crop-inline]", dirty: () => JSON.stringify(crop) !== JSON.stringify(defaultCrop), confirm: () => void confirmCrop(), close: onCancel, busy: isSubmitting });
     return (
         <div
             ref={frameRef}
@@ -70,6 +67,8 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
+
+            <CanvasInlineEditorHeader title="图片裁切" close={requestClose} />
             <div className="absolute inset-0 overflow-hidden rounded-[inherit] bg-black/10">
                 <div className="pointer-events-none absolute inset-0 bg-black/16" />
                 <div
@@ -96,8 +95,8 @@ export function CanvasImageCropEditor({ imageUrl, imageDimensions, onCancel, onC
                     ))}
                 </div>
             </div>
-            <div data-canvas-no-zoom className="absolute left-1/2 flex h-11 items-center gap-2 rounded-2xl border border-white/12 bg-[#202020]/94 p-1.5 pl-2.5 text-white shadow-xl" style={{ top: "calc(100% + 12px * var(--canvas-live-inverse-scale, 1))", transform: `translateX(-50%) ${screenScale}`, transformOrigin: "center top" }}>
-                <button type="button" aria-label="取消裁切" title="取消裁切" onClick={onCancel} className="grid size-8 place-items-center rounded-xl text-white/72 studioFeedbackMotion hover:bg-white/10 hover:text-white">
+            <div data-canvas-no-zoom className="canvasInlineEditorFooter absolute left-1/2 flex h-11 items-center gap-2 rounded-2xl border border-white/12 bg-[#202020]/94 p-1.5 pl-2.5 text-white shadow-xl" style={{ top: "calc(100% + 12px * var(--canvas-live-inverse-scale, 1))", transform: `translateX(-50%) ${screenScale}`, transformOrigin: "center top" }}>
+                <button type="button" aria-label="取消裁切" title="取消裁切" onClick={requestClose} className="grid size-8 place-items-center rounded-xl text-white/72 studioFeedbackMotion hover:bg-white/10 hover:text-white">
                     <X className="size-4" />
                 </button>
                 <span className="border-l border-white/12 pl-3 pr-1 text-xs font-medium tabular-nums text-white/88">{sizeLabel}</span>

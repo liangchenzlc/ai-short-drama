@@ -1,3 +1,4 @@
+import { flushPendingNodeWrites } from "@/hooks/useCanvasEditorKeys";
 import { mergeCanvasRefreshPatch } from "@/lib/canvas/canvas-patch-merge";
 import { mergeCanvasGenerationAutosaveNodes } from "@/lib/canvas/canvas-storage-revision";
 import { traceCanvasGraph } from "@/lib/canvas/canvas-graph-trace";
@@ -420,6 +421,7 @@ export function useCanvasProjectLifecycle({
 
     const persistLocalEdits = useCallback(async (options: { requireRemote?: boolean } = {}) => {
         if (!projectLoaded || editorProjectIdRef.current !== projectId) return;
+        flushPendingNodeWrites();
         const expected = captureUserScope();
         const pendingImages = nodesRef.current.filter(node => node.type === CanvasNodeType.Image && node.metadata?.storageKey?.startsWith(`image:${expected.userScope}:`));
         const pendingMedia = nodesRef.current.filter(node => (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey?.startsWith(`${node.type}:${expected.userScope}:`));

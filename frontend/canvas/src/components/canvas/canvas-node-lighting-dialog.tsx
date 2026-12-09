@@ -1,3 +1,4 @@
+import { useEditorActions } from "@/hooks/useEditorActions";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Slider } from "antd";
 
@@ -38,6 +39,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
 
     const secondaryButtonClass = "flex h-8 items-center gap-1.5 rounded-[var(--dock-item-radius)] px-3 text-[length:var(--fs-label)] font-medium studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10";
 
+    const requestClose = useEditorActions({ open: !isTemplateDialogOpen, scope: ".canvasLightingEditor", dirty: () => JSON.stringify(options) !== JSON.stringify(defaultLightingOptions) || !!smartDesc || promptTemplate !== DEFAULT_LIGHTING_PROMPT_TEMPLATE, confirm: () => handleApply(), close: onClose, busy: false });
     return (
         <SpotlightSurface
             data-canvas-no-zoom
@@ -45,7 +47,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel}
-            className="w-full max-w-full overflow-hidden rounded-[var(--r-2xl)] border"
+            className="canvasLightingEditor canvasPanelEditor w-full max-w-full overflow-hidden rounded-[var(--r-2xl)] border"
             style={{ background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: `0 28px 80px ${theme.spatial.shadow}` }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -57,7 +59,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     aria-label="关闭打光效果"
                     className="grid size-8 place-items-center rounded-[var(--r-md)] studioFeedbackMotion hover:bg-black/5 dark:hover:bg-white/10"
                     style={{ color: theme.node.muted }}
-                    onClick={onClose}
+                    onClick={requestClose}
                 >
                     <X className="size-4" />
                 </button>
@@ -170,6 +172,7 @@ export function CanvasNodeLightingPanel({ dataUrl, onClose, onConfirm }: { dataU
                     <button type="button" className={secondaryButtonClass} onClick={() => copyText(buildPrompt(), "打光提示词已复制")}>复制提示词</button>
                 </Tooltip>
                 <button type="button" className={secondaryButtonClass} onClick={() => setIsTemplateDialogOpen(true)}>设置提示词</button>
+                <button type="button" className="canvasEditorCancel" onClick={requestClose}>取消</button>
                 <motion.button
                     type="button"
                     whileHover={reducedMotion ? undefined : { y: -1 }}

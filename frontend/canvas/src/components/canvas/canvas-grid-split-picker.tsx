@@ -1,3 +1,5 @@
+import { Modal } from "antd";
+import { editorDialogMotion, useEditorActions } from "@/hooks/useEditorActions";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 
@@ -14,22 +16,24 @@ function MiniGridIcon({ n }: { n: number }) {
     );
 }
 
-export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitParams) => void }) {
+export function CanvasGridSplitPicker({ onClose, onPick }: { onClose: () => void; onPick: (params: ImageSplitParams) => void }) {
     const [customOpen, setCustomOpen] = useState(false);
     const [hoverRows, setHoverRows] = useState(2);
     const [hoverCols, setHoverCols] = useState(2);
 
+    const [selected, setSelected] = useState({ rows: 2, columns: 2 });
+    const requestClose = useEditorActions({ open: true, scope: ".canvasSplitEditor", dirty: () => selected.rows !== 2 || selected.columns !== 2, close: onClose, confirm: () => onPick(selected) });
     const pick = (rows: number, columns: number) => {
         const params = { rows: clampGridSplitSize(rows), columns: clampGridSplitSize(columns) };
         if (!isValidGridSplit(params)) return;
-        onPick(params);
+        setSelected(params);
     };
 
     return (
+        <Modal {...editorDialogMotion()} open centered title="宫格切分" className="canvasSplitEditor canvasDialogEditor" okText={`生成 ${selected.rows * selected.columns} 个子节点`} cancelText="取消" onCancel={requestClose} onOk={() => onPick(selected)}>
         <div
             className="canvas-grid-split-picker"
             data-canvas-no-zoom
-            role="dialog"
             aria-label="宫格切分"
             onPointerDown={(event) => event.stopPropagation()}
             onMouseDown={(event) => event.stopPropagation()}
@@ -37,7 +41,7 @@ export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitP
         >
             <div className="canvas-grid-split-presets">
                 {CANVAS_GRID_SPLIT_PRESETS.map((preset) => (
-                    <button key={preset.label} type="button" className="canvas-grid-split-item" onMouseDown={(event) => event.preventDefault()} onClick={() => pick(preset.rows, preset.columns)}>
+                    <button key={preset.label} type="button" aria-pressed={selected.rows === preset.rows && selected.columns === preset.columns} className="canvas-grid-split-item" onClick={() => pick(preset.rows, preset.columns)}>
                         <span className="canvas-grid-split-icon"><MiniGridIcon n={preset.rows} /></span>
                         <span className="canvas-grid-split-item-label">{preset.label}</span>
                     </button>
@@ -46,7 +50,7 @@ export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitP
                     type="button"
                     className={`canvas-grid-split-item${customOpen ? " is-active" : ""}`}
                     aria-expanded={customOpen}
-                    onMouseDown={(event) => event.preventDefault()}
+
                     onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -82,7 +86,7 @@ export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitP
                                     type="button"
                                     className={`canvas-grid-split-cell${active ? " is-active" : ""}`}
                                     aria-label={`${col} × ${row}`}
-                                    onMouseDown={(event) => event.preventDefault()}
+
                                     onPointerEnter={() => {
                                         setHoverRows(row);
                                         setHoverCols(col);
@@ -95,5 +99,6 @@ export function CanvasGridSplitPicker({ onPick }: { onPick: (params: ImageSplitP
                 </div>
             ) : null}
         </div>
+        </Modal>
     );
 }

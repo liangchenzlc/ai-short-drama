@@ -35,8 +35,8 @@
     "upstream_sha256": "9c62799250a84dbf2578590c74f8d90918d18628d15242adfc5b554bc8c78c53"
   },
   "src/components/canvas/canvas-resource-mention-textarea.tsx": {
-    "reason": "按用户共同依赖采用宿主 AntD 5，资源提及菜单同时识别源 modal-container 和宿主 modal-content，保留原弹窗边界、定位、宽度与上下翻转规则。",
-    "sha256": "1b9929cf7ff9656820b32cb372cf2e4ae745f1c46cc3ecc06be3b78df9a477fd",
+    "reason": "按用户共同依赖采用宿主 AntD 5，资源提及菜单同时识别源 modal-container 和宿主 modal-content，保留原弹窗边界、定位、宽度与上下翻转规则。 统一无限画布样式与操作入口。",
+    "sha256": "8d681b6519a12336ba8261c5ee5286171aa6760ec8f2b5152d43a0f1237f1b4a",
     "upstream_sha256": "dc56c06a6b17c49fee90fbd5ddedb94650db08e2917cf6ecf7a8d744691a6f82"
   },
   "src/styles/workspace-product.css": {
@@ -45,8 +45,8 @@
     "upstream_sha256": "36bda99ef73f3758fb91486104d3811fd0c9d742f184dbc654cdfe8ed33fa53b"
   },
   "src/styles/globals.css": {
-    "reason": "Move asset picker styles to the shared host asset picker view",
-    "sha256": "0c44bbee59a98317e80811bdc3f7efac497058747815d289e4e88e80a5bae223",
+    "reason": "Move asset picker styles to the shared host asset picker view 统一无限画布样式与操作入口。",
+    "sha256": "ed87ab32de1dcf5f685c648a678ef233357646f9d480f9bc35dc417bf62a8ee4",
     "upstream_sha256": "70ad31bac3489486d71bac3f50b617eb53ec22fcebe74fb92060a6232b0082ce"
   },
   "src/pages/canvas/index.tsx": {
@@ -80,13 +80,13 @@
     "upstream_sha256": "f71ac3d7b37d601ecd476c853623c1b8a8b14ad4d3df2bd298f16184d0b69c86"
   },
   "src/pages/canvas/canvas-version-history.tsx": {
-    "reason": "服务端画布及模型偏好版本改为十进制字符串，保留原版几何、操作和本地缓存计数。原版版本记录保留布局和交互，恢复透传列表时捕获的绘图版本/墓碑以保护跨窗口更新。按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：历史版本统一为桌面侧栏，删除移动浮层及其返回入口。",
-    "sha256": "716389ab2ececc123eeb7ff22e0fa4976ab700fb2c4e0e3f76b3d875a3b54c32",
+    "reason": "服务端画布及模型偏好版本改为十进制字符串，保留原版几何、操作和本地缓存计数。原版版本记录保留布局和交互，恢复透传列表时捕获的绘图版本/墓碑以保护跨窗口更新。按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：历史版本统一为桌面侧栏，删除移动浮层及其返回入口。 统一无限画布样式与操作入口。",
+    "sha256": "dce921ceee21062db1503c30b24e0d85b8f68aca2bfce08a5d4774b9a0dae2d7",
     "upstream_sha256": "807611a7176992868f69858c9450e987f6ffc9929ecf1b55609021520bbc08a6"
   },
   "src/pages/canvas/use-canvas-project-lifecycle.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。 自动保存、显式保存和重传合并已提交结果，避免旧节点回退。",
-    "sha256": "061ed56e60a58f8673f7be4655c643ee5cbe2637bab402ccdaecb9e07f45949d",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 清理历史兼容逻辑，保留现行保存与交互。 自动保存、显式保存和重传合并已提交结果，避免旧节点回退。 统一无限画布样式与操作入口。",
+    "sha256": "3d2dc1f0d6beed38c604f0d56ea4e2a6349bbfd79e00c2388abe4062dfd359e4",
     "upstream_sha256": "0102c8ce9e1b14cf6473ada49c19459e9915da39a1fbe57845b857343a4a9fc3"
   },
   "src/pages/canvas/use-canvas-director.ts": {
@@ -145,8 +145,8 @@
     "upstream_sha256": "197f84eeeeed43e4d5f5e36e9a88ef7ce8c581e6ea8cddd048a9c11e262bb3da"
   },
   "src/pages/canvas/project.tsx": {
-    "reason": "源码目录重构：助手类型经宿主桥接入口导入，移除已退役助手历史对话的宿主参数。 清理历史兼容逻辑，保留现行保存与交互。 接入素材点选连线引用、多选批量下载与 Alt 拖拽复制。 素材引用失败时在画布就近显示原因。 接入 Script 文件选择、拖入目标、只读限制和导入反馈。 将只读状态传递给节点、快捷键和上传入口，避免只读操作写入文档或偏好。 接入自动下载失败项的手动下载和任务详情取回反馈。 表情面板使用当前画布资源范围。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 助手导演入口复用当前画布选中的剧本节点。",
-    "sha256": "cfe42a55ba8339e1e6e6bee9846cf7142e2492653f1990f89897f080f31c8313",
+    "reason": "源码目录重构：助手类型经宿主桥接入口导入，移除已退役助手历史对话的宿主参数。 清理历史兼容逻辑，保留现行保存与交互。 接入素材点选连线引用、多选批量下载与 Alt 拖拽复制。 素材引用失败时在画布就近显示原因。 接入 Script 文件选择、拖入目标、只读限制和导入反馈。 将只读状态传递给节点、快捷键和上传入口，避免只读操作写入文档或偏好。 接入自动下载失败项的手动下载和任务详情取回反馈。 表情面板使用当前画布资源范围。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 助手导演入口复用当前画布选中的剧本节点。 统一无限画布样式与操作入口。",
+    "sha256": "38ef097f026de62a74a163759736a81e54378a58f330a1655a43b1c069f5c532",
     "upstream_sha256": "36ca409ced7f1d562a3630bd34fe3f53fdeb8cbb5831f4f0602750b5fd90a5e8"
   },
   "src/services/api/request.ts": {
@@ -185,8 +185,8 @@
     "upstream_sha256": "ff29768f4a862917f151b0ac76384f98edd9785479a9aac04ea905c0dc42906c"
   },
   "src/pages/canvas/canvas-sync-status.tsx": {
-    "reason": "??????????????????????/??ACK??????????/????????????",
-    "sha256": "fd720ef027076132501bc15ec82fffba436680dec0d4501717fb123f95bfaeac",
+    "reason": "??????????????????????/??ACK??????????/???????????? 统一无限画布样式与操作入口。",
+    "sha256": "2d387076c303c71425c0fe7d676ca19ed6a2baa63aa20135e38b77d18d228f52",
     "upstream_sha256": "e4403615f192676174ba1d127eb7a1d54e41d4b1bc93c7b3a872f756f35b96e9"
   },
   "src/services/workspace-resource-storage.ts": {
@@ -220,8 +220,8 @@
     "upstream_sha256": "8169c8740bc040f0af422a312bcf1a2766e7112a371b91a4ea6d35111c0fe88e"
   },
   "src/components/canvas/canvas-asset-tray.tsx": {
-    "reason": "托盘使用本人服务端完整图片分页恢复缓存，保留原布局及点击拖入，补充加载与失败重试反馈。 2026-10-16：对齐 F087，托盘查询、搜索和插入覆盖图片、视频、音频与文本；视频使用认证兼容预览。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 在画布素材入口展示通过本人任务与输出匹配的生成信息。 Show canonical project/account ownership in the mixed asset tray.",
-    "sha256": "c2d8b53e4aaa89c576b58c5b706b742da9857e6217aaaba8c75afc7f7b6ee165",
+    "reason": "托盘使用本人服务端完整图片分页恢复缓存，保留原布局及点击拖入，补充加载与失败重试反馈。 2026-10-16：对齐 F087，托盘查询、搜索和插入覆盖图片、视频、音频与文本；视频使用认证兼容预览。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 在画布素材入口展示通过本人任务与输出匹配的生成信息。 Show canonical project/account ownership in the mixed asset tray. 素材托盘统一控件与静态媒体预览。",
+    "sha256": "dc90fa6d8e5c6f5f0b5981a9c3d0e8d0f896ee3f6a41bba4e426f0dbab913b0b",
     "upstream_sha256": "014fccdfaa2b9d15be8d6cdeaaa678fc37270e6b768162ac38b672f2abd6c912"
   },
   "src/pages/canvas/use-canvas-node-operations.ts": {
@@ -310,13 +310,13 @@
     "upstream_sha256": "0c03ae7af9211186314c789bd9132df49ddf741f3166dfa8d824081ec8bd694a"
   },
   "src/components/canvas/canvas-image-preview.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。",
-    "sha256": "e263bb3d710d7e42585613f7623b263153cfea30304bbbbc4985ccc6abaa7591",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 统一无限画布样式与操作入口。",
+    "sha256": "44f37820aea8cf6fb0487eed565fd59b9695e15a9d4d6c8cee13dfa4b6d0c29b",
     "upstream_sha256": "9ee01b8f10365f961b895961421ae0403ca1b9a0c8b60ad12583d3b2a54309d1"
   },
   "src/components/canvas/canvas-node-prompt-panel.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 提示词优化插件宿主补充当前projectId与稳定node.id，防止切换节点后使用旧上下文；不改原布局和交互。；生成前校验失败在提示词面板就近显示原因并保留草稿 提示词面板提供点选连线引用；素材单击插入引用，双击预览。 连续插入引用时保留已完成标记与最新输入。 节点及放大编辑器共享个人提示词预设，支持保存和应用。 节点预设与新建参数按账号保存，切换模型时记录有效参数，已有节点的可信素材设置优先；只读状态禁用写入。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "319d5b799504fe21388b643df8469cfaeba2b489c0faa8d036d51720c1b28524",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 提示词优化插件宿主补充当前projectId与稳定node.id，防止切换节点后使用旧上下文；不改原布局和交互。；生成前校验失败在提示词面板就近显示原因并保留草稿 提示词面板提供点选连线引用；素材单击插入引用，双击预览。 连续插入引用时保留已完成标记与最新输入。 节点及放大编辑器共享个人提示词预设，支持保存和应用。 节点预设与新建参数按账号保存，切换模型时记录有效参数，已有节点的可信素材设置优先；只读状态禁用写入。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 画布提示词即时显示与延迟提交。",
+    "sha256": "499298119dd23e968b47e7783490c2fb85aa5632eb6552459cac38e140b0b17c",
     "upstream_sha256": "64c17ccb5743730870c596deeb5d9cbee9362df3c03dcd601a76167ae592a784"
   },
   "src/components/canvas/canvas-portrait-texture-popover.tsx": {
@@ -335,8 +335,8 @@
     "upstream_sha256": "4e0a901343986ef9e14586f3ea8a08c705cd30a39b215b7155e109bcba5e458b"
   },
   "src/components/canvas/canvas-text-editor-modal.tsx": {
-    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "1054ee8cecc037f9f3907c6069ac953991231db610875d5815d27df756c84e6c",
+    "reason": "按用户调整采用宿主 Ant Design 5，等价映射已使用的样式、预览、遮罩和抽屉属性；保留原布局、内容与业务交互。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "c2e13aece4d70346c8cafdcaef482fd13be8c1b0fbe6f2996eccabfaa4889abd",
     "upstream_sha256": "973862680162eeb649dabab6f880d151232984db9e5504d9b62b630574396fe7"
   },
   "src/components/canvas/director/canvas-director-workbench.tsx": {
@@ -845,8 +845,8 @@
     "upstream_sha256": "8d8656878ff34191af47f79746e85bcf071f893fbee5b1c691d2d04c88f915ac"
   },
   "src/pages/canvas/canvas-project-top-bar.tsx": {
-    "reason": "将桌面与窄屏助手入口统一命名为 AI 创作助手，保留原按钮位置、状态及 Ctrl/Cmd + J 快捷键。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "673c47c3a7b80c6d179d3109c793376d704ddf528af47172685673fc1ab8ef0f",
+    "reason": "将桌面与窄屏助手入口统一命名为 AI 创作助手，保留原按钮位置、状态及 Ctrl/Cmd + J 快捷键。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 收敛画布工具与视图操作。",
+    "sha256": "2cd95043d21fdf8e650f112fdc3c18ddd7a3ab8110ef6be59889fd30b793e021",
     "upstream_sha256": "4eccbc8ab87117c264a6ea79b0bd4bf3fabd7daaf7dc299740d283b6fc2dea93"
   },
   "src/pages/canvas/assistant-readiness.ts": {
@@ -900,8 +900,8 @@
     "upstream_sha256": "f04eaf840ab2e7f6ebb587a206d4066bac0ae8f324162264cc530b0c548ce88a"
   },
   "src/pages/canvas/use-canvas-media-tools.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 媒体工具任务后续失败时保留已经交付的节点素材。 保留表情合成失败后可从原任务恢复的错误信息。 表情首发冻结原图和草稿并核对实时来源。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "eca6ce8ca44f6c8d6dd458e107255d6d3e9df962221c9db99931bb736e01610a",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 媒体工具任务后续失败时保留已经交付的节点素材。 保留表情合成失败后可从原任务恢复的错误信息。 表情首发冻结原图和草稿并核对实时来源。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 统一无限画布样式与操作入口。",
+    "sha256": "116c8ecca9781fff42df649bac9b7d7edd7eb34643b2eff1bca2c442eb250c93",
     "upstream_sha256": "f60d7d868ef3705f4304f0ac2ad402cba62e13a619e0faa8bf300f5cfe280fa6"
   },
   "src/services/plugin-host.ts": {
@@ -960,13 +960,13 @@
     "upstream_sha256": "31bb40b8841371b186c0e32521b5419ad2f0fcea15fb44daca27fd02f6366696"
   },
   "src/components/canvas/canvas-batch-table-node.tsx": {
-    "reason": "保留批量表原上传与拖动操作；pointerup监听通过ref读取最新移动回调，避免父层重渲染时释放事件丢失。顶部操作区同步阻断mousedown，避免单次生成点击在冒泡期间触发节点拖动及置顶DOM移动而丢失click。菜单、布局、参数、拖动阈值与确认合同沿用固定源。",
-    "sha256": "fc2d7342a528dba6d395f32bbb13ba20356147c3f94c219478b381c40c492c1e",
+    "reason": "保留批量表原上传与拖动操作；pointerup监听通过ref读取最新移动回调，避免父层重渲染时释放事件丢失。顶部操作区同步阻断mousedown，避免单次生成点击在冒泡期间触发节点拖动及置顶DOM移动而丢失click。菜单、布局、参数、拖动阈值与确认合同沿用固定源。 统一无限画布样式与操作入口。",
+    "sha256": "7a905ea6e08f65c203a452013f900c47a836f190d87eb622842e6982931990f6",
     "upstream_sha256": "366666b1719154fcd935f92482136b823c354e64762d664cb1a025b24cec7f44"
   },
   "src/pages/canvas/use-canvas-generation-batches.ts": {
-    "reason": "画布保留源本地界面分支，但生成已统一迁入Python任务队列；按原2秒调度器与并发限制提交本人waiting项，不因localMode跳过整个批次。沿用模型校验、原来源保存、稳定任务恢复与已绑定项不重复提交的规则。",
-    "sha256": "5fb05307dbcdd1302111c68b64df0d847522fbd5c6339046c343840623a56f12",
+    "reason": "画布保留源本地界面分支，但生成已统一迁入Python任务队列；按原2秒调度器与并发限制提交本人waiting项，不因localMode跳过整个批次。沿用模型校验、原来源保存、稳定任务恢复与已绑定项不重复提交的规则。 统一无限画布样式与操作入口。",
+    "sha256": "cbf17b1259685542f53b8cba56de93c21c389a5085e51aa0354c087063e589f8",
     "upstream_sha256": "0df9400a607559533f77923330a9ceae94a1c20b58c0be04d64ca3ae4147875f"
   },
   "src/services/storyboard-submission.ts": {
@@ -1005,8 +1005,8 @@
     "upstream_sha256": "a813627f2cfdcea18baa6601295767648027d6e71b7d3ef9e269efb57e8aaf11"
   },
   "src/components/canvas/nodes/media-conversion-node.tsx": {
-    "reason": "转换结果先按冻结画布和账号永久归档，再回填resource键；来源/操作/账号/导航变化停止旧响应，保存失败沿原状态就近反馈。保留源模型会话、菜单、布局及视频能力边界。",
-    "sha256": "b54f3020b64c31b6721297445ee7b86f946a348253ca666d5ccfe4b38faf4e64",
+    "reason": "转换结果先按冻结画布和账号永久归档，再回填resource键；来源/操作/账号/导航变化停止旧响应，保存失败沿原状态就近反馈。保留源模型会话、菜单、布局及视频能力边界。 画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "fd827ecc7fc6c9b46d50e317721157e46f0b5f2599fe24d7da3c0ec8a4472b91",
     "upstream_sha256": "f86c22ee05693272ebea1f873c1fbc54f6ebc526bd30f2dfc00f313c21d34b31"
   },
   "src/lib/canvas/canvas-depth-recover.ts": {
@@ -1080,18 +1080,18 @@
     "upstream_sha256": "c12c744957337484fd15a81239e676ca62dfb18519f7c4eebf892355946ee8c5"
   },
   "src/components/canvas/canvas-short-drama-entry.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "d7d0d3539deb6d572257f64e8ece7676e929b046c6dfc47bc75ed842d2bf2867",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 统一无限画布样式与操作入口。",
+    "sha256": "d5ed48e85d5fcfc6717bfd174ca839edd5f5cfb26657bbfef56b4d969a90ade9",
     "upstream_sha256": "0f1ebf5d1b60861de2776cb50fd6ec9834c1743a302839214aebce1fad3cd7d2"
   },
   "src/components/ui/aceternity/floating-dock.tsx": {
-    "reason": "原 Dock distance transformer 在动效禁用或鼠标值非有限时提前返回 Infinity，避免已挂载重渲染读取无用几何；保持 Hooks、有限悬停、尺寸、提示及点击路径。真实 default/compact 组件验证复现旧读取并通过候选 24 项；未覆盖 LibTV range=0 中心，不代表整页 32ms 预算通过。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：删除触屏检测与移动工具栏尺寸监听，统一桌面工具栏并保留降低动效和内部滚动。",
-    "sha256": "03ef873c837b1b357145cd4111f3605103c7c9e19152a99d0223503871eac4ce",
+    "reason": "原 Dock distance transformer 在动效禁用或鼠标值非有限时提前返回 Infinity，避免已挂载重渲染读取无用几何；保持 Hooks、有限悬停、尺寸、提示及点击路径。真实 default/compact 组件验证复现旧读取并通过候选 24 项；未覆盖 LibTV range=0 中心，不代表整页 32ms 预算通过。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：删除触屏检测与移动工具栏尺寸监听，统一桌面工具栏并保留降低动效和内部滚动。 统一无限画布样式与操作入口。",
+    "sha256": "b2f2bf2ec94d60dc8aedd96c1211142b4132d13f2aecf07b983971d3b5c6fa59",
     "upstream_sha256": "9aa4553016b9324bbf102d28897272f4be71b9fb1708394baf3b84ca29945173"
   },
   "src/components/canvas/canvas-zoom-controls.tsx": {
-    "reason": "画布缩放预览在百分比字符串相同时跳过重复写入；百分比变化时对当前唯一 Text 子节点更新 data，空、多子节点或非 Text 结构回退 textContent；保留原 liveScaleRef、输入焦点、回车/取消/上下限、菜单与 viewport 订阅路径，不改 DOM/CSS 或保存行为。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "4846bb0970834041b48293ac22086201aa14f0a1dc6e4fb0e4a3b33c51db42aa",
+    "reason": "画布缩放预览在百分比字符串相同时跳过重复写入；百分比变化时对当前唯一 Text 子节点更新 data，空、多子节点或非 Text 结构回退 textContent；保留原 liveScaleRef、输入焦点、回车/取消/上下限、菜单与 viewport 订阅路径，不改 DOM/CSS 或保存行为。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 收敛画布工具与视图操作。",
+    "sha256": "164a5e2b859880013564eaf9eb65cac4d98cccd438ae8b18244087b312396993",
     "upstream_sha256": "6c9cd79ac027419716120755b7efa69f15c78a5622c00864f2b950c6078a6169"
   },
   "src/lib/model-selection.ts": {
@@ -1125,8 +1125,8 @@
     "upstream_sha256": "06fb96c650dcd1ebd73c58e11765a3400078765eae52490d2bfba516d3a7b245"
   },
   "src/components/canvas/infinite-canvas.tsx": {
-    "reason": "捕获挂载的画布容器，在卸载时释放实时视口消费者观察器；保留原32ms通知、120ms提交及全部手势。 交互期React提交容器倍率时同步原继承值，保持世界层和浮层原变换关系。 2026-10-16：对齐 F017，新版滚轮意图判断、二百毫秒锁定及缩放锚点。 本轮核对源文本与重构前 HEAD 完全一致，补齐既有指纹登记，不改画布内部行为。 滚轮处理读取本人模式，修饰键继续优先。",
-    "sha256": "bddab969554c6727a58f7690f2ee67f123bf39ff334e929009b5a182da37b84d",
+    "reason": "捕获挂载的画布容器，在卸载时释放实时视口消费者观察器；保留原32ms通知、120ms提交及全部手势。 交互期React提交容器倍率时同步原继承值，保持世界层和浮层原变换关系。 2026-10-16：对齐 F017，新版滚轮意图判断、二百毫秒锁定及缩放锚点。 本轮核对源文本与重构前 HEAD 完全一致，补齐既有指纹登记，不改画布内部行为。 滚轮处理读取本人模式，修饰键继续优先。 统一无限画布样式与操作入口。",
+    "sha256": "8b4c46298dddbef81a04e7514fb98211dd64770a5ba8caf9380e32c72875339a",
     "upstream_sha256": "562da1317a05664a4a680f04ff6ff591e629351cac5afadae6c1522c555176fb"
   },
   "src/lib/canvas/director/director-scene.ts": {
@@ -1160,8 +1160,8 @@
     "upstream_sha256": "a190ee163a7585fdd3ca2e5cbe056da5da963343b732ce750cff04fcefcee806"
   },
   "src/components/canvas/canvas-context-menu.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 多选菜单提供素材批量下载入口与可下载数量。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 Name the save action without implying account-level ownership.",
-    "sha256": "5a6e277e982a5a76d8ceccb57700591b1277e20f009a0713e89bd5b6b7dc365a",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 多选菜单提供素材批量下载入口与可下载数量。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 Name the save action without implying account-level ownership. 统一无限画布样式与操作入口。",
+    "sha256": "fe0dd912e2c9bd706f8a2dd107f5ba742d28ad0185e80c0262455ece788100de",
     "upstream_sha256": "3667107e02328dabea4296e23d61f70a4fcd73b7fb921e8d34cfccb0e2d02dcc"
   },
   "src/components/canvas/use-canvas-create-commands.ts": {
@@ -1240,18 +1240,18 @@
     "upstream_sha256": "278a067a335b7960bc5aaeff66f22987f2339c4c6bfc95c06cea2c084be17267"
   },
   "src/components/canvas/canvas-generation-history-picker.tsx": {
-    "reason": "2026-10-16：对齐 F096/F097/F098，打开时每五秒刷新，插入显示加载并复核作用域，视频悬停兼容预览。 2026-10-16 逐项复核：复核修复 F097/F098：等待素材保存和画布提交后结束忙状态，失败就近显示；预览提供重新加载，重试不触发卡片插入。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 生成历史的视频预览读取画布任务的 videos 数组及其原始资源。",
-    "sha256": "9297a953faf997ed1412b04e660eb213d240bbe9df1730704d36dd469830f580",
+    "reason": "2026-10-16：对齐 F096/F097/F098，打开时每五秒刷新，插入显示加载并复核作用域，视频悬停兼容预览。 2026-10-16 逐项复核：复核修复 F097/F098：等待素材保存和画布提交后结束忙状态，失败就近显示；预览提供重新加载，重试不触发卡片插入。 2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 生成历史的视频预览读取画布任务的 videos 数组及其原始资源。 画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "7d37858f73d192b32dd33e1623b7b22fa4586a429365a577acd55abd4a650aa9",
     "upstream_sha256": "3c804e6d1c2fefcd8d9a70f7a714590407fa13373f576ad6f42032e419f54e0f"
   },
   "src/components/canvas/canvas-node-content.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 生成节点展示真实传输阶段与取回、保存字节。 表情合成失败时提供从原任务重新合成入口，避免重复生成。",
-    "sha256": "514ca36cb6ab2950e93498c7c3ab6bff288d39cd3b46bcd9722a60b7ee40d1d1",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 生成节点展示真实传输阶段与取回、保存字节。 表情合成失败时提供从原任务重新合成入口，避免重复生成。 画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "56016e4a8fc382998f7997909a41144619494588a34feb3051b566fa0d0b2644",
     "upstream_sha256": "b67ad41d9bd760106323907b1c819587f05edbe3a7631b553c4c134d7d284501"
   },
   "src/components/canvas/canvas-node-toolbar.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 按 BeefTV 的快捷工具布局直接显示 AI 超分，保留图片调整尺寸。",
-    "sha256": "f5c7a5261cc3c034dc2b239fe08bc55a7d8a794f262fdf4e3dbd259ea96f46b1",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 按 BeefTV 的快捷工具布局直接显示 AI 超分，保留图片调整尺寸。 收敛画布工具与视图操作。",
+    "sha256": "d394e9ab83b0c31316b960c0f0114c6e07b31fa1a7d0885f1b24f0382e3a00af",
     "upstream_sha256": "03b3c5eef138af62cc14a2dcefae7090ef7d78f34d854c1ed95a9b967df0cbb4"
   },
   "src/components/canvas/canvas-style-picker-modal.tsx": {
@@ -1260,8 +1260,8 @@
     "upstream_sha256": "8b424917863e7832256de4d328a72b9d262f6fc803788aed165a90104d16e061"
   },
   "src/components/canvas/canvas-subtitle-dialog.tsx": {
-    "reason": " 2026-10-16：对齐 F257/F258/F264/F271/F272/F273，音视频字幕、导入下拉及服务端转写控件；旧上下文不回填。",
-    "sha256": "155ca9bafca870edcd03a00152e1b111605d3867916cc9c2b8952498fa38746d",
+    "reason": "2026-10-16：对齐 F257/F258/F264/F271/F272/F273，音视频字幕、导入下拉及服务端转写控件；旧上下文不回填。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "6e22ab2186c018c320287b437d66ddceda4a3fc354b9c36da44a84efe9ccd651",
     "upstream_sha256": "bbe00fe7ffb242bfdc464f6ac30e45d247c0f23899302ee5ce70505d297ae34c"
   },
   "src/components/canvas/style-profile-editor-modal.tsx": {
@@ -1335,13 +1335,13 @@
     "upstream_sha256": "04e593555e37549c8640b76e53458309df1239ce8ab4eec8bbc5e67af54d93d9"
   },
   "src/components/canvas/canvas-node-lighting-dialog.tsx": {
-    "reason": "源码目录重构：打光配置与提示词改从宿主 integrations/canvas/image-tools 桥接入口导入。",
-    "sha256": "3f3a04707d29ca35151f3e622c4c34ae3b13e7e4cfb8f6cfce7ac2afcbc3982c",
+    "reason": "源码目录重构：打光配置与提示词改从宿主 integrations/canvas/image-tools 桥接入口导入。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "e2eddc75cc3fdae407f010fa9aa2a7313ca1322cbcc522293691bb6e17534754",
     "upstream_sha256": "07e6d6d9609855a46696ebf032c4cafa78b301ce033b5cc6d3e1ccbee507b942"
   },
   "src/components/canvas/canvas-node.tsx": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 部分媒体已交付时保留节点内容，并展示原任务仍在运行、失败或取消的状态入口。 批次子节点的表情合成失败支持从原任务恢复并禁止误触重新生成。",
-    "sha256": "5631b97330796581fb485fa78ccb278c1731e967e9594f591f4f62f88e2306af",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 部分媒体已交付时保留节点内容，并展示原任务仍在运行、失败或取消的状态入口。 批次子节点的表情合成失败支持从原任务恢复并禁止误触重新生成。 统一无限画布样式与操作入口。",
+    "sha256": "0361ba058df12a9dc255be05b5ee3a22941a1ba9ede9e813a38f2f6098bfd66d",
     "upstream_sha256": "777847c475903f0d01123f6e79a74f951d19e0fb17c7f33cf4bcf8ccce4289dc"
   },
   "src/lib/canvas/canvas-generation-submission.ts": {
@@ -1435,8 +1435,8 @@
     "upstream_sha256": "ec89f7ed1ae1e5c93b1d24473052402c1aa4b410ea37ad2f5e3cd177a5495986"
   },
   "src/pages/canvas/use-canvas-node-editor.ts": {
-    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Confirm the library save without implying personal ownership.",
-    "sha256": "b2649179adca24fa6dc749aebe6cd4b2e9aa4b4df52e991044a05172a36e9289",
+    "reason": "2026-10-21 创作模式单层化，画布脱离标准来源项目与共享素材，使用本人素材、本图角色及独立保存/复制上下文。 Confirm the library save without implying personal ownership. 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "979e4e6901064e2434b4673081f2b2e36b5b3aaaa4e47684d94e97869bda1296",
     "upstream_sha256": "9d4c55dd45de3364a981fa70fa14bbaa5f23b3e57e60aac6a81aa8c92f149785"
   },
   "src/services/creation-canvas-conversation.ts": {
@@ -1450,8 +1450,8 @@
     "upstream_sha256": "c8a02c2eb02a19fbe4234b8e4e311406ff503c40609faa6a0db4487f53c000e4"
   },
   "src/components/canvas/canvas-mini-map.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "bdc947e07cb43084199882b96f935a03ca1f874d6794282d3cbac51b30bc0577",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 统一无限画布样式与操作入口。",
+    "sha256": "6e468c1b67fd034c16fc9e65fce7c1e44795fa5fb15f3f268564fd6c1342c747",
     "upstream_sha256": "7cf6142612a5929e9840c30a751c2dffb8ba6498174eaca6230d9779d8c2a148"
   },
   "src/components/canvas/canvas-node-camera-dialog.tsx": {
@@ -1465,23 +1465,23 @@
     "upstream_sha256": "723cd40d21717142f174a5385e416cf88ae2f1b1e705292f5bbe41d6c4d70bfe"
   },
   "src/components/canvas/canvas-node-split-dialog.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "3a6bd626e164db03266fbe7cfd2ebe54ae90fcaa32265abbd0bf097c4c14e793",
+    "action": "removed",
+    "reason": "宫格切分统一使用支持草稿确认的画布宫格选择器。",
     "upstream_sha256": "1a9456d49bec1e15c41096b0b40753fc5b8e71b80c16cfb0ef440a8cb998cfc7"
   },
   "src/components/canvas/canvas-node-upscale-dialog.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "816bdb01291df1909631eb8e1b41fd117c318ebf078ee563b163e8584a36982c",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "16f2ca47ab4bb3db1f6af1bf6d10594cc680f41692dd7877eefe9b8e45f81449",
     "upstream_sha256": "41817a5cdad958d0b74c0eedbeeec840e25cb7ac66fc398899619cc3d4e113e2"
   },
   "src/components/canvas/canvas-timeline-dialog.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 按拖动起点重算同轨让位和换序，保留现有时间线导出与持久化。",
-    "sha256": "0ff982c46a584e97fca8ab4041e404457df07e14665ae4e4e7c0c805cf6388bf",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 按拖动起点重算同轨让位和换序，保留现有时间线导出与持久化。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "bf2dde70882acbac703537918869c554462d9e5b576bb66d1932d0593b778298",
     "upstream_sha256": "e3a98dc7bad5e92d1a369e4439f9101f5a88ec7bb8d17537051e7aaf2e875ded"
   },
   "src/components/canvas/canvas-video-frame-dialog.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。",
-    "sha256": "daab5f0a257bf6aaa662c299e1493a38a3ba142ecd3a274d657301a634b34086",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "a3309c78cf5adf43c923f76708d16ba61eeec123bde0d9d9718101ff92923160",
     "upstream_sha256": "bb77af71c5705ae6aedd6e4bedd9ffa0f458e69d3860a65d6574db35e0040500"
   },
   "src/components/canvas/style-asset-binding-modal.tsx": {
@@ -1505,13 +1505,13 @@
     "upstream_sha256": "1773eadc215e84ff657b02ec8e8225a43ea5d3cacb94d8298357a5dafccd95c8"
   },
   "src/pages/canvas/canvas-project-status-dialogs.tsx": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 任务详情展示真实状态、各输出传输进度与原任务取回反馈。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。",
-    "sha256": "a38ab373767ec41a9fec0280a4ab37e047850e67c8fe9cd0bf198b35e3ab7cef",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：将桌面响应式类与控件提升为默认，移除手机专用呈现；保留业务操作、媒体比例和容器排布。 任务详情展示真实状态、各输出传输进度与原任务取回反馈。 将超分、样片成片、原生尾帧和原任务恢复接入本项目模型配置与画布任务。 画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "1df00d3519efd4ab05319ce79674878f2338920e1ffa9385a60ba3de613e9642",
     "upstream_sha256": "50e2b776f0a4957e6a6092db6a463b70cf96e3e63d08571e3b702cd10b8cb9a3"
   },
   "src/pages/canvas/canvas-version-history.css": {
-    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。",
-    "sha256": "9cc19e037ae9031e8df447c55f4b4fd1274cb10f1c89b57c6a1f77e66edb478b",
+    "reason": "2026-10-27 用户授权取消移动端适配、统一1280px桌面范围：清理手机／平板专属断点和孤儿样式，将桌面样式提升为默认；根布局最低宽度1280px，保留有效桌面断点、容器排布和降低动效。 统一无限画布样式与操作入口。",
+    "sha256": "f2d01155ec2e793b868bc2a6bfe1ded1250350f63e28873d23850d78230ace19",
     "upstream_sha256": "10f175d952d6a91658d5ead5157f44402c9f3a3ce633295710724388baca3a86"
   },
   "src/pages/canvas/canvas-version-preview.tsx": {
@@ -1595,8 +1595,8 @@
     "upstream_sha256": "58a5dd3699d9ddf2917bdc6f9f188a4b0a2def72b8cbd79e7d0997c33005fd53"
   },
   "src/components/canvas/canvas-config-composer.tsx": {
-    "reason": "配置节点提供点选连线引用入口。 配置节点接入个人提示词预设的保存、选择和删除。 只读状态保留查看并阻止写入和引用规范化，个人预设在原光标位置插入。",
-    "sha256": "55d36473af6d26d78e7461d2d4fca8a0ea864aa4ecf76101e1b647a4c4f70155",
+    "reason": "配置节点提供点选连线引用入口。 配置节点接入个人提示词预设的保存、选择和删除。 只读状态保留查看并阻止写入和引用规范化，个人预设在原光标位置插入。 统一无限画布样式与操作入口。",
+    "sha256": "e623edf2cd395d989ebf622572bdb0b4c7fa6e3db8b4218892d48159d931decd",
     "upstream_sha256": "774bf9d4007ba48bd4344ee86828fb93f3d0f54e687d9ec3153d8fe207e47920"
   },
   "src/lib/canvas/canvas-text-mention.ts": {
@@ -1650,8 +1650,8 @@
     "upstream_sha256": "ab0a283606f13410e507ad7dcd2e4b8a8c42038da40fb5f86b44895f5fc150ad"
   },
   "src/pages/canvas/use-canvas-keyboard.ts": {
-    "reason": "只读画布阻止写入快捷键和粘贴，保留浏览、复制及缩放。",
-    "sha256": "43589b146ea949bd97495b61c69b09874adcf66f310ee7dfd9a2d623ea366e39",
+    "reason": "只读画布阻止写入快捷键和粘贴，保留浏览、复制及缩放。 统一无限画布样式与操作入口。",
+    "sha256": "8b87e76dc9e40a410796627806ef74b09b2db8747367336f7647f6ed6e65bfd2",
     "upstream_sha256": "a9c53ede3dc5618ba8c89485bb7cd8c7b760fafee139ed09002c1ddacfea297c"
   },
   "src/pages/canvas/use-canvas-mention-normalize.ts": {
@@ -1660,8 +1660,8 @@
     "upstream_sha256": "1d320b1c688077628d33349997a61f935304380da266432fb23f8d475c7ec33f"
   },
   "src/components/canvas/canvas-active-task-panel.tsx": {
-    "reason": "活动任务卡展示实际输出槽及已取回、已保存的传输字节。",
-    "sha256": "41488c1f86bf43fd5ee1864771ed8b4f833e761d5a4fe7c594179e52c27341dd",
+    "reason": "活动任务卡展示实际输出槽及已取回、已保存的传输字节。 统一无限画布样式与操作入口。",
+    "sha256": "6104ab341afe00220c06c72c9cc9a6cbf99bb8be5aa8af6bca0f9fc377c495ba",
     "upstream_sha256": "fa5f59dfa6c7ae04e017a82089fd4778f3aa1c7d6b6b15479301fab23158c654"
   },
   "src/lib/canvas/canvas-generation-history.ts": {
@@ -1715,8 +1715,8 @@
     "upstream_sha256": "e667bcd44188fe124629aa18f4bb64063ac6ba0433707bce6a2eda9e1200f766"
   },
   "src/pages/canvas/use-canvas-render-model.ts": {
-    "reason": "开放专业模式的导演台创建，保留悬空连线菜单约束。",
-    "sha256": "56222177493aec91dc941d6e4b27898ec246671271c220607667268b3761735e",
+    "reason": "开放专业模式的导演台创建，保留悬空连线菜单约束。 画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "08482379fd07a896fa66d8e7f47b1c554d0a816fdf7ac0d7c97dc9a1c4cd7d5e",
     "upstream_sha256": "42797806d2cd7b262af4679e4bc9e023e782e444135e00657d7341e5466bfc02"
   },
   "src/services/diagnostics/client-diagnostics.ts": {
@@ -1733,5 +1733,85 @@
     "reason": "Distinguish a local draft from assets with canonical project or account ownership.",
     "sha256": "68ec137920b60b90d1fddd61add31f85a92ffbb594f0dd725ff8f8da654a221e",
     "upstream_sha256": "505fa57c7629da5170e75556f38e5271ed80b42f3953023df70dd767fcd40660"
+  },
+  "src/components/canvas/canvas-audio-player.tsx": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "fac6739d3c25f471ef72f3fbce621e26d455fd359c084e624f9373b4b978f2e1",
+    "upstream_sha256": "9efeb4f69557fa7b3bcc5bffc9ba1a2506a984c6239ecd9bc26754ff5d72cbdc"
+  },
+  "src/components/canvas/canvas-connections.tsx": {
+    "reason": "画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "b4075162d196531ceebfe1023ff31b5dc40288039582a6d75264c4cb2735eb77",
+    "upstream_sha256": "fbe12c8208b2f7540ae41d919e174cd73ceca9e95137e702151c744010778842"
+  },
+  "src/components/canvas/canvas-create-menu.tsx": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "d9dd0b006096b4ebe8b6c658273e04185b0c92c91a0c4e6b01af184a713f3ba3",
+    "upstream_sha256": "8054b0c8fd1ad4352b35962d00139623e059ab7cd57f55969aec12b42468bea7"
+  },
+  "src/components/canvas/canvas-grid-split-picker.css": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "e6e8b157bbf3d13460cfab0b1b6d8f4e914c582079498214d6606ada339ce137",
+    "upstream_sha256": "d3cb0a383b4a16f3f25163e7aab8dd73ad0f6603ff4df416139b01ae243f9b6c"
+  },
+  "src/components/canvas/canvas-grid-split-picker.tsx": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "442031d263029db49ff62208f05359a3b44ee2109d347b31bfbe4d8fccfd2b8a",
+    "upstream_sha256": "adb152e9379662e8b11bc983249eaf4aad47fe0ebadcdf2d088111fc12f2bb45"
+  },
+  "src/components/canvas/canvas-node-angle-dialog.tsx": {
+    "reason": "画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "68dcf985d5586f3bf3372aad3ea3cb272e5a1eca8e8f1b989f236ebe83db3b38",
+    "upstream_sha256": "b25be4e16d04f58882114cd8cc37542fa25353e5b3c7dd29c9c2cc894bb3777d"
+  },
+  "src/components/canvas/canvas-node-annotation-dialog.tsx": {
+    "reason": "画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "502cfb447c238afea8fd61538e6beca374510b749bd12b49bea5be178a1a1642",
+    "upstream_sha256": "6109079b87f981361cd7e01a05418b28cf23a286bef58903ff89d10af2d49194"
+  },
+  "src/components/canvas/canvas-node-crop-dialog.tsx": {
+    "reason": "画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "3e201c6d2b8f0d7dc2daa7dad5da4f208258e7d0ef4fa6e93494678b63d7d7a6",
+    "upstream_sha256": "56d8f25399d8f6f6b3f707e4e04a5735ae3a23e8c4655f68e140cb7621f54aaf"
+  },
+  "src/components/canvas/canvas-node-mask-edit-dialog.tsx": {
+    "reason": "画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "de5ae33e2e4cac7924c53b89fd922970b2a88a9733e6a8f82cb8cdb7d7b0fd98",
+    "upstream_sha256": "1c337512422bfee0b283b26f9bf8ba79eb2fbff6fd150addfc380a647fcee65d"
+  },
+  "src/components/canvas/canvas-timeline-preview.tsx": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "500d5a4fe02a53a821c2464a805c9d744076d7463964cc20cc3648cb6676c356",
+    "upstream_sha256": "aeafddd6785db59c4e9c48d29a82f7b4c0f67c03ed5b67453638431eeef83065"
+  },
+  "src/components/canvas/canvas-video-crop-dialog.tsx": {
+    "reason": "画布编辑器统一操作区、键盘与未保存修改处理。",
+    "sha256": "3403127aca0c462ca1ee793034ee37d5324e003fffdb2bb27e6d61599d00b116",
+    "upstream_sha256": "7dacfc4c63afc7da5950c585012c7cc4015819e1fc90092fb381a6d161ed9559"
+  },
+  "src/components/canvas/storyboard-assets-cell.tsx": {
+    "reason": "素材托盘统一控件与静态媒体预览。",
+    "sha256": "3b7547a7dbd2577986a68f880f14a05cd568a2e2b0c3519b03324fba691e8020",
+    "upstream_sha256": "93275601cbe0128c4621dbf222230b966768bb852843af9ef49593e0b1f983a9"
+  },
+  "src/lib/canvas/canvas-performance-mode.ts": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "b0dcb4e0f21964bfa054d1b7d8fd215ece2b4110873903dda233f06a8706adb6",
+    "upstream_sha256": "b1c5812032fac55e0fe3148d30fe8520741b963cfda74565d070946a529d0f37"
+  },
+  "src/lib/canvas/canvas-spatial-index.ts": {
+    "reason": "统一无限画布样式与操作入口。",
+    "sha256": "e7c187d59730967e08db7992acdbc4bf8d57633dcca3039e82dcdea201deefaa",
+    "upstream_sha256": "8e524631e304bea739d1d86a13c4eb44ec1668267408e9d7c21f464b17195719"
+  },
+  "src/lib/canvas/canvas-video-hover-preview.ts": {
+    "action": "removed",
+    "reason": "未激活视频只渲染静态封面，移除逐节点悬停预览。",
+    "upstream_sha256": "a069f4b5cba460e42ee4dcf78e23063471b4c3aae5009c613dc18155dfd3d99a"
+  },
+  "src/pages/canvas/canvas-project-world-layers.tsx": {
+    "reason": "画布连线、可见节点或媒体渲染按需启用。",
+    "sha256": "fafd731996ef0e4bcd367ae6b03885d6b3fd619d61eb174638ae14c906e8b3af",
+    "upstream_sha256": "824cbb96fab3805781bc64bd74aab7696e6a43b5103dcdbff1c4acc12f48c0e5"
   }
 }

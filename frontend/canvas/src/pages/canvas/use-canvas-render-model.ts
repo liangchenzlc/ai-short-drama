@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import { buildNodeGenerationInputs, type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
+import { connectionHandleY } from "@/components/canvas/canvas-connections";
 import { collapsedAncestor, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { sameNodeSemanticData } from "@/lib/canvas/canvas-project-domain";
 import { canvasNodeRenderBudget, canvasNodeRenderPadding, CANVAS_MAX_RENDERED_CONNECTIONS, shouldReduceCanvasMediaEffects } from "@/lib/canvas/canvas-performance-mode";
-import { buildCanvasNodeMentionReferenceMap, buildCanvasResourceReferences } from "@/lib/canvas/canvas-resource-references";
+import { buildCanvasNodeMentionReferenceMap } from "@/lib/canvas/canvas-resource-references";
 import { buildSkillMentionReferences } from "@/lib/canvas/canvas-skill-mentions";
-import { buildCanvasSpatialIndex, canvasNodeBounds, type CanvasSpatialIndex, type CanvasSpatialIndexEntry } from "@/lib/canvas/canvas-spatial-index";
+import { buildCanvasSpatialIndex, wireBounds, canvasNodeBounds, type CanvasSpatialIndex, type CanvasSpatialIndexEntry } from "@/lib/canvas/canvas-spatial-index";
 import type { Skill } from "@/services/api/skills";
 import type { Asset, ImageAsset } from "@/stores/use-asset-store";
 import type { DirectorScene } from "@/types/director";
@@ -19,6 +20,7 @@ type UseCanvasRenderModelOptions = {
     connections: CanvasConnection[];
     assets: Asset[];
     viewport: ViewportTransform;
+    scriptScrollTopById: Record<string, number>;
     viewportSize: { width: number; height: number };
     mediaPerformanceMode: CanvasMediaPerformanceMode;
     selectedNodeIds: Set<string>;
@@ -48,7 +50,7 @@ export function useCanvasRenderModel({
     connections,
     assets,
     viewport,
-    viewportSize,
+    viewportSize, scriptScrollTopById,
     mediaPerformanceMode,
     selectedNodeIds,
     hoveredNodeId,
@@ -150,6 +152,7 @@ export function useCanvasRenderModel({
         const viewWidth = viewportSize.width / viewport.k;
         const viewHeight = viewportSize.height / viewport.k;
         return {
+            viewport: { left: viewLeft, top: viewTop, right: viewLeft + viewWidth, bottom: viewTop + viewHeight },
             enter: { left: viewLeft - enterPadding, top: viewTop - enterPadding, right: viewLeft + viewWidth + enterPadding, bottom: viewTop + viewHeight + enterPadding },
             retain: { left: viewLeft - retainPadding, top: viewTop - retainPadding, right: viewLeft + viewWidth + retainPadding, bottom: viewTop + viewHeight + retainPadding },
         };
@@ -253,19 +256,6 @@ export function useCanvasRenderModel({
                 }),
         [nodeById, renderHiddenNodeIds, selectedNodeIds],
     );
-    const relatedHighlight = useMemo(() => {
-        const nodeIds = new Set<string>();
-        const connectionIds = new Set<string>();
-        if (!activeNodeId) return { nodeIds, connectionIds };
-        nodeIds.add(activeNodeId);
-        connections.forEach((connection) => {
-            if (connection.fromNodeId !== activeNodeId && connection.toNodeId !== activeNodeId) return;
-            connectionIds.add(connection.id);
-            nodeIds.add(connection.fromNodeId);
-            nodeIds.add(connection.toNodeId);
-        });
-        return { nodeIds, connectionIds };
-    }, [activeNodeId, connections]);
     const connectionSpatialIndex = useMemo(() => {
         const entries: CanvasSpatialIndexEntry<CanvasDisplayConnection>[] = [];
         const connectionIdsByNodeId = new Map<string, Set<string>>();
@@ -277,12 +267,9 @@ export function useCanvasRenderModel({
             const displayFrom = collapsedAncestor(fromNode, nodeById) || fromNode;
             const displayTo = collapsedAncestor(toNode, nodeById) || toNode;
             if (displayFrom.id === displayTo.id) return;
-            const left = Math.min(displayFrom.position.x, displayTo.position.x);
-            const top = Math.min(displayFrom.position.y, displayTo.position.y);
-            const right = Math.max(displayFrom.position.x + displayFrom.width, displayTo.position.x + displayTo.width);
-            const bottom = Math.max(displayFrom.position.y + displayFrom.height, displayTo.position.y + displayTo.height);
+            const bounds = wireBounds(displayFrom.position.x + displayFrom.width, connectionHandleY(displayFrom, connection.fromHandleId, scriptScrollTopById[displayFrom.id]), displayTo.position.x, connectionHandleY(displayTo, connection.toHandleId, scriptScrollTopById[displayTo.id]));
             const value = { connection, from: displayFrom, to: displayTo };
-            entries.push({ id: connection.id, bounds: { left, top, right, bottom }, value });
+            entries.push({ id: connection.id, bounds, value });
             for (const nodeId of new Set([connection.fromNodeId, connection.toNodeId, displayFrom.id, displayTo.id])) {
                 const ids = connectionIdsByNodeId.get(nodeId) || new Set<string>();
                 ids.add(connection.id);
@@ -290,26 +277,29 @@ export function useCanvasRenderModel({
             }
         });
         return { index: buildCanvasSpatialIndex(entries), connectionIdsByNodeId, entriesById: new Map(entries.map((entry) => [entry.id, entry.value])) };
-    }, [collapsedBatchChildIds, connections, nodeById]);
+    }, [collapsedBatchChildIds, connections, nodeById, scriptScrollTopById]);
+    const relatedHighlight = useMemo(() => {
+        const nodeIds = new Set<string>();
+        const connectionIds = activeNodeId ? connectionSpatialIndex.connectionIdsByNodeId.get(activeNodeId) || new Set<string>() : new Set<string>();
+        if (activeNodeId) nodeIds.add(activeNodeId);
+        for (const id of connectionIds) {
+            const edge = connectionSpatialIndex.entriesById.get(id)!;
+            nodeIds.add(edge.from.id); nodeIds.add(edge.to.id);
+        }
+        return { nodeIds, connectionIds };
+    }, [activeNodeId, connectionSpatialIndex]);
     const displayConnections = useMemo(() => {
-        const candidateById = new Map<string, CanvasDisplayConnection>();
-        connectionSpatialIndex.index.query(renderBounds.retain, CANVAS_MAX_RENDERED_CONNECTIONS).forEach((display) => candidateById.set(display.connection.id, display));
-        dragPreview?.nodeIds.forEach((nodeId) => {
-            connectionSpatialIndex.connectionIdsByNodeId.get(nodeId)?.forEach((connectionId) => {
-                const display = connectionSpatialIndex.entriesById.get(connectionId);
-                if (display) candidateById.set(connectionId, display);
-            });
-        });
-        return [...candidateById.values()].flatMap(({ connection, from: sourceFrom, to: sourceTo }) => {
-            const from = dragPreview?.nodeIds.has(sourceFrom.id) ? { ...sourceFrom, position: { x: sourceFrom.position.x + dragPreview.x, y: sourceFrom.position.y + dragPreview.y } } : sourceFrom;
-            const to = dragPreview?.nodeIds.has(sourceTo.id) ? { ...sourceTo, position: { x: sourceTo.position.x + dragPreview.x, y: sourceTo.position.y + dragPreview.y } } : sourceTo;
-            const connectionLeft = Math.min(from.position.x, to.position.x);
-            const connectionTop = Math.min(from.position.y, to.position.y);
-            const connectionRight = Math.max(from.position.x + from.width, to.position.x + to.width);
-            const connectionBottom = Math.max(from.position.y + from.height, to.position.y + to.height);
-            if (connectionRight <= renderBounds.retain.left || connectionLeft >= renderBounds.retain.right || connectionBottom <= renderBounds.retain.top || connectionTop >= renderBounds.retain.bottom) return [];
-            return [{ connection, from, to }];
-        });
+        const visible = connectionSpatialIndex.index.query(renderBounds.viewport, CANVAS_MAX_RENDERED_CONNECTIONS);
+        if (!dragPreview) return visible;
+        // Offer incident candidates to the live layer; it mounts SVG only while their moving bounds intersect.
+        const byId = new Map(visible.map(edge => [edge.connection.id, edge]));
+        for (const id of dragPreview.nodeIds) {
+            for (const key of connectionSpatialIndex.connectionIdsByNodeId.get(id) || []) {
+                const edge = connectionSpatialIndex.entriesById.get(key)!;
+                byId.set(key, edge);
+            }
+        }
+        return [...byId.values()];
     }, [connectionSpatialIndex, dragPreview, renderBounds]);
 
     const configInputsById = useMemo(() => {
@@ -329,20 +319,6 @@ export function useCanvasRenderModel({
     const activeStylePresetId = useMemo(() => semanticNodes.find((node) => node.metadata?.workflowKind === "styleboard")?.metadata?.stylePresetId, [semanticNodes]);
     const activeScriptNode = useMemo(() => semanticNodes.find((node) => node.id === scriptEditorNodeId && node.type === CanvasNodeType.Script) || null, [scriptEditorNodeId, semanticNodes]);
     const activeDirectorScene = useMemo(() => directorScenes?.find((scene) => scene.id === activeDirectorNode?.metadata?.directorSceneId) || null, [activeDirectorNode?.metadata?.directorSceneId, directorScenes]);
-    const resourceReferenceTargetNodes = useMemo(() => {
-        const targetNodes = [...visibleNodes];
-        const activeId = dialogNodeId || activeNodeId;
-        if (activeId) {
-            const activeNode = nodeById.get(activeId);
-            if (activeNode) targetNodes.push(activeNode);
-        }
-        return targetNodes;
-    }, [activeNodeId, dialogNodeId, nodeById, visibleNodes]);
-    const canvasResourceReferences = useMemo(
-        () => buildCanvasResourceReferences(semanticNodes, connections, dialogNodeId || activeNodeId, resourceReferenceTargetNodes),
-        [activeNodeId, connections, dialogNodeId, resourceReferenceTargetNodes, semanticNodes],
-    );
-    const resourceReferenceByNodeId = useMemo(() => new Map(canvasResourceReferences.map((reference) => [reference.nodeId, reference])), [canvasResourceReferences]);
     const skillMentionReferences = useMemo(() => buildSkillMentionReferences(addedSkills), [addedSkills]);
     const mentionReferencesByNodeId = useMemo(() => {
         const map = buildCanvasNodeMentionReferenceMap(semanticNodes, connections, visibleNodes);
@@ -377,7 +353,7 @@ export function useCanvasRenderModel({
         previewNode,
         reduceMediaEffects,
         relatedHighlight,
-        resourceReferenceByNodeId,
+        edgeViewport: renderBounds.viewport,
         selectedNodeBounds,
         selectedVideoNodes,
         semanticNodes,

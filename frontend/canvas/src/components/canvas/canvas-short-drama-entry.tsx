@@ -99,7 +99,7 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
     const theme = canvasThemes[useActiveTheme()];
     if (!progress.active || collapsed) return null;
     return (
-        <div data-canvas-no-zoom className="absolute left-1/2 top-[var(--canvas-topbar-offset)] z-[var(--z-toolbar)] flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1 rounded-lg border p-1 shadow-sm" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
+        <div data-canvas-no-zoom className="absolute inset-x-0 top-[var(--canvas-topbar-offset)] z-[var(--z-toolbar)] flex h-8 items-center gap-1 border-b px-3" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
             <div className="hide-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto">
                 <div className="flex shrink-0 items-center px-[var(--space-1)]">
                     {progress.steps.map((step, index) => (
@@ -126,7 +126,7 @@ export function CanvasShortDramaGuide({ progress, collapsed, onToggle, onSkip, o
                                         background: step.status === "pending" ? "transparent" : theme.accent.primary,
                                         border: step.status === "pending" ? "var(--stroke-2) solid var(--cn-stroke)" : "none",
                                         color: step.status === "pending" ? theme.node.muted : theme.accent.onPrimary,
-                                        boxShadow: step.status === "current" ? "var(--flow-step-current-glow)" : undefined,
+
                                         fontSize: step.status === "current" ? "var(--fs-body)" : "var(--fs-caption)",
                                     }}
                                 >

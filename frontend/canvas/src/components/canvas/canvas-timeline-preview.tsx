@@ -1,3 +1,4 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 
@@ -33,7 +34,9 @@ const AUTO_ADVANCE_GAP_MS = 500;
  */
 export function CanvasTimelinePreview({ clips, nodes, playheadMs, playing, theme, onTogglePlay, onPlayheadChange }: CanvasTimelinePreviewProps) {
     const videoRef = useRef<HTMLVideoElement>(null);
-    const [videoUrl, setVideoUrl] = useState("");
+    const [videoSlot] = useCanvasVideoSlot(true);
+    const [sourceUrl, setVideoUrl] = useState("");
+    const videoUrl = videoSlot ? sourceUrl : "";
     const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
     // 源内定位目标（秒）；视频换源后 metadata 尚未加载时先记录，loadedmetadata 后再应用。
     const targetSeekSecRef = useRef<number | null>(null);

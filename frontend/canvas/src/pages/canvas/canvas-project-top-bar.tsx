@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, CopyPlus, Focus, FolderKanban, Gauge, History, Home, LayoutGrid, MoreHorizontal, Pencil, Plus, Redo2, Save, Search, Sparkles, Trash2, Undo2, Upload, Workflow, X } from "lucide-react";
-import { Button, Dropdown, Tooltip } from "antd";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Clapperboard, Columns2, CopyPlus, Focus, History, Home, MoreHorizontal, Redo2, Search, Sparkles, Undo2, Workflow, X } from "lucide-react";
+import { Dropdown, Tooltip } from "antd";
 
 import { navigateToHostProjects, navigateToSettings } from "@/lib/settings-navigation";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
-import type { CanvasContextSummary } from "@/lib/canvas/canvas-context-summary";
 import type { CanvasShortDramaProgress } from "@/lib/canvas/canvas-short-drama";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
@@ -20,12 +19,6 @@ type CanvasTopBarProps = {
     assistantOpen?: boolean;
     onToggleAssistant?: () => void;
     title: string;
-    titleDraft: string;
-    isTitleEditing: boolean;
-    onTitleDraftChange: (value: string) => void;
-    onStartTitleEditing: () => void;
-    onFinishTitleEditing: () => void;
-    onCancelTitleEditing: () => void;
     canUndo: boolean;
     canRedo: boolean;
     onCreateCanvas: () => void;
@@ -37,7 +30,6 @@ type CanvasTopBarProps = {
     onDuplicateCanvas?: (id: string) => void | Promise<void>;
     onDeleteCanvas?: (id: string) => void | Promise<void>;
     onDeleteProject: () => void;
-    onSave: () => void | Promise<void>;
     onForceSave: () => void;
     onImportImage: () => void;
     onImportLibTV: () => void;
@@ -48,11 +40,8 @@ type CanvasTopBarProps = {
     mediaPerformanceMode: CanvasMediaPerformanceMode;
     onMediaPerformanceModeChange: (mode: CanvasMediaPerformanceMode) => void;
     onOpenSearch: () => void;
-    projectContext?: CanvasContextSummary & { projectId: string; projectName: string };
     onEnterFocusMode: () => void;
     shortDramaGuide?: { progress: CanvasShortDramaProgress; collapsed: boolean; onToggle: () => void };
-    localOnly?: boolean;
-    libtvChrome?: boolean;
     readOnly?: boolean;
     onDuplicateProject?: () => void | Promise<void>;
     libtvReadonlyChrome?: boolean;
@@ -67,12 +56,6 @@ export function CanvasTopBar({
     assistantOpen = false,
     onToggleAssistant,
     title,
-    titleDraft,
-    isTitleEditing,
-    onTitleDraftChange,
-    onStartTitleEditing,
-    onFinishTitleEditing,
-    onCancelTitleEditing,
     canUndo,
     canRedo,
     onCreateCanvas,
@@ -84,71 +67,31 @@ export function CanvasTopBar({
     onDuplicateCanvas,
     onDeleteCanvas,
     onDeleteProject,
-    onSave,
     onForceSave,
-    onImportImage,
+    onImportImage, onImportLibTV, onImportTapNow,
     onUndo,
     onRedo,
     shortcutRequestNonce,
     mediaPerformanceMode,
     onMediaPerformanceModeChange,
     onOpenSearch,
-    projectContext,
     onEnterFocusMode,
     shortDramaGuide,
-    localOnly = false,
-    libtvChrome = false,
     readOnly = false,
     onDuplicateProject,
     libtvReadonlyChrome = false,
 }: CanvasTopBarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const dockStyle = canvasDockStyle(theme, theme.node.text);
-    const currentCanvasIndex = Math.max(0, projectCanvases.findIndex((canvas) => canvas.id === currentCanvasId));
-    const currentCanvasLabel = projectCanvases[currentCanvasIndex]?.title || `画布 ${currentCanvasIndex + 1}`;
-    const titleRef = useRef<HTMLDivElement>(null);
-    const renameCanvasInputRef = useRef<HTMLInputElement>(null);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
-    const [renameCanvas, setRenameCanvas] = useState<{ id: string; title: string } | null>(null);
-    const [canvasMenuOpen, setCanvasMenuOpen] = useState(false);
-    const [canvasActionMenuId, setCanvasActionMenuId] = useState<string | null>(null);
-
-    const handleShortDramaGuideToggle = () => {
-        shortDramaGuide?.onToggle();
+    const [draft, setDraft] = useState<string | null>(null);
+    const cancelled = useRef(false);
+    const startRename = () => { cancelled.current = false; setDraft(title); };
+    const finishRename = () => {
+        if (!cancelled.current && currentCanvasId && draft?.trim() && draft.trim() !== title) void onRenameCanvas?.(currentCanvasId, draft.trim());
+        setDraft(null);
     };
-
-    const commitCanvasRename = async () => {
-        if (!renameCanvas) return;
-        const nextTitle = renameCanvas.title.trim();
-        const canvasId = renameCanvas.id;
-        setRenameCanvas(null);
-        if (nextTitle) await onRenameCanvas?.(canvasId, nextTitle);
-    };
-
-    const cancelCanvasRename = () => setRenameCanvas(null);
-
-    useEffect(() => {
-        if (shortcutRequestNonce > 0) setShortcutsOpen(true);
-    }, [shortcutRequestNonce]);
-
-    useEffect(() => {
-        if (!renameCanvas) return;
-        const frame = window.requestAnimationFrame(() => {
-            renameCanvasInputRef.current?.focus();
-            renameCanvasInputRef.current?.select();
-        });
-        return () => window.cancelAnimationFrame(frame);
-    }, [renameCanvas?.id]);
-
-    useEffect(() => {
-        if (!isTitleEditing) return;
-        const close = (event: PointerEvent) => {
-            if (!titleRef.current?.contains(event.target as Node)) onFinishTitleEditing();
-        };
-        document.addEventListener("pointerdown", close, true);
-        return () => document.removeEventListener("pointerdown", close, true);
-    }, [isTitleEditing, onFinishTitleEditing]);
-
+    useEffect(() => { if (shortcutRequestNonce > 0) setShortcutsOpen(true); }, [shortcutRequestNonce]);
     if (libtvReadonlyChrome) {
         return (
             <div className="canvas-libtv-readonly-bar" data-canvas-no-zoom>
@@ -168,227 +111,37 @@ export function CanvasTopBar({
         );
     }
 
-    return (
-        <>
-            <div className="canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-[var(--z-toolbar)] flex h-[var(--canvas-topbar-h)] items-center justify-between px-2">
-                <div className="pointer-events-none flex items-center gap-2">
-                <div className="canvas-topbar-cluster canvas-topbar-project-cluster pointer-events-auto flex min-w-0 items-center gap-2" style={dockStyle}>
-                    <Dropdown
-                            trigger={["click"]}
-                            placement="bottomLeft"
-                            align={{ offset: [-4, 6] }}
-                            overlayClassName="canvas-project-primary-menu"
-                            menu={{
-                                items: [
-                                    { key: "projects", label: "返回工作台", onClick: () => void navigateToHostProjects() },
-                                    { key: "settings", label: "模型配置", onClick: () => void navigateToSettings() },
-                                    { type: "divider" },
-                                    { key: "delete", label: "删除项目", onClick: onDeleteProject },
-                                ],
-                            }}
-                        >
-                            <button type="button" className="canvas-topbar-project-menu-button canvas-topbar-action inline-flex size-9 items-center justify-center gap-0.5 rounded-full" style={{ color: theme.node.text }} aria-label="打开画布菜单">
-                                {libtvChrome ? (
-                                    <span className="canvas-topbar-libtv-brand-mark" aria-hidden="true" />
-                                ) : (
-                                    <LayoutGrid className="size-4" aria-hidden="true" />
-                                )}
-                                <ChevronDown className="size-3.5 opacity-55" aria-hidden="true" />
-                            </button>
-                    </Dropdown>
-
-                    <div ref={titleRef} className="canvas-topbar-title-block flex min-w-0 flex-auto flex-col items-start overflow-hidden">
-                        {isTitleEditing ? (
-                            <input
-                                autoFocus
-                                size={canvasTitleInputSize(titleDraft)}
-                                value={titleDraft}
-                                onChange={(event) => onTitleDraftChange(event.target.value)}
-                                onBlur={onFinishTitleEditing}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter") onFinishTitleEditing();
-                                    if (event.key === "Escape") onCancelTitleEditing();
-                                }}
-                                className="h-8 w-auto min-w-12 max-w-[min(280px,42vw)] appearance-none border-0 bg-transparent p-0 text-left text-base font-semibold tracking-normal outline-none ring-0 focus:outline-none focus:ring-0"
-                                style={{ color: theme.node.text, caretColor: theme.accent.primary, border: 0, boxShadow: "none", outline: "none" }}
-                                aria-label="画布名称"
-                            />
-                        ) : (
-                            <div className="canvas-topbar-title-row flex min-w-0 items-center gap-0.5">
-                                <button type="button" className="min-w-0 flex-1 truncate text-left text-base font-semibold tracking-normal studioFeedbackMotion hover:opacity-75" onClick={onStartTitleEditing} title="点击修改画布名称">
-                                    {title}
-                                </button>
-                                <CanvasTopBarTooltip label="重命名画布">
-                                    <button
-                                        type="button"
-                                        className="canvas-topbar-rename-button canvas-topbar-action grid size-7 shrink-0 place-items-center rounded-md opacity-60 studioFeedbackMotion hover:opacity-100"
-                                        style={{ color: theme.node.text }}
-                                        onClick={onStartTitleEditing}
-                                        aria-label="重命名画布"
-                                    >
-                                        <Pencil className="size-3.5" />
-                                    </button>
-                                </CanvasTopBarTooltip>
-                            </div>
-                        )}
-                        {projectContext && !isTitleEditing ? (
-                            <div className="canvas-topbar-project-context mt-0.5 flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-[length:var(--fs-tiny)]" style={{ color: theme.node.muted }}>
-                                <button type="button" onClick={() => void navigateToHostProjects()} className="inline-flex min-w-0 items-center gap-1 hover:underline" title={`返回工作台：${projectContext.projectName}`}>
-                                    <FolderKanban className="size-3.5 shrink-0" />
-                                    <span className="max-w-[120px] truncate">{projectContext.projectName}</span>
-                                </button>
-                                <span aria-hidden>·</span>
-                                <button type="button" className="min-w-0 truncate hover:underline" onClick={onOpenSearch} title="搜索并定位章节或镜头">
-                                    {projectContext.chapterLabel || `${projectContext.nodeCount} 个节点`}
-                                    {projectContext.shotLabel ? ` · ${projectContext.shotLabel}` : ""}
-                                    {projectContext.selectedCount ? ` · 已选 ${projectContext.selectedCount}` : ""}
-                                </button>
-                            </div>
-                        ) : null}
-                    </div>
-                    <Dropdown
-                        trigger={["click"]}
-                        open={canvasMenuOpen}
-                        onOpenChange={(open) => {
-                            if (!open && canvasActionMenuId) return;
-                            setCanvasMenuOpen(open);
-                        }}
-                        popupRender={() => (
-                            <div
-                                className="canvas-topbar-canvas-menu-panel"
-                                style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
-                                onPointerDown={(event) => event.stopPropagation()}
-                            >
-                                <div className="canvas-topbar-canvas-menu-header">
-                                    <span className="canvas-topbar-canvas-menu-heading">画布</span>
-                                    <button type="button" className="canvas-topbar-canvas-menu-add" onClick={onCreateCanvas} aria-label="新建画布">
-                                        <Plus className="size-6" />
-                                    </button>
-                                </div>
-                                <div className="canvas-topbar-canvas-menu-list">
-                                    {projectCanvases.map((canvas, index) => {
-                                        const selected = canvas.id === currentCanvasId;
-                                        const actionsOpen = canvasActionMenuId === canvas.id;
-                                        const canvasLabel = canvas.title || `画布 ${index + 1}`;
-                                        return (
-                                            <div key={canvas.id} className={`canvas-topbar-canvas-menu-row${selected ? " is-current" : ""}${actionsOpen ? " is-actions-open" : ""}${renameCanvas?.id === canvas.id ? " is-renaming" : ""}`}>
-                                                {renameCanvas?.id === canvas.id ? (
-                                                    <input
-                                                        ref={renameCanvasInputRef}
-                                                        className="canvas-topbar-canvas-menu-rename-input"
-                                                        value={renameCanvas.title}
-                                                        maxLength={60}
-                                                        aria-label={`重命名画布：${canvasLabel}`}
-                                                        onPointerDown={(event) => event.stopPropagation()}
-                                                        onClick={(event) => event.stopPropagation()}
-                                                        onChange={(event) => setRenameCanvas((current) => current ? { ...current, title: event.target.value } : current)}
-                                                        onBlur={() => void commitCanvasRename()}
-                                                        onKeyDown={(event) => {
-                                                            if (event.key === "Enter") {
-                                                                event.preventDefault();
-                                                                void commitCanvasRename();
-                                                            }
-                                                            if (event.key === "Escape") cancelCanvasRename();
-                                                        }}
-                                                    />
-                                                ) : (
-                                                    <button type="button" className="canvas-topbar-canvas-menu-select" onClick={() => onSwitchCanvas?.(canvas.id)} aria-current={selected ? "page" : undefined}>
-                                                        <span>{canvasLabel}</span>
-                                                    </button>
-                                                )}
-                                                <span className="canvas-topbar-canvas-menu-end">
-                                                    {selected ? <Check className="canvas-topbar-canvas-menu-check size-4" aria-label="当前画布" /> : null}
-                                                    <Dropdown
-                                                        trigger={["hover", "click"]}
-                                                        placement="bottomLeft"
-                                                        onOpenChange={(open) => {
-                                                            setCanvasActionMenuId(open ? canvas.id : null);
-                                                            if (open) setCanvasMenuOpen(true);
-                                                        }}
-                                                        menu={{
-                                                            items: [
-                                                                { key: "new-window", label: "在新窗口打开", onClick: () => onOpenCanvasInNewWindow?.(canvas.id) },
-                                                                { key: "rename", label: "重命名画布", onClick: () => { setCanvasMenuOpen(true); setRenameCanvas({ id: canvas.id, title: canvasLabel }); } },
-                                                                { key: "duplicate", label: "复制画布", onClick: () => void onDuplicateCanvas?.(canvas.id) },
-                                                                { key: "delete", danger: true, label: "删除画布", onClick: () => void onDeleteCanvas?.(canvas.id) },
-                                                            ],
-                                                        }}
-                                                    >
-                                                        <button type="button" className="canvas-topbar-canvas-menu-more" aria-label={`画布操作：${canvasLabel}`} onClick={(event) => event.stopPropagation()}>
-                                                            <MoreHorizontal className="size-4" />
-                                                        </button>
-                                                    </Dropdown>
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-                    >
-                        <button type="button" className="canvas-topbar-canvas-switch canvas-topbar-action inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs opacity-75 hover:opacity-100" style={{ color: theme.node.text }} aria-label="切换画布">
-                            <span>{currentCanvasLabel}</span>{canvasMenuOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-                        </button>
-                    </Dropdown>
-                    <span className="canvas-topbar-sync-status">{syncStatus}</span>
-                </div>
-                </div>
-
-                {readOnly ? (
-                    <div className="canvas-topbar-readonly-banner pointer-events-auto absolute right-6 flex items-center gap-3 rounded-lg px-2 text-xs" role="status">
-                        <span>只读模式，如需创建请点击</span>
-                        {onDuplicateProject ? (
-                            <Button type="primary" size="small" icon={<CopyPlus className="size-3.5" />} onClick={() => void onDuplicateProject()} aria-label="复制项目">
-                                复制项目
-                            </Button>
-                        ) : null}
-                    </div>
-                ) : null}
-
-                <div className="canvas-topbar-cluster canvas-topbar-local-cluster pointer-events-auto items-center gap-1 flex" style={dockStyle}>
-                    {onToggleAssistant ? (
-                        <CanvasTopBarTooltip label="AI 创作助手（Ctrl/Cmd + J）">
-                            <Button
-                                type="text"
-                                className="canvas-topbar-action canvas-topbar-agent-button !h-9 !rounded-xl !px-2.5 !font-medium"
-                                style={{ color: theme.node.text, background: assistantOpen ? theme.toolbar.activeBg : undefined }}
-                                icon={<Sparkles className="size-4" />}
-                                onClick={onToggleAssistant}
-                                aria-label="AI 创作助手"
-                                aria-pressed={assistantOpen}
-                            >
-                                AI 创作助手
-                            </Button>
-                        </CanvasTopBarTooltip>
-                    ) : null}
-                    {!libtvChrome ? <CanvasTopBarTooltip label="已保存版本与本机草稿"><Button type="text" className="canvas-topbar-action !h-9 !w-9 !min-w-9 !rounded-xl !p-0" style={{ color: theme.node.text, background: versionsOpen ? theme.toolbar.activeBg : undefined }} icon={<History className="size-4" />} onClick={onToggleVersions} aria-label="版本记录" aria-pressed={versionsOpen} /></CanvasTopBarTooltip> : null}
-                </div>
-
-
+    const control = (label: string, icon: ReactNode, action: () => void, disabled = false, pressed?: boolean) => <Tooltip title={label}><button className="canvasBarButton" type="button" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={action}>{icon}</button></Tooltip>;
+    return <>
+        <div className="canvas-topbar canvasBar" data-canvas-no-zoom>
+            <div className="canvasBarGroup" style={dockStyle}>
+                {control("返回工作台", <Home/>, () => void navigateToHostProjects())}
+                {draft !== null ? <input aria-label="画布名称" autoFocus value={draft} size={canvasTitleInputSize(draft)} onFocus={e => e.target.select()} onChange={e => setDraft(e.target.value)} onBlur={finishRename} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); if (e.key === "Escape") { cancelled.current = true; setDraft(null); } }} /> : <button className="canvasBarTitle" type="button" disabled={readOnly} onDoubleClick={startRename} onKeyDown={e => { if (e.key === "Enter" || e.key === "F2") startRename(); }} title="双击重命名画布">{title}</button>}
+                <span className="canvasBarDivider" />
+                {control("撤销", <Undo2/>, onUndo, readOnly || !canUndo)}{control("重做", <Redo2/>, onRedo, readOnly || !canRedo)}
+                {syncStatus}{control("搜索", <Search/>, onOpenSearch)}
+                <Dropdown trigger={["click"]} menu={{items: [
+                    ...(!readOnly ? [
+                        {key:"image", label:"导入图片", onClick:onImportImage}, {key:"libtv", label:"导入 LibTV", onClick:onImportLibTV}, {key:"tapnow", label:"导入 TapNow", onClick:onImportTapNow},
+                        {type:"divider" as const}, {key:"new", label:"新建画布", onClick:onCreateCanvas}, {key:"rename", label:"重命名画布", onClick:startRename},
+                        {key:"copy", label:"复制画布", onClick:() => currentCanvasId && onDuplicateCanvas?.(currentCanvasId)}, {key:"remove", label:"删除画布", danger:true, onClick:() => currentCanvasId && onDeleteCanvas?.(currentCanvasId)},
+                    ] : []),
+                    {key:"switch", label:"切换画布", children:projectCanvases.map(canvas => ({key:canvas.id, label:canvas.title, onClick:() => onSwitchCanvas?.(canvas.id)}))},
+                    {key:"window", label:"在新窗口打开", onClick:() => currentCanvasId && onOpenCanvasInNewWindow?.(currentCanvasId)},
+                    {type:"divider"}, {key:"project-copy", label:"复制项目", disabled:!onDuplicateProject, onClick:() => void onDuplicateProject?.()}, ...(!readOnly ? [{key:"project-remove", label:"删除项目", danger:true, onClick:onDeleteProject}] : []),
+                    {type:"divider"}, {key:"performance", label:"媒体性能模式", children:(["auto", "quality", "performance"] as const).map((mode,i) => ({key:mode, label:["自动", "优先画质", "优先性能"][i], icon:mediaPerformanceMode === mode ? <Check size={14}/> : undefined, onClick:() => onMediaPerformanceModeChange(mode)}))},
+                    {key:"keys", label:"快捷键", onClick:() => setShortcutsOpen(true)}, {key:"settings", label:"模型配置", onClick:() => void navigateToSettings()},
+                    ...(!readOnly ? [{key:"repair", label:"修复素材关联并保存", onClick:onForceSave}] : []),
+                    ...(shortDramaGuide?.collapsed ? [{key:"guide",label:"显示短剧引导",onClick:shortDramaGuide.onToggle}] : [])
+                ]}}><button type="button" className="canvasBarButton" aria-label="更多画布操作"><MoreHorizontal/></button></Dropdown>
             </div>
-            <CanvasShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-        </>
-    );
-}
-
-// 顶栏是 --z-toolbar 上的绝对定位浮层，会为子元素建立层叠上下文。行内绝对定位的提示
-// 无论 z-index 多高都无法越过它，会被顶栏下方 --z-panel-floating 的生成任务面板盖住，
-// 因此提示必须走 portal 的浮层层级。
-function CanvasTopBarTooltip({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <Tooltip title={label} placement="bottom">
-            <span className="relative inline-flex shrink-0">{children}</span>
-        </Tooltip>
-    );
-}
-
-function MenuLabel({ text, shortcut }: { text: string; shortcut: string }) {
-    return (
-        <span className="flex min-w-36 items-center justify-between gap-8">
-            <span>{text}</span>
-            <span className="text-xs opacity-45">{shortcut}</span>
-        </span>
-    );
+            <div className="canvasBarGroup" style={dockStyle}>
+                {control("工作流视图", <Workflow/>, () => onWorkspaceViewChange("workflow"), false, workspaceView === "workflow")}{control("分镜视图", <Clapperboard/>, () => onWorkspaceViewChange("storyboard"), false, workspaceView === "storyboard")}
+                <span className="canvasBarDivider" />{control("专注模式", <Focus/>, onEnterFocusMode)}{control("版本记录", <History/>, onToggleVersions, false, versionsOpen)}{onToggleAssistant && control("AI 创作助手", <Sparkles/>, onToggleAssistant, false, assistantOpen)}
+            </div>
+        </div>
+        <CanvasShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}/>
+    </>;
 }
 
 function canvasTitleInputSize(value: string) {

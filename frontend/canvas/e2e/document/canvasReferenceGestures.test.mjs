@@ -299,10 +299,11 @@ async function openConnectionPlacementCanvas(browser, nodes, k = 1) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     await context.addCookies([{ name: "sd_csrf", value: "browser-fixture", url: baseUrl }]);
     const page = await context.newPage();
+    await page.addInitScript(() => performance.setResourceTimingBufferSize(12000));
     const api = await installApi(page, { nodes, viewport: { x: 1, y: 1, k } });
     await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`, { waitUntil: "domcontentloaded", timeout: 90000 });
     if (nodes.length) await page.locator('[data-node-id="source"]').waitFor({ state: "visible", timeout: 60000 });
-    await page.getByRole("button", { name: "画布保存状态：已保存", exact: true }).waitFor();
+    await page.getByRole("status", { name: "画布保存状态：已保存", exact: true }).waitFor();
     await page.waitForFunction(() => {
         const viewport = document.querySelector("[data-canvas-viewport]");
         return Number.parseFloat(viewport?.style.getPropertyValue("--canvas-live-x")) === 1
@@ -536,5 +537,105 @@ test("核心空画布：三步引导不拦截双击，创建首个节点后淡�
         await page.locator(".canvas-create-menu-surface").getByRole("button", {name:"图片",exact:true}).click();
         await waitForSavedDocument(api.getDocument, doc => doc.nodes.length === 1);
         await page.waitForFunction(() => getComputedStyle(document.querySelector(".canvasFirstGuide")).opacity === "0");
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("百节点千连线：视口裁剪、悬停、拖动邻边与单视频激活", { timeout: 150000 }, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const context = await browser.newContext({ viewport: {width:1440, height:900}, reducedMotion:"reduce" });
+        const page = await context.newPage();
+        const nodes = [media("source", "video", 32, 140, {content:`${baseUrl}/fixture-video.mp4?a`}), media("target", "video", 660, 140, {content:`${baseUrl}/fixture-video.mp4?b`}), media("text-a", "text", 32, 510), media("text-b", "text", 660, 510), ...Array.from({length:96}, (_,i) => media(`far-${i}`, "image", 6000+i*480, 1000))];
+        const edge = (id, fromNodeId, toNodeId) => ({id, fromNodeId, toNodeId});
+        const connections = [edge("one", "source", "target"), edge("two", "text-a", "text-b"), ...Array.from({length:998}, (_,i) => edge(`off-${i}`, `far-${i%96}`, `far-${(i%96+1+Math.floor(i/96))%96}`))];
+        await installApi(page, {nodes, connections, viewport:{x:1,y:1,k:1}});
+        await page.route("**/fixture-video.mp4?*", route => route.fulfill({path:resolve(frontendRoot,"e2e/media/fixtures/asset-preview.mp4"),contentType:"video/mp4"}));
+        await page.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`);
+        const wire = id => page.locator(`g[data-canvas-connection-id="${id}"]`);
+        await wire("one").waitFor({state:"attached"});
+        assert.equal(await page.locator("g[data-canvas-connection-id]").count(),2);
+        assert.equal(await page.locator("[data-node-id] video").count(),0);
+        const midpoint = await wire("one").locator("[data-connection-id]").evaluate(path => { const point = path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM()); return [point.x,point.y]; });
+        await page.mouse.move(...midpoint);
+        await wire("one").locator("circle").first().waitFor({state:"attached"});
+        assert.equal(await wire("two").locator("circle").count(),0);
+        assert.equal(await page.locator(".canvas-connection-flow").count(),0);
+        const node = page.locator('[data-node-id="source"]');
+        const rect = await node.boundingBox();
+        await page.mouse.move(rect.x+40,rect.y+40); await page.mouse.down();
+        const before = await Promise.all(["one","two"].map(id=>wire(id).locator("path").first().getAttribute("d")));
+        await page.mouse.move(rect.x+80,rect.y+72,{steps:8});
+        const after = await Promise.all(["one","two"].map(id=>wire(id).locator("path").first().getAttribute("d")));
+        await page.mouse.up(); assert.notEqual(after[0],before[0]); assert.equal(after[1],before[1]);
+        for (const id of ["source","target"]) {
+            const card = page.locator(`[data-node-id="${id}"]`);
+            await card.getByRole("button",{name:`播放 ${id}`,exact:true}).click();
+            await card.locator("video").waitFor({state:"attached"});
+            assert.equal(await page.locator("[data-node-id] video").count(),1);
+            assert.equal(await card.locator("video").evaluate(video => getComputedStyle(video).filter),"none");
+        }
+        await page.getByRole("button",{name:"更多画布操作"}).click();
+        await page.getByRole("menuitem",{name:"媒体性能模式"}).hover();
+        await page.getByRole("menuitem",{name:"优先性能"}).click();
+        await page.locator('#canvas-main[data-reduced-effects="true"]').waitFor();
+        assert.equal(await page.locator('[data-node-id="target"] video').evaluate(video => getComputedStyle(video).filter),"none");
+        if (process.env.CANVAS_SCREENSHOT_PATH) await page.screenshot({path:process.env.CANVAS_SCREENSHOT_PATH});
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("精修验收：真实 Profiler 仅提交新旧悬停线；裁切与宫格退出不丢草稿", { timeout: 90000 }, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+        const { page } = await openConnectionPlacementCanvas(browser, initial.nodes);
+        const commits = await page.evaluate(async () => {
+            const resources = performance.getEntriesByType("resource").map(entry => entry.name);
+            const loaded = part => { const url = resources.find(url => new URL(url).pathname.endsWith(part)); if (!url) throw Error(`未加载 ${part}`); return import(url); };
+            const [{ default: React }, { default: { createRoot } }, { ConnectionPath }, { createEdgeHover }] = await Promise.all([
+                loaded("/react.js"), loaded("/react-dom_client.js"), loaded("/canvas-connections.tsx"), loaded("/edgeHover.ts"),
+            ]);
+            const container = document.body.appendChild(document.createElement("div")), root = createRoot(container);
+            const hover = createEdgeHover(), log = [], from = { id: "a", type: "text", width: 10, height: 10, position: {x: 0, y: 0} }, to = {...from, id:"b", position:{x:100,y:0}};
+            const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            try {
+                root.render(React.createElement("svg", null, Array.from({length: 16}, (_, n) => React.createElement(React.Profiler, {key:n, id:String(n), onRender:id=>log.push(id)}, React.createElement(ConnectionPath,{connection:{id:String(n),fromNodeId:"a",toNodeId:"b"}, from,to,active:false,hover,onSelect:()=>{}})))));
+                await frame(); log.length = 0; hover.enter("4"); await frame(); const first = log.splice(0);
+                hover.enter("9"); await frame(); return [first,log.slice().sort()];
+            } finally { root.unmount(); container.remove(); }
+        });
+        assert.deepEqual(commits, [["4"],["4","9"]]);
+        const source = card(page, "source"); await source.click({position:{x:55,y:50}});
+        const more = page.locator(".canvas-node-toolbar").getByRole("button", {name:"更多", exact:true});
+        await more.click(); await page.getByRole("menuitem",{name:"裁切",exact:true}).click();
+        const crop = page.locator("[data-image-crop-inline]"); await crop.waitFor();
+        await page.keyboard.press("Escape"); await crop.waitFor({state:"hidden"});
+        await more.click(); await page.getByRole("menuitem",{name:"宫格切分",exact:true}).click();
+        const split = page.getByRole("dialog", {name:"宫格切分"});
+        await split.getByRole("button",{name:/9宫格/}).click(); await split.getByRole("button",{name:"生成 9 个子节点"}).waitFor(); await page.keyboard.press("Escape");
+
+        await page.getByRole("button",{name:"继续编辑"}).click(); await page.locator(".ant-modal-confirm").waitFor({state:"hidden",timeout:3500}); await split.getByRole("button",{name:"生成 9 个子节点"}).waitFor();
+        if (process.env.CANVAS_EDITOR_SCREENSHOT) await page.screenshot({path:process.env.CANVAS_EDITOR_SCREENSHOT});
+        await split.getByRole("button",{name:/^取\s*消$/}).click(); await page.getByRole("button",{name:"放弃修改"}).click(); await split.waitFor({state:"hidden"});
+    } finally { await browser.close(); await server?.close(); }
+});
+
+test("音频进度可在暂停时点击跳转；可编辑画布低缩放只有单路径", {timeout:60000}, async () => {
+    const server = await startReferenceServer(), browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
+    try {
+        const audio = media("source", "audio", 240, 200, {content:`${baseUrl}/fixture-silence.wav`, mimeType:"audio/wav", durationMs:4000});
+        const { page, context } = await openConnectionPlacementCanvas(browser, [audio]);
+        // Four seconds of 8-bit mono PCM; no decoder or remote media service in the fixture.
+        const wav = Buffer.alloc(32044,128); wav.write("RIFF"); wav.writeUInt32LE(32036,4); wav.write("WAVEfmt ",8); wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22); wav.writeUInt32LE(8000,24); wav.writeUInt32LE(8000,28); wav.writeUInt16LE(1,32); wav.writeUInt16LE(8,34); wav.write("data",36); wav.writeUInt32LE(32000,40);
+        await page.route("**/fixture-silence.wav", route=>route.fulfill({contentType:"audio/wav",body:wav}));
+        const slider = card(page,"source").getByRole("slider"); const box = await slider.boundingBox();
+        await slider.click({position:{x:box.width*0.65,y:box.height/2}});
+        await page.waitForFunction(()=> Number(document.querySelector('[data-node-id="source"] input[type="range"]').value) > 2000);
+        await card(page,"source").getByRole("button",{name:"播放source",exact:true}).waitFor();
+        const zoomed = await context.newPage();
+        await installApi(zoomed,{ nodes:[audio,media("target","text",850,300)], connections:[{id:"low",fromNodeId:"source",toNodeId:"target"}], viewport:{x:0,y:0,k:0.2} });
+        await zoomed.goto(`${baseUrl}/canvas-app/canvas/parity-canvas`);
+        await zoomed.getByRole("button",{name:"缩放画布",exact:true}).click(); const scale = zoomed.getByRole("textbox",{name:"输入画布缩放百分比"}); await scale.fill("20"); await scale.press("Enter");
+        await zoomed.waitForFunction(()=>Number(document.querySelector("[data-canvas-viewport]")?.style.getPropertyValue("--canvas-live-scale")) === 0.2);
+        const edge = zoomed.locator('[data-canvas-connection-id="low"]'); await edge.waitFor({state:"attached"});
+        await edge.locator("[data-connection-id]").waitFor({state:"detached",timeout:4000}); assert.equal(await edge.locator("path").count(),1); assert.equal(await edge.locator("circle").count(),0);
     } finally { await browser.close(); await server?.close(); }
 });

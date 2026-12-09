@@ -1,3 +1,4 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Input, Modal, Spin } from "antd";
@@ -167,11 +168,13 @@ function HistoryVideoPreview({ task }: { task: GenerationTask }) {
         });
         return () => { cancelled = true; controller.abort(); };
     }, [task.id, task.projectId, retry]);
-    const playback = useResourceVideoPlayback(storageKey, "", Boolean(storageKey));
+    const [videoSlot] = useCanvasVideoSlot(true);
+    const playback = useResourceVideoPlayback(storageKey, "", Boolean(storageKey && videoSlot));
     useEffect(() => {
         const video = videoRef.current;
         return () => video?.pause();
     }, [playback.url]);
+    if (!videoSlot) return null;
     if (error || playback.error) return <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/75 p-2 text-xs text-white"><span>{error || playback.error}</span><Button size="small" type="text" className="text-white" onClick={(event) => { event.stopPropagation(); if (error) setRetry((value) => value + 1); else playback.retry(); }}>重新加载</Button></div>;
     if (!playback.url) return <div role="status" className="absolute inset-0 grid place-items-center bg-black/25"><Spin size="small" /></div>;
     return <video ref={videoRef} src={playback.url} aria-label="生成视频预览" muted playsInline autoPlay loop preload="metadata" className="absolute inset-0 size-full object-cover" onError={() => { if (!playback.requestCompatible()) playback.fail(); }} />;

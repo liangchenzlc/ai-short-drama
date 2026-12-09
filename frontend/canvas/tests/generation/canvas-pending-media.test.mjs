@@ -54,6 +54,7 @@ function setup(kind = "video") {
         bind: async () => ({ confirmed: true, assetId: "asset" }),
     };
     const context = vm.createContext({
+        flushPendingNodeWrites() {},
         Error, DOMException, Map, AbortController, File,
         projectId: "canvas", projectLoaded: true, localMode: true, editorProjectIdRef,
         imageRecoveryControllers, nodesRef, connectionsRef: { current: [] },

@@ -214,8 +214,7 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
         if (readOnly) return;
         promptRef.current = value;
         setPrompt(value);
-        if (expandedOnly) schedule(() => onPromptChange(node.id, value));
-        else onPromptChange(node.id, value);
+        schedule(() => onPromptChange(node.id, value));
         if (!readOnly && /(^|\s)\/[\p{L}\p{N}_-]*$/u.test(value)) {
             if (expandedOnly) setExpandedPresetOpen(true);
             else setPresetOpen(true);
@@ -255,6 +254,7 @@ export function CanvasNodePromptPanel({ expandedOnly = false, emptyReferenceHint
     const submit = () => {
         const text = prompt.trim();
         if (readOnly || !text || isRunning) return false;
+        flush();
         onGenerate(node.id, mode, text);
         return true;
     };
@@ -759,7 +759,7 @@ function ConnectedReferenceShelf({
     const pendingInsertsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
     useEffect(() => {
         const pending = pendingInsertsRef.current;
-        return () => { pending.forEach(clearTimeout); };
+        return () => { pending.forEach(clearTimeout); pending.clear(); };
     }, [targetNodeId]);
     if (!activeReferences.length) return null;
 
@@ -889,6 +889,7 @@ function ConnectedReferenceShelf({
                                         if (!canPreview || event.detail === 0) {
                                             onInsert(reference);
                                         } else if (event.detail === 1) {
+                                            clearTimeout(pendingInsertsRef.current.get(reference.id));
                                             const timer = setTimeout(() => {
                                                 pendingInsertsRef.current.delete(reference.id);
                                                 onInsert(reference);

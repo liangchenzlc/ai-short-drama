@@ -2,7 +2,7 @@ import { BusyButton } from "@host/shared/ui/busyButton";
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { App, Button, Spin } from "antd";
 import { Check, ChevronDown, Cloud, Download, FileClock, History, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCanvasHistoryEntry, listCanvasHistory, type CanvasDrawingHeads, type CanvasHistoryEntry } from "@/services/api/workspace-data";
 import { preserveCanvasSyncDraft, readCanvasSyncDrafts, type CanvasSyncDraft } from "@/services/canvas-sync-drafts";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
@@ -23,7 +23,7 @@ export type CanvasVersionPreviewState = {
     error?: string;
 };
 
-export function useCanvasVersionHistory(projectId: string, onRestore: (snapshotId: string, revision: string, drawingHeads?: CanvasDrawingHeads) => Promise<void>, projectFromEditor?: CanvasProject) {
+export function useCanvasVersionHistory(projectId: string, onRestore: (snapshotId: string, revision: string, drawingHeads?: CanvasDrawingHeads) => Promise<void>, projectFromEditor: CanvasProject | undefined, saveCopy: (id: string) => Promise<void>) {
     const { message, modal } = App.useApp();
     const scope = getActiveUserScope();
     const contextRef = useRef({ projectId, scope });
@@ -44,6 +44,7 @@ export function useCanvasVersionHistory(projectId: string, onRestore: (snapshotI
     const [draftLoading, setDraftLoading] = useState(false);
     const [restoring, setRestoring] = useState(false);
     const [confirming, setConfirming] = useState(false);
+    const [copying, setCopying] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [error, setError] = useState("");
     const [draftError, setDraftError] = useState("");
@@ -135,13 +136,20 @@ export function useCanvasVersionHistory(projectId: string, onRestore: (snapshotI
             });
     };
 
+    const differences = useMemo(() => {
+        if (!currentProject || !preview?.project) return null;
+        const current = new Set(currentProject.nodes.map(node => node.id));
+        const previous = new Set(preview.project.nodes.map(node => node.id));
+        return { removed: currentProject.nodes.filter(node => !previous.has(node.id)), added: preview.project.nodes.filter(node => !current.has(node.id)) };
+    }, [currentProject, preview?.project]);
     const restore = () => {
         const selected = preview?.snapshot;
         if (!selected || !preview.project || currentRevision === undefined || restoring || confirming) return;
         setConfirming(true);
         modal.confirm({
             title: `恢复版本 ${selected.revision} 的内容？`,
-            content: "恢复前会备份当前画布，并保留本机草稿。恢复后会生成一个新版本。",
+            content: `恢复到该版本会丢弃当前画布的 ${differences?.removed.length ?? 0} 个节点，并覆盖同名节点此后的编辑。恢复后将生成新版本，恢复前的备份仍保留。`,
+            okButtonProps: { danger: true },
             okText: "恢复此版本",
             cancelText: "取消",
             afterClose: () => setConfirming(false),
@@ -234,6 +242,13 @@ export function useCanvasVersionHistory(projectId: string, onRestore: (snapshotI
         },
         returnToCurrent: () => {
             if (!restoring && !confirming) returnToCurrent();
+        },
+        differences,
+        copying,
+        saveCopy: async () => {
+            if (copying || restoring) return;
+            setCopying(true);
+            try { await saveCopy(projectId); } finally { setCopying(false); }
         },
         restore,
         download,
@@ -338,7 +353,7 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
                                         <button type="button" key={entry.id} className="canvas-version-item" disabled={restoring} aria-pressed={preview?.key === entry.id} onClick={() => history.selectVersion(entry)}>
                                             <span className="canvas-version-item-title">
                                                 <time dateTime={entry.contentUpdatedAt}>{formatTime(entry.contentUpdatedAt)}</time>
-                                                <span className="canvas-version-tag">v{entry.revision}</span>
+                                                <span className="canvas-version-tag">v{entry.revision}{entry.revision === currentRevision ? " · 当前" : ""}</span>
                                             </span>
                                             <span className="canvas-version-reason">{entry.reason === "before_restore" ? "恢复前备份" : "自动保存"}</span>
                                             <small>
@@ -394,9 +409,14 @@ export function CanvasVersionHistory({ history }: { history: CanvasVersionHistor
                             </small>
                         ) : null}
                         {preview.project?.nodes.some((node) => node.type === "drawing") ? <p className="canvas-version-hint">绘图仅保留已上传的预览，不含本机历史笔画。</p> : null}
+                        {history.differences && <div className="canvasVersionDiff">
+                            <div><strong>当前画布 · 将移除 {history.differences.removed.length}</strong>{history.differences.removed.map(node => <del key={node.id}>{node.title}</del>)}</div>
+                            <div><strong>预览版本 · 将新增 {history.differences.added.length}</strong>{history.differences.added.map(node => <ins key={node.id}>{node.title}</ins>)}</div>
+                        </div>}
                         <div className="canvas-version-actions">
+                            {preview.kind === "cloud" && <Button loading={history.copying} disabled={restoring} onClick={() => void history.saveCopy()}>先另存为新画布</Button>}
                             {preview.kind === "cloud" ? (
-                                <BusyButton block type="primary" loading={restoring} disabled={!preview.project || currentRevision === undefined || loading} onClick={history.restore}>
+                                <BusyButton block type="primary" loading={restoring} disabled={!preview.project || currentRevision === undefined || loading || history.copying} onClick={history.restore}>
                                     恢复此版本
                                 </BusyButton>
                             ) : null}

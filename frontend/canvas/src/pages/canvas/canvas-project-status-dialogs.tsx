@@ -1,3 +1,4 @@
+import { useCanvasVideoSlot } from "@/hooks/useCanvasVideoSlot";
 import { BusyButton } from "@host/shared/ui/busyButton";
 import { Button, Modal } from "antd";
 import { XCircle } from "lucide-react";
@@ -36,6 +37,7 @@ type CanvasProjectStatusDialogsProps = {
 
 export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading, taskError, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onResumeTask, onRetrieveTask, retrievingTaskId, retrievalFeedback, onClosePreview, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     const config = useEffectiveConfig();
+    const [videoSlot] = useCanvasVideoSlot(previewNode?.type === CanvasNodeType.Video);
     const previewSource = useResolvedPreviewSource(previewNode);
     return (
         <>
@@ -104,7 +106,7 @@ export function CanvasProjectStatusDialogs({ theme, task, taskLogs, taskLoading,
                 flush
                 styles={{ body: { display: "flex", justifyContent: "center", alignItems: "center", maxHeight: "84vh", overflow: "hidden", background: "var(--workspace-canvas-deep)" } }}
             >
-                {previewSource && previewNode?.type === CanvasNodeType.Video ? (
+                {videoSlot && previewSource && previewNode?.type === CanvasNodeType.Video ? (
                     <VideoPlayer src={previewSource} mimeType={previewNode.metadata?.mimeType} title={previewNode.title || "视频预览"} hasAudio={typeof previewNode.metadata?.hasAudio === "boolean" ? previewNode.metadata.hasAudio : undefined} className="max-h-[84vh] max-w-full bg-black" />
                 ) : null}
             </AppModal>

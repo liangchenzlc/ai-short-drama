@@ -54,6 +54,9 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
     const theme = canvasThemes[useActiveTheme()];
     const editorRef = useRef<HTMLDivElement>(null);
     const presetRangeRef = useRef<PresetSelection | null>(null);
+    const presetTimer = useRef<number | undefined>(undefined);
+    const blurTimer = useRef<number | undefined>(undefined);
+    useEffect(() => () => { window.clearTimeout(presetTimer.current); window.clearTimeout(blurTimer.current); }, []);
     const composingRef = useRef(false);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
@@ -249,7 +252,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                     onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                         event.stopPropagation();
                         if (readOnly) return;
-                        if (event.key === "/" && !mention && !readOnly) window.setTimeout(() => { rememberPresetRange(); setPresetOpen(true); });
+                        if (event.key === "/" && !mention && !readOnly) { window.clearTimeout(presetTimer.current); presetTimer.current = window.setTimeout(() => { rememberPresetRange(); setPresetOpen(true); }); }
                         if (mention && candidates.length) {
                             if (event.key === "ArrowDown") {
                                 event.preventDefault();
@@ -279,7 +282,7 @@ export function CanvasConfigComposer({ value, inputs, skillReferences = [], gene
                         }
                         requestAnimationFrame(syncMention);
                     }}
-                    onBlur={() => window.setTimeout(closeMention, 120)}
+                    onBlur={() => { window.clearTimeout(blurTimer.current); blurTimer.current = window.setTimeout(closeMention, 120); }}
                 />
                 {mention && candidates.length ? <MentionMenu candidates={candidates} allInputs={inputs} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertCandidate} /> : null}
             </div>

@@ -151,3 +151,30 @@ test("交互期React提交容器倍率时仍同步原继承值，不改已有世
     assert.equal(container.world.style.transform, transform);
     releaseCanvasLiveViewport(container);
 }));
+
+import { createEdgeHover } from "../../src/lib/canvas/edgeHover.ts";
+import { buildCanvasSpatialIndex, wireBounds } from "../../src/lib/canvas/canvas-spatial-index.ts";
+
+test("千条边共享 hover，只通知进入、离开的订阅者", () => {
+    const hover = createEdgeHover(), changes = [];
+    const off = Array.from({length: 1000}, (_, i) => hover.subscribe(String(i), () => changes.push([i, hover.isHovered(String(i))])));
+    hover.enter("12"); hover.enter("12"); hover.enter("900"); hover.leave("12");
+    assert.deepEqual(changes, [[12,true],[12,false],[900,true]]);
+    off[900](); assert.equal(hover.isHovered("900"), false);
+    off.forEach(unsubscribe => unsubscribe());
+});
+
+test("严格裁剪视口外的边，保留两端在外的水平穿越线和反向曲线外弯", () => {
+    const entries = [["cross", -200, 20, 200, 20], ["outside", 110, 80, 900, 80], ["reverse", -10, 0, -250, 90], ["above", -10, -2, 200, -2]];
+    const index = buildCanvasSpatialIndex(entries.map(([id,...xy]) => ({ id, value: id, bounds: wireBounds(...xy) })));
+    assert.deepEqual(index.query({left:0, top:0, right:100, bottom:100}), ["cross","reverse"]);
+});
+
+import { onlyMediaDraftChanged } from "../../src/lib/canvas/mediaNodeRender.ts";
+test("普通媒体可跳过纯提示词提交；资源、工作流、错误状态和几何变更不可跳过", () => {
+    const prev = { id: "a", type: "video", position: { x: 0, y: 0 }, metadata: { content: "clip", prompt: "first" } };
+    const next = { ...prev, updatedAt: "later", metadata: { ...prev.metadata, composerContent: "second" } };
+    assert.equal(onlyMediaDraftChanged(prev, next), true);
+    for (const change of [{ content: "other" }, { status: "error" }, { workflowKind: "video_retake" }, { storageKey: "new" }]) assert.equal(onlyMediaDraftChanged(prev, { ...next, metadata: { ...next.metadata, ...change } }), false);
+    assert.equal(onlyMediaDraftChanged(prev, { ...next, position: { x: 1, y: 0 } }), false);
+});

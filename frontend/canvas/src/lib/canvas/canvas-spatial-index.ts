@@ -111,6 +111,21 @@ export function canvasNodeBounds(node: { position: { x: number; y: number }; wid
     return { left: node.position.x, top: node.position.y, right: node.position.x + node.width, bottom: node.position.y + node.height };
 }
 
+// A backwards Bézier extends past both sockets, even when neither node is visible.
+export function wireCurvature(start: number, end: number) { return Math.max(Math.abs(end - start) / 2, 50); }
+export function wireBounds(x: number, y: number, end: number, endY: number): CanvasSpatialBounds {
+    const c = wireCurvature(x, end);
+    const delta = end - x;
+    let left = Math.min(x, end), right = Math.max(x, end);
+    if (delta < c) {
+        const t = (1 - Math.sqrt((c - delta) / (3 * c - delta))) / 2;
+        const extreme = x + t * (3 * c + t * (delta - 3 * c) * (3 - 2 * t));
+        left = Math.min(left, x + end - extreme);
+        right = Math.max(right, extreme);
+    }
+    return { left: left - 0.01, top: Math.min(y, endY) - 0.01, right: right + 0.01, bottom: Math.max(y, endY) + 0.01 };
+}
+
 function normalizeBounds(bounds: CanvasSpatialBounds | undefined): CanvasSpatialBounds | null {
     if (!bounds) return null;
     const { left, top, right, bottom } = bounds;
@@ -118,6 +133,6 @@ function normalizeBounds(bounds: CanvasSpatialBounds | undefined): CanvasSpatial
     return { left, top, right, bottom };
 }
 
-function intersects(left: CanvasSpatialBounds, right: CanvasSpatialBounds) {
+export function intersects(left: CanvasSpatialBounds, right: CanvasSpatialBounds) {
     return left.right > right.left && left.left < right.right && left.bottom > right.top && left.top < right.bottom;
 }

@@ -26,10 +26,8 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
         }),
         [node.id, node.metadata?.content, node.metadata?.durationMs, node.metadata?.mimeType, node.metadata?.storageKey],
     );
-    const waveform = useMemo(() => createStableWaveform(node.id), [node.id]);
     const syncedDurationRef = useRef(0);
     const durationMs = snapshot.durationMs || node.metadata?.durationMs || 0;
-    const progress = durationMs > 0 ? Math.min(1, Math.max(0, snapshot.currentTimeMs / durationMs)) : 0;
 
     useEffect(() => {
         if (!snapshot.durationMs || snapshot.durationMs === node.metadata?.durationMs || syncedDurationRef.current === snapshot.durationMs) return;
@@ -92,16 +90,6 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                 </div>
             </div>
 
-            <div className="flex h-8 min-w-0 items-center gap-1 overflow-hidden" aria-hidden="true">
-                {waveform.map((height, index) => (
-                    <span
-                        key={`${node.id}-${index}`}
-                        className="min-w-0 flex-1 rounded-full studioFeedbackMotion"
-                        style={{ height: `${Math.max(18, Math.round(height * 100))}%`, background: theme.node.activeStroke, opacity: index / waveform.length <= progress ? 0.9 : 0.22 }}
-                    />
-                ))}
-            </div>
-
             {isError ? (
                 <div role="status" className="flex min-w-0 items-center gap-1.5 truncate text-[length:var(--fs-tiny)]" style={{ color: theme.accent.danger || theme.node.muted }}>
                     <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
@@ -110,19 +98,6 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
             ) : null}
         </div>
     );
-}
-
-function createStableWaveform(nodeId: string) {
-    let seed = 2166136261;
-    for (let index = 0; index < nodeId.length; index += 1) {
-        seed ^= nodeId.charCodeAt(index);
-        seed = Math.imul(seed, 16777619);
-    }
-    return Array.from({ length: 36 }, (_, index) => {
-        seed = Math.imul(seed ^ index, 16777619);
-        const normalized = ((seed >>> 0) % 100) / 100;
-        return 0.28 + normalized * 0.62;
-    });
 }
 
 function formatAudioTime(timeMs: number) {

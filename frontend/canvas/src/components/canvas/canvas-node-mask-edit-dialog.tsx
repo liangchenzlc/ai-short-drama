@@ -1,5 +1,7 @@
+import { CanvasInlineEditorHeader } from "./canvasInlineEditorHeader";
+import { useEditorActions } from "@/hooks/useEditorActions";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Brush, Eraser, LoaderCircle, RotateCcw, Settings2, WandSparkles, X } from "lucide-react";
+import { Brush, Eraser, LoaderCircle, RotateCcw, Settings2, WandSparkles } from "lucide-react";
 
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -43,11 +45,7 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
         setPrompt(""); setBrushSize(defaultBrushSize); setMode("paint"); setError(""); setSettingsOpen(false);
         clearCanvas(maskCanvasRef.current); clearCanvas(previewCanvasRef.current);
     }, [imageDimensions.height, imageDimensions.width]);
-    useEffect(() => {
-        const keydown = (event: KeyboardEvent) => { if (event.key === "Escape") settingsOpen ? setSettingsOpen(false) : onCancel(); };
-        window.addEventListener("keydown", keydown);
-        return () => window.removeEventListener("keydown", keydown);
-    }, [onCancel, settingsOpen]);
+
 
     const draw = (event: ReactPointerEvent<HTMLCanvasElement>) => {
         const point = readCanvasPoint(event.currentTarget, event.clientX, event.clientY);
@@ -84,20 +82,20 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
     const inverseScale = 1 / Math.max(scale, 0.01);
     const screenTransform = `translateX(-50%) scale(var(--canvas-live-inverse-scale, ${inverseScale}))`;
 
+    const requestClose = useEditorActions({ open: !settingsOpen, scope: "[data-image-mask-edit-inline]", dirty: () => Boolean(prompt.trim() || generationConfig !== config || (maskCanvasRef.current && canvasHasPaint(maskCanvasRef.current))), confirm: () => void submit(), close: onCancel, busy: isSubmitting });
     return <div data-image-mask-edit-inline="true" className="absolute inset-0 z-[calc(var(--node-z-overlay)+3)] overflow-visible rounded-[inherit]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
         <canvas ref={maskCanvasRef} width={imageDimensions.width} height={imageDimensions.height} className="hidden" />
         <canvas ref={previewCanvasRef} width={imageDimensions.width} height={imageDimensions.height} aria-label="局部重绘蒙版" className="absolute inset-0 h-full w-full cursor-crosshair touch-none rounded-[inherit]" onPointerDown={startDraw} onPointerMove={moveDraw} onPointerUp={stopDraw} onPointerCancel={stopDraw} />
 
-        <div data-canvas-no-zoom="true" className="absolute bottom-[calc(100%+14px)] left-1/2 flex h-14 items-center gap-1 rounded-2xl border border-white/10 bg-[#242424]/96 p-1.5 text-white shadow-2xl" style={{ transform: screenTransform, transformOrigin: "center bottom" }}>
-            <ToolButton title="关闭局部重绘" onClick={onCancel}><X /></ToolButton><Divider />
+        <CanvasInlineEditorHeader title="局部重绘" close={requestClose}>
             <ToolButton title="画笔" active={mode === "paint"} onClick={() => setMode("paint")}><Brush /></ToolButton>
             <ToolButton title="擦除" active={mode === "erase"} onClick={() => setMode("erase")}><Eraser /></ToolButton>
             <input aria-label="笔刷大小" type="range" min={8} max={160} step={2} value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} className="mx-2 w-24 accent-white" />
             <span className="w-11 text-center text-xs tabular-nums text-white/65">{brushSize}px</span><Divider />
             <ToolButton title="重置蒙版" onClick={resetMask}><RotateCcw /></ToolButton>
-        </div>
+        </CanvasInlineEditorHeader>
 
-        <div data-canvas-no-zoom="true" className="absolute left-1/2 top-[calc(100%+14px)] flex w-[min(520px,90vw)] items-center gap-1.5 rounded-2xl border border-white/10 bg-[#242424]/96 p-1.5 text-white shadow-2xl" style={{ transform: screenTransform, transformOrigin: "center top" }}>
+        <div data-canvas-no-zoom="true" className="canvasInlineEditorFooter absolute left-1/2 top-[calc(100%+14px)] flex w-[min(520px,90vw)] items-center gap-1.5 rounded-2xl border border-white/10 bg-[#242424]/96 p-1.5 text-white shadow-2xl" style={{ transform: screenTransform, transformOrigin: "center top" }}>
             <div className="relative min-w-0 flex-1">
                 <input aria-label="局部重绘要求" type="text" value={prompt} placeholder="描述选中区域需要如何修改…" onChange={(event) => { setPrompt(event.target.value); setError(""); }} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") void submit(); }} className="block h-9 w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25" />
                 {error ? <div className="absolute left-1 top-[calc(100%+8px)] whitespace-nowrap rounded-lg bg-[#242424]/96 px-2 py-1 text-xs font-medium text-red-400 shadow-lg">{error}</div> : null}
@@ -109,6 +107,7 @@ export function CanvasImageMaskEditor({ imageDimensions, scale, config, onCancel
                     <ImageSettingsPanel config={generationConfig} showTitle={false} showCount={false} className="space-y-3" theme={theme} onConfigChange={(key, value) => setGenerationConfig((current) => ({ ...current, [key]: value }))} />
                 </div> : null}
             </div>
+            <button type="button" className="canvasEditorCancel" onClick={requestClose}>取消</button>
             <button type="button" aria-label={isSubmitting ? "正在修改" : "AI 修改"} title={isSubmitting ? "正在修改" : "AI 修改"} disabled={isSubmitting} onClick={() => void submit()} className="grid size-9 place-items-center rounded-xl bg-white text-neutral-900 studioFeedbackMotion hover:bg-white/90 disabled:cursor-wait disabled:opacity-60">{isSubmitting ? <LoaderCircle className="size-4 animate-spin text-neutral-900" /> : <WandSparkles className="size-4 text-neutral-900" />}</button>
         </div>
     </div>;

@@ -11,7 +11,7 @@ import { CanvasNodeType, type CanvasNodeData, type ViewportTransform } from "@/t
 
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 160;
-const MINIMAP_IMAGE_PREVIEW_LIMIT = 24;
+const MINIMAP_IMAGE_PREVIEW_LIMIT = 64;
 
 export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onViewportPreviewChange, onViewportChange }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; viewportSize: { width: number; height: number }; canvasContainerRef?: RefObject<HTMLDivElement | null>; onViewportPreviewChange?: (viewport: ViewportTransform) => void; onViewportChange: (viewport: ViewportTransform) => void }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -164,7 +164,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
                 {displayNodes.map((node) => {
                     const pos = toMinimap(node.position.x, node.position.y);
                     const frame = isFrameNode(node);
-                    const color = frame ? theme.frame.stroke : theme.node.muted;
+                    const color = frame ? theme.frame.stroke : node.type === CanvasNodeType.Image ? "var(--color-neutral-400)" : node.type === CanvasNodeType.Video ? "var(--color-neutral-500)" : node.type === CanvasNodeType.Audio ? "var(--color-neutral-600)" : "var(--color-neutral-700)";
                     const imagePreviewSource = showImagePreviews && node.type === CanvasNodeType.Image ? getImagePreviewSource(node) : "";
                     const nodeLabel = node.title?.trim() || getNodeLabel(node.type);
                     return (

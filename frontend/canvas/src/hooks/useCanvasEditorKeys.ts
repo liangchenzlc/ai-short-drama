@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useCallback } from "react";
 
 export function useCanvasEditorKeys(open: boolean, save: () => void, close: () => void) {
@@ -18,6 +19,12 @@ export function useCanvasEditorKeys(open: boolean, save: () => void, close: () =
     }, [open]);
 }
 
+const pendingWrites = new Set<() => void>();
+
+export function flushPendingNodeWrites() {
+    if (pendingWrites.size) flushSync(() => pendingWrites.forEach(write => write()));
+}
+
 /** Capture the edit for its original node; closing or switching nodes flushes it. */
 export function usePendingNodeWrite(nodeId?: string) {
     const pending = useRef<{ write: () => void; timer: number } | null>(null);
@@ -26,11 +33,13 @@ export function usePendingNodeWrite(nodeId?: string) {
         if (!edit) return;
         window.clearTimeout(edit.timer);
         pending.current = null;
+        pendingWrites.delete(flush);
         edit.write();
     }, []);
     useEffect(() => flush, [nodeId, flush]);
     const schedule = (write: () => void) => {
         window.clearTimeout(pending.current?.timer);
+        pendingWrites.add(flush);
         pending.current = { write, timer: window.setTimeout(flush, 320) };
     };
     return { schedule, flush };

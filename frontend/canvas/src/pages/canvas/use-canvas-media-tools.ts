@@ -4,7 +4,7 @@ import { nanoid } from "nanoid";
 
 import type { CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-dialog";
 import type { CanvasImageMaskEditPayload } from "@/components/canvas/canvas-node-mask-edit-dialog";
-import type { CanvasImageSplitParams } from "@/components/canvas/canvas-node-split-dialog";
+import type { ImageSplitParams } from "@/lib/canvas/canvas-image-data";
 import type { CanvasImageUpscaleParams } from "@/components/canvas/canvas-node-upscale-dialog";
 import type { CanvasImageAngleParams } from "@/components/canvas/canvas-node-angle-dialog";
 import type { CanvasVideoCropRect } from "@/components/canvas/canvas-video-crop-dialog";
@@ -1075,7 +1075,7 @@ export function useCanvasMediaTools({
         }
     }, [connectionsRef, message, nodesRef, persistMediaNodes, projectId, setConnections, setNodes]);
 
-    const splitImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
+    const splitImageNode = useCallback(async (node: CanvasNodeData, params: ImageSplitParams) => {
         if (!node.metadata?.content || !isValidGridSplit(params)) return;
         const controller = new AbortController();
         const session = beginLocalExecutorSession(projectId, { controller, getLiveProjectId: () => projectIdRef.current });
